@@ -117,16 +117,16 @@ export const LADDER_WIDTH_BUCKET_PX = 2
 export function ladderWidthBucket(w) { return Number.isFinite(w) ? Math.round(w / LADDER_WIDTH_BUCKET_PX) * LADDER_WIDTH_BUCKET_PX : w }
 const _ladderFitKey = (chartId, sym, mode) => `${chartId}|${sym ?? ''}|${mode ?? ''}`
 // (review of #3350, M1) `proved`: the climb read the level below it clipped (useRowLadder onSettled). A symbol switch to a
-// key whose low level (1, 2) is proved at this width checks that level once instead of re-climbing from the full row. A
-// later unproved settle at the same level and width keeps the proof (it is the same fit, kept).
-function rememberLadderFit(chartId, width, level, sym = null, mode = null, proved = false) {
+// key whose low level (1, 2) is proved at this width checks that level once instead of re-climbing from the full row.
+// (review of #3350) the proof is for the CONTENT it was read on (the ladder content: symbol, mode, label key, info fields,
+// timeframe count): a shorter info row later is not proved at that level (it may fit lower, and its rested re-fit would
+// tighten after the paint). An unproved settle never inherits a proof.
+function rememberLadderFit(chartId, width, level, sym = null, mode = null, proved = false, content = null) {
   if (!chartId || !Number.isFinite(width)) return
   const w = ladderWidthBucket(width)
   for (const k of [chartId, ...(sym ? [_ladderFitKey(chartId, sym, mode)] : [])]) {
-    const was = _ladderFits.get(k)
-    const keep = !!was && was.width === w && was.level === level && was.proved
     _ladderFits.delete(k)
-    _ladderFits.set(k, { width: w, level, proved: !!proved || keep })
+    _ladderFits.set(k, { width: w, level, proved: !!proved, content })
   }
   while (_ladderFits.size > LADDER_FITS_MAX) _ladderFits.delete(_ladderFits.keys().next().value)
 }
@@ -138,10 +138,10 @@ function ladderFitAt(chartId, width, sym = null, mode = null) {
   const f = _ladderFits.get(chartId)
   return f && f.width === w ? f.level : 0
 }
-function ladderFitProvedAt(chartId, width, sym, mode) {
+function ladderFitProvedAt(chartId, width, sym, mode, content = null) {
   if (!chartId || !sym) return false
   const own = _ladderFits.get(_ladderFitKey(chartId, sym, mode))
-  return !!own && own.width === ladderWidthBucket(width) && !!own.proved
+  return !!own && own.width === ladderWidthBucket(width) && !!own.proved && own.content === content
 }
 const _futileRefits = new Map()   // `${chartId}|${content}|${bucket}` -> the level a step down from it clipped back to
 function rememberFutileRefit(chartId, content, width, level) {
@@ -930,8 +930,8 @@ function ChartPane({
     setLevel: setRowLevel,
     max: ROW_LEVEL_MAX,
     startLevelFor: (w) => ladderFitAt(chartId, w, sym, hdr.titleMode),
-    onSettled: (l, proved) => rememberLadderFit(chartId, paneWidth, l, sym, hdr.titleMode, proved),
-    startProvedFor: (w) => ladderFitProvedAt(chartId, w, sym, hdr.titleMode),
+    onSettled: (l, proved) => rememberLadderFit(chartId, paneWidth, l, sym, hdr.titleMode, proved, ladderContent),
+    startProvedFor: (w) => ladderFitProvedAt(chartId, w, sym, hdr.titleMode, ladderContent),
     // ⚡ (2026-11-29) a new symbol's fit is read in the next frame, before paint, not inside the commit (useRowLadder)
     deferMeasure: true,
     // ...a SWITCH only (review of #3175): a live field's change reads at once, whatever task it commits in

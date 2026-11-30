@@ -100,7 +100,8 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
       return
     }
     if (l >= mx) { settled?.(l); return }
-    if (clipped) apply(() => set((x) => Math.min(mx, x + 1)))
+    // (review of #3350) a step taken because the row read clipped: the level it lands on has the level below read clipped
+    if (clipped) { provedRef.current = true; apply(() => set((x) => Math.min(mx, x + 1))) }
     else settled?.(l)
   }
   const inFrame = () => {

@@ -49,14 +49,13 @@ describe('the ladder fit memory', () => {
 })
 
 describe('(review of #3350, M1) a proved fit', () => {
-  it('is per (chart, symbol, mode) and width bucket; a later unproved settle at the same level keeps it', () => {
-    F.remember('c1', 466, 2, 'SPY', 'both', true)
-    expect(F.provedAt('c1', 465, 'SPY', 'both')).toBe(true)
-    expect(F.provedAt('c1', 480, 'SPY', 'both')).toBe(false)
-    expect(F.provedAt('c1', 466, 'QQQ', 'both')).toBe(false)     // the chart fallback is never a proof for another symbol
-    F.remember('c1', 466, 2, 'SPY', 'both', false)
-    expect(F.provedAt('c1', 466, 'SPY', 'both')).toBe(true)
-    F.remember('c1', 466, 1, 'SPY', 'both', false)               // another level, unproved: the proof is gone
-    expect(F.provedAt('c1', 466, 'SPY', 'both')).toBe(false)
+  it('is per (chart, symbol, mode), width bucket and CONTENT; an unproved settle never inherits it', () => {
+    F.remember('c1', 466, 2, 'SPY', 'both', true, 'A')
+    expect(F.provedAt('c1', 465, 'SPY', 'both', 'A')).toBe(true)
+    expect(F.provedAt('c1', 480, 'SPY', 'both', 'A')).toBe(false)
+    expect(F.provedAt('c1', 466, 'QQQ', 'both', 'A')).toBe(false)   // the chart fallback is never a proof for another symbol
+    expect(F.provedAt('c1', 466, 'SPY', 'both', 'B')).toBe(false)   // a shorter info row: not proved at that level
+    F.remember('c1', 466, 2, 'SPY', 'both', false, 'A')
+    expect(F.provedAt('c1', 466, 'SPY', 'both', 'A')).toBe(false)   // no carry-over
   })
 })

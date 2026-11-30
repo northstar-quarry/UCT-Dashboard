@@ -299,3 +299,34 @@ describe('startOnKeyChange: a proved low level is checked once', () => {
     expect(out.at(-1)).toEqual([2, false])
   })
 })
+
+// (review of #3350) the proof is for the content it was read on: proved at 2 with content A, the switch back with content B
+// (a shorter info row) where 1 fits re-checks from the full row and lands at 1 in the switch's own commit (before paint)
+describe('a proof is per content', () => {
+  it('proved at 2 on A; back with B where 1 fits: 1, with no timer run', () => {
+    let key = 'X'
+    let content = 'X'
+    const proofs = { 'B|A': 2 }   // `${key}|${content}` -> the proved level
+    const fits = { X: { 0: false, 1: false, 2: false }, B: { 0: false, 1: true, 2: true } }
+    function useP(props) {
+      const [level, setLevel] = useState(3)
+      useRowLadder({ on: true, max: 9, level, setLevel, isClipped: () => !(fits[key][level] ?? true), ...props })
+      return level
+    }
+    const { result, rerender } = renderHook((p) => useP({ ...p, startOnKeyChange: true, deferKey: key,
+      startLevelFor: () => (key === 'B' ? 2 : 0), startProvedFor: () => proofs[`${key}|${content}`] === 2 }), { initialProps: { width: 800, content } })
+    expect(result.current).toBe(3)
+    key = 'B'; content = 'B-short'
+    rerender({ width: 800, content })
+    expect(result.current).toBe(1)
+  })
+  it('a step taken because the row read clipped is proved', () => {
+    need = 3
+    const out = []
+    const { rerender } = renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'A', onSettled: (lv, pr) => out.push([lv, pr]) } })
+    need = 4
+    out.length = 0
+    rerender({ width: 800, content: 'B', onSettled: (lv, pr) => out.push([lv, pr]) })   // kept 3 clips: one step to 4
+    expect(out.at(-1)).toEqual([4, true])
+  })
+})
