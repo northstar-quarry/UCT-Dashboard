@@ -15,7 +15,7 @@
 // Synthetic prices only.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork, STAGE_DEEP_MAX_BARS } from './network'
+import { createNetwork, STAGE_DEEP_MAX_BARS, STAGE_DEEP_HOLD_MS, RISE_PAGE_MAX } from './network'
 import { reduce, initialState, RISE_RETRY_POLLS, riseClaim, isSealedRow } from './reducer'
 import { encodeMeta, decodeEntry } from './persist'
 import { keyOf, ACTION } from './types'
@@ -50,7 +50,9 @@ afterEach(() => { vi.useRealTimers() })
 
 /** The server under history_rev 6: `rows`; a full answer is its newest N_ANS rows (+ `meta`); a window (`to=` date,
  *  `bars=`) answers the newest `bars` of them up to that ET date. `windowAt(i)` may override the i-th window's body. */
-function server({ rows, meta = {}, calls, windowAt = null, answerOf = (r) => r.slice(-N_ANS) }) {
+/** `signal` (default on): a window holding fewer rows than asked says it is the series' start (`window_complete`, the
+ *  server's bars_fetch rule for a FINAL fill); off: the field is absent (an older server). */
+function server({ rows, meta = {}, calls, windowAt = null, answerOf = (r) => r.slice(-N_ANS), signal = true }) {
   let w = 0
   return vi.fn((url) => {
     calls.push(url)
@@ -61,13 +63,15 @@ function server({ rows, meta = {}, calls, windowAt = null, answerOf = (r) => r.s
     w += 1
     const d = decodeURIComponent(to[1])
     const n = Number(/[?&]bars=(\d+)/.exec(url)[1])
-    const body = ans(rows.filter((b) => etDate(b.t) <= d).slice(-n), { history_rev: 6, complete_through: null, ...meta })
+    const upTo = rows.filter((b) => etDate(b.t) <= d)
+    const body = ans(upTo.slice(-n), { history_rev: 6, complete_through: null, ...meta,
+      ...(signal ? { window_complete: upTo.length < n } : {}) })
     return Promise.resolve(windowAt?.(w, body, n) ?? body)
   })
 }
 
 /** A registry holding the deep entry (every row of ALL, history_rev 5, epoch 1), the network, and every frame's size. */
-function rig(request) {
+function rig(request, { stageDeepMaxBars } = {}) {
   const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
   registry.acquire(K)
   registry.dispatch(K, { type: ACTION.REST_FULL, key: K, payload: ans(ALL) })
@@ -75,7 +79,8 @@ function rig(request) {
   const seen = []
   registry.subscribe(K, () => { const x = registry.getSnapshot(K); seen.push({ n: x.bars.length, h: x.historyRev }) })
   const olderBars = vi.fn(async () => ({ bars: ALL }))
-  const net = createNetwork({ registry, isHidden: () => false, onVisible: () => () => {}, request, history: { olderBars } })
+  const net = createNetwork({ registry, isHidden: () => false, onVisible: () => () => {}, request, history: { olderBars },
+    ...(stageDeepMaxBars ? { stageDeepMaxBars } : {}) })
   return { registry, net, held, seen, olderBars }
 }
 const windows = (calls) => calls.filter((u) => /[?&]to=/.test(u))
@@ -440,5 +445,196 @@ describe('N1: a short window keeps rows beyond it only for a CLAIMED rise', () =
     expect(s.bars.some((b) => b.t >= from && b.t < rows[0].t), 'rows the server no longer holds above the floor: gone').toBe(false)
     expect(s.bars.length).toBe(held.bars.length - 200)
     expect(s.bars.filter((b) => b.t >= from).every((b) => b.c === 50.1 * 1.01)).toBe(true)
+  })
+
+  it('X1: the same short window WITHOUT the server\'s signal (an older server) is not exhausted: staged, every held row', async () => {
+    const calls = []
+    const from = ALL[5000].t
+    const rows = rewritten(from).slice(5200)
+    const meta = { history_changed_from: from, history_changed_since: 5, history_epoch: 1 }
+    const { registry, net, held } = rig(server({ rows, meta, calls, signal: false }))
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    const s = registry.getSnapshot(K)
+    expect(s.historyRev, 'a short length alone proves nothing').toBe(5)
+    expect(s.bars.length).toBe(held.bars.length)
+  })
+
+  it('X1: a short window that says window_complete: false is not exhausted either', async () => {
+    const calls = []
+    const from = ALL[5000].t
+    const rows = rewritten(from).slice(5200)
+    const meta = { history_changed_from: from, history_changed_since: 5, history_epoch: 1 }
+    const { registry, net, held } = rig(server({ rows, meta, calls, windowAt: (i, body) => ({ ...body, window_complete: false }) }))
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(registry.getSnapshot(K).historyRev).toBe(5)
+    expect(registry.getSnapshot(K).bars.length).toBe(held.bars.length)
+  })
+})
+
+describe('P: a CLAIMED rise deeper than one window is PAGED back to its floor', () => {
+  const from = ALL[500].t                                    // ~11.3k held rows between the floor and the answer
+  const meta = { history_changed_from: from, history_changed_since: 5, history_epoch: 1 }
+
+  it('P1: chained to= windows cover the floor: the whole depth lands, every row from the floor re-read', async () => {
+    const calls = []
+    const req = server({ rows: rewritten(from), meta, calls })
+    const { registry, net, held, seen, olderBars } = rig(req, { stageDeepMaxBars: 4000 })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    const s = registry.getSnapshot(K)
+    const win = windows(calls)
+    expect(win.length, 'more than one page, at most RISE_PAGE_MAX').toBeGreaterThan(1)
+    expect(win.length).toBeLessThanOrEqual(RISE_PAGE_MAX)
+    expect(win.every((u) => /[?&]bars=4000(&|$)/.test(u)), 'each page one window').toBe(true)
+    // the chain stops at the floor: no page is asked from before the floor's day
+    expect(win.every((u) => decodeURIComponent(/[?&]to=([^&]+)/.exec(u)[1]) >= etDate(from)), 'no page past the floor').toBe(true)
+    expect(s.historyRev).toBe(6)
+    expect(s.bars.map((b) => b.t), 'full depth').toEqual(held.bars.map((b) => b.t))
+    expect(s.bars.filter((b) => b.t >= from).every((b) => b.c === 50.1 * 1.01), 'from the floor: the server\'s new rows').toBe(true)
+    expect(s.bars.filter((b) => b.t < from).every((b) => b.c === 50.1), 'below it: the held rows').toBe(true)
+    expect(minSeen(seen)).toBeGreaterThanOrEqual(held.bars.length)
+    expect(olderBars).not.toHaveBeenCalled()
+    expect(net.pagerPagesHeld(K), '(N1) handed over: the pager keeps no page').toBe(0)
+    // (review N2) the chain's pages are background asks: never queued ahead of a chart's own
+    expect(req.mock.calls.filter(([u]) => /[?&]to=/.test(u)).every(([, o]) => o?.priority === 'background')).toBe(true)
+  })
+
+  it('P2: the page cap reached short of the floor: staged (never the possibly-changed rows kept as the new history)', async () => {
+    const calls = []
+    const { registry, net, held, seen } = rig(server({ rows: rewritten(from), meta, calls }), { stageDeepMaxBars: 2000 })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    const s = registry.getSnapshot(K)
+    expect(windows(calls).length, 'exactly the cap').toBe(RISE_PAGE_MAX)
+    expect(s.historyRev, 'staged').toBe(5)
+    expect(s.bars.length).toBe(held.bars.length)
+    expect(minSeen(seen)).toBeGreaterThanOrEqual(held.bars.length)
+    expect(s.stagedRise && s.stagedRise.skip).toBe(RISE_RETRY_POLLS[0])
+    // (review P2) pages short of the floor are never handed over: no re-read row of the paged span is on screen yet
+    const answerOldest = ALL[ALL.length - N_ANS].t
+    expect(s.bars.filter((b) => b.t < answerOldest).every((b) => b.c === 50.1), 'the held rows, untouched').toBe(true)
+    expect(net.pagerPagesHeld(K), 'not handed over: the pages wait for the next attempt').toBe(RISE_PAGE_MAX)
+  })
+
+  it('P9 (review N1): an evicted key takes the pages of its pager with it', async () => {
+    const calls = []
+    const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }), maxKeys: 1 })
+    registry.acquire(K)
+    registry.dispatch(K, { type: ACTION.REST_FULL, key: K, payload: ans(ALL) })
+    const net = createNetwork({ registry, isHidden: () => false, onVisible: () => () => {},
+      request: server({ rows: rewritten(from), meta, calls }), stageDeepMaxBars: 2000 })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(net.pagerPagesHeld(K)).toBe(RISE_PAGE_MAX)
+    registry.release(K)
+    const K2 = keyOf({ sym: 'OTHER', tf: '1' })
+    registry.acquire(K2)
+    registry.dispatch(K2, { type: ACTION.REST_FULL, key: K2, payload: ans(ALL.slice(-10)) })
+    expect(registry.has(K), 'evicted').toBe(false)
+    expect(net.pagerPagesHeld(K)).toBe(0)
+  })
+
+  it('P4: pages that reach the series start (the LAST page says window_complete): rows the server no longer holds above the floor go', async () => {
+    const calls = []
+    const floorT = ALL[200].t
+    const m = { history_changed_from: floorT, history_changed_since: 5, history_epoch: 1 }
+    const rows = rewritten(floorT).slice(300)                // the step deleted ALL[200..299]; the server starts at ALL[300]
+    const { registry, net, held } = rig(server({ rows, meta: m, calls }), { stageDeepMaxBars: 4000 })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    const s = registry.getSnapshot(K)
+    expect(windows(calls).length).toBeGreaterThan(1)
+    expect(s.historyRev, 'exhausted on the word of the last page').toBe(6)
+    expect(s.bars.filter((b) => b.t < floorT).length, 'below the floor: kept').toBe(200)
+    expect(s.bars.length).toBe(held.bars.length - 100)
+  })
+
+  it('P5 (review P1): page 3 at another history_rev ends the chain before it is merged: staged, and stays so', async () => {
+    const calls = []
+    const req = server({ rows: rewritten(from), meta, calls, windowAt: (i, body) => (i === 3 ? { ...body, history_rev: 7 } : null) })
+    const { registry, net, held } = rig(req, { stageDeepMaxBars: 4000 })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(windows(calls).length, 'the chain stopped at the foreign page').toBe(3)
+    expect(registry.getSnapshot(K).historyRev).toBe(5)
+    expect(registry.getSnapshot(K).bars.length).toBe(held.bars.length)
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(windows(calls).length, 'an ended chain is not re-run for the same staged rev').toBe(3)
+    expect(registry.getSnapshot(K).historyRev).toBe(5)
+  })
+
+  it('P6 (review P1): page 2 whose seam day disagrees (closes x0.99) is never merged: staged', async () => {
+    const calls = []
+    const req = server({ rows: rewritten(from), meta, calls,
+      windowAt: (i, body) => (i === 2 ? { ...body, bars: body.bars.map((b) => bar(b.t, 1.01 * 0.99)) } : null) })
+    const { registry, net, held } = rig(req, { stageDeepMaxBars: 4000 })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(windows(calls).length).toBe(2)
+    expect(registry.getSnapshot(K).historyRev).toBe(5)
+    expect(registry.getSnapshot(K).bars.length).toBe(held.bars.length)
+  })
+
+  it('P7 (review P2): a slow server (2 s a page) keeps its pages across the 6 s abort and converges on the next attempt', async () => {
+    const calls = []
+    const base = server({ rows: rewritten(from), meta, calls })
+    const request = vi.fn((url) => (/[?&]to=/.test(url)
+      ? new Promise((resolve) => setTimeout(() => resolve(base(url)), 2000)) : base(url)))
+    const { registry, net, held, seen } = rig(request, { stageDeepMaxBars: 4000 })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(STAGE_DEEP_HOLD_MS + 100)
+    expect(registry.getSnapshot(K).historyRev, 'attempt 1: past the bound, staged').toBe(5)
+    await vi.advanceTimersByTimeAsync(4000)                 // the chain finishes in the background
+    net.fetchOnce(K, { full: true })                        // attempt 2
+    await vi.advanceTimersByTimeAsync(100)
+    const s = registry.getSnapshot(K)
+    expect(s.historyRev, 'converged on attempt 2').toBe(6)
+    expect(s.bars.map((b) => b.t)).toEqual(held.bars.map((b) => b.t))
+    const pages = windows(calls).length
+    expect(pages, 'no fetched page thrown away and asked again').toBeLessThanOrEqual(RISE_PAGE_MAX)
+    expect(minSeen(seen)).toBeGreaterThanOrEqual(held.bars.length)
+  })
+
+  it('P8 (review P1): a page that shares no row with the newer one (a hole at the seam day) is never merged: staged', async () => {
+    const calls = []
+    const req = server({ rows: rewritten(from), meta, calls, windowAt: (i, body) => {
+      if (i !== 2) return null
+      const lastDay = etDate(body.bars[body.bars.length - 1].t)
+      return { ...body, bars: body.bars.filter((b) => etDate(b.t) !== lastDay) }
+    } })
+    const { registry, net, held } = rig(req, { stageDeepMaxBars: 4000 })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(windows(calls).length).toBe(2)
+    expect(registry.getSnapshot(K).historyRev).toBe(5)
+    expect(registry.getSnapshot(K).bars.length).toBe(held.bars.length)
+  })
+
+  it('P2b (review P2): pages short of the floor are never handed to the reducer, even when they would glue cleanly', async () => {
+    const calls = []
+    // the server's rows equal the held ones (a seam that would prove): only the hand-over rule keeps them off screen
+    const { registry, net, held } = rig(server({ rows: ALL, meta, calls }), { stageDeepMaxBars: 2000 })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    const s = registry.getSnapshot(K)
+    expect(windows(calls).length).toBe(RISE_PAGE_MAX)
+    expect(s.historyRev).toBe(5)
+    const answerOldest = ALL[ALL.length - N_ANS].t
+    const older = s.bars.filter((b) => b.t < answerOldest)
+    expect(older.length).toBe(held.bars.filter((b) => b.t < answerOldest).length)
+    expect(older.every((b, i) => b === held.bars[i]), 'the held row objects: no paged row handed over').toBe(true)
+  })
+
+  it('P3: an UNCLAIMED span that deep is not paged: one window, the reducer\'s riseEnd', async () => {
+    const calls = []
+    const { registry, net, held } = rig(server({ rows: ALL, calls }), { stageDeepMaxBars: 4000 })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(windows(calls).length).toBe(1)
+    expect(registry.getSnapshot(K).historyRev).toBe(6)
+    expect(registry.getSnapshot(K).bars.length, 'E2: the held rows older than the full window stay at its proven seam').toBe(held.bars.length)
   })
 })
