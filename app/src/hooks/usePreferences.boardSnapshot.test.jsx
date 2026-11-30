@@ -3,6 +3,8 @@
 //   HP2 ⛔ NOTHING IS WRITTEN while it stands: setPref is refused with no request (red first: the refusal line)
 //   HP3 once the server answers, its values win and `provisional` is false; a write then goes out
 //   HP4 ⛔ another member's record is never served
+//   HP5 (review of #3357, a) another key's write is HELD until the read lands, never dropped; a board key stays refused
+//   HP6 (review of #3357, b) the signed-in mark cleared: never served, and deleted
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act, waitFor } from '@testing-library/react'
 import { SWRConfig } from 'swr'
@@ -74,6 +76,33 @@ describe('the provisional board', () => {
     expect(api.prefs.chart_settings).toBeUndefined()   // the record no longer stands in
     await act(async () => { await api.setPref('charts_workspace_groups', '{"A":"NVDA"}') })
     expect(POSTS()).toHaveLength(1)
+  })
+
+  it('HP5 (review of #3357, a) a key the record does NOT hold is held until the read lands, then written; a board key stays refused', async () => {
+    publishPrefsUser('A')
+    armBoardSnapshot()
+    mount()
+    let other, board
+    await act(async () => {
+      const o = api.setPref('watchlist_columns', '{"v":2}')
+      board = await api.setPref('charts_workspace_groups', '{"A":"NVDA"}')
+      expect(POSTS()).toHaveLength(0)                                  // nothing goes while the record stands in
+      release()
+      other = await o
+    })
+    expect(board).toBe(false)
+    expect(other).not.toBe(false)
+    const sent = POSTS().map(([, init]) => JSON.parse(init.body).key)
+    expect(sent).toEqual(['watchlist_columns'])
+  })
+
+  it('HP6 (review of #3357, b) the signed-in mark cleared: the record is not served, and is gone', () => {
+    publishPrefsUser('A')
+    armBoardSnapshot()
+    localStorage.removeItem('uct.signedIn.v1')
+    mount()
+    expect(api.provisional).toBe(false)
+    expect(localStorage.getItem(BOARD_SNAPSHOT_KEY)).toBeNull()
   })
 
   it('HP4 another member\'s record is never served', () => {

@@ -28,7 +28,10 @@ import { prefsUser, onPrefsUserChange } from './prefsSession'
 
 export const BOARD_SNAPSHOT_KEY = 'uct.boardSnapshot.v1'
 export const BOARD_SNAPSHOT_FLAG_KEY = 'uct.boardSnapshot'
-export const BOARD_SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
+// ⛔ (review of #3357, b) never older than the session it was written in could be: the session cookie lives
+// SESSION_COOKIE_MAX_AGE_MS (api/routers/auth.py `max_age=30 * 24 * 60 * 60`, auth_service SESSION_TTL_DAYS = 30)
+export const SESSION_COOKIE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
+export const BOARD_SNAPSHOT_MAX_AGE_MS = Math.min(7 * 24 * 60 * 60 * 1000, SESSION_COOKIE_MAX_AGE_MS)
 // the mark AuthContext writes (lib/bootFetch.js SIGNED_IN_HINT; restated as a literal so this leaf imports no boot module)
 const SIGNED_IN_MARK = 'uct.signedIn.v1'
 // a record past this is not written (localStorage is shared with every other cache of the page)
@@ -42,6 +45,9 @@ export const BOARD_SNAPSHOT_PREF_KEYS = Object.freeze([
   'charts_workspace_layout', 'charts_workspace_groups', 'charts_active_template',
   'charts_merged', 'charts_theme', 'charts_default_chart_widget', 'chart_settings', 'theme',
 ])
+const HELD_KEYS = new Set(BOARD_SNAPSHOT_PREF_KEYS)
+/** Is `key` one the record stands in for (the only keys a provisional board refuses to write)? */
+export function boardSnapshotHoldsKey(key) { return HELD_KEYS.has(key) }
 
 function safeStorage() {
   try { return typeof window !== 'undefined' ? window.localStorage : null } catch { return null }
@@ -109,6 +115,7 @@ export function readBoardSnapshot({ user = prefsUser(), storage = safeStorage(),
  *  usePreferences serves it while its cache is empty. Returns the armed record ({ user, rev, prefs }) or null. */
 export function armBoardSnapshot({ user = prefsUser(), storage = safeStorage(), now = Date.now() } = {}) {
   armed = null
+  listenOnce()
   if (user == null || !boardSnapshotEnabled(storage)) return null
   const r = readBoardSnapshot({ user, storage, now })
   if (!r) return null
@@ -118,12 +125,18 @@ export function armBoardSnapshot({ user = prefsUser(), storage = safeStorage(), 
   return armed
 }
 
-/** usePreferences, while its cache is empty: the armed board prefs, only for the member the page holds now. */
+/** usePreferences, while its cache is empty: the armed board prefs, only for the member the page holds now, and only
+ *  while this browser still holds the signed-in mark (cleared for any reason: the record goes). */
 export function provisionalBoardPrefs() {
   const a = armed
   if (!a) return null
   if (!sameId(a.user, prefsUser())) return null
+  if (!markSet(safeStorage())) { clearBoardSnapshot(); return null }
   return a.prefs
+}
+
+function markSet(storage) {
+  try { return storage?.getItem(SIGNED_IN_MARK) === '1' } catch { return false }
 }
 
 /** The armed record (diagnostics and the workspace's adopt-or-replace). */
@@ -149,6 +162,8 @@ function chartSettingsForRecord(raw) {
 export function writeBoardSnapshot({ user, prefs, docVersion = null, storage = safeStorage(), now = Date.now() } = {}) {
   if (user == null || !prefs || typeof prefs !== 'object') return false
   if (!boardSnapshotEnabled(storage)) return false
+  listenOnce()
+  if (!markSet(storage)) { clearBoardSnapshot(storage); return false }   // never written without the signed-in mark
   if (!sameId(user, prefsUser())) return false            // written only for the member the page holds now
   if (typeof prefs.charts_workspace_layout !== 'string') { clearBoardSnapshot(storage); return false }
   const out = {}
@@ -172,11 +187,24 @@ export function reconcileBoardSnapshot(id, storage = safeStorage()) {
 }
 
 // a member change inside the page (another tab signed in as someone else, a sign-out without a reload): the record is
-// disarmed, and deleted unless it is the new member's
-onPrefsUserChange((next, prev) => {
-  if (prev === undefined) return
-  reconcileBoardSnapshot(next)
-})
+// disarmed, and deleted unless it is the new member's; and another tab clearing the signed-in mark (or the whole storage)
+// deletes it. ⛔ (review of #3357, 3) REGISTERED LAZILY, on the first arm or write: a module-load registration made this
+// leaf (reached through usePreferences) a load-time registration of every graph that imports it, the member door's
+// worker graph included (memberDoorWorkerGraph.test.js, 5).
+let listening = false
+function listenOnce() {
+  if (listening) return
+  listening = true
+  onPrefsUserChange((next, prev) => {
+    if (prev === undefined) return
+    reconcileBoardSnapshot(next)
+  })
+  try {
+    window.addEventListener('storage', (e) => {
+      if (e.key === null || (e.key === SIGNED_IN_MARK && e.newValue !== '1')) clearBoardSnapshot()
+    })
+  } catch { /* no window */ }
+}
 
 /** Tests only. */
 export function __resetBoardSnapshotForTests() { armed = null }
