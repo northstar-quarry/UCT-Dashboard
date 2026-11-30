@@ -1004,6 +1004,17 @@
       ]
     },
     {
+      "key": "uct.etfSymbols.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Chart header: the ETF list remembered (the symbol menu knows a fund at first render)",
+      "files": [
+        "app/src/hooks/useEtfSymbols.js"
+      ]
+    },
+    {
       "key": "uct.indwarm.off",
       "store": "localStorage",
       "scope": "device-local",

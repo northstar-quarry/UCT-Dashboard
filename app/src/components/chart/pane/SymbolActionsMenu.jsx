@@ -16,7 +16,13 @@ import { createPortal } from 'react-dom'
 // keeps its exact box but is invisible, disabled, out of the tab order and hidden from assistive tech, with no menu.
 export default function SymbolActionsMenu({ children, styles, themeVars = null, label = 'More for this symbol', inert = false }) {
   const [openState, setOpen] = useState(false)
-  // an inert slot can hold no open menu (actions gone, or never known)
+  // an inert slot can hold no open menu (actions gone, or never known), and (review of #3413, N1) going inert CLOSES it:
+  // the menu does not reopen when actions come back (state adjusted in render, React's pattern for a prop change)
+  const [wasInert, setWasInert] = useState(inert)
+  if (wasInert !== inert) {
+    setWasInert(inert)
+    if (inert && openState) setOpen(false)
+  }
   const open = openState && !inert
   const [pos, setPos] = useState(null)
   const [target, setTarget] = useState(null)

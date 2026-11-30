@@ -7,6 +7,7 @@
 //   C2 the reserved caret is invisible and inert: disabled, out of the tab order, hidden from assistive tech, no menu,
 //      and a click opens nothing
 //   C3 a pane that is not a chart widget's (no slot asked for) and has no actions renders no caret, as before
+//   C4 (review of #3413, N1) open, then inert, then active again: closed
 import { render, cleanup, fireEvent } from '@testing-library/react'
 import { vi, test, expect, afterEach } from 'vitest'
 
@@ -67,4 +68,13 @@ test('C2 the reserved caret is invisible and inert', () => {
 test('C3 no slot asked for and no actions: no caret, as before', () => {
   const { container } = render(pane({ symbolActions: null }))
   expect(caret(container)).toBeNull()
+})
+
+test('C4 a menu open when the caret goes inert is closed when it comes back', () => {
+  const view = render(pane({ symbolActionsSlot: true, symbolActions: ACTIONS }))
+  fireEvent.click(caret(view.container))
+  expect(caret(view.container).getAttribute('aria-expanded'), 'NON-VACUITY: open').toBe('true')
+  view.rerender(pane({ symbolActionsSlot: true, symbolActions: null }))
+  view.rerender(pane({ symbolActionsSlot: true, symbolActions: ACTIONS }))
+  expect(caret(view.container).getAttribute('aria-expanded')).toBe('false')
 })
