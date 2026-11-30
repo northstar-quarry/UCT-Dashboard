@@ -26,6 +26,8 @@ GB = 1 << 30
 def _clean(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.delenv("WEB_WORKERS", raising=False)
+    # the rails below exercise the multi-process path itself; the gate has its own rail
+    monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", True)
     web_roles._mem_limit_cache.clear()
     web_roles._release_for_tests()
     yield
@@ -68,6 +70,32 @@ def test_the_count_never_exceeds_what_memory_carries(monkeypatch):
     assert web_roles.workers() == 5
 
 
+def test_web_workers_is_ignored_until_the_whole_topology_is_in_the_build(monkeypatch, caplog):
+    """THE GATE (review of #3344): on a build without the follower path and the shared limiter, WEB_WORKERS=4 must
+    run ONE process (N full lifespans = N schedulers, N vendor sockets, N snapshot writers), and say why."""
+    import logging
+    _limit(monkeypatch, None)
+    monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", False)
+    monkeypatch.setattr(web_roles, "_warned", [])
+    monkeypatch.setenv("WEB_WORKERS", "4")
+    with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        assert web_roles.workers() == 1
+        assert not web_roles.multiprocess() and web_roles.elect() == "solo"
+    assert "WEB_WORKERS=4 ignored" in caplog.text
+
+
+def test_the_gate_matches_what_this_build_contains():
+    """The constant is True only in a build that carries all three parts: the follower lifespan module, the follower
+    proxy and the shared route-policy store. Flipping it early (or leaving it on after one is removed) is red."""
+    import importlib.util
+    present = all(importlib.util.find_spec(m) is not None for m in (
+        "api.services.web_follower", "api.services.web_follower_proxy", "api.services.shared_rate_store"))
+    import re
+    src = open(web_roles.__file__, encoding="utf-8").read()       # the shipped constant, not the fixture's patch
+    shipped = re.search(r"^MULTIPROCESS_READY = (True|False)$", src, re.M).group(1) == "True"
+    assert shipped is present
+
+
 def test_the_single_process_takes_no_lock(monkeypatch, tmp_path):
     assert web_roles.elect() == "solo"
     assert not os.path.exists(os.path.join(str(tmp_path), ".web-leader.lock"))
@@ -90,6 +118,7 @@ def test_a_second_process_is_a_follower(monkeypatch, tmp_path):
         from api.services import web_roles
         import time
         web_roles._read_container_memory_bytes = lambda: None
+        web_roles.MULTIPROCESS_READY = True
         t0 = time.monotonic()
         role = web_roles.elect()
         print(role, round(time.monotonic() - t0, 3))
