@@ -5915,10 +5915,17 @@ function StockChartBody({
   // that mounts later takes the last width from its ref callback, inside the commit, as it inherited it before.
   // Rail: StockChart.lookbackPlacement.test.jsx.
   const priceAxisWRef = useRef('')          // the last published width ('' until the chart reports one)
+  // (review of #3428, N1) the width is REAL: above 0, or the right scale really is off (an axis-less chart still shows the
+  // toggle). A first 0-width report (the axis not laid out yet) must not mark the toggle at right:0 to jump ~30 px later
+  const priceAxisRealRef = useRef(false)
   const scaleToggleRef = useRef(null)
   const applyPriceAxisW = useCallback((el) => {
     const want = priceAxisWRef.current
     if (el && want && el.style.getPropertyValue('--price-axis-w') !== want) el.style.setProperty('--price-axis-w', want)
+    // (2026-11-30, zero shifts: the repeat document's scale toggle moved 4 px left, diag 46385090099) the element is
+    // drawn only once it carries the chart's own width: before it, its CSS fallback (56 px) placed it ~4 px off and the
+    // first published width moved it. `data-axis-w` says it has one (StockChart.module.css hides it until then)
+    if (el && want && priceAxisRealRef.current && !el.hasAttribute('data-axis-w')) el.setAttribute('data-axis-w', '')
   }, [])
   const scaleToggleRefCb = useCallback((el) => { scaleToggleRef.current = el; applyPriceAxisW(el) }, [applyPriceAxisW])
 
@@ -5940,6 +5947,9 @@ function StockChartBody({
       // scale (the hub's scrolling lookback bar, the scale toggle), so they read the chart's own answer instead of
       // guessing it. On those two, not on the wrapper: see `priceAxisWRef` above.
       priceAxisWRef.current = `${Math.round(aw)}px`
+      let axisOff = false
+      try { axisOff = chart.priceScale('right').options?.().visible === false } catch { /* no right axis */ }
+      priceAxisRealRef.current = aw > 0 || axisOff
       applyPriceAxisW(rangeBarRef.current)
       applyPriceAxisW(scaleToggleRef.current)
     }
