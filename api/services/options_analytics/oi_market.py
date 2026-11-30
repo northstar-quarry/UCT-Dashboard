@@ -33,6 +33,7 @@ import threading
 import time
 from typing import Optional
 
+from api.services import jobs_split
 from api.services.options_analytics import oi_change as oic
 
 MAX_ROWS = 50
@@ -58,6 +59,8 @@ def reset() -> None:
     global _held, _inflight, _failed, builds_started
     with _lock:
         _held, _inflight, _failed, builds_started = None, None, None, 0
+    global _awaiting
+    _awaiting = None
 
 
 def _key(pair: dict) -> tuple:
@@ -228,14 +231,103 @@ def _build_bg(pair: dict) -> None:
     try:
         out = build(pair)
         _save(out)
+        if jobs_split.in_jobs_process:
+            _clear_jobs_failure()
         with _lock:
             _held, _failed = out, None
     except Exception as e:  # noqa: BLE001 -- held by name for ERROR_HOLD_S, then tried again
+        if jobs_split.in_jobs_process:
+            _mark_jobs_failure(key, type(e).__name__)
         with _lock:
             _failed = (key, time.monotonic(), type(e).__name__)
     finally:
         with _lock:
             _inflight = None
+
+
+#: The jobs move-out, stage 2 (api/services/jobs_split.py): this task's name in WEB_JOBS_MOVED.
+JOB_NAME = "options_oi_market"
+#: While the jobs process builds the lists, how long a reader waits for the persisted lists of a pair it sees before
+#: it builds them itself (review of #3484, G1: a jobs process that is alive but never persists must not leave the
+#: list `computing` forever). The jobs process looks every JOBS_LOOP_S (300 s), the per-stock pair re-lists every
+#: oi_change.RECHECK_S (600 s), and a build takes seconds: 900 s is past all three. A jobs-side failure marker for
+#: the pair ends the wait at once.
+PRODUCER_GRACE_S = 900.0
+_awaiting: Optional[tuple] = None        # (pair key, monotonic seconds this process first saw it with no lists)
+
+
+def _failure_marker() -> Optional[str]:
+    d = _persist_dir()
+    return None if d is None else os.path.join(d, "_jobs_failed.json")
+
+
+def _mark_jobs_failure(key: tuple, error: str) -> None:
+    """The jobs process's build failed for `key`: say so where the readers look (never raises)."""
+    p = _failure_marker()
+    if p is None:
+        return
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        tmp = f"{p}.tmp-{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"session": key[0], "prior_session": key[1], "error": error}, f)
+        os.replace(tmp, p)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _clear_jobs_failure() -> None:
+    p = _failure_marker()
+    if p is not None:
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def _jobs_failed(key: tuple) -> bool:
+    p = _failure_marker()
+    if p is None:
+        return False
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        return (d.get("session"), d.get("prior_session")) == tuple(key)
+    except Exception:  # noqa: BLE001 - no marker, or a torn one: not a failure
+        return False
+
+
+def _producer_overdue(key: tuple, now: float) -> bool:
+    """This process builds the lists itself: the jobs process failed this pair, or left it unpersisted too long."""
+    global _awaiting
+    if _awaiting is None or _awaiting[0] != key:
+        _awaiting = (key, now)
+    if _jobs_failed(key):
+        return True
+    return now - _awaiting[1] >= PRODUCER_GRACE_S
+#: In the jobs process: the first look after its start, then one every JOBS_LOOP_S (a new pair appears once a session;
+#: a look with the lists held is one listing check, `held`).
+JOBS_FIRST_S = 120.0
+JOBS_LOOP_S = 300.0
+
+
+def start_in_jobs() -> None:
+    """The jobs process's starter: `warm()` on its own thread, now and every JOBS_LOOP_S (it builds and persists)."""
+    def _loop():
+        time.sleep(JOBS_FIRST_S)
+        while True:
+            try:
+                print(f"[web-jobs] OIC market lists: {warm()}", flush=True)
+            except Exception as e:  # noqa: BLE001 - the next look tries again
+                print(f"[web-jobs] OIC market lists failed: {type(e).__name__}: {e}", flush=True)
+            time.sleep(JOBS_LOOP_S)
+
+    threading.Thread(target=_loop, name="web-jobs-oi-market", daemon=True).start()
+
+
+def start_on_leader() -> None:
+    """The leader's start after a hand-back: the boot warm it skipped, on its own thread (it may wait on the pair)."""
+    threading.Thread(target=warm, name="oi-market-handback-warm", daemon=True).start()
 
 
 def warm(*, store=None, wait_s: Optional[float] = None) -> str:
@@ -272,7 +364,7 @@ def normalize(view: Optional[str], side: Optional[str]) -> tuple:
 def market_change(view: Optional[str] = None, side: Optional[str] = None, *, store=None) -> dict:
     """REQUEST PATH: the held lists at once, never a scan. `status`: ok | computing | unavailable |
     no_sessions | one_session (the last two from the per-stock pair, said the same way)."""
-    global _held, _inflight, builds_started
+    global _held, _inflight, builds_started, _awaiting
     v, sd = normalize(view, side)
     base = {"view": v, "side": sd, "source": oic.SOURCE, "coverage": "Every underlying in the options log's "
             "screen files: " + oic.COVERAGE, "max_rows": MAX_ROWS}
@@ -287,11 +379,19 @@ def market_change(view: Optional[str] = None, side: Optional[str] = None, *, sto
             with _lock:
                 if _held is None or (_held["session"], _held["prior_session"]) != key:
                     _held = loaded
+    produce = jobs_split.produces_here(JOB_NAME)
+    if not produce:
+        if _held is not None and (_held["session"], _held["prior_session"]) == key:
+            _awaiting = None
+        else:
+            produce = _producer_overdue(key, now)
     with _lock:
         held = _held if _held is not None and (_held["session"], _held["prior_session"]) == key else None
         failed = _failed if (_failed and _failed[0] == key and now - _failed[1] < ERROR_HOLD_S) else None
         stale = _held if held is None else None
-        if held is None and _inflight is None and failed is None:
+        # The jobs move-out, stage 2: while the jobs process builds the lists (WEB_JOBS_MOVED), this process only
+        # loads what it persisted (`_load` above) and never starts a scan; it says `computing` until the file is there.
+        if held is None and _inflight is None and failed is None and produce:
             _inflight = key
             builds_started += 1
             threading.Thread(target=_build_bg, args=(pair,), daemon=True, name="options-oi-market").start()

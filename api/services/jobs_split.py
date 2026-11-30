@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from typing import Optional
 
 _log = logging.getLogger("uvicorn.error")
@@ -27,8 +28,22 @@ ENV_ON = "WEB_JOBS_PROCESS"
 ENV_MOVED = "WEB_JOBS_MOVED"
 
 #: name -> (starter as "module:function", why it may run outside the leader). A starter takes no arguments, returns at
-#: once (it starts its own thread or loop) and never imports api.main.
-MOVABLE: dict[str, tuple[str, str]] = {}
+#: once (it starts its own thread or loop) and never imports api.main. A task joins only with its reader proven: every
+#: request-side reader reads what the producer PERSISTS, never only what it holds in memory (stage 2 rails,
+#: tests/test_web_jobs_process.py).
+MOVABLE: dict[str, tuple[str, str]] = {
+    "flow_conviction_refresh": (
+        "api.flow_summary:start_warmer_if_enabled",
+        "the conviction board's 45 s warmer: it persists every board to FLOW_CONVICTION_CACHE_FILE, and the "
+        "request path reads that file when the producer is elsewhere (computes itself only if it goes stale)"),
+    "options_oi_market": (
+        "api.services.options_analytics.oi_market:start_in_jobs",
+        "the OIC market lists' pair scan: it persists every build (OI_MARKET_PERSIST_DIR, #3468), and the request "
+        "path loads that file and never starts a scan while the producer is elsewhere"),
+}
+
+#: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
+in_jobs_process = False
 
 _warned: set = set()
 _warn_lock = threading.Lock()
@@ -60,12 +75,20 @@ def moved() -> list[str]:
 
 
 def leader_runs(name: str) -> bool:
-    """The leader (or the single process) starts `name` unless the jobs process has it."""
-    return name not in moved()
+    """The leader (or the single process) runs `name` unless the jobs process has it; and ALSO once the tasks were
+    handed back (`handed_back()`: the supervisor gave up, or the leader took the jobs lock after it stayed free)."""
+    return name not in moved() or handed_back()
 
 
 def jobs_runs(name: str) -> bool:
-    return name in moved()
+    return name in moved() and not handed_back()
+
+
+def produces_here(name: str) -> bool:
+    """Whether THIS process produces task `name`: the jobs process for what it took, every other process (the leader,
+    a follower, the single process) for what it did not. A request-side reader that is not the producer reads what the
+    producer persisted and never starts the work itself."""
+    return jobs_runs(name) if in_jobs_process else leader_runs(name)
 
 
 def starter(name: str):
@@ -83,12 +106,8 @@ def lock_path() -> str:
     return os.path.join(os.environ.get("DATA_DIR", "/data"), ".web-jobs.lock")
 
 
-def take_lock(path: Optional[str] = None) -> bool:
-    """Take the jobs lock without waiting; the handle stays open for the life of the process."""
-    global _lock_fh
-    if _lock_fh is not None:
-        return True
-    p = path or lock_path()
+def _try_flock(p: str):
+    """The jobs lock's file, locked without waiting, or None when another process holds it."""
     os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
     fh = open(p, "a+b")
     try:
@@ -101,13 +120,163 @@ def take_lock(path: Optional[str] = None) -> bool:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         fh.close()
+        return None
+    return fh
+
+
+def take_lock(path: Optional[str] = None, wait_s: float = 0.0) -> bool:
+    """Take the jobs lock (retrying up to `wait_s`, so the leader's brief probe never turns a start away); the handle
+    stays open for the life of the process. Whoever holds it runs the moved tasks: the jobs process, or the leader
+    after a hand-back. Never both."""
+    global _lock_fh
+    if _lock_fh is not None:
+        return True
+    p = path or lock_path()
+    deadline = time.monotonic() + max(0.0, wait_s)
+    while True:
+        fh = _try_flock(p)
+        if fh is not None:
+            _lock_fh = fh
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+
+
+def lock_free(path: Optional[str] = None) -> bool:
+    """A non-blocking probe: True when NO process holds the jobs lock (taken and released at once). False in the
+    process that holds it."""
+    if _lock_fh is not None:
         return False
-    _lock_fh = fh
+    fh = _try_flock(path or lock_path())
+    if fh is None:
+        return False
+    fh.close()                                   # closing the handle releases the lock (flock and msvcrt alike)
+    return True
+
+
+# ── the hand-back (stage 2; review of #3480, S1): a task named in WEB_JOBS_MOVED never stays OFF at runtime ────────
+#: The leader takes the moved tasks back when the supervisor wrote `.web-jobs.gaveup`, or when the jobs lock stayed
+#: free this long. It must outlast the longest legitimate gap with no holder: the supervisor's longest backoff (60 s)
+#: plus a child's spawn and imports (allowed 30 s). A plain "free right now" probe is true during every boot and every
+#: restart backoff, and the leader would then run the task beside the child that comes back.
+HANDBACK_FREE_S = 120.0
+HANDBACK_POLL_S = 5.0
+
+_handbacks: dict = {}                            # name -> the leader-side start for that task
+_handback_lock = threading.Lock()
+_watch_started = False
+took_over = False                                # read by the tests
+
+
+def gaveup_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), ".web-jobs.gaveup")
+
+
+def handback_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), ".web-jobs.handback")
+
+
+def handed_back() -> bool:
+    """The moved tasks are back on the leader for the rest of this deploy (a marker file: every process reads it)."""
+    return os.path.exists(gaveup_path()) or os.path.exists(handback_path())
+
+
+def _touch(p: str, text: str) -> None:
+    try:
+        os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+        tmp = f"{p}.tmp-{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, p)
+    except OSError as e:
+        _log.warning("[jobs-split] could not write %s: %s", p, e)
+
+
+def mark_gave_up(reason: str) -> None:
+    """The supervisor's last word: its child will not be restarted, so the leader takes the tasks back."""
+    _touch(gaveup_path(), f"{time.time():.0f} {reason}\n")
+
+
+def clear_markers() -> None:
+    """serve_dual's parent, before any worker starts: a new deploy starts with the tasks where WEB_JOBS_MOVED says."""
+    for p in (gaveup_path(), handback_path()):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def on_handback(name: str, start) -> None:
+    """Register the leader's own start for task `name`, run once if the task is handed back."""
+    with _handback_lock:
+        _handbacks[name] = start
+
+
+def take_over(reason: str) -> bool:
+    """The leader takes the moved tasks back. It takes the jobs lock FIRST, so no jobs process can run them beside it,
+    then or later; writes the marker every process reads; then starts each registered task. False, and nothing
+    started, while a jobs process still holds the lock."""
+    global took_over
+    if not take_lock():
+        return False
+    _touch(handback_path(), f"{time.time():.0f} pid={os.getpid()} {reason}\n")
+    took_over = True
+    _log.warning("[jobs-split] the leader takes back %s: %s", moved(), reason)
+    with _handback_lock:
+        starts = [(n, _handbacks[n]) for n in moved() if n in _handbacks]
+    for name, start in starts:
+        try:
+            start()
+        except Exception as e:  # noqa: BLE001 - one task's failure never stops the others
+            _log.warning("[jobs-split] %s failed to start on the leader: %s: %s", name, type(e).__name__, e)
+    return True
+
+
+def watch_once(state: dict, now: Optional[float] = None) -> bool:
+    """One look by the leader's watch (every HANDBACK_POLL_S). True once the tasks were taken back."""
+    now = time.monotonic() if now is None else now
+    if not moved() or took_over:
+        return took_over
+    if os.path.exists(gaveup_path()):
+        return take_over("the supervisor gave up")
+    if not lock_free():
+        state["free_since"] = None
+        return False
+    if state.get("free_since") is None:
+        state["free_since"] = now
+    if now - state["free_since"] >= HANDBACK_FREE_S:
+        return take_over(f"no jobs process held the lock for {HANDBACK_FREE_S:.0f} s")
+    return False
+
+
+def start_handback_watch() -> bool:
+    """The LEADER only (api/main.py, beside the scheduler): watch for a jobs process that is gone. Nothing when no
+    task is moved."""
+    global _watch_started
+    if not moved() or _watch_started:
+        return False
+    _watch_started = True
+
+    def _loop():
+        state: dict = {}
+        while True:
+            time.sleep(HANDBACK_POLL_S)
+            try:
+                if watch_once(state):
+                    return
+            except Exception as e:  # noqa: BLE001 - the watch never dies on one bad look
+                _log.warning("[jobs-split] hand-back watch: %s: %s", type(e).__name__, e)
+
+    threading.Thread(target=_loop, name="web-jobs-handback", daemon=True).start()
     return True
 
 
 def _release_for_tests() -> None:
-    global _lock_fh
+    global _lock_fh, took_over, _watch_started
+    took_over = False
+    _watch_started = False
+    _handbacks.clear()
     if _lock_fh is not None:
         try:
             _lock_fh.close()
