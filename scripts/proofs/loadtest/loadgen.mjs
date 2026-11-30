@@ -85,7 +85,16 @@ async function get(acct, path, ep, { stream = false, signal } = {}) {
   const t0 = performance.now(), wall = Date.now()
   const rec = { t: wall, step: curStep, ep, st: null, ttfb: null, ms: null, srv: null, edge: null, err: null }
   try {
-    const res = await fetch(BASE + path, { headers: { 'user-agent': UA, accept: stream ? 'text/event-stream' : 'application/json, */*', cookie: cookieFor(acct.jar, path.split('?')[0]) }, signal, redirect: 'manual' })
+    const go = () => fetch(BASE + path, { headers: { 'user-agent': UA, accept: stream ? 'text/event-stream' : 'application/json, */*', cookie: cookieFor(acct.jar, path.split('?')[0]) }, signal, redirect: 'manual' })
+    let res
+    try { res = await go() } catch (e) {
+      // (dry run 46507078176: 5 'fetch failed' at ~25 ms) a pooled keep-alive socket the far side had already closed: a
+      // browser retries an idempotent GET once on a fresh connection, so this does too, and records that it did
+      const code = (e && e.cause && (e.cause.code || e.cause.name)) || ''
+      if (e && e.name === 'AbortError') throw e
+      rec.retry = String(code || (e && e.message) || 'fetch failed').slice(0, 40)
+      res = await go()
+    }
     rec.st = res.status; rec.ttfb = Math.round(performance.now() - t0)
     rec.srv = res.headers.get('server-timing'); rec.edge = res.headers.get('x-bars-edge') || res.headers.get('x-bars-served-by')
     const ctype = res.headers.get('content-type') || ''
@@ -99,7 +108,7 @@ async function get(acct, path, ep, { stream = false, signal } = {}) {
     record(rec)
     return { res, rec, body, json: /json/.test(ctype) && res.ok ? (() => { try { return JSON.parse(Buffer.from(body).toString('utf8')) } catch { return null } })() : null }
   } catch (e) {
-    rec.ms = Math.round(performance.now() - t0); rec.err = String(e && e.name === 'AbortError' ? 'aborted' : (e && e.message) || e).slice(0, 80)
+    rec.ms = Math.round(performance.now() - t0); rec.err = String(e && e.name === 'AbortError' ? 'aborted' : `${(e && e.message) || e}${e && e.cause ? ' (' + (e.cause.code || e.cause.message || '') + ')' : ''}`).slice(0, 100)
     if (rec.err !== 'aborted') record(rec)
     return { rec }
   }
@@ -217,7 +226,15 @@ async function member(id, acct, startAt) {
   await flip(m, pick(m.wl))
   while (!aborting && Date.now() < END) {
     const burstEnd = Date.now() + between(...PACE.burst)
-    while (!aborting && Date.now() < Math.min(burstEnd, END)) { await sleep(between(...PACE.flip)); await flip(m, rnd() < 0.8 ? pick(m.wl) : pick(UNIVERSE)) }
+    // OPEN LOOP (dry run 46507078176: awaiting each flip let a slow web set the pace, 2.2 req/s a member, not 3): a member
+    // presses the next key on their own clock, whether or not the last chart's reads have finished; at most 3 flips of one
+    // member in flight (a member does not out-type a frozen screen forever), and the waits are recorded as 'flip-skipped'
+    while (!aborting && Date.now() < Math.min(burstEnd, END)) {
+      await sleep(between(...PACE.flip))
+      if ((m.inflight || 0) >= 3) { streamLog.push({ t: Date.now(), step: curStep, m: m.id, kind: 'member', ev: 'flip-skipped' }); continue }
+      m.inflight = (m.inflight || 0) + 1
+      flip(m, rnd() < 0.8 ? pick(m.wl) : pick(UNIVERSE)).finally(() => { m.inflight-- })
+    }
     await sleep(between(...PACE.watch))
   }
   pctl.abort(); if (m.barsCtl) m.barsCtl.abort()
