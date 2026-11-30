@@ -88,9 +88,9 @@ the fix. If such a fix must add reader code, the same PR adds one entry per grow
 array:
 
 ```json
-{ "file": "app/src/agent/deixis.js", "metric": "alternatives", "delta": 2,
+{ "file": "app/src/agent/spatialCheck.js", "metric": "alternatives", "delta": 2,
   "reason": "safety: 'not the one I clicked' must exclude the click (wrong-chart write #3101); the model plan cannot see the click",
-  "approvedBy": "AUDIT", "pr": 3120 }
+  "approvedBy": "AUDIT", "pr": 3120, "expires": "2026-12-31" }
 ```
 
 Each field has a rule:
@@ -102,7 +102,30 @@ Each field has a rule:
 - **`approvedBy`:** exactly `"AUDIT"` or `"owner"`. AUDIT verifies it in review. An entry that names AUDIT without
   AUDIT's GO is a review NO-GO.
 - **`pr`:** the PR number.
+- **`expires`:** required, a real date (`YYYY-MM-DD`). An exception is temporary debt. After that day the entry is
+  rejected: its delta stops applying, so the grown metric turns the rail red until the code is retired and the ceiling
+  ratcheted down, or the exception is re-approved with a new date.
 - **`date` and `note`:** optional.
+
+**deixis.js is closed** (anti-creep, AUDIT 11-29; the record is the P0.2 freeze-debt and retirement plan):
+
+- an exception on `app/src/agent/deixis.js` needs `"approvedBy": "owner"`; AUDIT alone is rejected;
+- no NEW exception on deixis.js: only a PR on `phraseFreeze.js` `DEIXIS_GRANDFATHERED` may hold one (today #3303,
+  expiring no later than 2026-12-21). Adding a PR to that list is a rail change that AUDIT and the owner review.
+
+**A hard maximum for deixis.js and routing.js** (`HARD_MAX` in `phraseFreeze.js`, AUDIT 11-29):
+
+| File | lines | literals | alternatives | routing metrics |
+|---|---|---|---|---|
+| `app/src/agent/deixis.js` (its pre-#3303 ceilings) | 1199 | 660 | 1515 | — |
+| `app/src/agent/routing.js` (its ratcheted ceilings on master, 2026-11-29) | 537 | 520 | 2176 | groups 56, words 273, wordAlternatives 2189, registeredWords 567, registeredWordAlternatives 18393 |
+
+- An INIT or re-init (`PHRASE_FREEZE_INIT=1`, or any write of the baseline) can never set a ceiling for these files above
+  their `HARD_MAX`: the write is refused (`nextCeilings`). A ratchet only lowers, so it never trips it.
+- A baseline whose ceiling for either file is above `HARD_MAX` (hand-edited, or re-initialised) fails the rail.
+- Exceptions still apply **on top** of the ceiling, within their expiry (today #3303's grandfathered deixis.js ones). The
+  cap bounds the ceiling, not an approved, temporary delta.
+- Raising `HARD_MAX` is a rail change (a test pins its values), reviewed by AUDIT and the owner.
 
 A malformed entry fails the rail, so it never applies silently.
 
