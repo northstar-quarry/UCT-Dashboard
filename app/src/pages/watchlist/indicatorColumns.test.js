@@ -35,7 +35,7 @@ describe('a cell', () => {
 
   test('a value that is not a finite number is never shown as one', () => {
     expect(cellView({ state: 'value', value: null, t: 'x' }).v).toBe(null)
-    expect(cellView(undefined)).toEqual({ v: null, t: '—', title: 'Not computed yet' })
+    expect(cellView(undefined)).toEqual({ v: null, t: '-', title: 'Not computed yet' })
   })
 })
 

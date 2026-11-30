@@ -26,7 +26,7 @@ export function indicatorKeysOf(order) {
 
 /** A number as a column shows it: enough digits to read, never a rounded-away sign. */
 export function formatIndicatorValue(v) {
-  if (!Number.isFinite(v)) return '—'
+  if (!Number.isFinite(v)) return '-'
   const a = Math.abs(v)
   const digits = a >= 1000 ? 0 : a >= 100 ? 1 : a >= 1 ? 2 : 4
   return v.toFixed(digits)
@@ -34,7 +34,7 @@ export function formatIndicatorValue(v) {
 
 /** One server cell → the Watchlist's `{v, t, title}`. */
 export function cellView(cell) {
-  if (!cell || typeof cell !== 'object') return { v: null, t: '—', title: 'Not computed yet' }
+  if (!cell || typeof cell !== 'object') return { v: null, t: '-', title: 'Not computed yet' }
   if (cell.state === 'value' && Number.isFinite(cell.value)) {
     return { v: cell.value, t: formatIndicatorValue(cell.value), title: `On the ${cell.t} close` }
   }
@@ -44,7 +44,7 @@ export function cellView(cell) {
   if (cell.state === 'refused') {
     return { v: null, t: cell.word || 'Refused', title: cell.why || cell.reason || 'Not computed' }
   }
-  return { v: null, t: '—', title: 'Not computed' }
+  return { v: null, t: '-', title: 'Not computed' }
 }
 
 /** The server's `{key: {label, refused?, cells}}` → `scanColumns` entries for `keys`, over `syms`. */
