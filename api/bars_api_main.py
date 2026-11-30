@@ -727,11 +727,13 @@ def _build_app() -> FastAPI:
 
     @app.post("/internal/wm-finalize/start")
     def wm_finalize_start(request: Request, symbols: str = Query(default=""), digests: str = Query(default=""),
-                          _svc: dict = Depends(require_bars_service)):
+                          plan_digest: str = Query(default=""), _svc: dict = Depends(require_bars_service)):
         fwd = _reseal(request, "POST", f"/internal/wm-finalize/start?{request.url.query}")
         if fwd is not None:
             return fwd
         from api.services import wm_finalize
+        if plan_digest:
+            return wm_finalize.start_stored(plan_digest)
         return wm_finalize.start([s.strip().upper() for s in symbols.split(",") if s.strip()],
                                  [d.strip() for d in digests.split(",") if d.strip()])
 

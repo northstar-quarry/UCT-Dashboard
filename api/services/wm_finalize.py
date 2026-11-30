@@ -20,10 +20,12 @@ import hashlib
 import json
 import logging
 import threading
+import time
 from typing import Optional, Sequence
 
 _log = logging.getLogger(__name__)
 TFS = ("W", "M")
+YIELD_S = 0.01
 _state: dict = {"plan": None, "run": None, "running": False}
 _busy = threading.Lock()
 
@@ -77,13 +79,18 @@ def plan(symbols: Optional[Sequence[str]] = None, limit: Optional[int] = None, *
             for tf, rows in p["tfs"].items():
                 tot["rows"][tf] += len(rows)
             per.append(p)
-    return {"totals": tot, "symbols": per}
+    pairs = sorted((p["sym"], p["digest"]) for p in per if p.get("digest"))
+    # (review N1 of #3426) ONE approvable identity for the whole plan: start(plan_digest=) runs exactly this plan
+    plan_digest = hashlib.sha1(json.dumps(pairs, separators=(",", ":")).encode()).hexdigest()[:16] if pairs else None
+    return {"totals": tot, "symbols": per, "plan_digest": plan_digest}
 
 
 def run(symbols: Sequence[str], digests: Sequence[str], *, plan_one=None, write=None) -> dict:
     """WRITE: each symbol re-planned; only an approved digest is written, through the overlay's undo-logged write."""
     from api.services import bars_api_roles, bars_fetch
     bars_api_roles.leader_only("wm finalize")
+    if not bars_fetch._wm_back_write_enabled():
+        return {"refused": "BARS_WM_BACK_WRITE=0"}            # (review N3 of #3426) the switch is off: nothing runs
     plan_one = plan_one or plan_symbol
     write = write or bars_fetch._wm_write
     approved = {d for d in digests if d}
@@ -105,6 +112,7 @@ def run(symbols: Sequence[str], digests: Sequence[str], *, plan_one=None, write=
             bars_fetch.cache.delete_prefix(f"bars_{p['sym']}_")
         except Exception:  # noqa: BLE001
             pass
+        time.sleep(YIELD_S)                                     # (review N2) a breath between symbols for the leader
     _log.warning("[wm-finalize] written=%d skipped=%d", len(res["written"]), len(res["skipped"]))
     return res
 
@@ -137,6 +145,16 @@ def start(symbols: Sequence[str], digests: Sequence[str]) -> dict:
     if not symbols or not digests:
         return {"refused": "symbols and digests are required (plan first)"}
     return _background("run", lambda: _state.__setitem__("run", run(symbols, digests)))
+
+
+def start_stored(plan_digest: str) -> dict:
+    """(review N1 of #3426) Run the STORED plan, approved by its own `plan_digest` (no symbol list in the query): each
+    symbol is still re-planned, and only its unchanged digest is written."""
+    stored = _state.get("plan") or {}
+    if not plan_digest or stored.get("plan_digest") != plan_digest:
+        return {"refused": "plan_digest does not match the stored plan (plan first)"}
+    pairs = [(p["sym"], p["digest"]) for p in stored.get("symbols", []) if p.get("digest")]
+    return start([s for s, _d in pairs], [d for _s, d in pairs])
 
 
 def status() -> dict:

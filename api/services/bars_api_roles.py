@@ -789,6 +789,9 @@ class _LeaderHandler(BaseHTTPRequestHandler):
                 except ValueError:
                     return self._reply(400, {"detail": "bad limit"})
                 return self._reply(200, wm_finalize.start_plan(syms or None, limit if limit > 0 else None))
+            pd = (q.get("plan_digest") or [""])[0].strip()
+            if pd:
+                return self._reply(200, wm_finalize.start_stored(pd))
             digs = [d.strip() for d in (q.get("digests") or [""])[0].split(",") if d.strip()]
             return self._reply(200, wm_finalize.start(syms, digs))
         if path in ("/internal/reseal-cleanup/plan", "/internal/reseal-cleanup/start", "/internal/reseal-cleanup/stop"):

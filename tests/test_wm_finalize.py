@@ -42,3 +42,23 @@ def test_an_up_to_date_symbol_plans_nothing(store, monkeypatch, clock, leader):
     clock(2026, 11, 28, 12, 0)
     _seed_through("W", FRI, monkeypatch)
     assert "digest" not in wf.plan_symbol("AAA")
+
+
+def test_N3_the_run_refuses_while_the_back_write_switch_is_off(monkeypatch, leader):
+    monkeypatch.setenv("BARS_WM_BACK_WRITE", "0")
+    assert wf.run(["AAA"], ["x" * 16]) == {"refused": "BARS_WM_BACK_WRITE=0"}
+
+
+def test_N1_the_stored_plan_is_started_by_its_own_digest(store, monkeypatch, clock, leader):
+    clock(2026, 11, 28, 12, 0)
+    daily, derived, stored = _seed_through("W", FRI, monkeypatch)
+    _partialize("AAA", "W", 20261113)
+    pl = wf.plan(["AAA"])
+    assert pl["plan_digest"]
+    wf._state["plan"] = pl
+    started = []
+    monkeypatch.setattr(wf, "start", lambda syms, digs: started.append((syms, digs)) or {"started": "run"})
+    assert wf.start_stored("0" * 16)["refused"]
+    assert wf.start_stored(pl["plan_digest"]) == {"started": "run"}
+    assert started == [(["AAA"], [pl["symbols"][0]["digest"]])]
+    wf._state["plan"] = None
