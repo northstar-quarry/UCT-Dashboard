@@ -1622,9 +1622,10 @@ export const RISE_RETRY_POLLS = Object.freeze([1, 4, 16])
  * rows the server's window did not re-read (a deep history_changed_from, a window that failed, was refused or came back
  * short) vanished. With `older` = the held rows older than everything `out` carries and `floor` = riseKeepFloor
  * (history_changed_from when the claim speaks for this copy, else -Infinity):
- *   • COVERED (no held row from the floor on lies outside `out`), or a CLAIMED rise whose staged window came back
- *     SHORTER than asked (the server holds nothing older: the held rows from the floor on it did not return are rows it no
- *     longer holds; review N1: never for an unclaimed rise, a delete at the head must not survive): the server-proven span
+ *   • COVERED (no held row from the floor on lies outside `out`), or a CLAIMED rise whose staged window the server says
+ *     is EXHAUSTED (`window_complete === true`, bars_fetch: nothing older exists before the cutoff; a short length alone
+ *     or an absent field proves nothing) — the held rows from the floor on it did not return are rows it no longer
+ *     holds; review N1: never for an unclaimed rise, a delete at the head must not survive — the server-proven span
  *     lands — `out` plus the held rows strictly older than the floor (unchanged by definition) — under the new rev;
  *   • otherwise the rise is STAGED: the held frame stays (the held rows below the answer, the answer on top) under the
  *     OLD history_rev / epoch, so nothing is trusted as the new history with rows it never re-read; held seals over rows
@@ -1634,9 +1635,10 @@ export const RISE_RETRY_POLLS = Object.freeze([1, 4, 16])
  *     such reads stayed uncovered, or at once when the network knows one window can never cover it (`action.riseEnd`:
  *     the held span is deeper than STAGE_DEEP_MAX_BARS rows). The answer and its window land under the new rev; the held
  *     rows older than the window stay, short window or full, on PROOF at the seam (an unproven seam stays staged): a
- *     short window says the server holds nothing older, never that the held rows are gone (2026-11-30, hl4). Never the
- *     answer alone. A CLAIMED rise never ends uncovered: it stays
- *     staged (bounded by the backoff) until a window reaches its floor;
+ *     short window says the server holds nothing older, never that the held rows are gone (2026-11-30, hl4); under a
+ *     window the server says is COMPLETE, only the rows it once served (at or after restFrom) go (review of #3448, R1).
+ *     Never the answer alone. A CLAIMED rise never ends uncovered: it stays staged (bounded by the backoff) until a window
+ *     reaches its floor; one deeper than a window is PAGED there (network `_floorPager`);
  *   • a staged frame joins rows that MAY have changed only on PROOF at the seam (the held row at the oldest new bar,
  *     closes within BASIS_EPS: #3170, a 0.99 re-basing is never glued). Without it the held frame stays whole and only
  *     the answer's rows NEWER than the held newest row land on it (review B2: the tail never freezes).
@@ -1655,8 +1657,10 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
   const claimed = finite(floor)
   const gap = older.some((b) => b.t >= floor)
   const win = joinedDeeper ? action.deeper?.json : null
-  const exhausted = !!win && finite(action.deeper.asked) && Array.isArray(win.bars) && win.bars.length < action.deeper.asked
-    && win.filling !== true
+  // ⛔ (follow-up of #3438) EXHAUSTED ONLY ON THE SERVER'S WORD: `window_complete === true` (bars_fetch, the to= window's
+  // signal: a final fill, nothing cut, fewer rows than asked). A short length alone is a window still filling, proven by
+  // its count, or cut at a gap; an answer without the field (an older server) is not exhausted either
+  const exhausted = !!win && win.window_complete === true
   const clip = (spans, lim) => (spans || []).filter((sp) => sp[0] < lim).map((sp) => Object.freeze([sp[0], Math.min(sp[1], lim)]))
   const restFrom = state.restFrom == null ? out.restFrom : Math.min(state.restFrom, out.restFrom ?? Infinity)
   const depthFloor = Math.max(out.depthFloor || 0, state.depthFloor || 0)
@@ -1668,8 +1672,8 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
   // ⛔ (review of #3448, R1) WHAT A COMPLETE WINDOW MAY DROP. `window_complete === true` (the server: nothing older exists
   // before its cutoff) proves gone only the held rows the SERVER once served: those at or after the entry's `restFrom`
   // (the oldest row any answer or server window carried) and older than the window. Rows below `restFrom` came from the
-  // lake or a device copy and stay. Without the signal nothing older is dropped (the END below keeps it all).
-  const complete = !!win && win.window_complete === true
+  // lake or a device copy and stay. Without the signal nothing older is dropped (the END below keeps it all). (`exhausted`
+  // above IS that signal: #3445.)
   const served = finite(state.restFrom) ? state.restFrom : Infinity
   if (!gap || (exhausted && claimed)) {
     const kept = older.filter((b) => b.t < floor || (exhausted && b.t < served))
@@ -1691,8 +1695,8 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
   // short one, review N1 of #3438; superseded by this owner rule.)
   // R1: under a COMPLETE window the server-served rows older than it are gone; the rest (below restFrom) stay. Without the
   // signal every held row older than the window stays, at a proven seam.
-  if (ending && (complete || seamProven())) {
-    const keep = complete ? older.filter((b) => b.t < served) : older
+  if (ending && (exhausted || seamProven())) {
+    const keep = exhausted ? older.filter((b) => b.t < served) : older
     const glued = !keep.length ? out.bars : out.bars.length ? prependOlder(out.bars, keep) : keep
     if (glued === out.bars) return out
     return finalize(out, { bars: Object.freeze(glued), restFrom, depthFloor }, ctx)

@@ -1264,6 +1264,8 @@ _SHARE_STATUS = {"not-found": 404, "revoked": 410, "gone": 410,
                  "taken-down": 403, "listing-limit": 409,
                  # ⭐ G12: a credit line outside what a byline may hold
                  "credit": 400,
+                 # G14: it reads the member's own journal (`member_own_data.definition_refusal`)
+                 "own-data": 403,
                  # ⭐ STUDIO R6: over the library's load budget (`load_budget`), measured
                  # by the server at listing. A conflict the owner resolves by simplifying.
                  "load-budget": 409,

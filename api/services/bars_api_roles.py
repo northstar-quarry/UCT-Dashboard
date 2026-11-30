@@ -692,6 +692,9 @@ class _LeaderHandler(BaseHTTPRequestHandler):
         if path == "/internal/split-heal":
             from api.services import split_heal_driver
             return self._reply(200, split_heal_driver.status())
+        if path == "/internal/wm-finalize":
+            from api.services import wm_finalize
+            return self._reply(200, wm_finalize.status())
         if path == "/internal/junction-repair":
             from api.services import junction_repair
             return self._reply(200, junction_repair.status())
@@ -778,6 +781,22 @@ class _LeaderHandler(BaseHTTPRequestHandler):
                                                                      limit=limit if limit > 0 else None))
             digs = [d.strip() for d in (q.get("digests") or [""])[0].split(",") if d.strip()]
             return self._reply(200, split_heal_driver.start(syms, digs))
+        if path in ("/internal/wm-finalize/plan", "/internal/wm-finalize/start"):
+            from urllib.parse import parse_qs, urlsplit
+            from api.services import wm_finalize
+            q = parse_qs(urlsplit(self.path).query)
+            syms = [s.strip().upper() for s in (q.get("symbols") or [""])[0].split(",") if s.strip()]
+            if path.endswith("/plan"):
+                try:
+                    limit = int((q.get("limit") or ["0"])[0])
+                except ValueError:
+                    return self._reply(400, {"detail": "bad limit"})
+                return self._reply(200, wm_finalize.start_plan(syms or None, limit if limit > 0 else None))
+            pd = (q.get("plan_digest") or [""])[0].strip()
+            if pd:
+                return self._reply(200, wm_finalize.start_stored(pd))
+            digs = [d.strip() for d in (q.get("digests") or [""])[0].split(",") if d.strip()]
+            return self._reply(200, wm_finalize.start(syms, digs))
         if path in ("/internal/junction-repair/plan", "/internal/junction-repair/start"):
             from urllib.parse import parse_qs, urlsplit
             from api.services import junction_repair

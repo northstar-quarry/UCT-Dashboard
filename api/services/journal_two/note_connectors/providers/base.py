@@ -575,7 +575,7 @@ async def guarded_media_get(
 async def guarded_media_stream(
     client: httpx.AsyncClient, url: str, *, what: str = "media reference",
     max_redirects: int = 5, max_bytes: int, allow_http: bool = False,
-    allowed_host: str | None = None,
+    allowed_host: str | None = None, extra_headers: dict[str, str] | None = None,
 ) -> tuple[bytes, httpx.Response]:
     """STREAMED sibling of `guarded_media_get`, added for the msgraph
     fix-round-1 review (Important #2; OneDrive, its first caller, was
@@ -617,7 +617,13 @@ async def guarded_media_stream(
     needs a new branch.
 
     ⚠️ Inherits `guarded_media_get`'s NOT-rebinding-proof caveat identically
-    (see that function's and `assert_public_https`'s own docstrings)."""
+    (see that function's and `assert_public_https`'s own docstrings).
+
+    `extra_headers` (I4, 2026-11-30: a member's own vendor key as a header) ride every hop. ⛔ A caller that
+    passes a credential in them MUST pin `allowed_host` and pass `max_redirects=0`, so the header can never reach
+    an address the member did not name (`member_series._fetch_async` does both)."""
+    if extra_headers and (allowed_host is None or max_redirects != 0):
+        raise ValueError("extra_headers need allowed_host and max_redirects=0")
     next_url = url
     for _ in range(max_redirects + 1):
         # Plan E Task 5: `allowed_host` pins every hop (the first and every redirect) to one exact
@@ -635,6 +641,8 @@ async def guarded_media_stream(
             # name -- connect to the address that passed, never a second DNS answer.
             request_url, host = _pinned_request(next_url, addrs[0])
             headers.update(host)
+        if extra_headers:
+            headers.update(extra_headers)
         try:
             async with client.stream(
                 "GET", request_url, follow_redirects=False, headers=headers,

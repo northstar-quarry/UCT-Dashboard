@@ -51,7 +51,7 @@ import { barsCountOf, barsUrlOf } from './barsUrl'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix } from './types'
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
-import { lakeCopyAddsNothing, answerReplacesHistory, answerOldestT, riseKeepFloor } from './reducer'
+import { lakeCopyAddsNothing, answerReplacesHistory, answerOldestT, riseKeepFloor, BASIS_EPS } from './reducer'
 import { notePressure } from './serverPressure'
 import { _closeMismatch } from '../../utils/barsMerge'
 
@@ -149,6 +149,12 @@ export const STAGE_DEEP_HOLD_MS = 6_000
 /** The most rows one staged window asks: deeper than any intraday entry the store holds (the server answers 16k+ in one
  *  window, measured on DAR 15m). */
 export const STAGE_DEEP_MAX_BARS = 60_000
+/** ⭐ (2026-11-30, follow-up of #3438) The most `to=` windows one staged re-read chains back (`_stageDeep`'s pager) to
+ *  reach a CLAIMED rise's floor when the span is deeper than one window. Still short of it after these: the rise stays
+ *  staged (the reducer's backoff re-asks), never ended with rows the server says changed and nobody re-read. */
+export const RISE_PAGE_MAX = 5
+/** The pagers' chains kept at once (`pageRuns`: key -> the chain of its staged rev), oldest dropped first. */
+const PAGE_RUNS_MAX = 4
 
 const finite = (x) => typeof x === 'number' && Number.isFinite(x)
 
@@ -297,6 +303,8 @@ export function createNetwork({
   // (key) => true when the entry already starts at its symbol's first served bar (index.js: persist.deviceWhole, the
   // full-depth daily device copy, zero-network PR 3.2): its deep history join is never due
   wholeHistory = null,
+  // the most rows one staged window asks (STAGE_DEEP_MAX_BARS; tests pass a smaller one to rail the pager on a small entry)
+  stageDeepMaxBars = STAGE_DEEP_MAX_BARS,
 } = {}) {
   /** key → per-key slot + loop state */
   const keys = new Map()
@@ -393,6 +401,8 @@ export function createNetwork({
   // (the rate-limited tail's repeat for a one-shot ask: `_send`) one timer per key, after Retry-After (bounded), while a
   // one-shot ask or a pin still holds the key
   const limitTimers = new Map()
+  // (review of #3445, P2) key -> the floor pager's chain for the key's staged rise ({ rev, floor, pages, to, done, chain })
+  const pageRuns = new Map()
   // key -> the Set of live waiters' signals (deepPrime wantSignal). Cleared with deepWanted (the join settled, the want
   // expired), so a waiter that finished without aborting leaves nothing behind; at most WANT_HOLDERS_MAX keys.
   const wantHolders = new Map()
@@ -472,6 +482,9 @@ export function createNetwork({
     if (r?.inflight) { try { r.inflight.ac?.abort() } catch { /* gone */ } r.inflight = null }
     if (r?.side) { try { r.side.ac?.abort() } catch { /* gone */ } r.side = null }
     _dropPartial(r)   // (review of #3050) an evicted key's partial retry goes with it
+    // (review of #3445, N1) and its floor pager's pages: the chain stops at its next page, nothing is kept
+    const st = pageRuns.get(key)
+    if (st) { st.done = 'evicted'; st.pages = []; pageRuns.delete(key) }
   }) ?? null
 
   // ── one request ───────────────────────────────────────────────────────────
@@ -1156,13 +1169,18 @@ export function createNetwork({
     const devT = json?.developing?.t ?? json?.developing?.time
     if (typeof devT === 'number' && etDateOf(devT) === seamDay) answerSeam++
     want += Math.max(heldSeam, answerSeam)
-    const asked = Math.min(STAGE_DEEP_MAX_BARS, Math.max(HISTORY_WINDOW_BARS, want))
+    const asked = Math.min(stageDeepMaxBars, Math.max(HISTORY_WINDOW_BARS, want))
     const url = historyUrl(r.key, oldest, { session: _session(r), bars: asked })
     if (!url) return null
-    // ⛔ (review of #3438, B1) a held span deeper than one window can never be covered by it: the reducer ENDS the rise on
-    // this answer (the server-proven span lands) instead of staging it for retries that cannot succeed
-    const riseEnd = why === 'history_rev' && want > STAGE_DEEP_MAX_BARS
-    return _fetchStaged(r, why, url, held, oldest, want).then((x) => (x ? { ...x, ...(x.server ? { asked } : {}), riseEnd } : x))
+    const deep = why === 'history_rev' && want > stageDeepMaxBars
+    // ⛔ (review of #3438, B1 / E2) an UNCLAIMED span deeper than one window: the reducer ENDS the rise on this answer
+    // (its window lands, the held rows older than it stay on seam proof) instead of retries that cannot succeed
+    const riseEnd = deep && !finite(floor)
+    // ⭐ (follow-up of #3438) a CLAIMED one is PAGED: `to=` windows chained back from each page's oldest row until the
+    // floor is covered (at most RISE_PAGE_MAX), so no row the server says changed is ever kept without a re-read
+    const pager = deep && finite(floor) ? _floorPager(r, held, oldest, floor, Number(json?.history_rev)) : null
+    return _fetchStaged(r, why, url, held, oldest, want, pager)
+      .then((x) => (x ? { ...x, ...(x.server ? { asked: x.asked ?? asked } : {}), riseEnd } : x))
   }
 
   /** The deep sealed D/W/M history (`_deepUrl`: the URL the key's history job asks, a primed answer taken as is) staged
@@ -1176,13 +1194,109 @@ export function createNetwork({
       if (json.ticker && String(json.ticker).toUpperCase() !== pk.sym) return null
       return { lake: { bars: json.bars.map((b) => (typeof b?.t === 'string' ? { ...b, t: dateLabelToUnix(b.t) } : b)) } }
     })
-    return _fetchStaged(r, why, url, held, oldest, held.bars.length, fetcher)
+    return _fetchStaged(r, why, url, held, oldest, held.bars.length, fetcher)   // (as a pager: its own fetch)
   }
 
-  async function _fetchStaged(r, why, url, held, oldest, want, fetcher = null) {
+  /**
+   * The pager of a CLAIMED rise deeper than one window: `to=` windows of `stageDeepMaxBars` rows, each ending at the
+   * previous page's oldest ET day, back to the first held row at or after the floor.
+   * ⭐ (review of #3445, P2) RESUMABLE, IN THE BACKGROUND. The chain's pages live per key and staged rev (`pageRuns`): a
+   * chain runs to its end on its own budget (at most RISE_PAGE_MAX pages per staged rev, never aborted with the staged
+   * window's time bound), and every attempt of the rise waits for the running chain (bounded by `_fetchStaged`) or
+   * resumes it from its last page. No fetched page is thrown away. A failed or `filling` page ends this run only: the
+   * next attempt asks it again.
+   * ⛔ (review of #3445, P1) PAGES ARE CHECKED AGAINST EACH OTHER. A page of another identity than page 0 (history_rev,
+   * cache_key, adj_basis, history_epoch: the server moved on mid-chain) or whose shared seam day disagrees with the newer
+   * page's (closes beyond BASIS_EPS, or no shared row: a hole) ends the chain before it is merged: the rise stays staged.
+   * The reducer gets the merged pages only once they REACH the floor, or the last says it is the series' start
+   * (`window_complete`). Otherwise null: staged (a claimed rise never ends uncovered), the backoff re-asks.
+   */
+  function _floorPager(r, held, oldest, floor, rev) {
+    let need = null
+    for (const b of held.bars) { if (b.t >= floor) { need = b.t; break } }
+    return (signal = null) => {
+      let st = pageRuns.get(r.key)
+      if (!st || st.rev !== rev || st.floor !== floor) {
+        st = { rev, floor, need, to: oldest, pages: [], done: null, chain: null }
+        pageRuns.delete(r.key)
+        pageRuns.set(r.key, st)
+        if (pageRuns.size > PAGE_RUNS_MAX) pageRuns.delete(pageRuns.keys().next().value)
+      }
+      if (!st.done && !st.chain) st.chain = _runPages(r, st).catch(() => {}).finally(() => { st.chain = null })
+      return Promise.resolve(st.chain).then(() => {
+        const out = _pagesLanded(st)
+        // (review of #3445, N1) handed over: the pages are the reducer's now; the chain keeps none of them. Only to an attempt
+        // still waiting (`signal` not aborted): one the window's bound gave up on lands nothing, so the next attempt takes them
+        // (the signal never aborts the chain's own page requests)
+        if (out && !signal?.aborted) { st.pages = []; if (pageRuns.get(r.key) === st) pageRuns.delete(r.key) }
+        return out
+      })
+    }
+  }
+
+  /** One run of a pager's chain (see `_floorPager`): pages until the floor, the series' start, the cap, a failure, or a
+   *  check that refuses a page. Unabortable: its pages are kept for the next attempt. */
+  async function _runPages(r, st) {
+    while (!st.done) {
+      if (st.pages.length >= RISE_PAGE_MAX) { st.done = 'cap'; return }
+      const u = historyUrl(r.key, st.to, { session: _session(r), bars: stageDeepMaxBars })
+      if (!u) { st.done = 'no-url'; return }
+      let j = null
+      // (review of #3445, N2) background: the held frame is on screen meanwhile, a page never queues ahead of a chart's ask
+      try { j = await request(u, { priority: 'background' }) } catch { j = null }
+      if (st.done) return   // evicted while the page was in flight (onEvict): nothing more is asked or kept
+      if (!j || !Array.isArray(j.bars) || !j.bars.length || j.filling === true) return   // asked again next attempt
+      const t0 = j.bars[0]?.t ?? j.bars[0]?.time
+      if (st.pages.length && !_samePageIdentity(st.pages[0], j)) { st.done = 'identity'; return }
+      const newer = st.pages[st.pages.length - 1]
+      if (newer && !_pageSeamAgrees(newer, j)) { st.done = 'seam'; return }
+      if (typeof t0 !== 'number' || !(t0 < st.to)) { st.done = j.window_complete === true ? 'complete' : 'no-progress'; if (st.done === 'complete') st.pages.push(j); return }
+      st.pages.push(j)
+      if (st.need != null && t0 <= st.need) { st.done = 'floor'; return }
+      if (j.window_complete === true) { st.done = 'complete'; return }
+      st.to = t0
+    }
+  }
+
+  /** The merged pages a chain hands the reducer, or null (not yet at the floor / the series' start: staged). One window:
+   *  rows merged by key (a newer page's row wins), page 0's identity, `window_complete` of the last page. `asked` is the
+   *  rows ASKED over every page (pages x stageDeepMaxBars): the reducer's E2 "full window" test compares the window's
+   *  rows to it, so a merged window is never read as full unless every page answered every row asked. */
+  function _pagesLanded(st) {
+    if (!(st.done === 'floor' || st.done === 'complete') || !st.pages.length) return null
+    const byT = new Map()
+    for (let i = st.pages.length - 1; i >= 0; i--) for (const row of st.pages[i].bars) byT.set(row?.t ?? row?.time, row)
+    const bars = [...byT.keys()].filter((t) => typeof t === 'number').sort((a, b) => a - b).map((t) => byT.get(t))
+    const last = st.pages[st.pages.length - 1]
+    return { server: { ...st.pages[0], bars, window_complete: last.window_complete === true, filling: false },
+      asked: st.pages.length * stageDeepMaxBars }
+  }
+
+  /** (P1) Is page `b` the same row series as page `a`: history_rev, cache_key, adj_basis, history_epoch all equal? */
+  function _samePageIdentity(a, b) {
+    return ['history_rev', 'cache_key', 'adj_basis', 'history_epoch'].every((f) => (a?.[f] ?? null) === (b?.[f] ?? null))
+  }
+
+  /** (P1) Do consecutive pages agree on the day they share? `older` ends with `newer`'s oldest ET day: at least one shared
+   *  row, and every shared row's close within BASIS_EPS (else a hole or another basis: never merged). */
+  function _pageSeamAgrees(newer, older) {
+    const at = new Map()
+    for (const row of older.bars) at.set(row?.t ?? row?.time, row)
+    let shared = 0
+    for (const row of newer.bars) {
+      const o = at.get(row?.t ?? row?.time)
+      if (!o) continue
+      shared++
+      if (!(Math.abs(Number(row.c) / Number(o.c) - 1) <= BASIS_EPS)) return false
+    }
+    return shared > 0
+  }
+
+  async function _fetchStaged(r, why, url, held, oldest, want, pager = null) {
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
     const signal = ac?.signal ?? null
-    const server = () => (fetcher ? Promise.resolve(fetcher(signal)) : Promise.resolve(request(url, { priority: 'urgent', signal }))
+    // (a pager runs its chain on its own budget, never aborted with this window: `_floorPager`)
+    const server = () => (pager ? Promise.resolve(pager(signal)) : Promise.resolve(request(url, { priority: 'urgent', signal }))
       .then((j) => (j && Array.isArray(j.bars) && j.bars.length ? { server: j } : null)))
     const read = why !== 'history_rev' && why !== 'basis' && history?.olderBars && _lakeCarries(r)
       ? Promise.resolve(history.olderBars(r.key, oldest, { bars: want, signal }))
@@ -1222,7 +1336,7 @@ export function createNetwork({
   /** (c) The staged window never came: the answer the server proved has landed; the depth the entry held is asked again
    *  in the background, from the SERVER's window for a corrected history (or an unproven basis), as a scroll would be. */
   function _deepenAfterStage(r, staged) {
-    const opts = { bars: Math.min(STAGE_DEEP_MAX_BARS, Math.max(HISTORY_WINDOW_BARS, staged.want || 0)), priority: 'background' }
+    const opts = { bars: Math.min(stageDeepMaxBars, Math.max(HISTORY_WINDOW_BARS, staged.want || 0)), priority: 'background' }
     const run = staged.why === 'history_rev' || staged.why === 'basis' ? () => _serverScrollJob(r, opts) : () => _scrollJob(r, opts)
     if (r.inflight) r.queue.push({ run, resolve: () => {} })
     else Promise.resolve().then(run).catch(() => {})
@@ -1971,6 +2085,9 @@ export function createNetwork({
     /** ⭐ (2026-11-29) True while a full answer of another row series is HELD past STAGE_DEEP_MAX_MS for its deeper rows
      *  (`_fetchStaged`): the chart shows the held frame and may say its history is loading. False otherwise. */
     historyStaging(key) { return !!keys.get(key)?.historyStaging },
+    /** The pages a CLAIMED rise's floor pager holds for `key` (0: none; a chain's pages are released once handed over,
+     *  or when the key is evicted). */
+    pagerPagesHeld(key) { return pageRuns.get(key)?.pages.length ?? 0 },
     /** Listen to `historyStaging(key)` flips. Returns the unsubscribe function. */
     subscribeHistoryStaging(key, cb) {
       let set = stagingSubs.get(key)

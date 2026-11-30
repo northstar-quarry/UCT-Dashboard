@@ -77,15 +77,15 @@ describe('H1: a short re-read window never deletes the held rows older than it',
 describe('R1 (review of #3448): what a COMPLETE window may drop', () => {
   // held: the lake's rows below restFrom (ALL[0..999], LOCAL), then rows the server served (ALL[1000..]). The server now
   // starts at ALL[2000]: it deleted ALL[1000..1999], which it once served.
-  async function play(signal) {
+  async function play(signal, claim = {}, k = 1) {
     const request = vi.fn((url) => {
       const to = /[?&]to=([^&]+)/.exec(url)
-      const srv = ALL.slice(2000)
-      if (!to) return Promise.resolve(ans(srv.slice(-N_ANS), { history_rev: 6 }))
+      const srv = ALL.slice(2000).map((b) => bar(b.t, k))
+      if (!to) return Promise.resolve(ans(srv.slice(-N_ANS), { history_rev: 6, ...claim }))
       const d = decodeURIComponent(to[1])
       const n = Number(/[?&]bars=(\d+)/.exec(url)[1])
       const upTo = srv.filter((b) => etDate(b.t) <= d)
-      return Promise.resolve(ans(upTo.slice(-n), { history_rev: 6, complete_through: null,
+      return Promise.resolve(ans(upTo.slice(-n), { history_rev: 6, complete_through: null, ...claim,
         ...(signal ? { window_complete: upTo.length < n } : {}) }))
     })
     const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
@@ -112,6 +112,23 @@ describe('R1 (review of #3448): what a COMPLETE window may drop', () => {
     expect(s.bars.some((b) => b.t >= ALL[1000].t && b.t < ALL[2000].t), 'the server-served rows it deleted').toBe(false)
     const before = seen.filter((x) => x.h === 5)
     expect(Math.min(...before.map((x) => x.n)), 'never below the held depth while staged').toBeGreaterThanOrEqual(held.bars.length)
+  })
+
+  it('R1c the CLAIMED exhausted path: lands at once; the lake rows below restFrom stay even above changed_from', async () => {
+    // the step changed from ALL[500] (inside the lake's span) and deleted ALL[1000..1999]; the copy is in the claim
+    const claim = { history_changed_from: ALL[500].t, history_changed_since: 5, history_epoch: 0 }
+    const { held, s } = await play(true, claim)
+    expect(s.historyRev, 'covered on the first read (exhausted, claimed)').toBe(6)
+    expect(s.bars.filter((b) => b.t < ALL[1000].t).length, 'the lake rows below restFrom').toBe(1000)
+    expect(s.bars.some((b) => b.t >= ALL[1000].t && b.t < ALL[2000].t), 'the server-served rows it deleted').toBe(false)
+    expect(held.restFrom).toBe(ALL[1000].t)
+  })
+
+  it('R1d window_complete and a REWRITTEN seam (x1.01): the END still lands (the rows it keeps never touch the seam)', async () => {
+    const { s } = await play(true, {}, 1.01)
+    expect(s.historyRev, 'ended, not staged for ever').toBe(6)
+    expect(s.bars.filter((b) => b.t < ALL[1000].t).length, 'the lake rows').toBe(1000)
+    expect(s.bars.filter((b) => b.t >= ALL[2000].t).every((b) => b.c === 50.1 * 1.01), 'the server rows').toBe(true)
   })
 
   it('R1b without the signal (an older server): nothing older is dropped', async () => {

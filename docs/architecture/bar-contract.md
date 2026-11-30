@@ -394,6 +394,23 @@ built from the 5m series, `index_bars.with_todays_session`). The index store is 
 and both the web pod and the bars-api tier run its warm loop (`index_bars.start_index_warm`).
 Railed: `tests/test_bars_index_daily_warm.py`.
 
+### window_complete, series_first_t (intraday `to=` windows only)
+2026-11-30. An INTRADAY `to=` answer (`bars_fetch._get_bars_to_response`, the window scroll-back and the
+history-replace re-read ask) says whether it is EXHAUSTED:
+```
+window_complete  bool          the store is PROVEN to hold every row before the cutoff, and this answer carries them all
+series_first_t   int | null    the series' first stored key (unix s), informational
+```
+- `window_complete: true` only when the fill ended FINAL (the provider's floor, a listing's start, or the vendor's
+  settled "nothing at or before"), `_contiguous_tail` cut nothing older at an unproven gap, the stored window is this
+  era's, and the answer holds FEWER rows than asked. The settled empty answer (`no_data`) is complete.
+- `false` on every other answer: `filling` / `short`, a window proven only by its row count (`towin` marker `n`), a cut
+  read, a full window (it says nothing about what is older).
+- ⛔ A client reads a window as exhausted ONLY on `window_complete === true`. A short length alone proves nothing, and
+  an answer without the field (an older server) is "not exhausted" (the version rule).
+- Absent on D/W/M (dated windows, unchanged) and on every non-`to=` answer.
+Railed: `tests/test_bars_to_window_complete.py`.
+
 ## 3. Examples
 
 5m, 10:12:30 ET, store tail = the 10:10 bucket (partial), last repair at 10:11:02:
