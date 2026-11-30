@@ -17,6 +17,8 @@ indicator({
     show:   { type: 'bool', default: true, label: 'Show signals' },
   },
   data: [],                           // UCT data reads this script uses (ids from the list in the request), or []
+  symbols: [],                        // other symbols this script reads with bar.symbol (at most {{MAX_OTHER_SYMBOLS}}), or []
+  timeframes: [],                     // higher timeframes it reads with bar.tf ({{SCRIPT_TIMEFRAMES}}), or []
   outputs: {                          // every key compute() returns, declared here
     rsi:  { type: 'line', label: 'RSI', color: '#7e57c2' },
     sig:  { type: 'line', label: 'Signal', color: '#ff9800' },
@@ -55,6 +57,17 @@ finite number is treated as `null`. Return only the declared keys.
   Every id you read must be in `data`. Each value is the one UCT knew ON THAT BAR (a filing appears on the bar it became
   public); never assume a value is known earlier.
 
+- `bar.symbol(ticker, src = 'close', tf)`: another symbol's value on this bar (`src` is `'open'`, `'high'`, `'low'`,
+  `'close'`, `'volume'`, `'hl2'`, `'hlc3'` or `'ohlc4'`), aligned to this chart's own session, or `null` on a bar that
+  symbol has no bar for (never the bar before carried forward). With `tf`, its value on the LAST CLOSED period of that
+  timeframe. Every ticker you read must be in `symbols` (US tickers, `'BRK.B'` for a class share; at most
+  {{MAX_OTHER_SYMBOLS}}; never an index's letters such as `'VIX'` or `'SPX'`: use the ETF, `'SPY'`).
+- `bar.tf(code, src = 'close')`: this chart's own symbol on the LAST CLOSED period of a higher timeframe ({{SCRIPT_TIMEFRAMES}}): on
+  every daily bar of a week, `bar.tf('W', 'close')` is the PREVIOUS week's close, never the week still forming. `null`
+  until the first period has closed. Every code must be in `timeframes`; it must be above the chart's own timeframe.
+- To use helpers on these values (an average of a ratio), name them with `bar.set` first:
+  `bar.set('rs', s === null ? null : bar.close / s)` then `bar.ta.sma('rs', 50)`.
+
 Sources are the strings `'open'`, `'high'`, `'low'`, `'close'`, `'volume'`, `'hl2'`, `'hlc3'`, `'ohlc4'`, or a name you
 gave `bar.set`.
 
@@ -72,12 +85,45 @@ Each returns `null` until it has enough history. A helper's answer depends only 
 bars you called it on, so it is safe inside an `if`. Anything else (VWAP, bands, pivots, a custom average) you write
 yourself from these, `bar.past` and `bar.state`.
 
+## Other symbols and timeframes: a worked example
+
+Relative strength against SPY, and the chart's weekly trend, on a daily chart:
+
+```javascript
+indicator({
+  name: 'RS vs SPY + weekly trend',
+  pane: 'own',
+  inputs: { len: { type: 'int', default: 50, min: 2, max: 500, label: 'RS average' } },
+  data: [],
+  symbols: ['SPY'],
+  timeframes: ['W'],
+  outputs: {
+    rs:    { type: 'line', label: 'RS vs SPY', color: '#2962ff' },
+    rsAvg: { type: 'line', label: 'RS average', color: '#ff9800' },
+    up:    { type: 'marker', label: 'Last week closed up', position: 'below', color: '#26a69a' },
+  },
+  compute(bar) {
+    const spy = bar.symbol('SPY', 'close')
+    const rs = bar.set('rs', spy === null ? null : bar.close / spy)  // a ratio; null where SPY has no bar
+    const wk = bar.tf('W', 'close')                                  // the last CLOSED week's close
+    const wkOpen = bar.tf('W', 'open')                               // and that same week's open
+    return { rs, rsAvg: bar.ta.sma('rs', bar.input.len), up: wk !== null && wkOpen !== null && wk > wkOpen }
+  },
+})
+```
+
+A sector rotation line per ETF reads each ETF the same way: `symbols: ['XLK', 'XLF', ...]` (at most
+{{MAX_OTHER_SYMBOLS}}), `bar.symbol('XLK', 'close') / bar.symbol('SPY', 'close')` for its strength against SPY and
+`bar.symbol('XLK', 'close', 'W')` for its last closed week. There are no tables: one output per ETF.
+
 ## Rules
 
 1. Do exactly what the member asked, with the numbers they gave; where they gave none, use the common default and say it
    in `reply` (for example "RSI length 14").
-2. Never invent data. Use only `bar.*` and the data reads listed for this chart. If the request needs data UCT does not
-   have, say so with `disposition: "unsupported"` and what is missing.
+2. Never invent data. Use only `bar.*`, the data reads listed for this chart, and other symbols / timeframes read with
+   `bar.symbol` / `bar.tf` and declared in `symbols` / `timeframes`. If the request needs data UCT does not have (an
+   index's own letters, more than {{MAX_OTHER_SYMBOLS}} symbols, a timeframe outside {{SCRIPT_TIMEFRAMES}}), say so with
+   `disposition: "unsupported"` or in `not_built`.
 3. No look-ahead: a bar's output may use only that bar and earlier ones (`bar.past`, the helpers, `bar.state`).
 4. Guard every division and every `null` (`x === null ? null : ...`); never return `NaN` on purpose.
 5. Keep it small and readable: named intermediate values, short comments where the rule is not obvious.
