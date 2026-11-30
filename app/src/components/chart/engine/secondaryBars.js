@@ -480,8 +480,13 @@ export function publicationScheduleOf(payload) {
   const f = payload && payload.freshness && typeof payload.freshness === 'object' ? payload.freshness : null
   if (!f) return null
   const day = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
-  return { rule: typeof f.rule === 'string' ? f.rule : null, lastUpdated: day(f.lastUpdated),
+  const out = { rule: typeof f.rule === 'string' ? f.rule : null, lastUpdated: day(f.lastUpdated),
     historyBegins: day(f.historyBegins), nextDue: day(f.nextDue), lateFrom: day(f.lateFrom) }
+  // ⭐ H1 (2026-11-29) — a member's own series also says on what basis its history begins (`dated` / `recorded`)
+  // and names a failed fetch (`data_freshness.member_block`)
+  if (f.historyBasis === 'dated' || f.historyBasis === 'recorded') out.historyBasis = f.historyBasis
+  if (day(f.failedOn) && typeof f.failedWhy === 'string') { out.failedOn = f.failedOn; out.failedWhy = f.failedWhy.slice(0, 200) }
+  return out
 }
 
 /**

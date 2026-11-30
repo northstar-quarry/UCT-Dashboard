@@ -19,7 +19,7 @@ Regenerate the committed copy with `UPDATE_SKILL_WHITELIST=1 python -m pytest te
 - On 429, wait the number of seconds in the `Retry-After` header before trying again.
 - There is no MCP server.
 
-## Personal API token endpoints (3)
+## Personal API token endpoints (4)
 
 ### The token
 
@@ -92,7 +92,13 @@ Response 200:
 {"note": {"id": "<note id>", "title": "<title>", "url": "<note url>"}}
 ```
 
-## Member session reads (811)
+### POST `/api/j2/personal/series/{name}/points`
+
+(no description recorded)
+
+Scope: `uct:series:write`.
+
+## Member session reads (817)
 
 ### Limits
 
@@ -142,6 +148,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/agent/conversations` | paid | ai |  |
 | GET | `/api/agent/conversations/{conversation_id}` | paid | ai | {conversation_id} |
 | GET | `/api/agent/conversations/{conversation_id}/state/{key}` | paid | ai | {conversation_id}, {key} |
+| GET | `/api/agent/ledger/stats` | paid | ai | limit=1000 |
 | GET | `/api/agent/search` | paid | ai | q |
 | GET | `/api/ai-search/briefings` | paid | ai |  |
 | GET | `/api/ai-search/deep` | paid | ai | limit=20 |
@@ -325,6 +332,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/education/videos/{video_id}/ticker-returns` | paid | community-content | {video_id} |
 | GET | `/api/education/videos/{video_id}/transcript` | paid | community-content | {video_id} |
 | GET | `/api/entity/resolve` | paid | market-analytics | q (required), as_of |
+| GET | `/api/etf/exposure/{symbol}` | paid | market-data | {symbol}, view=held_by |
 | GET | `/api/etf/holdings/{symbol}` | member | market-data | {symbol} |
 | GET | `/api/etf/symbols` | member | market-data |  |
 | GET | `/api/exports/bars/{ticker}` | paid | screener | {ticker}, tf=D, bars=2000, format=csv |
@@ -593,6 +601,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/market-indicators` | paid | market-analytics |  |
 | GET | `/api/market-indicators/search` | paid | market-analytics | q, limit=40 |
 | GET | `/api/market-indicators/{series_id:path}` | paid | market-analytics | {series_id} |
+| GET | `/api/member-series` | member | member-workspace |  |
 | GET | `/api/member/interest` | paid | member-workspace |  |
 | GET | `/api/model-examples` | paid | screener | setup_type, grade, example_type, limit=20 |
 | GET | `/api/modelbook/all-stocks` | paid | community-content |  |
@@ -665,6 +674,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/pine/history-window` | member | screener |  |
 | GET | `/api/pine/libraries` | member | screener |  |
 | GET | `/api/pine/libraries/{author}/{name}/{version}` | member | screener | {author}, {name}, {version} |
+| GET | `/api/pine/tv-verdict` | member | screener | sha (required), lane=production |
 | GET | `/api/portfolio/heat` | paid | member-workspace | account_id, account_size |
 | GET | `/api/pre-trade-checklist` | paid | member-workspace | symbol (required), setup_type (required), entry_price (required), stop_price (required) |
 | GET | `/api/provenance/bar` | paid | market-data | ticker (required), tf (required), bar_time (required) |
@@ -789,6 +799,8 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/schwab/ytd-performance` | paid | options-flow | symbols (required) |
 | GET | `/api/screener` | paid | screener |  |
 | GET | `/api/screener/alerts` | paid | screener |  |
+| GET | `/api/screener/asof/info` | paid | screener |  |
+| GET | `/api/screener/community-screens` | paid | screener |  |
 | GET | `/api/screener/compile` | paid | screener |  |
 | GET | `/api/screener/fields` | paid | screener | options=0 |
 | GET | `/api/screener/grammar` | paid | screener |  |
