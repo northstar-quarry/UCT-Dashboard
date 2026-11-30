@@ -27129,6 +27129,41 @@
     "DIN",
     "ADSK"
    ]
+  },
+  {
+   "id": "cloud/46527823387-1/ACT-smooth-m1",
+   "at": "2026-11-30T22:36:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PHAT",
+    "ARLP",
+    "LBTYK",
+    "GL",
+    "ASND",
+    "GLW",
+    "KIDS",
+    "EVR",
+    "WTRG",
+    "ISRG",
+    "TBN",
+    "LLYVA",
+    "CAKE"
+   ],
+   "reused": [
+    "PHAT",
+    "ARLP",
+    "LBTYK",
+    "GL",
+    "ASND",
+    "GLW",
+    "KIDS",
+    "EVR",
+    "WTRG",
+    "ISRG",
+    "TBN",
+    "LLYVA",
+    "CAKE"
+   ]
   }
  ]
 }
