@@ -1,0 +1,19 @@
+{
+  "suite": "pytest",
+  "collected": 2781,
+  "passed": 2740,
+  "failed": 6,
+  "errored": 0,
+  "skipped": 35,
+  "wall_s": 684.46,
+  "failed_files": [
+    "tests/test_forced_tool_choice_guard.py",
+    "tests/test_front_app.py",
+    "tests/test_gitattributes_eol.py",
+    "tests/test_history_prewarm.py",
+    "tests/test_history_rev_content_base.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "6 failed, 2740 passed, 35 skipped, 39 warnings in 684.46s (0:11:24)",
+  "ok": true
+}

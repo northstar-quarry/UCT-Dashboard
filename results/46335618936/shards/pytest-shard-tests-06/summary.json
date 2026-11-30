@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 4733,
+  "passed": 4723,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 9,
+  "wall_s": 505.74,
+  "failed_files": [
+    "tests/test_earnings_intel_consensus_fmp.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 4723 passed, 9 skipped, 67 warnings in 505.74s (0:08:25)",
+  "ok": true
+}

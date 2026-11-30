@@ -1,0 +1,131 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+.................s.s.................................................... [ 30%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+................................................................F....... [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+..........................Fatal Python error: Bus error
+
+Current thread 0x0000757d419fe6c0 (most recent call first):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/document_extraction.py", line 1220 in process_document
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/document_extraction.py", line 1243 in _process_document_bounded
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/document_extraction.py", line 1300 in _process_queued
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/permit_pool.py", line 76 in _drain
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012 in run
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075 in _bootstrap_inner
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1032 in _bootstrap
+
+Thread 0x0000757d429ff6c0 (most recent call first):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/auth_db.py", line 632 in close
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/document_ocr.py", line 794 in plan_document
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/document_extraction.py", line 1261 in _process_document_bounded
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/document_extraction.py", line 1300 in _process_queued
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/permit_pool.py", line 76 in _drain
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012 in run
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075 in _bootstrap_inner
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1032 in _bootstrap
+
+Thread 0x0000757ea9ffd6c0 (most recent call first):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py", line 90 in _worker
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012 in run
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075 in _bootstrap_inner
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1032 in _bootstrap
+
+Thread 0x0000757eabfff6c0 (most recent call first):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py", line 90 in _worker
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012 in run
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075 in _bootstrap_inner
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1032 in _bootstrap
+
+Thread 0x0000757eaaffe6c0 (most recent call first):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py", line 90 in _worker
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012 in run
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075 in _bootstrap_inner
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1032 in _bootstrap
+
+Thread 0x0000757ebbdff6c0 (most recent call first):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py", line 90 in _worker
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012 in run
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075 in _bootstrap_inner
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1032 in _bootstrap
+
+Thread 0x0000757ec66ff6c0 (most recent call first):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/flow_summary.py", line 523 in _warm_loop
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012 in run
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075 in _bootstrap_inner
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1032 in _bootstrap
+
+Thread 0x0000757eed969bc0 (most recent call first):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/pathlib.py", line 176 in find_prefixed
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/pathlib.py", line 188 in extract_suffixes
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/pathlib.py", line 229 in make_numbered_dir
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/tmpdir.py", line 136 in mktemp
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/tmpdir.py", line 252 in _mk_tmp
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/tmpdir.py", line 265 in tmp_path
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/fixtures.py", line 891 in call_fixture_func
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/fixtures.py", line 1140 in pytest_fixture_setup
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_caller.py", line 197 in __call__
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/fixtures.py", line 1091 in execute
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/fixtures.py", line 617 in _get_active_fixturedef
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/fixtures.py", line 1047 in execute
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/fixtures.py", line 617 in _get_active_fixturedef
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/fixtures.py", line 532 in getfixturevalue
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/fixtures.py", line 697 in _fillfixtures
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/python.py", line 1630 in setup
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/runner.py", line 514 in setup
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/runner.py", line 160 in pytest_runtest_setup
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_caller.py", line 197 in __call__
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/runner.py", line 242 in <lambda>
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/runner.py", line 341 in from_call
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/runner.py", line 241 in call_and_report
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/runner.py", line 126 in runtestprotocol
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/runner.py", line 113 in pytest_runtest_protocol
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_caller.py", line 197 in __call__
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/main.py", line 362 in pytest_runtestloop
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_caller.py", line 197 in __call__
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/main.py", line 337 in _main
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/main.py", line 283 in wrap_session
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/main.py", line 330 in pytest_cmdline_main
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pluggy/_caller.py", line 197 in __call__
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/config/__init__.py", line 175 in main
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/config/__init__.py", line 201 in console_main
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest/__main__.py", line 9 in <module>
+  File "<frozen runpy>", line 88 in _run_code
+  File "<frozen runpy>", line 198 in _run_module_as_main
+
+Extension modules: _brotli, numpy._core._multiarray_umath, numpy.linalg._umath_linalg, charset_normalizer.md, charset_normalizer.cd, requests.packages.charset_normalizer.md, requests.packages.chardet.md, requests.packages.charset_normalizer.cd, requests.packages.chardet.cd, pyarrow.lib, numpy.random._common, numpy.random.bit_generator, numpy.random._bounded_integers, numpy.random._pcg64, numpy.random._generator, numpy.random._mt19937, numpy.random._philox, numpy.random._sfc64, numpy.random.mtrand, _cyutility, pandas._libs._cyutility, pandas._libs.tslibs.ccalendar, pandas._libs.tslibs.np_datetime, pandas._libs.tslibs.dtypes, pandas._libs.tslibs.base, pandas._libs.tslibs.nattype, pandas._libs.tslibs.timezones, pandas._libs.properties, pandas._libs.tslibs.fields, pandas._libs.tslibs.timedeltas, pandas._libs.tslibs.tzconversion, pandas._libs.tslibs.timestamps, pandas._libs.tslibs.offsets, pandas._libs.tslibs.strptime, pandas._libs.tslibs.parsing, pandas._libs.tslibs.conversion, pandas._libs.tslibs.period, pandas._libs.tslibs.vectorized, pandas._libs.ops_dispatch, pandas._libs.missing, pandas._libs.hashtable, pandas._libs.algos, pandas._libs.interval, pandas._libs.lib, pyarrow._compute, pandas._libs.ops, pandas._libs.hashing, pandas._libs.arrays, pandas._libs.tslib, pandas._libs.sparse, pandas._libs.internals, pandas._libs.indexing, pandas._libs.index, pandas._libs.writers, pandas._libs.join, pandas._libs.window.aggregations, pandas._libs.window.indexers, pandas._libs.reshape, pandas._libs.groupby, pandas._libs.json, pandas._libs.parsers, pandas._libs.testing, _cffi_backend, websockets.speedups, google._upb._message, PIL._imaging, kiwisolver._cext, PIL._imagingft, yaml._yaml, PIL._avif, PIL._webp (total: 71)
+xargs: python: terminated by signal 7

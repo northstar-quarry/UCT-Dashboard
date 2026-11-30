@@ -1,0 +1,18 @@
+{
+  "suite": "pytest",
+  "collected": 2937,
+  "passed": 2928,
+  "failed": 4,
+  "errored": 0,
+  "skipped": 5,
+  "wall_s": 931.48,
+  "failed_files": [
+    "tests/test_terminal_seen.py",
+    "tests/test_theme_index_watchlist.py",
+    "tests/test_ticker_resolver.py",
+    "tests/test_token_slots.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "4 failed, 2928 passed, 5 skipped, 1 xfailed, 84 warnings in 931.48s (0:15:31)",
+  "ok": true
+}
