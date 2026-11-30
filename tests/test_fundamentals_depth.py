@@ -16,7 +16,7 @@ Held here:
   5. refusals BY NAME for what is still not held (a one-quarter margin, debt to equity, FY of a balance sheet line);
   6. the licence: every new field is the SEC EDGAR family's (register T-83, class A), cleared.
 The JS half (the lag reads QB1..QB8 / YB1..YB3 on these same points, placed on chart bars) reads the served points this
-file writes (`tests/fixtures/fundamentals_depth/served_fields.json`, FUNDAMENTALS_DEPTH_WRITE=1) and is held by
+file writes (`app/src/components/chart/engine/fundamentalsDepth.served.json`, FUNDAMENTALS_DEPTH_WRITE=1) and is held by
 `app/src/components/chart/engine/fundamentalsDepth.test.js`.
 """
 from __future__ import annotations
@@ -35,7 +35,7 @@ from tests.fundamentals_pit import _depth as D
 
 ET = ZoneInfo("America/New_York")
 ROOT = Path(__file__).resolve().parents[1]
-SERVED_FILE = ROOT / "tests" / "fixtures" / "fundamentals_depth" / "served_fields.json"
+SERVED_FILE = ROOT / "app" / "src" / "components" / "chart" / "engine" / "fundamentalsDepth.served.json"
 #: the fields the JS half reads (kept small: the lag reads need only these)
 JS_FIELDS = ("EARNINGS_PER_SHARE_DILUTED:FQ", "EARNINGS_PER_SHARE_DILUTED:FY", "TOTAL_REVENUE:FQ", "GROSS_MARGIN:TTM")
 

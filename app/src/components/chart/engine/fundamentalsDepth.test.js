@@ -2,21 +2,19 @@
 //
 // ─── ⭐ FUNDAMENTALS DEPTH (2026-11-30) — QB1..QB8 AND FY0..FY3 ON REAL FILINGS ──────────────────────────────────────
 //
-// The points the financial door serves for three real issuers (EDGAR company facts, `tests/fixtures/fundamentals_depth/
-// served_fields.json`, written and held equal to the server's own derivation by `tests/test_fundamentals_depth.py`),
+// The points the financial door serves for three real issuers (EDGAR company facts, `fundamentalsDepth.served.json`
+// beside this file, written and held equal to the server's own derivation by `tests/test_fundamentals_depth.py`),
 // read the way a formula reads them: `lagFinancialField` (k quarters back, or k fiscal years back over the FY field) and
 // `placeFinancial` (each value on the first session whose close follows its filing's public instant). Every expected
 // value is the figure the company filed (named beside it), never a number this engine produced.
-import fs from 'node:fs'
-import path from 'node:path'
 import { describe, it, expect } from 'vitest'
+import SERVED_DOC from './fundamentalsDepth.served.json'
 import { lagFinancialField, placeFinancial, financialReadOf, FINANCIAL_KEY } from './pineFinancial'
 import { FORMULA_DATA_READS } from './ast/parse.js'
 import { computeFor, columnErrors } from './nativeRegistry'
 import { applyPatch } from '../builder/authoring/applyPatch'
 
-const REPO = path.resolve(process.cwd(), '..')
-const SERVED = JSON.parse(fs.readFileSync(path.join(REPO, 'tests/fixtures/fundamentals_depth/served_fields.json'), 'utf8')).fields
+const SERVED = SERVED_DOC.fields
 const field = (sym, key) => SERVED[sym][key]
 const last = (f) => f.points[f.points.length - 1]
 const at = (f, periodEnd) => f.points.filter((p) => p.periodEnd === periodEnd).pop()
