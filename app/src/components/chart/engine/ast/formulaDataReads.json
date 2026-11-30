@@ -506,6 +506,418 @@
       ]
     },
     {
+      "ticker": "EV-FND-D0",
+      "family": "financial",
+      "field": "UCT_NEXT_EARNINGS_DATE",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current next scheduled earnings report date (the date of the company's next scheduled earnings report written as a number (20261215 for 15 December 2026), as UCT's earnings calendar schedules it today; the CURRENT value only, in force for the session it was computed in and never drawn on an earlier bar (a schedule moves, and a past bar never knew today's), so a formula cannot read its past values)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
+      "ticker": "EV-FNE-D0",
+      "family": "financial",
+      "field": "UCT_NEXT_EARNINGS_DAYS",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current days until the next scheduled earnings report (the calendar days from this session to the company's next scheduled earnings report (0 on the report date), as UCT's earnings calendar schedules it today; the CURRENT value only, in force for the session it was computed in and never drawn on an earlier bar (a schedule moves, and a past bar never knew today's), so a formula cannot read its past values)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
+      "ticker": "EV-FRA-D0",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ACTUAL",
+      "period": "D",
+      "venue": "@event",
+      "words": "reported earnings per share (actual), for the latest earnings report (each earnings report's reported EPS as UCT's earnings data holds it, known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRA-DB1",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ACTUAL",
+      "period": "D",
+      "venue": "@event",
+      "words": "reported earnings per share (actual), for the earnings report 1 before the latest one, as UCT knew it on each bar (each earnings report's reported EPS as UCT's earnings data holds it, known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRA-DB2",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ACTUAL",
+      "period": "D",
+      "venue": "@event",
+      "words": "reported earnings per share (actual), for the earnings report 2 before the latest one, as UCT knew it on each bar (each earnings report's reported EPS as UCT's earnings data holds it, known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRA-DB3",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ACTUAL",
+      "period": "D",
+      "venue": "@event",
+      "words": "reported earnings per share (actual), for the earnings report 3 before the latest one, as UCT knew it on each bar (each earnings report's reported EPS as UCT's earnings data holds it, known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRA-DB4",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ACTUAL",
+      "period": "D",
+      "venue": "@event",
+      "words": "reported earnings per share (actual), for the earnings report 4 before the latest one, as UCT knew it on each bar (each earnings report's reported EPS as UCT's earnings data holds it, known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRA-DB5",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ACTUAL",
+      "period": "D",
+      "venue": "@event",
+      "words": "reported earnings per share (actual), for the earnings report 5 before the latest one, as UCT knew it on each bar (each earnings report's reported EPS as UCT's earnings data holds it, known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRA-DB6",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ACTUAL",
+      "period": "D",
+      "venue": "@event",
+      "words": "reported earnings per share (actual), for the earnings report 6 before the latest one, as UCT knew it on each bar (each earnings report's reported EPS as UCT's earnings data holds it, known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRA-DB7",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ACTUAL",
+      "period": "D",
+      "venue": "@event",
+      "words": "reported earnings per share (actual), for the earnings report 7 before the latest one, as UCT knew it on each bar (each earnings report's reported EPS as UCT's earnings data holds it, known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRD-D0",
+      "family": "financial",
+      "field": "UCT_EARNINGS_DAYS_SINCE",
+      "period": "D",
+      "venue": "@event",
+      "words": "calendar days since the report, for the latest earnings report (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRD-DB1",
+      "family": "financial",
+      "field": "UCT_EARNINGS_DAYS_SINCE",
+      "period": "D",
+      "venue": "@event",
+      "words": "calendar days since the report, for the earnings report 1 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRD-DB2",
+      "family": "financial",
+      "field": "UCT_EARNINGS_DAYS_SINCE",
+      "period": "D",
+      "venue": "@event",
+      "words": "calendar days since the report, for the earnings report 2 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRD-DB3",
+      "family": "financial",
+      "field": "UCT_EARNINGS_DAYS_SINCE",
+      "period": "D",
+      "venue": "@event",
+      "words": "calendar days since the report, for the earnings report 3 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRD-DB4",
+      "family": "financial",
+      "field": "UCT_EARNINGS_DAYS_SINCE",
+      "period": "D",
+      "venue": "@event",
+      "words": "calendar days since the report, for the earnings report 4 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRD-DB5",
+      "family": "financial",
+      "field": "UCT_EARNINGS_DAYS_SINCE",
+      "period": "D",
+      "venue": "@event",
+      "words": "calendar days since the report, for the earnings report 5 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRD-DB6",
+      "family": "financial",
+      "field": "UCT_EARNINGS_DAYS_SINCE",
+      "period": "D",
+      "venue": "@event",
+      "words": "calendar days since the report, for the earnings report 6 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRD-DB7",
+      "family": "financial",
+      "field": "UCT_EARNINGS_DAYS_SINCE",
+      "period": "D",
+      "venue": "@event",
+      "words": "calendar days since the report, for the earnings report 7 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-D0",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ESTIMATE",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings per share estimate, for the latest earnings report (the consensus EPS estimate UCT's earnings data holds for each report (a report with no estimate held is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-DB1",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ESTIMATE",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings per share estimate, for the earnings report 1 before the latest one, as UCT knew it on each bar (the consensus EPS estimate UCT's earnings data holds for each report (a report with no estimate held is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-DB2",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ESTIMATE",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings per share estimate, for the earnings report 2 before the latest one, as UCT knew it on each bar (the consensus EPS estimate UCT's earnings data holds for each report (a report with no estimate held is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-DB3",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ESTIMATE",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings per share estimate, for the earnings report 3 before the latest one, as UCT knew it on each bar (the consensus EPS estimate UCT's earnings data holds for each report (a report with no estimate held is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-DB4",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ESTIMATE",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings per share estimate, for the earnings report 4 before the latest one, as UCT knew it on each bar (the consensus EPS estimate UCT's earnings data holds for each report (a report with no estimate held is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-DB5",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ESTIMATE",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings per share estimate, for the earnings report 5 before the latest one, as UCT knew it on each bar (the consensus EPS estimate UCT's earnings data holds for each report (a report with no estimate held is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-DB6",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ESTIMATE",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings per share estimate, for the earnings report 6 before the latest one, as UCT knew it on each bar (the consensus EPS estimate UCT's earnings data holds for each report (a report with no estimate held is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-DB7",
+      "family": "financial",
+      "field": "UCT_EARNINGS_EPS_ESTIMATE",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings per share estimate, for the earnings report 7 before the latest one, as UCT knew it on each bar (the consensus EPS estimate UCT's earnings data holds for each report (a report with no estimate held is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRG-D0",
+      "family": "financial",
+      "field": "UCT_EARNINGS_GAP_PCT",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings gap (percent), for the latest earnings report (the percent from the last close before an earnings report's date to the first open after it, on the chart's own daily bars; UCT does not hold whether a report came before the open or after the close, so the move spans both (a report before the open includes that session's trading as well as its gap); known from the session after the report date, carried until the next report)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRG-DB1",
+      "family": "financial",
+      "field": "UCT_EARNINGS_GAP_PCT",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings gap (percent), for the earnings report 1 before the latest one, as UCT knew it on each bar (the percent from the last close before an earnings report's date to the first open after it, on the chart's own daily bars; UCT does not hold whether a report came before the open or after the close, so the move spans both (a report before the open includes that session's trading as well as its gap); known from the session after the report date, carried until the next report)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRG-DB2",
+      "family": "financial",
+      "field": "UCT_EARNINGS_GAP_PCT",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings gap (percent), for the earnings report 2 before the latest one, as UCT knew it on each bar (the percent from the last close before an earnings report's date to the first open after it, on the chart's own daily bars; UCT does not hold whether a report came before the open or after the close, so the move spans both (a report before the open includes that session's trading as well as its gap); known from the session after the report date, carried until the next report)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRG-DB3",
+      "family": "financial",
+      "field": "UCT_EARNINGS_GAP_PCT",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings gap (percent), for the earnings report 3 before the latest one, as UCT knew it on each bar (the percent from the last close before an earnings report's date to the first open after it, on the chart's own daily bars; UCT does not hold whether a report came before the open or after the close, so the move spans both (a report before the open includes that session's trading as well as its gap); known from the session after the report date, carried until the next report)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRG-DB4",
+      "family": "financial",
+      "field": "UCT_EARNINGS_GAP_PCT",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings gap (percent), for the earnings report 4 before the latest one, as UCT knew it on each bar (the percent from the last close before an earnings report's date to the first open after it, on the chart's own daily bars; UCT does not hold whether a report came before the open or after the close, so the move spans both (a report before the open includes that session's trading as well as its gap); known from the session after the report date, carried until the next report)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRG-DB5",
+      "family": "financial",
+      "field": "UCT_EARNINGS_GAP_PCT",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings gap (percent), for the earnings report 5 before the latest one, as UCT knew it on each bar (the percent from the last close before an earnings report's date to the first open after it, on the chart's own daily bars; UCT does not hold whether a report came before the open or after the close, so the move spans both (a report before the open includes that session's trading as well as its gap); known from the session after the report date, carried until the next report)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRG-DB6",
+      "family": "financial",
+      "field": "UCT_EARNINGS_GAP_PCT",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings gap (percent), for the earnings report 6 before the latest one, as UCT knew it on each bar (the percent from the last close before an earnings report's date to the first open after it, on the chart's own daily bars; UCT does not hold whether a report came before the open or after the close, so the move spans both (a report before the open includes that session's trading as well as its gap); known from the session after the report date, carried until the next report)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "EV-FRG-DB7",
+      "family": "financial",
+      "field": "UCT_EARNINGS_GAP_PCT",
+      "period": "D",
+      "venue": "@event",
+      "words": "earnings gap (percent), for the earnings report 7 before the latest one, as UCT knew it on each bar (the percent from the last close before an earnings report's date to the first open after it, on the chart's own daily bars; UCT does not hold whether a report came before the open or after the close, so the move spans both (a report before the open includes that session's trading as well as its gap); known from the session after the report date, carried until the next report)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "EV-FRR-D0",
       "family": "financial",
       "field": "UCT_RS_RATING",

@@ -48,7 +48,7 @@ import { FORMULA_DATA_READS } from './ast/parse.js'
 import { isMemberSeriesTicker, memberSeriesWords, MEMBER_SERIES_FAMILY } from './memberSeries.js'
 import { SYMBOL_EXCHANGE_CONFIRMED } from './ast/bind'
 import { isoDay, SERIES_GAPS_READ_NA, SERIES_UNKNOWN_BEFORE_FIRST, isoWeekDayOf, isoDayPlus, tfBucket, EVENT_BEFORE_RECORD_CODE,
-  SERIES_EVENT_RECORD, BREADTH_BEFORE_RECORD_CODE, SERIES_FRESHNESS, DATA_LATE_CODE } from './ast/interpret'
+  SERIES_EVENT_RECORD, BREADTH_BEFORE_RECORD_CODE, SERIES_FRESHNESS, DATA_LATE_CODE, isBelowADay } from './ast/interpret'
 // ⭐ RS RATING L13 — the exchange's sessions (a month's first session, a row's next session)
 import { isTradingDay, closeTime, isHalfDay } from '../../../lib/marketClock/sessionCalendar.js'
 import { DEFAULT_LIMITS } from './runtime/limits.js'
@@ -63,6 +63,7 @@ import { EVENT_VENUE, EVENTS_KEY, EVENT_TICKER, eventReadOf, eventStaticRefusal,
   eventTimeframeCode, placeEvents, markEventSeries, EARNINGS_WINDOW_FROM, EVENT_DATE_KEY } from './pineEvents.js'
 // ⭐⭐ T4 F1b — the chart's own financial figures (`request.financial`), as UCT data from company filings
 import { FINANCIAL_KEY, FINANCIAL_UNKNOWN_CODE, financialReadOf, financialLabel, financialTimeframeCode, placeFinancial, lagFinancialField,
+  reportLagField, deriveReportField, deriveDaysSince,
   markFinancialSeries } from './pineFinancial.js'
 
 /** The venue spelling `pine.js::otherSymbolOf` records for the chart's own
@@ -1442,6 +1443,62 @@ function vouchedDataDoc(def, reads) {
     otherSymbols: reads.map((t) => ({ ticker: t, spellings: [FORMULA_DATA_READS[t].venue] })) } }
 }
 
+// ─── ⭐⭐ E107 (2026-11-30) — UCT DATA ON A CHART BELOW A DAY: THE LAST FINISHED DAY (U-DAILY) ─────────────────────────
+//
+// A data read (financial, corporate events, `USI:` breadth) is dated by SESSION, so on a chart below a day it is read the
+// one way U-DAILY reads anything daily there: INSIDE a daily read (`tf(sym('EV-FED-T0', close), 'D')`), computed on the
+// symbol's DAILY bars by the very decision a daily chart makes (`resolveOtherSymbols` at `tf: 'D'`, the placement and
+// masks unchanged), and shown on each chart bar as THE LAST FINISHED DAY (`interpret.js::interpretDailyReads` with the
+// chart's own projection). So a 10:00 bar of day D reads day D-1's value, never today's before it is final. A data read
+// OUTSIDE a daily read on such a chart keeps its refusal by name (`other-symbol:financial-timeframe`,
+// `other-symbol:event-timeframe`, `other-symbol:breadth-intraday`): its value there would be today's, not yet final.
+// ⛔ A `bars`-venue read (UCT's own breadth series, the Market Indicators) is fetched as a symbol, not placed here.
+
+/** Is this vouched data read placed on the daily frame (not on an intraday chart's bars)? */
+const dataReadOnDays = (t) => Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t) && FORMULA_DATA_READS[t].venue !== 'bars'
+
+/** Every `sym` ticker a document reads OUTSIDE any daily read (`tf` of D). */
+export function symTickersOutsideDailyReads(def) {
+  const out = new Set()
+  const c = def && def.compute
+  const stack = []
+  if (c) stack.push([c.ast, false], [c.trees, false], [c.graph && c.graph.nodes, false])
+  const o = def && def.objects
+  if (o) stack.push([o.trees, false])
+  const seen = new Set()
+  while (stack.length) {
+    const [n, under] = stack.pop()
+    if (!n || typeof n !== 'object' || seen.has(n)) continue
+    seen.add(n)
+    if (Array.isArray(n)) { for (const x of n) stack.push([x, under]); continue }
+    if (!under && n.type === 'sym' && typeof n.value === 'string') out.add(n.value.trim().toUpperCase())
+    const inside = under || (n.type === 'tf' && String(n.value) === 'D')
+    for (const k of Object.keys(n)) {
+      const v = n[k]
+      if (v && typeof v === 'object') stack.push([v, inside])
+    }
+  }
+  return out
+}
+
+/**
+ * ⭐⭐ E107 — THE DATA READS A DAILY READ'S CHILD NAMES, placed on the symbol's DAILY bars: `{symbols, refused, pending,
+ * sig}`. `ctx` is the chart's (`secondary`, `symbol`, `exchangeOf`); `dailyBars` the chart symbol's daily bars the daily
+ * read is computed on. The decision is the daily chart's own (`resolveOtherSymbols` at `tf: 'D'`).
+ */
+export function dataReadsOnDailyBars(def, tickers, ctx, dailyBars) {
+  const vouched = new Set(formulaDataReadsOf(def))
+  const reads = [...new Set((tickers || []).map((t) => String(t).trim().toUpperCase()))]
+    .filter((t) => vouched.has(t) && dataReadOnDays(t)).sort()
+  if (!reads.length) return { symbols: {}, refused: [], pending: false, sig: '' }
+  const doc = vouchedDataDoc(def, reads)
+  const secondary = ctx && ctx.secondary && typeof ctx.secondary.get === 'function' ? ctx.secondary : null
+  const r = resolveOtherSymbols(doc, { secondary, exchangeOf: ctx && ctx.exchangeOf, symbol: ctx && ctx.symbol,
+    framed: false, tf: 'D', chartBars: dailyBars })
+  return { symbols: r.symbols, refused: r.refused, pending: r.refused.some((x) => x.pending === true),
+    sig: otherSymbolsSignature(doc, secondary, 'D') }
+}
+
 /** ⭐ P0 — the store tickers a FORMULA document (not a Pine translation) reads.
  *  [] for a Pine document: its tickers are decided by its spellings above. */
 export function formulaOtherSymbols(def) {
@@ -1471,8 +1528,13 @@ export function resolveFormulaSymbols(def, ctx = {}) {
   const served = []
   const refused = []
   const secondary = ctx.secondary && typeof ctx.secondary.get === 'function' ? ctx.secondary : null
-  const vouched = formulaDataReadsOf(def)
+  // ⭐⭐ E107 — on a chart below a day, a data read only a daily read names is placed on the daily bars instead
+  // (`dataReadsOnDailyBars`); one read outside a daily read is decided here and keeps its refusal by name
+  const outside = isBelowADay(ctx.tf) ? symTickersOutsideDailyReads(def) : null
+  const vouched = formulaDataReadsOf(def).filter((t) => !outside || outside.has(t) || !dataReadOnDays(t))
+  const onDays = new Set(formulaDataReadsOf(def).filter((t) => !vouched.includes(t)))
   for (const ticker of symTickersOf(def)) {
+    if (onDays.has(ticker)) continue                        // ⭐⭐ E107: the daily frame's (`dataReadsOnDailyBars`)
     if (vouched.includes(ticker)) continue                  // ⭐⭐ E106: decided below, by the Pine lane's own decision
     if (ctx.framed === true) {
       refused.push({ ticker, code: OTHER_SYMBOL_REFUSAL.FRAMED, reason: `This indicator reads \`${ticker}\` `
@@ -1792,6 +1854,12 @@ export function financialDecision(ticker, ctx = {}) {
       + 'chart: UCT dates each figure by the session its company filing became public in, so it is served on daily, weekly '
       + `and monthly charts; ${notComputed}` }
   }
+  // ⭐⭐ E107 — a field the catalog serves on some of those only (one derived on DAILY bars: the days since a report, the
+  // move across it), refused by name on any other
+  if (Array.isArray(read.charts) && !read.charts.includes(tfCode)) {
+    return { code: R.FINANCIAL_TIMEFRAME, reason: `${label} on a \`${tfCode}\` chart: it is computed on daily bars, so it is `
+      + `served on a daily chart only; ${notComputed}` }
+  }
   const secondary = ctx.secondary && typeof ctx.secondary.get === 'function' ? ctx.secondary : null
   const entry = secondary ? secondary.get(FINANCIAL_KEY) : null
   const chart = ctx.symbol && typeof ctx.symbol.ticker === 'string' && ctx.symbol.ticker.trim() ? storeTickerOf(ctx.symbol.ticker) : null
@@ -1838,9 +1906,15 @@ export function financialDecision(ticker, ctx = {}) {
     return { code: R.FINANCIAL_ARGUMENT, reason: `${label} lands each figure on one of the chart's own bars, and this read is `
       + 'not handed them, so what it reads is not computed' }
   }
+  // ⭐⭐ E107 — a report field derived on the chart's own daily bars (the move across each report), then lagged by REPORT
+  // (`reportLagField`), never by fiscal period
+  const derived = read.derive ? deriveReportField(field, bars, read.derive) : field
+  const lagged = !read.lag ? derived : read.reportLag ? reportLagField(derived, read.lag) : lagFinancialField(derived, read.lag)
   // ⭐⭐ E106 — the lag form reads the figure k quarters before the latest one, point in time (`lagFinancialField`)
-  const placed = placeFinancial(read.gaps, read.lag ? lagFinancialField(field, read.lag) : field, bars, tfCode)
+  const placed = placeFinancial(read.gaps, lagged, bars, tfCode)
   if (placed.why) return { code: R.FINANCIAL_ARGUMENT, reason: `${label} cannot be placed: ${placed.why}` }
+  // ⭐⭐ E107 — the days since a report: each bar's own day less the report date carried there
+  if (read.derive === 'daysSince') deriveDaysSince(placed.series)
   const first = placed.series.length ? isoDay(placed.series[0].t) : null
   return { series: markFinancialSeries(placed.series, { ticker, symbol: who, field: read.field, period: read.period,
     knownFrom: typeof field.knownFrom === 'string' ? field.knownFrom : null, from: first, unknown: placed.unknown || null }) }

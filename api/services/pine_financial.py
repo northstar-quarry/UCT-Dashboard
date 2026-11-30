@@ -423,8 +423,9 @@ def build_fields(store: dict, catalog: Optional[dict] = None) -> dict:
             # (``pine_financial_uct``: each point in time, each history beginning at its first value, by name)
             out[key] = _uct().field(block, spec, store, store.get("symbol") or "")
             continue
-        if spec.get("store") == "current_levels":
+        if spec.get("store") in _uct().CURRENT_STORES:
             # ⭐⭐ E106 Unit 7 -- a CURRENT level is never stored with the figures: ``read`` lays it over at request time
+            # (⭐⭐ E107: and so is the next scheduled earnings report)
             continue
         if company is None:
             out[key] = {**block, "state": "none", "points": [], "knownFrom": None}

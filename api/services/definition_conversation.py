@@ -2114,20 +2114,34 @@ def data_gap_filed(result: Dict[str, Any], filed: bool) -> None:
     gap["said"] = data_gap_sentence(gaps, gap.get("sources") or [], bool(filed))
 
 
+#: ⭐⭐ E107 (U-DAILY) -- what a turn on a chart below a day is told about the data reads it may use there.
+DATA_READS_BELOW_A_DAY = (
+    "On this chart below a day, a UCT data read (financials, earnings, dividends, splits, NYSE and Nasdaq breadth) is "
+    "read ONLY inside the last finished day, tf(sym(<ticker>, close), 'D'): each bar shows the value of the last "
+    "finished day, never today's before it is final. A current level (GEX walls, dark-pool zones, max pain, the next "
+    "earnings report), UCT's own breadth series and your own series are not read on this chart")
+
+
 def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     """⭐⭐ E106 -- what a turn is told about the UCT data a formula may read: the reads served on THIS chart that the
     request's own words point at (at most ``DATA_READS_PER_TURN``, ranked by shared words), and every family's count;
     or, on a chart below a day, that the data reads are served on daily, weekly and monthly charts."""
     code = _data_chart_code(chart)
+    where = None
     if code is None:
-        if isinstance(chart, Mapping) and chart.get("tf"):
+        if isinstance(chart, Mapping) and ast_interpret.is_below_a_day(chart.get("tf")):
+            # ⭐⭐ E107 (U-DAILY) -- below a day, the reads served on a daily chart, each read inside the last finished day
+            code, where = "D", DATA_READS_BELOW_A_DAY
+        elif isinstance(chart, Mapping) and chart.get("tf"):
             return {"data_reads_inside": [], "data_reads_where": "UCT data reads (financials, earnings, dividends, "
                     "splits, breadth) are served on daily, weekly and monthly charts, not on this one"}
-        return {}
+        else:
+            return {}
     every = [{"ticker": t, "means": r["words"], "family": r.get("family")}
-             for t, r in sorted(formula_data_reads().items()) if code in r["charts"]]
+             for t, r in sorted(formula_data_reads().items()) if code in r["charts"]
+             and (where is None or (r.get("venue") != "bars" and not r.get("current")))]
     if not every:
-        return {}
+        return {"data_reads_inside": [], "data_reads_where": where} if where else {}
     asked = _data_tokens(message)
     for w in list(asked):
         asked = asked | _DATA_SYNONYMS.get(w, frozenset())
@@ -2146,6 +2160,8 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     scored.sort(key=lambda x: (x[0], x[1]))
     here = [{"ticker": r["ticker"], "means": r["means"]} for _, _, r in scored[:DATA_READS_PER_TURN]]
     out: Dict[str, Any] = {"data_families": _data_families(every)}
+    if where:
+        out["data_reads_where"] = where
     if here:
         out["data_reads_inside"] = here
     # ⭐⭐ (2026-11-30) the market-wide economic series, every turn (derived: `macro_data_reads`), whatever the words
@@ -2164,25 +2180,56 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
     data = formula_data_reads()
     code = _data_chart_code(chart)
     words = {"D": "daily", "W": "weekly", "M": "monthly"}
+    below = ast_interpret.is_below_a_day(chart.get("tf") if isinstance(chart, Mapping) else None)
     for where, tree in _trees_of(envelope):
+        # ⭐⭐ E107 (U-DAILY) -- on a chart below a day, a data read INSIDE a daily read (`tf` of D) is computed on daily
+        # bars and shown as the last finished day, so it is read as on a daily chart; the browser gate holds the same rule
+        in_daily = _nodes_in_daily_reads(tree) if below else set()
         for node in _walk(tree):
             if node.get("type") != "sym":
                 continue
+            daily = False
             if _own_ticker(node.get("value")):
-                # ⭐⭐ (2026-11-30) the member's own journal series are daily (`member_own_data.LIMITS`)
+                # ⭐⭐ (2026-11-30) the member's own journal series are daily (`member_own_data.LIMITS`); never placed
+                # through a daily read below a day (its door answers a daily chart's own symbol only)
                 entry = {"words": f"your own series {node['value']}", "charts": ["D"]}
             elif node.get("value") in data:
                 entry = data[node["value"]]
+                daily = id(node) in in_daily and entry.get("venue") != "bars"
             else:
                 continue
-            if code in entry["charts"]:
+            if ("D" if daily else code) in entry["charts"]:
                 continue
             said = chart.get("tf") if isinstance(chart, Mapping) and chart.get("tf") else None
+            hint = (" Inside the last finished day it is read on daily bars." if daily else
+                    " On a chart below a day, read it inside the last finished day: tf(<the read>, 'D')."
+                    if below and not _own_ticker(node.get("value")) and "D" in entry["charts"]
+                    and entry.get("venue") != "bars" else "")
             raise _Refused(
                 "envelope:data-read-placement",
                 f"{where}: sym {node['value']} ({entry['words']}) is served on a "
                 f"{', '.join(words[c] for c in entry['charts'])} chart, and this chart is "
-                f"{said if said else 'not said'}. Build it for a chart it is served on, or without that read.")
+                f"{said if said else 'not said'}.{hint} Build it for a chart it is served on, or without that read.")
+
+
+def _nodes_in_daily_reads(tree: Any) -> set:
+    """⭐⭐ E107 -- the ids of every node strictly inside a daily read (`tf` of D). The browser twin is
+    ``applyPatch.js::nodesInDailyReads``."""
+    out: set = set()
+    stack: List[Tuple[Any, bool]] = [(tree, False)]
+    while stack:
+        node, under = stack.pop()
+        if isinstance(node, list):
+            stack.extend((n, under) for n in node)
+            continue
+        if not isinstance(node, Mapping):
+            continue
+        if under:
+            out.add(id(node))
+        inside = under or ast_interpret.is_daily_read(node)
+        for a in node.get("args") or []:
+            stack.append((a, inside))
+    return out
 
 
 def current_read_past_use(tree: Any) -> Optional[Tuple[str, str]]:
