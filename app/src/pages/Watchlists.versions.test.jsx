@@ -24,7 +24,7 @@ const PLAIN = { id: 'wl1', user_id: 'u1', name: 'Momentum Plays', description: '
 let mockMine = [PLAIN]
 vi.mock('swr', () => ({
   default: (key) => {
-    if (key === '/api/watchlists') return { data: mockMine, mutate: () => {} }
+    if (key === '/api/watchlists?include_prebuilt=0') return { data: mockMine, mutate: () => {} }
     return { data: [], mutate: () => {} }
   },
 }))

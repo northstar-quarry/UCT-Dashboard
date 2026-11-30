@@ -30,7 +30,7 @@ const COMMUNITY = { id: 'c1', user_id: 'u9', name: 'Leaders', owner_name: 'Ravi'
 let mockMine = [PLAIN]
 vi.mock('swr', () => ({
   default: (key) => {
-    if (key === '/api/watchlists') return { data: mockMine, mutate: () => {} }
+    if (key === '/api/watchlists?include_prebuilt=0') return { data: mockMine, mutate: () => {} }
     if (key === '/api/watchlists/public') return { data: [COMMUNITY], mutate: () => {} }
     return { data: [], mutate: () => {} }
   },

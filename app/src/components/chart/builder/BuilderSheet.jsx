@@ -153,6 +153,8 @@ import { logIndicatorTelemetry, newImportId } from '../../../lib/indicatorTeleme
 import EvidenceTab from './EvidenceTab'
 // ⭐⭐ G10 (pillar 5) — the draft's three proofs (verdict, point in time, repaint), the one renderer.
 import ProofBadges from '../proof/ProofBadges'
+import MemberDataPanel from './MemberDataPanel'
+import { LazySignalBacktest } from '../proof/signalBacktestDoor'
 import SharePanel from './SharePanel'
 import RunsOnLine from './RunsOnLine'
 import {
@@ -2655,6 +2657,10 @@ export default function BuilderSheet({
               </section>
             )}
 
+            {/* ⭐ H1 / I1 (2026-11-29) — the member's own data series, read as sym('MY:NAME', close). Closed by
+                default; it asks the server for nothing until opened. */}
+            {!isEditor && <MemberDataPanel />}
+
             {!isEditor && rows.length === 0 && (
               <p className={styles.savedEmpty} data-testid="saved-empty">Indicators you save show up here.</p>
             )}
@@ -2802,6 +2808,10 @@ export default function BuilderSheet({
           )}
           {/* ⭐⭐ G10 — the draft's proofs, read off the very document the preview draws */}
           {previewDefinition ? <ProofBadges def={previewDefinition} /> : null}
+          {/* ⭐⭐ G7 — how the draft's signal did on this chart's history, against its base rate (closed until opened) */}
+          {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
+            <LazySignalBacktest def={previewDefinition} bars={bars} tf={tf} sym={sym} />
+          ) : null}
           {/* ⭐⭐ H6 — WHY DID IT FIRE HERE: the draft's clauses on a bar of this chart. Closed until opened. */}
           {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
             <Suspense fallback={null}>

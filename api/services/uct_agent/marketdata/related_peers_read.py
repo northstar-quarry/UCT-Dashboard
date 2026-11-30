@@ -19,7 +19,10 @@ read. The kind is DECLARED `periodic`.
 MODEL-ISOLATED (ADR-005; when in doubt, isolate): the list is the vendor's reference data (licensing register
 docs/terminal-research/09-security-licensing-cost/licensing-register.md, row T-07: member display and external use of its
 reference data); row T-14 (AI processing of the vendor's numbers) is restricted, and no row clears its related-companies
-list for a model provider. Shown to the member only; the capability is local-only.
+list for a model provider.
+⚰️ That was the class when this kind was written: T-14 is owner-authorized LA (2026-11-29); this kind stays isolated
+until its own per-source PR under ADR-005's amendment.
+Shown to the member only; the capability is local-only.
 """
 from __future__ import annotations
 

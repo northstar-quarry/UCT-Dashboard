@@ -90,10 +90,18 @@ function treeOf(def, output) {
  *  A yes/no column (it holds 0 somewhere) answers NaN for a bar it does not know; a marker column (it
  *  holds no 0: a value where it draws, nothing elsewhere) answers NaN for a bar it did not mark. */
 function firedAt(values, index) {
-  const v = values[index]
-  if (Number.isFinite(v)) return v !== 0
-  const yesNo = values.some((x) => x === 0)
-  return yesNo ? null : false
+  return fireRule(values[index], values.some((x) => x === 0))
+}
+
+/** The ONE reading of "did it fire" for a value, given whether its column is a yes/no column. */
+const fireRule = (v, yesNo) => (Number.isFinite(v) ? v !== 0 : (yesNo ? null : false))
+
+/** The whole column read the way `firedAt` reads one bar: `true` / `false` / `null` per bar (G7 reads
+ *  a signal's history through this, so a backtest and a mark never disagree on whether it fired). */
+export function firedSeries(values) {
+  const vals = values && typeof values.length === 'number' ? Array.from(values) : []
+  const yesNo = vals.some((x) => x === 0)
+  return vals.map((v) => fireRule(v, yesNo))
 }
 
 /**

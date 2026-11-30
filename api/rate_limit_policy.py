@@ -295,7 +295,9 @@ FAMILIES: dict[str, Family] = {
          "/api/artifact-versions", "/api/options/spread-book",
          # The terminal shell's own per-member state: aliases, command telemetry (one POST
          # per command run), and the throttled "seen since last visit" markers.
-         "/api/terminal"),
+         "/api/terminal",
+         # H1 / I1 (2026-11-29): the member's own data series (upload, web link, refresh, list, delete).
+         "/api/member-series"),
     ),
     "community-content": Family(
         TIER_STANDARD,

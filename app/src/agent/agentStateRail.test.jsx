@@ -246,7 +246,12 @@ describe('STATE RAIL · kind-matched: a permit for one class never licenses a de
     expect(stateRailRefusal(rsi, { words: 'add the 9 ema. Colour the fast one green' })).toBe(null)          // the ema clause carries
     expect(stateRailRefusal(line, { words: 'add the 9 ema. Colour the fast one green' })).toMatch(/^I didn’t change anything/)
     expect(stateRailRefusal(rsi, { words: 'add a trendline, then make it red' })).toMatch(/^I didn’t change anything/)
-    expect(stateRailRefusal(line, { words: 'add a trendline, then make it red' })).toBe(null)
+    // (AUDIT finding ii, 11-29 — the D31 rule extended to overwrites) "it" is the trendline being ADDED: a PRE-EXISTING one is
+    // never restyled by it; the one THIS request created (its exact id) is
+    expect(stateRailRefusal(line, { words: 'add a trendline, then make it red' })).toMatch(/^I didn’t change anything/)
+    const lineId = stateEffects(line).find(e => e.state === 'drawing')?.id
+    expect(lineId).toBeTruthy()
+    expect(stateRailRefusal(line, { words: 'add a trendline, then make it red', createdNow: new Set([lineId]) })).toBe(null)
     expect(stateRailRefusal(rsi, { words: 'add aapl, then make it red' })).toMatch(/^I didn’t change anything/)          // nothing named before
   })
   it('a widget named by what it shows is a WIDGET: "remove the watchlist widget" never licenses clearing or deleting a watchlist', async () => {
