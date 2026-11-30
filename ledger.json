@@ -22839,6 +22839,41 @@
     "WES",
     "ANET"
    ]
+  },
+  {
+   "id": "cloud/46391529062-1/ACT-reopen-shift-m1",
+   "at": "2026-11-30T09:37:12+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TPG",
+    "LINC",
+    "ANGX",
+    "HDB",
+    "PDS",
+    "MSEX",
+    "FIX",
+    "BDCI",
+    "FMAO",
+    "APG",
+    "WENN",
+    "UTHR",
+    "LPL"
+   ],
+   "reused": [
+    "TPG",
+    "LINC",
+    "ANGX",
+    "HDB",
+    "PDS",
+    "MSEX",
+    "FIX",
+    "BDCI",
+    "FMAO",
+    "APG",
+    "WENN",
+    "UTHR",
+    "LPL"
+   ]
   }
  ]
 }
