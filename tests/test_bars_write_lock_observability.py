@@ -157,3 +157,97 @@ def test_the_first_success_after_failures_logs_the_run_once(fail_run, caplog):
     lines = [r.getMessage() for r in caplog.records if "flush recovered" in r.getMessage()]
     assert lines == ["[bars-live-ingest] flush recovered after 2 failure(s) over 64s; this push took 4.2s "
                      "(rows=56 m1=0 minutes=0)"]
+
+
+class _LockStateAtEmit(logging.Handler):
+    """Records, for every `[bars-write-lock]` line, whether the lock was PHYSICALLY held when the line was written."""
+
+    def __init__(self, lock):
+        super().__init__(level=logging.WARNING)
+        self.target, self.seen = lock, []      # NOT `self.lock`: that is logging.Handler's own I/O lock
+
+    def emit(self, record):
+        msg = record.getMessage()
+        if "[bars-write-lock]" in msg:
+            self.seen.append((msg.split()[1], self.target.locked()))
+
+
+def _with_handler(lock, body):
+    h = _LockStateAtEmit(lock)
+    roles._log.addHandler(h)
+    try:
+        body()
+    finally:
+        roles._log.removeHandler(h)
+    return h.seen
+
+
+def test_the_held_line_is_written_after_the_lock_is_released():
+    """Review of #3453 (L1): a blocking log emit inside the lock would stall every writer exactly when it is slow.
+    One thread, no contention: the lock reads held at emit time only if the line was written inside it."""
+    lock = roles.LeaderOnlyLock("store write", watch_ms=20)
+
+    def body():
+        with lock:
+            time.sleep(0.05)
+
+    assert _with_handler(lock, body) == [("held", False)]
+
+
+def test_the_waited_line_is_written_after_the_waiter_releases():
+    lock = roles.LeaderOnlyLock("store write", watch_ms=20)
+
+    def body():
+        started, done = threading.Event(), threading.Event()
+        t = threading.Thread(target=_hold, args=(lock, 0.15, started, done))
+        t.start()
+        started.wait(2)
+        with lock:                       # waits ~150 ms; nobody else wants the lock after this
+            pass
+        t.join(2)
+
+    seen = _with_handler(lock, body)
+    assert ("waited", False) in seen and ("waited", True) not in seen
+
+
+def test_a_timed_out_acquire_logs_gave_up_and_holds_nothing(caplog):
+    lock = roles.LeaderOnlyLock("store write", watch_ms=10)
+    caplog.set_level(logging.WARNING)
+    started, done = threading.Event(), threading.Event()
+    t = threading.Thread(target=_hold, args=(lock, 0.2, started, done))
+    t.start()
+    started.wait(2)
+    assert lock.acquire(timeout=0.05) is False
+    t.join(2)
+    gave_up = [r.getMessage() for r in caplog.records if "gave up" in r.getMessage()]
+    assert len(gave_up) == 1 and "(held by test_bars_write_lock_observability._hold:" in gave_up[0]
+    assert getattr(lock._tl, "pending_wait", None) is None
+
+
+def test_lock_lines_are_rate_limited_per_kind_with_a_suppressed_count(monkeypatch, caplog):
+    clock = [1000.0]
+    monkeypatch.setattr(roles, "_lock_log_clock", lambda: clock[0])
+    lock = roles.LeaderOnlyLock("store write", watch_ms=1)
+    caplog.set_level(logging.WARNING)
+    for _ in range(3):                      # three long holds inside one second: one line
+        with lock:
+            time.sleep(0.005)
+        clock[0] += 0.2
+    clock[0] += 1.0
+    with lock:                              # the next second: one line counting the two it stood for
+        time.sleep(0.005)
+    held = [r.getMessage() for r in caplog.records if "[bars-write-lock] held" in r.getMessage()]
+    assert len(held) == 2
+    assert "(+" not in held[0]
+    assert held[1].endswith("(+2 suppressed)")
+
+
+def test_a_failing_caller_tag_never_breaks_an_acquisition(monkeypatch):
+    def boom(*a):
+        raise RuntimeError("frames")
+
+    monkeypatch.setattr(roles.sys, "_getframe", boom)
+    lock = roles.LeaderOnlyLock("store write", watch_ms=1)
+    with lock:
+        assert lock.holder()[0] == "?"
+    assert not lock.locked()
