@@ -100,7 +100,7 @@ describe('train e96: a knob script with a daily read is bound first, then routed
     const calls = code.match(/dailyReadSupplyFor\([^)]*\)/g) || []
     expect(calls.length, 'the binder asks the supply once').toBe(1)
     // E107 (2026-11-30) added a sixth argument (the UCT data its daily reads name); the inputs stay the fifth
-    expect(calls[0]).toMatch(/^dailyReadSupplyFor\(def, frameMap, ctx\.sym, ctx\.tf, inst\.inputs \|\| \{\}[,)]/)
+    expect(calls[0], 'the supply is asked with the instance inputs: inst.inputs || {}').toMatch(/^dailyReadSupplyFor\(def, frameMap, ctx\.sym, ctx\.tf, inst\.inputs \|\| \{\}[,)]/)
     expect(code).toMatch(/registry\.computeFor\(def, calcBars, inst\.inputs,/)
   })
 
