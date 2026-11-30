@@ -268,6 +268,13 @@ function cleanDeps(ds) {
 }
 const STEP_ID = /^s[0-9]{1,3}$/
 const T_KEYS = ['kind', 'ref', 'method']
+// (M1 PR2a) the step checker's TargetRef (types.js) carries reader-only structure the row never stores — antecedent / set /
+// claimedBy, and a quote the reader leaves null. checkTargets projects exactly those off before annotate, so annotateDropped
+// stays what it is for: garbage. A quote that is NOT null (words), or any other extra key, still reaches cleanTargets and counts.
+const READER_ONLY = ['antecedent', 'set', 'claimedBy']
+const rowTarget = (t) => (t && typeof t === 'object' && !Array.isArray(t)
+  ? Object.fromEntries(Object.entries(t).filter(([k, v]) => !READER_ONLY.includes(k) && !(k === 'quote' && v === null)))
+  : t)
 const V_KEYS = ['step', 'checked', 'inPlace', 'onTarget', 'saved', 'supersededBy', 'late']
 const dropped = (n = 1) => { state.annotateDropped += n }
 function cleanTargets(ts) {
@@ -567,7 +574,7 @@ const live = {
     // drive T1 / T2 / T3 and the verdict, and are NEVER added to the row — its step set stays the one the request itself declared
     // (PR3's accounting reads those). A derived write clause no plan op landed on is counted, content-free.
     tc.uncoveredWrite += Number(res.uncoveredWrite) || 0
-    for (const [sid, targets] of res.targets || []) live.annotate(sid, { targets })
+    for (const [sid, targets] of res.targets || []) live.annotate(sid, { targets: Array.isArray(targets) ? targets.map(rowTarget) : targets })
     const h = res.hits || {}
     if (res.judged) tc.judged += 1
     for (const k of ['T1', 'T2', 'T3']) if (h[k]) { tc[k][h[k]] = (tc[k][h[k]] || 0) + 1 }
