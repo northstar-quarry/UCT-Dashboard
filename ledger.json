@@ -22517,6 +22517,41 @@
     "HWKN",
     "ACI"
    ]
+  },
+  {
+   "id": "cloud/46375188186-1/ACT-reopen-shift-m1",
+   "at": "2026-11-30T07:43:07+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FROG",
+    "DLTR",
+    "JOYY",
+    "LLY",
+    "CSL",
+    "OLED",
+    "RNST",
+    "AG",
+    "RPD",
+    "MCS",
+    "ONB",
+    "CION",
+    "MLAA"
+   ],
+   "reused": [
+    "FROG",
+    "DLTR",
+    "JOYY",
+    "LLY",
+    "CSL",
+    "OLED",
+    "RNST",
+    "AG",
+    "RPD",
+    "MCS",
+    "ONB",
+    "CION",
+    "MLAA"
+   ]
   }
  ]
 }
