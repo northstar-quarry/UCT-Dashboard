@@ -229,7 +229,13 @@ def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
         "TOTAL_REVENUE:FQ": "revenue_q", "TOTAL_REVENUE:TTM": "revenue_ttm",
         "EARNINGS_PER_SHARE_DILUTED:FQ": "eps_diluted_q", "EARNINGS_PER_SHARE_DILUTED:TTM": "eps_diluted_ttm",
         "TOTAL_EQUITY:FQ": "equity", "TOTAL_SHARES_OUTSTANDING:FQ": "shares_outstanding",
-        "FREE_CASH_FLOW:TTM": "fcf_ttm"}
+        "FREE_CASH_FLOW:TTM": "fcf_ttm",
+        # ⭐ fundamentals depth (2026-11-30): tests/test_fundamentals_depth.py (FY reads the trailing series' 10-K points)
+        "TOTAL_REVENUE:FY": "revenue_ttm", "EARNINGS_PER_SHARE_DILUTED:FY": "eps_diluted_ttm",
+        "FREE_CASH_FLOW:FY": "fcf_ttm", "NET_INCOME:FQ": "net_income_q", "NET_INCOME:TTM": "net_income_ttm",
+        "NET_INCOME:FY": "net_income_ttm", "TOTAL_ASSETS:FQ": "assets", "TOTAL_LIABILITIES:FQ": "liabilities",
+        "GROSS_MARGIN:TTM": "gross_margin_ttm", "OPERATING_MARGIN:TTM": "operating_margin_ttm",
+        "NET_MARGIN:TTM": "net_margin_ttm", "RETURN_ON_EQUITY:TTM": "roe_ttm"}
     stored = C.stored_series_ids()
     for key, spec in got.items():
         assert spec["series"] in stored, f"{key} names {spec['series']}, which the store does not derive"

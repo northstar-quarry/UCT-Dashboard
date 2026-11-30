@@ -5,7 +5,7 @@
   ],
   "totals": {
     "setData": 25,
-    "seriesUpdate": 37,
+    "seriesUpdate": 38,
     "candleWrites": 20,
     "liveRefAssign": 23,
     "barCacheImports": 21,
@@ -15,7 +15,7 @@
   "files": {
     "components/StockChart.jsx": {
       "setData": 20,
-      "seriesUpdate": 6,
+      "seriesUpdate": 7,
       "candleWrites": 2,
       "barCacheImports": 5,
       "swrCaches": 5
