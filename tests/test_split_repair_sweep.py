@@ -94,6 +94,7 @@ def test_undetected_the_store_is_at_a_split_factor_but_the_detector_sees_no_boun
     assert p["status"] == "undetected" and p["proof"]["raw_now"] == len(_closes("CRM")) > 30
     out = srs.run(["CRM"], plan_one=lambda s: p)
     assert out["written"] == [] and out["refused"] == ["CRM:undetected"]
+    assert [r[1] for r in srs.refusals()] == ["CRM:undetected"]                     # kept for follow-up
 
 
 def test_unproven_a_detector_boundary_the_vendor_does_not_share_is_refused(store, leader):

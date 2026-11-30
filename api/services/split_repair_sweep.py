@@ -260,7 +260,46 @@ def run(symbols: Optional[Sequence[str]] = None, limit: Optional[int] = None, da
                 pass
     _log.warning("[split-repair-sweep] written=%d refused=%d failed=%d", len(res["written"]), len(res["refused"]),
                  res["failed"])
+    # (review of #3411) the refusals are kept for follow-up: one durable row each in `split_repair_refusals`, and in the
+    # run log. ⚠️ A repaired D/W/M series is visible to every member BY THE NEXT SEALED DAY: /api/bars-history URLs are
+    # immutable and keyed on the last sealed date, so the edge and browsers keep the raw copy until the seal moves.
+    _record_refusals(res["refused"])
+    if res["refused"]:
+        _log.warning("[split-repair-sweep] REFUSED (follow-up): %s", " ".join(res["refused"]))
+    if res["written"]:
+        _log.warning("[split-repair-sweep] written series are visible to every member by the next sealed day "
+                     "(immutable /api/bars-history URLs keyed on the sealed date)")
     return {"plan_totals": pl["totals"], **res}
+
+
+def _record_refusals(items: Sequence[str]) -> None:
+    """One row per refused symbol or tf (`SYM:STATUS` / `SYM:TF:unproven`) in `split_repair_refusals`. Never raises."""
+    if not items:
+        return
+    try:
+        from api.services import bars_sqlite
+        now = int(time.time() * 1000)
+        with bars_sqlite._WRITE_LOCK:
+            c = bars_sqlite._conn()
+            if c.in_transaction:
+                c.commit()
+                bars_sqlite._committed(c)
+            c.execute("CREATE TABLE IF NOT EXISTS split_repair_refusals (at_ms INTEGER NOT NULL, item TEXT NOT NULL,"
+                      " PRIMARY KEY (at_ms, item))")
+            c.executemany("INSERT OR IGNORE INTO split_repair_refusals VALUES (?, ?)", [(now, str(x)) for x in items])
+            c.commit()
+            bars_sqlite._committed(c)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[split-repair-sweep] refusals not recorded: %s", type(e).__name__)
+
+
+def refusals(limit: int = 500) -> list:
+    from api.services import bars_sqlite
+    try:
+        return [list(r) for r in bars_sqlite._conn().execute(
+            "SELECT at_ms, item FROM split_repair_refusals ORDER BY at_ms DESC LIMIT ?", (int(limit),)).fetchall()]
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def _background(name: str, fn) -> dict:
@@ -294,7 +333,7 @@ def start(symbols=None, limit=None) -> dict:
 
 
 def status() -> dict:
-    return dict(_state)
+    return {**_state, "refusals": refusals(200)}
 
 
 def nightly_enabled() -> bool:
