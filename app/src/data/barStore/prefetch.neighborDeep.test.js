@@ -320,3 +320,56 @@ describe('the neighbor hold deepens the next rows once the member rests', () => 
     expect(t.scrolls).toEqual([])
   })
 })
+
+// ─── (after #3348) ONE KEY DEEPENED TO A NEED: the double buffer's hidden habitual-timeframe pane ─────────────────────
+describe('deepenKeyTo: one key, to the rows the hidden pane\'s frame draws', () => {
+  it('asks the chart\'s own windows at grid rank until the key holds `need` rows, one at a time, and no more', async () => {
+    const t = await boot()
+    t.seed('AAA', '15')
+    const need = 4600
+    const rows = await t.pf.deepenKeyTo('AAA', '15', { need })
+    const asked = t.scrolls.filter(([key]) => key === t.k('AAA', '15'))
+    expect(asked.length).toBe(Math.ceil((need - 470) / HISTORY_WINDOW_BARS))
+    expect(asked.every(([, pr]) => pr === 'grid')).toBe(true)
+    expect(t.stats().maxLive, 'one window at a time').toBe(1)
+    expect(rows).toBeGreaterThanOrEqual(need)
+    // cost (the measurement the lead asked for): windows of HISTORY_WINDOW_BARS rows each
+    expect(rows - 470).toBe(asked.length * HISTORY_WINDOW_BARS)
+  })
+  it('a key already deep enough asks nothing; a second ask while one runs joins it', async () => {
+    const t = await boot({ hold: true })
+    t.seed('AAA', '15', 5000)
+    expect(await t.pf.deepenKeyTo('AAA', '15', { need: 4600 })).toBe(5000)
+    expect(t.scrolls).toEqual([])
+    t.seed('BBB', '15')
+    const a = t.pf.deepenKeyTo('BBB', '15', { need: 2400 })
+    const b = t.pf.deepenKeyTo('BBB', '15', { need: 2000 })
+    await flush()
+    expect(t.scrolls.length, 'one deepening for the key').toBe(1)
+    while (t.pending.length) { t.pending.shift()(); await flush() }
+    expect(await a).toBe(await b)
+  })
+  it('never for a D/W/M key, a window key, no need, or with the switch off; a failed window stops it', async () => {
+    const t = await boot()
+    t.seed('AAA', 'D')
+    expect(await t.pf.deepenKeyTo('AAA', 'D', { need: 9000 })).toBe(0)
+    expect(await t.pf.deepenKeyTo('AAA', '15', { need: 0 })).toBe(0)
+    expect(t.scrolls).toEqual([])
+    const off = await boot({ deepNeighbors: () => false })
+    off.seed('AAA', '15')
+    expect(await off.pf.deepenKeyTo('AAA', '15', { need: 4600 })).toBe(0)
+    expect(off.scrolls).toEqual([])
+    const bad = await boot({ windowAnswer: () => ({ ok: false }) })
+    bad.seed('AAA', '15')
+    await bad.pf.deepenKeyTo('AAA', '15', { need: 8600 })
+    expect(bad.scrolls.length, 'stopped at the failed window').toBe(1)
+  })
+  it('the hold\'s rows ahead are deepened exactly as before (the shared loop)', async () => {
+    const t = await boot()
+    t.seed('AAA')
+    const hold = t.pf.createNeighborHold()
+    hold.set(['AAA'], '5', { deep: ['AAA'] })
+    await t.fire()
+    expect(t.scrolls.filter(([key]) => key === t.k('AAA')).length).toBe(PREFETCH_WINDOWS)
+  })
+})

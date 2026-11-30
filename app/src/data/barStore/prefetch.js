@@ -1886,6 +1886,83 @@ export function createPrefetch(o = {}) {
   // most TAIL_MAX_INFLIGHT in flight. The window opens on a selection change from ANY source while the symbol is in the
   // list (a typed ticker, another list's press or a linked chart's symbol counts: `selectedSym` follows the colour group),
   // and two lists on one colour group that both hold the symbol both open theirs (each bounded as above).
+  /**
+   * ONE KEY'S DEEPENING (the neighbor hold's `deepen`, and `deepenKeyTo`): the chart's own windows (store scroll-back) at
+   * `grid` rank, one at a time, until the key holds `need` rows (or, with `floorWindows`, at least that many windows: the
+   * hold's prefetch target), in at most NEIGHBOR_DEEP_MAX_WINDOWS; where the lake carries the key, its whole depth in one
+   * load. A window prepends to a SERVER answer only. Stops when `alive()` says the caller moved on, nothing older comes,
+   * a window is refused at the seam, fills or fails.
+   */
+  async function _deepenKey(k, need, alive, { floorWindows = 0 } = {}) {
+    const d0 = S().peek(k)?.depth || 0
+    const windows = Math.min(NEIGHBOR_DEEP_MAX_WINDOWS, Math.max(floorWindows, Math.ceil(Math.max(0, need - d0) / HISTORY_WINDOW_BARS)))
+    for (let i = 0; i < windows; i++) {
+      if (!alive()) return
+      let s = S().peek(k)
+      // A window prepends to a SERVER answer (the urgent warm's), never to a local copy alone.
+      if (!s?.restSeen) {
+        await prefetch([k], { priority: 'grid' })
+        if (!alive()) return
+        s = S().peek(k)
+      }
+      // the chart's own target: deeper where the lake carries the key (historyPrepend)
+      const lakeCarries = !!S().lakeCarries?.(k)
+      // ⭐ A LOCAL COPY GETS THE LAKE'S DEPTH TOO (2026-11-19). A row that still holds only a saved
+      // copy after the warm (it paints as it is, so the warm asked nothing; or the ask was cooling or
+      // shed) stopped here, and on 5m the flip onto it waited the whole LAKE_JOIN_WAIT_MS for its lake
+      // pieces and then painted ~1,000 bars with the rest ~200 ms later (production flip proof: AEP,
+      // IDXX, HONA, every piece from the network). The lake joins a local copy only where its rows
+      // prove the held basis (reducer applyLocal), exactly as on the typed and hovered paths.
+      if (!s?.restSeen && lakeCarries && s?.bars?.length) {
+        await Promise.resolve().then(() => S().lakeSeed?.(k)).catch(() => false)
+        return
+      }
+      const target = floorWindows > 0 ? Math.max(prefetchTargetBars(lakeCarries, parseKey(k)?.tf), need) : need
+      if (!s?.restSeen || !s.bars?.length || s.status === STATUS.UNAVAILABLE || s.depth >= target) return
+      // ⭐ Where the lake carries it, the WHOLE depth in one load (store.lakeSeed), so the flip paints
+      // the row as deep as the chart will ever hold it (2026-11-17: two windows left it at ~13,000 of
+      // 20,000, and the chart's own deepening then showed in view). Server windows otherwise.
+      if (lakeCarries) {
+        const joined = await Promise.resolve().then(() => S().lakeSeed?.(k)).catch(() => false)
+        if (joined) return
+      }
+      const res = await Promise.resolve().then(() => S().scrollBack(k, { priority: 'grid' })).catch(deepWindowFailed)
+      // Nothing older, refused at the seam, still filling or failed: this row is done for now
+      // (the chart's own loader retries a filling window when the member lands on it).
+      if (!res?.ok || !(res.added > 0) || res.filling) return
+    }
+  }
+
+  /**
+   * ⭐ (2026-11-29, after #3348: the tf-zo A/B, 28 of 132 timeframe presses refused 'view-short') DEEPEN ONE KEY TO `need`
+   * ROWS: the double buffer's hidden pane at the member's habitual timeframe, prepared under a zoomed-out front's frame,
+   * held fewer rows than that frame draws. Intraday, non-window keys only (a D/W/M key joins its deep sealed history by its
+   * own path); off with the hold's switch ('uct.deepNeighbors' = '0'). The same windows, rank and bounds as the hold's
+   * rows ahead (_deepenKey): every row joins through the store's seam rules, so nothing short or stale is ever shown (the
+   * flip still proves the very bars array). One deepening per key at a time: a second ask while one runs joins it.
+   * Resolves the rows the key holds after it (0: none / skipped).
+   */
+  const _deepening = new Map()   // key -> {need, p}
+  function deepenKeyTo(sym, tf, { showExtended, need = 0, signal = null } = {}) {
+    const k = keyFor(sym, tf, { showExtended })
+    const p = k ? parseKey(k) : null
+    if (!p || p.window || !isIntradayTf(p.tf) || !(need > 0) || !deepNeighbors()) return Promise.resolve(0)
+    if ((S().peek(k)?.depth || 0) >= need) return Promise.resolve(S().peek(k).depth)
+    const cur = _deepening.get(k)
+    if (cur && cur.need >= need) return cur.p
+    const st = S()
+    try { st.registry?.acquire?.(k) } catch { /* no registry */ }
+    const run = _deepenKey(k, need, () => !signal?.aborted)
+      .catch(() => {})
+      .then(() => S().peek(k)?.depth || 0)
+      .finally(() => {
+        if (_deepening.get(k)?.p === run) _deepening.delete(k)
+        try { st.registry?.release?.(k) } catch { /* no registry */ }
+      })
+    _deepening.set(k, { need, p: run })
+    return run
+  }
+
   function createNeighborHold() {
     let held = new Map()   // key → true
     let kept = new Map()   // key → true: the rows ahead pinned against the registry's LRU (`keep`), nearest first
@@ -2077,43 +2154,8 @@ export function createPrefetch(o = {}) {
         // ⭐ (2026-11-28, the zoomed-out tc flip profile: the rows ahead held 1,635-4,201 rows under an 8,799-bar view, and the
         // flip refused 'view-short') AS DEEP AS THE PAGE'S WIDEST VIEW: the chart's own prefetch target, or the rows that
         // view draws (paintLog pageViewNeed) when it is wider, in at most NEIGHBOR_DEEP_MAX_WINDOWS server windows
-        const need = pageViewNeed(parseKey(k)?.tf)
-        const d0 = S().peek(k)?.depth || 0
-        const windows = Math.min(NEIGHBOR_DEEP_MAX_WINDOWS, Math.max(PREFETCH_WINDOWS, Math.ceil(Math.max(0, need - d0) / HISTORY_WINDOW_BARS)))
-        for (let i = 0; i < windows; i++) {
-          if (gen !== deepGen || !held.has(k)) return
-          let s = S().peek(k)
-          // A window prepends to a SERVER answer (the urgent warm's), never to a local copy alone.
-          if (!s?.restSeen) {
-            await prefetch([k], { priority: 'grid' })
-            if (gen !== deepGen || !held.has(k)) return
-            s = S().peek(k)
-          }
-          // the chart's own target: deeper where the lake carries the key (historyPrepend)
-          const lakeCarries = !!S().lakeCarries?.(k)
-          // ⭐ A LOCAL COPY GETS THE LAKE'S DEPTH TOO (2026-11-19). A row that still holds only a saved
-          // copy after the warm (it paints as it is, so the warm asked nothing; or the ask was cooling or
-          // shed) stopped here, and on 5m the flip onto it waited the whole LAKE_JOIN_WAIT_MS for its lake
-          // pieces and then painted ~1,000 bars with the rest ~200 ms later (production flip proof: AEP,
-          // IDXX, HONA, every piece from the network). The lake joins a local copy only where its rows
-          // prove the held basis (reducer applyLocal), exactly as on the typed and hovered paths.
-          if (!s?.restSeen && lakeCarries && s?.bars?.length) {
-            await Promise.resolve().then(() => S().lakeSeed?.(k)).catch(() => false)
-            break
-          }
-          if (!s?.restSeen || !s.bars?.length || s.status === STATUS.UNAVAILABLE || s.depth >= Math.max(prefetchTargetBars(lakeCarries, parseKey(k)?.tf), need)) break
-          // ⭐ Where the lake carries it, the WHOLE depth in one load (store.lakeSeed), so the flip paints
-          // the row as deep as the chart will ever hold it (2026-11-17: two windows left it at ~13,000 of
-          // 20,000, and the chart's own deepening then showed in view). Server windows otherwise.
-          if (lakeCarries) {
-            const joined = await Promise.resolve().then(() => S().lakeSeed?.(k)).catch(() => false)
-            if (joined) break
-          }
-          const res = await Promise.resolve().then(() => S().scrollBack(k, { priority: 'grid' })).catch(deepWindowFailed)
-          // Nothing older, refused at the seam, still filling or failed: this row is done for now
-          // (the chart's own loader retries a filling window when the member lands on it).
-          if (!res?.ok || !(res.added > 0) || res.filling) break
-        }
+        if (gen !== deepGen || !held.has(k)) return
+        await _deepenKey(k, pageViewNeed(parseKey(k)?.tf), () => gen === deepGen && held.has(k), { floorWindows: PREFETCH_WINDOWS })
       }
     }
     return {
@@ -2745,7 +2787,7 @@ export function createPrefetch(o = {}) {
     deviceHold, askForDisplay,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
-    prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, createNeighborHold, abortUrgentFamily, edgeWarmList,
+    prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, createNeighborHold, deepenKeyTo, abortUrgentFamily, edgeWarmList,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
   }
 }
@@ -2794,6 +2836,7 @@ export function prefetchBarOnIntent(sym, tf = 'D', opts = {}) { return _f().pref
 export function warmTypedSymbol(sym, tf = 'D', opts = {}) { return _f().warmTypedSymbol(sym, tf, opts) }
 export function warmTypedCandidates(syms, tf = 'D', opts = {}) { return _f().warmTypedCandidates(syms, tf, opts) }
 export function createNeighborHold() { return _f().createNeighborHold() }
+export function deepenKeyTo(...a) { return _f().deepenKeyTo(...a) }
 export function abortUrgentFamily(tf, viewWindow, owner) { return _f().abortUrgentFamily(tf, viewWindow, owner) }
 export function edgeWarmList(tickers, opts = {}) { return _f().edgeWarmList(tickers, opts) }
 

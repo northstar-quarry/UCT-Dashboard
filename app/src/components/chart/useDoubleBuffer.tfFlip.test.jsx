@@ -27,9 +27,11 @@ vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { fn(); return ()
 const painted = vi.hoisted(() => [])
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: (...a) => { painted.push(a) } }))
 const HC = vi.hoisted(() => ({ whole: false }))
-vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: () => 0, deepPending: () => true, lakePending: () => true, historyComplete: () => HC.whole }))
+const DEEP = vi.hoisted(() => ({ calls: [], onCall: null }))
+vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: () => 0, deepPending: () => true, lakePending: () => true, historyComplete: () => HC.whole,
+  deepenKeyTo: (sym, tf, o) => { DEEP.calls.push([sym, tf, o]); if (DEEP.onCall) DEEP.onCall(sym, tf, o); return Promise.resolve(o?.need || 0) } }))
 
-const { useDoubleBuffer, barsNowFor, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
+const { useDoubleBuffer, barsNowFor, __setDoubleBufferBarsSourceForTests, hiddenTfDepthNeed } = await import('./useDoubleBuffer')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
@@ -62,6 +64,7 @@ beforeEach(() => {
   nf.__setNeighborFramesForTests(true); nf.__resetScanForTests()
   db.__resetDoubleBufferStatsForTests()
   __resetTfHabitForTests()
+  DEEP.calls.length = 0; DEEP.onCall = null
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null) })
 
@@ -465,5 +468,72 @@ describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(200) })   // the mirror ran; the lane (400 ms) not yet released
     expect(h.result.current.tfs, 'still the row at the old timeframe').toEqual(['15', '5'])
     expect(panes[1].restored || 0, 'BBB @ 5 given the front lock at the AAA @ 15 pin').toBe(0)
+  })
+})
+
+// ─── (after #3348: the tf-zo A/B, 28 of 132 timeframe presses refused 'view-short') THE HIDDEN PANE LOADS THE DEPTH ───────
+describe('useDoubleBuffer: the hidden habitual-timeframe pane is deepened to the frame it will show (D1)', () => {
+  beforeEach(() => { db.__resetRetargetLaneForTests() })
+  const IBAR = ['5', '15', '60']
+  const I = { tf: '5', tfBar: IBAR }
+  const lock = { anchorFrac: 0.97, width: 4000, tf: '5', top: null, bottom: null }
+  // a zoomed-out front at 5m: 4,000 bars across a 1,000 px plot, pinned (gap 5 %)
+  const front = () => ({ frame: { fromRight: 4000 - 200, toRight: -200, locked: true, lock }, activeRange: null, priceAuto: true, replay: { on: false }, plotWidthPx: 1000, pinReserve: 0, rows: 20000 })
+  const applying = (p) => (op, f) => {
+    if (op !== 'restoreView') return
+    p.m = { ...p.m, frame: { fromRight: f.fromRight, toRight: f.toRight, locked: !!f.locked, lock: f.lock ? { ...f.lock } : null }, replayLock: f.replayLock ?? null }
+  }
+  async function setup(rows) {
+    for (const p of panes) { p.m = { ...meta(), plotWidthPx: 1000, pinReserve: 0, rows }; p.viewDo = applying(p) }
+    panes[0].m = front()
+    const h = await ready(I)
+    act(() => { h.result.current.viewChanged(0) })
+    await idle()
+    return h
+  }
+
+  it('D1 the need: the front\'s width (the bar count a timeframe press keeps), the lookback, a reserve', () => {
+    const need = hiddenTfDepthNeed(front())
+    expect(need).toBeGreaterThanOrEqual(4000 + 200)
+    expect(need).toBe(4000 + 400 + 200)
+    expect(hiddenTfDepthNeed({ frame: { fromRight: 10000, toRight: 0 } }), 'a 5 % reserve on a wide frame').toBe(10000 + 400 + 500)
+    expect(hiddenTfDepthNeed(null)).toBe(null)
+  })
+
+  it('D2 a locked zoomed-out front at 4,000 bars: the hidden 15m pane is deepened to it; short, the press refuses; deepened, it FLIPS', async () => {
+    // the store's answer to the deepening: the hidden chart's rows grow to what was asked, and it re-reports
+    let hRef = null
+    DEEP.onCall = (sym, tf, o) => { panes[1].m = { ...panes[1].m, rows: o.need }; if (hRef) report(hRef, 1, sym, tf) }
+    const h = await setup(1000)
+    hRef = h
+    const asked = DEEP.calls.filter(([sym, tf]) => sym === 'AAA' && tf === '15')
+    expect(asked.length, 'the hidden pane was deepened').toBeGreaterThan(0)
+    expect(asked[0][2].need, 'to the frame it will show').toBeGreaterThanOrEqual(4000)
+    expect(asked[0][2].showExtended).toBe(false)
+    expect(panes[1].m.rows, 'the prepared pane holds the frame\'s rows').toBeGreaterThanOrEqual(4000)
+    press(h, { ...I, tf: '15' })
+    expect(h.result.current.front, 'flipped').toBe(1)
+    expect(db.doubleBufferStats().log.at(-1)).toMatchObject({ why: 'flip', press: 'tf' })
+  })
+
+  it('D3 CONTROL: not deepened (the store had nothing older), the same press refuses view-short', async () => {
+    const h = await setup(1000)
+    press(h, { ...I, tf: '15' })
+    expect(h.result.current.front).toBe(0)
+    expect(db.doubleBufferStats().why['view-short']).toBe(1)
+  })
+
+  it('D4 a pane on another symbol (the row ahead) is never deepened by this path; nor in change-date mode', async () => {
+    nf.publishScanNeighbors('AAA', ['BBB'], [])
+    for (const p of panes) { p.m = { ...meta(), plotWidthPx: 1000, pinReserve: 0, rows: 1000 }; p.viewDo = applying(p) }
+    const h = mount(I)
+    report(h, 0, 'AAA', '5')
+    await idle()
+    expect(h.result.current.syms).toEqual(['AAA', 'BBB'])
+    report(h, 1, 'BBB', '5')
+    panes[0].m = front()
+    act(() => { h.result.current.viewChanged(0) })
+    await idle()
+    expect(DEEP.calls.filter(([sym]) => sym === 'BBB')).toEqual([])
   })
 })

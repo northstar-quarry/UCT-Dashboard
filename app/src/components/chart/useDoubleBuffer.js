@@ -37,9 +37,9 @@ import { baseBarsFor } from './timeframes'
 import { BARSTORE } from './barStoreSwitch'
 import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
 import { subscribeScanNeighbors, typedNextFor } from './neighborFrames'
-import { recordPaint, viewNeed } from './paintLog'
+import { recordPaint, viewNeed, VIEW_LOOKBACK_ROWS } from './paintLog'
 import { setFlipProbe, setFlipFreshener } from './flipReady'
-import { heldRows, lakePending, deepPending, historyComplete } from '../../data/barStore/prefetch'
+import { heldRows, lakePending, deepPending, historyComplete, deepenKeyTo } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
   noteFreshen, doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
@@ -133,6 +133,23 @@ export function frontTooHeavyForThird(frontMeta, frontTf) {
   return span != null && span > THIRD_LAYER_MAX_SPAN
 }
 const _now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
+
+/** (after #3348) The rows beyond the frame a hidden habitual-timeframe pane is deepened to: the margin past the frame's left
+ *  edge, at least this many rows or this fraction of the frame. */
+export const HIDDEN_DEPTH_RESERVE_ROWS = 200
+export const HIDDEN_DEPTH_RESERVE_FRAC = 0.05
+/**
+ * ⭐ (2026-11-29, after #3348: the tf-zo A/B, 28 of 132 timeframe presses refused 'view-short') THE ROWS A HIDDEN PANE AT
+ * THE FRONT'S OWN SYMBOL, ANOTHER TIMEFRAME, MUST HOLD for the frame a timeframe press would show there: a timeframe switch
+ * keeps the BAR COUNT (the front's visible width, the same number of bars on the new axis), so the frame's width plus the
+ * averages' lookback (paintLog VIEW_LOOKBACK_ROWS, as viewNeed counts it) plus a reserve. null: the front's frame unknown.
+ */
+export function hiddenTfDepthNeed(frontMeta) {
+  const fr = frontMeta && frontMeta.frame
+  const w = fr && Number.isFinite(fr.fromRight) && Number.isFinite(fr.toRight) ? fr.fromRight - fr.toRight : null
+  if (!(w > 0)) return null
+  return Math.ceil(w) + VIEW_LOOKBACK_ROWS + Math.max(HIDDEN_DEPTH_RESERVE_ROWS, Math.ceil(w * HIDDEN_DEPTH_RESERVE_FRAC))
+}
 
 /**
  * @param {object} o
@@ -443,6 +460,15 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
           // timeframe's, and a timeframe switch clears it)
           const fm = front.getDateMeta?.()
           const otherTf = String(b.tfs[i]) !== String(b.tfs[b.front])
+          // ⭐ (after #3348) a pane at the front's own symbol, another timeframe (the habitual one), loads the depth the
+          // frame a timeframe press would show there draws (hiddenTfDepthNeed), before the press: else 'view-short'.
+          // The store's own deepening (prefetch deepenKeyTo: the chart's windows at grid rank, the lake where it carries
+          // the key, every row through the seam rules); intraday only; never in change-date mode (no such pane there).
+          if (otherTf && b.syms[i] === b.syms[b.front] && !cutoffRef.current) {
+            const need = hiddenTfDepthNeed(fm)
+            const ext = !!reportsRef.current[b.front]?.ext
+            if (need != null) { try { deepenKeyTo(b.syms[i], String(b.tfs[i]), { showExtended: ext, need }) } catch { /* a deepening is best effort */ } }
+          }
           if (otherTf && fm && fm.replayLock) continue
           if (otherTf && fm && fm.frame && fm.frame.locked && fm.frame.lock) {
             // ⭐ (T1, 2026-11-29) ...and under the front's VIEW LOCK it is prepared as the timeframe switch would leave the
