@@ -670,6 +670,15 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
                 last = _EXVOL_LAST.get(ticker)
                 if last is not None and last[0] == _today:
                     volume = last[1]
+            # ⛔ POST-MARKET: the day's own number wins when it is larger (2026-11-30, measured). The summed intraday
+            # aggregate leaves out what the vendor's minute bars never carry (the closing cross, the official
+            # open/close reports, some Form T): NVDA 2026-11-30 summed 213 M against a day of 280.7 M. day.v is NOT
+            # regular-hours-only after the close: it grows with every post-market print (its gap to the summed
+            # minutes stayed 67.44 M from 16:06 to 17:35 ET). Pre-market keeps the aggregate (day.v has not started).
+            if session == "post_market":
+                day_v = int(day.get("v") or 0)
+                if day_v > (volume or 0):
+                    volume = day_v
 
         out[ticker] = {
             "price": round(float(price), 2),

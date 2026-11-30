@@ -109,7 +109,9 @@ export function applySessionCandle(rthBars, { curTime, extAgg, extPrice }) {
       h: Math.max(+last.h, aggHigh, closePx),
       l: Math.min(+last.l, aggLow, closePx),
       c: closePx,
-      v: (Number.isFinite(+last.v) ? +last.v : 0) + (extAgg ? extAgg.volume : 0),
+      // ⛔ NOT last.v + the post-market minutes (2026-11-30): the server's developing daily bar is the vendor's day
+      // volume, which already grows with every post-market print, so adding the minutes counted them twice.
+      v: Number.isFinite(+last.v) ? +last.v : 0,
     }
     return [...rthBars.slice(0, -1), merged]
   }

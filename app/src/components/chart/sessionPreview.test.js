@@ -84,10 +84,12 @@ describe('applySessionCandle — post-market EXTENDS the current bar', () => {
     { t: TODAY, o: 9.0, h: 9.5, l: 8.8, c: 9.4, v: 2000 },  // today's RTH candle
   ]
   const extAgg = { open: 9.4, high: 9.9, low: 9.3, close: 9.8, volume: 400 }
-  it('widens today high/low, moves close, keeps open + adds volume', () => {
+  it('widens today high/low, moves close, keeps open and the day volume (it already holds the post prints)', () => {
     const out = applySessionCandle(rth, { curTime: TODAY, extAgg, extPrice: 9.85 })
     expect(out).toHaveLength(2)
-    expect(out[1]).toEqual({ t: TODAY, o: 9.0, h: 9.9, l: 8.8, c: 9.85, v: 2400 })
+    // 2026-11-30: the server's daily bar is the vendor's day volume, which grows with post-market prints; adding the
+    // post-market minutes on top counted them twice.
+    expect(out[1]).toEqual({ t: TODAY, o: 9.0, h: 9.9, l: 8.8, c: 9.85, v: 2000 })
   })
   it('post-market dip below the RTH low widens the low', () => {
     const dip = { open: 9.4, high: 9.4, low: 8.5, close: 8.6, volume: 100 }
