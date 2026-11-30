@@ -267,3 +267,23 @@ describe('the Help menu: where it hangs, and which rows a page gets', () => {
     expect(keys({ hasShortcuts: true, flag: on, phoneTouch: true })).toEqual(['search', 'answers', 'tours', 'feedback'])
   })
 })
+
+// (review of #3467) the shell is no longer remounted by a navigation: the help MENU (transient) closes on a change of page
+describe('the help menu closes on a change of page', () => {
+  it('open, navigate: closed', async () => {
+    const { useNavigate } = await import('react-router-dom')
+    let navigate
+    function Nav() { navigate = useNavigate(); return null }
+    render(
+      <MemoryRouter initialEntries={['/journal/notebook']}>
+        <Nav />
+        <FeedbackWidget />
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Help & Feedback' }))
+    expect(screen.getByRole('menu', { name: 'Help' }), 'NON-VACUITY').toBeInTheDocument()
+    await act(async () => { navigate('/charts') })
+    expect(screen.queryByRole('menu', { name: 'Help' })).toBeNull()
+  })
+})
+

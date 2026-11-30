@@ -1142,3 +1142,23 @@ describe('switcher_used — picking a note counts the pick, and nothing about th
     expect(JSON.stringify(telemetry())).not.toMatch(/Semis|secret|semis plan|NVDA/)
   })
 })
+
+// (review of #3467) the shell is no longer remounted by a navigation: the palette (transient) closes on a change of page
+describe('the palette closes on a change of page', () => {
+  it('open, navigate elsewhere: closed', async () => {
+    const { useNavigate } = await import('react-router-dom')
+    let navigate
+    function Nav() { navigate = useNavigate(); return null }
+    render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <Nav />
+        <PaletteWithExternalTrigger />
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByText('external-open'))
+    await screen.findByRole('dialog', { name: 'Command palette' })
+    await act(async () => { navigate('/charts') })
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull()
+  })
+})
+

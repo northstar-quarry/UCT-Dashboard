@@ -1,12 +1,14 @@
-// Today every route change remounts the whole shell: RouteErrorBoundary is keyed by pathname and sits
-// above <Routes>. While a pop-out window is open the shell has to stay mounted, or the board on the
-// other monitor dies with it. With nothing popped, the key is exactly the pathname, as it always was.
+// (2026-11-30, page switches) The SHELL under RouteErrorBoundary is never remounted by a navigation (it was keyed by the
+// pathname: every switch remounted Layout, its route <Suspense> and the Charts workspace host, and a new boundary paints its
+// fallback even in a transition). The routed PAGE is still remounted per path, under the shell (Layout keys its <Outlet>
+// with lib/routePageKey.js): with a pop-out window open its key stands still, as the shell's did.
 import { render, act, screen } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, Outlet, useNavigate } from 'react-router-dom'
-import { useEffect } from 'react'
+import { Fragment, useEffect } from 'react'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import RouteErrorBoundary from './RouteErrorBoundary'
 import { registerPopout } from '../lib/popoutRegistry'
+import { usePageKey } from '../lib/routePageKey'
 
 vi.mock('./AppErrorFallback', () => ({ default: () => <div data-testid="fallback">error screen</div> }))
 
@@ -16,17 +18,20 @@ let shellOwnsWindow = false
 function Shell() {
   useEffect(() => { log.push('mount'); return () => { log.push('unmount') } }, [])
   useEffect(() => (shellOwnsWindow ? registerPopout() : undefined), [])
-  return <Outlet />
+  // as Layout does: the routed page keyed per path, under the shell
+  return <Fragment key={usePageKey()}><Outlet /></Fragment>
 }
 let navigate
 function Nav() { navigate = useNavigate(); return null }
 let crashing = null
 function Page({ name }) {
+  useEffect(() => { log.push('page') }, [])
   if (crashing === name) throw new Error(`crash on ${name}`)
   return <div>{name}</div>
 }
 
 const mounts = () => log.filter((l) => l === 'mount').length
+const pageMounts = () => log.filter((l) => l === 'page').length
 
 function renderApp() {
   return render(
@@ -48,21 +53,23 @@ const go = (to) => act(async () => { navigate(to) })
 
 beforeEach(() => { log.length = 0; shellOwnsWindow = false; crashing = null })
 
-describe('RouteErrorBoundary while a pop-out is open', () => {
-  it('with nothing popped, every navigation remounts the shell exactly as it always has', async () => {
+describe('the shell is never remounted by a navigation; the page is, per path', () => {
+  it('(red first) with nothing popped, no navigation remounts the shell; every navigation remounts the page', async () => {
     renderApp()
     await go('/dashboard')
     await go('/journal')
-    expect(mounts()).toBe(3)
+    expect(mounts(), 'the shell was remounted').toBe(1)
+    expect(pageMounts()).toBe(3)
   })
 
-  it('with a window open, navigation does not remount the shell', async () => {
+  it('with a window open, navigation remounts neither the shell nor the page', async () => {
     renderApp()
     const release = registerPopout()
     await go('/dashboard')
     await go('/journal')
     await go('/charts')
     expect(mounts(), log.join()).toBe(1)
+    expect(pageMounts(), log.join()).toBe(1)
     act(() => release())
   })
 
@@ -71,16 +78,17 @@ describe('RouteErrorBoundary while a pop-out is open', () => {
     const release = registerPopout()
     await go('/dashboard')
     act(() => release())
-    expect(mounts(), 'the close must not flash the current page').toBe(1)
+    expect(pageMounts(), 'the close must not flash the current page').toBe(1)
   })
 
-  it('and the next real navigation goes back to the normal remount', async () => {
+  it('and the next real navigation goes back to the normal page remount', async () => {
     renderApp()
     const release = registerPopout()
     await go('/dashboard')
     act(() => release())
     await go('/journal')
-    expect(mounts()).toBe(2)
+    expect(pageMounts()).toBe(2)
+    expect(mounts()).toBe(1)
   })
 })
 
