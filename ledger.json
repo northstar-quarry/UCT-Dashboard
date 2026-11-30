@@ -24990,6 +24990,41 @@
     "VGZ",
     "KWR"
    ]
+  },
+  {
+   "id": "cloud/46456226855-1/ACT-reopen-shift-m1",
+   "at": "2026-11-30T16:01:54+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GBCI",
+    "NWE",
+    "CARS",
+    "LMAT",
+    "AEAQ",
+    "OLED",
+    "PHIN",
+    "UFPT",
+    "BJ",
+    "NOW",
+    "NCNO",
+    "NVT",
+    "RCKY"
+   ],
+   "reused": [
+    "GBCI",
+    "NWE",
+    "CARS",
+    "LMAT",
+    "AEAQ",
+    "OLED",
+    "PHIN",
+    "UFPT",
+    "BJ",
+    "NOW",
+    "NCNO",
+    "NVT",
+    "RCKY"
+   ]
   }
  ]
 }
