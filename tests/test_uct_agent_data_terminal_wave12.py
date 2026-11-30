@@ -646,7 +646,7 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     register = REGISTER.read_text(encoding="utf-8")
     row = lambda r: next(ln for ln in register.splitlines() if ln.startswith(f"| {r} |"))      # noqa: E731
     assert row("T-04").startswith("| T-04 | Member display — D/W/M history") and "| **R** |" in row("T-04")
-    assert row("T-14").startswith("| T-14 | AI processing — Massive numbers into Claude") and "| **R** |" in row("T-14")
+    assert row("T-14").startswith("| T-14 | AI processing — Massive numbers into Claude") and "| **LA** (was **R**; owner-authorized 2026-11-29, Option 2) |" in row("T-14")
     assert row("T-33").startswith("| T-33 | Member display — statements, fundamentals, ratios") and "| **R** |" in row("T-33")
     assert row("T-34").startswith("| T-34 | Member display — analyst estimates, grades, price targets, consensus") and "| **R** |" in row("T-34")
     assert row("T-39").startswith("| T-39 | Member display — ETF holdings, index constituents") and "| **R** |" in row("T-39")
@@ -664,6 +664,8 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     for m, cited in cites.items():                                     # each adapter says which rows, and claims no more
         doc = " ".join(m.__doc__.split())
         assert "licensing-register.md" in doc and "MODEL-ISOLATED (ADR-005; when in doubt, isolate)" in doc, m.KIND
+        # licensing Option 2 (owner, 2026-11-29): a cited AI row says it is owner-authorized, and the kind stays isolated
+        assert not re.search(r"\bT-(?:14|44|54)\b", doc) or "owner-authorized LA (2026-11-29); this kind stays isolated until its own per-source PR under ADR-005's amendment." in doc, m.KIND
         assert set(re.findall(r"T-\d+", doc)) == set(cited), m.KIND
         assert "for a model provider" in doc and "Shown to the member only; the capability is local-only." in doc, m.KIND
 

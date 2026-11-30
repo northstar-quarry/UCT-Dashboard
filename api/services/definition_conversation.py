@@ -462,6 +462,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
         "the assistant read UCT data that is not served on this chart's timeframe, so nothing was offered to apply"),
     "envelope:data-field": (
         "the assistant read a UCT data series as something other than its value, so nothing was offered to apply"),
+    "envelope:data-read-current": (
+        "the assistant asked for the past values of a level UCT serves as the current level only, so nothing was "
+        "offered to apply"),
     "envelope:intraday-read-placement": (
         "the assistant read a higher intraday timeframe that this chart cannot read inside a formula, so nothing was "
         "offered to apply"),
@@ -888,7 +891,12 @@ DAY_LENGTH_CHOICE_RULE = (
     # ⭐⭐ E106 (2026-11-29) -- the lag form: an earlier period's figure is a read of its own, never a bar offset
     "A ticker ending `B1` is the figure for the quarter before the latest one and `B4` the same quarter a year earlier, "
     "each as UCT knew it on that bar, so growth versus a year ago is sym(\"EV-FRV-Q0\", close) / sym(\"EV-FRV-QB4\", close) - 1; "
-    "never reach back to an earlier period with a bar offset (a bar offset counts chart bars, not quarters). ")
+    "never reach back to an earlier period with a bar offset (a bar offset counts chart bars, not quarters). "
+    # ⭐⭐ E106 Units 5-7 (2026-11-29) -- current levels, and the data a formula cannot read, by name
+    "A read whose `means` says it is the CURRENT level only is compared with this bar's values; never read its past "
+    "values (no bar offset, window or cross over it). If `uct_language_notes.data_reads_refused` lists UCT data, a "
+    "formula cannot read it: build nothing in its place, and say in the reply what it is, why (its `why`) and what "
+    "would unblock it (its `unblock`). ")
 
 #: ⭐ 2026-11-23 -- THE SAME FACT, WHERE THE FIRST ATTEMPT READS IT. `WHICH_BAR_EXIT` reached the assistant only in a
 #: repair note, after a guard had refused its formula. Six live samples of one request ("how many bars back the most
@@ -1917,7 +1925,33 @@ def _data_families(reads: List[Dict[str, Any]]) -> str:
             + "; ".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))))
 
 
+def data_refused_notes(message: Any) -> List[Dict[str, str]]:
+    """⭐⭐ E106 Units 5-7 (2026-11-29) -- UCT data a formula CANNOT read, said by name with its reason and what would
+    unblock it, when the request's own words ask for it (``pineDataCatalog.json``: the financial family's
+    ``fieldsRefused`` entries marked ``formulaOnly``, each with the phrases that ask for it). Never a stand-in."""
+    from api.services import pine_data_catalog as cat
+    text = " ".join(_DATA_WORD.findall(str(message or "").lower()))
+    out: List[Dict[str, str]] = []
+    refused = (cat.families().get("financial") or {}).get("fieldsRefused") or {}
+    for name, spec in sorted(refused.items()):
+        if not isinstance(spec, Mapping) or not spec.get("formulaOnly"):
+            continue
+        if any(re.search(rf"\b{re.escape(p)}\b", text) for p in spec.get("asked") or []):
+            out.append({"what": name, "why": str(spec.get("why")), "unblock": str(spec.get("unblock"))})
+    return out
+
+
 def data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
+    """⭐⭐ E106 -- the served reads (``_served_data_turn_notes``) and, by name, what the request asks for that a formula
+    cannot read (``data_refused_notes``)."""
+    out = _served_data_turn_notes(chart, message)
+    refused = data_refused_notes(message)
+    if refused:
+        out = {**out, "data_reads_refused": refused}
+    return out
+
+
+def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     """⭐⭐ E106 -- what a turn is told about the UCT data a formula may read: the reads served on THIS chart that the
     request's own words point at (at most ``DATA_READS_PER_TURN``, ranked by shared words), and every family's count;
     or, on a chart below a day, that the data reads are served on daily, weekly and monthly charts."""
@@ -1975,6 +2009,57 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 f"{where}: sym {node['value']} ({entry['words']}) is served on a "
                 f"{', '.join(words[c] for c in entry['charts'])} chart, and this chart is "
                 f"{said if said else 'not said'}. Build it for a chart it is served on, or without that read.")
+
+
+def current_read_past_use(tree: Any) -> Optional[Tuple[str, str]]:
+    """⭐⭐ E106 Unit 7 -- ``(ticker, how)`` of the first CURRENT data read (the vocabulary's ``current``: GEX walls,
+    dark-pool zones, positioning levels) the tree asks the past of, or None. Under an offset, a function that looks back
+    (any call that is not pointwise, ``bar_constant.is_pointwise``: the browser's ``parse.js::isPointwise``) or another
+    timeframe (``tf``, ``tf_live``) a read would need values UCT never recorded. The browser twin is
+    ``applyPatch.js::currentReadPastUse``."""
+    from api.services.ast_table import TABLE, FUNCTIONS_SECTION
+    from api.services.bar_constant import is_pointwise
+    data = formula_data_reads()
+    functions = TABLE.get(FUNCTIONS_SECTION) or {}
+    stack: List[Tuple[Any, Optional[str]]] = [(tree, None)]
+    while stack:
+        node, how = stack.pop()
+        if not isinstance(node, Mapping):
+            continue
+        value = node.get("value")
+        if node.get("type") == "sym" and how and isinstance(value, str) and (data.get(value) or {}).get("current"):
+            return value, how
+        nxt = how
+        kind = node.get("type")
+        if nxt is None and kind == "offset":
+            n = node.get("value")
+            nxt = f"it is read {n} bar{'' if n == 1 else 's'} back"
+        elif nxt is None and kind in ("tf", "tf_live"):
+            nxt = "it is read on another timeframe"
+        elif nxt is None and kind == "call" and not is_pointwise(functions.get(node.get("name"))):
+            nxt = f"`{node.get('name')}` reads it over earlier bars"
+        for a in node.get("args") or []:
+            stack.append((a, nxt))
+    return None
+
+
+def check_current_reads(envelope: Mapping[str, Any]) -> None:
+    """⭐⭐ E106 Unit 7 -- A CURRENT LEVEL'S PAST VALUES ARE REFUSED BY NAME (``current_read_past_use``). Refused here so the
+    model gets its repair; the browser gate (``applyPatch.js``, ``tree:data-read-current``) holds the same rule."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    data = formula_data_reads()
+    for where, tree in _trees_of(envelope):
+        hit = current_read_past_use(tree)
+        if hit is None:
+            continue
+        ticker, how = hit
+        words = str(data[ticker]["words"]).split(" (")[0]
+        raise _Refused(
+            "envelope:data-read-current",
+            f"{where}: sym {ticker} ({words}) is served as the current level only, so its past values cannot be read "
+            f"({how}). Compare the current level with this bar's values instead, or build it without that read.",
+            member=f"it asks for the past values of {words}, which UCT serves as the current level only")
 
 
 def check_unwired_inputs(envelope: Mapping[str, Any], view: Any) -> None:
@@ -7122,6 +7207,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_daily_reads(envelope, message, chart)        # a daily read is for a chart below a day (U-DAILY)
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
             check_data_reads(envelope, chart)                  # a data read is for a chart it is served on (E106)
+            check_current_reads(envelope)                      # a current level's past values are never read (E106 U7)
             check_unwired_inputs(envelope, view)               # a setting it adds is read by a formula (hidden set)
             check_adjustable_claims(envelope, view)            # a number called adjustable is a setting (hidden set)
             check_output_renames(envelope, message, view, turns)

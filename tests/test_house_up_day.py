@@ -153,8 +153,11 @@ def test_a_house_indicators_maths_never_changes_under_the_same_version():
 
 
 def test_the_two_re_derived_indicators_are_version_2_and_the_rest_are_untouched():
-    changed = {s: h for s, h in VERSIONS["indicators"].items() if len(h) > 1}
+    # ⭐ (2026-11-29) the starter library (A2) re-versioned two OTHER entries for the starter asks (a dot, a line);
+    # the up-day ruling's own version 2s are still exactly these two, the only ones that name the previous close
+    changed = {s: h for s, h in VERSIONS["indicators"].items() if any("PREVIOUS close" in x["why"] for x in h)}
     assert set(changed) == {"up_down_volume_ratio_50", "volume_with_50_average"}
+    assert {s for s, h in VERSIONS["indicators"].items() if len(h) > 1} == set(changed) | {"relative_strength_vs_spy", "gap_up_on_volume"}
     for history in changed.values():
         assert [h["version"] for h in history] == [1, 2] and "PREVIOUS close" in history[1]["why"]
 
