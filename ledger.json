@@ -26989,6 +26989,41 @@
     "SAN",
     "SCI"
    ]
+  },
+  {
+   "id": "cloud/46522494110-1/ACT-score-m1",
+   "at": "2026-11-30T22:06:50+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RMBS",
+    "EWTX",
+    "EXLS",
+    "REX",
+    "GHC",
+    "NAVN",
+    "PCAR",
+    "WWW",
+    "GRND",
+    "ADPT",
+    "FLG",
+    "ASTH",
+    "AAPG"
+   ],
+   "reused": [
+    "RMBS",
+    "EWTX",
+    "EXLS",
+    "REX",
+    "GHC",
+    "NAVN",
+    "PCAR",
+    "WWW",
+    "GRND",
+    "ADPT",
+    "FLG",
+    "ASTH",
+    "AAPG"
+   ]
   }
  ]
 }
