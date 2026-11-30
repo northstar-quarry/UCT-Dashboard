@@ -608,6 +608,18 @@ export function useBarSnapshotBars({
   const _viewShort = _pressShort && _deepDue && chosen.length < _viewNeedRows
   const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
     && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming || _viewShort) && !_settledEmpty
+  // (review of #3457) a press holding on a KEPT copy (answered, behind the clock) asks its tail NOW: a key a dwell or a
+  // linked chart keeps alive already has its record, so this chart's subscribe schedules nothing, and its next poll may
+  // be seconds away. One kick per press (the network's repair dedupe still bounds it): the hold is one round trip.
+  const _keptKickRef = useRef(null)
+  const _keptHold = _emptyHold && _behindForming && _answeredRows
+  useEffect(() => {
+    if (!_keptHold || !key) return
+    const press = `${key}|${_emptySwitchRef.current.t0}`
+    if (_keptKickRef.current === press) return
+    _keptKickRef.current = press
+    try { store.network.kick(key) } catch { /* not subscribed yet */ }
+  }, [_keptHold, key, store])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!_emptyHold) return undefined
     const sw = _emptySwitchRef.current
@@ -627,7 +639,10 @@ export function useBarSnapshotBars({
   tfSwitchHoldRef.current = _tfSwitchHold
   // ⛔ (review of #3063) PAST THE BOUND, STILL BEHIND AND UNANSWERED: the honest loading state (no bars: the skeleton), never
   // the gapped copy the hold was keeping off the screen
-  const _behindExpired = _behindForming && _emptySwitchRef.current.key === key && _emptySwitchRef.current.done
+  // ⛔ (review of #3457, F1) ...for the UNANSWERED rule only. A kept copy this life answered (its tail behind the clock) is
+  // real rows: past the bound it PAINTS, and the answer still due lands on top. The skeleton there was a new blank (a slow
+  // server, a 429, a warming 503, a kept key whose poll was not due).
+  const _behindExpired = _behindForming && !_answeredRows && _emptySwitchRef.current.key === key && _emptySwitchRef.current.done
   const bars = (_tfSwitchHold || _behindExpired) ? null : chosen
   // ⛔⛔ (follow-up of #3380) A PRESS WHOSE HOLD RAN OUT STILL SHORT OF THE VIEW IS NEVER SHOWN AS COMPLETE. Past
   // TF_SWITCH_EMPTY_HOLD_MS the held rows paint, but while they stay short of the view the press kept (`_viewNeedRows`) and
