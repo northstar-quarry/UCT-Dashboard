@@ -581,7 +581,15 @@ def board_of(name: str) -> str:
 
 def with_walls(raw: list, rec: dict) -> list:
     """The jump records with each press's wall clock (keyWall) joined from the pass record's flip of the same index."""
-    walls = {f.get('i'): f.get('keyWall') for f in (rec.get('flips') or []) if isinstance(f, dict)}
+    # ⛔ (2026-11-30, the #3448 verify run 46490868788: 19 false STALE, every one showing its press's own minute) a TIMEFRAME
+    # pass's flips carry no keyWall either; the page's timeOrigin + the press's performance.now() key IS its wall clock
+    t0 = rec.get('timeOrigin')
+
+    def wall(f):
+        if f.get('keyWall') is not None:
+            return f['keyWall']
+        return t0 + f['key'] if isinstance(t0, (int, float)) and isinstance(f.get('key'), (int, float)) else None
+    walls = {f.get('i'): wall(f) for f in (rec.get('flips') or []) if isinstance(f, dict)}
     return [({**p, 'keyWall': walls[p.get('i')]} if p.get('keyWall') is None and walls.get(p.get('i')) is not None else p) for p in raw]
 
 
@@ -1212,6 +1220,9 @@ def self_check() -> None:
     # ...and the press time REACHES stale() through the real path: a jump record without keyWall gets it from its flip
     jr = with_walls([{'i': 3, 'dir': 'ArrowDown', 'sym': 'AAA', 'key': 5, 'frames': []}], {'flips': [{'i': 3, 'keyWall': wall}]})
     assert jr[0].get('keyWall') == wall, ('the press wall clock was not joined into the jump record', jr)
+    # ...and a timeframe pass's flips carry no keyWall: the page timeOrigin + the press key is the wall clock
+    jt = with_walls([{'i': 0, 'dir': 'tf', 'tf': '1', 'sym': 'AAA', 'key': 5, 'frames': []}], {'timeOrigin': wall - 5, 'flips': [{'i': 0, 'key': 5}]})
+    assert jt[0].get('keyWall') == wall, ('a timeframe press got no wall clock from timeOrigin + key', jt)
     assert press_chart_time(_cal.timegm((2026, 7, 1, 14, 0, 0)) * 1000) == _cal.timegm((2026, 7, 1, 10, 0, 0)), 'EDT offset'
     assert press_chart_time(_cal.timegm((2026, 11, 30, 15, 0, 0)) * 1000) == _cal.timegm((2026, 11, 30, 10, 0, 0)), 'EST offset'
     assert tf_paints('240', 14400) and not tf_paints('240', 3600) and tf_paints('M', 30 * 86400) and tf_paints('5', None) is None
