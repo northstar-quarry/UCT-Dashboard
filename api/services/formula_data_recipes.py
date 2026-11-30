@@ -1,0 +1,103 @@
+"""⭐ FUNDAMENTALS DEPTH (2026-11-30) -- THE ASSISTANT'S WORDS FOR A FUNDAMENTAL MEASURE A MEMBER NAMES.
+
+A member asks for "CANSLIM C", "the A in CANSLIM", "EPS accelerating three quarters in a row", "margin expansion" or
+"ROE". Each is a formula over the filing reads the formula vocabulary already serves (`formulaDataReads.json`), and the
+assistant is handed the recipe when the member's words name it (``definition_conversation._served_data_turn_notes``,
+``data_recipes``), so it builds the measure as defined here instead of guessing a definition.
+
+DERIVED, NEVER A SECOND LIST OF READS: a recipe names its reads only inside its formula (``sym("<ticker>", close)``), and
+a recipe is handed to a turn only when EVERY read it names is in the vocabulary and served on that chart
+(``recipes_for``). A read the catalog stops serving takes its recipes out of the door with no edit here. Debt to equity
+is not a recipe: UCT holds no total debt, and the door says so by name (``pineDataCatalog.json`` ``DEBT_TO_EQUITY``).
+
+Growth off a loss is not a number: every growth recipe requires the base it divides by to be above zero.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, Iterable, List, Mapping
+
+_SYM = re.compile(r'sym\("([^"]+)", close\)')
+
+
+def _g(cur: str, base: str) -> str:
+    """Growth of one read over another, as a fraction."""
+    return f'(sym("{cur}", close) / sym("{base}", close) - 1)'
+
+
+def _pos(t: str) -> str:
+    return f'sym("{t}", close) > 0'
+
+
+#: The quarterly EPS growth of the quarter k back versus the same quarter a year before it (k = 0 is the latest).
+def _qg(k: int) -> str:
+    cur = "EV-FED-Q0" if k == 0 else f"EV-FED-QB{k}"
+    return _g(cur, f"EV-FED-QB{k + 4}")
+
+
+RECIPES: tuple = (
+    {"id": "canslim_c", "name": "CANSLIM C (current quarterly earnings)",
+     "asked": ("canslim", "can slim", "current quarterly earnings", "quarterly earnings growth", "quarterly eps growth"),
+     "formula": f'{_qg(0)} >= 0.25 && {_pos("EV-FED-QB4")}',
+     "means": "the latest quarter's diluted EPS at least 25 percent above the same quarter a year earlier (the year-ago "
+              "quarter's EPS above zero), each as UCT knew it on that bar from the company's filings"},
+    {"id": "canslim_a", "name": "CANSLIM A (annual earnings increases)",
+     "asked": ("canslim", "can slim", "annual earnings", "annual eps growth", "annual earnings growth"),
+     "formula": (f'{_g("EV-FED-Y0", "EV-FED-YB1")} >= 0.25 && {_g("EV-FED-YB1", "EV-FED-YB2")} >= 0.25 && '
+                 f'{_g("EV-FED-YB2", "EV-FED-YB3")} >= 0.25 && {_pos("EV-FED-YB3")}'),
+     "means": "diluted EPS up at least 25 percent in each of the last three fiscal years as their 10-Ks reported them "
+              "(the oldest year's EPS above zero)"},
+    {"id": "eps_acceleration_3q", "name": "EPS growth accelerating three quarters in a row",
+     "asked": ("eps accelerating", "earnings accelerating", "accelerating eps", "accelerating earnings",
+               "eps acceleration", "earnings acceleration", "eps growth accelerating", "earnings growth accelerating",
+               "accelerating eps growth", "accelerating earnings growth"),
+     "formula": (f'{_qg(0)} > {_qg(1)} && {_qg(1)} > {_qg(2)} && {_qg(2)} > {_qg(3)} && '
+                 f'{_pos("EV-FED-QB4")} && {_pos("EV-FED-QB5")} && {_pos("EV-FED-QB6")} && {_pos("EV-FED-QB7")}'),
+     "means": "each of the last three quarters' year-over-year diluted EPS growth higher than the quarter before it "
+              "(four growth rates, each a quarter versus the same quarter a year earlier, reading eight quarters back; "
+              "every year-ago EPS above zero)"},
+    {"id": "gross_margin_expansion", "name": "gross margin expansion",
+     "asked": ("margin expansion", "margins expanding", "expanding margin", "expanding margins", "margin expanding"),
+     "formula": 'sym("EV-FGM-T0", close) > sym("EV-FGM-TB1", close) && sym("EV-FGM-T0", close) > sym("EV-FGM-TB4", close)',
+     "means": "the trailing twelve months gross margin above its value one quarter earlier and a year earlier (UCT "
+              "derives margins over trailing twelve months only; a one-quarter margin is not held)"},
+    {"id": "operating_margin_expansion", "name": "operating margin expansion",
+     "asked": ("operating margin expansion", "operating margins expanding", "expanding operating margin"),
+     "formula": 'sym("EV-FOM-T0", close) > sym("EV-FOM-TB1", close) && sym("EV-FOM-T0", close) > sym("EV-FOM-TB4", close)',
+     "means": "the trailing twelve months operating margin above its value one quarter earlier and a year earlier"},
+    {"id": "roe", "name": "return on equity",
+     "asked": ("roe", "return on equity"),
+     "formula": 'sym("EV-FRE-T0", close)',
+     "means": "return on equity in percent: trailing twelve months net income over the average of shareholders' equity "
+              "at the period end and a year earlier (UCT's definition, which can differ from a vendor's)"},
+)
+
+
+def tickers_of(recipe: Mapping[str, Any]) -> List[str]:
+    """The reads a recipe's formula names, in order, each once."""
+    out: List[str] = []
+    for t in _SYM.findall(recipe["formula"]):
+        if t not in out:
+            out.append(t)
+    return out
+
+
+def _words(text: Any) -> str:
+    return " " + " ".join(re.findall(r"[a-z0-9]+", str(text or "").lower())) + " "
+
+
+def asked(recipe: Mapping[str, Any], message: Any) -> bool:
+    w = _words(message)
+    return any(_words(p) in w for p in recipe["asked"])
+
+
+def recipes_for(message: Any, reads: Mapping[str, Mapping[str, Any]], chart_code: str,
+                recipes: Iterable[Mapping[str, Any]] = RECIPES) -> List[Dict[str, str]]:
+    """The recipes the member's words name whose every read is served on this chart: ``[{name, formula, means}]``."""
+    out = []
+    for r in recipes:
+        if not asked(r, message):
+            continue
+        if all(chart_code in ((reads.get(t) or {}).get("charts") or ()) for t in tickers_of(r)):
+            out.append({"name": r["name"], "formula": r["formula"], "means": r["means"]})
+    return out

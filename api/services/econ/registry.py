@@ -207,6 +207,15 @@ def equity_collisions(entries: Optional[Iterable[dict]] = None,
 
 # ------------------------------------------------------------------ validation
 
+def _parse_iso_date(s: str) -> bool:
+    from datetime import date
+    try:
+        date.fromisoformat(s)
+        return True
+    except ValueError:
+        return False
+
+
 def _enum_values(enum) -> frozenset[str]:
     return frozenset(m.value for m in enum)
 
@@ -296,6 +305,18 @@ def validate_registry(entries: Optional[list] = None, *, attributions: Optional[
             E(f"{sym}: units.scale must be a positive number")
         if not u.get("display"):
             E(f"{sym}: units.display empty")
+        if "rebase" in u:
+            # a declared index rebase (validate.check_rebase): the new base IS units.raw, the old one is named,
+            # the first publication in the new base is a date, and the claim carries its evidence
+            rb = u["rebase"] if isinstance(u["rebase"], dict) else {}
+            if not rb.get("from") or rb.get("from") == u.get("raw"):
+                E(f"{sym}: units.rebase.from must name the OLD base (not units.raw)")
+            if rb.get("to") != u.get("raw"):
+                E(f"{sym}: units.rebase.to must equal units.raw (the new base)")
+            if not (isinstance(rb.get("since"), str) and _parse_iso_date(rb["since"])):
+                E(f"{sym}: units.rebase.since must be an ISO date (first publication in the new base)")
+            if not str(rb.get("evidence") or "").strip():
+                E(f"{sym}: units.rebase without evidence")
         # source
         src = e["source"] if isinstance(e["source"], dict) else {}
         adapter = src.get("adapter")
