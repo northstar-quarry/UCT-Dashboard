@@ -171,6 +171,11 @@ describe('phrase freeze: the rule', () => {
     expect(v([{ ...d, approvedBy: 'owner' }]).errors).toEqual([])
     expect(v([{ ...good, approvedBy: 'AUDIT' }]).errors).toEqual([])                               // other files: AUDIT is enough
   })
+  it('R3 pin (AUDIT): DEIXIS_GRANDFATHERED is exactly { 3303 } — a second PR number on the list fails this test', () => {
+    expect(Object.keys(DEIXIS_GRANDFATHERED)).toEqual(['3303'])
+    expect(DEIXIS_GRANDFATHERED[3303]).toBe('2026-12-21')
+    expect(Object.isFrozen(DEIXIS_GRANDFATHERED)).toBe(true)
+  })
   it('R3: no NEW deixis.js exception — only a grandfathered PR, expiring no later than its listed date', () => {
     expect(Object.isFrozen(DEIXIS_GRANDFATHERED)).toBe(true)
     expect(DEIXIS_GRANDFATHERED).toEqual({ 3303: '2026-12-21' })
