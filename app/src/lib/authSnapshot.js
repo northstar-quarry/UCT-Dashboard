@@ -19,8 +19,14 @@
 //      - nobody (401/403): the record is DELETED, the member is cleared, and AuthGuard sends the page to /login. Cached
 //        content is never left on screen once auth has said no.
 //    A transient failure (5xx, network) keeps the seed while AuthContext asks again.
-//  * NO BILLING AT REST. The record keeps the member and the feature flags the shell renders from. Subscription,
-//    trial and billing are left out: the seed carries none of them until /me answers.
+//  * THE LEAST AT REST (review of #3518, S3). Of the member: id, display name and role only (no email, no created_at,
+//    no verification state). A record is written only for a member who may enter (email verified, or an admin), so a
+//    seed is a verified member by construction. Of the answer: the plan and the feature flags the shell renders from;
+//    subscription, trial and billing are left out.
+//  * ⛔ A BOUNDED WINDOW (review of #3518, S1). A seed with no definitive /me answer inside AUTH_PROVISIONAL_MAX_MS ends:
+//    the member is cleared and AuthGuard shows its "signing you in" splash while /me is asked again. A revoked, banned,
+//    demoted or signed-out-elsewhere member never keeps the app through a long outage. A seed NEVER opens an admin-only
+//    page (/admin*, /alert-tester) or the admin maintenance bypass: those wait for a confirmed /me (AuthGuard).
 //  * Deleted on sign-out, on a definitive rejection, on another member's answer (rewritten for them), and whenever the
 //    signed-in mark is cleared.
 //  * ON WITH THE BOARD SNAPSHOT (`boardSnapshotEnabled`: localStorage `uct.boardSnapshot` = '1' or VITE_BOARD_SNAPSHOT=1),
@@ -33,6 +39,10 @@ export const AUTH_SNAPSHOT_VERSION = 1
 export const AUTH_SNAPSHOT_MAX_AGE_MS = BOARD_SNAPSHOT_MAX_AGE_MS
 /** How often a seeded (provisional) member's /me is asked again while it cannot answer (AuthContext). */
 export const AUTH_PROVISIONAL_RETRY_MS = 4000
+/** The longest a seed stands without a definitive /me answer (AuthContext): then the splash, never the seeded app. */
+export const AUTH_PROVISIONAL_MAX_MS = 150_000
+/** The member's fields kept at rest: what the shell renders and decides from, nothing more. */
+export const SNAPSHOT_USER_FIELDS = ['id', 'display_name', 'role']
 // the mark AuthContext writes (lib/bootFetch.js SIGNED_IN_HINT; restated as a literal so this leaf imports no boot module)
 const SIGNED_IN_MARK = 'uct.signedIn.v1'
 // what is never kept at rest
@@ -42,11 +52,16 @@ function safeStorage() {
   try { return typeof window !== 'undefined' ? window.localStorage : null } catch { return null }
 }
 
-/** The /me answer as kept: every field but the billing ones. */
+/** The /me answer as kept: the member's id, display name and role, and every top-level field but billing; null for a
+ *  member who may not enter (not verified, not an admin): nothing to seed. */
 export function snapshotOfMe(data) {
   if (!data || typeof data !== 'object' || !data.user || data.user.id == null) return null
+  const u = data.user
+  if (!(u.email_verified || u.role === 'admin')) return null
   const out = {}
-  for (const k of Object.keys(data)) if (!LEFT_OUT.includes(k)) out[k] = data[k]
+  for (const k of Object.keys(data)) if (!LEFT_OUT.includes(k) && k !== 'user') out[k] = data[k]
+  out.user = {}
+  for (const f of SNAPSHOT_USER_FIELDS) if (u[f] !== undefined) out.user[f] = u[f]
   return out
 }
 

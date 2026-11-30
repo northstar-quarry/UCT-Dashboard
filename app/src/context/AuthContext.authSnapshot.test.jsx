@@ -7,39 +7,53 @@
 //   AS5 no seed without the signed-in mark, past the age bound, or with the switch off: the splash, as before
 //   AS6 nothing of billing is kept at rest
 //   AS7 a transient /me (503) keeps the seed and asks again
+//   AS8 (review S1) a /me that never answers definitively: the seed ends after AUTH_PROVISIONAL_MAX_MS (the splash, not the page)
+//   AS9 (review S1) a seeded admin opens no admin-only page and gets no maintenance bypass until /me confirms
+//   AS10 (review S2) sign-out forgets the member on the device BEFORE its request (a held request, a closed tab)
+//   AS11 (review S3) only id, display name and role of the member are kept; an unverified member is not kept
 import { useEffect } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act, screen } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { SWRConfig } from 'swr'
-import { AuthProvider, useAuth } from './AuthContext'
-import AuthGuard from '../components/AuthGuard'
-import { __resetBootFetchForTests } from '../lib/bootFetch'
-import { __resetPrefsSessionForTests } from '../lib/prefsSession'
-import { __resetBoardSnapshotForTests } from '../lib/boardSnapshot'
-import { AUTH_SNAPSHOT_KEY, AUTH_SNAPSHOT_MAX_AGE_MS, AUTH_PROVISIONAL_RETRY_MS, writeAuthSnapshot } from '../lib/authSnapshot'
-import { __resetForTest as resetLivePriceStore } from '../hooks/livePriceStore'
+// every module fresh per test: AuthGuard keeps the maintenance answer in module state (MAINTENANCE_FRESH_MS)
+let AuthProvider, useAuth, AuthGuard, __resetBootFetchForTests, __resetPrefsSessionForTests, __resetBoardSnapshotForTests
+let AUTH_SNAPSHOT_KEY, AUTH_SNAPSHOT_MAX_AGE_MS, AUTH_PROVISIONAL_RETRY_MS, AUTH_PROVISIONAL_MAX_MS, writeAuthSnapshot, resetLivePriceStore
+async function loadModules() {
+  vi.resetModules()
+  ;({ AuthProvider, useAuth } = await import('./AuthContext'))
+  AuthGuard = (await import('../components/AuthGuard')).default
+  ;({ __resetBootFetchForTests } = await import('../lib/bootFetch'))
+  ;({ __resetPrefsSessionForTests } = await import('../lib/prefsSession'))
+  ;({ __resetBoardSnapshotForTests } = await import('../lib/boardSnapshot'))
+  ;({ AUTH_SNAPSHOT_KEY, AUTH_SNAPSHOT_MAX_AGE_MS, AUTH_PROVISIONAL_RETRY_MS, AUTH_PROVISIONAL_MAX_MS, writeAuthSnapshot } = await import('../lib/authSnapshot'))
+  ;({ __resetForTest: resetLivePriceStore } = await import('../hooks/livePriceStore'))
+}
 
-const me = (id) => ({ user: { id, email: `${id}@uct.dev`, role: 'user', email_verified: true }, plan: 'pro', subscription: { id: 'sub_x' }, trial: { active: false }, billing: { annual_available: true } })
+const me = (id, { role = 'member', verified = true } = {}) => ({ user: { id, email: `${id}@uct.dev`, display_name: `Member ${id}`, role, email_verified: verified, created_at: '2026-01-01' }, plan: 'pro', subscription: { id: 'sub_x' }, trial: { active: false }, billing: { annual_available: true } })
 const res = (data, status = 200) => ({ ok: status < 400, status, headers: { get: () => null }, json: () => Promise.resolve(data) })
 const settle = async () => { await act(async () => { for (let i = 0; i < 10; i++) { await new Promise((r) => setTimeout(r, 5)) } }) }
 const pending = () => new Promise(() => {})
 
 const S = { seen: null }
 function Probe() { const a = useAuth(); useEffect(() => { S.seen = a }); return <div data-testid="page">page as {a.user?.id ?? 'nobody'}</div> }
-function boot(meAnswer, { maintenance = pending() } = {}) {
+function boot(meAnswer, { maintenance = pending(), path = '/charts', logoutAnswer = null } = {}) {
   vi.stubGlobal('fetch', vi.fn((url) => {
     const u = String(url)
     if (u === '/api/auth/me') return typeof meAnswer === 'function' ? meAnswer() : meAnswer
-    if (u.startsWith('/api/maintenance')) return maintenance
+    if (u.startsWith('/api/maintenance')) return typeof maintenance === 'function' ? maintenance() : maintenance
+    if (u === '/api/auth/logout') return logoutAnswer || pending()
     return Promise.resolve(res({}))
   }))
   return render(
     <SWRConfig value={{ provider: () => new Map() }}>
       <AuthProvider>
-        <MemoryRouter initialEntries={['/charts']}>
+        <MemoryRouter initialEntries={[path]}>
           <Routes>
-            <Route element={<AuthGuard />}><Route path="/charts" element={<Probe />} /></Route>
+            <Route element={<AuthGuard />}>
+              <Route path="/charts" element={<Probe />} />
+              <Route path="/admin" element={<div data-testid="admin">admin</div>} />
+            </Route>
             <Route path="/login" element={<div data-testid="login">login</div>} />
           </Routes>
         </MemoryRouter>
@@ -47,14 +61,14 @@ function boot(meAnswer, { maintenance = pending() } = {}) {
     </SWRConfig>,
   )
 }
-const keep = (id, { at = Date.now() } = {}) => {
+const keep = (id, { at = Date.now(), role = 'member' } = {}) => {
   localStorage.setItem('uct.boardSnapshot', '1')
   localStorage.setItem('uct.signedIn.v1', '1')
-  writeAuthSnapshot(me(id), { now: at })
+  writeAuthSnapshot(me(id, { role }), { now: at })
 }
 const kept = () => JSON.parse(localStorage.getItem(AUTH_SNAPSHOT_KEY) || 'null')
 
-beforeEach(() => { localStorage.clear(); S.seen = null; __resetBootFetchForTests(); __resetPrefsSessionForTests(); __resetBoardSnapshotForTests() })
+beforeEach(async () => { await loadModules(); localStorage.clear(); S.seen = null; __resetBootFetchForTests(); __resetPrefsSessionForTests(); __resetBoardSnapshotForTests() })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); resetLivePriceStore(); __resetBootFetchForTests(); __resetPrefsSessionForTests() })
 
 describe('a warm reload renders the held member while /me is out', () => {
@@ -135,4 +149,69 @@ describe('a warm reload renders the held member while /me is out', () => {
     expect(n, 'a provisional member whose /me could not answer is never asked again').toBeGreaterThan(asked)
     expect(screen.queryByTestId('page')?.textContent).toBe('page as A')
   }, 15000)
+
+  it('AS8 (S1) a /me that never answers definitively: after the window, the splash and not the seeded page', async () => {
+    keep('A')
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    boot(() => Promise.resolve(res({}, 503)))
+    await settle()
+    expect(screen.queryByTestId('page')?.textContent, 'NON-VACUITY: the seeded page').toBe('page as A')
+    await act(async () => { await vi.advanceTimersByTimeAsync(AUTH_PROVISIONAL_MAX_MS + 1000) })
+    expect(screen.queryByTestId('page'), 'the seeded page outlived the window with no /me answer').toBeNull()
+    expect(screen.queryByTestId('login'), 'an outage is not a sign-out').toBeNull()
+    expect(screen.getByText(/signing you in/i)).toBeTruthy()
+  }, 15000)
+
+  it('AS9 (S1) a seeded admin opens no admin page and gets no maintenance bypass before /me confirms', async () => {
+    keep('A', { role: 'admin' })
+    let answer
+    boot(() => new Promise((r) => { answer = r }), { path: '/admin', maintenance: () => Promise.resolve(res({ maintenance: true })) })
+    await settle()
+    expect(screen.queryByTestId('admin'), 'a seed opened an admin-only page').toBeNull()
+    expect(screen.queryByText(/maintenance/i) || screen.queryByText(/signing you in/i), 'NON-VACUITY: a screen instead').toBeTruthy()
+    await act(async () => { answer(res(me('A', { role: 'admin' }))) })
+    await settle()
+    expect(screen.queryByTestId('admin'), 'the confirmed admin does not get the page').not.toBeNull()
+  })
+
+  it('AS9c (S1) maintenance on: a seeded admin on a member page is held like any member until /me confirms', async () => {
+    keep('A', { role: 'admin' })
+    let answer
+    boot(() => new Promise((r) => { answer = r }), { maintenance: () => Promise.resolve(res({ maintenance: true })) })
+    await settle()
+    expect(screen.queryByTestId('page'), 'a seeded admin passed maintenance').toBeNull()
+    await act(async () => { answer(res(me('A', { role: 'admin' }))) })
+    await settle()
+    expect(screen.queryByTestId('page')?.textContent, 'the confirmed admin is not let through').toBe('page as A')
+  })
+
+  it('AS9b (S1) no maintenance: a seeded admin still waits for /me on an admin-only page', async () => {
+    keep('A', { role: 'admin' })
+    let answer
+    boot(() => new Promise((r) => { answer = r }), { path: '/admin', maintenance: () => Promise.resolve(res({ maintenance: false })) })
+    await settle()
+    expect(screen.queryByTestId('admin'), 'a seed opened an admin-only page').toBeNull()
+    await act(async () => { answer(res(me('A', { role: 'admin' }))) })
+    await settle()
+    expect(screen.queryByTestId('admin')).not.toBeNull()
+  })
+
+  it('AS10 (S2) sign-out forgets the member on the device before its request answers', async () => {
+    keep('A')
+    boot(Promise.resolve(res(me('A'))))
+    await settle()
+    expect(localStorage.getItem(AUTH_SNAPSHOT_KEY), 'NON-VACUITY').not.toBeNull()
+    act(() => { S.seen.logout() })            // its request never answers (a deploy)
+    expect(localStorage.getItem(AUTH_SNAPSHOT_KEY), 'the kept answer outlived a held sign-out').toBeNull()
+    expect(localStorage.getItem('uct.signedIn.v1'), 'the signed-in mark outlived a held sign-out').toBeNull()
+  })
+
+  it('AS11 (S3) only id, display name and role are kept of the member; an unverified member is not kept', () => {
+    keep('A')
+    expect(kept().data.user).toEqual({ id: 'A', display_name: 'Member A', role: 'member' })
+    localStorage.clear()
+    localStorage.setItem('uct.boardSnapshot', '1')
+    writeAuthSnapshot(me('U', { verified: false }))
+    expect(localStorage.getItem(AUTH_SNAPSHOT_KEY)).toBeNull()
+  })
 })

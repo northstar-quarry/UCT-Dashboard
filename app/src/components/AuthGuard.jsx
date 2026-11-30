@@ -139,8 +139,9 @@ export default function AuthGuard() {
     return <BrandSplash label="Signing you in" />
   }
 
-  // Maintenance mode: block non-admins
-  if (maintenance && (!user || user.role !== 'admin')) {
+  // Maintenance mode: block non-admins. ⛔ (review of #3518, S1) a SEEDED admin is not an admin yet: the bypass waits for
+  // a confirmed /me
+  if (maintenance && (!user || user.role !== 'admin' || authProvisional)) {
     return <MaintenancePage />
   }
 
@@ -173,6 +174,10 @@ export default function AuthGuard() {
   // without this a paid non-admin could load a console whose every request 403s.
   const isAdminOnly = location.pathname.startsWith('/admin')
     || location.pathname === '/alert-tester'
+  // ⛔ (review of #3518, S1) an admin-only page never opens on a SEEDED member: it waits for a confirmed /me
+  if (isAdminOnly && authProvisional) {
+    return <BrandSplash label="Signing you in" />
+  }
   if (isAdminOnly && user.role !== 'admin') {
     // A PAID non-admin is not sent to the upgrade screen: they already paid.
     return <Navigate to={isPaid ? '/charts' : FREE_HOME} replace />

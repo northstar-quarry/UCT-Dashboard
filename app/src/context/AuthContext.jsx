@@ -8,7 +8,7 @@ import { setRecoveryAuthCheck } from '../lib/recoveryRegistry'
 import { publishPrefsUser } from '../lib/prefsSession'
 import { noteBootUser, setSignedInHint, takeBootMe } from '../lib/bootFetch'
 import { clearBoardSnapshot, reconcileBoardSnapshot } from '../lib/boardSnapshot'
-import { readAuthSnapshot, writeAuthSnapshot, clearAuthSnapshot, AUTH_PROVISIONAL_RETRY_MS } from '../lib/authSnapshot'
+import { readAuthSnapshot, writeAuthSnapshot, clearAuthSnapshot, AUTH_PROVISIONAL_RETRY_MS, AUTH_PROVISIONAL_MAX_MS } from '../lib/authSnapshot'
 import { clearCachedDefinitions } from '../lib/userDefsForget'
 import { readFeatureStatus } from '../components/featureStatus/featureStatus'
 import { readResearchDepth } from '../pages/research/depth/researchDepthFlags'
@@ -364,7 +364,8 @@ export function AuthProvider({ children }) {
     if (!data?.user) return
     provisionalRef.current = true
     publishPrefsUser(data.user.id)
-    setUser(data.user)
+    // a record is only ever written for a member who may enter (lib/authSnapshot.js): the verification state is not kept
+    setUser({ ...data.user, email_verified: true })
     setPlan(data.plan)
     setAnnualAvailable(false)
     try { applyServerFlags(data) } catch { /* a flag the seed cannot carry stays at its default */ }
@@ -373,12 +374,30 @@ export function AuthProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useEffect(() => { fetchUser() }, [fetchUser])
-  // a seeded member whose /me could not answer (a deploy, a blip): asked again until it does, the seed kept meanwhile
+  // ⛔ (review of #3518, S1) the seed's window is BOUNDED: no definitive /me answer within AUTH_PROVISIONAL_MAX_MS of the
+  // seed (a long outage, a hung request) and it ends. The member is cleared, and AuthGuard shows its splash while /me is
+  // asked again; the record itself stays (the member may well be signed in: only /me can say).
+  const [seedEnded, setSeedEnded] = useState(false)
   useEffect(() => {
     if (!authProvisional) return undefined
-    const t = setInterval(() => { if (provisionalRef.current) fetchUser() }, AUTH_PROVISIONAL_RETRY_MS)
+    const t = setTimeout(() => {
+      if (!provisionalRef.current) return
+      provisionalRef.current = false
+      setAuthProvisional(false)
+      setUser(null)
+      setPlan('free')
+      setAuthTransient(true)
+      setSeedEnded(true)
+    }, AUTH_PROVISIONAL_MAX_MS)
+    return () => clearTimeout(t)
+  }, [authProvisional])
+  // a seeded member whose /me could not answer (a deploy, a blip): asked again until it does, the seed kept meanwhile;
+  // and after the window, until /me answers at all
+  useEffect(() => {
+    if (!authProvisional && !(seedEnded && authTransient)) return undefined
+    const t = setInterval(() => { fetchUser() }, AUTH_PROVISIONAL_RETRY_MS)
     return () => clearInterval(t)
-  }, [authProvisional, fetchUser])
+  }, [authProvisional, seedEnded, authTransient, fetchUser])
 
   // OI-17 follow-up: livePriceStore's poll has no session context of its own — a
   // 401 there means the session died mid-poll, and only AuthContext can turn that
@@ -508,9 +527,14 @@ export function AuthProvider({ children }) {
   }
 
   const logout = async () => {
-    await fetchRiding503('/api/auth/logout', { method: 'POST' })
+    // ⛔ (review of #3518, S2) the device forgets the member FIRST, synchronously: a sign-out held by a deploy and a tab
+    // closed meanwhile must never leave the member seeded on a shared device
+    clearAuthSnapshot()
     clearBoardSnapshot()   // (2026-11-29) the member's board copy never outlives their session on this device
-    clearAuthSnapshot()    // (2026-11-30) nor the kept /me answer
+    setSignedInHint(false)
+    provisionalRef.current = false
+    setAuthProvisional(false)
+    await fetchRiding503('/api/auth/logout', { method: 'POST' })
     setUser(null)
     pingOtherTabs()
     setPlan('free')
