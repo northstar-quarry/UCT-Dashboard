@@ -37,7 +37,7 @@ describe('reactProfHook renderedComponents', () => {
     act(() => bump())
     const rows = renderedComponents(hostRoot(el)).map(([n, ms, why]) => { expect(ms).toBeGreaterThanOrEqual(0); return `${n} ${why}` }).sort()
     // Parent's own state hook moved; the first Leaf got equal props (a memo candidate), the third a new `n`
-    expect(rows).toEqual(['Leaf props:n', 'Leaf props=', 'Parent hook:0'])
+    expect(rows).toEqual(['Leaf props:n', 'Leaf props=', 'Parent hook:0=1'])
     act(() => root.unmount())
   })
   it('names memo, forwardRef and plain components', () => {

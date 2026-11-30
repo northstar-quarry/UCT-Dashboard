@@ -36,6 +36,22 @@ export function fiberName(f) {
   return String(t)
 }
 
+/** A short name for a hook's new value, so a row says WHICH hook moved: `=AAPL`, `=12`, `=true`, `=fn`, `=[3]`, `={a,b}`. */
+export function preview(v) {
+  if (v === null || v === undefined) return `=${v}`
+  const t = typeof v
+  if (t === 'string') return `=${v.slice(0, 12)}`
+  if (t === 'number' || t === 'boolean') return `=${v}`
+  if (t === 'function') return '=fn'
+  if (Array.isArray(v)) return v.length === 2 && Array.isArray(v[1]) ? `=memo${preview(v[0])}` : `=[${v.length}]`
+  if (t === 'object') {
+    if ('current' in v && Object.keys(v).length === 1) return '=ref'
+    const k = Object.keys(v)
+    return `={${k.slice(0, 3).join(',')}${k.length > 3 ? ',…' : ''}}`
+  }
+  return `=${t}`
+}
+
 const isEffect = (s) => s && typeof s === 'object' && 'tag' in s && 'create' in s && 'deps' in s
 
 /** Why `f` (rendered this commit) ran, from its committed alternate. */
@@ -59,7 +75,7 @@ export function fiberWhy(f) {
       const hv = h.memoizedState, gv = g.memoizedState
       if (!isEffect(hv) && !Object.is(hv, gv)) {
         // useMemo / useCallback keep [value, deps]: changed only when the value moved
-        if (!(Array.isArray(hv) && Array.isArray(gv) && hv.length === 2 && gv.length === 2 && Object.is(hv[0], gv[0]))) hk.push(i)
+        if (!(Array.isArray(hv) && Array.isArray(gv) && hv.length === 2 && gv.length === 2 && Object.is(hv[0], gv[0]))) hk.push(`${i}${preview(hv)}`)
       }
       h = h.next; g = g.next; i++
     }
