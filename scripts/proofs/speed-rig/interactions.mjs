@@ -1002,7 +1002,8 @@ export async function runActs(ctx) {
     // indicators (aria-busy, skeleton / spinner / loading classes) and canvases, and the layout shifts so far; every
     // console error and page exception and every long task during the switch. grade_acts g_pageswitch reads painted /
     // settled / blank / shift / errors per switch.
-    const ROUTES = String(arg('pages', '/charts,/dashboard,/options-flow,/breadth')).split(',').filter(Boolean)
+    // (2026-11-30, the lead) the member's real pages: the Dashboard is hidden (Charts is home since 2026-11-11; /dashboard redirects)
+    const ROUTES = String(arg('pages', '/charts,/options-flow,/breadth,/morning-wire,/uct-20')).split(',').filter(Boolean)
     const rounds = N || 2
     const PS_JS = `(()=>{if(window.__psOn)return true;window.__psOn=true;const P=window.__ps={frames:[],on:false,cls:0,long:[]};
       try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(!e.hadRecentInput)P.cls+=e.value}}).observe({type:'layout-shift',buffered:false})}catch(e){}
@@ -1140,7 +1141,7 @@ export async function runActs(ctx) {
     await phase('flips', async () => { if (p1) await clickAt(p1.x + p1.w * 0.5, p1.y + p1.h * 0.5); await sleep(300); for (let k = 0; k < 10; k++) { await key('ArrowDown', 'ArrowDown', 40); await sleep(1500) } return null })
     // 10) PAGE SWITCHES and back
     await phase('pages', async () => {
-      for (const to of ['/dashboard', '/options-flow', '/breadth', '/charts']) {
+      for (const to of ['/options-flow', '/breadth', '/morning-wire', '/uct-20', '/charts']) {   // the member's pages (no Dashboard: Charts is home)
         await run(`(()=>{history.pushState({}, '', ${JSON.stringify(to)});window.dispatchEvent(new PopStateEvent('popstate',{state:{}}));return true})()`)
         await sleep(4000)
       }
