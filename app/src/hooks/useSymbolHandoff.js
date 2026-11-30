@@ -152,6 +152,13 @@ function sessOf(showExtended, member = null, tf = null) {
 }
 
 const DAILY_SYM = /^[A-Z0-9.^-]{1,12}$/i
+/** ⛔ (review of #3391, a) Is the lake's depth DUE for an intraday key: pending, and not failed (prefetch lakeUnavailable)?
+ *  A failed lake load is expected within no bound: the switch commits at once and the chart's first paint says it is short
+ *  (useBarSnapshotBars `_historyUnavailable`). (a source without the read, a test's partial prefetch: unknown is not failed) */
+function lakeDue(sym, tf, sess) {
+  if (!storePrefetch.lakePending(sym, tf, sess)) return false
+  try { return !storePrefetch.lakeUnavailable?.(sym, tf, sess) } catch { return true }
+}
 // ⛔ (lead's ruling on the re-review of #3381) ONLY A DUE DEEP HISTORY HOLDS A SWITCH. One that failed, was shed or answered
 // partial (prefetch deepUnavailable) is not expected within any bound: holding for it is only delay before the same short
 // paint. The switch commits at once and the chart says so (useBarSnapshotBars `_historyUnavailable`, its first-paint note).
@@ -201,9 +208,9 @@ function paintsWholeNow(sym, tf, sess, need = COVER_ROWS) {
   const rows = BARSTORE ? (storePrefetch.heldRows?.(sym, ftf, { ...sess, upTo: need }) ?? 0) : 0
   // (a displayable key always holds rows in the store: a count of zero is a source that cannot count them, so the rule
   // before this one decides, unchanged)
-  if (!rows) return !(storePrefetch.lakePending(sym, ftf, sess) && !devicePaints(sym, ftf, sess))
+  if (!rows) return !(lakeDue(sym, ftf, sess) && !devicePaints(sym, ftf, sess))
   if (rows >= need) return true
-  return !storePrefetch.lakePending(sym, ftf, sess) && covers(sym, ftf, { ...sess, answered: true }, 1)
+  return !lakeDue(sym, ftf, sess) && covers(sym, ftf, { ...sess, answered: true }, 1)
 }
 
 /**
