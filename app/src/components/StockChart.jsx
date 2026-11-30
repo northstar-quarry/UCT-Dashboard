@@ -5952,6 +5952,7 @@ function StockChartBody({
     if (Array.isArray(T)) {
       try { window.__uctLadderTraceArmed = 'axis-v1' } catch { /* */ }
       let last = ''
+      const inst = Math.random().toString(36).slice(2, 6)
       const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), el.hasAttribute('data-placed') ? 1 : 0] }
       const tick = () => {
         raf = null
@@ -5963,7 +5964,7 @@ function StockChartBody({
         const w0 = wrap ? wrap.getBoundingClientRect() : null
         const rel = (b) => (b && w0 ? [b[0] - Math.round(w0.left), b[1] - Math.round(w0.top), b[2], b[3], b[4]] : b)
         const vol = wrap ? wrap.querySelector('[class*="volLegend"]') : null
-        const rec = { aw, tw, rb: rel(box(rangeBarRef.current)), st: rel(box(scaleToggleRef.current)), vl: rel(box(vol)), sym: String(symRef?.current ?? '') }
+        const rec = { inst, aw, tw, rb: rel(box(rangeBarRef.current)), st: rel(box(scaleToggleRef.current)), vl: rel(box(vol)), sym: String(symRef?.current ?? ''), wx: w0 ? [Math.round(w0.left), Math.round(w0.top), Math.round(w0.width)] : null }
         const key = JSON.stringify(rec)
         if (key !== last) {
           last = key
