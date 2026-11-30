@@ -20,9 +20,9 @@ import { vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
 // every WidgetHost INSTANCE: a state initialiser runs once per mount, and not again at an <Activity> show
-const hosts = vi.hoisted(() => ({ created: {}, renders: [], disposed: {} }))
+const hosts = vi.hoisted(() => ({ created: {}, renders: [], disposed: {}, cleanupState: {} }))
 vi.mock('./WidgetHost', async () => {
-  const { useState, useContext } = await import('react')
+  const { useState, useContext, useEffect } = await import('react')
   const { BoardVisibilityContext } = await import('../../components/chart/boardVisibility')
   return {
     default: ({ widget, mounted }) => {
@@ -33,6 +33,8 @@ vi.mock('./WidgetHost', async () => {
         vis?.onDispose?.(() => { hosts.disposed[widget.id] = (hosts.disposed[widget.id] || 0) + 1 })
         return 0
       })
+      // what the board's handle says when this widget's effects are torn down (a chart keeps its instance on 'hidden')
+      useEffect(() => () => { hosts.cleanupState[widget.id] = vis ? vis.state : null }, [vis, widget.id])
       hosts.renders.push({ id: widget.id, mounted: mounted !== false })
       return <div data-testid={`host-${widget.id}`}>{widget.id}</div>
     },
@@ -112,6 +114,7 @@ vi.mock('../../hooks/useChartLayouts', () => ({
 import ChartsWorkspace from './ChartsWorkspace'
 
 beforeEach(() => {
+  hosts.cleanupState = {}
   hosts.created = {}
   hosts.renders = []
   hosts.disposed = {}
@@ -254,4 +257,57 @@ test('K9 a page hidden for ten minutes lets the kept board go', async () => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
     vi.useRealTimers()
   }
+})
+
+// (2026-11-30, page switches) THE ROUTE KEEP (ChartsDeskHost): the workspace hidden in an <Activity> behind another page.
+//   RW1 (the host's `setRouteHidden` in its render, then the hide) the board in front's handle says 'hidden' when its widgets' effects are torn down (its charts keep their
+//       instances), and 'visible' again on the return
+//   RW2 the hide disposes no kept board; the host's teardown (disposeRef) disposes every board, the one in front included
+test('RW1 a route hide tears the board down with its handle hidden; the return shows it', async () => {
+  const { Activity } = await import('react')
+  localStorage.setItem('uct.boardKeepAlive', '1')
+  prefStore.set({
+    charts_workspace_layout: JSON.stringify(MAIN.layout),
+    charts_active_template: JSON.stringify({ id: MAIN.id, name: MAIN.name, scope: MAIN.scope }),
+    charts_workspace_groups: JSON.stringify({ A: 'AAPL', B: 'MSFT', C: null, D: null }),
+  })
+  const disposeRef = { current: null }
+  const ui = (h) => <MemoryRouter><Activity mode={h ? 'hidden' : 'visible'}><ChartsWorkspace routeHidden={h} disposeRef={disposeRef} /></Activity></MemoryRouter>
+  const view = render(ui(false))
+  await settle()
+  expect(host('watchlist-1'), 'NON-VACUITY').not.toBeNull()
+  // the host writes the hide in its own render, before the commit (ChartsDeskHost)
+  disposeRef.current.setRouteHidden(true)
+  view.rerender(ui(true))
+  await settle()
+  expect(hosts.cleanupState['watchlist-1'], 'the board was torn down with its handle not hidden').toBe('hidden')
+  expect(hosts.created['watchlist-1'], 'the hide remounted the board').toBe(1)
+  view.rerender(ui(false))
+  await settle()
+  expect(hosts.created['watchlist-1'], 'the return mounted the board again').toBe(1)
+  expect(shown(host('watchlist-1'))).toBe(true)
+})
+
+test('RW2 the route hide disposes no kept board; the host teardown disposes them all', async () => {
+  const { Activity } = await import('react')
+  localStorage.setItem('uct.boardKeepAlive', '1')
+  prefStore.set({
+    charts_workspace_layout: JSON.stringify(MAIN.layout),
+    charts_active_template: JSON.stringify({ id: MAIN.id, name: MAIN.name, scope: MAIN.scope }),
+    charts_workspace_groups: JSON.stringify({ A: 'AAPL', B: 'MSFT', C: null, D: null }),
+  })
+  const disposeRef = { current: null }
+  const ui = (h) => <MemoryRouter><Activity mode={h ? 'hidden' : 'visible'}><ChartsWorkspace routeHidden={h} disposeRef={disposeRef} /></Activity></MemoryRouter>
+  const view = render(ui(false))
+  await settle()
+  await go('Two Charts')
+  expect(host('chart-1'), 'NON-VACUITY: TWO in front, MAIN kept').not.toBeNull()
+  disposeRef.current.setRouteHidden(true)
+  view.rerender(ui(true))
+  await settle()
+  expect(hosts.disposed['watchlist-1'] || 0, 'the kept board was disposed by the route hide').toBe(0)
+  expect(typeof disposeRef.current).toBe('function')
+  act(() => { disposeRef.current() })
+  expect(hosts.disposed['watchlist-1'], 'the kept board survived the teardown').toBe(1)
+  expect(hosts.disposed['chart-1'], 'the board in front survived the teardown').toBe(1)
 })
