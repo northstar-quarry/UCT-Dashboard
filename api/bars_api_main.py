@@ -269,7 +269,8 @@ async def _lifespan(app: FastAPI):
         with bars_cpu_pin.background_spawning():
             bars_api_roles.start_follower_services(_promoted_background_work)
             from api.services import bars_boot_warm
-            bars_boot_warm.start(None)     # the page cache is shared: a follower's own pass is short (background)
+            # Step 1 only (its own memory cache): the page-cache pre-read is the leader's, and the page cache is shared.
+            bars_boot_warm.start(None, pre_read=False)
         _log.info("[bars-api] serving tier UP (follower) - /api/bars + /api/bars-history")
         yield
         return
