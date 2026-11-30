@@ -21898,6 +21898,56 @@
     "ALL",
     "IRWD"
    ]
+  },
+  {
+   "id": "cloud/46353514628-1/COV-def-dd-arrows",
+   "at": "2026-11-30T04:29:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AU",
+    "SA",
+    "IRDM",
+    "NEXT",
+    "HYMC",
+    "NVAX",
+    "COLB",
+    "PCVX",
+    "GIB",
+    "DYN",
+    "SIGI",
+    "AMH",
+    "QBTS"
+   ],
+   "reused": [
+    "AU",
+    "SA",
+    "IRDM",
+    "NEXT",
+    "HYMC",
+    "NVAX",
+    "COLB",
+    "PCVX",
+    "GIB",
+    "DYN",
+    "SIGI",
+    "AMH",
+    "QBTS"
+   ]
+  },
+  {
+   "id": "cloud/46353514628-1/COV-def-tabs",
+   "at": "2026-11-30T04:29:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ISRG",
+    "BCRX",
+    "PDFS"
+   ],
+   "reused": [
+    "ISRG",
+    "BCRX",
+    "PDFS"
+   ]
   }
  ]
 }
