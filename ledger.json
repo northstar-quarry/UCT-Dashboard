@@ -22941,6 +22941,41 @@
     "HNI",
     "ESRT"
    ]
+  },
+  {
+   "id": "cloud/46398097141-1/ACT-reopen-shift-m1",
+   "at": "2026-11-30T10:17:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BMI",
+    "PGC",
+    "FERA",
+    "BLMN",
+    "IONQ",
+    "PIPR",
+    "ALCO",
+    "FULC",
+    "AXG",
+    "TEM",
+    "SPFI",
+    "RIG",
+    "SSNC"
+   ],
+   "reused": [
+    "BMI",
+    "PGC",
+    "FERA",
+    "BLMN",
+    "IONQ",
+    "PIPR",
+    "ALCO",
+    "FULC",
+    "AXG",
+    "TEM",
+    "SPFI",
+    "RIG",
+    "SSNC"
+   ]
   }
  ]
 }
