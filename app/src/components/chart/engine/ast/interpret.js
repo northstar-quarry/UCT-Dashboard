@@ -10014,7 +10014,10 @@ export const DATA_FRESHNESS_CODE = 'other-symbol:data-freshness'
 export function dataFreshnessSentence(r) {
   const what = r && r.words ? `${r.words} (\`${r.ticker}\`)` : `\`${(r && r.ticker) || 'this data'}\``
   return `${what}: last updated ${(r && r.lastUpdated) || 'on a day UCT does not know'}; its history here begins `
-    + `${(r && r.historyBegins) || 'on a day UCT does not know'}; the next update is due by `
+    + `${(r && r.historyBegins) || 'on a day UCT does not know'}`
+    // ⭐ (2026-11-29) a series read as UCT published it says why its history begins there (`historyFrom`, the server's
+    // words: `api/services/breadth_published.py::history_words`)
+    + `${r && r.historyBegins && typeof r.historyFrom === 'string' && r.historyFrom ? `, ${r.historyFrom}` : ''}; the next update is due by `
     + `${(r && r.nextDue) || 'a day UCT does not know'}.`
 }
 

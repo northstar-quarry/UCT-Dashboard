@@ -1,5 +1,5 @@
 {
-  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public. GENERATED from api/services/breadth_symbols.py (SYMBOLS) and api/services/market_indicators/registry.py (SERIES) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.",
+  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED from api/services/breadth_symbols.py (SYMBOLS) and api/services/market_indicators/registry.py (SERIES) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.",
   "reads": [
     {
       "ticker": "AAII:BEARS",
@@ -2220,7 +2220,7 @@
       "field": "pct_above_10sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 10-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "% of Stocks Above 10-Day MA (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2231,7 +2231,7 @@
       "field": "pct_above_100sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 100-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "% of Stocks Above 100-Day MA (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2242,7 +2242,7 @@
       "field": "pct_above_150sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 150-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "% of Stocks Above 150-Day MA (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2253,7 +2253,7 @@
       "field": "pct_above_20sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 20-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "% of Stocks Above 20-Day MA (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2264,7 +2264,7 @@
       "field": "pct_above_200sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 200-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "% of Stocks Above 200-Day MA (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2275,7 +2275,7 @@
       "field": "pct_above_40sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 40-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "% of Stocks Above 40-Day MA (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2286,7 +2286,7 @@
       "field": "pct_above_5sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 5-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "% of Stocks Above 5-Day MA (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2297,7 +2297,7 @@
       "field": "pct_above_50sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 50-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "% of Stocks Above 50-Day MA (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2308,7 +2308,7 @@
       "field": "aaii_spread",
       "period": null,
       "venue": "bars",
-      "words": "AAII Bull-Bear Spread (the AAII survey as UCT records it, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "AAII Bull-Bear Spread (the AAII survey as UCT records it, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2319,7 +2319,7 @@
       "field": "adv_decline_cum",
       "period": null,
       "venue": "bars",
-      "words": "Advance/Decline Line (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Advance/Decline Line (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2330,7 +2330,7 @@
       "field": "new_ath",
       "period": null,
       "venue": "bars",
-      "words": "New All-Time Highs (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "New All-Time Highs (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2341,7 +2341,7 @@
       "field": "down_20pct_5d",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 20%+ in 5 Days (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Stocks Down 20%+ in 5 Days (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2352,7 +2352,7 @@
       "field": "down_25pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 25%+ in a Month (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Stocks Down 25%+ in a Month (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2363,7 +2363,7 @@
       "field": "down_25pct_quarter",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 25%+ in a Quarter (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Stocks Down 25%+ in a Quarter (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2374,7 +2374,7 @@
       "field": "down_4pct_today",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 4%+ Today (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Stocks Down 4%+ Today (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2385,7 +2385,7 @@
       "field": "down_50pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 50%+ in a Month (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Stocks Down 50%+ in a Month (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2396,7 +2396,7 @@
       "field": "rsp_spy_ratio",
       "period": null,
       "venue": "bars",
-      "words": "Equal-Weight vs Cap-Weight (RSP/SPY) (UCT's calculation from the two funds' closes, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Equal-Weight vs Cap-Weight (RSP/SPY) (UCT's calculation from the two funds' closes, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2407,7 +2407,7 @@
       "field": "uct_exposure",
       "period": null,
       "venue": "bars",
-      "words": "UCT Exposure Rating (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "UCT Exposure Rating (the Morning Wire's published rating, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2418,7 +2418,7 @@
       "field": "cnn_fear_greed",
       "period": null,
       "venue": "bars",
-      "words": "CNN Fear & Greed Index (CNN's index as UCT records it, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "CNN Fear & Greed Index (CNN's index as UCT records it, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2429,7 +2429,7 @@
       "field": "breadth_score",
       "period": null,
       "venue": "bars",
-      "words": "UCT Breadth Health Score (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "UCT Breadth Health Score (UCT's own score: UCT keeps no record of the score it published, so each session's value is the current formula over that session's live record, never a reconstructed one)",
       "charts": [
         "D"
       ]
@@ -2440,7 +2440,7 @@
       "field": "hvc_52w",
       "period": null,
       "venue": "bars",
-      "words": "High-Volume Closes (52W Vol Hi) (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "High-Volume Closes (52W Vol Hi) (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2451,7 +2451,7 @@
       "field": "mcclellan_osc",
       "period": null,
       "venue": "bars",
-      "words": "McClellan Oscillator (Raw) (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "McClellan Oscillator (Raw) (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2462,7 +2462,7 @@
       "field": "magna_down",
       "period": null,
       "venue": "bars",
-      "words": "Momentum Down (13% in 34 Days) (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Momentum Down (13% in 34 Days) (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2473,7 +2473,7 @@
       "field": "magna_up",
       "period": null,
       "venue": "bars",
-      "words": "Momentum Up (13% in 34 Days) (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Momentum Up (13% in 34 Days) (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2484,7 +2484,7 @@
       "field": "adv_decline",
       "period": null,
       "venue": "bars",
-      "words": "Net Advancers (Daily) (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Net Advancers (Daily) (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2495,7 +2495,7 @@
       "field": "new_52w_highs",
       "period": null,
       "venue": "bars",
-      "words": "New 52-Week Highs (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "New 52-Week Highs (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2506,7 +2506,7 @@
       "field": "new_20d_highs",
       "period": null,
       "venue": "bars",
-      "words": "New 20-Day Highs (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "New 20-Day Highs (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2517,7 +2517,7 @@
       "field": "new_52w_lows",
       "period": null,
       "venue": "bars",
-      "words": "New 52-Week Lows (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "New 52-Week Lows (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2528,7 +2528,7 @@
       "field": "new_20d_lows",
       "period": null,
       "venue": "bars",
-      "words": "New 20-Day Lows (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "New 20-Day Lows (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2539,7 +2539,7 @@
       "field": "near_52w_high",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Within 5% of 52W High (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Stocks Within 5% of 52W High (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2550,7 +2550,7 @@
       "field": "cboe_putcall",
       "period": null,
       "venue": "bars",
-      "words": "CBOE Put/Call Ratio (Cboe's ratio as UCT records it, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "CBOE Put/Call Ratio (Cboe's ratio as UCT records it, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2561,7 +2561,7 @@
       "field": "hi_ratio",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks at 52-Week Highs (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "% of Stocks at 52-Week Highs (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2572,7 +2572,7 @@
       "field": "lo_ratio",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks at 52-Week Lows (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "% of Stocks at 52-Week Lows (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2583,7 +2583,7 @@
       "field": "ratio_10day",
       "period": null,
       "venue": "bars",
-      "words": "10-Day Up/Down Ratio (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "10-Day Up/Down Ratio (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2594,7 +2594,7 @@
       "field": "ratio_5day",
       "period": null,
       "venue": "bars",
-      "words": "5-Day Up/Down Ratio (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "5-Day Up/Down Ratio (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2605,7 +2605,7 @@
       "field": "stage2_count",
       "period": null,
       "venue": "bars",
-      "words": "Stage 2 Uptrend Count (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Stage 2 Uptrend Count (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2616,7 +2616,7 @@
       "field": "stage4_count",
       "period": null,
       "venue": "bars",
-      "words": "Stage 4 Downtrend Count (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Stage 4 Downtrend Count (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2627,7 +2627,7 @@
       "field": "iwm_qqq_ratio",
       "period": null,
       "venue": "bars",
-      "words": "Small-Cap vs Nasdaq (IWM/QQQ) (UCT's calculation from the two funds' closes, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Small-Cap vs Nasdaq (IWM/QQQ) (UCT's calculation from the two funds' closes, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2638,7 +2638,7 @@
       "field": "up_20pct_5d",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 20%+ in 5 Days (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Stocks Up 20%+ in 5 Days (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2649,7 +2649,7 @@
       "field": "up_25pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 25%+ in a Month (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Stocks Up 25%+ in a Month (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2660,7 +2660,7 @@
       "field": "up_25pct_quarter",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 25%+ in a Quarter (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Stocks Up 25%+ in a Quarter (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2671,7 +2671,7 @@
       "field": "up_4pct_today",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 4%+ Today (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Stocks Up 4%+ Today (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2682,7 +2682,7 @@
       "field": "up_50pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 50%+ in a Month (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Stocks Up 50%+ in a Month (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2693,7 +2693,7 @@
       "field": "up_vol_ratio",
       "period": null,
       "venue": "bars",
-      "words": "Up/Down Volume Ratio (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Up/Down Volume Ratio (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]
@@ -2704,7 +2704,7 @@
       "field": "atr_ext_7",
       "period": null,
       "venue": "bars",
-      "words": "Stocks >7x ATR Extended (50MA) (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "words": "Stocks >7x ATR Extended (50MA) (UCT's own breadth calculation, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
       ]

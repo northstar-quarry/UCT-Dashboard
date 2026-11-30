@@ -295,6 +295,8 @@ export function createBarStore(o = {}) {
     historyComplete: (key) => !!network.historyComplete?.(key),
     /** D/W/M: is the deep sealed history still due for `key` (network.deepPending)? */
     deepPending: (key) => !!network.deepPending?.(key),
+    /** D/W/M: the deep history failed, was shed, or answered partial for now (network.deepUnavailable): not settled. */
+    deepUnavailable: (key) => !!network.deepUnavailable?.(key),
     /** The hang guard's last look: a cut D/W/M tail whose cover never went out asks it now (network.coverNow). */
     coverNow: (key) => !!network.coverNow?.(key),
     /** A cut D/W/M tail still short of its cover (network.cutShort): never painted as the chart. */

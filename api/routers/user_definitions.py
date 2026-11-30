@@ -705,6 +705,10 @@ class ConverseIn(BaseModel):
     #: request: ``{pine, errors, round}``, the script and the engine's own words. Untrusted and
     #: optional; `script_conversation.script_refusal` decides whether it is used.
     script_refusal: Optional[Any] = None
+    #: ⭐⭐ G1 (2026-11-29) -- a picture of a chart sent with this turn: ``{media_type, data}`` (base64). Untrusted and
+    #: optional; `definition_conversation.picture_of` checks it against the picture reader's own switch and file rules,
+    #: and refuses a bad one by name, never a 422.
+    image: Optional[Any] = None
 
 
 def require_create_indicator_access(user: dict = Depends(require_paid)) -> dict:
@@ -761,7 +765,7 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
         authoring=body.authoring, snippets=body.snippets, chart=chart,
         admin=(user.get("role") == "admin"), conversation_id=body.conversationId,
         examples=body.examples is True, browser_refusal=body.browser_refusal,
-        accepts=body.accepts, addable=body.addable, script_refusal=body.script_refusal,
+        accepts=body.accepts, addable=body.addable, script_refusal=body.script_refusal, image=body.image,
         # ⭐ what THIS member chose when the door asked before (their own account row, no one else's)
         memory=indicator_memory.Memory(user["id"]),
         # ⭐ and what they USUALLY use, read from their own saved indicators only when the door asks
@@ -1254,6 +1258,8 @@ def definition_history(def_id: str, user: dict = Depends(require_paid),
 _SHARE_STATUS = {"not-found": 404, "revoked": 410, "gone": 410,
                  "table-version": 409, "requirements": 409,
                  "taken-down": 403, "listing-limit": 409,
+                 # ⭐ G12: a credit line outside what a byline may hold
+                 "credit": 400,
                  # ⭐ STUDIO R6: over the library's load budget (`load_budget`), measured
                  # by the server at listing. A conflict the owner resolves by simplifying.
                  "load-budget": 409,
@@ -1281,8 +1287,14 @@ def _share_http(exc: "svc.ShareRefused") -> HTTPException:
 # make. Written down here rather than answered.
 
 
+class _PublishBody(BaseModel):
+    # ⭐ G12 — the credit line the owner chooses to publish under ('' = unnamed). Absent: unchanged.
+    credit: Optional[str] = Field(None, max_length=200)
+
+
 @router.post("/{def_id}/list")
-def publish_definition(def_id: str, user: dict = Depends(require_paid)):
+def publish_definition(def_id: str, body: Optional[_PublishBody] = Body(None),
+                       user: dict = Depends(require_paid)):
     """Put one of my definitions in the public library.
 
     ⭐ IT MINTS THE SHARE LINK IF THERE ISN'T ONE — a listing nobody can open is a
@@ -1290,7 +1302,8 @@ def publish_definition(def_id: str, user: dict = Depends(require_paid)):
     names the token that now serves it, so nothing about that is hidden.
     """
     try:
-        out = svc.publish(user["id"], def_id, role=user.get("role"))
+        out = svc.publish(user["id"], def_id, role=user.get("role"),
+                          credit=(body.credit if body is not None else None))
     except svc.ShareRefused as exc:
         raise _share_http(exc) from exc
     except ValueError as exc:

@@ -124,7 +124,7 @@ on:
         required: false
         default: ''
       tickers:
-        description: "every selected pass walks exactly these symbols (comma list, up to 60; recorded as reused): profiling known slow tickers"
+        description: "every selected pass walks exactly these symbols (comma list, up to 60; recorded as reused): known slow tickers, or axis_pick.py's list for COV-tf-axis"
         required: false
         default: ''
   pull_request:
@@ -237,6 +237,7 @@ jobs:
           python scripts/proofs/speed-rig/plan.py --self-check
           python scripts/proofs/speed-rig/whoami.py --self-check
           python scripts/proofs/speed-rig/grade.py --self-check
+          python scripts/proofs/speed-rig/axis_pick.py --self-check
           python scripts/proofs/speed-rig/lane.py --self-check
           node scripts/proofs/speed-rig/rig_dates.mjs --self-check
           node scripts/proofs/speed-rig/paint_read_check.mjs --self-check
