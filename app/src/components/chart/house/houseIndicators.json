@@ -3,6 +3,7 @@
  "indicators": [
   {
    "slug": "distribution_day_count",
+   "starter": "L01",
    "name": "Distribution Day Count",
    "summary": "Counts distribution days (down 0.2% or more on higher volume) over the last 25 sessions, and marks each one.",
    "definition": {
@@ -249,7 +250,37 @@
      ],
      "tier": "premium",
      "repaint": "non-repainting",
-     "freshness": "live"
+     "freshness": "live",
+     "expectations": [
+      {
+       "t": "2026-11-09",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "isDD",
+       "expect": true
+      },
+      {
+       "t": "2026-11-11",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "isDD",
+       "expect": false
+      },
+      {
+       "t": "2026-11-12",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "isDD",
+       "expect": true
+      },
+      {
+       "t": "2026-11-13",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "isDD",
+       "expect": false
+      }
+     ]
     },
     "placement": {
      "target": "pane",
@@ -322,12 +353,13 @@
   },
   {
    "slug": "relative_strength_vs_spy",
+   "starter": "L03",
    "name": "Relative Strength vs SPY",
-   "summary": "The relative strength line against SPY (close divided by the close of SPY) with its 21-bar average.",
+   "summary": "The RS line against SPY (close divided by SPY's close) with its 21-bar EMA, and a blue dot at each new 52-week high of the line.",
    "definition": {
     "schemaVersion": 1,
     "id": "house_relative_strength_vs_spy",
-    "version": 1,
+    "version": 2,
     "compute": {
      "kind": "ast",
      "fn": "sha256:ec2f5687848b6fc187c5421e750e3d4b518b5318868706ddb75f3cbe177f1d71",
@@ -403,13 +435,70 @@
          "value": 21
         }
        ]
+      },
+      "rsNewHigh": {
+       "type": "op",
+       "name": ">=",
+       "args": [
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "sym",
+           "value": "SPY",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "call",
+         "name": "highest",
+         "args": [
+          {
+           "type": "op",
+           "name": "/",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "sym",
+             "value": "SPY",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 252
+          }
+         ]
+        }
+       ]
       }
      },
-     "treesHash": "sha256:9c7498b236dd26326b9ddf031b0f7550d31e08fc4cdfa4a7264627fc9e58d60d",
+     "treesHash": "sha256:1700b161267d41f42b4a1954cb10a44354c3bb370a7bc5174772c8b4d6d5408b",
      "scanPlot": "rs",
      "sources": {
       "rs": "close / sym('SPY', close)",
-      "rsEma": "ema(close / sym('SPY', close), 21)"
+      "rsEma": "ema(close / sym('SPY', close), 21)",
+      "rsNewHigh": "close / sym('SPY', close) >= highest(close / sym('SPY', close), 252)"
      }
     },
     "meta": {
@@ -422,7 +511,37 @@
      ],
      "tier": "premium",
      "repaint": "non-repainting",
-     "freshness": "live"
+     "freshness": "live",
+     "expectations": [
+      {
+       "t": "2026-05-13",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "rsNewHigh",
+       "expect": true
+      },
+      {
+       "t": "2026-05-14",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "rsNewHigh",
+       "expect": true
+      },
+      {
+       "t": "2026-11-12",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "rsNewHigh",
+       "expect": false
+      },
+      {
+       "t": "2026-11-13",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "rsNewHigh",
+       "expect": false
+      }
+     ]
     },
     "placement": {
      "target": "pane",
@@ -449,13 +568,28 @@
      {
       "key": "rsEmaColor",
       "type": "color",
-      "label": "EMA 21 (Close divided by SPY Close) colour",
-      "default": "#c9a84c"
+      "label": "21 EMA of the RS line colour",
+      "default": "#4ade80"
      },
      {
       "key": "rsEmaWidth",
       "type": "int",
-      "label": "EMA 21 (Close divided by SPY Close) width",
+      "label": "21 EMA of the RS line width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "rsNewHighColor",
+      "type": "color",
+      "label": "RS line at a 52-week high colour",
+      "default": "#2962FF"
+     },
+     {
+      "key": "rsNewHighWidth",
+      "type": "int",
+      "label": "RS line at a 52-week high width",
       "default": 1,
       "min": 1,
       "max": 10,
@@ -465,7 +599,7 @@
     "plots": [
      {
       "key": "rs",
-      "label": "Relative",
+      "label": "RS line vs SPY",
       "style": "line",
       "color": "$color",
       "width": "$lineWidth",
@@ -476,7 +610,7 @@
      },
      {
       "key": "rsEma",
-      "label": "EMA 21 (Close divided by SPY Close)",
+      "label": "21 EMA of the RS line",
       "style": "line",
       "color": "$rsEmaColor",
       "width": "$rsEmaWidth",
@@ -484,12 +618,28 @@
       "legend": {
        "decimals": 2
       }
+     },
+     {
+      "key": "rsNewHigh",
+      "label": "RS line at a 52-week high",
+      "style": "markers",
+      "color": "$rsNewHighColor",
+      "width": "$rsNewHighWidth",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "marker": {
+       "shape": "circle",
+       "position": "inBar"
+      }
      }
     ]
    }
   },
   {
    "slug": "rs_new_high_vs_spy",
+   "starter": "L04",
    "name": "RS New High vs SPY",
    "summary": "Marks a new 52-week high in relative strength against SPY while price is still below its own 52-week high.",
    "definition": {
@@ -646,7 +796,37 @@
      ],
      "tier": "premium",
      "repaint": "non-repainting",
-     "freshness": "live"
+     "freshness": "live",
+     "expectations": [
+      {
+       "t": "2025-08-08",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "sig",
+       "expect": true
+      },
+      {
+       "t": "2025-11-03",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "sig",
+       "expect": true
+      },
+      {
+       "t": "2026-11-12",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "sig",
+       "expect": false
+      },
+      {
+       "t": "2026-11-13",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "sig",
+       "expect": false
+      }
+     ]
     },
     "placement": {
      "target": "price"
@@ -717,6 +897,7 @@
   },
   {
    "slug": "atr_extension",
+   "starter": "L05",
    "name": "ATR Extension",
    "summary": "How far price is above its 50-day average, in multiples of the 14-day ATR. Red above 7, orange above 4.",
    "definition": {
@@ -1088,6 +1269,7 @@
   },
   {
    "slug": "percent_distance_from_10_week_ma",
+   "starter": "L06",
    "name": "Percent Distance from 10 Week MA",
    "summary": "The percent distance of the close from the 10-week average, with lines at +20% and -8%.",
    "definition": {
@@ -1231,6 +1413,7 @@
   },
   {
    "slug": "volume_with_50_average",
+   "starter": "L08",
    "name": "Volume with 50 Average",
    "summary": "Volume with its 50-day average. Blue on an up day 40% above average, pink on a down day 40% above average.",
    "definition": {
@@ -1705,6 +1888,7 @@
   },
   {
    "slug": "tight_weekly_closes",
+   "starter": "L13",
    "name": "Tight Weekly Closes",
    "summary": "Shades the background when the last three weekly closes are within 1.5% of each other.",
    "definition": {
@@ -1961,59 +2145,110 @@
   },
   {
    "slug": "gap_up_on_volume",
+   "starter": "L15",
    "name": "Gap Up on Volume",
-   "summary": "Marks a gap up of 4% or more on above-average volume with an arrow under the bar.",
+   "summary": "Marks a gap up of 4% or more on volume above its 50-day average, and holds a line at the gap day's low for 20 bars.",
    "definition": {
     "schemaVersion": 1,
     "id": "house_gap_up_on_volume",
-    "version": 1,
+    "version": 2,
     "compute": {
      "kind": "ast",
-     "fn": "sha256:dda9d9890ea8d828968941abf0ee89a766a1768b0e603aa08cc4e007fd157770",
+     "fn": "sha256:e38bb221ae0d72013ad6b564256ca413d34bedb878b3775e855b4b74304269ff",
      "rev": 1,
      "ast": {
       "type": "op",
-      "name": "&&",
+      "name": "?:",
       "args": [
        {
         "type": "op",
-        "name": ">=",
+        "name": "<=",
         "args": [
          {
-          "type": "op",
-          "name": "*",
+          "type": "call",
+          "name": "barssince",
           "args": [
            {
             "type": "op",
-            "name": "/",
+            "name": "&&",
             "args": [
              {
               "type": "op",
-              "name": "-",
+              "name": ">=",
               "args": [
                {
-                "type": "series",
-                "name": "open"
-               },
-               {
-                "type": "offset",
-                "value": 1,
+                "type": "op",
+                "name": "*",
                 "args": [
                  {
-                  "type": "series",
-                  "name": "close"
+                  "type": "op",
+                  "name": "/",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "-",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "open"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "close"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 100
                  }
                 ]
+               },
+               {
+                "type": "num",
+                "value": 4
                }
               ]
              },
              {
-              "type": "offset",
-              "value": 1,
+              "type": "op",
+              "name": ">",
               "args": [
                {
                 "type": "series",
-                "name": "close"
+                "name": "volume"
+               },
+               {
+                "type": "call",
+                "name": "sma",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "volume"
+                 },
+                 {
+                  "type": "num",
+                  "value": 50
+                 }
+                ]
                }
               ]
              }
@@ -2021,55 +2256,495 @@
            },
            {
             "type": "num",
-            "value": 100
+            "value": 500
            }
           ]
          },
          {
           "type": "num",
-          "value": 4
+          "value": 19
+         }
+        ]
+       },
+       {
+        "type": "call",
+        "name": "valuewhen",
+        "args": [
+         {
+          "type": "op",
+          "name": "&&",
+          "args": [
+           {
+            "type": "op",
+            "name": ">=",
+            "args": [
+             {
+              "type": "op",
+              "name": "*",
+              "args": [
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "open"
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 100
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 4
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": ">",
+            "args": [
+             {
+              "type": "series",
+              "name": "volume"
+             },
+             {
+              "type": "call",
+              "name": "sma",
+              "args": [
+               {
+                "type": "series",
+                "name": "volume"
+               },
+               {
+                "type": "num",
+                "value": 50
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "series",
+          "name": "low"
+         },
+         {
+          "type": "num",
+          "value": 500
          }
         ]
        },
        {
         "type": "op",
-        "name": ">",
+        "name": "/",
         "args": [
          {
-          "type": "series",
-          "name": "volume"
+          "type": "num",
+          "value": 0
          },
          {
-          "type": "call",
-          "name": "sma",
-          "args": [
-           {
-            "type": "series",
-            "name": "volume"
-           },
-           {
-            "type": "num",
-            "value": 50
-           }
-          ]
+          "type": "num",
+          "value": 0
          }
         ]
        }
       ]
      },
-     "source": "(open - close[1]) / close[1] * 100 >= 4 && volume > sma(volume, 50)"
+     "source": "barssince((open - close[1]) / close[1] * 100 >= 4 && volume > sma(volume, 50), 500) <= 19 ? valuewhen((open - close[1]) / close[1] * 100 >= 4 && volume > sma(volume, 50), low, 500) : 0 / 0",
+     "trees": {
+      "gapSignal": {
+       "type": "op",
+       "name": "&&",
+       "args": [
+        {
+         "type": "op",
+         "name": ">=",
+         "args": [
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "op",
+               "name": "-",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "open"
+                },
+                {
+                 "type": "offset",
+                 "value": 1,
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "offset",
+               "value": 1,
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 100
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 4
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "series",
+           "name": "volume"
+          },
+          {
+           "type": "call",
+           "name": "sma",
+           "args": [
+            {
+             "type": "series",
+             "name": "volume"
+            },
+            {
+             "type": "num",
+             "value": 50
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      "gapLevel": {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": "<=",
+         "args": [
+          {
+           "type": "call",
+           "name": "barssince",
+           "args": [
+            {
+             "type": "op",
+             "name": "&&",
+             "args": [
+              {
+               "type": "op",
+               "name": ">=",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "*",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": "/",
+                   "args": [
+                    {
+                     "type": "op",
+                     "name": "-",
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "open"
+                      },
+                      {
+                       "type": "offset",
+                       "value": 1,
+                       "args": [
+                        {
+                         "type": "series",
+                         "name": "close"
+                        }
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "type": "offset",
+                     "value": 1,
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "close"
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 100
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 4
+                }
+               ]
+              },
+              {
+               "type": "op",
+               "name": ">",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "volume"
+                },
+                {
+                 "type": "call",
+                 "name": "sma",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "volume"
+                  },
+                  {
+                   "type": "num",
+                   "value": 50
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 500
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 19
+          }
+         ]
+        },
+        {
+         "type": "call",
+         "name": "valuewhen",
+         "args": [
+          {
+           "type": "op",
+           "name": "&&",
+           "args": [
+            {
+             "type": "op",
+             "name": ">=",
+             "args": [
+              {
+               "type": "op",
+               "name": "*",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "/",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": "-",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "open"
+                    },
+                    {
+                     "type": "offset",
+                     "value": 1,
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "close"
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "type": "offset",
+                   "value": 1,
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 100
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 4
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": ">",
+             "args": [
+              {
+               "type": "series",
+               "name": "volume"
+              },
+              {
+               "type": "call",
+               "name": "sma",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "volume"
+                },
+                {
+                 "type": "num",
+                 "value": 50
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "series",
+           "name": "low"
+          },
+          {
+           "type": "num",
+           "value": 500
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "treesHash": "sha256:25079c897042fb043dc56957c5407bda996b5d0c222d22bd62865bd578f0b5c8",
+     "scanPlot": "gapLevel",
+     "sources": {
+      "gapSignal": "(open - close[1]) / close[1] * 100 >= 4 && volume > sma(volume, 50)",
+      "gapLevel": "barssince((open - close[1]) / close[1] * 100 >= 4 && volume > sma(volume, 50), 500) <= 19 ? valuewhen((open - close[1]) / close[1] * 100 >= 4 && volume > sma(volume, 50), low, 500) : 0 / 0"
+     }
     },
     "meta": {
      "name": "Gap Up on Volume",
      "shortName": "Gap Up on",
      "category": "Custom",
-     "description": "(1 when (((open minus (close 1 bar ago)) divided by (close 1 bar ago)) times 100) is greater than or equal to 4 and 0 otherwise) and (1 when volume is greater than (the 50-bar average of volume) and 0 otherwise)",
+     "description": "(the value of low on the most recent of the last 500 bars where ((1 when (((open minus (close 1 bar ago)) divided by (close 1 bar ago)) times 100) is greater than or equal to 4 and 0 otherwise) and (1 when volume is greater than (the 50-bar average of volume) and 0 otherwise)) was true) when (1 when (the number of bars since ((1 when (((open minus (close 1 bar ago)) divided by (close 1 bar ago)) times 100) is greater than or equal to 4 and 0 otherwise) and (1 when volume is greater than (the 50-bar average of volume) and 0 otherwise)) was last true, and 500 when it has not been true that recently) is less than or equal to 19 and 0 otherwise) is not zero, no value when it is zero, and nothing while it is unknown",
      "tags": [
       "custom"
      ],
      "tier": "premium",
      "repaint": "non-repainting",
-     "freshness": "live"
+     "freshness": "live",
+     "expectations": [
+      {
+       "t": "2026-08-27",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "gapSignal",
+       "expect": true
+      },
+      {
+       "t": "2026-11-06",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "gapSignal",
+       "expect": true
+      },
+      {
+       "t": "2026-11-12",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "gapSignal",
+       "expect": false
+      },
+      {
+       "t": "2026-11-13",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "gapSignal",
+       "expect": false
+      }
+     ]
     },
     "placement": {
      "target": "price"
@@ -2089,12 +2764,27 @@
       "min": 1,
       "max": 10,
       "step": 1
+     },
+     {
+      "key": "gapLevelColor",
+      "type": "color",
+      "label": "Gap day low (20 bars) colour",
+      "default": "#2962FF"
+     },
+     {
+      "key": "gapLevelWidth",
+      "type": "int",
+      "label": "Gap day low (20 bars) width",
+      "default": 2,
+      "min": 1,
+      "max": 10,
+      "step": 1
      }
     ],
     "plots": [
      {
-      "key": "gapUpVol",
-      "label": "Gap Up on",
+      "key": "gapSignal",
+      "label": "Gap up 4% on volume",
       "style": "markers",
       "color": "$color",
       "width": "$lineWidth",
@@ -2104,14 +2794,29 @@
       },
       "marker": {
        "shape": "arrowUp",
-       "position": "belowBar"
+       "position": "belowBar",
+       "text": "GAP",
+       "size": 1
       }
+     },
+     {
+      "key": "gapLevel",
+      "label": "Gap day low (20 bars)",
+      "style": "line",
+      "color": "$gapLevelColor",
+      "width": "$gapLevelWidth",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "sparse": true
      }
     ]
    }
   },
   {
    "slug": "inside_outside_bars",
+   "starter": "L16",
    "name": "Inside / Outside Bars",
    "summary": "Paints inside bars grey and outside bars purple.",
    "definition": {
@@ -2408,7 +3113,65 @@
      ],
      "tier": "premium",
      "repaint": "non-repainting",
-     "freshness": "live"
+     "freshness": "live",
+     "expectations": [
+      {
+       "t": "2026-11-03",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "insideBar",
+       "expect": true
+      },
+      {
+       "t": "2026-11-06",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "insideBar",
+       "expect": true
+      },
+      {
+       "t": "2026-11-12",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "insideBar",
+       "expect": false
+      },
+      {
+       "t": "2026-11-13",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "insideBar",
+       "expect": false
+      },
+      {
+       "t": "2026-08-19",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "outsideBar",
+       "expect": true
+      },
+      {
+       "t": "2026-10-28",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "outsideBar",
+       "expect": true
+      },
+      {
+       "t": "2026-11-12",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "outsideBar",
+       "expect": false
+      },
+      {
+       "t": "2026-11-13",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "outsideBar",
+       "expect": false
+      }
+     ]
     },
     "placement": {
      "target": "price"
@@ -2502,6 +3265,7 @@
   },
   {
    "slug": "average_daily_range",
+   "starter": "L17",
    "name": "Average Daily Range %",
    "summary": "The 20-day average daily range in percent, and today's range as a share of it, in a small table.",
    "definition": {
@@ -3238,8 +4002,9 @@
   },
   {
    "slug": "previous_week_high_low",
+   "starter": "L19",
    "name": "Previous Week High/Low",
-   "summary": "The previous week's high and low, drawn across this week's bars.",
+   "summary": "The previous week's high and low, drawn across this week's bars and labelled with their prices.",
    "definition": {
     "schemaVersion": 1,
     "id": "house_previous_week_high_low",
@@ -3651,6 +4416,11 @@
       "role": "primary",
       "legend": {
        "decimals": 2
+      },
+      "endLabel": {
+       "source": "value",
+       "prefix": "PW high ",
+       "format": "text"
       }
      },
      {
@@ -3662,6 +4432,11 @@
       "role": "secondary",
       "legend": {
        "decimals": 2
+      },
+      "endLabel": {
+       "source": "value",
+       "prefix": "PW low ",
+       "format": "text"
       }
      }
     ]
@@ -3867,6 +4642,7 @@
   },
   {
    "slug": "up_down_volume_ratio_50",
+   "starter": "L10",
    "name": "Up/Down Volume Ratio (50)",
    "summary": "Volume on up days divided by volume on down days over 50 sessions, with a line at 1.0 and shading above 1.2.",
    "definition": {
@@ -4280,6 +5056,7 @@
   },
   {
    "slug": "follow_through_day",
+   "starter": "L02",
    "name": "Follow-Through Day",
    "summary": "Marks a follow-through day: up 1.7% or more on higher volume, 4 to 12 bars after the 50-session low.",
    "definition": {
@@ -4434,7 +5211,37 @@
      ],
      "tier": "premium",
      "repaint": "non-repainting",
-     "freshness": "live"
+     "freshness": "live",
+     "expectations": [
+      {
+       "t": "2026-07-08",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "ftd",
+       "expect": true
+      },
+      {
+       "t": "2026-07-10",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "ftd",
+       "expect": true
+      },
+      {
+       "t": "2026-11-12",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "ftd",
+       "expect": false
+      },
+      {
+       "t": "2026-11-13",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "ftd",
+       "expect": false
+      }
+     ]
     },
     "placement": {
      "target": "price"
@@ -4475,6 +5282,3603 @@
      }
     ]
    }
+  },
+  {
+   "slug": "trailing_stop_21_ema",
+   "starter": "L07",
+   "name": "ATR Trailing Stop from 21 EMA",
+   "summary": "A stop 2 ATRs below the highest close since price crossed above its 21 EMA. It only moves up, and ends on a close below the EMA.",
+   "definition": {
+    "schemaVersion": 1,
+    "id": "house_trailing_stop_21_ema",
+    "version": 1,
+    "compute": {
+     "kind": "ast",
+     "fn": "sha256:d6e9f928b4c039809c3c627936ab9b67f82c15811b109c3dee7fa095ce0354aa",
+     "rev": 1,
+     "ast": {
+      "type": "op",
+      "name": "?:",
+      "args": [
+       {
+        "type": "op",
+        "name": "&&",
+        "args": [
+         {
+          "type": "op",
+          "name": ">",
+          "args": [
+           {
+            "type": "series",
+            "name": "close"
+           },
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "num",
+              "value": 21
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "<",
+          "args": [
+           {
+            "type": "call",
+            "name": "barssince",
+            "args": [
+             {
+              "type": "op",
+              "name": "&&",
+              "args": [
+               {
+                "type": "op",
+                "name": ">",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "call",
+                  "name": "ema",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   },
+                   {
+                    "type": "num",
+                    "value": 21
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "<=",
+                "args": [
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "call",
+                    "name": "ema",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     },
+                     {
+                      "type": "num",
+                      "value": 21
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 250
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 250
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "call",
+        "name": "accum",
+        "args": [
+         {
+          "type": "op",
+          "name": "-",
+          "args": [
+           {
+            "type": "series",
+            "name": "close"
+           },
+           {
+            "type": "op",
+            "name": "*",
+            "args": [
+             {
+              "type": "num",
+              "value": 2
+             },
+             {
+              "type": "call",
+              "name": "atr",
+              "args": [
+               {
+                "type": "series",
+                "name": "high"
+               },
+               {
+                "type": "series",
+                "name": "low"
+               },
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "num",
+                "value": 14
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "?:",
+          "args": [
+           {
+            "type": "op",
+            "name": "&&",
+            "args": [
+             {
+              "type": "op",
+              "name": ">",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "call",
+                "name": "ema",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "num",
+                  "value": 21
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "<=",
+              "args": [
+               {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "call",
+                  "name": "ema",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   },
+                   {
+                    "type": "num",
+                    "value": 21
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "op",
+              "name": "*",
+              "args": [
+               {
+                "type": "num",
+                "value": 2
+               },
+               {
+                "type": "call",
+                "name": "atr",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 },
+                 {
+                  "type": "series",
+                  "name": "low"
+                 },
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "num",
+                  "value": 14
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "max",
+            "args": [
+             {
+              "type": "series",
+              "name": "self"
+             },
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "call",
+                "name": "accum",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "op",
+                  "name": "?:",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "&&",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": ">",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "close"
+                       },
+                       {
+                        "type": "call",
+                        "name": "ema",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "close"
+                         },
+                         {
+                          "type": "num",
+                          "value": 21
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "op",
+                      "name": "<=",
+                      "args": [
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "close"
+                         }
+                        ]
+                       },
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "ema",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "close"
+                           },
+                           {
+                            "type": "num",
+                            "value": 21
+                           }
+                          ]
+                         }
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "series",
+                    "name": "close"
+                   },
+                   {
+                    "type": "call",
+                    "name": "max",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "self"
+                     },
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 250
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "*",
+                "args": [
+                 {
+                  "type": "num",
+                  "value": 2
+                 },
+                 {
+                  "type": "call",
+                  "name": "atr",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   },
+                   {
+                    "type": "series",
+                    "name": "close"
+                   },
+                   {
+                    "type": "num",
+                    "value": 14
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 250
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "num",
+          "value": 0
+         },
+         {
+          "type": "num",
+          "value": 0
+         }
+        ]
+       }
+      ]
+     },
+     "source": "close > ema(close, 21) && barssince(close > ema(close, 21) && close[1] <= ema(close, 21)[1], 250) < 250 ? accum(close - 2 * atr(high, low, close, 14), close > ema(close, 21) && close[1] <= ema(close, 21)[1] ? close - 2 * atr(high, low, close, 14) : max(self, accum(close, close > ema(close, 21) && close[1] <= ema(close, 21)[1] ? close : max(self, close), 250) - 2 * atr(high, low, close, 14)), 250) : 0 / 0",
+     "trees": {
+      "stop": {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 21
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "<",
+           "args": [
+            {
+             "type": "call",
+             "name": "barssince",
+             "args": [
+              {
+               "type": "op",
+               "name": "&&",
+               "args": [
+                {
+                 "type": "op",
+                 "name": ">",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "call",
+                   "name": "ema",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "num",
+                     "value": 21
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "type": "op",
+                 "name": "<=",
+                 "args": [
+                  {
+                   "type": "offset",
+                   "value": 1,
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    }
+                   ]
+                  },
+                  {
+                   "type": "offset",
+                   "value": 1,
+                   "args": [
+                    {
+                     "type": "call",
+                     "name": "ema",
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "close"
+                      },
+                      {
+                       "type": "num",
+                       "value": 21
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 250
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 250
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "call",
+         "name": "accum",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "op",
+             "name": "*",
+             "args": [
+              {
+               "type": "num",
+               "value": 2
+              },
+              {
+               "type": "call",
+               "name": "atr",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "high"
+                },
+                {
+                 "type": "series",
+                 "name": "low"
+                },
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 14
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "?:",
+           "args": [
+            {
+             "type": "op",
+             "name": "&&",
+             "args": [
+              {
+               "type": "op",
+               "name": ">",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "call",
+                 "name": "ema",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "num",
+                   "value": 21
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "op",
+               "name": "<=",
+               "args": [
+                {
+                 "type": "offset",
+                 "value": 1,
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                },
+                {
+                 "type": "offset",
+                 "value": 1,
+                 "args": [
+                  {
+                   "type": "call",
+                   "name": "ema",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "num",
+                     "value": 21
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": "-",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "op",
+               "name": "*",
+               "args": [
+                {
+                 "type": "num",
+                 "value": 2
+                },
+                {
+                 "type": "call",
+                 "name": "atr",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "high"
+                  },
+                  {
+                   "type": "series",
+                   "name": "low"
+                  },
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "num",
+                   "value": 14
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "max",
+             "args": [
+              {
+               "type": "series",
+               "name": "self"
+              },
+              {
+               "type": "op",
+               "name": "-",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "accum",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "op",
+                   "name": "?:",
+                   "args": [
+                    {
+                     "type": "op",
+                     "name": "&&",
+                     "args": [
+                      {
+                       "type": "op",
+                       "name": ">",
+                       "args": [
+                        {
+                         "type": "series",
+                         "name": "close"
+                        },
+                        {
+                         "type": "call",
+                         "name": "ema",
+                         "args": [
+                          {
+                           "type": "series",
+                           "name": "close"
+                          },
+                          {
+                           "type": "num",
+                           "value": 21
+                          }
+                         ]
+                        }
+                       ]
+                      },
+                      {
+                       "type": "op",
+                       "name": "<=",
+                       "args": [
+                        {
+                         "type": "offset",
+                         "value": 1,
+                         "args": [
+                          {
+                           "type": "series",
+                           "name": "close"
+                          }
+                         ]
+                        },
+                        {
+                         "type": "offset",
+                         "value": 1,
+                         "args": [
+                          {
+                           "type": "call",
+                           "name": "ema",
+                           "args": [
+                            {
+                             "type": "series",
+                             "name": "close"
+                            },
+                            {
+                             "type": "num",
+                             "value": 21
+                            }
+                           ]
+                          }
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "call",
+                     "name": "max",
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "self"
+                      },
+                      {
+                       "type": "series",
+                       "name": "close"
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 250
+                  }
+                 ]
+                },
+                {
+                 "type": "op",
+                 "name": "*",
+                 "args": [
+                  {
+                   "type": "num",
+                   "value": 2
+                  },
+                  {
+                   "type": "call",
+                   "name": "atr",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "high"
+                    },
+                    {
+                     "type": "series",
+                     "name": "low"
+                    },
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "num",
+                     "value": 14
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 250
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      "ema21": {
+       "type": "call",
+       "name": "ema",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 21
+        }
+       ]
+      }
+     },
+     "treesHash": "sha256:cb0f2b2fbafa42a46544aec1b74794674eba52905fbf4de2671eac11354751b9",
+     "scanPlot": "stop",
+     "sources": {
+      "stop": "close > ema(close, 21) && barssince(close > ema(close, 21) && close[1] <= ema(close, 21)[1], 250) < 250 ? accum(close - 2 * atr(high, low, close, 14), close > ema(close, 21) && close[1] <= ema(close, 21)[1] ? close - 2 * atr(high, low, close, 14) : max(self, accum(close, close > ema(close, 21) && close[1] <= ema(close, 21)[1] ? close : max(self, close), 250) - 2 * atr(high, low, close, 14)), 250) : 0 / 0",
+      "ema21": "ema(close, 21)"
+     }
+    },
+    "meta": {
+     "name": "ATR Trailing Stop from 21 EMA",
+     "shortName": "ATR Trailing",
+     "category": "Custom",
+     "description": "(the running value that starts at (close minus (2 times (the 14-bar average true range of high, low and close))) and becomes ((close minus (2 times (the 14-bar average true range of high, low and close))) when ((1 when close is greater than (the 21-bar exponential average of close) and 0 otherwise) and (1 when (close 1 bar ago) is less than or equal to ((the 21-bar exponential average of close) 1 bar ago) and 0 otherwise)) is not zero, (the larger of the running value so far and ((the running value that starts at close and becomes (close when ((1 when close is greater than (the 21-bar exponential average of close) and 0 otherwise) and (1 when (close 1 bar ago) is less than or equal to ((the 21-bar exponential average of close) 1 bar ago) and 0 otherwise)) is not zero, (the larger of the running value so far and close) when it is zero, and nothing while it is unknown) on each of the last 250 bars) minus (2 times (the 14-bar average true range of high, low and close)))) when it is zero, and nothing while it is unknown) on each of the last 250 bars) when ((1 when close is greater than (the 21-bar exponential average of close) and 0 otherwise) and (1 when (the number of bars since ((1 when close is greater than (the 21-bar exponential average of close) and 0 otherwise) and (1 when (close 1 bar ago) is less than or equal to ((the 21-bar exponential average of close) 1 bar ago) and 0 otherwise)) was last true, and 250 when it has not been true that recently) is less than 250 and 0 otherwise)) is not zero, no value when it is zero, and nothing while it is unknown",
+     "tags": [
+      "custom"
+     ],
+     "tier": "premium",
+     "repaint": "non-repainting",
+     "freshness": "unknown"
+    },
+    "placement": {
+     "target": "price"
+    },
+    "inputs": [
+     {
+      "key": "color",
+      "type": "color",
+      "label": "Color",
+      "default": "#F23645"
+     },
+     {
+      "key": "lineWidth",
+      "type": "int",
+      "label": "Line width",
+      "default": 2,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "ema21Color",
+      "type": "color",
+      "label": "EMA 21 colour",
+      "default": "#2962FF"
+     },
+     {
+      "key": "ema21Width",
+      "type": "int",
+      "label": "EMA 21 width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     }
+    ],
+    "plots": [
+     {
+      "key": "stop",
+      "label": "Trailing stop (runs of up to 250 bars)",
+      "style": "line",
+      "color": "$color",
+      "width": "$lineWidth",
+      "role": "primary",
+      "legend": {
+       "decimals": 2
+      },
+      "sparse": true
+     },
+     {
+      "key": "ema21",
+      "label": "EMA 21",
+      "style": "line",
+      "color": "$ema21Color",
+      "width": "$ema21Width",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      }
+     }
+    ]
+   }
+  },
+  {
+   "slug": "highest_volume_day_52_weeks",
+   "starter": "L09",
+   "name": "Highest Volume Day (52 Weeks)",
+   "summary": "Labels each new 52-week volume high with its volume, and draws a line at that day's close until a later close falls below it.",
+   "definition": {
+    "schemaVersion": 1,
+    "id": "house_highest_volume_day_52_weeks",
+    "version": 1,
+    "compute": {
+     "kind": "ast",
+     "fn": "sha256:c3cb55aaae5ed39848a4a07c77afbdcbcbe2fb7a0fe72a5046f0e82b11a4b5d3",
+     "rev": 1,
+     "ast": {
+      "type": "op",
+      "name": "?:",
+      "args": [
+       {
+        "type": "op",
+        "name": "&&",
+        "args": [
+         {
+          "type": "op",
+          "name": "<",
+          "args": [
+           {
+            "type": "call",
+            "name": "barssince",
+            "args": [
+             {
+              "type": "op",
+              "name": ">=",
+              "args": [
+               {
+                "type": "series",
+                "name": "volume"
+               },
+               {
+                "type": "call",
+                "name": "highest",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "volume"
+                 },
+                 {
+                  "type": "num",
+                  "value": 252
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 252
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 252
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": ">",
+          "args": [
+           {
+            "type": "call",
+            "name": "barssince",
+            "args": [
+             {
+              "type": "op",
+              "name": "<",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "call",
+                "name": "valuewhen",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": ">=",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "volume"
+                   },
+                   {
+                    "type": "call",
+                    "name": "highest",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "volume"
+                     },
+                     {
+                      "type": "num",
+                      "value": 252
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "num",
+                  "value": 252
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 252
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "barssince",
+            "args": [
+             {
+              "type": "op",
+              "name": ">=",
+              "args": [
+               {
+                "type": "series",
+                "name": "volume"
+               },
+               {
+                "type": "call",
+                "name": "highest",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "volume"
+                 },
+                 {
+                  "type": "num",
+                  "value": 252
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 252
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "call",
+        "name": "valuewhen",
+        "args": [
+         {
+          "type": "op",
+          "name": ">=",
+          "args": [
+           {
+            "type": "series",
+            "name": "volume"
+           },
+           {
+            "type": "call",
+            "name": "highest",
+            "args": [
+             {
+              "type": "series",
+              "name": "volume"
+             },
+             {
+              "type": "num",
+              "value": 252
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "series",
+          "name": "close"
+         },
+         {
+          "type": "num",
+          "value": 252
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "num",
+          "value": 0
+         },
+         {
+          "type": "num",
+          "value": 0
+         }
+        ]
+       }
+      ]
+     },
+     "source": "barssince(volume >= highest(volume, 252), 252) < 252 && barssince(close < valuewhen(volume >= highest(volume, 252), close, 252), 252) > barssince(volume >= highest(volume, 252), 252) ? valuewhen(volume >= highest(volume, 252), close, 252) : 0 / 0",
+     "trees": {
+      "level": {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": "<",
+           "args": [
+            {
+             "type": "call",
+             "name": "barssince",
+             "args": [
+              {
+               "type": "op",
+               "name": ">=",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "volume"
+                },
+                {
+                 "type": "call",
+                 "name": "highest",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "volume"
+                  },
+                  {
+                   "type": "num",
+                   "value": 252
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 252
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 252
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "call",
+             "name": "barssince",
+             "args": [
+              {
+               "type": "op",
+               "name": "<",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "call",
+                 "name": "valuewhen",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": ">=",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "volume"
+                    },
+                    {
+                     "type": "call",
+                     "name": "highest",
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "volume"
+                      },
+                      {
+                       "type": "num",
+                       "value": 252
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "num",
+                   "value": 252
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 252
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "barssince",
+             "args": [
+              {
+               "type": "op",
+               "name": ">=",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "volume"
+                },
+                {
+                 "type": "call",
+                 "name": "highest",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "volume"
+                  },
+                  {
+                   "type": "num",
+                   "value": 252
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 252
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "call",
+         "name": "valuewhen",
+         "args": [
+          {
+           "type": "op",
+           "name": ">=",
+           "args": [
+            {
+             "type": "series",
+             "name": "volume"
+            },
+            {
+             "type": "call",
+             "name": "highest",
+             "args": [
+              {
+               "type": "series",
+               "name": "volume"
+              },
+              {
+               "type": "num",
+               "value": 252
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 252
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      "hvDay": {
+       "type": "op",
+       "name": ">=",
+       "args": [
+        {
+         "type": "series",
+         "name": "volume"
+        },
+        {
+         "type": "call",
+         "name": "highest",
+         "args": [
+          {
+           "type": "series",
+           "name": "volume"
+          },
+          {
+           "type": "num",
+           "value": 252
+          }
+         ]
+        }
+       ]
+      },
+      "vol": {
+       "type": "series",
+       "name": "volume"
+      }
+     },
+     "treesHash": "sha256:8d3d8a5d6eacb85d91c3738871fa7bd6a940a4318c06c6ebec335181ec784b55",
+     "scanPlot": "level",
+     "sources": {
+      "level": "barssince(volume >= highest(volume, 252), 252) < 252 && barssince(close < valuewhen(volume >= highest(volume, 252), close, 252), 252) > barssince(volume >= highest(volume, 252), 252) ? valuewhen(volume >= highest(volume, 252), close, 252) : 0 / 0",
+      "hvDay": "volume >= highest(volume, 252)",
+      "vol": "volume"
+     }
+    },
+    "meta": {
+     "name": "Highest Volume Day (52 Weeks)",
+     "shortName": "Highest",
+     "category": "Custom",
+     "description": "(the value of close on the most recent of the last 252 bars where (1 when volume is greater than or equal to (the highest volume of the last 252 bars) and 0 otherwise) was true) when ((1 when (the number of bars since (1 when volume is greater than or equal to (the highest volume of the last 252 bars) and 0 otherwise) was last true, and 252 when it has not been true that recently) is less than 252 and 0 otherwise) and (1 when (the number of bars since (1 when close is less than (the value of close on the most recent of the last 252 bars where (1 when volume is greater than or equal to (the highest volume of the last 252 bars) and 0 otherwise) was true) and 0 otherwise) was last true, and 252 when it has not been true that recently) is greater than (the number of bars since (1 when volume is greater than or equal to (the highest volume of the last 252 bars) and 0 otherwise) was last true, and 252 when it has not been true that recently) and 0 otherwise)) is not zero, no value when it is zero, and nothing while it is unknown",
+     "tags": [
+      "custom"
+     ],
+     "tier": "premium",
+     "repaint": "non-repainting",
+     "freshness": "live",
+     "expectations": [
+      {
+       "t": "2026-11-09",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "hvDay",
+       "expect": true
+      },
+      {
+       "t": "2026-11-11",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "hvDay",
+       "expect": false
+      },
+      {
+       "t": "2026-11-12",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "hvDay",
+       "expect": true
+      },
+      {
+       "t": "2026-11-13",
+       "symbol": "NVDA",
+       "tf": "D",
+       "output": "hvDay",
+       "expect": false
+      }
+     ]
+    },
+    "placement": {
+     "target": "price"
+    },
+    "inputs": [
+     {
+      "key": "color",
+      "type": "color",
+      "label": "Color",
+      "default": "#FF9800"
+     },
+     {
+      "key": "lineWidth",
+      "type": "int",
+      "label": "Line width",
+      "default": 2,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "hvDayColor",
+      "type": "color",
+      "label": "52-week volume high colour",
+      "default": "#FF9800"
+     },
+     {
+      "key": "hvDayWidth",
+      "type": "int",
+      "label": "52-week volume high width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "volColor",
+      "type": "color",
+      "label": "Volume colour",
+      "default": "#4ade80"
+     },
+     {
+      "key": "volWidth",
+      "type": "int",
+      "label": "Volume width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     }
+    ],
+    "plots": [
+     {
+      "key": "level",
+      "label": "Highest volume day close",
+      "style": "line",
+      "color": "$color",
+      "width": "$lineWidth",
+      "role": "primary",
+      "legend": {
+       "decimals": 2
+      },
+      "sparse": true
+     },
+     {
+      "key": "hvDay",
+      "label": "52-week volume high",
+      "style": "markers",
+      "color": "$hvDayColor",
+      "width": "$hvDayWidth",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "marker": {
+       "shape": "arrowDown",
+       "position": "aboveBar",
+       "text": "Vol",
+       "textFrom": "vol"
+      }
+     },
+     {
+      "key": "vol",
+      "label": "Volume",
+      "style": "line",
+      "color": "$volColor",
+      "width": "$volWidth",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true
+     }
+    ]
+   }
+  },
+  {
+   "slug": "avwap_highest_volume_60",
+   "starter": "L11",
+   "name": "AVWAP from Highest Volume Day (60)",
+   "summary": "A VWAP anchored at the highest-volume day of the last 60 sessions (typical price), moving to the new day whenever that day changes.",
+   "definition": {
+    "schemaVersion": 1,
+    "id": "house_avwap_highest_volume_60",
+    "version": 1,
+    "compute": {
+     "kind": "ast",
+     "fn": "sha256:93ab2d8ca84e9940549097e3f2f42161b18196b4a12bef869a0e20d33a0eb307",
+     "rev": 1,
+     "ast": {
+      "type": "op",
+      "name": "/",
+      "args": [
+       {
+        "type": "op",
+        "name": "-",
+        "args": [
+         {
+          "type": "call",
+          "name": "cum",
+          "args": [
+           {
+            "type": "op",
+            "name": "*",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 3
+               }
+              ]
+             },
+             {
+              "type": "series",
+              "name": "volume"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "barsAgo",
+          "args": [
+           {
+            "type": "call",
+            "name": "cum",
+            "args": [
+             {
+              "type": "op",
+              "name": "*",
+              "args": [
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "series",
+                      "name": "low"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 3
+                 }
+                ]
+               },
+               {
+                "type": "series",
+                "name": "volume"
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "+",
+            "args": [
+             {
+              "type": "call",
+              "name": "highestbars",
+              "args": [
+               {
+                "type": "call",
+                "name": "tieNewest",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "volume"
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 60
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 61
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "-",
+        "args": [
+         {
+          "type": "call",
+          "name": "cum",
+          "args": [
+           {
+            "type": "series",
+            "name": "volume"
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "barsAgo",
+          "args": [
+           {
+            "type": "call",
+            "name": "cum",
+            "args": [
+             {
+              "type": "series",
+              "name": "volume"
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "+",
+            "args": [
+             {
+              "type": "call",
+              "name": "highestbars",
+              "args": [
+               {
+                "type": "call",
+                "name": "tieNewest",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "volume"
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 60
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 61
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "source": "(cum((high + low + close) / 3 * volume) - barsAgo(cum((high + low + close) / 3 * volume), highestbars(tieNewest(volume), 60) + 1, 61)) / (cum(volume) - barsAgo(cum(volume), highestbars(tieNewest(volume), 60) + 1, 61))"
+    },
+    "meta": {
+     "name": "AVWAP from Highest Volume Day (60)",
+     "shortName": "AVWAP from",
+     "category": "Custom",
+     "description": "((the running total of ((((high plus low) plus close) divided by 3) times volume) over every bar of the loaded history) minus ((the running total of ((((high plus low) plus close) divided by 3) times volume) over every bar of the loaded history) as it stood ((the number of bars back to the bar holding the highest (volume, where a tie in a highest or lowest bars window names its newest bar) of the last 60 bars, the newest of a tie over a bar price and withheld on a tie over anything else) plus 1) bars earlier, a count that changes from bar to bar and is read only below 61)) divided by ((the running total of volume over every bar of the loaded history) minus ((the running total of volume over every bar of the loaded history) as it stood ((the number of bars back to the bar holding the highest (volume, where a tie in a highest or lowest bars window names its newest bar) of the last 60 bars, the newest of a tie over a bar price and withheld on a tie over anything else) plus 1) bars earlier, a count that changes from bar to bar and is read only below 61))",
+     "tags": [
+      "custom"
+     ],
+     "tier": "premium",
+     "repaint": "non-repainting",
+     "freshness": "live"
+    },
+    "placement": {
+     "target": "price"
+    },
+    "inputs": [
+     {
+      "key": "color",
+      "type": "color",
+      "label": "Color",
+      "default": "#FF9800"
+     },
+     {
+      "key": "lineWidth",
+      "type": "int",
+      "label": "Line width",
+      "default": 2,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     }
+    ],
+    "plots": [
+     {
+      "key": "avwap",
+      "label": "AVWAP from 60-session volume high",
+      "style": "line",
+      "color": "$color",
+      "width": "$lineWidth",
+      "role": "primary",
+      "legend": {
+       "decimals": 2
+      }
+     }
+    ]
+   }
+  },
+  {
+   "slug": "swing_anchored_vwaps",
+   "starter": "L12",
+   "name": "Swing High/Low AVWAPs",
+   "summary": "VWAPs anchored at the latest swing high and swing low (10 bars each side), each drawn from the bar that confirms the swing.",
+   "definition": {
+    "schemaVersion": 1,
+    "id": "house_swing_anchored_vwaps",
+    "version": 1,
+    "compute": {
+     "kind": "ast",
+     "fn": "sha256:b1f8224c344c444d8228c02d2ac0d3adbb0119780066046f3aad4f6d87275db4",
+     "rev": 1,
+     "ast": {
+      "type": "op",
+      "name": "?:",
+      "args": [
+       {
+        "type": "op",
+        "name": "<",
+        "args": [
+         {
+          "type": "call",
+          "name": "barssince",
+          "args": [
+           {
+            "type": "op",
+            "name": "!",
+            "args": [
+             {
+              "type": "call",
+              "name": "na",
+              "args": [
+               {
+                "type": "offset",
+                "value": 10,
+                "args": [
+                 {
+                  "type": "call",
+                  "name": "pivothigh",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "num",
+                    "value": 10
+                   },
+                   {
+                    "type": "num",
+                    "value": 10
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 400
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 400
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "op",
+          "name": "-",
+          "args": [
+           {
+            "type": "call",
+            "name": "cum",
+            "args": [
+             {
+              "type": "op",
+              "name": "*",
+              "args": [
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "series",
+                      "name": "low"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 3
+                 }
+                ]
+               },
+               {
+                "type": "series",
+                "name": "volume"
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "barsAgo",
+            "args": [
+             {
+              "type": "call",
+              "name": "cum",
+              "args": [
+               {
+                "type": "op",
+                "name": "*",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "/",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       },
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     },
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "num",
+                    "value": 3
+                   }
+                  ]
+                 },
+                 {
+                  "type": "series",
+                  "name": "volume"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "call",
+                "name": "barssince",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "!",
+                  "args": [
+                   {
+                    "type": "call",
+                    "name": "na",
+                    "args": [
+                     {
+                      "type": "offset",
+                      "value": 10,
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "pivothigh",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "high"
+                         },
+                         {
+                          "type": "num",
+                          "value": 10
+                         },
+                         {
+                          "type": "num",
+                          "value": 10
+                         }
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 400
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 11
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 412
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "-",
+          "args": [
+           {
+            "type": "call",
+            "name": "cum",
+            "args": [
+             {
+              "type": "series",
+              "name": "volume"
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "barsAgo",
+            "args": [
+             {
+              "type": "call",
+              "name": "cum",
+              "args": [
+               {
+                "type": "series",
+                "name": "volume"
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "call",
+                "name": "barssince",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "!",
+                  "args": [
+                   {
+                    "type": "call",
+                    "name": "na",
+                    "args": [
+                     {
+                      "type": "offset",
+                      "value": 10,
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "pivothigh",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "high"
+                         },
+                         {
+                          "type": "num",
+                          "value": 10
+                         },
+                         {
+                          "type": "num",
+                          "value": 10
+                         }
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 400
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 11
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 412
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "num",
+          "value": 0
+         },
+         {
+          "type": "num",
+          "value": 0
+         }
+        ]
+       }
+      ]
+     },
+     "source": "barssince(!na(pivothigh(high, 10, 10)[10]), 400) < 400 ? (cum((high + low + close) / 3 * volume) - barsAgo(cum((high + low + close) / 3 * volume), barssince(!na(pivothigh(high, 10, 10)[10]), 400) + 11, 412)) / (cum(volume) - barsAgo(cum(volume), barssince(!na(pivothigh(high, 10, 10)[10]), 400) + 11, 412)) : 0 / 0",
+     "trees": {
+      "vwapHigh": {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": "<",
+         "args": [
+          {
+           "type": "call",
+           "name": "barssince",
+           "args": [
+            {
+             "type": "op",
+             "name": "!",
+             "args": [
+              {
+               "type": "call",
+               "name": "na",
+               "args": [
+                {
+                 "type": "offset",
+                 "value": 10,
+                 "args": [
+                  {
+                   "type": "call",
+                   "name": "pivothigh",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "high"
+                    },
+                    {
+                     "type": "num",
+                     "value": 10
+                    },
+                    {
+                     "type": "num",
+                     "value": 10
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 400
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 400
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "call",
+             "name": "cum",
+             "args": [
+              {
+               "type": "op",
+               "name": "*",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "/",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": "+",
+                   "args": [
+                    {
+                     "type": "op",
+                     "name": "+",
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "high"
+                      },
+                      {
+                       "type": "series",
+                       "name": "low"
+                      }
+                     ]
+                    },
+                    {
+                     "type": "series",
+                     "name": "close"
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 3
+                  }
+                 ]
+                },
+                {
+                 "type": "series",
+                 "name": "volume"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "barsAgo",
+             "args": [
+              {
+               "type": "call",
+               "name": "cum",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "*",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": "/",
+                   "args": [
+                    {
+                     "type": "op",
+                     "name": "+",
+                     "args": [
+                      {
+                       "type": "op",
+                       "name": "+",
+                       "args": [
+                        {
+                         "type": "series",
+                         "name": "high"
+                        },
+                        {
+                         "type": "series",
+                         "name": "low"
+                        }
+                       ]
+                      },
+                      {
+                       "type": "series",
+                       "name": "close"
+                      }
+                     ]
+                    },
+                    {
+                     "type": "num",
+                     "value": 3
+                    }
+                   ]
+                  },
+                  {
+                   "type": "series",
+                   "name": "volume"
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "op",
+               "name": "+",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "barssince",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": "!",
+                   "args": [
+                    {
+                     "type": "call",
+                     "name": "na",
+                     "args": [
+                      {
+                       "type": "offset",
+                       "value": 10,
+                       "args": [
+                        {
+                         "type": "call",
+                         "name": "pivothigh",
+                         "args": [
+                          {
+                           "type": "series",
+                           "name": "high"
+                          },
+                          {
+                           "type": "num",
+                           "value": 10
+                          },
+                          {
+                           "type": "num",
+                           "value": 10
+                          }
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 400
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 11
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 412
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "call",
+             "name": "cum",
+             "args": [
+              {
+               "type": "series",
+               "name": "volume"
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "barsAgo",
+             "args": [
+              {
+               "type": "call",
+               "name": "cum",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "volume"
+                }
+               ]
+              },
+              {
+               "type": "op",
+               "name": "+",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "barssince",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": "!",
+                   "args": [
+                    {
+                     "type": "call",
+                     "name": "na",
+                     "args": [
+                      {
+                       "type": "offset",
+                       "value": 10,
+                       "args": [
+                        {
+                         "type": "call",
+                         "name": "pivothigh",
+                         "args": [
+                          {
+                           "type": "series",
+                           "name": "high"
+                          },
+                          {
+                           "type": "num",
+                           "value": 10
+                          },
+                          {
+                           "type": "num",
+                           "value": 10
+                          }
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 400
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 11
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 412
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      "vwapLow": {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": "<",
+         "args": [
+          {
+           "type": "call",
+           "name": "barssince",
+           "args": [
+            {
+             "type": "op",
+             "name": "!",
+             "args": [
+              {
+               "type": "call",
+               "name": "na",
+               "args": [
+                {
+                 "type": "offset",
+                 "value": 10,
+                 "args": [
+                  {
+                   "type": "call",
+                   "name": "pivotlow",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "low"
+                    },
+                    {
+                     "type": "num",
+                     "value": 10
+                    },
+                    {
+                     "type": "num",
+                     "value": 10
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 400
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 400
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "call",
+             "name": "cum",
+             "args": [
+              {
+               "type": "op",
+               "name": "*",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "/",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": "+",
+                   "args": [
+                    {
+                     "type": "op",
+                     "name": "+",
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "high"
+                      },
+                      {
+                       "type": "series",
+                       "name": "low"
+                      }
+                     ]
+                    },
+                    {
+                     "type": "series",
+                     "name": "close"
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 3
+                  }
+                 ]
+                },
+                {
+                 "type": "series",
+                 "name": "volume"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "barsAgo",
+             "args": [
+              {
+               "type": "call",
+               "name": "cum",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "*",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": "/",
+                   "args": [
+                    {
+                     "type": "op",
+                     "name": "+",
+                     "args": [
+                      {
+                       "type": "op",
+                       "name": "+",
+                       "args": [
+                        {
+                         "type": "series",
+                         "name": "high"
+                        },
+                        {
+                         "type": "series",
+                         "name": "low"
+                        }
+                       ]
+                      },
+                      {
+                       "type": "series",
+                       "name": "close"
+                      }
+                     ]
+                    },
+                    {
+                     "type": "num",
+                     "value": 3
+                    }
+                   ]
+                  },
+                  {
+                   "type": "series",
+                   "name": "volume"
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "op",
+               "name": "+",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "barssince",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": "!",
+                   "args": [
+                    {
+                     "type": "call",
+                     "name": "na",
+                     "args": [
+                      {
+                       "type": "offset",
+                       "value": 10,
+                       "args": [
+                        {
+                         "type": "call",
+                         "name": "pivotlow",
+                         "args": [
+                          {
+                           "type": "series",
+                           "name": "low"
+                          },
+                          {
+                           "type": "num",
+                           "value": 10
+                          },
+                          {
+                           "type": "num",
+                           "value": 10
+                          }
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 400
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 11
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 412
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "call",
+             "name": "cum",
+             "args": [
+              {
+               "type": "series",
+               "name": "volume"
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "barsAgo",
+             "args": [
+              {
+               "type": "call",
+               "name": "cum",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "volume"
+                }
+               ]
+              },
+              {
+               "type": "op",
+               "name": "+",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "barssince",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": "!",
+                   "args": [
+                    {
+                     "type": "call",
+                     "name": "na",
+                     "args": [
+                      {
+                       "type": "offset",
+                       "value": 10,
+                       "args": [
+                        {
+                         "type": "call",
+                         "name": "pivotlow",
+                         "args": [
+                          {
+                           "type": "series",
+                           "name": "low"
+                          },
+                          {
+                           "type": "num",
+                           "value": 10
+                          },
+                          {
+                           "type": "num",
+                           "value": 10
+                          }
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 400
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 11
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 412
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "treesHash": "sha256:e74ede7cecaf341a24952688dcd8c75c36cb50d38916d93a1e620080cb7577ca",
+     "scanPlot": "vwapHigh",
+     "sources": {
+      "vwapHigh": "barssince(!na(pivothigh(high, 10, 10)[10]), 400) < 400 ? (cum((high + low + close) / 3 * volume) - barsAgo(cum((high + low + close) / 3 * volume), barssince(!na(pivothigh(high, 10, 10)[10]), 400) + 11, 412)) / (cum(volume) - barsAgo(cum(volume), barssince(!na(pivothigh(high, 10, 10)[10]), 400) + 11, 412)) : 0 / 0",
+      "vwapLow": "barssince(!na(pivotlow(low, 10, 10)[10]), 400) < 400 ? (cum((high + low + close) / 3 * volume) - barsAgo(cum((high + low + close) / 3 * volume), barssince(!na(pivotlow(low, 10, 10)[10]), 400) + 11, 412)) / (cum(volume) - barsAgo(cum(volume), barssince(!na(pivotlow(low, 10, 10)[10]), 400) + 11, 412)) : 0 / 0"
+     }
+    },
+    "meta": {
+     "name": "Swing High/Low AVWAPs",
+     "shortName": "Swing High/L",
+     "category": "Custom",
+     "description": "(((the running total of ((((high plus low) plus close) divided by 3) times volume) over every bar of the loaded history) minus ((the running total of ((((high plus low) plus close) divided by 3) times volume) over every bar of the loaded history) as it stood ((the number of bars since (1 when (((the high of a bar that is at least as high as each of the 10 bars before it and higher than each of the 10 bars after it, written on that bar itself and known only once those later bars exist) 10 bars ago) being unknown) is zero, 0 when it is not zero, and nothing while it is unknown) was last true, and 400 when it has not been true that recently) plus 11) bars earlier, a count that changes from bar to bar and is read only below 412)) divided by ((the running total of volume over every bar of the loaded history) minus ((the running total of volume over every bar of the loaded history) as it stood ((the number of bars since (1 when (((the high of a bar that is at least as high as each of the 10 bars before it and higher than each of the 10 bars after it, written on that bar itself and known only once those later bars exist) 10 bars ago) being unknown) is zero, 0 when it is not zero, and nothing while it is unknown) was last true, and 400 when it has not been true that recently) plus 11) bars earlier, a count that changes from bar to bar and is read only below 412))) when (1 when (the number of bars since (1 when (((the high of a bar that is at least as high as each of the 10 bars before it and higher than each of the 10 bars after it, written on that bar itself and known only once those later bars exist) 10 bars ago) being unknown) is zero, 0 when it is not zero, and nothing while it is unknown) was last true, and 400 when it has not been true that recently) is less than 400 and 0 otherwise) is not zero, no value when it is zero, and nothing while it is unknown",
+     "tags": [
+      "custom"
+     ],
+     "tier": "premium",
+     "repaint": "non-repainting",
+     "freshness": "live"
+    },
+    "placement": {
+     "target": "price"
+    },
+    "inputs": [
+     {
+      "key": "color",
+      "type": "color",
+      "label": "Color",
+      "default": "#F23645"
+     },
+     {
+      "key": "lineWidth",
+      "type": "int",
+      "label": "Line width",
+      "default": 2,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "vwapLowColor",
+      "type": "color",
+      "label": "AVWAP from swing low colour",
+      "default": "#089981"
+     },
+     {
+      "key": "vwapLowWidth",
+      "type": "int",
+      "label": "AVWAP from swing low width",
+      "default": 2,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     }
+    ],
+    "plots": [
+     {
+      "key": "vwapHigh",
+      "label": "AVWAP from swing high",
+      "style": "line",
+      "color": "$color",
+      "width": "$lineWidth",
+      "role": "primary",
+      "legend": {
+       "decimals": 2
+      }
+     },
+     {
+      "key": "vwapLow",
+      "label": "AVWAP from swing low",
+      "style": "line",
+      "color": "$vwapLowColor",
+      "width": "$vwapLowWidth",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      }
+     }
+    ]
+   }
+  },
+  {
+   "slug": "ema_10_21_trend",
+   "starter": "L18",
+   "name": "EMA 10/21 Trend Colour",
+   "summary": "The 21 EMA is green when the 10 EMA is above it and both rise, red when the 10 is below it and both fall, grey otherwise.",
+   "definition": {
+    "schemaVersion": 1,
+    "id": "house_ema_10_21_trend",
+    "version": 1,
+    "compute": {
+     "kind": "ast",
+     "fn": "sha256:4bc55c88f546feaf701a3c5954349b922bf4dfc5454e35159e5d63f0e41fd936",
+     "rev": 1,
+     "ast": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 21
+       }
+      ]
+     },
+     "source": "ema(close, 21)",
+     "trees": {
+      "slow": {
+       "type": "call",
+       "name": "ema",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 21
+        }
+       ]
+      },
+      "fast": {
+       "type": "call",
+       "name": "ema",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 10
+        }
+       ]
+      },
+      "slow_cs": {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 10
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 21
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "&&",
+           "args": [
+            {
+             "type": "op",
+             "name": ">",
+             "args": [
+              {
+               "type": "call",
+               "name": "ema",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 10
+                }
+               ]
+              },
+              {
+               "type": "offset",
+               "value": 1,
+               "args": [
+                {
+                 "type": "call",
+                 "name": "ema",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "num",
+                   "value": 10
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": ">",
+             "args": [
+              {
+               "type": "call",
+               "name": "ema",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 21
+                }
+               ]
+              },
+              {
+               "type": "offset",
+               "value": 1,
+               "args": [
+                {
+                 "type": "call",
+                 "name": "ema",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "num",
+                   "value": 21
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 0
+        },
+        {
+         "type": "op",
+         "name": "?:",
+         "args": [
+          {
+           "type": "op",
+           "name": "&&",
+           "args": [
+            {
+             "type": "op",
+             "name": "<",
+             "args": [
+              {
+               "type": "call",
+               "name": "ema",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 10
+                }
+               ]
+              },
+              {
+               "type": "call",
+               "name": "ema",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 21
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": "&&",
+             "args": [
+              {
+               "type": "op",
+               "name": "<",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "ema",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "num",
+                   "value": 10
+                  }
+                 ]
+                },
+                {
+                 "type": "offset",
+                 "value": 1,
+                 "args": [
+                  {
+                   "type": "call",
+                   "name": "ema",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "num",
+                     "value": 10
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "op",
+               "name": "<",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "ema",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "num",
+                   "value": 21
+                  }
+                 ]
+                },
+                {
+                 "type": "offset",
+                 "value": 1,
+                 "args": [
+                  {
+                   "type": "call",
+                   "name": "ema",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "num",
+                     "value": 21
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 1
+          },
+          {
+           "type": "num",
+           "value": 2
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "treesHash": "sha256:7d291ff7ae4a166d47a6503701803a7ffdf4d6d59b37b5d7080a30d377170843",
+     "scanPlot": "slow",
+     "sources": {
+      "slow": "ema(close, 21)",
+      "fast": "ema(close, 10)",
+      "slow_cs": "ema(close, 10) > ema(close, 21) && (ema(close, 10) > ema(close, 10)[1] && ema(close, 21) > ema(close, 21)[1]) ? 0 : ema(close, 10) < ema(close, 21) && (ema(close, 10) < ema(close, 10)[1] && ema(close, 21) < ema(close, 21)[1]) ? 1 : 2"
+     }
+    },
+    "meta": {
+     "name": "EMA 10/21 Trend Colour",
+     "shortName": "EMA 10/21",
+     "category": "Custom",
+     "description": "the 21-bar exponential average of close",
+     "tags": [
+      "custom"
+     ],
+     "tier": "premium",
+     "repaint": "non-repainting",
+     "freshness": "live"
+    },
+    "placement": {
+     "target": "price"
+    },
+    "inputs": [
+     {
+      "key": "color",
+      "type": "color",
+      "label": "Color",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "lineWidth",
+      "type": "int",
+      "label": "Line width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "fastColor",
+      "type": "color",
+      "label": "EMA 10 colour",
+      "default": "#4ade80"
+     },
+     {
+      "key": "fastWidth",
+      "type": "int",
+      "label": "EMA 10 width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "slow_csColor",
+      "type": "color",
+      "label": "slow colour rule colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "slow_csWidth",
+      "type": "int",
+      "label": "slow colour rule width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     }
+    ],
+    "plots": [
+     {
+      "key": "slow",
+      "label": "EMA 21",
+      "style": "line",
+      "color": "$color",
+      "width": "$lineWidth",
+      "role": "primary",
+      "legend": {
+       "decimals": 2
+      },
+      "colorMode": "column:slow_cs",
+      "colorPalette": [
+       "#089981",
+       "#F23645",
+       "#787B86"
+      ]
+     },
+     {
+      "key": "fast",
+      "label": "EMA 10",
+      "style": "line",
+      "color": "$fastColor",
+      "width": "$fastWidth",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      }
+     },
+     {
+      "key": "slow_cs",
+      "label": "slow colour rule",
+      "style": "line",
+      "color": "$slow_csColor",
+      "width": "$slow_csWidth",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true
+     }
+    ]
+   }
   }
- ]
+ ],
+ "starters": {
+  "_": "THE STARTER LIBRARY (owner-approved 2026-11-29): twenty asks, each either PUBLISHED as one house indicator (its entry carries `starter`) or REFUSED here by name with the reason. Never a substitute. Held by tests/test_house_starter_library.py.",
+  "asks": [
+   {
+    "id": "L01",
+    "theme": "market health",
+    "ask": "Count distribution days on this chart: a day that closes down at least 0.2 percent on higher volume than the day before. Show a running count over the last 25 sessions in a lower pane, and mark each distribution day with a small red dot above the bar."
+   },
+   {
+    "id": "L02",
+    "theme": "market health",
+    "ask": "Mark a follow-through day: after a low, on day 4 or later of the rally attempt, an up day of at least 1.7 percent on higher volume than the previous day. Put a green arrow under that bar."
+   },
+   {
+    "id": "L03",
+    "theme": "relative strength",
+    "ask": "Relative strength line against SPY in a lower pane, with a 21 period EMA of that line, and a blue dot on the line whenever it makes a new 52 week high."
+   },
+   {
+    "id": "L04",
+    "theme": "relative strength",
+    "ask": "Put a marker on the price chart when the relative strength line versus SPY makes a new 52 week high while price is still below its own 52 week high."
+   },
+   {
+    "id": "L05",
+    "theme": "extension",
+    "ask": "Show how extended price is above its 50 day simple moving average, measured in multiples of the 14 day ATR, and colour the line red above 7 and orange above 4."
+   },
+   {
+    "id": "L06",
+    "theme": "extension",
+    "ask": "Plot the percent distance of the close from the 10 week simple moving average and draw reference lines at plus 20 percent and minus 8 percent."
+   },
+   {
+    "id": "L07",
+    "theme": "stops",
+    "ask": "A trailing stop line that starts 2 ATRs below the highest close since price last closed above the 21 EMA, and only ever moves up while price stays above it."
+   },
+   {
+    "id": "L08",
+    "theme": "volume",
+    "ask": "Volume bars with a 50 day average line; colour a bar blue when it is an up day on volume more than 40 percent above average, and pink when it is a down day on volume more than 40 percent above average."
+   },
+   {
+    "id": "L09",
+    "theme": "volume",
+    "ask": "Mark the highest volume day of the last 52 weeks with a label showing its volume, and draw a line at that day's close until price closes below it."
+   },
+   {
+    "id": "L10",
+    "theme": "volume",
+    "ask": "Up/down volume ratio over 50 days in a lower pane, with a line at 1.0 and green shading while it is above 1.2."
+   },
+   {
+    "id": "L11",
+    "theme": "vwap",
+    "ask": "An anchored VWAP that starts at the highest volume day of the last 60 sessions."
+   },
+   {
+    "id": "L12",
+    "theme": "vwap",
+    "ask": "Anchored VWAPs from the most recent swing high and the most recent swing low, using 10 bars on each side to define a swing."
+   },
+   {
+    "id": "L13",
+    "theme": "bases",
+    "ask": "Highlight tight weekly closes: shade the background when the last three weekly closes are all within 1.5 percent of each other."
+   },
+   {
+    "id": "L14",
+    "theme": "bases",
+    "ask": "Draw a box around a flat base: at least 5 weeks where the range from highest high to lowest low is under 15 percent, with a line at the top of the box as the pivot."
+   },
+   {
+    "id": "L15",
+    "theme": "gaps",
+    "ask": "Mark gap ups of at least 4 percent on volume above the 50 day average, and keep a horizontal line at the low of the gap day for 20 bars."
+   },
+   {
+    "id": "L16",
+    "theme": "bars",
+    "ask": "Paint inside bars grey and outside bars purple, and leave every other bar its normal colour."
+   },
+   {
+    "id": "L17",
+    "theme": "ranges",
+    "ask": "Average daily range percent over 20 days, where each day's range is its high divided by its low minus one, shown as a number in a small table in the top right together with today's range as a percent of that average."
+   },
+   {
+    "id": "L18",
+    "theme": "trend",
+    "ask": "Colour the 21 EMA green when the 10 EMA is above it and both are rising, red when the 10 is below it and both are falling, and grey otherwise."
+   },
+   {
+    "id": "L19",
+    "theme": "levels",
+    "ask": "Draw the previous week's high and low as lines across this week's bars, and label each with its price."
+   },
+   {
+    "id": "L20",
+    "theme": "earnings",
+    "ask": "A small table in the top right with the last four quarters of earnings growth and sales growth for this stock."
+   }
+  ],
+  "refused": [
+   {
+    "id": "L14",
+    "why": "Not published. The base is the LONGEST stretch of 5 to 30 weeks whose high-to-low range stays under 15%, and finding it is a search over every window length that this engine cannot settle before the chart runs (the Pine door refuses it by name: a running result reassigned inside a loop); a box framing past bars is also not a shape a formula indicator draws. A fixed 5-week band would be a different indicator, so none is published in its place. (UCT's own Flat Base stays in the set; it is a different definition.)"
+   },
+   {
+    "id": "L20",
+    "why": "Not published. Quarterly earnings and sales figures can be read point in time (UCT's filing reads, 2026-11-29), but only the latest quarter, the one before it and the same quarter a year earlier; the three earlier quarters' growth would have to be rebuilt from report dates, and no real filings fixture exists to check those numbers against, so it is not published unverified."
+   }
+  ]
+ }
 }

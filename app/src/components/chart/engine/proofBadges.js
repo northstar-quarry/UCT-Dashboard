@@ -44,6 +44,7 @@ import { computeLaneOf, COMPUTE_LANE } from './computeLane.js'
 import { sha256Hex } from './ast/parse.js'
 import { DATA_FRESHNESS_CODE } from './ast/interpret.js'
 import { chartClockNotesFor } from './chartClockNotice.js'
+import { isMemberSeriesTicker, memberSeriesInfo } from './memberSeries.js'
 
 /** H10's own freshness sentences ("... its history here begins ...") the binder published for one drawn instance on
  *  one chart, verbatim: the verdict's history line on the chart. Empty when nothing was served yet. */
@@ -57,6 +58,8 @@ export const VERDICT = Object.freeze({
   COMPUTED: 'computed-from-uct',
   NOT_YET: 'not-yet',
 })
+/** ⭐ H1 — the verdict's label when the indicator reads the member's own data series. */
+export const MEMBER_DATA_LABEL = 'Computed from your data'
 export const PIT = Object.freeze({ YES: 'yes', NO: 'no', NOT_CHECKED: 'not-checked' })
 export { NOT_CHECKED }
 
@@ -129,7 +132,9 @@ function familiesOf(def) {
     const trees = treesOf(def)
     for (const t of symTickersOf(def)) {
       const r = own(FORMULA_DATA_READS, t) ? FORMULA_DATA_READS[t] : null
-      fam.push(r ? `${r.words} (\`${t}\`, ${r.family})` : `price bars of ${t}`)
+      // ⭐ H1 (2026-11-29) — a member's own data series is named as theirs, never as a symbol's price bars
+      if (isMemberSeriesTicker(t)) fam.push(`your data series \`${t}\``)
+      else fam.push(r ? `${r.words} (\`${t}\`, ${r.family})` : `price bars of ${t}`)
     }
     if (hasNode(trees, 'ltf')) fam.push('intraday bars below the chart timeframe')
     const scalars = (TABLE && TABLE.scalars) || {}
@@ -177,11 +182,17 @@ function pointInTimeOf(def, repaint) {
     }
   }
   const reads = symTickersOf(def).filter((t) => own(FORMULA_DATA_READS, t))
+  // ⭐ H1 (2026-11-29) — a member series is placed by the server's rule: a dated value on the day it was public, an
+  // undated one from the day UCT recorded it, never earlier (`api/services/member_series.py`)
+  const mine = symTickersOf(def).filter((t) => isMemberSeriesTicker(t))
+  const base = reads.length
+    ? `Every bar reads only bars at or before itself, and each data read (${reads.join(', ')}) is placed on the day it was public.`
+    : 'Every bar reads only bars at or before itself.'
   return {
     state: PIT.YES,
-    why: reads.length
-      ? `Every bar reads only bars at or before itself, and each data read (${reads.join(', ')}) is placed on the day it was public.`
-      : 'Every bar reads only bars at or before itself.',
+    why: mine.length
+      ? `${base} Your data (${mine.join(', ')}) is placed on the day each value was public, and a value with no date from the day UCT first recorded it, never earlier.`
+      : base,
   }
 }
 
@@ -218,12 +229,13 @@ function staticProof(def) {
   let built
   try {
     const repaint = repaintLabel(def)
-    built = { repaint, pit: pointInTimeOf(def, repaint), families: familiesOf(def), identity: pineIdentityOf(def), pine: isPine(def) }
+    built = { repaint, pit: pointInTimeOf(def, repaint), families: familiesOf(def), identity: pineIdentityOf(def), pine: isPine(def),
+      member: computeLaneOf(def) === COMPUTE_LANE.AST ? symTickersOf(def).filter((t) => isMemberSeriesTicker(t)) : [] }
   } catch {
     built = {
       repaint: { mode: NOT_CHECKED, plots: [], reasons: ['this definition could not be read'] },
       pit: { state: PIT.NOT_CHECKED, why: 'this definition could not be read' },
-      families: [], identity: null, pine: false,
+      families: [], identity: null, pine: false, member: [],
     }
   }
   CACHE.set(def, built)
@@ -265,10 +277,19 @@ export function proofOf(def, { tv = null, blocked = null, servedHistory = [] } =
       captures: tv.captures,
     }
   } else {
-    const history = servedHistory.filter((x) => typeof x === 'string' && x.trim())
+    const served = servedHistory.filter((x) => typeof x === 'string' && x.trim())
+    // ⭐ H1 (2026-11-29) — an indicator reading the member's own data says so, with where each series' history
+    // begins BY NAME (the member's catalog, `memberSeries.memberSeriesInfo`; until it lands, the rule in words)
+    const mine = s.member || []
+    const memberHistory = mine.map((t) => {
+      const info = memberSeriesInfo(t)
+      return info ? info.history : `Your series ${t} begins at its first dated value, or the day UCT first recorded it when its source gives no dates.`
+    })
+    const history = [...memberHistory, ...served]
     verdict = {
       kind: VERDICT.COMPUTED,
-      label: 'Computed from UCT data',
+      label: mine.length ? MEMBER_DATA_LABEL : 'Computed from UCT data',
+      fromMemberData: mine.length > 0,
       detail: `Computed from ${s.families.join('; ')}.`,
       families: s.families,
       history: history.length ? history : ['Price history begins at the first bar UCT holds for the symbol; each data read names where its history begins on the chart that draws it.'],

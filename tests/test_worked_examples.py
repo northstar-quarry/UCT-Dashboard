@@ -34,9 +34,27 @@ def _sent(client, call=0) -> str:
 
 
 # ═══ admission ════════════════════════════════════════════════════════════════════════════════
+#: ⭐ (2026-11-29, starter library A2) A HOUSE INDICATOR THE ASSISTANT'S OWN DOOR WOULD REFUSE IS NOT AN EXAMPLE: it
+#: would show the assistant a formula it may not write. The trailing stop ratchets two running values (the highest
+#: close of the run, and the stop), which the house builds exactly but the assistant's running-value gate refuses
+#: (`_refuse_unsettled_running_values`). `test_an_excused_indicator_is_one_the_door_refuses` proves the excuse.
+EXCUSED = {"trailing_stop_21_ema"}
+
+
 def test_the_set_is_exactly_the_house_set():
-    assert [e["id"] for e in EXAMPLES] == [i["slug"] for i in HOUSE["indicators"]]
+    assert [e["id"] for e in EXAMPLES] == [i["slug"] for i in HOUSE["indicators"] if i["slug"] not in EXCUSED]
     assert len({e["request"] for e in EXAMPLES}) == len(EXAMPLES)
+
+
+@pytest.mark.parametrize("slug", sorted(EXCUSED))
+def test_an_excused_indicator_is_one_the_door_refuses(conv, slug):
+    item = next(i for i in HOUSE["indicators"] if i["slug"] == slug)
+    trees = item["definition"]["compute"]["trees"]
+    ops = [{"op": "create", "name": item["name"], "placement": "price",
+            "outputs": [{"key": k, "tree": t} for k, t in trees.items() if not k.endswith("_cs")]}]
+    envelope = {"contract": "uct.authoring.patch/1", "baseRevision": 0, "disposition": "change", "ops": ops}
+    with pytest.raises(Exception, match="running value"):
+        conv.check_envelope(envelope, 0, empty_view(0))
 
 
 @pytest.mark.parametrize("ex", EXAMPLES, ids=lambda e: e["id"])
@@ -75,6 +93,8 @@ def test_an_example_carries_no_member_data_and_nothing_private():
     ("gap ups on big volume", "gap_up_on_volume"),
     ("paint inside days", "inside_outside_bars"),
     ("new high in relative strength before price", "rs_new_high_vs_spy"),
+    # ⭐ (2026-11-29, starter library A2) the set now holds anchored VWAPs
+    ("anchored vwap from the highest volume day", "avwap_highest_volume_60"),
 ])
 def test_a_paraphrase_meets_its_example(words, first):
     got = we.nearest(words)
@@ -83,8 +103,10 @@ def test_a_paraphrase_meets_its_example(words, first):
     assert all(set(g) == {"request", "ops", "rule"} for g in got)
 
 
+#: ⚠️ (2026-11-29) "anchored vwap from the last earnings gap" was unrelated until the starter library put two anchored
+#: VWAPs in the set; it now meets them, as it should. A MACD request is unrelated to every house indicator.
 @pytest.mark.parametrize("words", ["RSI under 30", "bollinger band squeeze", "a 20 EMA",
-                                   "anchored vwap from the last earnings gap", "", None, "   "])
+                                   "MACD histogram crossing zero", "", None, "   "])
 def test_an_unrelated_request_meets_none(words):
     assert we.nearest(words) == []
 

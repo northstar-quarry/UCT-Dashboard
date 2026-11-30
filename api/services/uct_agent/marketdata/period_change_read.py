@@ -25,7 +25,10 @@ freshness `periodic`.
 MODEL-ISOLATED (ADR-005; when in doubt, isolate): derived changes over a vendor's whole-market closes, as `group.drill`'s
 ranking is; the licensing register (docs/terminal-research/09-security-licensing-cost/licensing-register.md) rows T-04 and
 T-09 cover the prices for member display and storage, restricted, and row T-14 is the vendor's numbers into a model,
-restricted. No row clears these figures for a model provider. Shown to the member only; the capability is local-only.
+restricted.
+⚰️ That was the class when this kind was written: T-14 is owner-authorized LA (2026-11-29); this kind stays isolated
+until its own per-source PR under ADR-005's amendment.
+No row clears these figures for a model provider. Shown to the member only; the capability is local-only.
 """
 from __future__ import annotations
 

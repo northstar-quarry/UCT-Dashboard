@@ -25,7 +25,10 @@ freshness `periodic`.
 MODEL-ISOLATED (ADR-005; when in doubt, isolate): the disclosures come through the vendor's lists, which the licensing
 register (docs/terminal-research/09-security-licensing-cost/licensing-register.md) does not name for congressional data;
 the nearest rows are T-39 (FMP's insider trading for member display, "R") and T-44 (FMP's numbers into a model, "No AI
-clause"). The underlying reports are public, but 5 U.S.C. 13107 limits the commercial use of congressional financial
+clause").
+⚰️ That was the class when this kind was written: T-44 is owner-authorized LA (2026-11-29); this kind stays isolated
+until its own per-source PR under ADR-005's amendment.
+The underlying reports are public, but 5 U.S.C. 13107 limits the commercial use of congressional financial
 disclosure reports, and no register row has cleared that, for members or for a model provider. Shown to the member only; the capability is local-only, and the
 kind is to stay dark until that is cleared.
 """

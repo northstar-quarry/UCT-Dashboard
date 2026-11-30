@@ -133,6 +133,10 @@ ACT_PASSES = [
     # (2026-11-29, zero shifts) every document watched 30 s past its first chart paint (live updates, the countdown, the late
     # fields), each layout shift with the DOM change before it: CHART_SHIFT / TOOLBAR_SHIFT must be 0
     ("reopen-shift-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=2", "--reopen-watch=30000", "--shift-cause=1"], 13, 0, True),
+    # (review of #3331, F3/F4) DIAGNOSTIC copies (ACT-diag-*): the product's opt-in ladder and group-symbol logs (#3332), never
+    # graded as the passes they copy; the graded reopen-shift pass above carries no diagnostic
+    ("diag-reopen-ladder-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=2", "--reopen-watch=30000", "--shift-cause=1", "--ladder-trace=1"], 13, 0, True),
+    ("diag-arrows-ladder-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1000", "--ladder-trace=1"], 13, 0, False),
     # (2026-11-29) the boot-garbage budget: the same opens, every allocated byte summed (grade_acts OPEN_ALLOC_MB); untimed
     ("openalloc-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2", "--open-alloc=1"], 13, 0, False),
     ("popup", ["--tf=D", "--pattern=popup", "--act-n=4"], 13, 0, False),
@@ -397,7 +401,9 @@ def self_check() -> None:
     assert len(acts) == len(ACT_PASSES) and all(any(a.startswith("--pattern=") for a in p["args"]) for p in acts)
     assert not any(re.search("^COV-", p["name"]) for p in acts)
     known = {"pan", "wheel", "hover", "ind", "ext", "range", "search", "wlswitch", "layout", "resize", "bg", "open", "reopen", "popup", "live"}
-    assert {next(a.split("=", 1)[1] for a in p["args"] if a.startswith("--pattern=")) for p in acts} == known, "a pattern without a pass or a pass without a pattern"
+    pats = {next(a.split("=", 1)[1] for a in p["args"] if a.startswith("--pattern=")) for p in acts}
+    # (2026-11-29) an ACT pass may also run the switch pattern ('down') with a diagnostic (arrows-ladder-m1)
+    assert known <= pats and pats - known <= {"down"}, "a pattern without a pass or a pass without a pattern"
     names = [n for n in names if n.startswith("COV-")]   # the sweep checks below are the switch passes' own (475 tickers)
     led = L.empty()
     led["pool"]["tickers"] = [f"T{i:04d}" for i in range(1300)]

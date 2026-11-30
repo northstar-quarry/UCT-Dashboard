@@ -198,6 +198,14 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
                 skipped[key] = ("it reads another symbol (" + ", ".join(reads) + "), whose bars this check "
                                 "cannot pin to last night's window")
                 continue
+            # ⭐⭐ E106 Unit 8 -- a UCT data read (breadth, Market Indicators, the options log, FINRA) is computed by
+            # the server lane now, but its series is not the bar store's: a late feed fills in and a series revises,
+            # so tonight's value moving is not a change this check can attribute. Named, never "unchanged".
+            data = tuple(getattr(fn, "reads_data", ()) or ())
+            if data:
+                skipped[key] = ("it reads UCT data (" + ", ".join(data) + "), whose values this check cannot pin to "
+                                "last night's window (a late feed fills in, a series revises)")
+                continue
             fns.append((key, fn))
     columns: Dict[str, list] = {}
     for key, fn in fns:
