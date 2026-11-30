@@ -655,6 +655,11 @@ def g_reopen(a: dict) -> dict:
     flags = set(r.get('flags') or [])
     first = r.get('first')
     allShifts = [sh for sh in (a.get('shifts') or []) if sh.get('v', 0) > 0]
+    # (2026-11-29, trace 46325511210 item 4) a document watched N ms past its first paint is graded on THAT window: a
+    # shift after it is the rig's own next step (it switched the list's symbol at ~32 s), not the open's
+    first0 = r.get('first')
+    if a.get('watchMs') and first0 is not None:
+        allShifts = [sh for sh in allShifts if sh.get('t', 0) <= first0 + a['watchMs']]
     # (2026-11-29, the lead's ruling) a text leaf moved ONLY by its own text changing, with no other node moved in that entry
     # (`ownText`, the probe's): counted, never failed
     shifts = [sh for sh in allShifts if sh.get('ownText') is not True]
@@ -1079,6 +1084,10 @@ def self_check() -> None:
     assert 'SHORT_WATCH' in g_reopen({**ro, 'watchMs': 30000, 'watched': 12000})['flags']
     assert 'SHORT_WATCH' in g_reopen({**ro, 'watchMs': 30000, 'watched': None})['flags']
     assert 'SHORT_WATCH' not in g_reopen({**ro, 'watchMs': 30000, 'watched': 30400})['flags']
+    # a shift after the watched window is the rig's own next step: not graded
+    late = g_reopen({**ro, 'watchMs': 30000, 'watched': 30400, 'shifts': [{'t': 200 + 30000 + 1500, 'v': 0.01, 'areas': ['chart']}]})
+    assert 'CHART_SHIFT' not in late['flags'], late
+    assert 'CHART_SHIFT' in g_reopen({**ro, 'watchMs': 30000, 'watched': 30400, 'shifts': [{'t': 200 + 29000, 'v': 0.01, 'areas': ['chart']}]})['flags']
     wm = {**ro, 'sub': 'wrong member', 'firstUser': 'A', 'secondUser': 'B'}
     assert 'UNCHECKED' in g_reopen(wm)['flags']                                    # no product record: never a pass
     assert 'WRONG_MEMBER' in g_reopen({**wm, 'snapshot': {'renderedFor': 'A'}})['flags']
