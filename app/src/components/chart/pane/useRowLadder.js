@@ -55,8 +55,12 @@ export const REFIT_REST_MS = 1500
  * @param {(level: number) => void} [o.onSettled]  the row fits at `level` (no step pending)
  * @param {boolean} [o.deferMeasure]  a SWITCH reads its fit in the next frame, before paint (above)
  * @param {string}  [o.deferKey]  what makes a content change a switch (the symbol and its label); default `content`
+ * @param {(level: number) => void} [o.onDescentFailed]  a rested re-fit's step down clipped: the row is back at `level`
+ * @param {() => boolean} [o.skipRefit]  true: this content at this width already failed that step down (no read)
+ * @param {boolean} [o.startOnKeyChange]  a switch (deferKey) starts from `startLevelFor(width)` when it remembers one (> 0)
+ *                  and it differs from the level the row has: the level that key last fitted at, checked as a start is
  */
-export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content }) {
+export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, startOnKeyChange = false, onDescentFailed = null, skipRefit = null }) {
   const widthRef = useRef(null)
   const levelRef = useRef(level)
   levelRef.current = level
@@ -73,7 +77,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   const rafRef = useRef(null)
   const inFrameRef = useRef(false)
   const live = useRef({})
-  live.current = { on, max, isClipped, onSettled, setLevel }
+  live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit }
   useEffect(() => () => { if (rafRef.current != null) cancelAnimationFrame(rafRef.current); rafRef.current = null }, [])
   const read = () => { measuredRef.current = deferKeyRef.current; return live.current.isClipped() }
   // one decision of the fit, given whether the row clips at the level it has (`apply` wraps the level change)
@@ -81,7 +85,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     const { max: mx, onSettled: settled, setLevel: set } = live.current
     const l = levelRef.current
     if (descentRef.current !== null) {
-      if (clipped) { descentRef.current = null; apply(() => set((x) => Math.min(mx, x + 1))); return }
+      if (clipped) { descentRef.current = null; try { live.current.onDescentFailed?.(Math.min(mx, l + 1)) } catch { /* a memory only */ } apply(() => set((x) => Math.min(mx, x + 1))); return }
       if (l > 0) { apply(() => set((x) => Math.max(0, x - 1))); return }
       descentRef.current = null
       settled?.(l)
@@ -112,11 +116,24 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   }, [on, width, setLevel])   // eslint-disable-line react-hooks/exhaustive-deps
   // the mode turning on starts the same way
   useLayoutEffect(() => { if (on) startFrom() }, [on, setLevel])   // eslint-disable-line react-hooks/exhaustive-deps
+  // ⭐ (2026-11-29, the flip's ladder reads) a SWITCH starts from the level this key last fitted at, when there is one: a
+  // double-buffer layer re-targeted to a symbol it showed before lands there (one check) instead of stepping from the
+  // level the previous symbol needed, a read per step
+  const keyRef = useRef(deferKey)
+  useLayoutEffect(() => {
+    if (keyRef.current === deferKey) return
+    keyRef.current = deferKey
+    if (!on || !startOnKeyChange || !startLevelFor) return
+    const l = Math.min(max, Math.max(0, Math.floor(startLevelFor(width) || 0)))
+    if (l > 0 && l !== levelRef.current) startFrom()
+  }, [on, deferKey])   // eslint-disable-line react-hooks/exhaustive-deps
   // new content: re-fit only once it has rested (a scan never pays it), walking down from the level it has
   useEffect(() => {
     if (!on) return undefined
     const t = setTimeout(() => {
       if (levelRef.current <= 0) return
+      // (2026-11-29, the per-press reads) a step down this very row at this width already failed: no forced layout again
+      try { if (live.current.skipRefit?.()) return } catch { /* re-fit as before */ }
       descentRef.current = content
       setLevel((l) => Math.max(0, l - 1))
     }, REFIT_REST_MS)

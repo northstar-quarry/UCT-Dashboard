@@ -168,3 +168,48 @@ describe('useRowLadder: a remounted pane starts at its last fit', () => {
     expect(reads).toBe(4)
   })
 })
+
+// (2026-11-29, the flip's ladder reads) a switch starts from the level that key last fitted at (startOnKeyChange)
+describe('startOnKeyChange', () => {
+  it('a switch to a key with a remembered level lands there, with no step-by-step climb', () => {
+    const fits = { SPY: 0, DXC: 7 }
+    let key = 'SPY'
+    need = 0
+    const { result, rerender } = renderHook((p) => useHarness({ ...p, startOnKeyChange: true, deferKey: key, startLevelFor: () => fits[key] }), { initialProps: { width: 800, content: 'SPY' } })
+    expect(result.current).toBe(0)
+    need = 7
+    key = 'DXC'
+    renders = 0
+    rerender({ width: 800, content: 'DXC' })
+    expect(result.current).toBe(7)
+    expect(renders).toBeLessThanOrEqual(4)          // the switch, the start, its one-step-down check and back: never 7 steps
+  })
+  it('without a remembered level (0) the row keeps the level it has, as before', () => {
+    let key = 'SPY'
+    need = 3
+    const { result, rerender } = renderHook((p) => useHarness({ ...p, startOnKeyChange: true, deferKey: key, startLevelFor: () => 0 }), { initialProps: { width: 800, content: 'SPY' } })
+    expect(result.current).toBe(3)
+    key = 'MSFT'
+    rerender({ width: 800, content: 'MSFT' })
+    expect(result.current).toBe(3)
+  })
+})
+
+// (2026-11-29, the per-press reads) the rested re-fit's futile step down is reported, and skipped when it is known
+describe('futile re-fits', () => {
+  it('a step down that clips is reported (onDescentFailed), and a known one is not tried again (no read)', () => {
+    need = 3
+    const failed = []
+    let known = false
+    const { result, rerender } = renderHook((p) => useHarness({ ...p, onDescentFailed: (l) => { failed.push(l); known = true }, skipRefit: () => known }), { initialProps: { width: 800, content: 'AAPL' } })
+    expect(result.current).toBe(3)
+    rerender({ width: 800, content: 'AAPL|x' })          // new content: its re-fit runs once it has rested
+    act(() => { vi.advanceTimersByTime(REFIT_REST_MS + 10) })
+    expect(failed).toEqual([3])                            // 3 -> 2 clipped -> back to 3, reported
+    rerender({ width: 800, content: 'AAPL|y' })           // (its commit reads once, as any content change does)
+    reads = 0
+    act(() => { vi.advanceTimersByTime(REFIT_REST_MS + 10) })
+    expect(reads).toBe(0)                                  // known futile: no step down, no read at the rest
+    expect(result.current).toBe(3)
+  })
+})
