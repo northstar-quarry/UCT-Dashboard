@@ -1,7 +1,8 @@
 // Research S4-3 (DRAFT; design C:/w/RESEARCH-S4-BROWSER-DESIGN.md): study.catalog + study.run.
 //  • registered ONLY when /config says `study: true` AND both kinds are served: otherwise the manifest is exactly as before;
 //  • study.run is localOnly (and in the server's LOCAL_ONLY_ACTIONS: qa/modelIsolation.test.jsx); study.catalog is not;
-//  • end to end (scripted gateway): the model plans study.catalog then study.run; the member sees the study; the outcome row
+//  • end to end (scripted gateway, planner v1, an armed admin): the request carries study.* AFTER its budgeted routing
+//    (option B 11-30: qa/capabilityRegression/plannerV1StudyOutsideBudget.test.jsx); the model plans study.catalog then study.run; the member sees the study; the outcome row
 //    carries only the rs: refs (S4-2); no member value reaches any model-bound request.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
@@ -52,10 +53,7 @@ describe('registered only when /config says study, with both kinds served', () =
   })
 })
 
-// The EXECUTOR path (the same one planner v2's steps run through: steps.js -> execute -> record -> outcomeOf), scripted
-// through the v1 transport's mock: the mock hands the ops straight to the executor. A real v1 server never returns these ops,
-// because v1 never offers a planner-v2-only domain (qa/capabilityRegression/plannerV1StudyExclusion.test.jsx).
-describe('end to end through the executor: catalog, then a study; the member sees it, the model never gets a value', () => {
+describe('end to end: catalog, then a study; the member sees it, the model never gets a value', () => {
   let envelopes, records, turnBodies
   beforeEach(async () => {
     envelopes = []; records = []; turnBodies = []
@@ -97,6 +95,10 @@ describe('end to end through the executor: catalog, then a study; the member see
         { action: 'study.run', target: b.context.stockData[0].ref, args: { plan } }] }))
     await say('NVDA revenue for the last 8 quarters')
     await waitFor(() => expect(records.some(r => r.outcomeData?.kind === 'answered')).toBe(true), { timeout: 6000 })
+    // option B: the v1 request offers study.* to this armed admin, appended at its END (after the budgeted routing)
+    const sent = JSON.parse(turnBodies[0]).capabilities.map(c => c.name)
+    expect(sent.slice(-2)).toEqual(['study.catalog', 'study.run'])
+    expect(sent.filter(n => n.startsWith('study.'))).toHaveLength(2)
     const row = records.find(r => r.outcomeData?.kind === 'answered')
     expect(row.outcomeData).toMatchObject({ actions: ['study.catalog', 'study.run'], local: true, study_refs: [REF] })
     expect(JSON.stringify(row.outcomeData.study_refs)).not.toContain(MEMBER_ONLY)

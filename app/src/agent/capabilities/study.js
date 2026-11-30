@@ -29,6 +29,15 @@ export function studyServed() {
   return Array.isArray(kinds) && kinds.includes(CATALOG_KIND) && kinds.includes(RUN_KIND)
 }
 
+/**
+ * The ARMED-ADMIN gate, read at REQUEST time (owner option B, 11-30): planner v1 appends the study capabilities after its
+ * budgeted routing (capabilities.js withOutsideBudget) only while this is true: /config still says `study` (a listed
+ * admin, S4-1) and both kinds are served. False on any error (a test's agentClient mock without these exports, too).
+ */
+export function studyArmed() {
+  try { return studyServed() === true } catch { return false }
+}
+
 const NO_TURN = "I couldn't run that: this needs the Agent's turn, which wasn't available."
 
 /** The member's view of one shown table (present.page: {columns: [{key, type, unit}], rows: [{key: value}]}). */

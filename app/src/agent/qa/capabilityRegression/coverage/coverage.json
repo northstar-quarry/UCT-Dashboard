@@ -26,7 +26,7 @@
     "applicable": 301
    },
    "receipt": {
-    "covered": 214,
+    "covered": 216,
     "applicable": 301
    },
    "refusal": {
@@ -14000,7 +14000,7 @@
     "routing": false,
     "args": true,
     "execution": true,
-    "receipt": false,
+    "receipt": true,
     "refusal": false,
     "permission": true,
     "undo": null,
@@ -14019,7 +14019,9 @@
     "execution": [
      "GW-S4.study-catalog-then-run"
     ],
-    "receipt": [],
+    "receipt": [
+     "GW-S4.study-catalog-then-run"
+    ],
     "refusal": [],
     "permission": [],
     "undo": [],
@@ -14047,7 +14049,7 @@
     "routing": false,
     "args": true,
     "execution": true,
-    "receipt": false,
+    "receipt": true,
     "refusal": false,
     "permission": true,
     "undo": null,
@@ -14066,7 +14068,9 @@
     "execution": [
      "GW-S4.study-catalog-then-run"
     ],
-    "receipt": [],
+    "receipt": [
+     "GW-S4.study-catalog-then-run"
+    ],
     "refusal": [],
     "permission": [],
     "undo": [],
