@@ -24639,6 +24639,140 @@
     "APPS",
     "GH"
    ]
+  },
+  {
+   "id": "cloud/46447376873-1/COV-def-m1-arrows",
+   "at": "2026-11-30T15:14:23+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RRR",
+    "HEPS",
+    "VRTS",
+    "VFC",
+    "WVE",
+    "GLIBA",
+    "DDOG",
+    "RDWR",
+    "SHEN",
+    "REZI",
+    "ABEV",
+    "HSAI",
+    "CNXN"
+   ],
+   "reused": [
+    "RRR",
+    "HEPS",
+    "VRTS",
+    "VFC",
+    "WVE",
+    "GLIBA",
+    "DDOG",
+    "RDWR",
+    "SHEN",
+    "REZI",
+    "ABEV",
+    "HSAI",
+    "CNXN"
+   ]
+  },
+  {
+   "id": "cloud/46447376873-1/COV-tf-def",
+   "at": "2026-11-30T15:14:23+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BCSF",
+    "DIN",
+    "CLSK",
+    "SDHC"
+   ],
+   "reused": [
+    "BCSF",
+    "DIN",
+    "CLSK",
+    "SDHC"
+   ]
+  },
+  {
+   "id": "cloud/46447376873-1/ACT-open-m1",
+   "at": "2026-11-30T15:14:23+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ETSY",
+    "EPAC",
+    "IBTA",
+    "TJX",
+    "RSVR",
+    "POR",
+    "ABCB",
+    "DSAC",
+    "ISSC",
+    "CNP",
+    "AD",
+    "LUNR",
+    "UWMC"
+   ],
+   "reused": [
+    "ETSY",
+    "EPAC",
+    "IBTA",
+    "TJX",
+    "RSVR",
+    "POR",
+    "ABCB",
+    "DSAC",
+    "ISSC",
+    "CNP",
+    "AD",
+    "LUNR",
+    "UWMC"
+   ]
+  },
+  {
+   "id": "cloud/46447376873-1/ACT-wlswitch-D",
+   "at": "2026-11-30T15:14:23+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CHH",
+    "MQ",
+    "NXRT",
+    "EH",
+    "SAR",
+    "MNSO",
+    "BKE",
+    "MKC",
+    "PRIM",
+    "CERT",
+    "WBTN",
+    "IMOS",
+    "FIX",
+    "HLMN",
+    "BOOT",
+    "LAZ",
+    "LXRX",
+    "WIX",
+    "BWAY"
+   ],
+   "reused": [
+    "CHH",
+    "MQ",
+    "NXRT",
+    "EH",
+    "SAR",
+    "MNSO",
+    "BKE",
+    "MKC",
+    "PRIM",
+    "CERT",
+    "WBTN",
+    "IMOS",
+    "FIX",
+    "HLMN",
+    "BOOT",
+    "LAZ",
+    "LXRX",
+    "WIX",
+    "BWAY"
+   ]
   }
  ]
 }
