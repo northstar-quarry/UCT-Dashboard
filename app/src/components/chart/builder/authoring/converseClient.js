@@ -144,6 +144,14 @@ export const ACCEPTS = Object.freeze(['note.by', 'offer'])
  */
 export const ACCEPTS_SCRIPT = 'script'
 
+/**
+ * ⭐ `saved_value` (2026-11-30): "what does my saved indicator ATR Extension say on NVDA" is handed back by the door
+ * as `saved_value: {indicator, ticker}` (`definition_conversation.saved_value_ask`), and the window answers it with
+ * the H15 capability's own answer (`definitionValue.answerValue`: G11's cells, its refusals, its proof line). Only a
+ * window that does so says it accepts one: `gateCtx.answersSavedValues === true` (the Create Indicator dock).
+ */
+export const ACCEPTS_SAVED_VALUE = 'saved_value'
+
 /** The bounds the server reads `addable` under (`definition_conversation.BUILT_INS_MAX`). */
 export const BUILT_INS_LIMITS = Object.freeze({ max: 40, maxChars: 64 })
 
@@ -167,7 +175,8 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
     message: String(message || ''),
     view,
     // ⭐⭐ (2026-11-29) a window that opens scripts also runs a JavaScript indicator (`jsScriptAnswer.settleJs`)
-    accepts: [...ACCEPTS, ...(gateCtx && gateCtx.showsScripts === true ? [ACCEPTS_SCRIPT, 'js'] : [])],
+    accepts: [...ACCEPTS, ...(gateCtx && gateCtx.showsScripts === true ? [ACCEPTS_SCRIPT, 'js'] : []),
+      ...(gateCtx && gateCtx.answersSavedValues === true ? [ACCEPTS_SAVED_VALUE] : [])],
     authoring: { assumptions: view.assumptions, openQuestions: view.openQuestions },
     snippets: boundedSnippets(snippets),
     chart: {
@@ -281,6 +290,7 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     ...dataGapOf(body),
     ...offerOf(body),
     ...scriptOf(body),
+    ...savedValueOf(body),
     // ⭐⭐ G5 — each assumption the door made, as the request that changes it (`assumptionFlips.flipsOf`)
     ...(flipsOf(body).length ? { flips: flipsOf(body) } : {}),
   }
@@ -384,6 +394,20 @@ export function offerOf(body) {
   if (!('inputs' in o)) return { offer: { kind: o.kind, indicator: o.indicator } }
   const inputs = offerInputs(o.inputs)
   return inputs ? { offer: { kind: o.kind, indicator: o.indicator, inputs } } : {}
+}
+
+/** The bounds the server reads a saved-value question under (`definition_conversation.SAVED_VALUE_NAME_MAX`). */
+export const SAVED_VALUE_LIMITS = Object.freeze({ maxName: 80, maxTicker: 12 })
+
+/** ⭐ 2026-11-30 — the saved indicator and the ticker a value question named, as the server sent them (the member's
+ *  words, unresolved: `definitionValue.answerValue` resolves and refuses by name). Anything else is none. */
+export function savedValueOf(body) {
+  const v = body && body.saved_value
+  if (!v || typeof v !== 'object' || typeof v.indicator !== 'string' || typeof v.ticker !== 'string') return {}
+  const indicator = v.indicator.trim()
+  const ticker = v.ticker.trim()
+  if (!indicator || !ticker || indicator.length > SAVED_VALUE_LIMITS.maxName || ticker.length > SAVED_VALUE_LIMITS.maxTicker) return {}
+  return { savedValue: { indicator, ticker } }
 }
 
 /** ⭐ F1: the share of today's allowance left (0 to 1) when the server sent one. */

@@ -39,7 +39,7 @@ from typing import Any, Dict, Literal, Optional, Union
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from api.middleware.auth_middleware import get_current_user_with_plan, is_paid_user, require_admin
 
@@ -840,8 +840,13 @@ def public_library(limit: int = 24, after: Optional[int] = None,
 
 
 class _ColumnsBody(BaseModel):
-    keys: list[str] = Field(default_factory=list, max_length=64)
-    syms: list[str] = Field(default_factory=list, max_length=2000)
+    """G11's request. ⛔ A MALFORMED REQUEST IS REFUSED BY NAME (422 naming the field), never answered: with both fields
+    defaulted and unknown fields ignored, ``{"keys": [...], "symbols": [...]}`` was a 200 whose every column had EMPTY
+    cells, an answer that reads as "no data" (live check 2026-11-30). Both fields are required and non-empty; any
+    other field is refused."""
+    model_config = ConfigDict(extra="forbid")
+    keys: list[str] = Field(min_length=1, max_length=64)
+    syms: list[str] = Field(min_length=1, max_length=2000)
 
 
 @router.get("/columns/catalog")

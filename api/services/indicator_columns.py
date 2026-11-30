@@ -291,25 +291,136 @@ def user_columns(row: Mapping[str, Any], outputs: Sequence[str], sym: str, *, no
 
 # ─── a table's request ───────────────────────────────────────────────────────
 
-def _label_of(row: Mapping[str, Any], output: str) -> str:
-    d = row.get("definition") or {}
-    name = str((d.get("meta") or {}).get("shortName") or (d.get("meta") or {}).get("name") or row.get("def_id"))
-    plots = [p for p in d.get("plots") or [] if isinstance(p, Mapping)]
-    if len(plots) <= 1:
-        return name
-    title = next((str(p.get("title") or p.get("key")) for p in plots if str(p.get("key")) == output), output)
-    return f"{name}: {title}"
+#: ⭐ 2026-11-30 (live check) -- THE LABELS, DERIVED HERE AND NOWHERE ELSE. Every surface that names a member's
+#: indicator column (the Screener's column picker and header, the Morning Wire's "Your indicator on today's picks"
+#: picker, the Compass's `definition.valueOn` answer) reads the catalog's or the cells' label, and both come from
+#: `labels_for`. Members read "ATR Extensio: ext", "Oops Reversa" twice and "Uncharted: out2" ... "out24" because this
+#: read `meta.shortName` first (the legend chip's abbreviation, cut at 12 characters MID-WORD) and a plot's `title` (a
+#: key no builder plot carries: a plot names itself in `label`), so it fell back to the raw key. Now:
+#:   * the indicator's NAME (`meta.name`; `shortName` only when it has none), whole, or cut at a WORD boundary with an
+#:     ellipsis past `NAME_MAX`, never mid-word;
+#:   * the plot's own `label` (then `title`); the key only when the definition gives nothing;
+#:   * two indicators with one name are told apart by when each was saved (then by their order), from the data.
+NAME_MAX = 40
+#: A table header's short label (the full label is the header's tooltip).
+SHORT_MAX = 18
+ELLIPSIS = "…"
+
+
+def shorten(text: Any, limit: int) -> str:
+    """``text`` whole when it fits in ``limit`` characters; else cut at the last WORD boundary that fits, with an
+    ellipsis. ⛔ Never mid-word: a first word longer than the limit is kept whole."""
+    s = " ".join(str(text or "").split())
+    if len(s) <= limit:
+        return s
+    head = s[:max(1, limit - 1) + 1]               # one past the room, so a word ending exactly there is kept
+    cut = head.rfind(" ")
+    kept = s[:cut] if cut > 0 else s.split(" ", 1)[0]
+    if kept == s:
+        return s
+    return kept.rstrip(" :,;-·") + ELLIPSIS
+
+
+def indicator_name(row: Mapping[str, Any]) -> str:
+    """What the member called the indicator: ``meta.name``, else ``meta.shortName``, else its id."""
+    meta = (row.get("definition") or {}).get("meta") or {}
+    for k in ("name", "shortName"):
+        v = meta.get(k)
+        if isinstance(v, str) and v.strip():
+            return " ".join(v.split())
+    return str(row.get("def_id") or "")
+
+
+def column_plots(definition: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+    """The plots a table may add as a column: every keyed plot but a level-lines guide."""
+    return [p for p in definition.get("plots") or []
+            if isinstance(p, Mapping) and p.get("key") and p.get("style") != "hlines"]
+
+
+def output_labels(definition: Mapping[str, Any]) -> Dict[str, str]:
+    """``{output key: its label}``: the plot's own ``label`` (then ``title``), the key only when it has neither. Two
+    outputs of one indicator with one label are told apart by their keys."""
+    raw: Dict[str, str] = {}
+    for p in column_plots(definition):
+        said = next((" ".join(str(p.get(k)).split()) for k in ("label", "title")
+                     if isinstance(p.get(k), str) and str(p.get(k)).strip()), "")
+        raw[str(p["key"])] = said or str(p["key"])
+    count: Dict[str, int] = {}
+    for v in raw.values():
+        count[v.casefold()] = count.get(v.casefold(), 0) + 1
+    return {k: (f"{v} ({k})" if count[v.casefold()] > 1 and v != k else v) for k, v in raw.items()}
+
+
+def _saved_words(created_at: Any, *, with_time: bool) -> str:
+    if isinstance(created_at, bool) or not isinstance(created_at, (int, float)) or created_at <= 0:
+        return ""
+    t = float(created_at) / (1000.0 if created_at > 1e11 else 1.0)          # seconds (or milliseconds)
+    from zoneinfo import ZoneInfo
+    d = datetime.fromtimestamp(t, ZoneInfo("America/New_York"))
+    day = f"{d.strftime('%b')} {d.day}, {d.year}"
+    return f"saved {day} {d.strftime('%H:%M')}" if with_time else f"saved {day}"
+
+
+def display_names(rows: Sequence[Mapping[str, Any]]) -> Dict[str, str]:
+    """``{def_id: the name its columns show}`` over ALL of a member's live indicators (``rows``, the store's order).
+    Two or more with one name each say when they were saved (the day, then the minute); when even that is one, their
+    order among them."""
+    named = [(str(r.get("def_id")), shorten(indicator_name(r), NAME_MAX), r.get("created_at"))
+             for r in rows if isinstance(r, Mapping) and r.get("def_id")]
+    groups: Dict[str, list] = {}
+    for item in named:
+        groups.setdefault(item[1].casefold(), []).append(item)
+    out: Dict[str, str] = {}
+    for same in groups.values():
+        if len(same) == 1:
+            out[same[0][0]] = same[0][1]
+            continue
+        for with_time in (False, True):
+            words = [_saved_words(c, with_time=with_time) for _d, _n, c in same]
+            if all(words) and len(set(words)) == len(words):
+                break
+        else:
+            words = [str(i + 1) for i in range(len(same))]
+        for (def_id, name, _c), w in zip(same, words):
+            out[def_id] = f"{name} ({w})"
+    return out
+
+
+def labels_for(row: Mapping[str, Any], name: Optional[str] = None) -> Dict[str, dict]:
+    """``{output key: {label, short, indicator, output}}`` for one of the member's indicators; ``name`` is its
+    display name (`display_names`; the indicator's own name, shortened, when not given). One output: the name alone;
+    many: ``<name>: <output label>``, with ``output`` the output's own label."""
+    name = name if name is not None else shorten(indicator_name(row), NAME_MAX)
+    outs = output_labels(row.get("definition") or {})
+    many = len(outs) > 1
+    out = {}
+    for k, said in outs.items():
+        label = f"{name}: {said}" if many else name
+        out[k] = {"label": label, "short": shorten(label, SHORT_MAX), "indicator": name,
+                  "output": said if many else None}
+    return out
+
+
+def _label_of(row: Mapping[str, Any], output: str, name: Optional[str] = None) -> dict:
+    """One output's labels (`labels_for`); an output the definition does not list reads as its key."""
+    got = labels_for(row, name).get(output)
+    if got:
+        return got
+    name = name if name is not None else shorten(indicator_name(row), NAME_MAX)
+    label = f"{name}: {output}"
+    return {"label": label, "short": shorten(label, SHORT_MAX), "indicator": name, "output": output}
 
 
 def columns_for(user_id: Any, keys: Sequence[str], syms: Sequence[str], *, now: Optional[float] = None,
                 reader: Optional[BarsReader] = None,
                 load: Optional[Callable[[Any, str], Optional[dict]]] = None) -> dict:
-    """``{key: {label, cells: {SYM: cell}}}`` for a table's indicator columns."""
+    """``{key: {label, short, cells: {SYM: cell}}}`` for a table's indicator columns.
+
+    ``load`` (tests): one definition by id. By default the member's live indicators are read ONCE
+    (``user_definitions.list_for_user``), so a column's label is told apart from another indicator of the same name
+    exactly as the catalog tells it (`display_names`)."""
     now = time.time() if now is None else now
     reader = reader or _read_bars
-    if load is None:
-        from api.services import user_definitions
-        load = user_definitions.get
     want_syms = [str(s).upper() for s in syms if str(s).strip()]
     want_syms = list(dict.fromkeys(want_syms))
     out: dict = {}
@@ -317,8 +428,23 @@ def columns_for(user_id: Any, keys: Sequence[str], syms: Sequence[str], *, now: 
     for key in keys:
         spec = parse_key(key)
         if spec is None:
+            # ⛔ refused BY NAME, never dropped: a key that is not a column key would otherwise answer nothing at all
+            shown = str(key)[:80]
+            out[str(key)] = {"label": shown, "short": shorten(shown, SHORT_MAX), "cells": {},
+                             "refused": refused(R_NOT_FOUND, f"{shown!r} is not an indicator column key "
+                                                             "(ind:u_<id>.<output> or ind:h:<address>)")}
             continue
         parsed.append((str(key), spec))
+    names: Dict[str, str] = {}
+    if load is None and any(spec["kind"] == "user" for _k, spec in parsed):
+        from api.services import user_definitions
+        live = list(user_definitions.list_for_user(user_id))
+        by_id = {str(r.get("def_id")): r for r in live}
+        names = display_names(live)
+        load = lambda _uid, def_id: by_id.get(def_id)              # noqa: E731
+    elif load is None:
+        from api.services import user_definitions
+        load = user_definitions.get
     by_def: Dict[str, List[str]] = {}
     for i, (key, spec) in enumerate(parsed):
         if i >= MAX_COLUMNS:
@@ -342,8 +468,16 @@ def columns_for(user_id: Any, keys: Sequence[str], syms: Sequence[str], *, now: 
         except ValueError:
             rows[def_id] = None
         row = rows[def_id]
+    if not names:
+        names = display_names([r for r in rows.values() if r is not None])
+    for def_id, ks in by_def.items():
+        row = rows[def_id]
         for k in ks:
-            out[k] = {"label": _label_of(row, parse_key(k)["output"]) if row else k, "cells": {}}
+            if row:
+                lab = _label_of(row, parse_key(k)["output"], names.get(def_id))
+                out[k] = {"label": lab["label"], "short": lab["short"], "cells": {}}
+            else:
+                out[k] = {"label": k, "short": shorten(k, SHORT_MAX), "cells": {}}
             if row is None:
                 out[k]["refused"] = refused(R_NOT_FOUND, "this indicator is not one of your saved indicators "
                                                          "(it may have been deleted)")
@@ -368,16 +502,20 @@ def columns_for(user_id: Any, keys: Sequence[str], syms: Sequence[str], *, now: 
 
 
 def catalog_for(user_id: Any) -> list:
-    """What the column picker offers: the member's live indicators (one entry per output) and the house ones."""
+    """What the column picker offers: the member's live indicators (one entry per output) and the house ones.
+
+    A member's entry also carries ``def_id``, ``indicator`` (the indicator's display name) and ``output`` (the
+    output's own label, or None for a one-output indicator), so a picker groups an indicator's outputs under its
+    name instead of listing them as unrelated entries."""
     from api.services import user_definitions
     out = []
-    for row in user_definitions.list_for_user(user_id):
-        d = row.get("definition") or {}
-        for p in d.get("plots") or []:
-            if not isinstance(p, Mapping) or not p.get("key") or p.get("style") == "hlines":
-                continue
-            out.append({"key": f"{KEY_PREFIX}{row['def_id']}.{p['key']}", "label": _label_of(row, str(p["key"])),
-                        "group": "Your indicators"})
+    live = list(user_definitions.list_for_user(user_id))
+    names = display_names(live)
+    for row in live:
+        for k, lab in labels_for(row, names.get(str(row.get("def_id")))).items():
+            out.append({"key": f"{KEY_PREFIX}{row['def_id']}.{k}", "label": lab["label"], "short": lab["short"],
+                        "group": "Your indicators", "def_id": row["def_id"], "indicator": lab["indicator"],
+                        "output": lab["output"]})
     for address, plot in _house_plots().items():
         out.append({"key": f"{KEY_PREFIX}h:{address}", "label": plot["label"], "group": "UCT indicators"})
     return out
