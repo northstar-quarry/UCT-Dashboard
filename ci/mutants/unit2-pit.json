@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Unit 2 point in time: a formula reads UCT's own 45 breadth, regime and sentiment series as UCT published them (/api/bars/<symbol>?pit=1, api/services/breadth_published.py): only a collector row written on its session, never a backfilled, reconstructed or model-rebuilt value; the Exposure Rating only as the Morning Wire published it; UCTHS says it has no published record; before the first published session the read is empty and its sentence names where its history begins.",
+ "mutants": [
+  {
+   "id": "P1",
+   "mutant": "a row written weeks after its session (a backfill) reads as published",
+   "file": "api/services/breadth_published.py",
+   "from": "    return bool(stamp) and nxt is not None and stamp <= nxt",
+   "to": "    return bool(stamp)",
+   "rail": "python -m pytest -q -x -p no:warnings tests/test_breadth_published.py",
+   "expectRed": "recorded_live"
+  },
+  {
+   "id": "P2",
+   "mutant": "a row marked reconstructed is placed",
+   "file": "api/services/breadth_published.py",
+   "from": "    if not row.get(\"_live\") or row.get(\"_reconstructed\"):",
+   "to": "    if not row.get(\"_live\"):",
+   "rail": "python -m pytest -q -x -p no:warnings tests/test_breadth_published.py",
+   "expectRed": "2026-08-21"
+  },
+  {
+   "id": "P3",
+   "mutant": "the Exposure Rating no longer asks its owner whether a rating was published",
+   "file": "api/services/breadth_published.py",
+   "from": "    if metric == \"uct_exposure\" and not uxm.is_published_rating(row):",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -x -p no:warnings tests/test_breadth_published.py",
+   "expectRed": "test_uctexp"
+  },
+  {
+   "id": "P4",
+   "mutant": "a rating dated before the current formula was published counts as published",
+   "file": "api/services/breadth_uct_exposure_model.py",
+   "from": "    return str(row.get(\"date\") or \"\")[:10] >= CUTOVER",
+   "to": "    return True",
+   "rail": "python -m pytest -q -x -p no:warnings tests/test_breadth_published.py",
+   "expectRed": "test_uctexp"
+  },
+  {
+   "id": "P5",
+   "mutant": "a rating the rebuilt model filled counts as published",
+   "file": "api/services/breadth_uct_exposure_model.py",
+   "from": "    if not isinstance(row, dict) or row.get(MARK) or row.get(\"_reconstructed\"):",
+   "to": "    if not isinstance(row, dict) or row.get(\"_reconstructed\"):",
+   "rail": "python -m pytest -q -x -p no:warnings tests/test_breadth_published.py",
+   "expectRed": "one_predicate"
+  },
+  {
+   "id": "P6",
+   "mutant": "UCTHS stops saying it has no record of the score it published",
+   "file": "api/services/breadth_published.py",
+   "from": "    if metric in NO_PUBLISHED_RECORD:",
+   "to": "    if not NO_PUBLISHED_RECORD:",
+   "rail": "python -m pytest -q -x -p no:warnings tests/test_breadth_published.py",
+   "expectRed": "test_ucths"
+  },
+  {
+   "id": "P7",
+   "mutant": "the route serves the chart's reconstructed history to a pit=1 read",
+   "file": "api/routers/bars.py",
+   "from": "    if isinstance(pit, int) and pit == 1:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -x -p no:warnings tests/test_breadth_published.py",
+   "expectRed": "test_the_route"
+  },
+  {
+   "id": "P8",
+   "mutant": "a formula's read of a UCT series asks the chart's history (no pit=1)",
+   "file": "app/src/components/chart/engine/secondaryBars.js",
+   "from": "    + (PUBLISHED_ONLY_SYMBOLS.has(s) ? '&pit=1' : '')",
+   "to": "    + ''",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/publishedOnlyReads.test.js",
+   "expectRed": "pit=1"
+  },
+  {
+   "id": "P9",
+   "mutant": "the chart's answer primes the published read",
+   "file": "app/src/components/chart/engine/secondaryBars.js",
+   "from": "  if (wire.spec || PUBLISHED_ONLY_SYMBOLS.has(String(symbol || '').trim().toUpperCase())) return _cache.get(url) || null",
+   "to": "  if (wire.spec) return _cache.get(url) || null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/publishedOnlyReads.test.js",
+   "expectRed": "never primes"
+  },
+  {
+   "id": "P10",
+   "mutant": "the history sentence drops where the published history begins and why",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    + `${r && r.historyBegins && typeof r.historyFrom === 'string' && r.historyFrom ? `, ${r.historyFrom}` : ''}; the next update is due by `",
+   "to": "    + `; the next update is due by `",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/publishedOnlyReads.test.js",
+   "expectRed": "names where"
+  }
+ ]
+}

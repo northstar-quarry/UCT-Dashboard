@@ -245,7 +245,7 @@ GAP_RUN = {"5": 3, "1": 5}
 GAP_VOL_SHARE = float(os.environ.get("RESEAL_GAP_VOL_SHARE", "0.02"))
 
 
-def _assess(sym: str, tf: str, lo: int, hi: int, got: list) -> dict:
+def _assess(sym: str, tf: str, lo: int, hi: int, got: list, defer_last: bool = True) -> dict:
     """READ-ONLY: what the reconcile does to one series' own tf over [lo, hi), given the vendor's aligned bars `got`.
     The plan reports it; `_one` applies it from the same numbers.
     {stored, diff (replace), delete, deferred (lacking in the last session: kept, the seal stops before it),
@@ -288,8 +288,10 @@ def _assess(sym: str, tf: str, lo: int, hi: int, got: list) -> dict:
                 refuse = f"lacking volume {v} is over {GAP_VOL_SHARE:.0%} of session {d_}'s {vol.get(d_, 0)}"
                 break
     last = _ymd(int(hi) - 1)
-    deferred = [t for t in lacking if _ymd(t) == last]
-    delete = [t for t in lacking if _ymd(t) != last]
+    # the backfill defers the last session (the vendor may still be finalising it); the settle reconciles exactly that
+    # session, AFTER its own settled clock, under its ratio guard (`bars_live_store._settle_reconcile`)
+    deferred = [t for t in lacking if defer_last and _ymd(t) == last]
+    delete = [t for t in lacking if not (defer_last and _ymd(t) == last)]
     return {"stored": stored, "diff": diff, "delete": delete, "deferred": deferred, "outside_kept": outside,
             "refuse": refuse}
 
@@ -333,6 +335,25 @@ def _log_changes(sym: str, tf: str, before: dict, keys, reason: str) -> int:
         c.executemany("INSERT INTO reseal_changes(sym, tf, ts, o, h, l, c, v, reason, at) "
                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
         c.commit()
+    return len(rows)
+
+
+def _log_in_txn(c, sym: str, tf: str, before: dict, keys, reason: str) -> int:
+    """`_log_changes` on the CALLER's open transaction (no lock taken, no commit): the undo rows land atomically with
+    the change they describe (review of #3354, P3). The cap holds as the backstop: raising rolls the caller back."""
+    now = time.time()
+    rows = [(sym.upper(), str(tf), int(k), *before[int(k)][1:6], reason, now) if int(k) in before
+            else (sym.upper(), str(tf), int(k), None, None, None, None, None, "insert", now) for k in keys]
+    if not rows:
+        return 0
+    c.execute(_CHANGES_DDL)
+    c.execute(_CHANGES_IDX)
+    g = globals()                                    # the reservations (#3360) where present
+    others = max(0, int(g.get("_reserved", 0)) - int(getattr(g.get("_mine"), "n", 0) or 0))
+    if _changes_held(c) + len(rows) > CHANGES_MAX - others:
+        raise UndoLogFull(f"the reseal undo log holds {CHANGES_MAX}: trim it (trim_changes) before more changes")
+    c.executemany("INSERT INTO reseal_changes(sym, tf, ts, o, h, l, c, v, reason, at) "
+                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
     return len(rows)
 
 
