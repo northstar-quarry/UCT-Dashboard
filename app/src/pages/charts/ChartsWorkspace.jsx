@@ -554,6 +554,22 @@ function placeReturningWidgets(boardWidgets, returning) {
   return widgets
 }
 
+// "Move into another widget's tabs" (handleFloatWidgetToTab), PURE: the source widget's base definition ({ type, color,
+// opts }) joins the target as a new widget tab (shown), the target keeps its cell, and the source leaves the board. The
+// widgets come back unclamped (the caller's writer clamps), or null when either is missing or they are the same widget.
+// Any widget id works, floating or on the grid: UCT Agent plans its merge with this same function (agentWidgetOpsRef
+// .mergeTab), which does not depend on FLOAT_BUTTON_ON.
+export function mergeWidgetIntoTab(widgets, srcId, targetId) {
+  if (srcId === targetId) return null
+  const src = widgets.find(w => w.id === srcId)
+  const target = widgets.find(w => w.id === targetId)
+  if (!src || !target) return null
+  const nextTarget = addWidgetTab(target, { type: src.type, color: src.color, opts: src.opts })
+  return widgets
+    .filter(w => w.id !== srcId)
+    .map(w => (w.id === targetId ? { ...nextTarget, x: w.x, y: w.y, w: w.w, h: w.h } : w))
+}
+
 // The on-drop re-pack (the moved widget keeps its slot, every other widget re-tiles around it,
 // biggest first, strictly inside the grid) lives in ./repackAroundMoved.js so a board can use it
 // without loading this module. Re-exported here: existing imports of it from this file hold.
@@ -3486,15 +3502,10 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     if (floatId === targetId) return
     setFloatingWidgetIds(prev => prev.filter(x => x !== floatId))
     setLayout(prev => {
-      const src = prev.widgets.find(w => w.id === floatId)
-      const target = prev.widgets.find(w => w.id === targetId)
-      if (!src || !target) return prev
       // Move the source widget's base definition in as a new tab of the target,
       // then delete the source (it now lives inside the target's tab group).
-      const nextTarget = addWidgetTab(target, { type: src.type, color: src.color, opts: src.opts })
-      const widgets = prev.widgets
-        .filter(w => w.id !== floatId)
-        .map(w => (w.id === targetId ? { ...nextTarget, x: w.x, y: w.y, w: w.w, h: w.h } : w))
+      const widgets = mergeWidgetIntoTab(prev.widgets, floatId, targetId)
+      if (!widgets) return prev
       const next = { ...prev, widgets: clampWidgetsToRows(widgets) }
       scheduleSave(next)
       return next
@@ -4433,6 +4444,10 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       return { ok: board !== false && groups !== false && !conflict, conflict, reason: conflict ? 'conflict' : (board === false || groups === false ? 'not-saved' : null) }
     },
     remove: handleRemoveWidget, color: handleColorChange, cancelPending: cancelPendingAdd,
+    // Owner 2026-11-30 ("Float merge: YES"): "move this widget into that widget's tabs" for a widget ON THE GRID, computed
+    // (pure) by the float header's own merge (mergeWidgetIntoTab); the Agent writes it through applyBoard below. Floating
+    // itself is NOT offered here while FLOAT_BUTTON_ON is off.
+    mergeTab: (widgets, srcId, targetId) => mergeWidgetIntoTab(widgets, srcId, targetId),
     // ── arrangement (UCT Agent, Batch 5): the board's OWN geometry rules and writer ──
     grid: () => ({ cols: GRID_COLS, rows: FIXED_ROWS }),
     minOf: (w) => ({ minW: WIDGET_DEFAULTS[w?.type]?.minW || 2, minH: WIDGET_DEFAULTS[w?.type]?.minH || 3 }),
@@ -4611,6 +4626,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       repack: (ws, id, rect) => agentWidgetOpsRef.current.repack(ws, id, rect),
       resize: (ws, id, rect, handle) => agentWidgetOpsRef.current.resize(ws, id, rect, handle),
       themeAll: (ws, themeId) => agentWidgetOpsRef.current.themeAll(ws, themeId),
+      mergeTab: (ws, srcId, targetId) => agentWidgetOpsRef.current.mergeTab(ws, srcId, targetId),
       applyBoard: (p) => agentWidgetOpsRef.current.applyBoard(p),
       // link groups E-H are offered only while CHARTS_EXTRA_GROUPS_ENABLED is on (the colour dot's own rule)
       extraGroups: () => extraGroupsOnRef.current === true,
