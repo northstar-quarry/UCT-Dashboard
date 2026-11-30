@@ -29,7 +29,10 @@ MODEL-ISOLATED (ADR-005; when in doubt, isolate): the totals are derived from UC
 (docs/terminal-research/09-security-licensing-cost/licensing-register.md, rows T-25 and T-26: the stored options
 tape, and the analytics derived from it, whose action reads "Keep member-gated; never public"). No row of that
 register names the tide by day, and no row clears these figures for a model provider (row T-14, AI processing of the
-vendor's numbers, is restricted and names none of them). Shown to the member only; the capability is local-only.
+vendor's numbers, is restricted and names none of them).
+⚰️ That was the class when this kind was written: T-14 is owner-authorized LA (2026-11-29); this kind stays isolated
+until its own per-source PR under ADR-005's amendment.
+Shown to the member only; the capability is local-only.
 """
 from __future__ import annotations
 

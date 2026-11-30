@@ -777,7 +777,7 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     row = lambda r: next(ln for ln in register.splitlines() if ln.startswith(f"| {r} |"))      # noqa: E731
     assert row("T-04").startswith("| T-04 | Member display — D/W/M history") and "| **R** |" in row("T-04")
     assert row("T-09").startswith("| T-09 | Storage — `bars.db`") and "| **R** |" in row("T-09")
-    assert row("T-14").startswith("| T-14 | AI processing — Massive numbers into Claude") and "| **R** |" in row("T-14")
+    assert row("T-14").startswith("| T-14 | AI processing — Massive numbers into Claude") and "| **LA** (was **R**; owner-authorized 2026-11-29, Option 2) |" in row("T-14")
     assert row("T-71").startswith("| T-71 | Member display — intraday + daily bars **fallback**") and "| **X** |" in row("T-71")
     assert row("T-28").startswith("| T-28 | Member display — options chain + Greeks + IV") and "| **R** |" in row("T-28")
     assert row("T-34").startswith("| T-34 | Member display — analyst estimates, grades, price targets, consensus") and "| **R** |" in row("T-34")
@@ -786,7 +786,7 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     assert row("T-48").startswith("| T-48 | Member display — float / short float / short ratio / short interest")
     assert row("T-52").startswith("| T-52 | Member display — earnings-calendar past-day backfill") and "IPO calendar" in row("T-52")
     assert row("T-53").startswith("| T-53 | Derived analytics — earnings-intel rollups") and "| **R** |" in row("T-53")
-    assert row("T-54").startswith("| T-54 | AI processing — Finnhub fields in Compass / AI Search tool packs") and "| **R** |" in row("T-54")
+    assert row("T-54").startswith("| T-54 | AI processing — Finnhub fields in Compass / AI Search tool packs") and "| **LA** (was **R**; owner-authorized 2026-11-29, Option 2) |" in row("T-54")
     assert row("T-82").startswith("| T-82 | All seven uses — CFTC Commitments of Traders") and "grounding gate" in row("T-82")
     assert row("T-93").startswith("| T-93 | Member display — FINRA **short interest** per ticker") and "| **LA** |" in row("T-93")
     t99, t104, t105 = row("T-99"), row("T-104"), row("T-105")
@@ -805,6 +805,8 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     for m, cited in cites.items():                                     # each adapter says which rows, and claims no more
         doc = " ".join(m.__doc__.split())
         assert "licensing-register.md" in doc and "MODEL-ISOLATED (ADR-005; when in doubt, isolate)" in doc, m.KIND
+        # licensing Option 2 (owner, 2026-11-29): a cited AI row says it is owner-authorized, and the kind stays isolated
+        assert not re.search(r"\bT-(?:14|44|54)\b", doc) or "owner-authorized LA (2026-11-29); this kind stays isolated until its own per-source PR under ADR-005's amendment." in doc, m.KIND
         assert set(re.findall(r"T-\d+", doc)) == set(cited), m.KIND
         assert "for a model provider" in doc and "Shown to the member only; the capability is local-only." in doc, m.KIND
     assert "Nothing else reads it yet (no AI lane, no export, no external publication)" in " ".join(cfr.__doc__.split())
