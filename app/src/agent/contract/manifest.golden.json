@@ -6147,17 +6147,28 @@
    "name": "chartSetup.copyLook",
    "domain": "chartSetup",
    "target": "chart",
-   "summary": "Make ONE chart look like another chart on the board: it takes the other chart's colors, theme, chart type, scale and display settings. Its own indicators, comparisons and timeframe menu stay exactly as they are. Shown as a proposal first; Undo puts the old look back.",
-   "hints": "target = the chart that CHANGES; from = the ref of the chart to copy the look FROM. \"Make the left chart look like the right one\" → target = left, from = right.",
+   "summary": "Make ONE chart look like another chart on the board (its colors, theme, chart type, scale and display settings; its own indicators, comparisons and timeframe menu stay). to = \"all\": that look onto EVERY other chart in the layout, as Chart Settings → \"Apply to all charts\". Shown as a proposal first, naming each chart; Undo puts the old look back.",
+   "hints": "target = the chart that CHANGES; from = the ref of the chart to copy the look FROM. \"Make the left chart look like the right one\" → target = left, from = right. to = null. to = \"all\" ONLY when the member asks for every / all (other) charts (\"make all my charts look like this one\"): then target = from = the chart whose look is copied.",
    "args": {
     "type": "object",
     "properties": {
      "from": {
       "type": "string"
+     },
+     "to": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "all",
+       null
+      ]
      }
     },
     "required": [
-     "from"
+     "from",
+     "to"
     ],
     "additionalProperties": false
    },
