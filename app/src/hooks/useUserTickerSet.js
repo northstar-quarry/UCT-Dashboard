@@ -25,11 +25,17 @@ import { useFlagged } from './useFlagged'
 /** The member's OWN watchlists with their items. ONE key for the app shell (LogoPrewarm), the
  *  catalyst table's star and the Terminal's watchlist marks (components/terminal/
  *  WatchMarksProvider), so they share one SWR cache entry and one request. */
-export const USER_LISTS_URL = '/api/watchlists?include_prebuilt=0'
+import { USER_LISTS_URL, noteUserListsAnswer } from '../lib/userListsUrl'
+export { USER_LISTS_URL }
 
 /** The shell's fetcher for that key: a refused read answers `[]`, so a signed-out or failed read
  *  costs the marks and nothing else. */
-export const userListsFetcher = (url) => fetch(url).then((r) => (r.ok ? r.json() : []))
+export const userListsFetcher = (url) => fetch(url).then((r) => {
+  if (!r.ok) return []
+  // ⭐ (2026-11-29, 3C) an OK answer is announced (lib/userListsUrl.js): the page's /charts boot seeds the board's
+  // watchlists' first quotes from this one read instead of asking the lists again. A refused read's [] is not one.
+  return r.json().then((j) => { if (Array.isArray(j) && url === USER_LISTS_URL) noteUserListsAnswer(j); return j })
+})
 
 /** Pure: the watchlist rows in whatever sits under that key. The route answers a bare array.
  *  ⚠️ The Terminal's MON panel (pages/terminal/panels/WatchlistPanel.jsx) reads the SAME key

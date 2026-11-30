@@ -3,7 +3,7 @@
 // and live prices as the Watchlist widget (owner 11-28: "looks the same as our watchlist").
 // The scan's criteria are its first-open columns (scanColumns.js).
 import { useCallback, useEffect, useId, useMemo } from 'react'
-import useSWR from 'swr'
+import useMobileSWR from '../../../hooks/useMobileSWR'
 import Watchlists from '../../Watchlists'
 import UIcon from '../../../components/ui/UIcon'
 import { ChartsSymContext } from '../ChartsSymContext'
@@ -40,7 +40,9 @@ export default function ScreenScanResults({ scanKey, scanName, spec, metaByKey, 
   const crit = useMemo(() => criteriaColumns(spec, metaByKey || {}), [spec, metaByKey])
   const fetchCols = useMemo(() => columnsToFetch(crit), [crit])
   const key = useMemo(() => (spec ? ['scan-run', specKey(spec), fetchCols.join(',')] : null), [spec, fetchCols])
-  const { data, error, mutate, isValidating } = useSWR(key, async () => {
+  // the shared polling hook (hooks/pollingSites.rail.test.js): the same interval on a desktop, halved on touch, paused
+  // while the tab is hidden; revalidateOnFocus stays off as before
+  const { data, error, mutate, isValidating } = useMobileSWR(key, async () => {
     const body = { filters: spec.filters || [], rank: spec.rank || undefined, logic: spec.logic || undefined, sort: spec.sort || undefined, view: spec.view || 'overview', page_size: MAX_ROWS }
     try {
       return await runScan({ ...body, columns: fetchCols.length ? ['ticker', ...fetchCols] : undefined })

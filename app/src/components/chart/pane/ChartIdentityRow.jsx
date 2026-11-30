@@ -1,6 +1,6 @@
 import SymbolSearch from '../SymbolSearch'
 import ChartDayGain from '../../../pages/charts/widgets/ChartDayGain'
-import FixedFigures from '../../../pages/charts/widgets/FixedFigures'
+import FixedFigures, { SizerText } from '../../../pages/charts/widgets/FixedFigures'
 import { stickyShape } from '../../../pages/charts/widgets/fixedFiguresShape'
 import ChartMarketClock from '../../../pages/charts/widgets/ChartMarketClock'
 
@@ -136,7 +136,7 @@ export default function ChartIdentityRow({
         ) : showChange && (dayGain ? (
           <span className={styles.chartDayGain} data-day-gain={dayGain.up ? 'up' : 'down'} style={{ color: dayGain.up ? dayGainColors.up : dayGainColors.down }}>
             {/* (2026-11-29, zero shifts) in its reserved width, like ChartDayGain's (widgets/FixedFigures.jsx) */}
-            <FixedFigures sizer={<>+{stickyShape(`${sym}|idxAbs`, dayGain.abs)} (+{stickyShape(`${sym}|idxPct`, dayGain.pct)}%)</>}>
+            <FixedFigures sizer={<SizerText t={`+${stickyShape(`${sym}|idxAbs`, dayGain.abs)} (+${stickyShape(`${sym}|idxPct`, dayGain.pct)}%)`} />}>
               {dayGain.up ? '+' : ''}{dayGain.abs.toFixed(2)} ({dayGain.up ? '+' : ''}{dayGain.pct.toFixed(2)}%)
             </FixedFigures>
           </span>
