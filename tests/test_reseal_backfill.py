@@ -861,3 +861,5 @@ def test_the_split_helper_needs_a_dominant_constant_factor():
     novol = [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.0 / 8, "v": 100}) for t in range(30)]
     assert rb.split_basis(novol) == 0.0                            # the price moved, the volume did not: not a split
     assert rb.split_basis(rows[:5]) == 0.0                         # too few rows to call it
+    close_only = [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.01, "v": 100}) for t in range(30)]
+    assert rb.split_basis(close_only) == 0.0                       # many genuine small diffs (k ~ 1) are no split
