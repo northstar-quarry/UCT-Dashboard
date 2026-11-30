@@ -11,7 +11,7 @@
 //   AS9 (review S1) a seeded admin opens no admin-only page and gets no maintenance bypass until /me confirms
 //   AS10 (review S2) sign-out forgets the member on the device BEFORE its request (a held request, a closed tab)
 //   AS11 (review S3) only id, display name and role of the member are kept; an unverified member is not kept
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act, screen } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
@@ -35,8 +35,8 @@ const res = (data, status = 200) => ({ ok: status < 400, status, headers: { get:
 const settle = async () => { await act(async () => { for (let i = 0; i < 10; i++) { await new Promise((r) => setTimeout(r, 5)) } }) }
 const pending = () => new Promise(() => {})
 
-const S = { seen: null }
-function Probe() { const a = useAuth(); useEffect(() => { S.seen = a }); return <div data-testid="page">page as {a.user?.id ?? 'nobody'}</div> }
+const S = { seen: null, commits: [] }
+function Probe() { const a = useAuth(); useEffect(() => { S.seen = a }); useLayoutEffect(() => { S.commits.push(a.user?.id ?? null) }); return <div data-testid="page">page as {a.user?.id ?? 'nobody'}</div> }
 function boot(meAnswer, { maintenance = pending(), path = '/charts', logoutAnswer = null } = {}) {
   vi.stubGlobal('fetch', vi.fn((url) => {
     const u = String(url)
@@ -134,7 +134,7 @@ describe('a warm reload renders the held member while /me is out', () => {
     const r = kept()
     expect(r.data.user.id).toBe('A')
     expect(r.data.subscription).toBeUndefined()
-    expect(r.data.trial).toBeUndefined()
+    expect(r.data.trial, 'a bare trial flag only (re-review W1)').toEqual({ active: false })
     expect(r.data.billing).toBeUndefined()
   })
 
@@ -213,5 +213,42 @@ describe('a warm reload renders the held member while /me is out', () => {
     localStorage.setItem('uct.boardSnapshot', '1')
     writeAuthSnapshot(me('U', { verified: false }))
     expect(localStorage.getItem(AUTH_SNAPSHOT_KEY)).toBeNull()
+  })
+})
+
+describe('the window across loads (re-review W1)', () => {
+  it('AS12 seed, /me 503, a reload 3 min later with /me still failing: the splash, not the seeded page', async () => {
+    keep('A')
+    boot(() => Promise.resolve(res({}, 503)))
+    await settle()
+    expect(screen.queryByTestId('page')?.textContent, 'NON-VACUITY: the first load is seeded').toBe('page as A')
+    expect(Number.isFinite(kept().failedSince), 'the failed /me was not noted in the record').toBe(true)
+    cleanup()
+    // the reload, 3 minutes on: the record says the window is spent
+    const rec = kept()
+    localStorage.setItem(AUTH_SNAPSHOT_KEY, JSON.stringify({ ...rec, failedSince: Date.now() - 3 * 60_000 }))
+    await loadModules()
+    S.commits.length = 0
+    boot(() => Promise.resolve(res({}, 503)))
+    await settle()
+    expect(S.commits, 'a reload committed the seeded page (even for one frame)').toEqual([])
+    expect(screen.queryByTestId('page'), 'a reload seeded a fresh window').toBeNull()
+    expect(screen.getByText(/signing you in/i)).toBeTruthy()
+    expect(kept(), 'the record must stay for a later good answer').not.toBeNull()
+  })
+
+  it('AS13 a definitive answer clears the failure note; a trial member is seeded paid (a bare trial flag)', async () => {
+    keep('A')
+    const rec = kept()
+    localStorage.setItem(AUTH_SNAPSHOT_KEY, JSON.stringify({ ...rec, failedSince: Date.now() - 10_000 }))
+    boot(Promise.resolve(res({ ...me('A'), plan: 'free', trial: { active: true, days_left: 3 } })))
+    await settle()
+    expect(kept().failedSince, 'the answer left the failure note').toBeUndefined()
+    expect(kept().data.trial).toEqual({ active: true })
+    cleanup()
+    await loadModules()
+    boot(pending())
+    await settle()
+    expect(S.seen.isPaid, 'a trial member\'s seed is not paid (the paywall would flash)').toBe(true)
   })
 })

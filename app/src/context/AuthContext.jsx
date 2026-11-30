@@ -8,7 +8,7 @@ import { setRecoveryAuthCheck } from '../lib/recoveryRegistry'
 import { publishPrefsUser } from '../lib/prefsSession'
 import { noteBootUser, setSignedInHint, takeBootMe } from '../lib/bootFetch'
 import { clearBoardSnapshot, reconcileBoardSnapshot } from '../lib/boardSnapshot'
-import { readAuthSnapshot, writeAuthSnapshot, clearAuthSnapshot, AUTH_PROVISIONAL_RETRY_MS, AUTH_PROVISIONAL_MAX_MS } from '../lib/authSnapshot'
+import { readAuthSnapshot, writeAuthSnapshot, clearAuthSnapshot, noteAuthSeedFailure, authSeedWindowLeft, AUTH_PROVISIONAL_RETRY_MS } from '../lib/authSnapshot'
 import { clearCachedDefinitions } from '../lib/userDefsForget'
 import { readFeatureStatus } from '../components/featureStatus/featureStatus'
 import { readResearchDepth } from '../pages/research/depth/researchDepthFlags'
@@ -264,6 +264,7 @@ export function AuthProvider({ children }) {
   // clears the member (AuthGuard: /login), another member's answer replaces it, a transient failure keeps it and asks again.
   const [authProvisional, setAuthProvisional] = useState(false)
   const provisionalRef = useRef(false)
+  const seededAtRef = useRef(0)
 
   // Mirror of `user` for fetchUser's transient branch. fetchUser is a stable
   // useCallback([]) — reading the `user` state inside it would be a stale
@@ -288,6 +289,8 @@ export function AuthProvider({ children }) {
     // The backend did not ANSWER (>=500, or fetch threw). Distinct from a
     // 401/403, which is the backend answering "no".
     const transientFailure = () => {
+      // (re-review of #3518, W1) a seeded page's failed /me starts the window's clock in the record: a reload sees it
+      if (provisionalRef.current) noteAuthSeedFailure()
       if (!userRef.current) {
         // Initial load: we don't KNOW yet — flag it rather than committing
         // user=null-as-logged-out.
@@ -363,12 +366,14 @@ export function AuthProvider({ children }) {
     const data = readAuthSnapshot()
     if (!data?.user) return
     provisionalRef.current = true
+    seededAtRef.current = Date.now()
     publishPrefsUser(data.user.id)
     // a record is only ever written for a member who may enter (lib/authSnapshot.js): the verification state is not kept
     data.user = { ...data.user, email_verified: true }
     setUser(data.user)
     setPlan(data.plan)
     setAnnualAvailable(false)
+    setTrial(data.trial?.active ? { active: true } : null)
     try { applyServerFlags(data) } catch { /* a flag the seed cannot carry stays at its default */ }
     setAuthProvisional(true)
     setLoading(false)
@@ -383,13 +388,15 @@ export function AuthProvider({ children }) {
     if (!authProvisional) return undefined
     const t = setTimeout(() => {
       if (!provisionalRef.current) return
+      // a /me that hung the whole window (no failure to note) spends it too, from the seed: a reload does not seed again
+      noteAuthSeedFailure({ now: seededAtRef.current })
       provisionalRef.current = false
       setAuthProvisional(false)
       setUser(null)
       setPlan('free')
       setAuthTransient(true)
       setSeedEnded(true)
-    }, AUTH_PROVISIONAL_MAX_MS)
+    }, authSeedWindowLeft())
     return () => clearTimeout(t)
   }, [authProvisional])
   // a seeded member whose /me could not answer (a deploy, a blip): asked again until it does, the seed kept meanwhile;
