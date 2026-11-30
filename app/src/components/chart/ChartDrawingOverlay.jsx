@@ -409,11 +409,22 @@ export default function ChartDrawingOverlay({
                              //   preventDefault Escape/Ctrl+Z/Ctrl+V app-wide, ×N cells.
   quickBarInset = 10,        // px above the chart's bottom edge for the touch quick-action
                              //   bar — the phone shell raises it above its docked draw bar.
+  // ⛔ (review of #3517, F1) THE OVERLAY STAYS MOUNTED ACROSS A FLIP (StockChart), SO ITS GESTURES MUST NOT. `gestureKey`
+  // names what the drawings belong to (the chart's symbol + timeframe): when it moves, every gesture in progress (the
+  // pending points of a placement, a drag or handle adjust, a text edit, the selection, the menus) is dropped, so
+  // nothing begun on one symbol is completed, moved or saved on the next. `inert` (the bars=null gap of a flip, where the
+  // overlay still holds the LAST symbol's bars while add/update already write to the NEXT symbol's store): the overlay
+  // takes no pointer and no key, and resets as it enters.
+  gestureKey = null,
+  inert = false,
 }) {
   // the board this overlay's chart sits on (board keep-alive, boardVisibility.js): a hidden layer board answers no key
   const boardVisibility = useContext(BoardVisibilityContext)
   const boardVisibilityRef = useRef(boardVisibility)
   boardVisibilityRef.current = boardVisibility
+  // (review of #3517, F1) a flip's gap: every handler below answers nothing while it holds
+  const inertRef = useRef(inert)
+  inertRef.current = inert
   // ⭐ ONE TIME BASE (drawingTimeBase.js): every numeric point time this overlay reads or writes is
   // RAW UNIX — the raw bars' own `t`. Legacy Agent points (chart time) are re-expressed on the way in;
   // every write is stamped `tb:'unix'`; LWC (keyed by CHART time) is only ever asked via pointChartTime.
@@ -1985,6 +1996,7 @@ export default function ChartDrawingOverlay({
     if (!hasHover) return
     const onMove = (e) => {
       const g = hoverGuardRef.current
+      if (inertRef.current) return
       // A tool is armed → overlay already interactive; mid-drag → don't re-hit-test
       // (would fight the drag and could flip pointerEvents out from under it).
       if (g.activeTool || g.isDragging) return
@@ -2017,6 +2029,7 @@ export default function ChartDrawingOverlay({
     const canvas = canvasRef.current
     if (!canvas) return
     const onCtx = (e) => {
+      if (inertRef.current) return
       const rect = canvas.getBoundingClientRect()
       const hitId = hitTestAllRef.current(e.clientX - rect.left, e.clientY - rect.top)
       if (!hitId) return   // not on a drawing → let the chart's menu handle it
@@ -2031,6 +2044,8 @@ export default function ChartDrawingOverlay({
 
   // ── Mouse handlers ──
   const handlePointerDown = useCallback((e) => {
+    // (review of #3517, F1) nothing lands in a flip's gap: the held bars are the last symbol's
+    if (inertRef.current) return
     // Right mouse button is the context-menu path, not draw/drag.
     if (e.pointerType === 'mouse' && e.button !== 0) return
 
@@ -2245,6 +2260,7 @@ export default function ChartDrawingOverlay({
   }, [activeTool, hoverActive, pendingPoints, color, lineWidth, lineStyle, toChart, snap, addDrawing, setSelectedId, timeToIndex, bars, lineData, drawings, hitTestAll, hitTestHandle, repeatMode, isDragging, removeDrawing, selectedId, markTapHintSeen, toolDefaults])
 
   const handlePointerMove = useCallback((e) => {
+    if (inertRef.current) return
     const pos = getCanvasPos(e)
     if (!pos) return
     const coords = toChart(pos.x, pos.y)
@@ -2528,6 +2544,7 @@ export default function ChartDrawingOverlay({
     // Would a touch at this CLIENT point be ours? The one decision both event
     // families share — one hit test, so they can never disagree.
     const claimAt = (target, clientX, clientY) => {
+      if (inertRef.current) return null   // a flip's gap: nothing to claim
       if (ctxMenuOpenRef.current) return null   // menu/sheet open → let taps reach it
       // The floating quick bar overlays the canvas — a tap on its buttons must
       // never hit-test the drawing beneath it into a drag (capture phase: the
@@ -2744,6 +2761,8 @@ export default function ChartDrawingOverlay({
     if (readOnly) return undefined
     const handler = (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
+      // (review of #3517, F1) nor one in a flip's gap
+      if (inertRef.current) return
       // A drawing on a popped desk does not answer keys typed on the page in the main window.
       if (isHiddenDeskKey(e)) return
       // ...nor one on a hidden layer board (board keep-alive): Ctrl+Z on the board in front is not its undo
@@ -2846,6 +2865,29 @@ export default function ChartDrawingOverlay({
     return () => window.removeEventListener('keydown', handler)
   }, [activeTool, pendingPoints, selectedId, isDragging, setActiveTool, setSelectedId, removeDrawing, addDrawing, undo, redo, readOnly])
 
+  // ⛔ (review of #3517, F1) a flip (gestureKey) or the gap entering (inert) drops every gesture in progress. A LAYOUT
+  // effect: in the commit that shows the flip, before any input can reach the handlers. The first run (the mount) has
+  // nothing to drop.
+  const gestureSeenRef = useRef(null)
+  useLayoutEffect(() => {
+    const was = gestureSeenRef.current
+    gestureSeenRef.current = { key: gestureKey, inert }
+    if (!was || (was.key === gestureKey && (was.inert || !inert))) return
+    setPendingPoints([])
+    setMouseCoords(null)
+    setTextInput(null)
+    setCtxMenu(null)
+    setAdjustingId(null)
+    setDragHud(null)
+    dragRef.current = null
+    setIsDragging(false)
+    setHoverDrawingId(null)
+    setHoverActive(false)
+    if (longPressRef.current) { clearTimeout(longPressRef.current); longPressRef.current = null }
+    activePointersRef.current.clear()
+    setSelectedId?.(null)
+  }, [gestureKey, inert])   // eslint-disable-line react-hooks/exhaustive-deps -- setters are stable; setSelectedId is read at the flip
+
   // Reset pending on tool change
   useEffect(() => {
     setPendingPoints([])
@@ -2902,6 +2944,7 @@ export default function ChartDrawingOverlay({
 
   // ── Double-click a text annotation to edit it in place ──
   const handleDoubleClick = (e) => {
+    if (inertRef.current) return
     if (activeTool && activeTool !== 'cursor') return   // not while placing new drawings
     const pos = getCanvasPos(e)
     if (!pos) return
@@ -2927,7 +2970,7 @@ export default function ChartDrawingOverlay({
   const isDrawingTool = activeTool && activeTool !== 'cursor'
   // Interactive when a tool is armed OR the mouse is hovering a drawing (no-tool
   // direct manipulation). Transparent otherwise so the chart keeps pan/zoom.
-  const canvasPointerEvents = (activeTool || hoverActive) ? 'auto' : 'none'
+  const canvasPointerEvents = !inert && (activeTool || hoverActive) ? 'auto' : 'none'
   // When a tool is armed the overlay owns touch input (so taps/drags aren't
   // hijacked by browser scroll/zoom). When no tool is armed the overlay is
   // transparent (pointerEvents:none) and the chart keeps its native pinch/pan.
