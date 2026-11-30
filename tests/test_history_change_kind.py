@@ -80,3 +80,28 @@ def test_a_derived_tier_never_serves_additive():
             "history_changed_from": T0, "history_change_kind": "additive", "adj_basis": None}
     out = bar_contract.derive_for_grid("SYM", "60", "eth", [], base, "15")
     assert out["history_changed_from"] is not None and out["history_change_kind"] is None
+
+
+def test_B1_the_kind_comes_from_the_same_row_as_the_pair_no_second_query(store, monkeypatch):
+    _seed("ONE", hole=(20, 40))
+    bs.put_bars("ONE", "1", _rows([T0 + d * DAY for d in range(20, 40)]))
+    calls = []
+    real = bs._conn
+
+    class _Spy:
+        def __init__(self, c):
+            self._c = c
+
+        def execute(self, sql, *a):
+            calls.append(sql)
+            return self._c.execute(sql, *a)
+
+        def __getattr__(self, n):
+            return getattr(self._c, n)
+    monkeypatch.setattr(bs, "_conn", lambda: _Spy(real()))
+    m = bs.series_meta("ONE", "1")
+    assert m["history_change_kind"] == "additive"
+    meta_reads = [q for q in calls if "FROM series_meta" in q]
+    assert len(meta_reads) == 1 and "history_change_kind" in meta_reads[0]
+    many = bs.series_meta_many([("ONE", "1")])
+    assert many[("ONE", "1")]["history_change_kind"] == "additive"

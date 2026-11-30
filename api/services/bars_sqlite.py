@@ -1345,6 +1345,7 @@ def series_meta(ticker: str, tf: str, _conn_override=None, _row=_NO_ROW) -> dict
     hrow, floor_ms = 0, 0
     adj = None
     hcf = hcs = None
+    kind_col = None
     seal_row = (None, None, None, None)
     glob = (None, None)
     try:
@@ -1356,7 +1357,8 @@ def series_meta(ticker: str, tf: str, _conn_override=None, _row=_NO_ROW) -> dict
             row = None
             # A store installed from a snapshot that predates a column (never ALTERed on a read path): every other
             # field still reads; the basis / the changed-from pair are unknown.
-            for extra in (", adj_basis, history_changed_from, history_changed_since", ", adj_basis", ""):
+            for extra in (", adj_basis, history_changed_from, history_changed_since, history_change_kind",
+                          ", adj_basis, history_changed_from, history_changed_since", ", adj_basis", ""):
                 try:
                     row = c.execute(_META_SELECT.format(extra), key).fetchone()
                     break
@@ -1367,6 +1369,8 @@ def series_meta(ticker: str, tf: str, _conn_override=None, _row=_NO_ROW) -> dict
                 adj = row[8]           # canonical applied-event text (adjustment_basis)
             if len(row) > 10:
                 hcf, hcs = row[9], row[10]
+            if len(row) > 11:
+                kind_col = row[11]     # (review B1 of #3435) the kind from the SAME row as the pair: never a second read
             rev = int(row[0] or 0)
             hrev = int(row[1] or 0)
             vt = float(row[2]) if row[2] is not None else None
@@ -1412,15 +1416,8 @@ def series_meta(ticker: str, tf: str, _conn_override=None, _row=_NO_ROW) -> dict
                 adj_id = _ab.basis_id(adj_events)
     if hcs is not None and int(hcs) >= hrev:
         hcf = hcs = None                                  # a pair that does not describe a step up: unknown
-    kind = None
-    if hcf is not None:
-        # (2026-11-30) "additive" only with a known pair; one PK read, unknown (NULL / no column) = a reset as before
-        try:
-            r = (_conn_override if _conn_override is not None else _conn()).execute(
-                "SELECT history_change_kind FROM series_meta WHERE ticker=? AND tf=?", key).fetchone()
-            kind = r[0] if r and r[0] == "additive" else None
-        except Exception:  # noqa: BLE001
-            kind = None
+    # (2026-11-30) "additive" only with a known pair, read from the same row (unknown / an old store = a reset)
+    kind = kind_col if (hcf is not None and kind_col == "additive") else None
     return {"rev": rev, "history_rev": hrev, "verified_through": vt,
             "sealed_through": sealed, "sealed_checked_at": sealed_ck,
             "adj_basis": adj_id, "adj_events": adj_events,
@@ -1439,7 +1436,8 @@ def series_meta_many(keys=None) -> dict:
     c = _conn()
     cols = "rev, history_rev, verified_through, proof_floor, sealed_through, sealed_checked_at, unsealed_from, covered_at"
     rows = None
-    for extra in (", adj_basis, history_changed_from, history_changed_since", ", adj_basis", ""):
+    for extra in (", adj_basis, history_changed_from, history_changed_since, history_change_kind",
+                  ", adj_basis, history_changed_from, history_changed_since", ", adj_basis", ""):
         try:                                             # the same column fallback as series_meta's own read
             rows = c.execute(f"SELECT ticker, tf, {cols}{extra} FROM series_meta").fetchall()
             break
