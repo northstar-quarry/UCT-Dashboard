@@ -172,8 +172,11 @@ export const SESSION_SWITCH_HOLD_MS = TF_SWITCH_EMPTY_HOLD_MS
 /** ⛔ (2026-11-30, the lead: a chart with holes is a wrong chart) Are the rows a press would paint past its bound WHOLE
  *  across the view: no closed session missing at the tail (`classifyIntradayTail` 'gapped'; a tail only behind the clock in
  *  today's session is fine: the forming bar fills in), and within the last `need` rows no regular-session bucket missing
- *  between two rows of one session, unless the server's seals prove that span (a sealed span counts absences as final).
+ *  between two rows of one session, unless the server's seals prove that span (a sealed span counts absences as final),
+ *  or the series is sparse (fills fewer than SPARSE_FILL of its buckets: a thin name's empty minutes are not holes).
  *  `rows`: legacy rows ({t}) ascending; `snap`: the key's snapshot (its `sealedSpans`). Never throws. */
+/** A series whose regular-session rows fill fewer than this share of the buckets they span is sparse (a thin name). */
+export const SPARSE_FILL = 0.6
 export function heldRowsWhole(rows, tf, need, snap = null) {
   try {
     if (!Array.isArray(rows) || !rows.length) return false
@@ -185,12 +188,20 @@ export function heldRowsWhole(rows, tf, need, snap = null) {
     const from = rows[rows.length - n].t
     const spans = Array.isArray(snap?.sealedSpans) ? snap.sealedSpans : []
     if (spans.some(([a, c]) => a <= from && c >= tail)) return true
+    // (review of #3487, N1) A THIN NAME'S EMPTY MINUTES ARE NOT HOLES: no trade, no bar. The regular-session buckets the
+    // window's rows span vs the rows it holds: a series filled below SPARSE_FILL is sparse, and its gaps are its own.
+    let spanned = 0, held = 0, hole = false
     for (let i = rows.length - n + 1; i < rows.length; i++) {
       const a = rows[i - 1].t, b = rows[i].t
+      if (!(isRthBar(a) && isRthBar(b))) continue
+      if (b - a >= 8 * 3600) continue          // another session
+      spanned += Math.max(1, Math.round((b - a) / step))
+      held += 1
       // one regular session (same day, both in it) with a bucket missing between them
-      if (b - a > step && b - a < 8 * 3600 && isRthBar(a) && isRthBar(b)) return false
+      if (b - a > step) hole = true
     }
-    return true
+    if (!hole) return true
+    return spanned > 0 && held / spanned < SPARSE_FILL
   } catch { return false }
 }
 
