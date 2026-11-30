@@ -51,6 +51,16 @@ const FIN_WORDS = {
   UCT_NEXT_EARNINGS_DAYS: 'days until the next scheduled earnings report', UCT_NEXT_EARNINGS_DATE: 'next scheduled earnings report date',
   UCT_EARNINGS_EPS_ACTUAL: 'reported earnings per share (actual)', UCT_EARNINGS_EPS_ESTIMATE: 'earnings per share estimate',
   UCT_EARNINGS_DAYS_SINCE: 'calendar days since the report', UCT_EARNINGS_GAP_PCT: 'earnings gap (percent)',
+  // ⭐⭐ E108 (2026-11-30): open interest, analyst ratings, 13F ownership, news sentiment (`pine_financial_more`)
+  UCT_CALL_OI: 'call open interest (contracts)', UCT_PUT_OI: 'put open interest (contracts)',
+  UCT_PUT_CALL_OI_RATIO: 'put/call open interest ratio',
+  UCT_ANALYST_UPGRADES: 'analyst upgrades (that session)', UCT_ANALYST_DOWNGRADES: 'analyst downgrades (that session)',
+  UCT_ANALYST_RATING: 'analyst consensus rating (5 strong buy to 1 strong sell)',
+  UCT_PRICE_TARGET: 'analyst consensus price target',
+  UCT_13F_HOLDERS: 'institutional holders (13F)', UCT_13F_SHARES: 'shares held by institutions (13F)',
+  UCT_13F_SHARES_CHANGE: 'quarter-over-quarter change in institutional shares (percent, 13F)',
+  UCT_NEWS_SENTIMENT: 'news sentiment (bullish less bearish news items that session)',
+  UCT_LAST_EARNINGS_SESSION: 'earnings report session (1 before the open, 2 after the close)',
 }
 const REPORT_BACK = (k) => `the earnings report ${k} before the latest one, as UCT knew it on each bar`
 const PERIOD_WORDS = { FQ: 'quarterly', TTM: 'trailing twelve months', FY: 'fiscal year', D: 'daily' }

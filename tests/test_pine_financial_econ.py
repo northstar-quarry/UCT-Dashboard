@@ -292,6 +292,8 @@ def test_the_econ_door_serves_no_vintages_for_a_series_a_member_may_not_read(mon
 
 def test_read_all_rides_the_uct_stores(monkeypatch):
     monkeypatch.setattr(pe, "read_all", lambda: {"treasury": TSY})
+    from api.services import pine_financial_more as pm               # E108: no options log, store or vendor here
+    monkeypatch.setattr(pm, "read_all", lambda sym: {})
     for name in ("read_rs_rating", "read_estimates", "read_insider", "read_news"):
         monkeypatch.setattr(pu, name, lambda sym: None)
     for name in ("read_uct20", "read_exposure"):
