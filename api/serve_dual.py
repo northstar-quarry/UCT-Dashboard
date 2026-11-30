@@ -3,7 +3,7 @@
 Why this exists. `web` has always started as
 
     uvicorn api.main:app --host 0.0.0.0 --port $PORT --proxy-headers \
-        --forwarded-allow-ips='*' --timeout-graceful-shutdown 5
+        --forwarded-allow-ips='*' --timeout-graceful-shutdown 15
 
 `0.0.0.0` is IPv4. Railway's private network in this project is IPv6, so no other service
 can open a connection to `web` (`api/flow_worker_main.py` and the retired `api/schwab_token_replica.py`
@@ -97,14 +97,17 @@ def build_sockets(port: int) -> list[socket.socket]:
 
 def build_config():
     """The same settings the uvicorn command line passes. `tests/test_serve_dual.py`
-    parses the image's CMD and compares, so the two cannot drift apart."""
+    parses the image's CMD and compares, so the two cannot drift apart. The graceful-shutdown seconds are
+    `web_roles.GRACEFUL_SHUTDOWN_S` (the one authority; it says why 15 and how it fits Railway's drain)."""
     import uvicorn
+
+    from api.services.web_roles import GRACEFUL_SHUTDOWN_S
 
     return uvicorn.Config(
         APP,
         proxy_headers=True,
         forwarded_allow_ips="*",
-        timeout_graceful_shutdown=5,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
     )
 
 
