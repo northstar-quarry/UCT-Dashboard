@@ -42,7 +42,9 @@
     "US Treasury",
     "BLS",
     "DOL",
-    "NY Fed"
+    "NY Fed",
+    "FRED",
+    "ICE BofA"
   ],
   "families": {
     "earnings": {
@@ -775,31 +777,6 @@
         }
       },
       "fieldsRefused": {
-        "UCT_FRED_SERIES": {
-          "code": "FD",
-          "formulaOnly": true,
-          "why": "FRED's terms prohibit storing, caching or archiving its content and need the St. Louis Fed's written consent for commercial use, so UCT never reads it; UCT reads macro series from the agencies that publish them instead",
-          "unblock": "nothing for a series an agency publishes (ask for it by name: the 10-year or 2-year Treasury yield, the 10-year less 2-year spread, fed funds, CPI year over year, the unemployment rate, initial claims); a FRED-only series would need the St. Louis Fed's written consent",
-          "asked": [
-            "fred",
-            "alfred",
-            "st louis fed"
-          ]
-        },
-        "UCT_HY_CREDIT_SPREAD": {
-          "code": "HY",
-          "formulaOnly": true,
-          "why": "the high-yield credit spread is ICE BofA's index, which no agency publishes and UCT holds no licence for, so it is not shown on a member's chart",
-          "unblock": "a licence from ICE Data Indices clearing member display, recorded on UCT's licensing register",
-          "asked": [
-            "high yield spread",
-            "hy spread",
-            "hy oas",
-            "credit spread",
-            "junk spread",
-            "junk bond spread"
-          ]
-        },
         "_": "Ids refused by their own name and reason (each a `code` the engine names it by). An id in neither list is refused as one UCT does not serve.",
         "EARNINGS_PER_SHARE": {
           "code": "EP",

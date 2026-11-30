@@ -1,5 +1,5 @@
 """⭐⭐ E108 (2026-11-30) -- FOUR MORE DATA FAMILIES A FORMULA READS, under the owner's data ruling of 2026-11-30 ("we have
-approval for all data"; licensing register T-107), each through the financial door's dated points
+approval for all data", owner ruling OR-2026-11-30-ALL-DATA; licensing register T-108), each through the financial door's dated points
 (`pine_financial.build_fields`, dispatched by `pine_financial_uct.field`) and placed POINT IN TIME exactly as Units 3-7
 and Part I2 place theirs: a point is ``{publicAt, knownFrom, v, periodEnd, method, staleFrom}``, ``knownFrom`` is the
 first session whose close is at or after the instant the value became public (`pine_financial.known_from`), ``v: None``

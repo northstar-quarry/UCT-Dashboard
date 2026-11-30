@@ -336,6 +336,24 @@ DEFAULT_THRESHOLDS = {
     "dividend_excl_enabled": True,
     "dividend_excl_days": 3,            # ex-div within N calendar days of today
     "dividend_extrinsic_buffer": 1.15,  # extrinsic <= dividend * buffer => play
+    # ── Multi-leg exclusion from the CONTRACT AGGREGATE (2026-11-29) ────────
+    # ML/ was excluded from the single-print tiers (_derive_alert_name L~1638,
+    # noise filter 3 L~2266) and from the fair-ask aggregate side gate
+    # (`NOT LIKE '%ML%'`), but NOT from the session ask ledgers that feed Alpha
+    # LEAPS and Ask Accumulation — so spread legs summed into a "conviction
+    # build". Measured on GOOGL 300C 1/15/2027, 11/27: ask aggregate $10,231,601
+    # of which $9,981,158 (97.6%) was Type='ML/' — 4 floor prints carrying 29,000
+    # of 33,067 contracts, every one OPRA condition 235 (MLFT, multi-leg floor
+    # trade). Real single-leg ask on the contract: $250,443. It posted "UCT Ask
+    # Accumulation Bull" on a $10,231,601 aggregate; BlackBox showed the same tape
+    # as multi-leg.
+    # The conviction guard was defeated identically: Vol/OI read 1.11x off 18,052
+    # ML contracts; single-leg only it is 481/16,553 = 0.029x.
+    # Over 15 sessions, 381 of 1,809 single-stock contract-days eligible for the
+    # mega path (>=$3M, DTE>=7) were >50% ML/, and 272 were >90%.
+    # Applied in _ledger_row_is_ask, so ONLY the two ask ledgers change; the
+    # close detector's long ledger (_build_session_long_ledger) is untouched.
+    "ledger_exclude_multileg": True,
     # ── Push-time side fresh-confirm (2026-10-29) — auto-push only ──────────
     # Re-pull the CONSOLIDATED NBBO at push time; keep a Bull/Bear label only if
     # a fresh quote still reads ask-side, else relabel neutral. Closes the stale/
@@ -1234,7 +1252,22 @@ def _derive_direction(cp: str, side: str, type_: str = "", vol=None, oi=None):
 # day's buying accumulates. Gated by close_detector_enabled (default False);
 # tune sensitivity with close_min_long_frac. See _demote_contaminated_sell.
 
-def _ledger_row_is_ask(r, presume_sweep_ask: bool = True) -> bool:
+def _row_type_is_multileg(r) -> bool:
+    """True when the row's Type carries the multi-leg marker. Mirrors the clause the
+    fair-ask aggregate side gate already applies in SQL
+    (`UPPER(COALESCE(Type,'')) NOT LIKE '%ML%'`) so the two aggregate paths agree.
+    Substring, not equality: the stored label is `ML/` today but the single-print
+    path has carried prefixed forms, and a stricter match would silently re-admit
+    them."""
+    try:
+        t = r["Type"] or ""
+    except (KeyError, IndexError):
+        return False
+    return "ML" in t.upper()
+
+
+def _ledger_row_is_ask(r, presume_sweep_ask: bool = True,
+                       exclude_multileg: bool = True) -> bool:
     """A ledger row counts toward the ASK-side aggregate if its Side is A/AA, OR —
     when presume_sweep_ask is on (mirrors thresholds.sweep_empty_side_as_ask) — it
     is a BLANK-side SWEEP/ISO. The single-print classifier already presumes a blank
@@ -1242,7 +1275,18 @@ def _ledger_row_is_ask(r, presume_sweep_ask: bool = True) -> bool:
     presumption never reached the CONTRACT aggregate, so a build made mostly of
     blank sweeps (the PPTA 35C case: 3 blank sweeps + 1 A block) summed to only the
     lone A-block premium and fell under the Ask-Accumulation / Alpha-LEAPS floor.
-    Requires a `Type` column on the row (the ledger query now projects it)."""
+    Requires a `Type` column on the row (the ledger query now projects it).
+
+    2026-11-29 — `exclude_multileg` (thresholds.ledger_exclude_multileg, default
+    True) drops `ML/` rows BEFORE the side test. Without it a spread's legs summed
+    into the contract aggregate and manufactured a conviction build out of a floor
+    spread: GOOGL 300C 1/15/2027 on 11/27 read $10,231,601 of ask, 97.6% of it
+    Type='ML/', against $250,443 of real single-leg ask. See the key's note in
+    DEFAULT_THRESHOLDS. This is deliberately applied here and NOT in _run_ledger's
+    SQL, because that query also feeds _build_session_long_ledger (the close
+    detector), which is a separate gate and stays byte-identical."""
+    if exclude_multileg and _row_type_is_multileg(r):
+        return False
     s = (r["Side"] or "").strip().upper()
     if s in ("A", "AA"):
         return True
@@ -1406,14 +1450,18 @@ def _session_ledgers(conn, source_clause: str, today: str, sym_clause: str = "",
                                    sym_clause, sym_params, label="session-ledger")
     presume = bool(th.get("sweep_empty_side_as_ask", True))
     gross_before = _build_session_long_ledger(ledger_rows) if close_on else {}
-    prem = (_build_session_ask_premium_ledger(ledger_rows, presume_sweep_ask=presume)
+    excl_ml = bool(th.get("ledger_exclude_multileg", True))
+    prem = (_build_session_ask_premium_ledger(ledger_rows, presume_sweep_ask=presume,
+                                              exclude_multileg=excl_ml)
             if (alpha_leaps_on or ask_accum_on) else {})
-    vol = (_build_session_ask_volume_ledger(ledger_rows, presume_sweep_ask=presume)
+    vol = (_build_session_ask_volume_ledger(ledger_rows, presume_sweep_ask=presume,
+                                            exclude_multileg=excl_ml)
            if ask_accum_on else {})
     return th, gross_before, prem, vol
 
 
-def _build_session_ask_premium_ledger(rows, presume_sweep_ask: bool = True) -> dict:
+def _build_session_ask_premium_ledger(rows, presume_sweep_ask: bool = True,
+                                      exclude_multileg: bool = True) -> dict:
     """ask_prem[row_id] = TOTAL ask-side PREMIUM on the row's contract across the
     whole session (ORDER-INDEPENDENT). Sibling of _build_session_long_ledger
     (which sums ask VOLUME) — this sums ask PREMIUM so the classifier can grade an
@@ -1432,7 +1480,7 @@ def _build_session_ask_premium_ledger(rows, presume_sweep_ask: bool = True) -> d
             continue
         key = (r["Symbol"], r["CallPut"], r["Strike"], r["ExpirationDate"])
         row_key[rid] = key
-        if _ledger_row_is_ask(r, presume_sweep_ask):
+        if _ledger_row_is_ask(r, presume_sweep_ask, exclude_multileg):
             try:
                 p = float(r["Premium"] or 0)
             except (TypeError, ValueError):
@@ -1441,7 +1489,8 @@ def _build_session_ask_premium_ledger(rows, presume_sweep_ask: bool = True) -> d
     return {rid: totals.get(key, 0.0) for rid, key in row_key.items()}
 
 
-def _build_session_ask_volume_ledger(rows, presume_sweep_ask: bool = True) -> dict:
+def _build_session_ask_volume_ledger(rows, presume_sweep_ask: bool = True,
+                                     exclude_multileg: bool = True) -> dict:
     """ask_vol[row_id] = TOTAL ask-side VOLUME on the row's contract across the
     whole session (ORDER-INDEPENDENT). Sibling of _build_session_ask_premium_ledger
     using the SAME ask definition (A/AA + blank-side sweeps). Feeds the Ask
@@ -1458,7 +1507,7 @@ def _build_session_ask_volume_ledger(rows, presume_sweep_ask: bool = True) -> di
             continue
         key = (r["Symbol"], r["CallPut"], r["Strike"], r["ExpirationDate"])
         row_key[rid] = key
-        if _ledger_row_is_ask(r, presume_sweep_ask):
+        if _ledger_row_is_ask(r, presume_sweep_ask, exclude_multileg):
             try:
                 v = float(r["Volume"] or 0)
             except (TypeError, ValueError):
@@ -7860,6 +7909,9 @@ async def save_thresholds(request: Request, _auth: dict = Depends(require_flow_a
         # Aggregate fair-NBBO side gate (2026-11-05): Alpha LEAPS / Ask Accumulation
         "aggregate_side_enabled", "aggregate_side_min", "aggregate_side_unclean_suppress",
         "fair_ask_aggregate_enabled", "fair_ask_min_total_premium", "fair_ask_max_lookups",
+        # Multi-leg exclusion from the session ask ledgers (2026-11-29): spread legs
+        # were summing into the Alpha LEAPS / Ask Accumulation contract aggregate.
+        "ledger_exclude_multileg",
         "flow_bar_enabled",          # colored ANSI flow bar on directional cards (display only)
     }
     bad_keys = set(body.keys()) - allowed_top

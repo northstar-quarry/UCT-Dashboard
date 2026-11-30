@@ -271,3 +271,12 @@ tests/fixtures/graph_wire/u_c2d900000005.json
 # committed, it was the conflicting file in 5 of 5 unmergeable Pine PRs on 2026-11-16 (39 master commits in
 # three days). `queue --check` (pine-heavy's derived-evidence job) fails if it is tracked again.
 docs/pine/vendor-harness/capture-queue.json
+
+# ⭐ `api/data/massive_trade_conditions.json` must ship in EVERY build, including one from a working copy that honours
+# this file (`railway up`, a hand deploy): api/services/trade_conditions.py derives its fallback rules from it (fix 4,
+# 2026-11-30; it also embeds the same sets, so a build without it still starts). A bare `!api/data/<file>` does
+# nothing here (line 13's `data/` excludes the directory itself, see the notes above), so the directory is re-included,
+# its contents ignored again, and only this file re-included. Every other api/data file stays exactly as before.
+!/api/data/
+/api/data/*
+!/api/data/massive_trade_conditions.json

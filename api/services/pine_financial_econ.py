@@ -28,9 +28,11 @@ TWO STORES, BOTH ALREADY HELD BY THE SERVER (nothing here calls an agency):
     revision of an OLDER period is never the series' value on that day (the newer period already out stands); a
     revision of the newest period, or a release that revises the prior week and adds a new one, reads the newest.
 
-FRED / ALFRED are never a source (their terms prohibit storing or caching their content: `fred_economic.py`,
-`econ/licensing.py`); the high-yield credit spread (ICE BofA) has no licence; both are refused by name in the catalogue
-(`fieldsRefused`), with what would unblock them.
+⚰️ (until 2026-11-30) "FRED / ALFRED are never a source (their terms prohibit storing or caching their content:
+`fred_economic.py`, `econ/licensing.py`); the high-yield credit spread (ICE BofA) has no licence; both are refused by
+name in the catalogue (`fieldsRefused`), with what would unblock them." ⭐ Since the owner ruling of 2026-11-30
+(OR-2026-11-30-ALL-DATA) a FRED series is read BY ID on the bars path (`FRED:<ID>`, `api/services/fred_series.py`,
+placed by this module's own `econ_points` rule), the high-yield spread as `FRED:BAMLH0A0HYM2`; neither is a field here.
 
 FRESHNESS: a point goes stale by its cadence (`data_freshness.due_of`): the daily rule for the yields and fed funds,
 ``release-weekly`` for claims, ``release-monthly`` for CPI and unemployment. Past ``staleFrom`` the chart withholds the

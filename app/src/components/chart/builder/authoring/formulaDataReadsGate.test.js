@@ -153,8 +153,17 @@ describe('Part I2 (2026-11-30) — the macro series UCT already pulls, each on t
     const sma = { type: 'call', name: 'sma', args: [DATA('EV-FTS-D0'), N(20)] }
     expect(codeOf(() => gateTree(sma, {}, 'value', { tf: 'D' }))).toBe(null)
   })
-  it('⛔ FRED and the high-yield spread are no read at all (refused by name to the assistant)', () => {
+  it('⭐ (2026-11-30) FRED is read by series id on the bars path, never as a financial field', () => {
+    // the owner ruling of 2026-11-30: the high-yield spread is `FRED:BAMLH0A0HYM2`, not a refused `request.financial` id
     for (const t of ['EV-FFD-D0', 'EV-FHY-D0']) expect(FORMULA_DATA_READS[t], t).toBeUndefined()
+    const hy = FORMULA_DATA_READS['FRED:BAMLH0A0HYM2']
+    expect(hy && hy.venue).toBe('bars')
+    expect(hy.words).toMatch(/high-yield credit spread/)
+    expect(hy.words).toMatch(/never a later revision on an earlier date/)
+    expect(codeOf(() => gateTree(O('>', DATA('FRED:BAMLH0A0HYM2'), N(5)), {}, 'value', { tf: 'D' }))).toBe(null)
+    expect(codeOf(() => gateTree(DATA('FRED:BAMLH0A0HYM2'), {}, 'value', { tf: '15' }))).toBe('tree:data-read')
+    expect(codeOf(() => gateTree(DATA('FRED:BAMLH0A0HYM2', S('high')), {}, 'value', { tf: 'D' }))).toBe('tree:data-read')
+    expect(FORMULA_DATA_READS['FRED:NFCI'].charts).toEqual(['D', 'W'])
   })
 })
 
