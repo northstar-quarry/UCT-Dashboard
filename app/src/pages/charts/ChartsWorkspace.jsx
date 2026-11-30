@@ -1218,16 +1218,27 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
   // effect of the board is connected to tell. 'visible' again before the commit that shows it. The kept boards' handles
   // already say hidden.
   const routeHiddenRef = useRef(false)
+  // ⚡ (2026-11-30, integration A/B 46487616057: a ~275 ms task at the return) THE RETURN RECONNECTS ONLY THE BOARD IN
+  // FRONT. The route keep's <Activity> reveal reconnects every effect under it, the kept (pre-mounted) layer boards' too.
+  // A route hide marks the kept boards' slots DEFERRED: each sits in its own <Activity>, hidden while deferred, so the
+  // return reconnects the board in front alone; the deferred ones are revealed one per idle task after it (and at once
+  // when one is brought to the front). Outside a route keep the inner <Activity> is 'visible' and changes nothing.
+  const deferredSlotsRef = useRef(null)   // Set of kept board slots still waiting for their reveal
+  const [, setDeferTick] = useState(0)
   const setRouteHidden = (h) => {
     routeHiddenRef.current = !!h
+    if (h && layerMode) {
+      const front = currentBoardRef.current?.slot
+      deferredSlotsRef.current = new Set(keptBoardsRef.current.map((k) => k.slot).filter((sl) => sl !== front))
+    }
     const v = currentBoardRef.current?.vis
     if (keepAliveOn && v && v.ownState !== 'disposed') v.state = h ? 'hidden' : 'visible'
   }
-  if (routeHidden !== routeHiddenRef.current) setRouteHidden(routeHidden)
   // { slot, key, vis, layout, hiddenAt } of each hidden board, the most recently shown first (an LRU of keepLimit)
   const [keptBoards, setKeptBoards] = useState(NO_KEPT_BOARDS)
   const keptBoardsRef = useRef(NO_KEPT_BOARDS)
   keptBoardsRef.current = keptBoards
+  if (routeHidden !== routeHiddenRef.current) setRouteHidden(routeHidden)
   // every kept board goes: its handle disposed (its charts' teardowns run), then the unmount
   const dropKeptBoards = useCallback((which = () => true) => {
     const all = keptBoardsRef.current
@@ -3764,6 +3775,25 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
     const v = currentBoardRef.current?.vis
     if (v && v.ownState === 'hidden') v.set('visible')
   })
+  // (2026-11-30) the deferred kept boards, revealed one per idle task once the board in front is back
+  useEffect(() => {
+    const set = deferredSlotsRef.current
+    if (routeHidden || !set || !set.size) return undefined
+    let cancel
+    const reveal = () => {
+      const first = set.values().next().value
+      set.delete(first)
+      setDeferTick((n) => n + 1)
+    }
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(reveal, { timeout: 2000 })
+      cancel = () => { try { cancelIdleCallback(id) } catch { /* gone */ } }
+    } else {
+      const t = setTimeout(reveal, 50)
+      cancel = () => clearTimeout(t)
+    }
+    return cancel
+  })
   // (2026-11-30) the route keep's teardown, for the host: every board's handle disposed (the kept charts' teardowns run)
   useLayoutEffect(() => {
     if (!disposeRef) return undefined
@@ -5023,6 +5053,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
       for (const kb of keptBoards) if (kb.slot !== cur.slot) recs.push({ rec: kb, front: false })
       recs.sort((a, z) => a.rec.slot - z.rec.slot)
       return recs.map(({ rec, front: isFront }) => {
+        // (2026-11-30) a deferred slot brought to the front is revealed in this render
+        if (isFront) deferredSlotsRef.current?.delete(rec.slot)
+        const deferred = !isFront && !!deferredSlotsRef.current?.has(rec.slot)
         if (!rec.groupView) rec.groupView = createBoardGroupSymsView(groupSymsStore, rec.vis)
         if (!rec.gridSlot) {
           const { slot, vis } = rec
@@ -5057,17 +5090,20 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
         const content = rec.gridEl
         return (
           <BoardVisibilityContext.Provider key={`board-slot-${rec.slot}`} value={rec.vis}>
-            <BoardSlotWorkspace base={workspaceValue} view={rec.groupView} vis={rec.vis}>
-              <SWRConfig value={rec.swr}>
-                <div
-                  {...boardLayerProps(!isFront, styles.boardSlotPinned)}
-                  data-board-current={isFront ? '' : undefined}
-                  data-board-slot={rec.slot}
-                >
-                  <SlotBoard el={content} hidden={!isFront} />
-                </div>
-              </SWRConfig>
-            </BoardSlotWorkspace>
+            <Activity mode={deferred ? 'hidden' : 'visible'}>
+              <BoardSlotWorkspace base={workspaceValue} view={rec.groupView} vis={rec.vis}>
+                <SWRConfig value={rec.swr}>
+                  <div
+                    {...boardLayerProps(!isFront, styles.boardSlotPinned)}
+                    data-board-current={isFront ? '' : undefined}
+                    data-board-slot={rec.slot}
+                    data-board-deferred={deferred ? '' : undefined}
+                  >
+                    <SlotBoard el={content} hidden={!isFront} />
+                  </div>
+                </SWRConfig>
+              </BoardSlotWorkspace>
+            </Activity>
           </BoardVisibilityContext.Provider>
         )
       })
