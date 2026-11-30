@@ -33,7 +33,7 @@ vi.mock('swr', () => ({
     const k = Array.isArray(key) ? key[0] : key
     const path = typeof k === 'string' ? k.split('?')[0] : null
     if (path) hoisted.calls.push({ path, arg: Array.isArray(key) ? key[1] : null })
-    if (path === '/api/watchlists') return { data: [], mutate: () => {} }
+    if (path === '/api/watchlists?include_prebuilt=0') return { data: [], mutate: () => {} }
     if (path === '/api/watchlists/public') return { data: [], mutate: () => {} }
     if (path === '/api/watchlists/prebuilt') return { data: hoisted.prebuilt, mutate: () => {} }
     return { data: undefined, mutate: () => {} }
