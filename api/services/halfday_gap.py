@@ -103,7 +103,7 @@ def _fold_page(trades, mins: dict, classify3) -> None:
             p, s = float(t["price"]), int(t.get("size") or 0)
         except (TypeError, ValueError, KeyError):
             continue
-        hl_ok, last_ok, vol_ok = classify3(t.get("conditions"))
+        hl_ok, last_ok, vol_ok = classify3(t.get("conditions"), ts_ms=ts_ns // 1_000_000)
         m = ts_ns // 1_000_000_000 // 60 * 60
         st = mins.setdefault(m, {"t": m, "o": None, "o_ts": None, "h": None, "l": None, "c": None, "c_ts": None, "v": 0})
         if vol_ok:

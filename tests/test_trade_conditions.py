@@ -216,7 +216,7 @@ def _fallback_rules(monkeypatch):
 
 def test_classify3_volume_verdicts(_fallback_rules):
     assert tc.classify3([15]) == (False, True, False)    # MC official close: sets last, not h/l, not volume
-    assert tc.classify3([16]) == (False, True, False)    # MC official open
+    assert tc.classify3([16]) == (False, False, False)   # MC official open: the vendor says it sets no open/close (2026-11-30)
     assert tc.classify3([38]) == (False, True, False)    # corrected consolidated close
     assert tc.classify3([37]) == (False, False, True)    # an odd lot is a real trade: volume only
     assert tc.classify3([0]) == (True, True, True)

@@ -142,8 +142,12 @@ _HL_INELIGIBLE_FALLBACK = frozenset(
 #     same as above minus the official open/close prints (15/16 DO set last) plus
 #     30 Sold Last (a late print that can mark a high/low but is not the "last").
 _LAST_INELIGIBLE_FALLBACK = frozenset(
-    {2, 7, 10, 20, 21, 22, 29, 30, 32, 33, 37, 46, 52, 53}
+    {2, 7, 10, 16, 20, 21, 22, 29, 30, 32, 33, 37, 46, 52, 53}
 )
+#   ⭐ (2026-11-30, the 09:30 candle) 16 MC Official Open is NOT a last/open print: the vendor's table says
+#   updates_open_close FALSE, and its AM open for AEHR 2026-11-30 09:30 was the opening CROSS (45.00, codes 9/17),
+#   while a 4-share "official open" report (45.15, code 16) printed 0.4 s before it and became our forming open.
+#   15 MC Official Close keeps its old fallback row until the closing minute is checked against the vendor's AM.
 #   updates_volume = FALSE (the print's size is not part of the bar's volume): reports that are not a
 #   trade of their own size in the minute they are stamped (SIP consolidated rules, the codes
 #   Massive/Polygon publish with updates_volume false; the runtime provider load is the authority):
@@ -166,6 +170,19 @@ _hl_ineligible: set[int] = (set(_HL_INELIGIBLE_FALLBACK) | _HL_PINNED) - _SESSIO
 _last_ineligible: set[int] = (set(_LAST_INELIGIBLE_FALLBACK) | _HL_PINNED) - _SESSION_CODES
 _vol_ineligible: set[int] = set(_VOL_INELIGIBLE_FALLBACK) - _SESSION_CODES
 _loaded_from_provider = False
+#: The extended-session codes (Form T / extended hours): by id, plus any code the provider NAMES so once loaded.
+_session_ids: set[int] = set(_SESSION_CODES)
+
+
+def _session_ids_from(results) -> set[int]:
+    out = set(_SESSION_CODES)
+    for cond in results or []:
+        try:
+            if _is_session_condition(cond.get("name")):
+                out.add(int(cond.get("id")))
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 # Feeds whose condition codes ARE the SIP/Massive numeric table. Finnhub numbers
@@ -181,8 +198,54 @@ def classify(conditions, source: str = "sip") -> tuple[bool, bool]:
     return hl_ok, last_ok
 
 
-def classify3(conditions, source: str = "sip") -> tuple[bool, bool, bool]:
+#: The regular session of a trading day as unix-ms [open, close), from the NYSE calendar (early closes included).
+_SESSION_WINDOWS: dict = {}
+
+
+def _regular_session_window(ts_ms: int):
+    from datetime import datetime, time as _time
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York")
+    d = datetime.fromtimestamp(ts_ms / 1000.0, et).date()
+    hit = _SESSION_WINDOWS.get(d)
+    if hit is None:
+        try:
+            from api.services import session_calendar
+            if not session_calendar.is_trading_day(d):
+                hit = (0, 0)
+            else:
+                close = session_calendar.close_time(d)
+                open_ms = int(datetime.combine(d, _time(9, 30), et).timestamp() * 1000)
+                close_ms = (int(close.timestamp() * 1000) if close is not None
+                            else int(datetime.combine(d, _time(16, 0), et).timestamp() * 1000))
+                hit = (open_ms, close_ms)
+        except Exception:  # noqa: BLE001 - no calendar: never call a print "in session" (the old behaviour)
+            hit = (0, 0)
+        if len(_SESSION_WINDOWS) > 64:
+            _SESSION_WINDOWS.clear()
+        _SESSION_WINDOWS[d] = hit
+    return hit
+
+
+def in_regular_session(ts_ms) -> bool:
+    """True when unix-ms `ts_ms` falls inside its trading day's regular session (09:30 to the calendar close)."""
+    try:
+        t = int(ts_ms)
+    except (TypeError, ValueError):
+        return False
+    lo, hi = _regular_session_window(t)
+    return lo <= t < hi
+
+
+def classify3(conditions, source: str = "sip", ts_ms=None) -> tuple[bool, bool, bool]:
     """Return (updates_high_low, updates_last, updates_volume) for a trade's condition list.
+
+    ⭐ `ts_ms` (the trade's own timestamp, 2026-11-30, the 09:30 candle): a Form T / extended-hours print (_SESSION_CODES
+    and any code the provider names so) stamped INSIDE the regular session is a trade executed outside it and reported
+    late (pre-market trades reported at 09:30): the vendor's table says it updates neither open/close nor high/low, and
+    its AM bars leave it out, so it moves neither here. Outside the session it stays fully eligible (every extended
+    print carries one: the freeze guard above). Measured: 6 of 12 names opened 2026-11-30 09:30 at such a print, and
+    AMD's forming high reached 434.70 on one, then fell back to the AM's 434.65. Without `ts_ms`: as before.
 
     `source` names the feed the codes came from. Only SIP/Massive codes are
     classified; codes from another feed (e.g. "finnhub") return (True, True).
@@ -208,6 +271,9 @@ def classify3(conditions, source: str = "sip") -> tuple[bool, bool, bool]:
             hl_ok = False
         if ci in _last_ineligible:
             last_ok = False
+        if ts_ms is not None and ci in _session_ids and in_regular_session(ts_ms):
+            hl_ok = False
+            last_ok = False
         if ci in _vol_ineligible:
             vol_ok = False
         if not hl_ok and not last_ok and not vol_ok:
@@ -220,7 +286,7 @@ def load_from_provider() -> None:
     `update_rules`. One-shot, blocking (call off the request path — e.g. a startup
     daemon thread). Any failure keeps the safe fallback in place.
     """
-    global _hl_ineligible, _last_ineligible, _vol_ineligible, _loaded_from_provider
+    global _hl_ineligible, _last_ineligible, _vol_ineligible, _loaded_from_provider, _session_ids
     if _loaded_from_provider or not FILTER_ENABLED:
         return
     key = os.environ.get("MASSIVE_API_KEY", "")
@@ -245,6 +311,7 @@ def load_from_provider() -> None:
                 _hl_ineligible = set(hl) | _HL_PINNED      # the pinned codes stay out of high/low (see _HL_PINNED)
                 _last_ineligible = set(last) | _HL_PINNED    # nor the close: a close stretches the bar's high/low
                 _vol_ineligible = vol
+                _session_ids = _session_ids_from(results)
                 _loaded_from_provider = True
             log.info(
                 "[trade_conditions] loaded authoritative rules: "
