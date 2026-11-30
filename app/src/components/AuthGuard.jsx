@@ -88,7 +88,7 @@ function askMaintenance() {
 }
 
 export default function AuthGuard() {
-  const { user, isPaid, loading, authTransient, retryAuth } = useAuth()
+  const { user, isPaid, loading, authTransient, retryAuth, authProvisional } = useAuth()
   const location = useLocation()
   const [maintenance, setMaintenance] = useState(() => maintenanceAnswer?.value === true)
   const [maintenanceChecked, setMaintenanceChecked] = useState(() => maintenanceAnswer !== null)
@@ -129,7 +129,13 @@ export default function AuthGuard() {
     return () => { clearTimeout(t1); clearTimeout(t2) }
   }, [user, authTransient, retryAuth])
 
-  if (loading || !maintenanceChecked) {
+  // ⚡ (2026-11-30) a member seeded from the kept /me answer (AuthContext `authProvisional`, lib/authSnapshot.js) renders
+  // while the first maintenance check is still out: a deploy holds that check as long as /me, and its answer still lands
+  // (maintenance on: the page below is replaced by MaintenancePage for a non-admin, as for any later re-check)
+  // (once the seeded page is up it stays up when /me confirms the member: the check's answer replaces it if it must)
+  const [seeded, setSeeded] = useState(false)
+  if (authProvisional && !seeded) setSeeded(true)
+  if (loading || (!maintenanceChecked && !seeded && !authProvisional)) {
     return <BrandSplash label="Signing you in" />
   }
 
