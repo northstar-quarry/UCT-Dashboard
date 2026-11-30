@@ -1236,12 +1236,13 @@ export async function runActs(ctx) {
         }
         await one('flip: typed + Enter', { kind: 'sym', sym }, () => key('Enter', 'Enter', 13, 0, '\r'), 4000); await sleep(400)
       }
-      // 4) TIMEFRAME switch: every button on the first chart's timeframe bar (not the menu arrow), twice round; done = the chart
+      // 4) TIMEFRAME switch: every timeframe button on the first chart (its label a timeframe: 1m, 15m, 1h, 1D, 1W, 1M ...; the
+      // ChartWidget bar carries no data-guide, run 46516651324 pressed none), twice round; done = the chart
       // draws a timeframe other than the one before, with its symbol and label agreeing
       for (let r = 0; r < 2; r++) {
-        const n = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));if(!W)return 0;return [...W.querySelectorAll('[data-guide="chart.timeframe"] button:not([data-guide])')].filter((x)=>x.getBoundingClientRect().width>0&&!__inHidden(x)).length})()`)
+        const n = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));if(!W)return 0;return [...W.querySelectorAll('button')].filter((x)=>/^[0-9]+[mhDWM]$/.test((x.textContent||'').trim())).filter((x)=>x.getBoundingClientRect().width>0&&!__inHidden(x)).length})()`)
         for (let q = 0; q < n; q++) {
-          const b = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));if(!W)return null;const e=[...W.querySelectorAll('[data-guide="chart.timeframe"] button:not([data-guide])')].filter((x)=>x.getBoundingClientRect().width>0&&!__inHidden(x))[${q}];if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,label:(e.textContent||'').trim()}})()`)
+          const b = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));if(!W)return null;const e=[...W.querySelectorAll('button')].filter((x)=>/^[0-9]+[mhDWM]$/.test((x.textContent||'').trim())).filter((x)=>x.getBoundingClientRect().width>0&&!__inHidden(x))[${q}];if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,label:(e.textContent||'').trim()}})()`)
           if (!b) continue
           const from = await run(`window.__sc.drawn('flip-chart').tf`)
           if (from != null && b.label && (b.label === from || b.label === from + 'm')) continue
