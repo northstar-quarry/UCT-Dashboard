@@ -44,6 +44,22 @@ export const REFIT_REST_MS = 1500
 /** The cold fit climbs levels below this one per read and bisects only above it (ChartPane level 2 swaps the label). */
 export const BISECT_FROM = 2
 
+// (2026-11-29, the zero-shift trace) a step log only when a diagnostic run asks for it (`window.__uctLadderTrace` set to
+// an array before the page loads: the speed rig's --ladder-trace). Nothing is recorded otherwise. Bounded.
+// The logger marks itself ARMED (its version) so a run can tell "no entries" from "no logger in this build", counts every
+// entry, and keeps the LAST 400 (review of #3331, F2).
+try { if (typeof window !== 'undefined' && Array.isArray(window.__uctLadderTrace)) window.__uctLadderTraceArmed = 'ladder-v2' } catch { /* */ }
+function trace(rec) {
+  try {
+    const T = typeof window !== 'undefined' ? window.__uctLadderTrace : null
+    if (!Array.isArray(T)) return
+    window.__uctLadderTraceArmed = 'ladder-v2'
+    window.__uctLadderTraceTotal = (window.__uctLadderTraceTotal || 0) + 1
+    T.push({ t: Math.round(performance.now()), ...rec })
+    if (T.length > 400) T.splice(0, T.length - 400)
+  } catch { /* diagnostics only */ }
+}
+
 /**
  * @param {object} o
  * @param {boolean} o.on        one-row mode
@@ -96,6 +112,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     const { max: mx, setLevel: set } = live.current
     const settled = settle
     const l = levelRef.current
+    trace({ k: 'act', l, clipped, descent: descentRef.current !== null, via: inFrameRef.current ? 'frame' : 'commit', w: widthRef.current, c: String(contentRef.current).slice(0, 120) })
     if (descentRef.current !== null) {
       if (clipped) { descentRef.current = null; try { live.current.onDescentFailed?.(Math.min(mx, l + 1)) } catch { /* a memory only */ } apply(() => set((x) => Math.min(mx, x + 1))); return }
       if (l > 0) { apply(() => set((x) => Math.max(0, x - 1))); return }
@@ -147,6 +164,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     provedRef.current = true
     searchRef.current = null
     const l = startLevelFor ? Math.min(max, Math.max(0, Math.floor(startLevelFor(width) || 0))) : 0
+    trace({ k: 'start', l, w: width })
     if (l > 0) { descentRef.current = contentRef.current; pendingStartRef.current = l; setLevel(() => l) }
     // (2026-11-29, found by ChartPane.nameReserve N1) a start from the full row is a pending start too: a step queued by
     // this commit's read of the OLD level would land after the reset (0 then +1 = 1, the same level: no re-render, no read
@@ -203,6 +221,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
       if (levelRef.current <= 0) return
       // (2026-11-29, the per-press reads) a step down this very row at this width already failed: no forced layout again
       try { if (live.current.skipRefit?.()) return } catch { /* re-fit as before */ }
+      trace({ k: 'refit', l: levelRef.current, c: String(content).slice(0, 120) })
       descentRef.current = content
       provedRef.current = true
       setLevel((l) => Math.max(0, l - 1))
@@ -224,6 +243,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (deferMeasure && !inFrameRef.current && measuredRef.current !== null && measuredRef.current !== deferKey &&
         typeof requestAnimationFrame === 'function') {
       if (rafRef.current == null) rafRef.current = requestAnimationFrame(inFrame)
+      trace({ k: 'defer', l: level, m: measuredRef.current, d: deferKey })
       return
     }
     if (rafRef.current != null && !inFrameRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = null }

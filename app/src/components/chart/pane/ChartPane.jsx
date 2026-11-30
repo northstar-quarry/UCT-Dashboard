@@ -219,6 +219,8 @@ function _hash32(s) {
  *  digit never changes a width, and a raw hash would force a layout per chart per tick. A sign, a separator or another
  *  length still changes the signature; the digits of a symbol or company label (not tabular) are covered by the raw
  *  `sym` and header label beside this in both signatures. */
+// [diagnostic, #3332] the same test as `oneRowMode` (read where the trace is written)
+function oneRowModeForDiag(slots, mini, showTfBar) { return !!slots?.identityDragClass && !mini && showTfBar }
 export function rowFitSig(el) {
   if (!el) return '-'
   const html = el.innerHTML.replace(/[0-9]/g, '0')
@@ -909,7 +911,63 @@ function ChartPane({
     if (!sessionForceAbbrev) setSessionForceAbbrev(true)
     else if (!titleForceCollapse) setTitleForceCollapse(true)
   })
+  // ⛔ DIAGNOSTIC ONLY (#3332, the cold tfBar shift): when the ladder log is armed, every width change of the identity row's
+  // descendants (the row, its direct children and their children) is logged as { k: 'size', chart, el, w, x, lvl }, with
+  // the elements' class names and data attributes, so a shift's grower can be named
+  const rowLevelRef = useRef(0)
+  rowLevelRef.current = rowLevel
+  useLayoutEffect(() => {
+    if (typeof window === 'undefined' || !Array.isArray(window.__uctLadderTrace) || typeof ResizeObserver === 'undefined') return undefined
+    const row = identityRef.current
+    if (!row) return undefined
+    const name = (el) => {
+      const c = typeof el.className === 'string' ? el.className.replace(/_[A-Za-z0-9-]{5}_\d+/g, '') : ''
+      const d = [...el.attributes].filter((x) => x.name.startsWith('data-') && x.name !== 'data-guide').map((x) => x.name.slice(5)).join(',')
+      return `${el.tagName.toLowerCase()}.${c}${d ? `[${d}]` : ''}`
+    }
+    const last = new Map()
+    const ro = new ResizeObserver((entries) => {
+      const T = window.__uctLadderTrace
+      if (!Array.isArray(T)) return
+      for (const en of entries) {
+        const r = en.target.getBoundingClientRect()
+        const w = Math.round(r.width), x = Math.round(r.left - row.getBoundingClientRect().left)
+        const prev = last.get(en.target)
+        if (prev && prev.w === w && prev.x === x) continue
+        last.set(en.target, { w, x })
+        T.push({ t: Math.round(performance.now()), k: 'size', chart: String(chartId || ''), el: name(en.target), w, x, pw: prev ? prev.w : null, lvl: rowLevelRef.current, txt: (en.target.textContent || '').replace(/[0-9]/g, '9').slice(0, 40) })
+        window.__uctLadderTraceTotal = (window.__uctLadderTraceTotal || 0) + 1
+        if (T.length > 400) T.splice(0, T.length - 400)
+      }
+    })
+    const watch = (el, depth) => { ro.observe(el); if (depth > 0) for (const ch of el.children) watch(ch, depth - 1) }
+    watch(row, 3)
+    const mo = new MutationObserver(() => { ro.disconnect(); watch(row, 3) })
+    mo.observe(row, { childList: true, subtree: true })
+    return () => { ro.disconnect(); mo.disconnect() }
+  }, [chartId])   // eslint-disable-line react-hooks/exhaustive-deps
   const ladderFitRef = useRef(null)
+  const ladderHtmlRef = useRef('')   // [diagnostic, #3332] the row's masked markup at the last measured miss
+  // [diagnostic, #3332] render vs commit of this pane during a climb: a render that never commits, or commits in a later
+  // task, is a yielded / suspended / discarded render (the lane that splits the climb)
+  const diagRenderSeqRef = useRef(0)
+  diagRenderSeqRef.current += 1
+  try {
+    const T = typeof window !== 'undefined' ? window.__uctLadderTrace : null
+    if (Array.isArray(T) && oneRowModeForDiag(slots, mini, showTfBar)) {
+      T.push({ t: Math.round(performance.now()), k: 'render', chart: String(chartId || ''), l: rowLevel, seq: diagRenderSeqRef.current })
+      if (T.length > 400) T.splice(0, T.length - 400)
+    }
+  } catch { /* diagnostics only */ }
+  useLayoutEffect(() => {
+    try {
+      const T = typeof window !== 'undefined' ? window.__uctLadderTrace : null
+      if (Array.isArray(T) && oneRowModeForDiag(slots, mini, showTfBar)) {
+        T.push({ t: Math.round(performance.now()), k: 'layout', chart: String(chartId || ''), l: rowLevel, seq: diagRenderSeqRef.current })
+        if (T.length > 400) T.splice(0, T.length - 400)
+      }
+    } catch { /* diagnostics only */ }
+  })
   // One-row ladder: when anything in the row is clipped (the row itself, or the timeframe
   // strip squeezed inside it), take one more step — synchronously, before paint, until it
   // fits. Narrowing keeps the steps already taken (it can only need more); widening resets to
@@ -960,6 +1018,24 @@ function ChartPane({
       if (known !== undefined) { ladderFitRef.current = { sig, clipped: known }; return known }
       const clipped = (el) => !!el && el.scrollWidth > el.clientWidth + 1
       const out = clipped(row) || (!!row && [...row.children].some(clipped)) || clipped(tf)
+      // [diagnostic, #3332] a measured miss: which part of the signature moved, and where the row's markup changed
+      try {
+        if (Array.isArray(typeof window !== 'undefined' ? window.__uctLadderTrace : null)) {
+          const names = ['w', 'level', 'sym', 'label', 'row', 'tf']
+          const a = sig.split('|'); const b = last ? last.sig.split('|') : []
+          const moved = names.filter((n, i) => a[i] !== b[i])
+          const mask = (h) => h.replace(/[0-9]/g, '0').replace(/>([^<]*)</g, (m, t) => `>${t.replace(/[A-Za-z]/g, 'a')}<`)
+          const html = row ? mask(row.innerHTML) : ''
+          const prev = ladderHtmlRef.current
+          let at = 0
+          while (at < html.length && at < prev.length && html[at] === prev[at]) at += 1
+          window.__uctLadderTrace.push({ t: Math.round(performance.now()), k: 'miss', chart: String(chartId || ''), moved, out,
+            was: prev ? prev.slice(Math.max(0, at - 60), at + 100) : null, now: html.slice(Math.max(0, at - 60), at + 100) })
+          window.__uctLadderTraceTotal = (window.__uctLadderTraceTotal || 0) + 1
+          if (window.__uctLadderTrace.length > 400) window.__uctLadderTrace.splice(0, window.__uctLadderTrace.length - 400)
+          ladderHtmlRef.current = html
+        }
+      } catch { /* diagnostics only */ }
       ladderFitRef.current = { sig, clipped: out }
       rememberLadderClip(chartId, sig, out)
       return out

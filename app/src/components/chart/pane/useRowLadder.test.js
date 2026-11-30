@@ -331,3 +331,33 @@ describe('a proof is per content', () => {
     expect(out.at(-1)).toEqual([4, true])
   })
 })
+
+// (2026-11-29, the zero-shift trace) the step log is opt-in: nothing without window.__uctLadderTrace, the steps with it
+describe('the opt-in step log', () => {
+  afterEach(() => { delete window.__uctLadderTrace; delete window.__uctLadderTraceArmed; delete window.__uctLadderTraceTotal })
+  it('records nothing unless a diagnostic run asked for it', () => {
+    need = 2
+    renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'AAPL' } })
+    expect(window.__uctLadderTrace).toBeUndefined()
+  })
+  it('records the start and every decision when asked', () => {
+    window.__uctLadderTrace = []
+    need = 2
+    renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'AAPL' } })
+    const kinds = window.__uctLadderTrace.map((r) => r.k)
+    expect(kinds[0]).toBe('start')
+    expect(kinds.filter((k) => k === 'act').length).toBeGreaterThanOrEqual(3)
+    expect(window.__uctLadderTrace.some((r) => r.k === 'act' && r.clipped === true && r.l === 0)).toBe(true)
+  })
+  it('marks itself armed, counts every entry and keeps only the LAST 400', () => {
+    window.__uctLadderTrace = Array.from({ length: 400 }, (_, i) => ({ old: i }))
+    delete window.__uctLadderTraceTotal
+    need = 2
+    renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'AAPL' } })
+    expect(window.__uctLadderTraceArmed).toBe('ladder-v2')
+    expect(window.__uctLadderTrace.length).toBe(400)
+    expect(window.__uctLadderTrace[399].k).toBeDefined()        // the newest kept
+    expect(window.__uctLadderTrace[0].old).toBeGreaterThan(0)   // the oldest dropped
+    expect(window.__uctLadderTraceTotal).toBeGreaterThan(3)
+  })
+})
