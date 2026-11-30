@@ -71,6 +71,67 @@ except Exception:  # noqa: BLE001 - a snapshot that cannot carry it only costs a
 _SNAPSHOT_PATH = os.environ.get("RS_RANKINGS_SNAPSHOT_PATH", "/data/rs_rankings_snapshot.json")
 _SNAPSHOT_MAX_AGE_S = 6 * 3600
 
+# ── ONE compute, and never inside the boot window (2026-11-30 20:25Z, deploy 62268eef) ───────────────────────────
+#: Measured: the boot warmer found no seedable snapshot and started the full compute (3,552 tickers, 12 threads); 86 s
+#: later a /api/rs-rankings request's `kick_background_warm` started a SECOND one beside it (kick's single-flight
+#: guarded only against other kicks). 24 fetch-and-parse threads held the leader's GIL from boot+130 s to boot+380 s:
+#: event-loop lag 0.6-3.7 s, research 7.5 s, live-prices app 5.0 s, /api/health 3.7 s.
+_compute_lock = threading.Lock()
+#: Fetch threads per compute (was 12): the same total CPU, half the GIL contenders beside the request path.
+COMPUTE_WORKERS = int(os.environ.get("RS_COMPUTE_WORKERS", "6") or 6)
+#: A boot that misses the fresh seed serves the newest snapshot taken at or after the LAST DAILY CLOSE (and inside
+#: _SNAPSHOT_MAX_AGE_S) for this long, so the recompute runs after the boot window, not in it. ⛔ The compute's last
+#: close is TODAY's developing day bar during the session (get_agg_bars ranges to today), so an older snapshot would
+#: miss a completed session: it is never seeded.
+STALE_SEED_TTL_S = int(os.environ.get("RS_STALE_SEED_TTL_S", "900") or 900)
+#: When the ranking being served was computed (unix s): the seeded snapshot's own time, or the compute's.
+_computed_at: "float | None" = None
+
+
+def as_of() -> "float | None":
+    """When the ranking being served was computed (unix seconds), or None before any."""
+    return _computed_at
+
+
+def _last_close_ts(now: float) -> "float | None":
+    """The most recent regular-session close at or before `now` (unix s; 13:00 on a half day), or None (no calendar)."""
+    try:
+        from api.services import session_calendar as sc
+        d = datetime.fromtimestamp(now, sc.ET).date()
+        for _ in range(12):
+            ct = sc.close_time(d)
+            if ct is not None and ct.timestamp() <= now:
+                return ct.timestamp()
+            d -= timedelta(days=1)
+    except Exception:  # noqa: BLE001 - no calendar: no stale seed (the compute runs, as before)
+        return None
+    return None
+
+
+def _seed_stale_for_boot(now: "float | None" = None) -> "list[dict] | None":
+    """The newest snapshot, if it was computed at or after the last daily close and is inside _SNAPSHOT_MAX_AGE_S,
+    seeded for STALE_SEED_TTL_S (the re-warm runs then). None otherwise."""
+    global last_seed_remaining_s, _computed_at
+    now = time.time() if now is None else now
+    try:
+        with open(_SNAPSHOT_PATH, encoding="utf-8") as fh:
+            saved = json.load(fh)
+        at = float(saved.get("computed_at") or 0)
+        rows = saved.get("rankings")
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    close = _last_close_ts(now)
+    if close is None or not (isinstance(rows, list) and rows) or not (close <= at <= now) \
+            or now - at > _SNAPSHOT_MAX_AGE_S:
+        return None
+    _rs_cache.set(_CACHE_KEY, rows, ttl=STALE_SEED_TTL_S)
+    last_seed_remaining_s = STALE_SEED_TTL_S
+    _computed_at = at
+    logger.info("[rs_ranking] seeded %d rankings from a %.0f s old snapshot (after the last close) for %d s; "
+                "the recompute runs after the boot window", len(rows), now - at, STALE_SEED_TTL_S)
+    _notify()
+    return rows
+
 
 def _disk_universe() -> list[str]:
     """The durable on-disk cap universe — `api/data/cap_universe.json`.
@@ -213,9 +274,23 @@ def compute_rs_scores(force: bool = False) -> list[dict]:
         return cached
     if not force:
         seeded = _seed_from_snapshot()
+        if seeded is None:
+            seeded = _seed_stale_for_boot()
         if seeded is not None:
             return seeded
+    # ⛔ ONE compute at a time, whoever asks (the boot warmer, the hourly re-warm, a request's kick): a caller that
+    # finds one running gets what is held (memory, else the snapshot) and never starts a second.
+    if not _compute_lock.acquire(blocking=False):
+        logger.info("[rs_ranking] a compute is already running: not starting another")
+        return _rs_cache.get(_CACHE_KEY) or snapshot_rankings() or []
+    try:
+        return _compute_locked()
+    finally:
+        _compute_lock.release()
 
+
+def _compute_locked() -> list[dict]:
+    global _computed_at
     universe = _get_universe()
     if not universe:
         logger.warning("[rs_ranking] No universe available — wire_data may not be loaded")
@@ -225,7 +300,7 @@ def compute_rs_scores(force: bool = False) -> list[dict]:
 
     # Fetch bars and compute returns in parallel
     results = []
-    max_workers = min(len(universe), 12)  # Conservative for Railway
+    max_workers = min(len(universe), COMPUTE_WORKERS)
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {executor.submit(_compute_returns, t): t for t in universe}
@@ -262,6 +337,7 @@ def compute_rs_scores(force: bool = False) -> list[dict]:
     _rs_cache.set(_CACHE_KEY, ranked, ttl=_CACHE_TTL)
     global last_seed_remaining_s
     last_seed_remaining_s = None
+    _computed_at = time.time()
     _write_snapshot(ranked)
     logger.info(f"[rs_ranking] Cached {len(ranked)} RS rankings")
     _notify()
@@ -321,6 +397,8 @@ def _seed_from_snapshot(now: float | None = None) -> list[dict] | None:
         return None
     _rs_cache.set(_CACHE_KEY, rows, ttl=remaining)
     last_seed_remaining_s = remaining
+    global _computed_at
+    _computed_at = float(saved.get("computed_at") or 0) or None
     logger.info("[rs_ranking] seeded %d rankings from the snapshot (%.0f s old, %.0f s left)",
                 len(rows), age, remaining)
     _notify()
