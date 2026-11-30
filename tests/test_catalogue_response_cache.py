@@ -7,6 +7,8 @@ who is asking, so the build can be shared.
 Both routes are paid. The cache therefore sits INSIDE the handler, after the auth dependency has run.
 An edge `s-maxage` would let Cloudflare replay a paid catalogue to an anonymous caller.
 """
+import json
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -53,6 +55,11 @@ def breadth(monkeypatch):
     return calls
 
 
+def _j(resp):
+    """The handler now answers the rendered bytes: the JSON a client receives."""
+    return json.loads(resp.body)
+
+
 def _expire(monkeypatch):
     import api.services.cache as cache_module
     real = cache_module.time.time
@@ -65,7 +72,7 @@ def test_catalogue_is_built_once_for_repeat_requests(indicators):
     first = mi_router.get_catalogue(_user={"id": "a"})
     second = mi_router.get_catalogue(_user={"id": "a"})
     assert len(indicators) == 1
-    assert first == second
+    assert first.body == second.body
 
 
 def test_catalogue_is_shared_between_different_members(indicators):
@@ -73,12 +80,12 @@ def test_catalogue_is_shared_between_different_members(indicators):
     first = mi_router.get_catalogue(_user={"id": "a", "plan": "pro"})
     second = mi_router.get_catalogue(_user={"id": "b", "plan": "premium"})
     assert len(indicators) == 1
-    assert first == second
+    assert first.body == second.body
 
 
 def test_catalogue_cached_payload_keeps_the_dormant_array(indicators):
-    assert "dormant" in mi_router.get_catalogue(_user={})
-    assert "dormant" in mi_router.get_catalogue(_user={})
+    assert "dormant" in _j(mi_router.get_catalogue(_user={}))
+    assert "dormant" in _j(mi_router.get_catalogue(_user={}))
 
 
 def test_catalogue_cache_expires(indicators, monkeypatch):
@@ -104,7 +111,7 @@ def test_breadth_symbols_is_built_once_for_repeat_requests(breadth):
     first = bm_router.get_breadth_symbols(_access={"via": "push_secret"})
     second = bm_router.get_breadth_symbols(_access={"id": "member"})
     assert len(breadth) == 1
-    assert first == second
+    assert first.body == second.body
 
 
 def test_breadth_symbols_cache_expires(breadth, monkeypatch):
@@ -136,7 +143,7 @@ def _client(router):
 
 
 def test_a_warm_indicator_cache_is_not_served_to_an_anonymous_caller(indicators):
-    assert mi_router.get_catalogue(_user={"id": "paid"})["rows"]
+    assert _j(mi_router.get_catalogue(_user={"id": "paid"}))["rows"]
     assert cache.get(mi_router._CATALOGUE_CACHE_KEY) is not None
     assert _client(mi_router.router).get("/api/market-indicators").status_code == 401
 
@@ -174,3 +181,59 @@ def test_breadth_response_is_not_publicly_cacheable_cold_or_warm(breadth):
     _assert_not_publicly_cacheable(client.get("/api/breadth-symbols"))
     _assert_not_publicly_cacheable(client.get("/api/breadth-symbols"))
     assert len(breadth) == 1
+
+
+
+# ── (2026-11-29) the cache holds the RENDERED BYTES: a warm request is a byte copy, never an encode ─────────────
+
+def _fastapi_bytes(answer):
+    """What FastAPI sends for a returned dict: `jsonable_encoder`, then `JSONResponse` (the route's old answer)."""
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import JSONResponse
+    return JSONResponse(content=jsonable_encoder(answer)).body
+
+
+def test_the_indicator_bytes_are_exactly_what_returning_the_dict_sent(indicators):
+    r = mi_router.get_catalogue(_user={})
+    assert r.media_type == "application/json"
+    assert r.body == _fastapi_bytes({"rows": [{"id": "A", "n": 1}], "dormant": []})
+
+
+def test_the_breadth_bytes_are_exactly_what_returning_the_dict_sent(breadth):
+    r = bm_router.get_breadth_symbols(_access={})
+    assert r.media_type == "application/json"
+    want = {"symbols": [{"symbol": "UCTA50"}],
+            "groups": [{"id": g, "label": bs.LIST_META[g]["label"], "list_name": bs.LIST_META[g]["list_name"]}
+                       for g in bs.GROUP_ORDER],
+            "library": {"rows": [], "n": 1}, "display_symbols": {"UCTA50": "UCT:A50"}}
+    assert r.body == _fastapi_bytes(want)
+
+
+@pytest.mark.parametrize("which", ["indicators", "breadth"])
+def test_a_warm_request_encodes_nothing(which, indicators, breadth, monkeypatch):
+    """The point of the change: after the build, a request copies the held bytes. No `jsonable_encoder`, no
+    `JSONResponse` render, whatever the caller."""
+    from api.services import held_bytes
+    call = ((lambda: mi_router.get_catalogue(_user={})) if which == "indicators"
+            else (lambda: bm_router.get_breadth_symbols(_access={})))
+    first = call()
+    n = held_bytes.renders
+
+    def no_encode(*a, **k):
+        raise AssertionError("a warm request encoded the catalogue")
+    monkeypatch.setattr(held_bytes, "render", no_encode)
+    import fastapi.encoders as enc
+    monkeypatch.setattr(enc, "jsonable_encoder", no_encode)
+    for _ in range(3):
+        assert call().body == first.body
+    assert held_bytes.renders == n
+
+
+@pytest.mark.parametrize("path,gate", [("/api/market-indicators", "mi"), ("/api/breadth-symbols", "bm")])
+def test_over_http_the_body_and_content_type_are_unchanged(path, gate, indicators, breadth):
+    client = (_member_client(mi_router.router, mi_router.require_paid) if gate == "mi"
+              else _member_client(bm_router.router, bm_router.require_bars_access))
+    cold, warm = client.get(path), client.get(path)
+    assert cold.status_code == warm.status_code == 200
+    assert cold.headers["content-type"] == warm.headers["content-type"] == "application/json"
+    assert cold.content == warm.content and json.loads(warm.content)
