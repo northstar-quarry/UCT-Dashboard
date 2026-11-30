@@ -1719,7 +1719,10 @@ def _settle_confirm_pending(sym: str, tf: str, pass_started: float, seals_before
         _settle_take()
         got = [b for b in _fetch(sym, int(tf), slo * 1000, shi * 1000 - 1) if slo <= int(b["t"]) < shi]
         a = rb._assess(sym, tf, slo, shi, got, defer_last=False)
-        if a["refuse"]:
+        from api.services.extended_session import inside as _in_session
+        in_sess = sum(1 for t in a["stored"] if _in_session(t) and not rb._vendor_blind(t))
+        if a["refuse"] or len(got) < SETTLE_RECONCILE_RATIO * in_sess:
+            # (and the ratio guard, per session, as on the first read)
             # the first read's guards on THIS session (a session the vendor answered nothing for is one: the
             # whole-session gap): nothing confirmed, the keys stay pending
             continue
@@ -1856,6 +1859,12 @@ def _settle_one(sym: str, tf: str, lo: int, hi: int, keep_got: Optional[list] = 
         elif not _same_exact(b, r):
             immaterial += 1
     lacks = len(set(stored) - {int(b["t"]) for b in got})
+    from api.services import reseal_backfill as _rb
+    if diff and _rb.split_basis([(stored.get(int(b["t"])), b) for b in diff if stored.get(int(b["t"])) is not None]):
+        # a vendor answer on another BASIS (adjusted before the ex-date, or our rows raw after it): never written
+        # row by row; the split repair moves every held tier together
+        _log.warning("[bars-live] settle %s tf=%s: %d diffs on a split's basis, not written", sym, tf, len(diff))
+        diff = []
     if diff:
         bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
     return len(diff), lacks, immaterial, True, checked_at
