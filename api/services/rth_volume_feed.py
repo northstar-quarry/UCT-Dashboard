@@ -78,6 +78,11 @@ def fetch_levels(days) -> dict:
         try:
             r = httpx.get(f"{origin}/internal/rth-avg", params={"days": qs, "part": part, "parts": LEVELS_PARTS},
                           headers=bars_service_headers(), timeout=LEVELS_TIMEOUT_S)
+            if r.status_code == 409:
+                # bars-api refused: inside the session window (rth_volume.levels_refused). Every part would say
+                # the same, so stop asking; the nightly keeps its own levels.
+                log.warning("[rth-volume] bars-api refused the levels read in session; nightly levels only")
+                break
             if r.status_code != 200:
                 raise RuntimeError(f"rth-avg part {part} answered {r.status_code}")
             lv.update((r.json() or {}).get("levels") or {})

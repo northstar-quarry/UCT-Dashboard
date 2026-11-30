@@ -644,9 +644,14 @@ def _build_app() -> FastAPI:
             return Response(content=b'{"detail":"days must be YYYYMMDD,..."}', status_code=422,
                             media_type="application/json")
         qs = ",".join(d.strftime("%Y%m%d") for d in ds)
-        return _on_a_follower(request, f"/internal/rth-avg?days={qs}&part={int(part)}&parts={int(parts)}",
-                              lambda: rth_volume.levels_cached(ds, part=int(part), parts=int(parts)),
-                              timeout_s=120.0)
+        try:
+            return _on_a_follower(request, f"/internal/rth-avg?days={qs}&part={int(part)}&parts={int(parts)}",
+                                  lambda: rth_volume.levels_cached(ds, part=int(part), parts=int(parts)),
+                                  timeout_s=120.0)
+        except rth_volume.LevelsInSession:
+            # ⛔ never in session (rth_volume.levels_refused): the nightly keeps its own levels for the liquid names
+            return Response(content=b'{"detail":"refused in session: the level read runs in the nightly window"}',
+                            status_code=409, media_type="application/json")
 
     # The one-off reseal backfill (api/services/reseal_backfill.py): READ-ONLY plan + status on GET, start / stop on
     # POST, service bearer only, always in the LEADER (the process that fetches): a follower forwards.

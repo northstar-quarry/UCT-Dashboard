@@ -517,6 +517,26 @@ def ticker_knots() -> dict:
     return out
 
 
+def ticker_rth_levels() -> dict:
+    """``{ticker: (sessions, avg_rth_total)}`` for the NEWEST market build, or ``{}``. Never raises."""
+    try:
+        with snapshot_db.connect() as conn:
+            rows = conn.execute(
+                f"SELECT ticker, sessions, avg_rth_total FROM {RTH_AVG_TABLE} WHERE build_id = "
+                f"(SELECT MAX(id) FROM {TABLE})").fetchall()
+    except Exception:                                       # noqa: BLE001
+        return {}
+    out = {}
+    for r in rows:
+        try:
+            n, v = int(r["sessions"]), float(r["avg_rth_total"])
+        except (TypeError, ValueError):
+            continue
+        if v > 0:
+            out[str(r["ticker"]).upper()] = (n, v)
+    return out
+
+
 def ticker_rth_avgs() -> dict:
     """``{ticker: avg_rth_total}`` (the 30-session mean full regular-hours volume) for the NEWEST market
     build, in ONE query, or ``{}``. Never raises: no table yet reads as "no level", and the caller falls
@@ -692,6 +712,7 @@ def build_nightly(today: date | None = None, tickers: list | None = None,
     receipt["ticker_curves"] = 0
     receipt["rth_avgs"] = 0
     receipt["rth_avgs_from_bars_api"] = 0
+    receipt["rth_levels_carried"] = 0
     receipt["rth_levels_ms"] = 0.0
     receipt["samples"] = len(samples)
     if len(samples) < MIN_SAMPLES:
@@ -719,6 +740,15 @@ def build_nightly(today: date | None = None, tickers: list | None = None,
         receipt["rth_avgs_from_bars_api"] = len(merged)
         for t, n, a in rth_avgs:
             merged.setdefault(t, (n, a))
+        if not remote:
+            # bars-api refused (a resume build that finished inside the session window: the level read never runs
+            # in session, rth_volume.levels_refused) or failed: CARRY the previous build's levels forward for the
+            # names tonight's own loop did not compute. A day-old 30-session mean beats an approximate RVOL.
+            prev = ticker_rth_levels()
+            for t, (n, a) in prev.items():
+                if t not in merged:
+                    merged[t] = (n, a)
+                    receipt["rth_levels_carried"] += 1
         receipt["rth_levels_ms"] = round((time.time() - t_lv) * 1000, 1)
         rth_avgs = [(t, n, a) for t, (n, a) in sorted(merged.items())]
         receipt["build_id"] = store(

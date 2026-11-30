@@ -158,6 +158,25 @@ LEVELS_SQL = ("WITH s(o, c) AS (VALUES {vals}) "
 
 _level_cache: dict = {}
 
+#: ⛔ NEVER IN SESSION. The level read is ~99 s of cold reads (measured 2026-11-30, the whole universe x 30
+#: sessions) on a volume whose IOPS are capped; inside the session that would compete with every member's bar
+#: read. It runs only in the nightly window: refused from this long before the open to this long after the close
+#: of a trading day (the clock is the repo's calendar, so a half-day's window ends at its own close).
+LEVELS_SESSION_MARGIN_S = 1800
+
+
+class LevelsInSession(RuntimeError):
+    """The level read was asked for inside the session window (see `LEVELS_SESSION_MARGIN_S`)."""
+
+
+def levels_refused(now_s: Optional[float] = None) -> Optional[str]:
+    """Why a level read must not run now, or None. THE one guard: :func:`levels` asks it before any SQL."""
+    now_s = time.time() if now_s is None else float(now_s)
+    b = session_bounds(datetime.fromtimestamp(now_s, ET).date())
+    if b is not None and b[0] - LEVELS_SESSION_MARGIN_S <= now_s < b[1] + LEVELS_SESSION_MARGIN_S:
+        return "in_session"
+    return None
+
 
 def level_universe(conn: sqlite3.Connection) -> frozenset:
     """Who gets a level: the live store's ``covered5`` (whether or not the stream is alive at night), else every
@@ -174,12 +193,16 @@ def level_universe(conn: sqlite3.Connection) -> frozenset:
 
 
 def levels(days, *, tickers=None, connect: Optional[Callable[[], sqlite3.Connection]] = None,
-           min_sessions: int = LEVEL_MIN_SESSIONS, part: int = 0, parts: int = 1) -> dict:
+           min_sessions: int = LEVEL_MIN_SESSIONS, part: int = 0, parts: int = 1,
+           now_s: Optional[float] = None) -> dict:
     """``{"sessions": n, "tickers": m, "levels": {SYM: [sessions, avg_rth_total]}}`` over the full sessions
     ``days`` (dates). A session counts for a name when it holds at least one regular-hours 5m bar, and a missing
     bucket is zero volume: the numerator's own convention (:func:`query` sums the rows present), and the same
     rule as the nightly's ``rth_totals_from_bars``. A name below ``min_sessions`` such sessions (or with a zero
     mean) gets no level and reads the approximate formula."""
+    why = levels_refused(now_s)
+    if why is not None:
+        raise LevelsInSession(why)
     bounds = [b for b in (session_bounds(d) for d in days) if b is not None]
     out = {"sessions": len(bounds), "tickers": 0, "levels": {}}
     if not bounds:

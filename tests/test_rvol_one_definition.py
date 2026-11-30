@@ -36,6 +36,13 @@ DAY = date(2026, 11, 30)                     # a Monday, a full session
 U_SHAPE = [30 if k < 6 else 25 if k > N - 7 else 10 for k in range(N)]
 
 
+def _night():
+    return int(datetime(2026, 12, 1, 3, 0, tzinfo=ET).timestamp())
+
+
+NIGHT = _night()                             # 03:00 ET: the nightly window, where the level read may run
+
+
 def _ts(d, hh, mm):
     return int(datetime(d.year, d.month, d.day, hh, mm, tzinfo=ET).timestamp())
 
@@ -437,7 +444,7 @@ def _level_store(path, plan):
 def test_bars_api_answers_a_level_for_every_covered_name_in_one_sql(tmp_path):
     p = str(tmp_path / "bars.db")
     sessions = _level_store(p, {"MIDC": (30, 0), "GAPPY": (10, 20), "SHORT": (14, 0)})
-    out = rth_volume.levels(sessions, tickers={"MIDC", "GAPPY", "SHORT", "NONE"},
+    out = rth_volume.levels(sessions, tickers={"MIDC", "GAPPY", "SHORT", "NONE"}, now_s=NIGHT,
                             connect=lambda: rth_volume._ro_connect(p))
     assert rth_volume.STATS["sql"] == 1
     assert out["sessions"] == 30 and out["tickers"] == 4
@@ -505,6 +512,13 @@ def test_a_bars_api_outage_keeps_the_liquid_names_exact(db, monkeypatch):
         raise RuntimeError("bars-api down")
     r = vc.build_nightly(DAY, tickers=["AAA"], get_bars_since=get_bars_since, get_rth_levels=down)
     assert r["stored"] and r["rth_avgs_from_bars_api"] == 0 and set(vc.ticker_rth_avgs()) == {"AAA"}
+    # a night that DID read bars-api, then a resume build that finished in session (bars-api refuses: {}):
+    # the previous build's levels are carried forward, never dropped to the liquid names only
+    vc.build_nightly(DAY, tickers=["AAA"], get_bars_since=get_bars_since,
+                     get_rth_levels=lambda days: {"MIDC": (30, 80_000.0)})
+    r = vc.build_nightly(DAY, tickers=["AAA"], get_bars_since=get_bars_since, get_rth_levels=lambda days: {})
+    assert r["rth_levels_carried"] == 1
+    assert vc.ticker_rth_avgs()["MIDC"] == 80_000.0 and "AAA" in vc.ticker_rth_avgs()
 
 
 def test_the_levels_route_runs_on_a_follower_too(monkeypatch):
@@ -533,7 +547,7 @@ def test_the_parts_partition_the_universe_and_a_failed_part_keeps_the_rest(tmp_p
     sessions = _level_store(p, names)
     seen = []
     for part in range(4):
-        lv = rth_volume.levels(sessions, tickers=set(names), part=part, parts=4,
+        lv = rth_volume.levels(sessions, tickers=set(names), part=part, parts=4, now_s=NIGHT,
                                connect=lambda: rth_volume._ro_connect(p))["levels"]
         seen.append(set(lv))
     assert set().union(*seen) == set(names) and sum(len(x) for x in seen) == len(names)   # disjoint, complete
@@ -558,3 +572,56 @@ def test_the_parts_partition_the_universe_and_a_failed_part_keeps_the_rest(tmp_p
     monkeypatch.setattr(rth_volume_feed, "LEVELS_PARTS", 3)
     assert rth_volume_feed.fetch_levels(sessions) == {"P0": (20, 5.0), "P2": (20, 5.0)}
     assert calls == [0, 1, 2]
+
+
+# --------------------------------------------------------------------------- #
+# ⛔ the level read never runs in session (bars-api's volume is IOPS-capped; it is a ~99 s cold read)
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("when,refused", [
+    (_ts(DAY, 3, 0), False),          # the nightly window
+    (_ts(DAY, 8, 59), False),
+    (_ts(DAY, 9, 0), True),           # 30 minutes before the open
+    (_ts(DAY, 12, 0), True),
+    (_ts(DAY, 16, 29), True),         # 30 minutes after the close
+    (_ts(DAY, 16, 30), False),
+    (_ts(date(2026, 11, 29), 12, 0), False),   # a Sunday: no session to protect
+    (_ts(date(2026, 11, 27), 13, 15), True),   # the half-day: closes 13:00, refused to 13:30
+    (_ts(date(2026, 11, 27), 13, 30), False),
+])
+def test_the_level_read_is_refused_in_the_session_window(when, refused, tmp_path):
+    assert (rth_volume.levels_refused(when) == "in_session") is refused
+    p = str(tmp_path / "bars.db")
+    sessions = _level_store(p, {"MIDC": (30, 0)})
+    opened = []
+    if refused:
+        with pytest.raises(rth_volume.LevelsInSession):
+            rth_volume.levels(sessions, tickers={"MIDC"}, now_s=when,
+                              connect=lambda: opened.append(1) or rth_volume._ro_connect(p))
+        assert opened == [] and rth_volume.STATS["sql"] == 0          # refused BEFORE any connection or SQL
+    else:
+        assert "MIDC" in rth_volume.levels(sessions, tickers={"MIDC"}, now_s=when,
+                                           connect=lambda: rth_volume._ro_connect(p))["levels"]
+
+
+def test_the_route_answers_409_in_session_and_the_nightly_stops_asking(monkeypatch):
+    from api import bars_api_main
+    app = bars_api_main._build_app()
+    ep = next(r.endpoint for r in app.routes if getattr(r, "path", None) == "/internal/rth-avg")
+    monkeypatch.setattr(bars_api_roles, "_role", "follower")
+    monkeypatch.setattr(bars_api_roles, "follower_read_scope", lambda own_fd=False: _Null())
+    monkeypatch.setattr(rth_volume, "levels_refused", lambda now_s=None: "in_session")
+    monkeypatch.setattr(rth_volume, "_ro_connect", lambda p: pytest.fail("a connection was opened in session"))
+    out = ep(_req(), days="20261125", part=0, parts=1, _svc={})
+    assert out.status_code == 409
+    import httpx
+    calls = []
+
+    class R:
+        status_code = 409
+
+        def json(self):
+            return {}
+    monkeypatch.setenv("BARS_ORIGIN_URL", "http://bars.invalid")
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: calls.append(k["params"]["part"]) or R())
+    assert rth_volume_feed.fetch_levels([DAY]) == {} and calls == [0]          # one refused ask, not eight
