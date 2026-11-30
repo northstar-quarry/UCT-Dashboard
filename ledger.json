@@ -25964,6 +25964,41 @@
     "IMOS",
     "RTAC"
    ]
+  },
+  {
+   "id": "cloud/46483790270-1/ACT-smooth-m1",
+   "at": "2026-11-30T18:28:17+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AVR",
+    "ULCC",
+    "SBSI",
+    "CCEP",
+    "NKTR",
+    "CNTA",
+    "BXSL",
+    "CNMD",
+    "HUM",
+    "TRI",
+    "SVM",
+    "PANL",
+    "LVWR"
+   ],
+   "reused": [
+    "AVR",
+    "ULCC",
+    "SBSI",
+    "CCEP",
+    "NKTR",
+    "CNTA",
+    "BXSL",
+    "CNMD",
+    "HUM",
+    "TRI",
+    "SVM",
+    "PANL",
+    "LVWR"
+   ]
   }
  ]
 }
