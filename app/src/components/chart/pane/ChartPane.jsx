@@ -837,6 +837,7 @@ function ChartPane({
     setTitleForceCollapse(false)
   }, [paneWidth, headerLabel, sym])
   const ladderFitRef = useRef(null)
+  const ladderHtmlRef = useRef('')   // [diagnostic, #3332] the row's masked markup at the last measured miss
   // One-row ladder: when anything in the row is clipped (the row itself, or the timeframe
   // strip squeezed inside it), take one more step — synchronously, before paint, until it
   // fits. Narrowing keeps the steps already taken (it can only need more); widening resets to
@@ -870,6 +871,22 @@ function ChartPane({
       if (known !== undefined) { ladderFitRef.current = { sig, clipped: known }; return known }
       const clipped = (el) => !!el && el.scrollWidth > el.clientWidth + 1
       const out = clipped(row) || (!!row && [...row.children].some(clipped)) || clipped(tf)
+      // [diagnostic, #3332] a measured miss: which part of the signature moved, and where the row's markup changed
+      try {
+        if (Array.isArray(typeof window !== 'undefined' ? window.__uctLadderTrace : null) && window.__uctLadderTrace.length < 400) {
+          const names = ['w', 'level', 'sym', 'label', 'row', 'tf']
+          const a = sig.split('|'); const b = last ? last.sig.split('|') : []
+          const moved = names.filter((n, i) => a[i] !== b[i])
+          const mask = (h) => h.replace(/[0-9]/g, '0').replace(/>([^<]*)</g, (m, t) => `>${t.replace(/[A-Za-z]/g, 'a')}<`)
+          const html = row ? mask(row.innerHTML) : ''
+          const prev = ladderHtmlRef.current
+          let at = 0
+          while (at < html.length && at < prev.length && html[at] === prev[at]) at += 1
+          window.__uctLadderTrace.push({ t: Math.round(performance.now()), k: 'miss', chart: String(chartId || ''), moved, out,
+            was: prev ? prev.slice(Math.max(0, at - 60), at + 100) : null, now: html.slice(Math.max(0, at - 60), at + 100) })
+          ladderHtmlRef.current = html
+        }
+      } catch { /* diagnostics only */ }
       ladderFitRef.current = { sig, clipped: out }
       rememberLadderClip(chartId, sig, out)
       return out
