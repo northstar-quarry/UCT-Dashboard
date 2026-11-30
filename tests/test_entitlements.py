@@ -797,6 +797,9 @@ def test_the_WRITE_routes_carry_BOTH_gates_and_the_router_declares_NEITHER():
         # ⭐ PHASE 4 (2026-10-07) — "Create custom copy": it PERSISTS A NEW
         # DEFINITION, so it is in BOTH classes (paid AND counted) — see `appends`.
         ("POST", "/api/user-definitions/{def_id}/engine-status"),
+        # 2026-11-29 (G15): the member marks or unmarks a signal of their own indicator "find more like this".
+        # Paid-gated; it appends NO definition (a row in its own table), so it is not in `appends`.
+        ("POST", "/api/user-definitions/{def_id}/find-more"),
         ("POST", "/api/user-definitions/{def_id}/fork"),
         ("POST", "/api/user-definitions/{def_id}/list"),
         # 2026-11-29 (H8): the member dismisses the nightly re-check's notices on their own definition.

@@ -266,7 +266,7 @@ import { plotRepaintNotice, repaintNotices } from './chart/engine/repaintVerdict
 // renderer (`chart/proof/ProofBadges.jsx`) over ONE computation (`engine/proofBadges.js`).
 import ProofBadges from './chart/proof/ProofBadges'
 // ⭐⭐ G7 (pillar 4) — a signal indicator's history against its base rate, beside the proofs (lazy: `signalBacktestDoor`).
-import { LazySignalBacktest } from './chart/proof/signalBacktestDoor'
+import { LazySignalBacktest, LazyFindMore } from './chart/proof/signalBacktestDoor'
 // ⭐⭐ G8 — other values of one setting side by side, each beside its proofs and backtest (lazy: `variantsDoor`).
 import { LazyVariants } from './chart/proof/variantsDoor'
 // ⭐⭐ G13 — the formula as a Pine v6 script, checked against UCT's Pine engine first (lazy: `pineExportDoor`).
@@ -15987,8 +15987,10 @@ function StockChartBody({
       last = key
       if (!style) { el.style.display = 'none'; return key }
       el.style.display = 'block'
-      el.style.top = `${style.top}px`
-      el.style.left = `${style.left}px`
+      // ⚡ (2026-11-30, zero shifts: the last chart shift records, rig 46398097141) PLACED BY TRANSFORM, top/left stay 0. The
+      // chip follows the ext price label, so it moves with every ext tick: a top/left write is a layout shift each time
+      // (18 records in 48 documents), a transform is not (and is compositor-only). The same rounded pixels as before.
+      el.style.transform = `translate(${style.left}px, ${style.top}px)`
       el.style.width = `${style.width}px`
       el.style.height = `${style.height}px`
       el.style.lineHeight = `${style.height}px`
@@ -21369,7 +21371,7 @@ function StockChartBody({
             width={280}
             sheetClassName={canvasTheme === 'sunrise' ? 'uctSunSheet' : ''}
           >
-            <div style={{ padding: '4px 10px 10px', fontSize: 12, lineHeight: 1.55, color: 'var(--text-secondary, #b8b3a5)' }}>
+            <div className={styles.legAboutBody} style={{ padding: '4px 10px 10px', fontSize: 12, lineHeight: 1.55, color: 'var(--text-secondary, #b8b3a5)' }}>
               {meta.description || 'This indicator declares no description.'}
               {meta.category && (
                 <div style={{ marginTop: 8, fontSize: 11, opacity: 0.75 }}>{meta.category}</div>
@@ -21391,6 +21393,7 @@ function StockChartBody({
               {/* ⛔ the bars through the ref, never `filteredBars`: a render closure that names it keeps old symbols alive (StockChart.closureChains.test.jsx) */}
               <LazySignalBacktest def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
               <LazyVariants def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
+              <LazyFindMore defId={chipAbout.chip.defId} />
               <LazyPineExport def={def} />
               {notices.map((n) => (
                 <div

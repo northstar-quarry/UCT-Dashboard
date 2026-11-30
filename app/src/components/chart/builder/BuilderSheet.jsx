@@ -162,7 +162,8 @@ import EvidenceTab from './EvidenceTab'
 // ⭐⭐ G10 (pillar 5) — the draft's three proofs (verdict, point in time, repaint), the one renderer.
 import ProofBadges from '../proof/ProofBadges'
 import MemberDataPanel from './MemberDataPanel'
-import { LazySignalBacktest } from '../proof/signalBacktestDoor'
+// G15 — LazyFindMore: "find more like this" for the open saved indicator (lazy, in the same door).
+import { LazySignalBacktest, LazyFindMore } from '../proof/signalBacktestDoor'
 // ⭐⭐ G13 — the draft as a Pine v6 script, checked against UCT's Pine engine first (lazy: `pineExportDoor`)
 import { LazyPineExport } from '../pineExport/pineExportDoor'
 import SharePanel from './SharePanel'
@@ -2775,6 +2776,10 @@ export default function BuilderSheet({
               <RecheckNotice recheck={openRow.recheck} onDismiss={() => { dismissRecheck(openRow.def_id) }} />
             ) : null
           })()}
+
+          {/* G15 — "find more like this": mark a signal of the open definition; each night's list of the symbols it
+              fired on at the last close (`FindMoreLikeThis.jsx`). */}
+          {editing && editing.defId ? <LazyFindMore key={editing.defId} defId={editing.defId} /> : null}
 
           {/* H4 — what the open definition is built on (pinned copies, the update offer when a source's maths
               moved) and the door to build a new indicator on it (`UsesNotice.jsx`). */}

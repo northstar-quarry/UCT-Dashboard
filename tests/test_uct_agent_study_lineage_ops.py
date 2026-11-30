@@ -247,3 +247,24 @@ def test_read_periods_columns_from_AGREEING_served_sources_carry_that_source(mon
     for k in SOURCED_PERIOD_COLS:
         assert tuple(t.column(k)["source"]) == OK_SRC, (k, t.column(k))
     assert set(t.sources) == {OK_SRC}
+
+#: (op, input) pairs whose op computes columns from SEVERAL read fields (or one field per output column) and must state
+#: an unsourced read field's UNKNOWN_LINEAGE in the output TABLE's `sources` (its table-level `| read` union), not only
+#: in a column's source (AUDIT-2 on #3396: removing that union survived the column-level assertions above)
+TABLE_LEVEL_READ = [pytest.param("compare", "b", id="compare:b"), pytest.param("forward", "s", id="forward:s")]
+
+
+@pytest.mark.parametrize("op,tainted", TABLE_LEVEL_READ)
+def test_an_UNSOURCED_read_field_puts_unknown_lineage_in_the_output_table_sources(op, tainted):
+    """The read value column has NO `source` key at all (not an unauthorized one) and its table's `sources` say OK: the
+    output table's own `sources` must carry UNKNOWN_LINEAGE, so the taint survives any later step that drops or
+    re-stamps the columns."""
+    from api.services.uct_agent.study.ops import UNKNOWN_LINEAGE
+    inp = FIXTURES[op][0][tainted](NONE_SRC)
+    assert any(c["key"] not in ("date", "symbol") for c in inp.columns)
+    res = _run(op, tainted, "unknown")
+    t = res.table
+    assert t is not None, (op, res.refusal)
+    assert UNKNOWN_LINEAGE in t.sources, (op, tainted, sorted(map(str, t.sources)))
+    assert OK_SRC in t.sources, (op, tainted)          # the input table's own sources still flow
+    assert X.model_level(t) == "none", (op, tainted)
