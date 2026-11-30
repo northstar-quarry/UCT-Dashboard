@@ -57,6 +57,8 @@ MEMBER_TABLES = (
     "definition_listings",
     # UCT's takedowns of the member's listings, keyed by the owner (no admin id is stored).
     "definition_listing_takedowns",
+    # ⭐ G12 — the credit line the member chose for their listings: their own words, keyed by them.
+    "definition_listing_credits",
     # How heavy each version the member listed is to draw, as the server measured it
     # (Studio R6, `load_budget`): counts about their definitions, keyed by their user_id.
     "definition_load_measurements",
