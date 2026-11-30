@@ -156,6 +156,8 @@ import EvidenceTab from './EvidenceTab'
 import ProofBadges from '../proof/ProofBadges'
 import MemberDataPanel from './MemberDataPanel'
 import { LazySignalBacktest } from '../proof/signalBacktestDoor'
+// G15 — "find more like this" for the open saved indicator (lazy: `findMoreDoor`).
+import { LazyFindMore } from '../proof/findMoreDoor'
 import SharePanel from './SharePanel'
 import RunsOnLine from './RunsOnLine'
 import {
@@ -2750,6 +2752,10 @@ export default function BuilderSheet({
               <RecheckNotice recheck={openRow.recheck} onDismiss={() => { dismissRecheck(openRow.def_id) }} />
             ) : null
           })()}
+
+          {/* G15 — "find more like this": mark a signal of the open definition; each night's list of the symbols it
+              fired on at the last close (`FindMoreLikeThis.jsx`). */}
+          {editing && editing.defId ? <LazyFindMore key={editing.defId} defId={editing.defId} /> : null}
 
           {/* H4 — what the open definition is built on (pinned copies, the update offer when a source's maths
               moved) and the door to build a new indicator on it (`UsesNotice.jsx`). */}

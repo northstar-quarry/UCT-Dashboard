@@ -401,6 +401,27 @@ CREATE TABLE IF NOT EXISTS definition_recheck_changes (
 );
 CREATE INDEX IF NOT EXISTS idx_definition_recheck_changes_owner
   ON definition_recheck_changes(user_id, def_id, id DESC);
+-- G15 (2026-11-29): "FIND MORE LIKE THIS" (`definition_find_more.py`, which owns every write). The signals a member
+-- marked, and the newest nightly list of each (the symbols it fired on at the last closed session, the skipped ones
+-- by reason). Keyed by the member; erased with them (MEMBER_TABLES).
+CREATE TABLE IF NOT EXISTS definition_find_more_marks (
+  user_id    TEXT    NOT NULL,
+  def_id     TEXT    NOT NULL,
+  output     TEXT    NOT NULL,
+  created_at REAL    NOT NULL,
+  PRIMARY KEY (user_id, def_id, output)
+);
+CREATE TABLE IF NOT EXISTS definition_find_more_lists (
+  user_id    TEXT    NOT NULL,
+  def_id     TEXT    NOT NULL,
+  output     TEXT    NOT NULL,
+  version    INTEGER NOT NULL,
+  session    TEXT,
+  state      TEXT    NOT NULL,
+  list_json  TEXT    NOT NULL,
+  ran_at     REAL    NOT NULL,
+  PRIMARY KEY (user_id, def_id, output)
+);
 """
 
 

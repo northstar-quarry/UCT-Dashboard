@@ -78,6 +78,10 @@ MEMBER_TABLES = (
     # (`definition_recheck.py`). Keyed by their user_id and derived from their versions, so they leave with them.
     "definition_recheck_prints",
     "definition_recheck_changes",
+    # G15: the signals the member marked "find more like this" and each one's newest nightly list
+    # (`definition_find_more.py`). Keyed by their user_id, so they leave with them.
+    "definition_find_more_marks",
+    "definition_find_more_lists",
 )
 
 # ⚠️ NOT IN THIS DATABASE, AND CORRECTLY NOT PURGED: `definition_evaluations` and the

@@ -37,6 +37,9 @@ import FlaggedActions from './FlaggedActions'
 import SaveScanButton from './SaveScanButton'
 import SaveForkDialog from './SaveForkDialog'
 import PresetChips from './PresetChips'
+import IndicatorColumnsPicker, { readIndicatorColumns, writeIndicatorColumns } from './IndicatorColumnsPicker'
+import useIndicatorColumns from '../../../hooks/useIndicatorColumns'
+import { toScanColumns } from '../../watchlist/indicatorColumns'
 import useScreenerHubSection from '../../../hub/sections/screenerSection'
 import SaveToNotebookButton from '../../journal-2-0/components/SaveToNotebookButton'
 import { useMemberInterestSurface } from '../../../lib/memberInterest'
@@ -48,6 +51,8 @@ import { AgentDockButton } from '../../../agent/AgentProvider'
 import { useScreenerAgentHost } from '../../../agent/hosts/usePageAgentHosts'
 
 const densityKey = 'uct.screener.density'
+/** H15: the indicator columns are computed for the first this many loaded rows (`indicator_columns.MAX_SYMBOLS`). */
+const INDICATOR_SYMBOL_CAP = 400
 
 /**
  * ⭐ THE HUB'S DOOR ONTO THE SAVED-SCREEN PICKER (R-13) — A SEAM, NOT A SECOND PICKER.
@@ -246,6 +251,18 @@ export default function ScannerShell({ embedded = false, toolbarLead = null }) {
   const displayRows = useMemo(
     () => (liveSortOn ? sortRowsLive(rows, s.sort, prices) : rows),
     [liveSortOn, rows, s.sort, prices])
+
+  /* H15 — A SAVED INDICATOR AS A COLUMN. G11's cells for the loaded rows (the first `MAX_SYMBOLS` the server
+   * computes per request), drawn after the server's columns; never part of the server query. */
+  const [indicatorKeys, setIndicatorKeysState] = useState(() => readIndicatorColumns())
+  const setIndicatorKeys = useCallback((keys) => { setIndicatorKeysState(keys); writeIndicatorColumns(keys) }, [])
+  const indicatorSyms = useMemo(
+    () => (indicatorKeys.length ? displayRows.slice(0, INDICATOR_SYMBOL_CAP).map(r => r.ticker) : []),
+    [indicatorKeys, displayRows])
+  const indicatorCells = useIndicatorColumns(indicatorKeys, indicatorSyms)
+  const extraColumns = useMemo(
+    () => (indicatorKeys.length ? toScanColumns(indicatorCells, indicatorKeys, indicatorSyms) : null),
+    [indicatorCells, indicatorKeys, indicatorSyms])
 
   /* TERM-047 — THE SCAN FILTER'S OWN RECEIPT, BESIDE THE ROWS IT FILTERED.
    *
@@ -458,6 +475,8 @@ export default function ScannerShell({ embedded = false, toolbarLead = null }) {
           <FilterChips meta={meta} activeFilters={s.filters}
             onRemove={key => s.setFilter(key, null)} onClear={s.clearFilters}
             scanJoins={result?.scan_joins} onReplace={(k, v) => s.setFilter(k, v)} />
+          {/* H15: a saved indicator (or a UCT one) as a column of these results, G11's cells. */}
+          <IndicatorColumnsPicker value={indicatorKeys} onChange={setIndicatorKeys} className={styles.toolBtn} />
           {liveSortEligible && (
             <span className={styles.sortHonesty}>
               {!liveSortOn && <span className={styles.snapChip}>snapshot order</span>}
@@ -527,13 +546,13 @@ export default function ScannerShell({ embedded = false, toolbarLead = null }) {
         ) : isPhone ? (
           <ResultCards ref={hub.resultsRef} itemProps={hub.cursor.itemProps}
             rows={displayRows} columns={visibleColumns} livePrices={prices}
-            hasMore={hasMore} onLoadMore={s.loadMore} isLoading={isLoading} />
+            hasMore={hasMore} onLoadMore={s.loadMore} isLoading={isLoading} extraColumns={extraColumns} />
         ) : (
           <VirtualResults ref={hub.resultsRef} itemProps={hub.cursor.itemProps}
             rows={displayRows} columns={visibleColumns} sort={s.sort}
             onSort={s.setSort} livePrices={prices}
             density={density} view={s.view} hasMore={hasMore}
-            onLoadMore={s.loadMore} isLoading={isLoading} />
+            onLoadMore={s.loadMore} isLoading={isLoading} extraColumns={extraColumns} />
         )}
       </div>
       {hub.hubMount}

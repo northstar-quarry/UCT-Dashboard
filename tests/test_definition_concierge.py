@@ -2851,7 +2851,8 @@ def test_the_propose_route_is_MOUNTED_and_PAID_GATED_like_every_other(app, conci
     # 2026-11-18 (what Create Indicator remembers): 25 -> 28 with `GET`/`PUT`/`DELETE /assistant-memory`, moved with its siblings.
     # 2026-11-29 (H8 nightly re-check): 28 -> 29 with `POST /{def_id}/recheck/seen`, moved with its siblings.
     # 2026-11-29 (G11 + H4): 29 -> 33 with `/columns/catalog`, `/columns`, `/compose`, `/{def_id}/uses/update`, moved with its siblings.
-    assert len(routes) == 33
+    # 2026-11-29 (G15 find more like this): 33 -> 35 with `GET` and `POST /{def_id}/find-more`, moved with its siblings.
+    assert len(routes) == 35
     propose = [r for r in routes if r.path.endswith("/propose")]
     assert len(propose) == 1 and propose[0].methods == {"POST"}
     assert router_mod.require_paid in [d.call for d in propose[0].dependant.dependencies]

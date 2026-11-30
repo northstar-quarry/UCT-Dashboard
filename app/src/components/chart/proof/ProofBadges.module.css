@@ -47,3 +47,23 @@
   display: block;
   color: #93939a;
 }
+
+/* H15 (2026-11-29): the badges fit a 390 px phone. The list's text column may shrink (`minmax(0, 1fr)`, not
+   `1fr`, whose minimum is its longest word) and a long word breaks; on the PHONE tier a chip wraps its words
+   instead of running past the sheet's edge. */
+.row,
+.list {
+  min-width: 0;
+  max-width: 100%;
+}
+.item {
+  grid-template-columns: 14px minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .chip {
+    white-space: normal;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}

@@ -1,0 +1,150 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "G15 find more like this (a member's marked signal run over the scan universe each night: a hit only on the last closed session, late or behind data skipped by name and counted, a number output refused, the arithmetic closed, the server backtest's context beside its base rate, the bell only for hits, caps per member, per night and per universe) and H15 everywhere (a saved indicator as a screener column, never a sort key, one of the phone card's three slots; the proof and backtest sections fit a 390 px phone).",
+ "mutants": [
+  {
+   "id": "G15-1",
+   "mutant": "a late feed is not refused, so the late symbol is no longer named as data late",
+   "file": "api/services/indicator_columns.py",
+   "from": "        return {o: refused(R_DATA_LATE, late) for o in outputs}",
+   "to": "        pass",
+   "rail": "python -m pytest tests/test_definition_find_more.py -q -p no:cacheprovider -n 0",
+   "expectRed": "test_a_late_feed_yields_no_hit"
+  },
+  {
+   "id": "G15-2",
+   "mutant": "a symbol whose last session has not arrived is read on an older bar and claimed as a hit",
+   "file": "api/services/definition_find_more.py",
+   "from": "    if session is None or last != session:",
+   "to": "    if session is None:",
+   "rail": "python -m pytest tests/test_definition_find_more.py -q -p no:cacheprovider -n 0",
+   "expectRed": "test_one_session_behind_inside_the_slack_is_no_hit_either"
+  },
+  {
+   "id": "G15-3",
+   "mutant": "a number output is scanned as a signal (every non-zero price fires)",
+   "file": "api/services/definition_find_more.py",
+   "from": "    if not is_signal_column(row.get(\"definition\") or {}, output, col):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_definition_find_more.py -q -p no:cacheprovider -n 0",
+   "expectRed": "test_a_number_output_is_refused"
+  },
+  {
+   "id": "G15-4",
+   "mutant": "a symbol where the signal did not fire is listed as a hit",
+   "file": "api/services/definition_find_more.py",
+   "from": "        return {\"state\": \"no\"}",
+   "to": "        pass",
+   "rail": "python -m pytest tests/test_definition_find_more.py -q -p no:cacheprovider -n 0",
+   "expectRed": "test_the_list_is_the_symbols_that_fired"
+  },
+  {
+   "id": "G15-5",
+   "mutant": "the arithmetic guard never fires",
+   "file": "api/services/definition_find_more.py",
+   "from": "    if evaluated != answered + skipped or universe != evaluated + not_reached:",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_definition_find_more.py -q -p no:cacheprovider -n 0",
+   "expectRed": "test_the_arithmetic_guard_can_fail"
+  },
+  {
+   "id": "G15-6",
+   "mutant": "the night's time budget is ignored",
+   "file": "api/services/definition_find_more.py",
+   "from": "            if deadline is not None and time.monotonic() > deadline:",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_definition_find_more.py -q -p no:cacheprovider -n 0",
+   "expectRed": "test_a_budget_that_runs_out"
+  },
+  {
+   "id": "G15-7",
+   "mutant": "the universe cap is not applied",
+   "file": "api/services/definition_find_more.py",
+   "from": "    syms = syms[:UNIVERSE_CAP]",
+   "to": "    syms = syms[:]",
+   "rail": "python -m pytest tests/test_definition_find_more.py -q -p no:cacheprovider -n 0",
+   "expectRed": "test_the_universe_cap_is_named"
+  },
+  {
+   "id": "G15-8",
+   "mutant": "every hit computes the backtest context, not the first CONTEXT_HITS",
+   "file": "api/services/definition_find_more.py",
+   "from": "        for h in hits[:CONTEXT_HITS if context_hits is None else context_hits]:",
+   "to": "        for h in hits:",
+   "rail": "python -m pytest tests/test_definition_find_more.py -q -p no:cacheprovider -n 0",
+   "expectRed": "test_each_hit_carries_the_servers_backtest"
+  },
+  {
+   "id": "G15-9",
+   "mutant": "the bell rings for an empty list too",
+   "file": "api/services/definition_find_more.py",
+   "from": "    if not result.get(\"hit_count\"):",
+   "to": "    if result.get(\"hit_count\") is None:",
+   "rail": "python -m pytest tests/test_definition_find_more.py -q -p no:cacheprovider -n 0",
+   "expectRed": "test_the_night_saves_each_list_and_rings_the_bell_only_for_hits"
+  },
+  {
+   "id": "G15-10",
+   "mutant": "one mark over the per-member cap is accepted",
+   "file": "api/services/definition_find_more.py",
+   "from": "len(have) >= MAX_MARKS_PER_MEMBER:",
+   "to": "len(have) > MAX_MARKS_PER_MEMBER:",
+   "rail": "python -m pytest tests/test_definition_find_more.py -q -p no:cacheprovider -n 0",
+   "expectRed": "test_marks_are_capped_per_member"
+  },
+  {
+   "id": "G15-11",
+   "mutant": "a hit's rate is printed without its base rate",
+   "file": "app/src/components/chart/proof/FindMoreLikeThis.jsx",
+   "from": "  if (h.too_few || !Number.isFinite(h.rose) || !Number.isFinite(h.base_rose)) {",
+   "to": "  if (h.too_few || !Number.isFinite(h.rose)) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/FindMoreLikeThis.test.jsx",
+   "expectRed": "a rate never without its base rate"
+  },
+  {
+   "id": "H15-1",
+   "mutant": "an indicator column header becomes a server sort key",
+   "file": "app/src/pages/screener/shell/VirtualResults.jsx",
+   "from": "          {columns.map(c => extra[c] ? (",
+   "to": "          {columns.map(c => false ? (",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/pages/screener/shell/indicatorColumns.h15.test.jsx",
+   "expectRed": "unsortable"
+  },
+  {
+   "id": "H15-2",
+   "mutant": "the phone card shows four stats when an indicator column is added (the line overflows)",
+   "file": "app/src/pages/screener/shell/ResultCards.jsx",
+   "from": ".slice(0, 3 - extraCols.length)",
+   "to": ".slice(0, 3)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/pages/screener/shell/indicatorColumns.h15.test.jsx",
+   "expectRed": "three stat slots"
+  },
+  {
+   "id": "H15-3",
+   "mutant": "a malformed stored key reaches the server as a column",
+   "file": "app/src/pages/screener/shell/IndicatorColumnsPicker.jsx",
+   "from": "[...new Set(raw.filter(isIndicatorColumnKey))]",
+   "to": "[...new Set(raw)]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/pages/screener/shell/indicatorColumns.h15.test.jsx",
+   "expectRed": "well-formed keys only"
+  },
+  {
+   "id": "H15-4",
+   "mutant": "a backtest table grows to its longest cell on the phone",
+   "file": "app/src/components/chart/proof/phoneFit.js",
+   "from": "export const FIT_TABLE = { tableLayout: 'fixed', maxWidth: '100%' }",
+   "to": "export const FIT_TABLE = { tableLayout: 'auto', maxWidth: '100%' }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/phoneFit.test.jsx",
+   "expectRed": "a table shares its width"
+  },
+  {
+   "id": "H15-5",
+   "mutant": "a proof chip keeps one line on the phone and runs past the sheet",
+   "file": "app/src/components/chart/proof/ProofBadges.module.css",
+   "from": "    white-space: normal;",
+   "to": "    white-space: nowrap;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/phoneFit.test.jsx",
+   "expectRed": "a proof chip wraps"
+  }
+ ]
+}

@@ -334,6 +334,17 @@ ROUTES = {
     # 2026-11-29 (H8): the member marks the nightly re-check's notices on their OWN definition seen;
     # it answers {seen: n} and never returns a stored definition.
     ("POST", "/api/user-definitions/{def_id}/recheck/seen"): "own",
+    # 2026-11-29 (G15): "find more like this" on the member's OWN definition (mark, unmark, the nightly list);
+    # both answer {outputs, lists, ...} and never return a stored definition.
+    ("GET", "/api/user-definitions/{def_id}/find-more"): "own",
+    ("POST", "/api/user-definitions/{def_id}/find-more"): "own",
+    # 2026-11-29 (G11 + H4, classified here by G15: the rail was red on master without them): the column picker's
+    # catalog (labels of the caller's OWN outputs), a table's cells (values computed from the caller's OWN
+    # definitions), a NEW definition built on the caller's OWN output, and moving the caller's OWN pinned copies.
+    ("GET", "/api/user-definitions/columns/catalog"): "own",
+    ("POST", "/api/user-definitions/columns"): "own",
+    ("POST", "/api/user-definitions/compose"): "own",
+    ("POST", "/api/user-definitions/{def_id}/uses/update"): "own",
     ("POST", "/api/user-definitions/{def_id}/fork"): "own",
     ("DELETE", "/api/user-definitions/{def_id}"): "own",
     ("POST", "/api/user-definitions/{def_id}/share"): "own",

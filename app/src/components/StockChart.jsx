@@ -269,6 +269,8 @@ import ProofBadges from './chart/proof/ProofBadges'
 import { LazySignalBacktest } from './chart/proof/signalBacktestDoor'
 // ⭐⭐ G8 — other values of one setting side by side, each beside its proofs and backtest (lazy: `variantsDoor`).
 import { LazyVariants } from './chart/proof/variantsDoor'
+// ⭐ G15 — "find more like this": a saved indicator's signal run across the market each night (lazy: `findMoreDoor`).
+import { LazyFindMore } from './chart/proof/findMoreDoor'
 import { servedHistoryOf } from './chart/engine/proofBadges'
 import ContextPopover from './mobile/ContextPopover'
 import popStyles from './mobile/ContextPopover.module.css'
@@ -21330,7 +21332,7 @@ function StockChartBody({
             width={280}
             sheetClassName={canvasTheme === 'sunrise' ? 'uctSunSheet' : ''}
           >
-            <div style={{ padding: '4px 10px 10px', fontSize: 12, lineHeight: 1.55, color: 'var(--text-secondary, #b8b3a5)' }}>
+            <div data-legend-about-body="" style={{ padding: '4px 10px 10px', fontSize: 12, lineHeight: 1.55, color: 'var(--text-secondary, #b8b3a5)', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', overflowWrap: 'anywhere' }}>
               {meta.description || 'This indicator declares no description.'}
               {meta.category && (
                 <div style={{ marginTop: 8, fontSize: 11, opacity: 0.75 }}>{meta.category}</div>
@@ -21352,6 +21354,7 @@ function StockChartBody({
               {/* ⛔ the bars through the ref, never `filteredBars`: a render closure that names it keeps old symbols alive (StockChart.closureChains.test.jsx) */}
               <LazySignalBacktest def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
               <LazyVariants def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
+              <LazyFindMore defId={chipAbout.chip.defId} />
               {notices.map((n) => (
                 <div
                   key={n.plotKey}
