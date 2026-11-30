@@ -104,6 +104,10 @@ def passes() -> list[dict]:
     for zk, za in (("def", []), ("zo", ["--zoom-out-max=1"])):
         add(f"COV-tf-axis-scan-{zk}", ["--tf=D", "--pattern=tf", "--tf-syms=all", "--dwell=1500", *za, *J], 16, 0, "tf-scan", f"tf-axis-scan-{zk}", zk)
         add(f"COV-tf-axis-{zk}", ["--tf=D", "--pattern=tf", "--tf-syms=all", "--dwell=2500", *za, *J], 4, 0, "tf", f"tf-axis-{zk}", zk)
+    # (2026-11-30, the lead: XPO 45 -> 60 lost 26k rows ~3.2 s after the press) the zoomed-out tf pass on the fixed names with the
+    # NETWORK of press 5 (45 -> 60) captured (rig --net-press): which bars / hist / lake answer arrived when, and its rows.
+    # OPT-IN: runs only when the select names "net"
+    add("COV-tf-net-zo", ["--tf=D", "--pattern=tf", "--tf-syms=all", "--dwell=2500", "--zoom-out-max=1", "--net-press=5", *J], 4, 0, "tf", "tf-net-zo", "zo")
     add("COV-MEM50", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1", *J], 51, 0, "mem", "m1", "mem")
     # (2026-11-29, E1's cost) the same memory probe on boards of 1, 4 and 9 linked charts (boards/mem<N>-board.json): what
     # the double buffer's hidden layers (and E1's session pane) cost per chart as a board grows
@@ -292,7 +296,8 @@ def build(args, led: dict) -> tuple[dict, dict]:
     # (2026-11-28) the interaction passes (ACT-*) run only when the select names them: the default '.*' sweep stays the
     # 45 switch passes it was (its tickers, its wall time), and '^ACT-' (or any regex holding "ACT") runs the new ones
     sel = [p for p in allp if re.search(args.select, p["name"]) and (not p["name"].startswith("ACT-") or "ACT" in args.select)
-           and (not p["name"].startswith("COV-tf-axis") or "axis" in args.select)]
+           and (not p["name"].startswith("COV-tf-axis") or "axis" in args.select)
+           and (not p["name"].startswith("COV-tf-net") or "net" in args.select)]
     if args.limit:
         sel = sel[:args.limit]
     if not sel:
@@ -426,8 +431,10 @@ def self_check() -> None:
     axis = [n for n in names if n.startswith("COV-tf-axis")]
     assert sorted(axis) == ["COV-tf-axis-def", "COV-tf-axis-scan-def", "COV-tf-axis-scan-zo", "COV-tf-axis-zo"], axis
     assert all("--tf-syms=all" in p["args"] and "--pattern=tf" in p["args"] for p in allp if p["name"] in axis)
-    allp = [p for p in allp if p["name"] not in axis]   # opt-in: the default-sweep counts below are the 49 passes' own
-    names = [n for n in names if n not in axis]
+    assert [n for n in names if n.startswith("COV-tf-net")] == ["COV-tf-net-zo"]
+    optin = set(axis) | {"COV-tf-net-zo"}
+    allp = [p for p in allp if p["name"] not in optin]   # opt-in: the default-sweep counts below are the 49 passes' own
+    names = [n for n in names if n not in optin]
     assert len(names) == 49 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
     need = sum(p["list"] + p["typed"] for p in allp)
     assert need == 479 + 3 * 51 + sum(a[2] + a[3] for a in ACT_PASSES), need
@@ -447,7 +454,7 @@ def self_check() -> None:
     class A:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days = "s1", ".*", 0, "browser", 1, 8, False, None
     plan, led2 = build(A, json.loads(json.dumps(led)))
-    assert not any(n.startswith("COV-tf-axis") for n in plan["passes"]), "the default sweep ran an opt-in axis pass"
+    assert not any(n.startswith(("COV-tf-axis", "COV-tf-net")) for n in plan["passes"]), "the default sweep ran an opt-in pass"
 
     class Ax:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days = "ax", "^COV-tf-axis-scan-", 0, "browser", 1, 8, False, None
