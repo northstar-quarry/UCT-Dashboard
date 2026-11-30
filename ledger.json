@@ -26366,6 +26366,41 @@
     "IMOS",
     "TFX"
    ]
+  },
+  {
+   "id": "cloud/46504753345-1/ACT-smooth-m1",
+   "at": "2026-11-30T20:23:51+00:00",
+   "source": "cloud",
+   "tickers": [
+    "WAL",
+    "HCIC",
+    "CSGP",
+    "EFC",
+    "CBU",
+    "IDR",
+    "LZ",
+    "HWKN",
+    "SMMT",
+    "NRIM",
+    "PAYS",
+    "DEA",
+    "AMD"
+   ],
+   "reused": [
+    "WAL",
+    "HCIC",
+    "CSGP",
+    "EFC",
+    "CBU",
+    "IDR",
+    "LZ",
+    "HWKN",
+    "SMMT",
+    "NRIM",
+    "PAYS",
+    "DEA",
+    "AMD"
+   ]
   }
  ]
 }
