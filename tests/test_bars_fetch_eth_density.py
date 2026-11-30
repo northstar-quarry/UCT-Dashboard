@@ -1,73 +1,90 @@
-"""The intraday fetch window is sized from the series' OBSERVED rows per session (2026-11-30, STLD 15m eth).
+"""The intraday fetch window is ADAPTIVE (2026-11-30, STLD 15m eth; review of #3394).
 
-`16*60/tf` bars per day assumed every extended-hours slot prints: STLD prints ~40 of 64 15m slots, so a bars=30000
-fetch covered 708 days (~19k rows), and the client dropped the lake's older rows as unproven. A real bars.db; the
-provider URL is recorded, never called.
+The first read keeps the dense assumption (`16*60/tf` a day), so a liquid name costs what it did. Only an answer
+SHORT of the ask is extended, once, at the density the answer shows over FULL sessions, never past 3x the first window
+or the per-TF ceiling. STLD prints ~34.5 of 64 15m slots: bars=30000 covered 708 days (~19k rows). A fake vendor that
+answers from a per-symbol density; no network.
 """
 import datetime as _dt
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from api.services import bars_fetch, bars_sqlite
+from api.services import bars_fetch
+
+ET = ZoneInfo("America/New_York")
 
 
-class _Client:
+class _Vendor:
+    """Answers each range read with `per` 15m bars per weekday session (optionally a partial `today`)."""
     _api_key = "k"
 
-    def __init__(self):
-        self.urls = []
+    def __init__(self, per, partial_days=()):
+        self.per, self.partial, self.reads = per, set(partial_days), []
 
     def _get(self, url):
-        self.urls.append(url)
-        return {"results": []}
+        part = url.split("/range/")[1].split("/")
+        frm = _dt.datetime.strptime(part[2], "%Y-%m-%d").date()
+        to = _dt.datetime.strptime(part[3].split("?")[0], "%Y-%m-%d").date()
+        self.reads.append((frm, to))
+        out, d = [], frm
+        while d <= to:
+            if d.weekday() < 5:
+                n = self.per // 4 if d in self.partial else self.per
+                t0 = int(_dt.datetime(d.year, d.month, d.day, 4, 0, tzinfo=ET).timestamp()) * 1000
+                out += [{"t": t0 + 900_000 * k, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1} for k in range(n)]
+            d += _dt.timedelta(days=1)
+        return {"results": out}
 
 
 @pytest.fixture
-def store(tmp_path, monkeypatch):
-    monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
-    bars_sqlite.bump_db_epoch()
-    bars_sqlite.init_db()
+def vendor(monkeypatch):
     monkeypatch.setattr(bars_fetch._roles, "leader_only", lambda *a, **k: None)
-    c = _Client()
-    monkeypatch.setattr(bars_fetch, "_get_client", lambda: c)
-    yield c
-    bars_sqlite.bump_db_epoch()
+
+    def use(v):
+        monkeypatch.setattr(bars_fetch, "_get_client", lambda: v)
+        return v
+    return use
 
 
-def _from_days(url):
-    part = url.split("/range/")[1].split("/")
-    frm = _dt.datetime.strptime(part[2], "%Y-%m-%d")
-    return (_dt.datetime.utcnow() - frm).days
+def _days(reads):
+    now = _dt.datetime.utcnow().date()
+    return [(now - frm).days for frm, _to in reads]
 
 
-def _sparse(sym, sessions=40, per=40):
-    """`per` 15m rows a session for `sessions` sessions (a sparse extended-hours printer)."""
-    rows, d, n = [], _dt.date(2026, 11, 27), 0
-    while n < sessions:
-        if d.weekday() < 5:
-            from zoneinfo import ZoneInfo
-            t0 = int(_dt.datetime(d.year, d.month, d.day, 4, 0, tzinfo=ZoneInfo("America/New_York")).timestamp())
-            rows += [{"t": t0 + 900 * k, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1} for k in range(per)]
-            n += 1
-        d -= _dt.timedelta(days=1)
-    bars_sqlite.put_bars(sym, "15", rows)
+def test_a_dense_cold_name_makes_ONE_read_of_the_same_size_as_before(vendor):
+    v = vendor(_Vendor(per=64))
+    out = bars_fetch._fetch_intraday_massive("SPY", "15", 30000)
+    assert len(v.reads) == 1
+    assert _days(v.reads)[0] == min(3200, int(30000 / 64 * 1.5) + 5)        # the old dense window
+    assert len(out) >= 30000
 
 
-def test_a_sparse_eth_series_is_fetched_deep_enough_for_its_ask(store):
-    _sparse("STLD", per=40)
-    bars_fetch._fetch_intraday_massive("STLD", "15", 30000)
-    days = _from_days(store.urls[0])
-    # 30000 rows at ~40 a session need ~750 sessions (~1,090 days); x1.5 + 5 is ~1,130 trading-day-sized days
-    assert days >= int(30000 / 40 * 1.5), days
-    assert days <= 3200                                                  # the 15m ceiling still bounds it
+def test_a_sparse_eth_name_is_extended_once_and_reaches_its_ask(vendor):
+    v = vendor(_Vendor(per=34))
+    out = bars_fetch._fetch_intraday_massive("STLD", "15", 30000)
+    assert len(v.reads) == 2                                                 # the first window, then ONE extension
+    first, wider = _days(v.reads)
+    assert first == int(30000 / 64 * 1.5) + 5 and wider <= 3 * first
+    assert len(out) >= 29000                                                 # ~30k rows, not ~19k
+    assert len({int(b["t"]) for b in out}) == len(out)                       # no overlap between the two reads
 
 
-def test_an_unobserved_series_is_sized_from_the_regular_session_not_every_eth_slot(store):
-    bars_fetch._fetch_intraday_massive("NEWNAME", "15", 30000)
-    assert _from_days(store.urls[0]) >= int(30000 / 26 * 1.5)           # 390/15 = 26 a session, not 64
+def test_a_dense_name_misread_as_thin_is_bounded_to_3x(vendor):
+    """A very thin answer (partial days, a gap): the extension is clamped to 3x the first window."""
+    v = vendor(_Vendor(per=4))
+    bars_fetch._fetch_intraday_massive("THIN", "15", 30000)
+    first, wider = _days(v.reads)
+    assert wider <= 3 * first and wider <= 3200
 
 
-def test_a_dense_series_is_not_over_fetched(store):
-    _sparse("SPY", per=64)
-    bars_fetch._fetch_intraday_massive("SPY", "15", 6400)
-    assert _from_days(store.urls[0]) <= int(6400 / 64 * 1.5) + 6
+def test_partial_days_do_not_make_a_dense_name_read_as_thin(vendor):
+    """Days holding under half the median are dropped from the density (a dense name's partial days)."""
+    rows = []
+    d = _dt.date(2026, 11, 2)
+    for k in range(10):
+        n = 64 if k % 3 else 10
+        t0 = int(_dt.datetime(d.year, d.month, d.day, 4, 0, tzinfo=ET).timestamp()) * 1000
+        rows += [{"t": t0 + 900_000 * i} for i in range(n)]
+        d += _dt.timedelta(days=1)
+    assert bars_fetch._full_session_density(rows) == pytest.approx(64.0)
