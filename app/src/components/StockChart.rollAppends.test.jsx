@@ -236,12 +236,14 @@ describe('a bucket roll appends (A1-A4)', () => {
   // A7: a forming-bar tick is a CONSTANT set of library writes, whatever the view: the same update() calls per tick with the
   // whole history on screen as at the default zoom, and never a setData.
   it('A7: the library writes per tick are the same at a full-history view as at the default zoom', async () => {
-    const { push } = await mount()
+    const { store, key, push } = await mount()
+    // (the forming bucket as the store holds it: an earlier test of this file may have rolled the shared store on)
+    const formingT = store.getSnapshot(key).developing.t
     const perTick = async (label) => {
       const out = []
       for (let i = 0; i < 6; i++) {
         const from = S.calls.length
-        await push(et(13, 17), 50.5 + i / 100, 200 + i)
+        await push(formingT, 50.5 + i / 100, 1000 + i)
         const calls = S.calls.slice(from).filter((c) => c.m === 'update' || c.m === 'setData')
         expect(calls.filter((c) => c.m === 'setData'), `${label} tick ${i}: no setData`).toEqual([])
         out.push(calls.map((c) => `${c.m}:${c.kind}`).sort().join(','))
