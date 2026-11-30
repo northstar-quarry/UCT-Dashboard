@@ -336,12 +336,22 @@ def _log_changes(sym: str, tf: str, before: dict, keys, reason: str) -> int:
         c.executemany("INSERT INTO reseal_changes(sym, tf, ts, o, h, l, c, v, reason, at) "
                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
         c.commit()
+    _consume_reserve(len(rows))
     return len(rows)
+
+
+#: rows RESERVED by series in flight and not yet logged (review of #3360): a reservation is real, so two workers near
+#: the cap cannot both pass and the second fail mid-derived. Under its own lock; each worker's share is thread-local.
+_reserved = 0
+_reserved_lock = threading.Lock()
+_mine = threading.local()
 
 
 def _reserve_changes(n: int) -> None:
     """Refuse (UndoLogFull) BEFORE a series' first write unless the log can hold ALL `n` rows its changes will log
-    (fix-forward of #3338, 1): a full log never leaves a series' 5m reconciled and its derived tiers half done."""
+    beside every other series' reservation (fix-forward of #3338, 1), then hold them: a full log never leaves a series'
+    5m reconciled and its derived tiers half done. Released by `_release_reserve` (the rest), consumed by `_log_changes`."""
+    global _reserved
     from api.services import bars_sqlite
     if n <= 0:
         return
@@ -349,8 +359,28 @@ def _reserve_changes(n: int) -> None:
         c = bars_sqlite._conn()
         c.execute(_CHANGES_DDL)
         c.execute(_CHANGES_IDX)
-        if _changes_held(c) + int(n) > CHANGES_MAX:
+        held = _changes_held(c)
+    with _reserved_lock:
+        if held + _reserved + int(n) > CHANGES_MAX:
             raise UndoLogFull(f"the reseal undo log holds {CHANGES_MAX}: trim it (trim_changes) before more changes")
+        _reserved += int(n)
+        _mine.n = getattr(_mine, "n", 0) + int(n)
+
+
+def _consume_reserve(n: int) -> None:
+    global _reserved
+    with _reserved_lock:
+        take = min(int(n), getattr(_mine, "n", 0))
+        _mine.n = getattr(_mine, "n", 0) - take
+        _reserved = max(0, _reserved - take)
+
+
+def _release_reserve() -> None:
+    """Give back what this thread reserved and did not log (a refused or failed series)."""
+    global _reserved
+    with _reserved_lock:
+        _reserved = max(0, _reserved - getattr(_mine, "n", 0))
+        _mine.n = 0
 
 
 def trim_changes(before_at: float) -> int:
@@ -529,7 +559,15 @@ def plan(now: Optional[datetime] = None) -> dict:
 
 
 def _one(sym: str, tf: str, cur: float, end: float) -> dict:
-    """Reseal one series (module doc). Returns its outcome."""
+    """Reseal one series (module doc). Returns its outcome. Whatever it reserved in the undo log and did not log is
+    given back, however it ends."""
+    try:
+        return _one_series(sym, tf, cur, end)
+    finally:
+        _release_reserve()
+
+
+def _one_series(sym: str, tf: str, cur: float, end: float) -> dict:
     from api.services import bars_sqlite
     from api.services.bar_contract import SEAL_LAG_S
     bls = _bls()
@@ -862,4 +900,8 @@ def _reset_for_tests() -> None:
                    rows_deleted=0, derived_deleted=0, derived_extra_kept=0, vendor_gap=0, log_full=None)
     _recon_plan.update(plan=None, running=False, started_at=None, finished_at=None)
     _BLIND.clear()
+    global _reserved
+    with _reserved_lock:
+        _reserved = 0
+    _mine.n = 0
     _bucket.update(tokens=None, at=None)

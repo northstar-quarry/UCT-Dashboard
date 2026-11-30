@@ -854,3 +854,49 @@ def test_FF2_restore_returns_the_EXACT_prior_state_inserts_included(recon):
     assert reasons == {"insert"}
     rb.restore_changes("SPY")
     assert {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")} == before
+
+
+def test_review3360_a_reservation_is_real_two_threads_near_the_cap(recon, monkeypatch):
+    """Two workers each reserving MAX/2 + 1: the second refuses BEFORE any write (the first's reservation counts)."""
+    import threading
+    monkeypatch.setattr(rb, "CHANGES_MAX", 10)
+    got = {}
+    first_in = threading.Event()
+    go_on = threading.Event()
+
+    def a():
+        rb._reserve_changes(6)
+        first_in.set()
+        go_on.wait(5)
+        rb._release_reserve()
+
+    def b():
+        first_in.wait(5)
+        try:
+            rb._reserve_changes(6)
+            got["b"] = "reserved"
+        except rb.UndoLogFull:
+            got["b"] = "refused"
+        finally:
+            go_on.set()
+    ta, tb = threading.Thread(target=a), threading.Thread(target=b)
+    ta.start(); tb.start(); ta.join(5); tb.join(5)
+    assert got["b"] == "refused" and rb._reserved == 0      # and everything reserved was given back
+
+
+def test_review3360_a_series_gives_back_what_it_did_not_log(recon, monkeypatch):
+    """A series that reserved and then failed before logging all of it (a write raised) gives the rest back."""
+    sq, vendor, k = recon
+    rb.run(NOW)
+    assert rb._reserved == 0
+    rb._reset_for_tests()
+    sq2 = sq
+
+    def boom(*a, **kw):
+        raise RuntimeError("write failed")
+    monkeypatch.setattr(sq2, "delete_rows", boom)
+    rows = _two_days(sq, vendor, "BBB")
+    vendor["rows"][("BBB", "5")] = [b for b in rows if b["t"] != _ts(11, 0, day=D1)]
+    _seal(sq, "BBB", "5", STALE)
+    out = rb.run(NOW)
+    assert out["failed"] == 1 and rb._reserved == 0
