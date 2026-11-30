@@ -525,3 +525,16 @@ def test_the_reconcile_default_is_on_and_env_overridable(monkeypatch):
     finally:
         monkeypatch.delenv("RESEAL_RECONCILE")
         importlib.reload(rb)
+
+
+def test_recon_a_flat_bar_WITH_volume_is_not_a_carry_and_is_kept(recon):
+    """Only a zero-volume flat bar is a carry: a flat bar with volume the base does not produce is a real print (one
+    trade at one price), kept like any other extra."""
+    from api.services import bars_fetch
+    sq, vendor, k = recon
+    t30 = bars_fetch._derived_bucket_start("30", _ts(22, 10, day=D1))     # overnight: no 15m base
+    sq.put_bars("SPY", "30", [{"t": t30, "o": 9.5, "h": 9.5, "l": 9.5, "c": 9.5, "v": 12}])
+    p = rb.reconcile_plan(NOW)
+    assert p["totals"]["derived"]["30"]["extra_kept"] == 1 and p["totals"]["derived"]["30"]["carry_delete"] == 0
+    rb.run(NOW)
+    assert _tier(sq, "SPY", "30")[t30] == (9.5, 9.5, 9.5, 9.5, 12)
