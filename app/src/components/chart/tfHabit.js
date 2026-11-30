@@ -12,7 +12,7 @@
 // Pure apart from localStorage (`uct.tfHabit.v1`, a few hundred bytes; refused storage: in-memory only). Nothing here
 // makes a request.
 
-import { tfSortKey } from './timeframes'
+import { tfSortKey, isValidTf } from './timeframes'
 
 export const TF_HABIT_KEY = 'uct.tfHabit.v1'
 export const TF_HABIT_HALF_LIFE_MS = 14 * 24 * 3600 * 1000
@@ -63,7 +63,9 @@ export function noteTfPress(from, to) {
 
 /**
  * The `k` timeframes most likely pressed next from `from`, never `from` itself. With `available` (the codes the chart's
- * bar shows), only those, and the bar's neighbours fill what history does not name. Without it, history alone.
+ * bar shows), the bar's neighbours fill what history does not name, and only they are limited to the bar: a timeframe the
+ * member has gone to is named wherever it was pressed from (the More timeframes menu, a custom interval), as long as it
+ * is a timeframe at all (isValidTf). Without it, history alone.
  * @param {string} from
  * @param {{k?: number, available?: string[]|null}} [o]
  * @returns {string[]}
@@ -73,10 +75,13 @@ export function habitualTfs(from, { k = 2, available = null } = {}) {
   if (!a || !(k > 0)) return []
   const avail = Array.isArray(available) && available.length ? available.map(String) : null
   const ok = (c) => c !== a && (!avail || avail.includes(c))
+  // ⭐ (2026-11-30, run 46533767044: every 4h press on the score board missed the hidden layer, 'shadow-other-tf') the
+  // HISTORY is not limited to the bar: a code reached from the More timeframes menu is what the member presses next
+  const okHist = (c) => c !== a && (!avail || avail.includes(c) || isValidTf(c))
   const m = _load()
   const t = _now()
   const row = m[a] && typeof m[a] === 'object' ? m[a] : {}
-  const out = Object.keys(row).filter(ok).map((c) => [c, _decayed(row[c], t)]).filter(([, w]) => w > 0.05)
+  const out = Object.keys(row).filter(okHist).map((c) => [c, _decayed(row[c], t)]).filter(([, w]) => w > 0.05)
     .sort((x, y) => y[1] - x[1] || tfSortKey(x[0]) - tfSortKey(y[0])).map(([c]) => c)
   if (out.length < k && avail) {
     // the bar's neighbours of `from`: next longer first, then next shorter, then outward

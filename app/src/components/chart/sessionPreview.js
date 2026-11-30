@@ -88,7 +88,7 @@ export function aggregateExtBars(bars, { session, todayEt }) {
  * Returns a NEW array (never mutates rthBars). No-op (returns rthBars) when
  * there's nothing to add.
  */
-export function applySessionCandle(rthBars, { curTime, extAgg, extPrice }) {
+export function applySessionCandle(rthBars, { curTime, extAgg, extPrice, session = null }) {
   if (!Array.isArray(rthBars) || !rthBars.length) return rthBars
   const px = Number.isFinite(extPrice) && extPrice > 0 ? extPrice
     : (extAgg && Number.isFinite(extAgg.close) ? extAgg.close : null)
@@ -109,7 +109,12 @@ export function applySessionCandle(rthBars, { curTime, extAgg, extPrice }) {
       h: Math.max(+last.h, aggHigh, closePx),
       l: Math.min(+last.l, aggLow, closePx),
       c: closePx,
-      v: (Number.isFinite(+last.v) ? +last.v : 0) + (extAgg ? extAgg.volume : 0),
+      // ⛔ POST-MARKET: NOT last.v + the post-market minutes (2026-11-30). The server's developing D bar is the vendor's
+      // day volume, which already grows with every post-market print, and its developing W/M bar is laid over the stored
+      // LIVE daily (bars_fetch._wm_overlay), so it holds them too: adding the minutes counted them twice.
+      // PRE-MARKET (review of #3514, F1): this branch is also a weekly/monthly chart mid-period, where last.v is the
+      // period through YESTERDAY and today's pre-market prints are only in extAgg: those ARE added.
+      v: (Number.isFinite(+last.v) ? +last.v : 0) + (session === 'post' ? 0 : (extAgg ? extAgg.volume : 0)),
     }
     return [...rthBars.slice(0, -1), merged]
   }
