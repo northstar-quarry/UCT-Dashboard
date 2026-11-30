@@ -40,6 +40,10 @@ _ET = ZoneInfo("America/New_York")
 WINDOW_DAYS = int(os.environ.get("BARS_SPLIT_REPAIR_WINDOW_DAYS", "730"))
 NIGHTLY_DAYS = 14
 PROOF_TOL = 0.02
+#: pages of the vendor's daily answer one proof may read (50k bars a page: decades of daily)
+MAX_PROOF_PAGES = 5
+#: the share of the REWRITTEN daily rows the vendor's adjusted daily must answer for (the rest: listing gaps, holidays)
+PROOF_COVERAGE = 0.95
 _FEED_CHUNK_DAYS = 90
 
 _state: dict = {"plan": None, "run": None, "running": False, "started_at": None, "finished_at": None}
@@ -63,18 +67,25 @@ def recent_split_symbols(days: int = WINDOW_DAYS, today: Optional[date] = None) 
 
 
 def _vendor_daily(sym: str, frm: str, to: str) -> dict:
-    """{YYYYMMDD: adjusted close} from the vendor's daily aggregates (a rate token taken first)."""
+    """{YYYYMMDD: adjusted close} from the vendor's daily aggregates over [frm, to], next_url-paged, a rate token per
+    PAGE. RAISES on a failed page (a partial answer is never a proof)."""
     from api.services import bars_fetch, reseal_backfill
-    reseal_backfill._take()
     cli = bars_fetch._get_client()
     url = (f"{bars_fetch._REST_BASE}/v2/aggs/ticker/{bars_fetch.to_polygon_symbol(sym)}/range/1/day/{frm}/{to}"
            f"?adjusted=true&sort=asc&limit=50000&apiKey={cli._api_key}")
     out = {}
-    for b in cli._get(url).get("results") or []:
-        if b.get("c"):
-            ymd = int(datetime.fromtimestamp(int(b["t"]) / 1000 + 43200, _ET).strftime("%Y%m%d"))
-            out[ymd] = float(b["c"])
-    return out
+    for _page in range(MAX_PROOF_PAGES):
+        reseal_backfill._take()
+        data = cli._get(url)
+        for b in data.get("results") or []:
+            if b.get("c"):
+                ymd = int(datetime.fromtimestamp(int(b["t"]) / 1000 + 43200, _ET).strftime("%Y%m%d"))
+                out[ymd] = float(b["c"])
+        nxt = data.get("next_url")
+        if not nxt:
+            return out
+        url = f"{nxt}{'&' if '?' in nxt else '?'}apiKey={cli._api_key}"
+    raise RuntimeError("vendor daily answer longer than MAX_PROOF_PAGES")
 
 
 def _vendor_agg(sym: str, span: str, frm: str, to: str) -> dict:
@@ -146,9 +157,13 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=N
     stored = (series or {}).get("D") or bsr._read_series(sym, "D")
     if not stored:
         return out
-    lo = (date.fromisoformat(min(s[0] for s in splits)) - timedelta(days=30))
-    lo = max(lo, date.fromisoformat(str(int(stored[0]["t"]))[:4] + "-" + str(int(stored[0]["t"]))[4:6] + "-"
-                                    + str(int(stored[0]["t"]))[6:8]))
+    # (review of #3411's plan) the proof covers the WHOLE rewritten range: from the first row the plan rewrites (or 30
+    # days before the earliest split, whichever is older), never a window near the split alone.
+    ymd_iso = lambda k: f"{str(int(k))[:4]}-{str(int(k))[4:6]}-{str(int(k))[6:8]}"
+    lo = date.fromisoformat(min(s[0] for s in splits)) - timedelta(days=30)
+    if d["rows"]:
+        lo = min(lo, date.fromisoformat(ymd_iso(min(int(b["t"]) for b in d["rows"]))))
+    lo = max(lo, date.fromisoformat(ymd_iso(stored[0]["t"])))
     try:
         v = (vendor or _vendor_daily)(sym, lo.isoformat(), datetime.now(_ET).date().isoformat())
     except Exception as e:  # noqa: BLE001
@@ -156,24 +171,28 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=N
         return out
     post = {int(b["t"]): float(b["c"]) for b in d["rows"]}
     facs = [f for f in _factors(splits) if abs(f - 1.0) > 1e-9]
-    raw_now, bad_after, compared = 0, 0, 0
+    raw_now, bad_after, compared, covered = 0, 0, 0, 0
     for b in stored:
         k = int(b["t"])
         vc = v.get(k)
         if not vc or not b.get("c"):
             continue
         compared += 1
+        covered += k in post
         now = float(b["c"]) / vc
         if any(abs(now / f - 1.0) <= PROOF_TOL for f in facs) and abs(now - 1.0) > PROOF_TOL:
             raw_now += 1
         after = post.get(k, float(b["c"])) / vc
         if abs(after - 1.0) > PROOF_TOL:
             bad_after += 1
-    out["proof"] = {"compared": compared, "raw_now": raw_now, "off_after": bad_after}
+    out["proof"] = {"compared": compared, "raw_now": raw_now, "off_after": bad_after,
+                    "rewritten": len(post), "rewritten_compared": covered}
     if not d["rows"]:
         out["status"] = "undetected" if raw_now else "clean"
     elif bad_after:
         out["status"] = "unproven"
+    elif covered < PROOF_COVERAGE * len(post):
+        out["status"] = "unproven-coverage"          # the vendor did not answer for enough of the rewritten rows
     else:
         out["status"] = "ok"
     # (review of #3411, F1) W and M are written only when THEIR post-image matches the vendor's adjusted week/month

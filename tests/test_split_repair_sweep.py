@@ -184,3 +184,22 @@ def test_undo_after_apply_restores_every_written_row_exactly(store, leader):
     u = bsr.undo_repair("UND", "D")
     assert u["skipped"] == 0 and u["restored"] > 80
     assert bs.get_bars("UND", "D", 10 ** 6) == before
+
+
+def test_the_D_proof_covers_the_whole_rewritten_range(store, leader):
+    """A raw stretch far older than the split window: the vendor read starts at the first rewritten row, and every
+    rewritten row is compared; a vendor that only answers near the split leaves it unproven."""
+    days = _days(300)
+    truth = _truth(days)
+    split = days[280].isoformat()
+    _store("DEP", _raw(truth, split, 4.0))
+    seen = {}
+
+    def vendor(sym, frm, to):
+        seen["frm"] = frm
+        return {_ymd(b["t"]): b["c"] for b in truth}
+    p = srs.plan_symbol("DEP", splits=[(split, 4.0)], vendor=vendor)
+    assert seen["frm"] <= days[0].isoformat() and p["status"] == "ok"
+    assert p["proof"]["rewritten_compared"] == p["proof"]["rewritten"] > 250
+    near = lambda sym, frm, to: {_ymd(b["t"]): b["c"] for b in truth if b["t"] >= days[250].isoformat()}
+    assert srs.plan_symbol("DEP", splits=[(split, 4.0)], vendor=near)["status"] == "unproven-coverage"
