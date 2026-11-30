@@ -28,8 +28,8 @@ export function checkRowTargets(row, ops, ctx, { words, stepOf, current = null }
   const own = [...groups.keys()].filter(k => k !== '(none)' && OWN_SOURCES.has(byId.get(k)?.spanSource))
   let steps
   let derived = null
-  if (!own.length && !ctx.instant && typeof ctx.read === 'function' && segmentSpans(message).length >= 2) {
-    const d = deriveSteps(message, ops, ctx.read)
+  if (!own.length && !ctx.instant && typeof ctx.read === 'function' && segmentSpans(message, { live, sel }).length >= 2) {
+    const d = deriveSteps(message, ops, ctx.read, { live, sel })
     derived = d.steps.filter(s => s.ops.length)
     steps = derived.map((s, i) => ({ id: `d${i + 1}`, span: s.span, spanSource: 'derived', ops: s.ops, creates: s.ops.find(o => o?.args?.as)?.args?.as || null }))
     if (d.unmapped.length) steps.push({ id: 'd-unmapped', span: { start: 0, end: message.length }, spanSource: 'whole', ops: d.unmapped, unmapped: true })
