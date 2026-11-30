@@ -131,3 +131,21 @@ def test_the_session_starts_exactly_at_0930():
     assert tc.classify3([12], ts_ms=open_ms - 1) == (True, True, True)       # 09:29:59.999: a pre-market print
     assert tc.classify3([12], ts_ms=open_ms) == (False, False, True)         # 09:30:00.000: inside the session
     assert tc.classify3([12], ts_ms=open_ms - 15 * 60_000) == (True, True, True)
+
+
+def test_a_calendar_failure_is_not_remembered(monkeypatch):
+    """(review of #3474) a calendar that raised once must not pin that day as 'never in session' for the process."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from api.services import session_calendar
+    ts = int(datetime(2026, 12, 1, 10, 0, tzinfo=ZoneInfo("America/New_York")).timestamp() * 1000)
+    tc._SESSION_WINDOWS.clear()
+    real = session_calendar.is_trading_day
+
+    def boom(d):
+        raise RuntimeError("calendar unavailable")
+
+    monkeypatch.setattr(session_calendar, "is_trading_day", boom)
+    assert tc.in_regular_session(ts) is False
+    monkeypatch.setattr(session_calendar, "is_trading_day", real)
+    assert tc.in_regular_session(ts) is True

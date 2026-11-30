@@ -219,8 +219,8 @@ def _regular_session_window(ts_ms: int):
                 close_ms = (int(close.timestamp() * 1000) if close is not None
                             else int(datetime.combine(d, _time(16, 0), et).timestamp() * 1000))
                 hit = (open_ms, close_ms)
-        except Exception:  # noqa: BLE001 - no calendar: never call a print "in session" (the old behaviour)
-            hit = (0, 0)
+        except Exception:  # noqa: BLE001 - no calendar: never call a print "in session" (the old behaviour), and
+            return (0, 0)  # do not cache it: the next print asks the calendar again (review of #3474)
         if len(_SESSION_WINDOWS) > 64:
             _SESSION_WINDOWS.clear()
         _SESSION_WINDOWS[d] = hit
