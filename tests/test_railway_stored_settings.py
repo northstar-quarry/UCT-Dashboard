@@ -157,10 +157,14 @@ def test_the_econ_ingest_file_stores_its_start_command_restart_health_and_draini
     assert update["restartPolicyType"] == "ALWAYS"
     assert update["healthcheckPath"] == "/api/health" and update["healthcheckTimeout"] == 600
     assert update["drainingSeconds"] == 30
-    measured = {"build": {}, "deploy": {"startCommand": "python -m api.econ_main", "restartPolicyType": "ON_FAILURE",
-                                        "healthcheckPath": "/api/health"}}
-    measured["build"]["buildCommand"] = rss.load_config("railway.econ.json", ROOT)["build"]["buildCommand"]
-    measured["build"]["builder"] = "NIXPACKS"
+    # what Railway had stored, read 2026-11-30 (serviceInstance + the last deployment's manifest, no variables)
+    measured = {"build": {"builder": "RAILPACK", "buildCommand": None,
+                          "watchPatterns": ["__econ_service_pinned_never_matches__/**"]},
+                "deploy": {"startCommand": "python -m api.econ_main", "restartPolicyType": "ON_FAILURE",
+                           "restartPolicyMaxRetries": 10, "healthcheckPath": "/api/health",
+                           "healthcheckTimeout": None, "drainingSeconds": None}}
+    assert "builder" not in update and "buildCommand" not in update and "watchPatterns" not in update, \
+        "the file names no build: --apply must never change how econ-ingest builds or what restarts it"
     diff = rss.differences(rss.load_config("railway.econ.json", ROOT), measured)
     assert sorted(d.split(":")[0] for d in diff) == ["deploy.drainingSeconds", "deploy.healthcheckTimeout",
                                                      "deploy.restartPolicyType"], diff

@@ -73,7 +73,7 @@ The web and worker boots do not start the econ service or its scheduler.
 ## Dark-deployment service settings (the `econ-ingest` service)
 
 - Source: repo `UCT-Dashboard`, branch **`econ/service-v2`** since 2026-11-30 (before: `econ/service`, which carried an old inert `railway.json` start selector master deliberately keeps out, so it was never an ancestor of master and is left untouched, never force-pushed). A deploy branch points at a MERGED master commit (`git push origin <sha>:refs/heads/econ/service-v2`, fast-forward only); watch patterns `__econ_service_pinned_never_matches__/**` — unrelated pushes never restart it (release-time safety); deploys are explicit (`railway redeploy --from-source` after moving the branch). Same pattern as `fundamentals-v5-runner` / `breadth-v2-runner`.
-- Config file path: `railway.econ.json` (start `python -m api.econ_main`, health `/api/health`).
+- Config file path: none. The service has never read a config file; it runs on its STORED settings, which `tools/railway_stored_settings.py --apply --service econ-ingest` keeps equal to `railway.econ.json` (start `python -m api.econ_main`, health `/api/health` 600 s, restart ALWAYS, draining 30 s; no build named: Railway builds it with its stored builder, no frontend build).
 - Replicas: 1. Volume: new, mounted at `/data`.
 - Variables: `ECON_DB_PATH=/data/econ.db`, `ECON_ARTIFACT_DIR=/data/econ-artifacts`, `ECON_ARCHIVE=local`, `ECON_ARCHIVE_DIR=/data/econ-archive`, `ECON_BACKUP=1`, `ECON_PUBLISH_R2=0` (dark), `ECON_BACKUP_R2=0` (until the owner arms off-volume backup), provider keys only when available (`BLS_API_KEY`, `BEA_API_KEY`, `CENSUS_API_KEY`, `EIA_API_KEY`).
 - web: `ECON_ENABLED` stays UNSET (member API 404). Member enablement is a separate owner decision.
