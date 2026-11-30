@@ -26156,6 +26156,76 @@
     "BBY",
     "TFSL"
    ]
+  },
+  {
+   "id": "cloud/46492512269-1/ACT-pageswitch-heap-nokeep",
+   "at": "2026-11-30T19:15:55+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HLNE",
+    "TTE",
+    "CSGP",
+    "AIP",
+    "PLPC",
+    "VOR",
+    "KNTK",
+    "MOV",
+    "EXTR",
+    "OOMA",
+    "SNEX",
+    "SAFE",
+    "JXN"
+   ],
+   "reused": [
+    "HLNE",
+    "TTE",
+    "CSGP",
+    "AIP",
+    "PLPC",
+    "VOR",
+    "KNTK",
+    "MOV",
+    "EXTR",
+    "OOMA",
+    "SNEX",
+    "SAFE",
+    "JXN"
+   ]
+  },
+  {
+   "id": "cloud/46492512269-1/ACT-pageswitch-heap-4gb",
+   "at": "2026-11-30T19:15:55+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ZLAB",
+    "APH",
+    "NMIH",
+    "ESEA",
+    "BRAI",
+    "SMA",
+    "ERAS",
+    "PRKS",
+    "AVAL",
+    "BCRX",
+    "ATHM",
+    "SGU",
+    "INBX"
+   ],
+   "reused": [
+    "ZLAB",
+    "APH",
+    "NMIH",
+    "ESEA",
+    "BRAI",
+    "SMA",
+    "ERAS",
+    "PRKS",
+    "AVAL",
+    "BCRX",
+    "ATHM",
+    "SGU",
+    "INBX"
+   ]
   }
  ]
 }
