@@ -565,6 +565,13 @@ def _store_fetch(user_id: str, name: str, parsed: dict, *, now: Optional[datetim
     conn = _connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
+        # ⛔ PRIVACY: a fetch runs for seconds between reading the series and writing here. If the series went in
+        # between (the member deleted it, or their account was erased), this write must record NOTHING: points
+        # are written only while their series row still exists, checked under the same write transaction.
+        if _series_row(conn, user_id, name) is None:
+            conn.rollback()
+            return {"placed": 0, "revisionsKept": 0, "refused": parsed["refused"], "future": placed["future"],
+                    "duplicates": placed["duplicates"], "gone": True}
         w = _write_points(conn, user_id, name, placed["rows"], keep_first=True)
         stamp = (now or _now()).isoformat()
         conn.execute("UPDATE member_series SET last_ok_at = ?, last_attempt_at = ?, last_error = NULL, "
