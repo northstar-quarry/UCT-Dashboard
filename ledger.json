@@ -23859,6 +23859,41 @@
     "CCSI",
     "DEA"
    ]
+  },
+  {
+   "id": "cloud/46432518190-1/ACT-diag-reopen-ladder-m1",
+   "at": "2026-11-30T13:53:10+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TMUS",
+    "NIO",
+    "GDRX",
+    "PCG",
+    "DEO",
+    "D",
+    "AEG",
+    "ADAM",
+    "EVAC",
+    "VMET",
+    "UNF",
+    "BBT",
+    "VACI"
+   ],
+   "reused": [
+    "TMUS",
+    "NIO",
+    "GDRX",
+    "PCG",
+    "DEO",
+    "D",
+    "AEG",
+    "ADAM",
+    "EVAC",
+    "VMET",
+    "UNF",
+    "BBT",
+    "VACI"
+   ]
   }
  ]
 }
