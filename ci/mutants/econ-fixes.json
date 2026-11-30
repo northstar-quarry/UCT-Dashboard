@@ -9,7 +9,7 @@
    "from": "        return PitClass.LATEST_BACKFILL.value, f\"PIT L: {bc[1]}\"",
    "to": "        return pit, \"\"",
    "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_backfill_timing.py",
-   "expectRed": "test_tables_load_and_are_well_formed"
+   "expectRed": "test_backcast_and_rebased_history_is_not_pit_safe"
   },
   {
    "id": "E2",
