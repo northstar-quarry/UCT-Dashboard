@@ -131,6 +131,9 @@ import MemberPane from './memberPane/MemberPane'
 const InspectBarPanel = lazy(() => import('./inspect/InspectBarPanel'))
 // ⭐⭐ H6 — why did a formula condition fire on a bar: loaded on demand, like Inspect a bar
 const WhyFiredPanel = lazy(() => import('./inspect/WhyFiredPanel'))
+// ⭐ H11 / H14 — the refinement panel and the lesson, loaded when the draft's proofs are shown
+const ImprovementSuggestion = lazy(() => import('../proof/ImprovementSuggestion'))
+const TeachMe = lazy(() => import('../proof/TeachMePanel'))
 // ⭐⭐ H5 — the member's expected-signal marks: kept in the document (`meta.expectations`), re-checked on
 // every edit of the draft, and held up before Save when one fails (the member can still save on purpose)
 import ExpectationsPanel from './inspect/ExpectationsPanel'
@@ -2423,6 +2426,14 @@ export default function BuilderSheet({
     }
     return { ok: true }
   }, [formTrees, allRows, patchPlot])
+  // ⭐ H11 — a suggested refinement, applied ONLY on the member's press, through the same door as typing the number
+  // into its field. The suggestion names a setting of the previewed definition; it must still be the field's setting
+  // at the value it was measured from, or nothing changes and the member is told to ask again.
+  const applySuggestion = useCallback((setting, value) => {
+    const now = formSettings.find((s) => s.id === setting.id && s.value === setting.value)
+    if (!now) return { ok: false, message: 'The formula changed after this was suggested. Open the suggestion again.' }
+    return setFormSetting(now, value)
+  }, [formSettings, setFormSetting])
   if (!open) return null
 
   const isEditor = view === 'editor'
@@ -2822,6 +2833,15 @@ export default function BuilderSheet({
           {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
             <LazySignalBacktest def={previewDefinition} bars={bars} tf={tf} sym={sym} />
           ) : null}
+          {/* ⭐ H11 — one refinement from the backtest, against the base rate, applied only on the member's press */}
+          {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
+            <Suspense fallback={null}>
+              <ImprovementSuggestion def={previewDefinition} bars={bars} tf={tf} sym={sym}
+                onApply={formSettings.length ? applySuggestion : null} />
+            </Suspense>
+          ) : null}
+          {/* ⭐ H14 — the draft explains itself, read from its own tree */}
+          {previewDefinition ? <Suspense fallback={null}><TeachMe def={previewDefinition} /></Suspense> : null}
           {/* ⭐⭐ G13 — Export to Pine (closed until opened; offered only once checked against UCT's Pine engine) */}
           {result?.ok && previewDefinition ? <LazyPineExport def={previewDefinition} /> : null}
           {/* ⭐⭐ H6 — WHY DID IT FIRE HERE: the draft's clauses on a bar of this chart. Closed until opened. */}

@@ -286,6 +286,36 @@ export function settingTurn(before, setting, value, { gateCtx = {} } = {}) {
       lines: [`Set ${setting.caption} ${setting.role} from ${setting.value} to ${value}.`] }] }
 }
 
+/**
+ * ⭐ G9 — TWO SETTINGS CHANGED TOGETHER (a walk-forward combination kept): the same compare-and-set
+ * `settingPatch` per setting, joined into ONE patch through the same engine door, so the pair is one
+ * revision and one Undo step and can never land half. A change to a value the setting already has is
+ * dropped; one change left is `settingTurn` itself.
+ * @param {{setting: object, value: number}[]} changes
+ */
+export function settingsTurn(before, changes, { gateCtx = {} } = {}) {
+  const list = (Array.isArray(changes) ? changes : []).filter((c) => c && c.setting && c.value !== c.setting.value)
+  if (list.length === 1) return settingTurn(before, list[0].setting, list[0].value, { gateCtx })
+  if (!list.length) return { ok: false, state: null, changed: false, entries: [], message: 'That is the indicator as it is now.' }
+  for (const c of list) {
+    const refusal = settingRefusal(c.setting, c.value)
+    if (refusal) return { ok: false, state: null, changed: false, entries: [], message: `${c.setting.caption}: ${refusal}` }
+  }
+  const patches = list.map((c) => settingPatch(before, c.setting, c.value))
+  if (patches.some((p) => !p)) return { ok: false, state: null, changed: false, entries: [], stale: true }
+  const patch = { ...patches[0], ops: patches.flatMap((p) => p.ops) }
+  const out = applyTurn(before, patch, { gateCtx })
+  if (out.result.status !== 'applied') {
+    const errors = out.result.errors || []
+    return { ok: false, state: null, changed: false, entries: [], errors,
+      message: errors.length && !String(errors[0].code || '').startsWith('schema:')
+        ? errorWords(errors[0], before.working) : 'Those values could not be applied together.' }
+  }
+  return { ok: true, state: out.state, changed: true, changes: (out.result.changes || []).map((c) => ({ ...c })),
+    entries: [{ role: 'uct', kind: 'patched', revision: out.state.revision, updated: true, bySetting: true,
+      lines: list.map((c) => `Set ${c.setting.caption} ${c.setting.role} from ${c.setting.value} to ${c.value}.`) }] }
+}
+
 /** The longest description of its own work the dock shows from the assistant. */
 export const SAID_MAX = 400
 

@@ -229,10 +229,15 @@ def test_adr005_carries_the_dated_amendment_as_the_per_source_authority():
         assert kept in sec, kept
 
 
-def test_option2_switches_no_ai_use_entry():
-    """The research engine's per-source switch is its own PR per source: every AI_USE entry is still `none`."""
-    from api.services.uct_agent.study import policy
-    assert set(policy.AI_USE.values()) == {"none"}
+def test_option2_moves_only_the_first_per_source_ai_use_pr():
+    """The research engine's per-source switch is its own PR per source: the first (the fundamentals pair) is the only
+    entry above `none`, and each raised entry has AI authority (its vendor's ai_processing row and its own row)."""
+    from api.services.uct_agent.study import catalog, policy
+    raised = {k: v for k, v in policy.AI_USE.items() if v != "none"}
+    assert raised == {("fmp", "fundamentals"): "values", ("sec_edgar", "fundamentals"): "values"}
+    assert all(catalog.ai_authority(k) for k in raised)
+    e = plc.entry_for("sec_edgar", "ai_processing")
+    assert (e.licensing_class, e.register_row) == ("A", "T-83") and OWNER_WORDS_OPTION2 not in e.note
 
 
 # ── the analyst_grades split, per endpoint ───────────────────────────────────────────────────────────────────────

@@ -199,10 +199,10 @@ def exposure_points(rows: Optional[list]) -> list[dict]:
     pf = _pf()
     out = []
     for r in rows or []:
-        if not isinstance(r, dict) or r.get(uxm.MARK) or r.get("_reconstructed"):
+        if not uxm.is_published_rating(r):
             continue
         day = _day(r.get("date"))
-        if day is None or day.isoformat() < uxm.CUTOVER:
+        if day is None:
             continue
         v = _num(r.get("uct_exposure"))
         if v is None:

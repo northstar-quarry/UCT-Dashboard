@@ -1341,3 +1341,12 @@ production promotion stopped at dd7570ee4c with 18 merges behind it. Raised by t
 raises, given 2026-11-27 ("just raise the budget and get it done", then "always"), and the owner's 2026-11-28 ask to
 get all merged work live: max 2,282,497 -> 2,286,593 B (+4,096 B, about 2 KB of headroom), listed in `owner_raises`.
 Moving the suggestion index behind a dynamic import would give these bytes back.
+
+## 2026-11-30: +8,192 B as ONE raise for the 2026-11-30 chart-speed merges, owner standing approval
+
+The chart-speed fixes merged on 2026-11-30 (the board snapshot #3357, #3359, the renamed-ticker fallback #3378, the
+cold D/W/M hold #3380, the countdown #3384/#3392, the shown-key depth cap #3388, the single-print basis proof #3398 and
+others) grew code the main chunk carries. CI read 2,287,414 B at 61093b48 against the 2,286,593 B line (+821 B), and
+production promotion was refused at 24ff552542 with 77 merges behind it. Raised by the owner's standing approval of
+budget raises, given 2026-11-27 ("just raise the budget and get it done", then "always"): max 2,286,593 -> 2,294,785 B
+(+8,192 B, about 7 KB of headroom for #3381, #3391 and #3400 still in flight), listed in `owner_raises`.
