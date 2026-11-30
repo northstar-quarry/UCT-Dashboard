@@ -354,8 +354,8 @@ describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
   it('L3 zoomed out past the axis: the frame is the pin CLAMPED to the hidden chart\'s axis (its right edge kept)', async () => {
     const lock = { anchorFrac: 0.97, width: 4000, tf: '5', top: null, bottom: null }
     // the front's 310 px plot shows 3,099 bars at the library's minimum spacing (it clamped the lock's 4,000). The switch
-    // pins that VISIBLE width (StockChart reads the outgoing range, not the lock's width) with the FRONT's margin (its pass
-    // runs before the new axis is laid out), then the new chart's 300 px axis keeps the spacing: 3,100 x 300 / 310 - 1
+    // SETTLES on that visible width pinned with the new chart's margin (its 300 px axis), clamped by the library to the
+    // 2,999 bars that axis holds, the right edge kept
     const h = await lockedReady(lock, 4000, 310)
     panes[1].m = { ...panes[1].m, plotWidthPx: 300 }
     act(() => { h.result.current.viewChanged(0) })
@@ -363,7 +363,7 @@ describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
     const f = panes[1].m.frame
     expect(panes[0].m.frame.fromRight - panes[0].m.frame.toRight).toBeCloseTo(3099, 6)
     expect(f.fromRight - f.toRight).toBeCloseTo(2999, 6)
-    expect(f.toRight).toBeCloseTo(-(3099 * Math.min(0.16, 34 / 310)), 6)
+    expect(f.toRight).toBeCloseTo(-(3099 * Math.min(0.16, 34 / 300)), 6)
     press(h, { ...I, tf: '15' })
     expect(h.result.current.front).toBe(1)
   })
@@ -426,11 +426,17 @@ describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
     expect(db.tfMirrorFrameFor({ ...front, priceAuto: false }, bare, CTX)).toBe(null)
     expect(db.tfMirrorFrameFor(front, bare, CTX)).toMatchObject({ locked: true, lock, replayLock: null })
     // D / W / M on either side: refused, never prepared ('view-dwm'); a timeframe unknown: likewise
-    for (const ctx of [{ tf: 'W', fromTf: 'D' }, { tf: 'D', fromTf: '5' }, { tf: '15', fromTf: 'M' }, { tf: '15', fromTf: null }]) {
+    for (const ctx of [{ tf: 'W', fromTf: 'D' }, { tf: 'D', fromTf: '5' }, { tf: '15', fromTf: 'M' }, { tf: '15', fromTf: null },
+      { tf: '3M', fromTf: '5' }, { tf: '12M', fromTf: '5' }, { tf: '2D', fromTf: '5' }, { tf: '2W', fromTf: '5' }, { tf: '5', fromTf: '2D' },
+      { tf: '1h', fromTf: '5' }, { tf: '1440', fromTf: '5' }, { tf: '05', fromTf: '5' }, { tf: '', fromTf: '5' }]) {
       expect(db.tfViewParity(front, shadow, ctx), JSON.stringify(ctx)).toBe('view-dwm')
       expect(db.tfMirrorFrameFor(front, bare, ctx), JSON.stringify(ctx)).toBe(null)
     }
-    expect(db.tfViewParity(front, shadow, { tf: '240', fromTf: '60' }), 'a custom intraday timeframe').toBe('ok')
+    for (const ctx of [{ tf: '240', fromTf: '60' }, { tf: '120', fromTf: '30' }, { tf: '45', fromTf: '1' }, { tf: '15', fromTf: '5' }]) {
+      expect(db.tfViewParity(front, shadow, ctx), 'an intraday pair ' + JSON.stringify(ctx)).toBe('ok')
+    }
+    expect(['1', '5', '15', '30', '60', '2', '45', '120', '240', '1439'].every(db.lockedFlipTf)).toBe(true)
+    expect(['D', 'W', 'M', '3M', '12M', '2D', '2W', '1h', '1440', '05', '0', '', null, undefined].some(db.lockedFlipTf)).toBe(false)
   })
 
   it('L7 an UNLOCKED front is as before: a hidden chart holding a lock refuses, an unlocked one flips at the same width', () => {

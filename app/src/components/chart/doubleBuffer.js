@@ -25,6 +25,7 @@ import { chartSpeedKilled } from '../../lib/chartSpeed'
 import { scanNeighborsFor } from './neighborFrames'
 import { lastCandlePos } from './rightMargin'
 import { MIN_BAR_SPACING } from './zoomOutLimit'
+import { isIntradayTf } from '../../data/barStore/types'
 
 export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 /** The touch tier: one chart, a phone's memory. No shadow there (owner ruling, 2026-11-27). */
@@ -159,27 +160,37 @@ export function tfPinFrameFor(front, shadow) {
   if (!front || !front.frame || !shadow || !shadow.frame) return null
   const w = spanOf(front.frame)
   if (!(w > 0)) return null
-  // ⭐ (review of #3348, R1) THE WIDTH THE SWITCH READS IS THE FRONT'S: its pass pins right after setData, before the
-  // library lays out the new timeframe's price axis, so the margin is the FRONT plot's (front.plotWidthPx). The layout
-  // then gives the plot the new axis's width with the bar spacing and the right edge kept: the bars across scale by the
-  // two plot widths (the library's range is `width / barSpacing` bars, its left edge `+ 1`). Alike axes: the plain pin.
-  const pf = front.plotWidthPx, ps = shadow.plotWidthPx
-  const g = gapFracOf(pf)
-  if (g == null || !Number.isFinite(shadow.pinReserve) || !(ps > 0)) return null
+  // ⭐ (re-review of #3348) THE SETTLED FRAME, on the hidden chart's own axis. The switch's first pass pins on the front's
+  // plot width (it runs before the new price axis is laid out), but its settling guard re-pins on its next updateChart
+  // commit (settlingFrameOf -> pinNewestRange on the NEW width; settlingDone is false on B's first commit), and that
+  // commit comes within seconds (a network phase, a tick, settleOnMetaLanded). A flipped pane never re-pins, so it is
+  // prepared at the frame the switch SETTLES on: the pin of the front's width with the new axis's margin, clamped as the
+  // library clamps (lockFrameOnAxis). The switch's own first-paint-then-settle move, about w x (1 - ps / pf) bars when the
+  // axis widths differ, is a pre-existing post-paint shift of the normal path: not copied here.
+  const ps = shadow.plotWidthPx
+  const g = gapFracOf(ps)
+  if (g == null || !Number.isFinite(shadow.pinReserve)) return null
   const toRight = -(w * g)
-  const span = (w + 1) * (ps / pf) - 1
-  return lockFrameOnAxis({ fromRight: toRight + span, toRight }, ps)
+  return lockFrameOnAxis({ fromRight: toRight + w, toRight }, ps)
 }
 /** (T1) How far the hidden chart may sit from the switch's pin, in bars: float noise only. (The symbol path's half bar let
  *  an untagged lock's own frame, 0.27 bars off the pin, pass as prepared: StockChart.tfFlipLockedParity.test.jsx.) */
 export const TF_FRAME_EPS = 0.01
 const atFrame = (m, want) => Math.abs(m.frame.fromRight - want.fromRight) <= TF_FRAME_EPS && Math.abs(m.frame.toRight - want.toRight) <= TF_FRAME_EPS
-/** (review of #3348, R3) The locked timeframe flip is proved between INTRADAY timeframes only (custom ones included): both
- *  known, neither D / W / M. On D / W / M the chart seeds a whitespace slot for the developing period that the developing
- *  bar later REPLACES (StockChart _developingBarISO), and the normal switch's frame there depends on the order its rows
- *  arrived in (measured, StockChart.tfFlipLockedParity R3: a bar to the right of the pin, with no reserve at all). */
-const DWM = new Set(['D', 'W', 'M'])
-const intradayPair = (ctx) => ctx && ctx.tf != null && ctx.fromTf != null && !DWM.has(String(ctx.tf)) && !DWM.has(String(ctx.fromTf))
+/** (review of #3348, R3) The locked timeframe flip is proved between INTRADAY timeframes only, by an ALLOW-list: the store's
+ *  native intraday codes (barStore types INTRADAY_TFS: 1 5 15 30 60) and a custom intraday code of a strict shape, a plain
+ *  minute count under a day (StockChart's custom 2h / 4h / 45m: '120', '240', '45'). Anything else refuses ('view-dwm'):
+ *  D / W / M, and every multi-period or unknown code ('3M', '12M', '2D', '2W', '1h', null). On D / W / M the chart seeds a
+ *  whitespace slot for the developing period that the developing bar later REPLACES (StockChart _developingBarISO), and
+ *  the normal switch's frame there depends on the order its rows arrived in (measured, StockChart.tfFlipLockedParity R3:
+ *  a bar to the right of the pin, with no reserve at all). */
+export function lockedFlipTf(tf) {
+  if (tf == null) return false
+  const c = String(tf)
+  if (isIntradayTf(c)) return true
+  return /^[1-9][0-9]{0,3}$/.test(c) && Number(c) < 1440
+}
+const intradayPair = (ctx) => !!ctx && lockedFlipTf(ctx.tf) && lockedFlipTf(ctx.fromTf)
 function lockedTfParity(front, shadow, ctx = {}) {
   const b = viewBlocked(front) || viewBlocked(shadow)
   if (b) return b

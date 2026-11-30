@@ -201,17 +201,18 @@ function weeks(n = 120) {
 }
 let served = {}   // (R3) a test's own D / W rows, served as well as cached
 const rowsOf = (tf) => (served[tf] || (tf === 'D' ? days() : tf === 'W' ? weeks() : agg(truth1m(), tf)))
+let latency = 30   // (R1) the network's answer time: slow enough that the switch's settling commit lands after the axis layout
 function serve() {
   vi.stubGlobal('fetch', vi.fn((url) => {
     const u = String(url)
     const ok = (body) => { const r = { ok: true, status: 200, headers: { get: () => null }, json: async () => body }; r.clone = () => r; return r }
     if (/\/api\/bars-history\//.test(u)) return Promise.resolve(ok({ ticker: 'SYN', tf: 'D', sealed: true, bars: days() }))
-    if (!u.includes('/api/bars/')) return Promise.resolve(ok({}))
+    if (!u.includes('/api/bars/')) return new Promise((res) => setTimeout(() => res(ok({})), latency))   // (R1) metadata lands late too
     const m = u.match(/\/api\/bars\/([^?]+)\?tf=([^&]+)/)
     const since = (u.match(/[?&]since=(\d+)/) || [])[1]
     const all = rowsOf(m[2])
     const body = since && typeof all[0]?.t === 'number' ? { ticker: 'SYN', tf: m[2], delta: true, bars: all.filter(b => b.t > Number(since)) } : { ticker: 'SYN', tf: m[2], bars: all }
-    return new Promise((res) => setTimeout(() => res(ok(body)), 30))
+    return new Promise((res) => setTimeout(() => res(ok(body)), latency))
   }))
 }
 
@@ -235,6 +236,7 @@ beforeEach(() => {
   T.ts.points = []; T.ts.base = null; T.ts.rightOffset = 0; T.ts.barSpacing = 6
   T.baseW = 600; T.axisOf = null; T.lag = false; T.ts.W = 600
   served = {}
+  latency = 30
   localStorage.clear()
   try { localStorage.setItem('barspack.version', '2026-11-10') } catch { /* */ }
   // the developing-slot reserve ON (it is a bucketed gate; R3 needs it, and every case is decided under one setting)
@@ -252,15 +254,16 @@ async function mount(tf, lock) {
 }
 
 /** NORMAL: tf A under lock L, the member presses B. Returns the front's meta at A (what the press reads) and the result. */
-async function normalSwitch(A, B, L, { firstSeen = null } = {}) {
+async function normalSwitch(A, B, L, { firstSeen = null, behindB = null } = {}) {
   T.ts.W = T.baseW
   const c = await mount(A, L)
   const frontAtA = c.api().getDateMeta()
   // (R1) the first frame the member SEES at B: the switch's pass on B's rows, the new axis laid out (`firstSeen(meta)`)
   let seen = null
   const id = firstSeen ? setInterval(() => { try { const m = c.api().getDateMeta(); if (!seen && m && m.frame && firstSeen(m)) seen = { view: viewOf(c.api()), data: seriesData() } } catch { /* mid-load */ } }, 1) : null
+  if (behindB) memPut('SYN', B, behindB, { savedAt: (NOW - 10) * 1000 })
   c.view.rerender(c.el(B))
-  await wait(600)
+  await wait(behindB ? 1800 : 600)
   if (id) clearInterval(id)
   const out = { frontAtA, view: viewOf(c.api()), data: seriesData(), seen }
   cleanup()
@@ -328,31 +331,42 @@ const expectEqual = ({ normal, flip }) => {
 }
 
 describe('R1 the price axis is another width at each timeframe (56 vs 62 px), laid out a frame after the data', () => {
-  // ⛔ What the normal switch does here, measured on this component: its pass pins on the FRONT's plot width (the new axis
-  // is laid out after it), then the layout keeps the bar spacing and the right edge. That is the first frame at B. A
-  // LATER settling commit (a network answer, a metadata answer, while the switch still settles) re-pins it on the new
-  // width: a move of a fraction of a bar the normal switch makes after its first frame. The flip shows the first frame.
+  // ⛔ (re-review of #3348) THE END STATE. The switch's first pass pins on the FRONT's plot width (the new axis is laid
+  // out after it); its settling guard then re-pins on its next updateChart commit with the NEW width (settlingFrameOf),
+  // and that commit always comes (a network phase, a tick, a metadata answer). Here it is FORCED: the pressed timeframe
+  // paints a current cache first (its forming bar partial) and the network answer lands 250 ms later. A flipped pane never re-pins, so it must sit
+  // at the SETTLED frame. (The switch's own first-paint-then-settle move, about w x (1 - ps / pf) bars, is a pre-existing
+  // post-paint shift of the normal path, not copied by the flip.)
+  const gap = (pw) => Math.min(0.16, Math.max(0.05, 34 / pw))
   for (const [A, B] of [['1', '5'], ['5', '1']]) {
-    for (const L of [{ anchorFrac: 0.9, width: 60, tf: A, top: null, bottom: null }, { anchorFrac: 0.95, width: 40, tf: null, top: null, bottom: null }]) {
-      it(`${A} -> ${B}, the lock ${L.tf == null ? 'untagged' : 'tagged ' + L.tf}`, async () => {
+    for (const L of [
+      { anchorFrac: 0.9, width: 60, tf: A, top: null, bottom: null },
+      { anchorFrac: 0.95, width: 40, tf: null, top: null, bottom: null },
+      { anchorFrac: 0.97, width: 250, tf: A, top: null, bottom: null },   // a wide lock: the move is w x (1 - ps / pf)
+    ]) {
+      it(`${A} -> ${B}, the lock ${L.tf == null ? 'untagged' : 'tagged ' + L.tf} ${L.width} bars`, async () => {
         T.lag = true
-        T.axisOf = (n) => (n > 300 ? 56 : 62)   // the 1m chart's 588 rows, the 5m chart's 118
-        const wB = 600 - (B === '1' ? 56 : 62)
-        const rowsB = rowsOf(B).length
-        const normal = await normalSwitch(A, B, L, { firstSeen: (m) => m.plotWidthPx === wB && m.rows === rowsB })
-        expect(normal.frontAtA.plotWidthPx, 'the front measured its own axis').toBe(600 - (A === '1' ? 56 : 62))
-        expect(normal.seen, 'the first frame at B was sampled').toBeTruthy()
+        T.axisOf = (n) => (n > 300 ? 56 : 62)   // the 1m chart's 588 rows (and its behind cache's), the 5m chart's 118
+        const pf = 600 - (A === '1' ? 56 : 62), ps = 600 - (B === '1' ? 56 : 62)
+        latency = 250
+        // a CURRENT cache of B written 10 s ago, in the forming minute (its forming bar partial): the switch paints it at once, the answer re-commits
+        const normal = await normalSwitch(A, B, L, { behindB: agg(truth1m(NOW - 10), B) })
+        expect(normal.frontAtA.plotWidthPx, 'the front measured its own axis').toBe(pf)
+        const w = normal.frontAtA.frame.fromRight - normal.frontAtA.frame.toRight
+        // the normal switch SETTLED: re-pinned on the new width (not left at its first pass's pin on the front's)
+        expect(Math.abs(normal.view.toRight - -(w * gap(ps))), 'the switch settled on the new axis').toBeLessThanOrEqual(0.0015)
+        // ...away from its first pass's frame (the front's margin, the bars across scaled by the layout): the forced commit ran
+        const span = normal.view.fromRight - normal.view.toRight
+        expect(Math.abs(span - ((w + 1) * (ps / pf) - 1)), 'the forced settling commit moved it').toBeGreaterThan(0.3)
+        expect(Math.abs(span - w), 'the settled span is the front width').toBeLessThanOrEqual(0.0015)
+        latency = 30
         const flip = await preparedFlip(B, L, normal.frontAtA, A)
-        expect(flip.meta.plotWidthPx, 'the hidden chart measured its own axis').toBe(wB)
-        expect(flip.parity).toBe('ok')
-        // (to the rail's 3-decimal rounding: 0.001 bar)
-        expect(Math.abs(flip.view.fromRight - normal.seen.view.fromRight), 'the visible range: the switch\'s first frame (left)').toBeLessThanOrEqual(0.0015)
-        expect(Math.abs(flip.view.toRight - normal.seen.view.toRight), 'the visible range: the switch\'s first frame (right)').toBeLessThanOrEqual(0.0015)
+        expect(flip.meta.plotWidthPx, 'the hidden chart measured its own axis').toBe(ps)
+        expect(flip.parity).toBe(flip.short ? 'view-short' : 'ok')
+        expect(Math.abs(flip.view.fromRight - normal.view.fromRight), 'the visible range: the settled frame (left)').toBeLessThanOrEqual(0.0015)
+        expect(Math.abs(flip.view.toRight - normal.view.toRight), 'the visible range: the settled frame (right)').toBeLessThanOrEqual(0.0015)
         expect({ locked: flip.view.locked, lock: flip.view.lock }, 'the locks').toEqual({ locked: normal.view.locked, lock: normal.view.lock })
         expect(flip.data, 'every series\' values').toEqual(normal.data)
-        // the normal switch's own later re-pin (if any) is under a bar
-        expect(Math.abs(normal.view.fromRight - normal.seen.view.fromRight)).toBeLessThan(1)
-        expect(Math.abs(normal.view.toRight - normal.seen.view.toRight)).toBeLessThan(1)
       }, 20000)
     }
   }
