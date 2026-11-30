@@ -132,6 +132,28 @@ def test_yfinance_live_row_with_a_bucket_row_folds_into_it(monkeypatch):
     assert (out[0]["h"], out[0]["l"], out[0]["c"], out[0]["v"]) == (2.5, 0.4, 1.6, 15)
 
 
+@pytest.mark.parametrize("tf", ["1", "5", "15", "30", "60"])
+def test_yahoo_padding_no_trade_flat_v0_bars_are_dropped_at_every_tf(monkeypatch, tf):
+    """(2026-11-29) Yahoo pads an extended-hours interval with no trade as a flat bar at the last price with Volume 0;
+    written add-only it filled the buckets Massive leaves empty. Dropped. A flat bar WITH volume (one print at one
+    price) is real and stays, as does a zero-volume bar that moved."""
+    import pandas as pd
+    step = int(tf)
+    t0 = pd.Timestamp("2026-11-06 16:00", tz=ET)
+    idx = pd.DatetimeIndex([t0, t0 + pd.Timedelta(minutes=step), t0 + pd.Timedelta(minutes=2 * step),
+                            t0 + pd.Timedelta(minutes=3 * step)])
+    df = pd.DataFrame({"Open": [1.0, 1.5, 1.5, 1.5], "High": [2.0, 1.5, 1.5, 1.6], "Low": [0.5, 1.5, 1.5, 1.5],
+                       "Close": [1.5, 1.5, 1.5, 1.5], "Volume": [10, 0, 7, 0]}, index=idx)
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda sym, **kw: df)
+    out = bars_fetch._fetch_intraday_yfinance("ABC", tf, 100)
+    got = {b["t"]: (b["o"], b["h"], b["l"], b["c"], b["v"]) for b in out}
+    pad = int((t0 + pd.Timedelta(minutes=step)).timestamp())
+    assert pad not in got                                                  # the padding: gone
+    assert got[int((t0 + pd.Timedelta(minutes=2 * step)).timestamp())] == (1.5, 1.5, 1.5, 1.5, 7)   # a real print
+    assert int((t0 + pd.Timedelta(minutes=3 * step)).timestamp()) in got   # v=0 but it moved: not padding
+    assert int(t0.timestamp()) in got
+
+
 # ── 2. the write door ────────────────────────────────────────────────────────
 
 def test_put_bars_never_stores_an_off_grid_row(store):

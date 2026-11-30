@@ -3235,6 +3235,12 @@ def _fetch_intraday_yfinance(ticker: str, tf: str, max_bars: int) -> list[dict]:
                 continue
             if any(x != x for x in (o, h, l, c)):   # NaN row (Yahoo pads gaps): skip, never crash
                 continue
+            # ⛔ (2026-11-29) YAHOO PADS AN EXTENDED-HOURS INTERVAL THAT HAD NO TRADE with a flat bar at the last price
+            # and Volume 0. It carries no information, and written add-only it filled every bucket Massive leaves empty
+            # (5,660 such 15m/30m/60m rows on 15 sampled series, 2026-08..11, all pre/post-market): fake bars on a
+            # member's chart. Dropped at every tf. A flat bar WITH volume is a real print and stays.
+            if _safe_volume(row.get("Volume")) == 0 and o == h == l == c:
+                continue
             bars.append({
                 "t": int(ts.timestamp()),  # unix seconds (UTC), tz-correct
                 "o": _px(o),
