@@ -1128,6 +1128,13 @@ export async function runActs(ctx) {
       await clickAt(b.x, b.y); await sleep(900); await key('Escape', 'Escape', 27); return { label: b.label }
     })
     // 8) TIMEFRAME switches on the first chart's own bar
+    // (2026-11-30, the 40 ms flip program) THE REACT PROFILE of the timeframe and flip phases: a build made with
+    // build_env VITE_REACT_PROFILING=1 records every component each commit renders, its self ms and why
+    // (app/src/lib/reactProfHook.js); any other build has no window.__uctReactProf and this stores null.
+    const reactProf = {}
+    const profStart = () => run('!!(window.__uctReactProf && window.__uctReactProf.start())').catch(() => false)
+    const profTake = async (name) => { const r = await run('window.__uctReactProf ? (window.__uctReactProf.stop(), Object.assign(window.__uctReactProf.take(), { renderers: window.__uctReactProf.renderers })) : null').catch(() => null); reactProf[name] = r }
+    await profStart()
     await phase('tf', async () => {
       const done = []
       for (const lab of ['5m', '15m', '1h', '1D', '1m']) {
@@ -1138,7 +1145,9 @@ export async function runActs(ctx) {
       return { done }
     })
     // 9) SYMBOL FLIPS through the list (the chart focused)
+    await profTake('tf'); await profStart()
     await phase('flips', async () => { if (p1) await clickAt(p1.x + p1.w * 0.5, p1.y + p1.h * 0.5); await sleep(300); for (let k = 0; k < 10; k++) { await key('ArrowDown', 'ArrowDown', 40); await sleep(1500) } return null })
+    await profTake('flips')
     // 10) PAGE SWITCHES and back
     await phase('pages', async () => {
       for (const to of ['/options-flow', '/breadth', '/morning-wire', '/uct-20', '/charts']) {   // the member's pages (no Dashboard: Charts is home)
@@ -1150,7 +1159,7 @@ export async function runActs(ctx) {
     const { profile } = await c.send('Profiler.stop')
     writeFileSync(OUT.replace(/\.json$/, '') + '.smooth.cpuprofile', JSON.stringify(profile))
     const got = await run(`(()=>{const S=window.__sm;return {ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames}})()`)
-    acts.push({ i: ai++, kind, sub: 'smooth sweep', from: 0, phases, idleBusy, ...got })
+    acts.push({ i: ai++, kind, sub: 'smooth sweep', from: 0, phases, idleBusy, reactProf, ...got })
     flush()
   } else if (kind === 'score') {
     // ⭐ (2026-11-30, the owner's bar: EVERY interaction <= 40 ms, p100) THE 40 ms SCOREBOARD. Every member interaction, each
