@@ -4,7 +4,7 @@
 // specific drawing; the PR4-style verifier reader (drawingOps.verifyCopy) reads both back.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import * as store from '../../../components/chart/drawingsStore'
-import { open, outcomeSuite, afterEachOutcome, QUAD, drawingsOf, waitFor, proposalsNow } from './outcomeHarness'
+import { open, outcomeSuite, afterEachOutcome, QUAD, chart, drawingsOf, waitFor, proposalsNow } from './outcomeHarness'
 import { verifyCopy, copyBody } from '../../capabilities/drawingOps'
 
 vi.mock('../../../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -75,6 +75,36 @@ describe('D2 copy a drawing to another chart', () => {
     expect(await m.say('copy drawing zz to the AMD chart', (c) => COPY(c, { drawing: 'zz', kind: null }))).toMatch(/no drawing “zz” on NVDA/)
     expect(peek('NVDA')).toHaveLength(1)
     expect(peek('AMD')).toEqual([])
+  })
+})
+
+describe('D2 AUDIT-2 rails: what the copy must refuse', () => {
+  it('P1: TWO NVDA charts — a copy between them is REFUSED (one symbol, one drawings store: it would draw the line twice)', async () => {
+    store.clearAll('NVDA')
+    const m = open([chart('l', 0, 0, 12, 20), chart('r', 12, 0, 12, 20)], { 'N:l': 'NVDA', 'N:r': 'NVDA' }, { extra: { drawings: true }, selected: 'l' })
+    await m.say('draw a trendline on nvda [P1 a]', (c) => TREND(c))
+    await waitFor(() => expect(peek('NVDA')).toHaveLength(1))
+    const src = peek('NVDA')
+    const reply = await m.say('copy the trendline to the other nvda chart [P1 b]', (c) => COPY(c, { to: 'NVDA', from: 'NVDA' }))
+    expect(reply).toMatch(/already on NVDA/)
+    expect(peek('NVDA')).toEqual(src)
+    expect(proposalsNow()).toHaveLength(0)
+    expect(m.pending()).toBe(0)
+  })
+
+  it('P3: a HIDDEN source drawing addressed by its id is REFUSED; nothing is written on either chart', async () => {
+    const m = quad()
+    await m.say('draw a trendline on nvda', (c) => TREND(c))
+    await waitFor(() => expect(peek('NVDA')).toHaveLength(1))
+    const id = peek('NVDA')[0].id
+    store.updateDrawing('NVDA', id, { hidden: true })
+    await waitFor(() => expect(peek('NVDA')[0].hidden).toBe(true))
+    const src = peek('NVDA')
+    const reply = await m.say(`copy drawing ${id} to the AMD chart`, (c) => COPY(c, { drawing: id, kind: null }))
+    expect(reply).toMatch(/hidden — show it first, then copy it/)
+    expect(peek('AMD')).toEqual([])
+    expect(peek('NVDA')).toEqual(src)
+    expect(proposalsNow()).toHaveLength(0)
   })
 })
 
