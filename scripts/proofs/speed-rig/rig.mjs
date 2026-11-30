@@ -1041,7 +1041,8 @@ try {
   // --shift-cause=1 (2026-11-29): the open probe also rings the DOM's changes, so each layout shift names what changed before it
   if ((UPDOWN === 'open' || UPDOWN === 'reopen') && arg('shift-cause', '') === '1') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__shiftCause = true' })
   // --ladder-trace=1 (2026-11-29): the product's one-row header ladder logs its decisions (useRowLadder, opt-in)
-  if ((UPDOWN === 'open' || UPDOWN === 'reopen') && arg('ladder-trace', '') === '1') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__uctLadderTrace = []' })
+  // (any pattern: an arrows pass records its flips' ladder decisions too; the reopen documents keep theirs per document)
+  if (arg('ladder-trace', '') === '1') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__uctLadderTrace = []' })
   if (UPDOWN === 'open' || UPDOWN === 'reopen') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: OPEN_PROBE_JS })
   if (UPDOWN === 'live') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: LIVE_HOOK_JS })
   // THE PRESENTATION STAMP: every chart paint (lightweight-charts' rAF draw) and when its frame was presented
@@ -1802,6 +1803,8 @@ try {
   if (MEM_PROBE) { out.memEnd = await memNow(); console.log(`memory at the end: ${JSON.stringify(out.memEnd)}`); save() }
   if (replay) { out.replay = await replay.finalReport(); save() }
   try { out.pageClockEnd = await run('({timeOrigin:performance.timeOrigin,dateNow:Date.now(),perfNow:performance.now()})') } catch (e) { /* none */ }
+  // --ladder-trace=1: the page's one-row header ladder log (the product's opt-in diagnostic, #3332), last document
+  if (arg('ladder-trace', '') === '1') { try { out.ladder = await run('Array.isArray(window.__uctLadderTrace)?window.__uctLadderTrace.slice(0,400):null') } catch (e) { out.ladder = null } }
   // rs = the HTTP status (2026-11-28): a 429 is production's rate limiter answering THIS instrument (grade.py counts them)
   out.allRes = await run(`performance.getEntriesByType('resource').filter((e)=>e.name.indexOf('/api/')>=0).map((e)=>({u:e.name.replace(location.origin,''),s:Math.round(e.startTime),e:Math.round(e.responseEnd),ttfb:Math.round(e.responseStart-e.startTime),rs:e.responseStatus,st:(e.serverTiming||[]).map((x)=>x.name+(x.description?'('+x.description+')':'')+'='+Math.round(x.duration)).join(',')}))`)
   save()
