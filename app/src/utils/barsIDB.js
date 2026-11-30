@@ -458,7 +458,7 @@ export async function idbDeleteIntraday() {
     const req = store.getAllKeys()
     req.onsuccess = () => {
       for (const k of req.result || []) {
-        if (/_(1|5|15|30|60|60e)(@hist|#\d+)?$/.test(String(k))) { try { store.delete(k) } catch { /* ignore */ } }
+        if (/_(1|5|15|30|60|60e)(@hist)?(#\d+)?$/.test(String(k))) { try { store.delete(k) } catch { /* ignore */ } }
       }
     }
     tx.oncomplete = () => resolve()
@@ -538,7 +538,7 @@ export async function idbPutMonotonic(sym, tf, bars, { delta = false, startedAt 
     const db = await _open()
     // ⚡ (2026-11-30) an intraday TAIL is written CHUNKED (layout 2, barsIDBChunks.js): the write reads the manifest and
     // only the chunks the rule needs, merges outside the transaction, and puts only the chunks that changed
-    if (!history && chunkable(tf) && rowsChunkable(bars)) return await _putChunked(db, sym, tf, bars, { delta, startedAt, meta, returnRows })
+    if (chunkable(tf) && rowsChunkable(bars)) return await _putChunked(db, sym, tf, bars, { delta, startedAt, meta, returnRows, history })
     return await _putWhole(db, sym, tf, bars, { delta, startedAt, meta, history })
   } catch {
     return null
@@ -618,46 +618,75 @@ function _readForWrite(db, key, need) {
  * are read too), or with `returnRows: false` (the persist layer, which ignores it) the region written; null when nothing
  * was written.
  */
-async function _putChunked(db, sym, tf, bars, { delta, startedAt, meta, returnRows }) {
-  const key = _key(sym, tf)
+async function _putChunked(db, sym, tf, bars, { delta, startedAt, meta, returnRows, history = false }) {
+  const key = history ? _histKey(sym, tf) : _key(sym, tf)
   const tailGapped = _tailGappedFor(tf)
   for (let attempt = 0; attempt < CHUNKED_WRITE_ATTEMPTS; attempt++) {
     // 1) what is stored: the manifest, and only the chunks the rule needs (a layout 1 record is read whole, once: this
     //    write turns it into chunks)
     const read = await _readForWrite(db, key, (m) => {
-      if (!manifestReadable(m, { version: CACHE_LOGIC_VERSION, tailGapped })) return []
+      if (!_manifestOk(m, tailGapped, history)) return []
       if (returnRows) return m.chunks.map((c) => c.id)
       const curIsNewer = Number.isFinite(startedAt) && Number.isFinite(m.savedAt) && m.savedAt > startedAt
       return chunksNeeded(m, bars, tf, { delta, curIsNewer })
     })
     if (!read) return null
-    // 2) the merge, OUTSIDE any transaction
-    const step = _planChunkedWrite(read.e, read.chunks, bars, tf, { delta, startedAt, meta, tailGapped })
+    // 2) the merge, OUTSIDE any transaction AND in a task of its own: a promise settled in an IndexedDB callback runs its
+    //    continuation in that callback's task, the very task the write was moved out of (a hidden page has no input to
+    //    make room for, and its timers are throttled: it goes on at once)
+    await _yieldToPage()
+    const step = _planChunkedWrite(read.e, read.chunks, bars, tf, { delta, startedAt, meta, tailGapped, history })
     if (!step.write) return step.out
     // 3) the commit: the manifest must still be the one read (another writer committed in between: read again)
     const res = await _commitChunked(db, key, read.e, step)
     if (res === 'conflict') continue
     if (!res) return null
-    return returnRows ? step.rows : step.region
+    if (returnRows) return step.rows
+    // the caller reads only the stored series' first and last time (persist: the @hist segment's bounds)
+    return [{ t: step.manifest.firstT }, { t: step.manifest.lastT }]
   }
   return null
 }
+// a macrotask turn (the platform's scheduler.yield, else a MessageChannel message: a timer would be clamped, and a hidden
+// tab throttles timers)
+let _yieldPort = null
+const _yieldToPage = () => {
+  try { if (typeof document !== 'undefined' && document.hidden) return Promise.resolve() } catch { /* no document */ }
+  try { if (typeof globalThis.scheduler?.yield === 'function') return globalThis.scheduler.yield() } catch { /* not there */ }
+  if (typeof MessageChannel !== 'function') return Promise.resolve()
+  if (!_yieldPort) {
+    const ch = new MessageChannel()
+    const waiting = []
+    ch.port1.onmessage = () => { const r = waiting.shift(); if (r) r() }
+    _yieldPort = { post: (r) => { waiting.push(r); ch.port2.postMessage(0) } }
+  }
+  return new Promise((r) => _yieldPort.post(r))
+}
+const _manifestOk = (m, tailGapped, history) => manifestReadable(m, {
+  version: CACHE_LOGIC_VERSION, tailGapped, history, nowMs: Date.now(), maxAgeMs: HISTORY_SEGMENT_MAX_AGE_MS,
+})
 
 /** The merge and the chunk diff of one chunked write (no IndexedDB). `loaded`: id -> rows of the chunks read. */
-export function _planChunkedWrite(e, loaded, bars, tf, { delta = false, startedAt = null, meta = null, tailGapped = _tailGappedFor(tf) } = {}) {
+export function _planChunkedWrite(e, loaded, bars, tf, { delta = false, startedAt = null, meta = null, tailGapped = _tailGappedFor(tf), history = false } = {}) {
   const layout2 = _isManifest(e)
-  let m = layout2 && manifestReadable(e, { version: CACHE_LOGIC_VERSION, tailGapped }) ? e : null
+  let m = layout2 && _manifestOk(e, tailGapped, history) ? e : null
   // a layout 1 record (the migration) is judged by the reader's own rules, on its whole rows
-  let legacyRows = (!layout2 && _entryReadable(e, tf, Date.now())) ? e.bars : null
+  let legacyRows = (!layout2 && _entryReadable(e, tf, Date.now(), { history })) ? e.bars : null
   if (legacyRows && !rowsChunkable(legacyRows)) legacyRows = null
   if (m && !loaded) return { write: false, out: null }          // a listed chunk was missing: never merge into half a series
   const stamp = m ? m.meta : legacyRows ? e.meta : undefined
   const savedAt = m ? m.savedAt : legacyRows ? e.savedAt : undefined
   const curIsNewer = (!!m || !!legacyRows) && Number.isFinite(startedAt) && Number.isFinite(savedAt) && savedAt > startedAt
-  if ((m || legacyRows) && meta && (meta.adjBasis != null || stamp) && _stampKey(stamp) !== _stampKey(meta)) {
+  if ((m || legacyRows) && meta && (history || meta.adjBasis != null || stamp) && _stampKey(stamp) !== _stampKey(meta)) {
     if (curIsNewer || delta) return { write: false, out: null }
     m = null; legacyRows = null                                   // another stamp: replace, never merge
   }
+  // the @hist segment's birth is carried by every merge, so merging into it never renews its age bound
+  const prevBorn = m ? m.createdAt : legacyRows ? e.createdAt : undefined
+  const prevSaved = m ? m.savedAt : legacyRows ? e.savedAt : undefined
+  const createdAt = (m || legacyRows) ? (Number.isFinite(prevBorn) ? prevBorn : (prevSaved || Date.now())) : Date.now()
+  const capN = history ? HISTORY_SEGMENT_MAX : INTRADAY_MAX_BARS
+  const capRows = (rows) => (history ? _capHistoryForWrite(rows) : _capForWrite(tf, rows))
   const got = (id) => (loaded && loaded.get(id)) || []
   let prefix = []          // manifest chunks kept as they are (wholly before the region)
   let regionStart = -Infinity
@@ -695,18 +724,19 @@ export function _planChunkedWrite(e, loaded, bars, tf, { delta = false, startedA
   let chunks = [...prefix, ...groups.map(([id, rows]) => chunkMeta(id, rows, tf))]
   // the cap, at chunk granularity: whole oldest chunks go while the rest still holds INTRADAY_MAX_BARS
   let n = chunks.reduce((a, c) => a + c.n, 0)
-  while (chunks.length > 1 && n - chunks[0].n >= INTRADAY_MAX_BARS) { n -= chunks[0].n; chunks = chunks.slice(1) }
+  while (chunks.length > 1 && n - chunks[0].n >= capN) { n -= chunks[0].n; chunks = chunks.slice(1) }
   const keep = new Set(chunks.map((c) => c.id))
   const same = (c) => old.has(c.id) && old.get(c.id).h === c.h && old.get(c.id).n === c.n
   const puts = chunks.filter((c) => rowsOf.has(c.id) && (!m || !same(c))).map((c) => ({ id: c.id, rows: rowsOf.get(c.id) }))
   const dels = (m ? m.chunks : []).filter((c) => !keep.has(c.id)).map((c) => c.id)
-  const region = regionRows.filter((b) => keep.has(chunkIdOf(b.t, tf)))
+  const firstKept = chunks[0].id
+  const region = chunkIdOf(regionRows[0].t, tf) >= firstKept ? regionRows : regionRows.filter((b) => chunkIdOf(b.t, tf) >= firstKept)
   const keptPrefix = prefix.filter((c) => keep.has(c.id))
   const prefixLoaded = keptPrefix.every((c) => loaded && loaded.has(c.id))
-  const rows = prefixLoaded ? _capForWrite(tf, [...[].concat(...keptPrefix.map((c) => got(c.id))), ...region]) : null
+  const rows = prefixLoaded ? capRows([...[].concat(...keptPrefix.map((c) => got(c.id))), ...region]) : null
   const manifest = {
     layout: RECORD_LAYOUT_CHUNKED, v: CACHE_LOGIC_VERSION, chunks, n,
-    firstT: chunks[0].t0, lastT: chunks[chunks.length - 1].t1, ...(meta ? { meta } : {}),
+    firstT: chunks[0].t0, lastT: chunks[chunks.length - 1].t1, ...(history ? { createdAt } : {}), ...(meta ? { meta } : {}),
   }
   // `replaceAll`: no manifest was merged into, so every chunk of the key goes before these are put
   return { write: true, replaceAll: !m, manifest, puts, dels, rows, region }
@@ -754,6 +784,7 @@ export async function idbDelete(sym, tf) {
       // A poisoned series' deep history is poisoned too (same basis): drop it with it.
       tx.objectStore(STORE).delete(_histKey(sym, tf))
       _deleteChunks(tx.objectStore(STORE), _key(sym, tf))
+      _deleteChunks(tx.objectStore(STORE), _histKey(sym, tf))
       tx.oncomplete = resolve
       tx.onerror    = () => resolve()
     })
@@ -790,10 +821,17 @@ export async function idbGetHistoryEntry(sym, tf) {
   try {
     const db = await _open()
     return await new Promise((resolve) => {
-      const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(_histKey(sym, tf))
+      const tx = db.transaction(STORE, 'readonly')
+      const req = tx.objectStore(STORE).get(_histKey(sym, tf))
+      // a chunked segment is capped by whole chunks (up to CHUNK_ROWS - 1 over): the reader hands out the newest HISTORY_SEGMENT_MAX
+      const onEntry = (e) => resolve(_entryReadable(e, tf, Date.now(), { history: true })
+        ? { bars: e.bars.length > HISTORY_SEGMENT_MAX ? e.bars.slice(e.bars.length - HISTORY_SEGMENT_MAX) : e.bars, meta: e.meta ?? null }
+        : null)
       req.onsuccess = () => {
-        const e = req.result
-        resolve(_entryReadable(e, tf, Date.now(), { history: true }) ? { bars: e.bars, meta: e.meta ?? null } : null)
+        const m = req.result
+        // (2026-11-30) a chunked segment (layout 2): its chunks, in this transaction
+        if (_isManifest(m)) { _readChunks(tx.objectStore(STORE), m.key, m, (bars) => onEntry(bars ? _withoutChunkFields(m, bars) : null)); return }
+        onEntry(m)
       }
       req.onerror = () => resolve(null)
     })
@@ -812,9 +850,9 @@ export async function idbGetHistory(sym, tf) {
  *  wins that range, older stored history is kept only across a clean seam, and the record
  *  is capped to the newest HISTORY_SEGMENT_MAX. A series the tail entry holds whole
  *  (≤ INTRADAY_MAX_BARS) writes nothing. */
-export async function idbPutHistory(sym, tf, bars, { meta = null } = {}) {
+export async function idbPutHistory(sym, tf, bars, { meta = null, returnRows = true } = {}) {
   if (!Array.isArray(bars) || bars.length <= INTRADAY_MAX_BARS) return null
-  return idbPutMonotonic(sym, tf, bars, { segment: 'history', meta })
+  return idbPutMonotonic(sym, tf, bars, { segment: 'history', meta, returnRows })
 }
 
 /**

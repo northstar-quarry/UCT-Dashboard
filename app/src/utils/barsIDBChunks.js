@@ -21,8 +21,11 @@
 // `manifestReadable` instead, from per-chunk flags computed over EVERY row of each chunk when it was written: never
 // looser than the reader (the 60m grid flag `og` checks every row, the reader probes the ends; the splice flag `sg` and
 // the gaps between chunks are the reader's own 7-day rule), so a write can never keep alive what a read refuses.
-// ⛔ Only intraday TAIL records are chunked (`chunkable`). D/W/M records, the `@hist` segment and every pack writer stay
-// layout 1 (one record holding `bars`), which every reader still reads.
+// ⛔ Intraday TAIL records and the intraday `@hist` segment are chunked (`chunkable`). D/W/M records and every pack writer
+// stay layout 1 (one record holding `bars`), which every reader still reads.
+// ⚡ A write's cost is the region it touches: a chunk whose rows are the very row objects of the last write of the same
+// key (the persist layer's encoder reuses them) takes its meta from `metaCache` (no hash, no grid check); only new or
+// changed chunks are hashed and checked.
 import { logicTfOf, isOnSixtyMinGrid } from '../components/chart/barTime'
 
 export const RECORD_LAYOUT_CHUNKED = 2
@@ -66,7 +69,8 @@ export function rowsChunkable(rows) {
   return true
 }
 
-// ── the content hash of a chunk's rows (every own field of every row, in order) ──
+// ── the content hash of a chunk's rows (every own field value of every row, in order; the fields' names are the same
+// shape for every row of a series, so only the values are mixed) ──
 const _f64 = new Float64Array(1)
 const _u32 = new Uint32Array(_f64.buffer)
 function _mixStr(h, s) {
@@ -88,17 +92,34 @@ export function hashRows(rows) {
   for (const r of rows) {
     h = Math.imul(h ^ 0x7c, 16777619)
     if (!r || typeof r !== 'object') { h = _mixVal(h, r); continue }
-    for (const k in r) {
-      if (!Object.prototype.hasOwnProperty.call(r, k)) continue
-      h = _mixStr(h, k)
-      h = _mixVal(h, r[k])
-    }
+    let n = 0
+    for (const k in r) { h = _mixVal(h, r[k]); n++ }
+    h = Math.imul(h ^ n, 16777619)
   }
   return `${(h >>> 0).toString(36)}.${rows.length}`
 }
 
+// rows (the very objects) -> the meta computed for them, keyed by the chunk's first row: a chunk written again with the
+// same row objects (an unchanged stretch of a re-written series) reuses it
+const metaCache = new WeakMap()
+function _cachedMeta(id, rows, tf) {
+  const first = rows[0]
+  if (!first || typeof first !== 'object') return null
+  const c = metaCache.get(first)
+  if (!c || c.id !== id || c.tf !== tf || c.rows.length !== rows.length) return null
+  // the same objects, and frozen (a row that can still change proves nothing by its identity)
+  for (let i = 0; i < rows.length; i++) if (c.rows[i] !== rows[i] || !Object.isFrozen(rows[i])) return null
+  return c.meta
+}
 /** The chunk's manifest entry: its id, row count, first and last time, content hash, and the two validity flags. */
 export function chunkMeta(id, rows, tf) {
+  const hit = _cachedMeta(id, rows, tf)
+  if (hit) return hit
+  const meta = _chunkMeta(id, rows, tf)
+  if (rows[0] && typeof rows[0] === 'object' && Object.isFrozen(rows[0])) metaCache.set(rows[0], { id, tf, rows: rows.slice(), meta })
+  return meta
+}
+function _chunkMeta(id, rows, tf) {
   const sixty = String(tf) === '60' || String(tf) === '60e'
   const ext = String(tf) === '60e'
   let og = false, sg = false, prev = null
@@ -114,9 +135,10 @@ export function chunkMeta(id, rows, tf) {
 /** Rows (ascending) grouped by chunk id: [[id, rows], ...] ascending. */
 export function groupByChunk(rows, tf) {
   const out = []
+  const span = chunkSpanSec(tf)
   let curId = null, cur = null
   for (const r of rows) {
-    const id = chunkIdOf(r.t, tf)
+    const id = Math.floor(r.t / span)
     if (id !== curId) { cur = []; out.push([id, cur]); curId = id }
     cur.push(r)
   }
@@ -124,10 +146,15 @@ export function groupByChunk(rows, tf) {
 }
 
 /** Would the reader's rules accept what this manifest describes? (the write side's question; see the header) */
-export function manifestReadable(m, { version, tailGapped }) {
+/** `history`: the `@hist` segment's rule instead of the tail's (barsIDB _entryReadable): it expires `maxAgeMs` after its
+ *  `createdAt`, and the tail's currentness is not its question. */
+export function manifestReadable(m, { version, tailGapped, history = false, nowMs = Date.now(), maxAgeMs = Infinity }) {
   if (!m || m.layout !== RECORD_LAYOUT_CHUNKED || !Array.isArray(m.chunks) || !m.chunks.length || !(m.n > 0)) return false
   if (m.v !== version) return false
-  if (tailGapped(m.lastT)) return false
+  if (history) {
+    const born = Number.isFinite(m.createdAt) ? m.createdAt : (m.savedAt || 0)
+    if (nowMs - born > maxAgeMs) return false
+  } else if (tailGapped(m.lastT)) return false
   let prevT1 = null
   for (const c of m.chunks) {
     if (c.og || c.sg) return false

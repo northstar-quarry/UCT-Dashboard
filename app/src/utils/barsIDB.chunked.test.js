@@ -193,3 +193,61 @@ describe('the chunked intraday tail', () => {
     expect((await IDB.idbGet('SP2', '5')).bars).toEqual(later.slice(-5))
   })
 })
+
+describe('the chunked @hist segment', () => {
+  it('CH9 a deep segment is chunked: a write that grows it reads no stored row; the reader gets it whole; its birth carries', async () => {
+    const deep = series(T0, 12000)
+    await IDB.idbPutHistory('HS', '5', deep, { returnRows: false })
+    const m = fake._rows().get('HS_5@hist')
+    expect(m.layout, 'the segment is stored chunked').toBe(2)
+    const born = m.createdAt
+    expect(Number.isFinite(born)).toBe(true)
+    const readBefore = fake._rowsRead()
+    const grown = [...deep, ...series(T0 + 12000 * 300, 50)]
+    const out = await IDB.idbPutHistory('HS', '5', grown, { returnRows: false })
+    expect(fake._rowsRead() - readBefore, 'the write deserialised stored rows').toBe(0)
+    expect(out, 'the stored bounds come back').toEqual([{ t: grown[0].t }, { t: grown[grown.length - 1].t }])
+    expect(fake._rows().get('HS_5@hist').createdAt, 'a merge renewed the segment\'s birth').toBe(born)
+    const got = await IDB.idbGetHistoryEntry('HS', '5')
+    expect(got.bars).toEqual(grown)
+  })
+
+  it('CH9b an expired segment is replaced, never merged into (its birth past the age bound)', async () => {
+    await IDB.idbPutHistory('HX', '5', series(T0, 5000), { returnRows: false })
+    const rec = fake._rows().get('HX_5@hist')
+    fake._rows().set('HX_5@hist', { ...rec, createdAt: Date.now() - IDB.HISTORY_SEGMENT_MAX_AGE_MS - 1 })
+    expect(await IDB.idbGetHistoryEntry('HX', '5'), 'the reader refuses the expired segment').toBeNull()
+    const fresh = series(T0 + 1000 * 300, 4000)
+    await IDB.idbPutHistory('HX', '5', fresh, { returnRows: false })
+    expect((await IDB.idbGetHistoryEntry('HX', '5')).bars).toEqual(fresh)
+  })
+
+  it('CH9c a layout 1 segment is migrated; idbDelete and idbDeleteIntraday remove the segment\'s chunks', async () => {
+    await IDB.idbGet('OPEN', '5')                                     // the database exists before a record is planted
+    fake._rows().set('HM_5@hist', { key: 'HM_5@hist', bars: series(T0, 4000), lastT: T0 + 3999 * 300, savedAt: Date.now(), createdAt: Date.now(), v: IDB._CACHE_LOGIC_VERSION })
+    await IDB.idbPutHistory('HM', '5', series(T0 + 2000 * 300, 4000), { returnRows: false })
+    expect(fake._rows().get('HM_5@hist').layout).toBe(2)
+    expect((await IDB.idbGetHistoryEntry('HM', '5')).bars).toEqual([...series(T0, 2000), ...series(T0 + 2000 * 300, 4000)])
+    await IDB.idbDelete('HM', '5')
+    expect(recKeys().filter((k) => k.startsWith('HM_5'))).toEqual([])
+    await IDB.idbPutHistory('HN', '15', series(T0, 4000, 900), { returnRows: false })
+    await IDB.idbDeleteIntraday()
+    expect(recKeys().filter((k) => k.startsWith('HN_15'))).toEqual([])
+  })
+})
+
+describe('the chunk meta memo', () => {
+  it('CH10 a row object changed in place is written again (only FROZEN rows are known by their identity)', async () => {
+    const rows = series(T0, 1200)                   // plain objects, as a warmer's server rows are
+    await IDB.idbPutMonotonic('MEMO', '5', rows, { returnRows: false })
+    rows[1100].c = 123.45                           // the same object, another close
+    await IDB.idbPutMonotonic('MEMO', '5', rows, { returnRows: false })
+    expect((await IDB.idbGet('MEMO', '5')).bars[1100].c, 'a changed row was skipped as unchanged').toBe(123.45)
+    // the control: frozen rows written twice put no chunk the second time
+    const frozen = series(T0, 1200).map((b) => Object.freeze(b))
+    await IDB.idbPutMonotonic('MEMF', '5', frozen, { returnRows: false })
+    const puts = fake._puts()
+    await IDB.idbPutMonotonic('MEMF', '5', frozen, { returnRows: false })
+    expect(fake._puts() - puts, 'only the manifest').toBe(1)
+  })
+})

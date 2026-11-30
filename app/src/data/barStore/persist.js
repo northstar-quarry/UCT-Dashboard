@@ -622,7 +622,8 @@ export function createPersist({
       // cache, and a whole 20,000-row series is a large structured clone on every growth.
       const seg = rows.length > HIST_PERSIST_MAX_BARS ? rows.slice(-HIST_PERSIST_MAX_BARS) : rows
       if (!h || seg[0].t < h.first || historyLagsTail(h.last, rows)) {
-        const out = await IO.idbPutHistory(p.sym, p.cacheTf, seg, { meta: histStamp(s) })
+        // (2026-11-30) `returnRows: false`: only the stored bounds come back (a chunked segment reads no stored row)
+        const out = await IO.idbPutHistory(p.sym, p.cacheTf, seg, { meta: histStamp(s), returnRows: false })
         if (out?.length) _noteHist(key, out)
       }
     }
