@@ -2416,6 +2416,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       railWordsRef.current = [railWordsRef.current, label, copies].filter(Boolean).join(' . ')
       return await execute(p.ops, { path: p.path, mode: p.mode === 'propose' ? 'propose' : 'apply', member: `${p.member || ''} → ${label}`, voice: p.voice, onTarget: p.copyChoice.onTarget || null, copyResolved: true })
     }
+    if (p.stepChoice) {
+      // (M1 T1) "Apply as I read it": exactly the re-aimed ops of the one reading that fits every step — nothing else
+      if (ref !== p.stepChoice.ref) return
+      lastActionsRef.current = p.stepChoice.ops.map(o => o.action)
+      return await execute(p.stepChoice.ops, { path: p.path, mode: 'apply', member: `${p.member || ''} → ${label}`, voice: p.voice })
+    }
     if (p.gridChoice) {
       // live train 4: the member's pick — replace the charts (a card: it removes charts) or add these beside them
       const ops = ref === 'grid:replace' ? p.gridChoice.replace : ref === 'grid:add' ? p.gridChoice.add : null
@@ -3931,8 +3937,20 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // M1 PR2a: the model seam — each step's ops on its own step's chart (T1–T3); shadow: counted, nothing asked or carded
       // (read: each clause's own action + args, as the instant reader reads it — never its aiming: the target is what T1 judges)
       const stepVerdict = rails.steps(ops, { disposition, path: 'model', read: (t) => { try { return fastParse(t, { host })?.ops || [] } catch { return [] } } })
-      // (AUDIT F2) under `on` (the only mode the ledger returns a verdict in — off / shadow: null, nothing changes) a step-target
-      // card or ask puts the plan on its approval CARD — never a silent apply of a plan whose steps write the wrong / unplaceable charts
+      // (M1 T1, design §1.3) under `on` (the only mode the ledger returns a verdict in — off / shadow: null, nothing changes) a
+      // CROSSED plan with exactly one reading that fits every step is ASKED: "Apply as I read it" (each step's words → its chart)
+      // runs exactly the re-aimed ops; Cancel writes nothing. A card button, never words (no reader). Propose: the card, as before.
+      const stepApply = disposition === 'apply' ? stepVerdict?.ask?.choices?.find(c => c.ref === 'steps:apply' && c.ops?.length) : null
+      if (stepApply) {
+        pendingRef.current = { kind: 'target', ops: [], path: 'model', member: text, voice, epoch: epochOf(host), stepChoice: { ref: stepApply.ref, ops: stepApply.ops } }
+        const lines = (stepVerdict.ask.lines || []).map(l => l.label).filter(Boolean)
+        const q = lines.length ? `${stepVerdict.ask.text} ${lines.join(' · ')}` : stepVerdict.ask.text
+        push({ role: 'question', text: q, choices: [{ ref: stepApply.ref, label: stepApply.label }, { label: 'Cancel', cancel: true }], local: true })
+        record({ member: null, outcome: q, outcomeData: { kind: 'clarify-step-target' }, telemetry: { path: 'model', disposition: 'clarify', voice } })
+        return
+      }
+      // (AUDIT F2) any other step-target card or ask puts the plan on its approval CARD — never a silent apply of a plan whose steps
+      // write the wrong / unplaceable charts
       if ((stepVerdict?.card || stepVerdict?.ask) && disposition === 'apply') disposition = 'propose'
       // ⭐ NL-1 CORRECTION ("no, I meant 15"): the Agent's previous change is reversed FIRST, through the
       // existing Undo — which refuses when the change is protected, on another board, or was modified since
