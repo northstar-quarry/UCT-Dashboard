@@ -22,3 +22,4 @@
 @media (max-width: 1024px) {
   .textBtn, .primary { min-height: var(--tap-min); }
 }
+.subhead { margin: 8px 0 0; font-size: 12px; font-weight: 600; color: #ededed; }
