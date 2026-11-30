@@ -336,7 +336,8 @@ def _ticker_splits(sym: str):
         for r in rows or []:
             try:
                 f = float(r["split_to"]) / float(r["split_from"])
-                out.append((str(r["execution_date"])[:10], f))
+                if f > 0:                     # a vendor row of 0 moves no basis (and is never a divisor)
+                    out.append((str(r["execution_date"])[:10], f))
             except Exception:  # noqa: BLE001
                 continue
     except Exception:  # noqa: BLE001 - unreadable: None, never "no split"
