@@ -108,3 +108,59 @@ export function rvolForSymbol(payload, sym, todayVol, avg30, now = new Date()) {
 export function formatRvol(r) {
   return typeof r === 'number' && Number.isFinite(r) ? `${r.toFixed(1)}x` : null
 }
+
+// ── RVOL ONE DEFINITION (2026-11-30) ──────────────────────────────────────────────────────────
+// The numerator, the level and the curve are now ONE quantity, regular-hours 5m volume:
+//
+//     rvol = rth_vol / (avg_rth_total_30 × share(minutes since the open at rth_through))
+//
+// `rth_vol` / `rth_through` / `rvol_approx` ride every /api/live-prices row (bars-api sums today's 5m bars
+// through the last CLOSED bucket; `rth_through` is that bucket's end, unix s), and the level is
+// `payload.ticker_rth_avg[SYM]` from the volume-curve endpoint. The share is read at `rth_through`, never
+// at "now", so the numerator and the share cover the same minutes. Mirrors `volume_curve.rvol_rth`.
+// ⚰️ It was the vendor's day volume (closing cross and special prints included) over a DAILY-bar mean,
+// which the vendor's own 5m bars sum to only 80-88% of: ~17-30% low all day.
+// A name off the live feed (or with no nightly level) keeps the old formula, flagged approximate: the
+// display prefixes "≈" and says why in the tooltip. Never blank for that reason.
+
+/** The tooltip of an approximate RVOL, by reason. */
+export const RVOL_APPROX_TOOLTIP = 'approximate: name not on the live feed'
+export const RVOL_APPROX_LEVEL_TOOLTIP = 'approximate: no regular-hours history for this name yet'
+
+/** rth_vol / (avg × share), 2 dp; a proven zero reads 0, a missing level or share is null (never divide). */
+export function rvolRth(rthVol, avgRth, share) {
+  const ok = (v) => typeof v === 'number' && Number.isFinite(v)
+  if (!ok(rthVol) || rthVol < 0 || !ok(avgRth) || avgRth <= 0 || !ok(share) || share <= 0) return null
+  return Math.round((rthVol / (avgRth * share)) * 100) / 100
+}
+
+/**
+ * RVOL for one symbol: `{ value, approx, reason }`. `value` null = blank (before 09:45 ET, no curve, no
+ * session). `approx` = the old formula answered (`reason`: 'feed' = not on the live feed, 'level' = no
+ * nightly regular-hours level). The ONE function the chart header, the watchlist and the headline call.
+ */
+export function rvolLive(payload, sym, quote, avg30, now = new Date()) {
+  const q = quote || {}
+  const S = String(sym || '').toUpperCase()
+  const avgRth = payload?.ticker_rth_avg?.[S]
+  const thr = q.rth_through
+  if (q.rvol_approx !== true && typeof q.rth_vol === 'number' && Number.isFinite(thr)
+    && typeof avgRth === 'number' && avgRth > 0) {
+    return { value: rvolRth(q.rth_vol, avgRth, liveShare(payload, new Date(thr * 1000), sym)), approx: false, reason: null }
+  }
+  const value = rvolForSymbol(payload, sym, typeof q.volume === 'number' ? q.volume : undefined, avg30, now)
+  if (value == null) return { value: null, approx: false, reason: null }
+  return { value, approx: true, reason: q.rvol_approx === true || q.rth_vol == null ? 'feed' : 'level' }
+}
+
+/** The display of an `rvolLive` answer: `2.7x`, `≈2.7x` when approximate, null for a blank. */
+export function formatRvolLive(r) {
+  const s = formatRvol(r?.value)
+  return s == null ? null : (r.approx ? `≈${s}` : s)
+}
+
+/** The tooltip for an `rvolLive` answer. */
+export function rvolTooltip(r) {
+  if (!r?.approx) return RVOL_TOOLTIP
+  return `${RVOL_TOOLTIP} (${r.reason === 'level' ? RVOL_APPROX_LEVEL_TOOLTIP : RVOL_APPROX_TOOLTIP})`
+}

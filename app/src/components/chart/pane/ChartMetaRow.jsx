@@ -64,7 +64,8 @@ export default function ChartMetaRow({ items = [], abbrev = false, tight = false
               style={labelStyle}>{label}</span>
             {/* `data-meta-key` + `data-sign` (signed fields only) let a host on an APP surface re-ink the value by its
                 meaning -- the TickerPopup header, ChartsWorkspace.module.css -- without reading colours. */}
-            <span className={styles.chartMetaVal} data-meta-key={it.key} data-sign={it.sign || undefined} style={valStyle}>
+            <span className={styles.chartMetaVal} data-meta-key={it.key} data-sign={it.sign || undefined} style={valStyle}
+              title={it.valueTitle || undefined}>
               {it.value != null && it.value !== '' ? it.value : '—'}
             </span>
           </span>

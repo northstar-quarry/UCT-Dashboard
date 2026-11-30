@@ -638,7 +638,8 @@ def sanity_reason(anchor_row: dict, quote, ymd: int) -> str | None:
 
 def derive_row(anchor_row: dict, quote, ymd: int, live_asof: float,
                recomputed_out: set | None = None,
-               volume_share: float | None = None) -> dict | None:
+               volume_share: float | None = None,
+               rth: tuple | None = None) -> dict | None:
     """One overlay row, or ``None`` when the sanity gate refuses the symbol.
 
     ⭐ THE WRITE RULE IS "COPY THE NIGHTLY VALUE FORWARD". An overlay row
@@ -660,6 +661,11 @@ def derive_row(anchor_row: dict, quote, ymd: int, live_asof: float,
     ``volume_curve.ticker_live_shares`` map), computed ONCE per sweep by the caller so this
     stays pure. ``None`` (before 09:45 ET, or no stored curve) leaves
     ``rvol_live`` at its nightly value, which is NULL.
+
+    ``rth`` — RVOL ONE DEFINITION (2026-11-30) — is ``(rth_cum, avg_rth_total, share_through)`` for a name
+    bars-api covers live and the nightly has a regular-hours level for, all from the caller's ONE per-sweep
+    read. Given, ``rvol_live`` is ``rth_cum / (avg_rth_total * share_through)``; absent, the old
+    (approximate) ``today_vol / (avg_volume_30d * volume_share)`` stands.
     """
     if sanity_reason(anchor_row, quote, ymd) is not None:
         return None
@@ -757,7 +763,12 @@ def derive_row(anchor_row: dict, quote, ymd: int, live_asof: float,
     # sessions; the share is the nightly curve read at this minute; only the
     # numerator is today's. `volume_curve.rvol` refuses any missing/non-positive
     # input, so a blank share or a zero average stays NULL, never a guess.
-    if volume_share is not None:
+    # ⭐ RVOL ONE DEFINITION: regular-hours 5m volume through the last closed bucket over the usual
+    # regular-hours total times the usual share by that same minute. The vendor's day volume (closing cross,
+    # special prints) over a DAILY-bar mean read ~17-30% low and is now only the approximate fallback.
+    if rth is not None:
+        put("rvol_live", volume_curve.rvol_rth(*rth))
+    elif volume_share is not None:
         put("rvol_live", volume_curve.rvol(quote.get("today_vol"),
                                            anchor_row.get("avg_volume_30d"),
                                            volume_share))
@@ -922,6 +933,13 @@ def _blank_receipt(**over) -> dict:
         # actually divided by one. Every other row divided by `volume_share`.
         "ticker_shares": 0,
         "rows_on_ticker_curve": 0,
+        # RVOL ONE DEFINITION: the end (unix s) of the last closed 5m bucket bars-api summed through this
+        # cycle (None = no answer, before the first bucket, no curve), and how many written rows divided
+        # regular-hours volume by the regular-hours level (exact) vs fell back to the old formula (approx:
+        # not on the live feed, or no nightly level for the name).
+        "rvol_rth_through": None,
+        "rows_rvol_exact": 0,
+        "rows_rvol_approx": 0,
         "duration_ms": 0.0,
         # R72 (D-21): the three SQLite touches inside `_sweep_locked`, timed
         # separately, each split into busy-wait (retrying because someone else
@@ -1056,6 +1074,10 @@ def run_sweep() -> dict:
     ticker_shares = (_ticker_shares(now) if receipt["volume_share"] is not None
                      else {})
     receipt["ticker_shares"] = len(ticker_shares)
+    # ⭐ RVOL ONE DEFINITION — ONE bars-api read per sweep (cached there and here for the sweep interval),
+    # before the lock like the shares above. The web pod never sums minutes itself.
+    rth = _rth_context()
+    receipt["rvol_rth_through"] = rth["through_ts"] if rth else None
 
     t_lock = time.time()
     if not snapshot_builder._BUILD_LOCK.acquire(blocking=False):
@@ -1073,7 +1095,7 @@ def run_sweep() -> dict:
             receipt["skipped_reason"] = "build_in_flight"
             return _finish(receipt, t0)
         receipt["anchors_from"] = "held_through_build"
-        _sweep_locked(receipt, ymd, scan_volume, snap, ticker_shares, rows=held)
+        _sweep_locked(receipt, ymd, scan_volume, snap, ticker_shares, rows=held, rth=rth)
         return _finish(receipt, t0)
     receipt["lock_wait_ms"] = round((time.time() - t_lock) * 1000, 2)
 
@@ -1082,7 +1104,7 @@ def run_sweep() -> dict:
     # and `held_lock_ms` in exactly the same state, with one release site.
     t_held = time.time()
     try:
-        _sweep_locked(receipt, ymd, scan_volume, snap, ticker_shares)
+        _sweep_locked(receipt, ymd, scan_volume, snap, ticker_shares, rth=rth)
     except sqlite3.OperationalError:
         # The one thing a once-per-process DDL flag can get wrong: the file it
         # was true of is gone (a wiped volume, a fresh mount, a test swapping
@@ -1106,6 +1128,43 @@ def _ticker_shares(now_et) -> dict:
         log.warning("[screener-live] per-ticker volume curves unreadable: %s: %s",
                     type(e).__name__, e)
         return {}
+
+
+def _rth_context() -> dict | None:
+    """What every row's exact RVOL needs, read ONCE per sweep: bars-api's ``{through_ts, vol}``, the
+    market share and each ticker's own share at the END of the last closed bucket, and the nightly
+    regular-hours levels. ``None`` (no answer, no closed bucket, no curve, inside the suppressed first
+    minutes) leaves every row on the old formula. Never raises."""
+    try:
+        from api.services import rth_volume_feed
+        snap = rth_volume_feed.snapshot(wait=True)
+        if not snap or not snap.get("through_ts"):
+            return None
+        clock = volume_curve.through_clock(snap["through_ts"])
+        market, own = volume_curve.shares_at_clock(clock, volume_curve.latest_curve(),
+                                                   volume_curve.ticker_knots())
+        if market is None:
+            return None
+        return {"through_ts": int(snap["through_ts"]), "vol": snap.get("vol") or {},
+                "market": market, "own": own, "avg": volume_curve.ticker_rth_avgs()}
+    except Exception as e:                                  # noqa: BLE001
+        log.warning("[screener-live] regular-hours volume unreadable: %s: %s",
+                    type(e).__name__, e)
+        return None
+
+
+def rth_args(rth: dict | None, ticker: str) -> tuple | None:
+    """``(rth_cum, avg_rth_total, share_through)`` for one row from the per-sweep context, or ``None``
+    (the name falls back to the approximate formula). Dict lookups only, never a read."""
+    if not rth:
+        return None
+    sym = str(ticker or "").upper()
+    cum = (rth.get("vol") or {}).get(sym)
+    avg = (rth.get("avg") or {}).get(sym)
+    if cum is None or not avg:
+        return None
+    share = (rth.get("own") or {}).get(sym, rth.get("market"))
+    return None if share is None else (cum, avg, share)
 
 
 def _volume_share(now_et) -> float | None:
@@ -1138,7 +1197,8 @@ def _forget_schema() -> None:
 
 
 def _sweep_locked(receipt: dict, ymd: int, scan_volume, snap: dict,
-                  ticker_shares: dict | None = None, rows: list | None = None) -> None:
+                  ticker_shares: dict | None = None, rows: list | None = None,
+                  rth: dict | None = None) -> None:
     """The derivation and the write, both UNDER the build lock — the anchors
     must be read from a snapshot that is not being rewritten underneath us.
 
@@ -1190,14 +1250,17 @@ def _sweep_locked(receipt: dict, ymd: int, scan_volume, snap: dict,
         # A dict lookup into the per-sweep map — never a read.
         own = (ticker_shares or {}).get(str(row.get("ticker") or "").upper())
         share = own if own is not None else receipt.get("volume_share")
+        exact = rth_args(rth, row.get("ticker"))
         derived = derive_row(row, quote, ymd, as_of, recomputed_out=got,
-                             volume_share=share)
+                             volume_share=share, rth=exact)
         if derived is None:          # defensive; the gate already answered
             receipt["skipped"]["no_feed"] += 1
             continue
         receipt["cols_recomputed_total"] += derived["live_cols"]
         if own is not None and "rvol_live" in got:
             receipt["rows_on_ticker_curve"] += 1
+        if "rvol_live" in got:
+            receipt["rows_rvol_exact" if exact is not None else "rows_rvol_approx"] += 1
         for c in got:
             per_col[c] += 1
         out_rows.append(derived)

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { watchlistRvol } from './watchlistRvol'
+import { watchlistRvol, watchlistRvolInfo } from './watchlistRvol'
 
 const LINEAR = Array.from({ length: 391 }, (_, m) => m / 390)
 const FRONT_KNOTS = Array.from({ length: 79 }, (_, k) => Math.min(1, k / 39))
@@ -32,6 +32,15 @@ describe('watchlistRvol', () => {
     expect(watchlistRvol('AAPL', META, { volume: 1_000_000 }, null, AT_1042)).toBeNull()
     expect(watchlistRvol('AAPL', META, {}, CURVE, AT_1042)).toBeNull()
   })
+  it('RVOL ONE DEFINITION: rth_vol over the usual regular-hours total; off the live feed it is approximate', () => {
+    const P = { ...CURVE, ticker_rth_avg: { AAPL: 3_000_000 } }
+    const thr = Date.UTC(2026, 7, 24, 14, 40) / 1000                   // 10:40 ET
+    const q = { volume: 9e9, rth_vol: 700_000, rth_through: thr, rvol_approx: false }
+    expect(watchlistRvolInfo('AAPL', META, q, P, AT_1042)).toEqual({ value: 130, approx: false, reason: null })
+    const off = watchlistRvolInfo('AAPL', META, { volume: 1_000_000, rvol_approx: true }, P, AT_1042)
+    expect(off.approx).toBe(true)
+    expect(off.value).toBeCloseTo(271, 6)
+  })
   it('a directly-supplied ratio (the breadth drill) wins, curve or not', () => {
     expect(watchlistRvol('NX', { rvol: 700 }, null, null, AT_1042)).toBe(700)
   })
@@ -45,9 +54,14 @@ describe('Watchlists.jsx wiring', () => {
   const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../Watchlists.jsx'), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
-  it('the RVOL cell and the RVOL sort both go through watchlistRvol', () => {
-    expect(src.match(/\bwatchlistRvol\(/g) || []).toHaveLength(2)
-    expect(src).toMatch(/const rvolVal = watchlistRvol\(sym,/)
+  it('the RVOL cell and the RVOL sort both go through watchlistRvol(Info): one number', () => {
+    // the cell reads watchlistRvolInfo (the value AND whether it is approximate); the sort reads
+    // watchlistRvol, which IS watchlistRvolInfo(...).value
+    expect(src.match(/\bwatchlistRvol\(/g) || []).toHaveLength(1)
+    expect(src).toMatch(/const rvolInfo = watchlistRvolInfo\(sym,/)
+    expect(src).toMatch(/const rvolVal = rvolInfo\.value/)
+    expect(src).toMatch(/rvolApprox=\{rvolInfo\.approx \?/)
+    expect(src).toMatch(/\$\{rvolApprox \? '≈' : ''\}/)
     expect(src).toMatch(/if \(key === 'rvol'\) \{\s*return watchlistRvol\(s,/)
   })
   it('asks for the curve in ONE batch for the list, and never reads the 20-session average', () => {

@@ -2,7 +2,7 @@
 // tests/test_screener_volume_curve.py pins, so the chart header and the screener cannot
 // drift apart on what "volume vs usual by now" means.
 import { describe, expect, it } from 'vitest'
-import { etParts, formatRvol, knotShareAt, liveShare, rvolByNow, rvolForSymbol, shareAt } from './volumeCurve'
+import { etParts, formatRvol, formatRvolLive, knotShareAt, liveShare, rvolByNow, rvolForSymbol, rvolLive, rvolRth, rvolTooltip, shareAt } from './volumeCurve'
 
 const LINEAR = Array.from({ length: 391 }, (_, m) => m / 390)
 
@@ -118,5 +118,31 @@ describe('rvolForSymbol + formatRvol', () => {
     expect(formatRvol(4.06)).toBe('4.1x')
     expect(formatRvol(null)).toBeNull()
     expect(formatRvol(Number.NaN)).toBeNull()
+  })
+})
+
+describe('rvolLive (RVOL ONE DEFINITION)', () => {
+  const LIN = Array.from({ length: 391 }, (_, m) => m / 390)
+  const P = { curve: LIN, session: { date: '2026-11-30', open_min: 570, close_min: 960 },
+    suppress_first_min: 15, full_session_min: 390, bar_min: 5, ticker_rth_avg: { AAA: 1_000_000 } }
+  const CLOSE = Date.UTC(2026, 10, 30, 21, 0) / 1000                 // 16:00 ET
+  it('at 16:00 it is today\'s regular-hours total over the average regular-hours total', () => {
+    const r = rvolLive(P, 'AAA', { rth_vol: 1_250_000, rth_through: CLOSE, rvol_approx: false, volume: 5e9 },
+      2e9, new Date('2026-11-30T21:30:00Z'))
+    expect(r).toEqual({ value: 1.25, approx: false, reason: null })
+  })
+  it('a proven zero is 0.0x, not a blank', () => {
+    expect(rvolLive(P, 'AAA', { rth_vol: 0, rth_through: CLOSE, rvol_approx: false }, 1, new Date()).value).toBe(0)
+  })
+  it('the fallback is flagged, and formatted with "≈"', () => {
+    const r = rvolLive(P, 'BBB', { volume: 2_000_000, rvol_approx: true }, 2_000_000, new Date('2026-11-30T21:30:00Z'))
+    expect(r).toEqual({ value: 1, approx: true, reason: 'feed' })
+    expect(formatRvolLive(r)).toBe('≈1.0x')
+    expect(rvolTooltip(r)).toMatch(/approximate: name not on the live feed/)
+  })
+  it('never divides by a missing level or share', () => {
+    expect(rvolRth(10, 0, 0.5)).toBeNull()
+    expect(rvolRth(10, 100, null)).toBeNull()
+    expect(rvolRth(-1, 100, 0.5)).toBeNull()
   })
 })

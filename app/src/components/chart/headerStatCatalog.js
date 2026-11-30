@@ -217,7 +217,7 @@ export function headerStatItems(keys, labels, colors, ctx) {
     }
     const f = HEADER_STAT_BY_KEY[key]
     if (!f) continue
-    const { value, color, sign } = resolveHeaderStat(key, ctx)
+    const { value, color, sign, valueTitle } = resolveHeaderStat(key, ctx)
     let finalColor
     if (f.signed) {
       const s = sign || 'pos'
@@ -230,6 +230,7 @@ export function headerStatItems(keys, labels, colors, ctx) {
       key, label: name || f.label, short: name || f.short || f.label, title: name ? f.label : f.title,
       value: value ?? null, color: finalColor, sign: f.signed ? (sign || 'pos') : null,
     }
+    if (valueTitle) item.valueTitle = valueTitle   // e.g. RVOL's "approximate: …" (absent = as before)
     if (looks[key]) item.style = looks[key]
     out.push(item)
   }

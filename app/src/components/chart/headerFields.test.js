@@ -19,11 +19,11 @@ const ctx = (over = {}) => ({
 describe("header field 'rvol'", () => {
   it('divides by the usual volume BY NOW, not by a full day', () => {
     // 1e6 / (2e6 × 72/390) = 2.71 -> "2.7x". The old raw ratio would read 0.5x.
-    expect(resolveHeaderField('rvol', ctx()).value).toBe('2.7x')
+    expect(resolveHeaderField('rvol', ctx()).value).toBe('≈2.7x')
   })
   it('uses the 30-session average (the screener\'s), never the 20-session one', () => {
     expect(resolveHeaderField('rvol', ctx({ meta: { avg_vol_20d: 500_000 } })).value).toBeNull()
-    expect(resolveHeaderField('rvol', ctx({ meta: { avg_vol_30d: 4_000_000 } })).value).toBe('1.4x')
+    expect(resolveHeaderField('rvol', ctx({ meta: { avg_vol_30d: 4_000_000 } })).value).toBe('≈1.4x')
   })
   it('is blank before 9:45 ET, with no curve, on a non-session day, or with no volume', () => {
     expect(resolveHeaderField('rvol', ctx({ now: new Date('2026-08-24T13:40:00Z') })).value).toBeNull()
@@ -46,9 +46,9 @@ describe("header field 'rvol' — the symbol's OWN curve (approach B)", () => {
   const withOwn = { ...volCurve, bar_min: 5, ticker_knots: { NVDA: FRONT_KNOTS } }
   it("divides by the chart symbol's own usual volume by now when the payload carries it", () => {
     // 1e6 / (2e6 × 14.4/39) = 1.35 -> "1.4x"; on the market curve it is 2.71 -> "2.7x".
-    expect(resolveHeaderField('rvol', ctx({ volCurve: withOwn, sym: 'NVDA' })).value).toBe('1.4x')
-    expect(resolveHeaderField('rvol', ctx({ volCurve: withOwn, sym: 'AAPL' })).value).toBe('2.7x')
-    expect(resolveHeaderField('rvol', ctx({ volCurve: withOwn })).value).toBe('2.7x')
+    expect(resolveHeaderField('rvol', ctx({ volCurve: withOwn, sym: 'NVDA' })).value).toBe('≈1.4x')
+    expect(resolveHeaderField('rvol', ctx({ volCurve: withOwn, sym: 'AAPL' })).value).toBe('≈2.7x')
+    expect(resolveHeaderField('rvol', ctx({ volCurve: withOwn })).value).toBe('≈2.7x')
   })
   it("is still blank before 9:45 ET with the symbol's own curve", () => {
     expect(resolveHeaderField('rvol', ctx({ volCurve: withOwn, sym: 'NVDA', now: new Date('2026-08-24T13:40:00Z') })).value).toBeNull()
@@ -56,5 +56,36 @@ describe("header field 'rvol' — the symbol's OWN curve (approach B)", () => {
   it('carries the shared tooltip', () => {
     expect(HEADER_FIELD_BY_KEY.rvol.title).toBe('Volume vs usual by this time of day')
     expect(HEADER_FIELD_BY_KEY.rvol.label).toBe('RVOL')
+  })
+})
+
+// RVOL ONE DEFINITION (2026-11-30): a quote carrying today's regular-hours volume (`rth_vol`, summed through
+// `rth_through`, the end of the last closed 5m bucket) divides by the name's usual regular-hours total by
+// THAT minute. A quote without it (the name is off the live feed) keeps the old formula, shown with "≈".
+describe("header field 'rvol' — regular-hours volume over the usual regular-hours volume", () => {
+  const AT_1040_ET = Date.UTC(2026, 7, 24, 14, 40) / 1000          // 10:40 ET: 70 minutes in
+  const withLevel = { ...volCurve, ticker_rth_avg: { NVDA: 3_000_000 } }
+  const exact = { volume: 9_999_999, rth_vol: 700_000, rth_through: AT_1040_ET, rvol_approx: false }
+  it('reads the share at rth_through, not at now, and never touches the day volume', () => {
+    // 7e5 / (3e6 × 70/390) = 1.30 -> "1.3x" (the clock says 10:42; the share is read at 10:40)
+    const r = resolveHeaderField('rvol', ctx({ volCurve: withLevel, sym: 'NVDA', quote: exact }))
+    expect(r.value).toBe('1.3x')
+    expect(r.valueTitle).toBeUndefined()
+  })
+  it('a name off the live feed reads the old formula, with "≈" and the tooltip saying why', () => {
+    const r = resolveHeaderField('rvol', ctx({ volCurve: withLevel, sym: 'NVDA',
+      quote: { volume: 1_000_000, rth_vol: null, rth_through: null, rvol_approx: true } }))
+    expect(r.value).toBe('≈2.7x')
+    expect(r.valueTitle).toMatch(/approximate: name not on the live feed/)
+  })
+  it('a covered name without a nightly level is approximate too, never blank', () => {
+    const r = resolveHeaderField('rvol', ctx({ volCurve, sym: 'NVDA', quote: { ...exact, volume: 1_000_000 } }))
+    expect(r.value).toBe('≈2.7x')
+    expect(r.valueTitle).toMatch(/approximate/)
+  })
+  it('never divides before the first minutes are past', () => {
+    const early = Date.UTC(2026, 7, 24, 13, 35) / 1000             // 09:35 ET: inside the suppressed minutes
+    expect(resolveHeaderField('rvol', ctx({ volCurve: withLevel, sym: 'NVDA',
+      quote: { ...exact, rth_through: early }, now: new Date('2026-08-24T13:36:00Z') })).value).toBeNull()
   })
 })

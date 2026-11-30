@@ -596,6 +596,35 @@ def _build_app() -> FastAPI:
             return Response(content=out, status_code=code, media_type="application/json")
         return bars_live_store.status()
 
+    # ⭐ RVOL's numerator (api/services/rth_volume.py): today's regular-hours 5m volume through the latest closed
+    # bucket, per covered ticker, ONE read-only SQL per 30 s in the process that answers. Service bearer.
+    # ⛔ ANSWERED ON A FOLLOWER, never the leader (the leader runs the live store and every write; its GIL is the
+    # one this tier cannot spare): a request the kernel hands the leader goes back in through the shared socket to
+    # a follower (`forward_to_follower`); one that comes back to the leader again is refused 421 and retried there.
+    # A single process (no followers) answers itself. Never `_WRITE_LOCK`, never the leader's connection.
+    @app.get("/internal/rth-volume")
+    def rth_volume_route(request: Request, _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles, rth_volume
+        role = bars_api_roles.role()
+        if role == "leader":
+            hop = request.headers.get(bars_api_roles.FOLLOWER_HOP_HEADER)
+            if bars_api_roles.follower_hop_ok(hop):
+                return Response(content=b'{"detail":"leader: ask a follower"}',
+                                status_code=bars_api_roles.FOLLOWER_MISS_STATUS, media_type="application/json")
+            code, out = bars_api_roles.forward_to_follower("GET", "/internal/rth-volume",
+                                                           request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        try:
+            with bars_api_roles.follower_read_scope(own_fd=True):
+                body = rth_volume.cached()
+        except bars_api_roles.LeaderOnly:
+            # A store swap is in progress: no read now, and never the leader's. The web caller keeps its last answer.
+            return Response(content=b'{"detail":"store swap in progress"}', status_code=503,
+                            media_type="application/json", headers={"Retry-After": "5"})
+        out = dict(body)
+        out["role"] = role
+        return out
+
     # The one-off reseal backfill (api/services/reseal_backfill.py): READ-ONLY plan + status on GET, start / stop on
     # POST, service bearer only, always in the LEADER (the process that fetches): a follower forwards.
     def _reseal(request: Request, method: str, path: str):

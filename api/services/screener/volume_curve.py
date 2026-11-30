@@ -84,6 +84,18 @@ SUPPRESS_FIRST_MIN = 15
 PER_TICKER_MIN_SESSIONS = 15
 TICKER_TABLE = "screener_volume_curve_ticker"
 
+#: ⭐ RVOL ONE DEFINITION (2026-11-30). The level RVOL divides by: each ticker's mean FULL regular-hours
+#: volume (the sum of its 78 5m bars) over up to this many completed full sessions, in a sibling table keyed
+#: by the market build id. The numerator is the same quantity so far today (bars-api ``/internal/rth-volume``)
+#: and the share is the curve above, so all three are regular-hours 5m volume:
+#:
+#:     rvol = rth_cum(through) / (avg_rth_total_30 * share(m_through))
+#:
+#: ⚰️ The level was ``avg_volume_30d`` (a DAILY-bar mean) over the snapshot's ``day.v`` (closing cross and
+#: special prints included); the vendor's 5m bars sum to 80-88% of its daily, so it read ~17-30% low.
+RTH_AVG_SESSIONS = 30
+RTH_AVG_TABLE = "screener_volume_rth_avg"
+
 _SQL = f"""
 CREATE TABLE IF NOT EXISTS {TABLE} (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -91,6 +103,15 @@ CREATE TABLE IF NOT EXISTS {TABLE} (
     first_session INTEGER, last_session INTEGER,
     sessions INTEGER, tickers INTEGER, samples INTEGER,
     curve TEXT NOT NULL
+)"""
+
+_RTH_AVG_SQL = f"""
+CREATE TABLE IF NOT EXISTS {RTH_AVG_TABLE} (
+    build_id INTEGER NOT NULL,
+    ticker TEXT NOT NULL,
+    sessions INTEGER NOT NULL,
+    avg_rth_total REAL NOT NULL,
+    PRIMARY KEY (build_id, ticker)
 )"""
 
 _TICKER_SQL = f"""
@@ -215,6 +236,45 @@ def _interp(points, x: float):
     return v if v > 0 else None
 
 
+def _session_volumes(bars, sessions: list) -> list:
+    """Per session in ``sessions``, the list of its 78 regular-session 5m volumes, or None when any bar is
+    missing on the grid (a gap, a halt): the one grid walk both the shares and the totals read."""
+    by_ts = {}
+    for b in bars or ():
+        try:
+            by_ts[int(b[0])] = float(b[5] or 0)
+        except (TypeError, ValueError, IndexError):
+            continue
+    out = []
+    for d in sessions:
+        t0 = _rth_open_epoch(d)
+        vols = []
+        for k in range(BARS_PER_SESSION):
+            v = by_ts.get(t0 + k * BAR_MIN * 60)
+            if v is None:
+                vols = None
+                break
+            vols.append(v)
+        out.append(vols)
+    return out
+
+
+def rth_totals_from_bars(bars, sessions: list) -> list:
+    """The full regular-hours total (sum of the 78 5m bars) of each COMPLETE session in ``sessions``. A
+    partial session is dropped, never padded, exactly as :func:`samples_from_bars` drops it."""
+    return [float(sum(v)) for v in _session_volumes(bars, sessions) if v is not None]
+
+
+def rth_avg_from_totals(totals: list, min_sessions: int | None = None):
+    """``(sessions, mean)`` of the totals, or None below ``PER_TICKER_MIN_SESSIONS`` sessions or a
+    non-positive mean (a level of zero is not "infinitely heavy")."""
+    floor = PER_TICKER_MIN_SESSIONS if min_sessions is None else min_sessions
+    if len(totals) < floor:
+        return None
+    mean = sum(totals) / len(totals)
+    return (len(totals), mean) if mean > 0 else None
+
+
 def blend_knots(ticker_knots: list, market_knots: list, sessions: int,
                 full_weight_sessions: int = None) -> list:
     """⭐ A THIN SAMPLE LEANS ON THE MARKET. ``w = min(1, sessions / SESSIONS)`` of the
@@ -225,6 +285,19 @@ def blend_knots(ticker_knots: list, market_knots: list, sessions: int,
     w = max(0.0, min(1.0, float(sessions) / float(full)))
     return [round(w * float(t) + (1.0 - w) * float(m), 6)
             for t, m in zip(ticker_knots, market_knots)]
+
+
+def rvol_rth(rth_cum, avg_rth_total, share):
+    """THE formula: ``rth_cum / (avg_rth_total * share)``, 2 dp, or ``None`` when the level or the share is
+    missing or non-positive (before 09:30, inside the suppressed first minutes, no curve): never a division
+    by nothing. A covered name that has not traded yet reads ``0.0``: its zero is proven by the stream."""
+    try:
+        cum, av, sh = float(rth_cum), float(avg_rth_total), float(share)
+    except (TypeError, ValueError):
+        return None
+    if not (cum >= 0 and av > 0 and sh > 0):
+        return None
+    return round(cum / (av * sh), 2)
 
 
 def rvol(today_vol, avg_volume_30d, share):
@@ -284,6 +357,30 @@ def session_clock(now_et: datetime):
     return elapsed, close_min - open_min
 
 
+def through_clock(through_ts):
+    """:func:`session_clock` at the END of the last closed bucket (``through_ts``, unix s): the minute RVOL's
+    share is read at, so the numerator and the share cover the same minutes. None for no bucket."""
+    if not through_ts:
+        return None
+    return session_clock(datetime.fromtimestamp(int(through_ts), ET))
+
+
+def shares_at_clock(clock, curve, knots: dict) -> tuple:
+    """``(market_share, {ticker: share})`` at ``clock`` (``(elapsed, session_minutes)``), or ``(None, {})``.
+    The SAME suppression and early-close scaling as the live read (``share_at`` / ``knot_share_at``)."""
+    if clock is None or curve is None:
+        return None, {}
+    market = share_at(curve, clock[0], clock[1])
+    if market is None:
+        return None, {}
+    own = {}
+    for t, k in (knots or {}).items():
+        sh = knot_share_at(k, clock[0], clock[1])
+        if sh is not None:
+            own[t] = sh
+    return market, own
+
+
 def ticker_live_shares(now_et: datetime) -> dict:
     """``{ticker: share}`` at instant ``now_et`` from the per-ticker curves (approach
     B) of the NEWEST market build, or ``{}`` (before 09:45 ET, not a session day, no
@@ -329,22 +426,9 @@ def samples_from_bars(bars, sessions: list) -> list:
     a partial session (a gap in the store, a halt) is dropped, never padded."""
     if not bars or not sessions:
         return []
-    by_ts = {}
-    for b in bars:
-        try:
-            by_ts[int(b[0])] = float(b[5] or 0)
-        except (TypeError, ValueError, IndexError):
-            continue
     out = []
-    for d in sessions:
-        t0 = _rth_open_epoch(d)
-        vols = []
-        for k in range(BARS_PER_SESSION):
-            v = by_ts.get(t0 + k * BAR_MIN * 60)
-            if v is None:
-                break
-            vols.append(v)
-        shares = session_shares(vols)
+    for vols in _session_volumes(bars, sessions):
+        shares = session_shares(vols) if vols is not None else None
         if shares is not None:
             out.append(shares)
     return out
@@ -356,7 +440,7 @@ def samples_from_bars(bars, sessions: list) -> list:
 
 def store(curve: list, *, first_session: int, last_session: int, sessions: int,
           tickers: int, samples: int, built_at: float | None = None,
-          ticker_curves: list | None = None) -> int:
+          ticker_curves: list | None = None, rth_avgs: list | None = None) -> int:
     """Store tonight's market curve and, in the SAME transaction, its per-ticker
     curves ``[(ticker, sessions, knots79), ...]`` keyed by the new build id. Returns
     the build id. Only the newest build's per-ticker rows are kept (a few hundred
@@ -365,6 +449,7 @@ def store(curve: list, *, first_session: int, last_session: int, sessions: int,
     with snapshot_db.connect() as conn:
         conn.execute(_SQL)
         conn.execute(_TICKER_SQL)
+        conn.execute(_RTH_AVG_SQL)
         cur = conn.execute(
             f"INSERT INTO {TABLE} (built_at, first_session, last_session, sessions, "
             "tickers, samples, curve) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -377,7 +462,13 @@ def store(curve: list, *, first_session: int, last_session: int, sessions: int,
                 "knots) VALUES (?, ?, ?, ?)",
                 [(build_id, str(t), int(n), json.dumps([round(float(x), 6) for x in k]))
                  for t, n, k in ticker_curves])
+        if rth_avgs:
+            conn.executemany(
+                f"INSERT OR REPLACE INTO {RTH_AVG_TABLE} (build_id, ticker, sessions, "
+                "avg_rth_total) VALUES (?, ?, ?, ?)",
+                [(build_id, str(t).upper(), int(n), float(a)) for t, n, a in rth_avgs])
         conn.execute(f"DELETE FROM {TICKER_TABLE} WHERE build_id < ?", (build_id,))
+        conn.execute(f"DELETE FROM {RTH_AVG_TABLE} WHERE build_id < ?", (build_id,))
         conn.execute(
             f"DELETE FROM {TABLE} WHERE id NOT IN (SELECT id FROM {TABLE} "
             "ORDER BY id DESC LIMIT ?)", (KEEP,))
@@ -404,6 +495,28 @@ def ticker_knots() -> dict:
             continue
         if isinstance(k, list) and len(k) == BARS_PER_SESSION + 1:
             out[str(r["ticker"]).upper()] = [float(x) for x in k]
+    return out
+
+
+def ticker_rth_avgs() -> dict:
+    """``{ticker: avg_rth_total}`` (the 30-session mean full regular-hours volume) for the NEWEST market
+    build, in ONE query, or ``{}``. Never raises: no table yet reads as "no level", and the caller falls
+    back to the old, approximate formula for that name."""
+    try:
+        with snapshot_db.connect() as conn:
+            rows = conn.execute(
+                f"SELECT ticker, avg_rth_total FROM {RTH_AVG_TABLE} WHERE build_id = "
+                f"(SELECT MAX(id) FROM {TABLE})").fetchall()
+    except Exception:                                       # noqa: BLE001
+        return {}
+    out = {}
+    for r in rows:
+        try:
+            v = float(r["avg_rth_total"])
+        except (TypeError, ValueError):
+            continue
+        if v > 0:
+            out[str(r["ticker"]).upper()] = v
     return out
 
 
@@ -457,7 +570,7 @@ def client_payload(now_et: datetime | None = None, tickers=None) -> dict:
     ``curve`` is ``None`` when no night has stored one, and ``session`` is ``None`` on
     a non-trading day; either makes the header read blank, which is the agreed
     behaviour."""
-    base, knots = _cached_payload(now_et)
+    base, knots, avgs = _cached_payload(now_et)
     want = []
     for t in (tickers or [])[:MAX_PAYLOAD_TICKERS]:
         s = str(t or "").strip().upper()
@@ -465,6 +578,9 @@ def client_payload(now_et: datetime | None = None, tickers=None) -> dict:
             want.append(s)
     out = dict(base)
     out["ticker_knots"] = {t: knots[t] for t in want if t in knots}
+    # RVOL ONE DEFINITION: each asked symbol's 30-session mean regular-hours total, the level the client
+    # divides `rth_vol` (from /api/live-prices) by. Absent => that symbol reads the old, approximate formula.
+    out["ticker_rth_avg"] = {t: avgs[t] for t in want if t in avgs}
     return out
 
 
@@ -473,12 +589,13 @@ def _cached_payload(now_et):
     d = now_et.astimezone(ET).date() if now_et.tzinfo else now_et.date()
     key = (snapshot_db.get_db_path(), d.isoformat())
     if _PAYLOAD_CACHE and _PAYLOAD_CACHE[0] == key and _PAYLOAD_CACHE[1] > time.time():
-        return _PAYLOAD_CACHE[2], _PAYLOAD_CACHE[3]
+        return _PAYLOAD_CACHE[2], _PAYLOAD_CACHE[3], _PAYLOAD_CACHE[4]
     rec = latest()
     # Read beside the market curve and cached with it, so the two always come from the
     # same build for the life of the cache entry.
     knots = ({t: [round(x, 4) for x in k] for t, k in ticker_knots().items()}
              if rec else {})   # no market curve => blank everywhere, never a half answer
+    avgs = ({t: round(v) for t, v in ticker_rth_avgs().items()} if rec else {})
     win = session_window(d)
     out = {
         "curve": [round(x, 4) for x in rec["curve"]] if rec else None,
@@ -494,8 +611,8 @@ def _cached_payload(now_et):
         "bar_min": BAR_MIN,
         "build_id": rec.get("id") if rec else None,
     }
-    _PAYLOAD_CACHE[:] = [key, time.time() + PAYLOAD_TTL_S, out, knots]
-    return out, knots
+    _PAYLOAD_CACHE[:] = [key, time.time() + PAYLOAD_TTL_S, out, knots, avgs]
+    return out, knots, avgs
 
 
 # --------------------------------------------------------------------------- #
@@ -518,7 +635,10 @@ def build_nightly(today: date | None = None, tickers: list | None = None,
     condition. ⛔ Too few samples ⇒ ``stored=False`` and the previous curve stands."""
     t0 = time.time()
     today = today or datetime.now(ET).date()
-    sessions = full_sessions_before(today, SESSIONS)
+    # The curve reads the newest SESSIONS full sessions (unchanged); the RTH level reads up to
+    # RTH_AVG_SESSIONS, so the bars are fetched from the older window's first session.
+    sessions_avg = full_sessions_before(today, max(SESSIONS, RTH_AVG_SESSIONS))
+    sessions = sessions_avg[-SESSIONS:]
     receipt = {"stored": False, "reason": None, "sessions": len(sessions),
                "first_session": None, "last_session": None, "tickers_considered": 0,
                "tickers_sampled": 0, "samples": 0, "duration_ms": 0.0}
@@ -532,21 +652,26 @@ def build_nightly(today: date | None = None, tickers: list | None = None,
         get_bars_since = bars_sqlite.get_bars_since
     names = tickers if tickers is not None else liquid_tickers()
     receipt["tickers_considered"] = len(names)
-    since = _rth_open_epoch(sessions[0]) - 1
+    since = _rth_open_epoch(sessions_avg[0]) - 1
     samples, sampled = [], 0
     per_ticker = {}
+    rth_avgs = []
     for t in names:
         try:
             bars = get_bars_since(t, "5", since) or []
         except Exception:                                   # noqa: BLE001
             continue
         got = samples_from_bars(bars, sessions)
+        avg = rth_avg_from_totals(rth_totals_from_bars(bars, sessions_avg))
+        if avg is not None:
+            rth_avgs.append((str(t).upper(), avg[0], avg[1]))
         if got:
             sampled += 1
             samples.extend(got)
             per_ticker[str(t).upper()] = got
     receipt["tickers_sampled"] = sampled
     receipt["ticker_curves"] = 0
+    receipt["rth_avgs"] = 0
     receipt["samples"] = len(samples)
     if len(samples) < MIN_SAMPLES:
         receipt["reason"] = f"too_few_samples<{MIN_SAMPLES}"
@@ -557,9 +682,10 @@ def build_nightly(today: date | None = None, tickers: list | None = None,
         receipt["build_id"] = store(
             curve, first_session=receipt["first_session"],
             last_session=receipt["last_session"], sessions=len(sessions),
-            tickers=sampled, samples=len(samples), ticker_curves=rows)
+            tickers=sampled, samples=len(samples), ticker_curves=rows, rth_avgs=rth_avgs)
         receipt["stored"] = True
         receipt["ticker_curves"] = len(rows)
+        receipt["rth_avgs"] = len(rth_avgs)
         receipt["share_at_10_00"] = curve[30]
         receipt["share_at_12_00"] = curve[150]
         receipt["share_at_15_00"] = curve[330]
