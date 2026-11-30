@@ -1352,6 +1352,19 @@ export async function runActs(ctx) {
       msEff = Math.max(10000, Math.min(ms, endAt - Date.now()))
       out.acts.liveEndAt = { want: END_AT, ms: msEff }
     }
+    // ⭐ --live-scroll=back|edge (2026-11-30, the lead, #3497: a SCROLLED-BACK view across a bucket roll must not move; at the
+    // right edge it moves exactly one bar) 'back': the first chart drag-panned ~40% of its width toward older bars before the
+    // window; 'edge': left where it opened. Through the window every chart's (newestIndex, visibleRange) is recorded on each
+    // frame where either changed (window.__liveScroll: [t, id, ni, from, to]), taken with each chunk as `scroll`
+    const SCROLL = String(arg('live-scroll', ''))
+    if (SCROLL === 'back' || SCROLL === 'edge') {
+      if (SCROLL === 'back') {
+        const p = await plot('flip-chart')
+        if (p) { let x = p.x + p.w * 0.3; const y = p.y + p.h * 0.5; await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount: 1 }); for (let q = 0; q < 40; q++) { x += p.w * 0.01; await mouse('mouseMoved', x, y, { button: 'left', buttons: 1 }); await sleep(16) } await mouse('mouseReleased', x, y, { button: 'left', buttons: 0, clickCount: 1 }); await sleep(1500) }
+      }
+      await run(`(()=>{window.__liveScroll=[];const ids=${JSON.stringify(ids)};const last={};const loop=()=>{const D=window.__uctChartDebug||{};for(const id of ids){const h=D[id];if(!h)continue;let ni=null,lr=null;try{ni=h.newestIndex();const v=h.visibleRange();lr=v?[Math.round(v.from*1000)/1000,Math.round(v.to*1000)/1000]:null}catch(e){}const k=ni+'|'+(lr?lr.join(','):'');if(k!==last[id]){last[id]=k;if(window.__liveScroll.length<50000)window.__liveScroll.push([Math.round(performance.now()),id,ni,lr?lr[0]:null,lr?lr[1]:null])}}requestAnimationFrame(loop)};requestAnimationFrame(loop);return true})()`)
+      out.acts.liveScroll = { mode: SCROLL, at: await run(`(()=>{const h=(window.__uctChartDebug||{})['flip-chart'];try{const v=h.visibleRange();return {ni:h.newestIndex(),lr:v?[v.from,v.to]:null}}catch(e){return null}})()`) }
+    }
     // every long task in the window (the open burst's client cost), its own buffer (the action sampler's LoAF ring keeps 400)
     await run(`(()=>{window.__liveLong=[];try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(window.__liveLong.length<20000)window.__liveLong.push({s:Math.round(e.startTime),d:Math.round(e.duration)})}}).observe({type:'longtask'})}catch(e){}return true})()`)
     // (2026-11-30, the owner: how accurately each candle is built and SHOWN) --live-ohlc-ms (500): every chart's SHOWN forming
@@ -1384,7 +1397,8 @@ export async function runActs(ctx) {
       const msgs = await run('(window.__liveHook&&window.__liveHook.msgs.splice(0))||null')
       const long = await run('(window.__liveLong||[]).splice(0)')
       const ohlc = await run('(window.__liveOhlc||[]).splice(0)').catch(() => null)
-      acts.push({ i: ai++, kind, sub: `live part ${part} ${Math.round((Date.now() - cStart) / 1000)} s`, from: cFrom, wallStart: cStart, ...got, msgs, checks: checks.splice(0), long, ohlc, hooked: msgs != null })
+      const scroll = await run('window.__liveScroll?window.__liveScroll.splice(0):null').catch(() => null)
+      acts.push({ i: ai++, kind, sub: `live part ${part} ${Math.round((Date.now() - cStart) / 1000)} s`, from: cFrom, wallStart: cStart, ...got, msgs, checks: checks.splice(0), long, ohlc, ...(scroll ? { scroll } : {}), hooked: msgs != null })
       flush()
       part += 1
       if (!last) { cFrom = LIVE_PROBE ? await run('window.__act.mark()') : await run('performance.now()'); cStart = Date.now() }

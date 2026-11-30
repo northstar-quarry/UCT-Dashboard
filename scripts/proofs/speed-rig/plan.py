@@ -237,6 +237,14 @@ ACT_PASSES = [
     *[(f"livec-{s}-{z}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=1290000", f"--live-sym={s}", "--live-start-at=20:44:30",
                           "--live-end-at=21:06:00", "--live-lat=1", "--one-run=1", "--run-timeout-s=3000", *(["--zoom-out-max=1"] if z == "zo" else [])], 13, 0, True)
       for s, z in (("SPY", "def"), ("SPY", "zo"), ("NVDA", "def"), ("AEHR", "def"))],
+    # ⭐ (2026-11-30, the lead: #3497, the update-only chart path) SPY live, 10 min, lat=1, the same minutes on both sides: the
+    # default and zoomed-out views as A (base) and B (the build) at once (four browsers, two accounts); then on B the
+    # scroll check (scrollread.py): a view scrolled back must not move at a roll, one at the right edge moves exactly one bar
+    *[(f"l97-{z}-{side}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=600000", "--live-sym=SPY", "--live-lat=1", f"--one-run={'1' if side == 'A' else 'B'}",
+                          "--run-timeout-s=1500", *(["--zoom-out-max=1"] if z == "zo" else [])], 13, 0, True)
+      for z in ("def", "zo") for side in ("A", "B")],
+    *[(f"l97-scroll-{m}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=600000", "--live-sym=SPY", "--live-lat=1", "--one-run=B",
+                           f"--live-scroll={m}", "--run-timeout-s=1500"], 13, 0, True) for m in ("back", "edge")],
 ]
 
 
