@@ -199,6 +199,12 @@ ACT_PASSES = [
     # (2026-11-30, the owner: slow and buggy in market hours) the sidebar page switch: Charts -> Dashboard -> Options Flow ->
     # Breadth -> Charts, 2 rounds, each switch watched 6 s
     ("pageswitch", ["--tf=D", "--pattern=pageswitch", "--act-n=2", "--act-dwell=6000"], 13, 0, True),
+    # (2026-11-30, #3464's memory budget) the same switches with the JS heap read after a forced GC at each route: the Charts
+    # workspace kept across routes (the default), opted out (uct.chartsRouteKeep='0'), and a 4 GB-class proxy (navigator
+    # .deviceMemory 4, CPU throttled 4x; CDP has no memory throttle)
+    ("pageswitch-heap", ["--tf=D", "--pattern=pageswitch", "--act-n=2", "--act-dwell=6000", "--ps-heap=1"], 13, 0, True),
+    ("pageswitch-heap-nokeep", ["--tf=D", "--pattern=pageswitch", "--act-n=2", "--act-dwell=6000", "--ps-heap=1", "--ps-keep=0"], 13, 0, True),
+    ("pageswitch-heap-4gb", ["--tf=D", "--pattern=pageswitch", "--act-n=2", "--act-dwell=6000", "--ps-heap=1", "--ps-dm=4", "--ps-cpu=4"], 13, 0, True),
     # (2026-11-30, the owner: "laggy and clunky") the SMOOTHNESS sweep: a member's five minutes on the live 1m + 15m board (idle,
     # hover, pan, zoom, list scroll, search, a menu, timeframes, flips, pages), with INP, long tasks, LoAF scripts, frame deltas,
     # idle busy % and a CPU profile; re-run after each fix

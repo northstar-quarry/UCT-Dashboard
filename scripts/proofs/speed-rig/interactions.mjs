@@ -1024,10 +1024,29 @@ export async function runActs(ctx) {
       else if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error' || m.params.type === 'assert')) psErr.push({ kind: 'console', text: (m.params.args || []).map((x) => String(x.value ?? x.description ?? '')).join(' ').slice(0, 200), wall: Date.now() })
     })
     await run(PS_JS)
+    // (2026-11-30, #3464's memory budget) --ps-heap=1: the JS heap after a forced GC once each switch has settled;
+    // --ps-keep=0: the Charts route keep opted out (uct.chartsRouteKeep); --ps-dm=N: navigator.deviceMemory reported as N;
+    // --ps-cpu=N: the CPU throttled N x (the 4 GB-class proxy)
+    const PS_HEAP = arg('ps-heap', '') === '1'
+    const PS_KEEP = arg('ps-keep', '')
+    const PS_DM = Number(arg('ps-dm', '0')) || null
+    const PS_CPU = Number(arg('ps-cpu', '0')) || null
+    if (PS_DM) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `try{Object.defineProperty(Navigator.prototype,'deviceMemory',{configurable:true,get:()=>${PS_DM}})}catch(e){}` }).catch(() => {})
+    if (PS_CPU) await c.send('Emulation.setCPUThrottlingRate', { rate: PS_CPU }).catch(() => {})
+    if (PS_KEEP === '0') await run(`(()=>{try{localStorage.setItem('uct.chartsRouteKeep','0')}catch(e){}return true})()`)
+    const heapNow = async () => {
+      if (!PS_HEAP) return null
+      try {
+        await c.send('HeapProfiler.collectGarbage')
+        const h = await c.send('Runtime.getHeapUsage')
+        return { used: Math.round((h.usedSize || 0) / 1048576 * 10) / 10, total: Math.round((h.totalSize || 0) / 1048576 * 10) / 10 }
+      } catch { return null }
+    }
     // start on the first route, settled
     await c.send('Page.navigate', { url: ctx.base + ROUTES[0] })
     await sleep(9000)
     await run(PS_JS)
+    const heapStart = await heapNow()
     for (let r = 0; r < rounds; r++) {
       for (let k = 0; k < ROUTES.length; k++) {
         const to = ROUTES[(k + 1) % ROUTES.length]
@@ -1046,8 +1065,10 @@ export async function runActs(ctx) {
         await sleep(DW || 6000)
         psOn = false
         const got = await run(`(()=>{const P=window.__ps;P.on=false;return {frames:P.frames.map(({j,...f})=>f),long:P.long.slice(),cls:P.cls,origin:performance.timeOrigin}})()`)
+        const heap = await heapNow()
         acts.push({ i: ai++, kind, sub: `${from} -> ${to}`, via, from: 0, key, keyWall, to, frames: got.frames, long: got.long, cls: got.cls,
-          errors: psErr.map((e) => ({ ...e, t: Math.round(e.wall - keyWall) })) })
+          errors: psErr.map((e) => ({ ...e, t: Math.round(e.wall - keyWall) })),
+          ...(PS_HEAP ? { heap, heapStart, keep: PS_KEEP === '0' ? 'off' : 'default', dm: PS_DM, cpu: PS_CPU } : {}) })
         flush()
         await sleep(500)
       }
