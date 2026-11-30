@@ -30,6 +30,7 @@ import { visibleInputs } from '../../components/chart/indicatorRegistry'
 import { serverDeclares, isCatalogRowOffered } from '../../components/chart/engine/serverCompute'
 import { enumOptionRequiresServer } from '../../components/chart/engine/defSchema'
 import { afterRender } from '../frames'
+import { inheritStep } from '../ledger/inherit'
 import { wordsSelect } from '../routing'
 import { savedReferent } from './indicatorAuthoring'
 import { colorName } from './chart'
@@ -690,14 +691,14 @@ export function canonicalIndicatorAdds(ops) {
     if (known.has(o.args.defId)) return o
     const words = o.args.defId.trim().toLowerCase().replace(/[_-]+/g, ' ')
     const byName = defIdOfWords(words)
-    if (byName) return { ...o, args: { ...o.args, defId: byName } }
+    if (byName) return inheritStep({ ...o, args: { ...o.args, defId: byName } }, [o])      // M1: the rewritten op keeps its step
     const given = Array.isArray(o.args.inputs) ? o.args.inputs : []
     const len = given.find(i => i && (i.key === 'period' || i.key === 'length'))?.value
     const s = settingsOfWords(/\d/.test(words) || len == null ? words : `${len} ${words}`)
     if (!s || s.assumed) return o
     const keys = new Set(s.inputs.map(i => i.key))
     const inputs = [...s.inputs, ...given.filter(i => i && !keys.has(i.key) && i.key !== 'length')]
-    return { ...o, args: { ...o.args, defId: s.defId, inputs } }
+    return inheritStep({ ...o, args: { ...o.args, defId: s.defId, inputs } }, [o])
   })
 }
 
