@@ -14,11 +14,11 @@ Catalog: **299** capabilities (every server-gated kind on; 265 with production's
 | receipt | 214 / 299 |
 | refusal | 35 / 299 |
 | permission | 291 / 299 |
-| undo | 86 / 146 |
+| undo | 87 / 146 |
 | multiStep | 43 / 299 |
-| phrasings | 238 / 299 |
+| phrasings | 239 / 299 |
 
-## Known gaps (10)
+## Known gaps (13)
 
 | id | level | intent | phrasing | owner | reason |
 |---|---|---|---|---|---|
@@ -29,6 +29,9 @@ Catalog: **299** capabilities (every server-gated kind on; 265 with production's
 | GAP-HISTORY-PERIODS-ROUTE | a | history.monthlyReturns | "monthly returns for NVDA in 2024" | hist-builder | the fast path answers these with no model (det: required); a MODEL-routed paraphrase of weekly / monthly returns names no data-group word, and Phase 2 adds no words to an existing group (stock.dailyBars lives in data) — the model reaches it by need_groups |
 | GAP-HISTORY-PERIODS-ROUTE | a | history.monthlyReturns | "NVDA's monthly performance in 2024" | hist-builder | the fast path answers these with no model (det: required); a MODEL-routed paraphrase of weekly / monthly returns names no data-group word, and Phase 2 adds no words to an existing group (stock.dailyBars lives in data) — the model reaches it by need_groups |
 | GAP-HISTORY-PERIODS-ROUTE | a | history.monthlyReturns | "show me the monthly closes for NVDA in 2024" | hist-builder | the fast path answers these with no model (det: required); a MODEL-routed paraphrase of weekly / monthly returns names no data-group word, and Phase 2 adds no words to an existing group (stock.dailyBars lives in data) — the model reaches it by need_groups |
+| G-ROUTE-CHANNEL-V1 | a | drawing.add.channel | "draw a parallel channel on NVDA from the october lows" | agent-pl | legacy v1 routing: the drawingTools group's words do not name a channel; routing v2 (production default) carries drawing.add (Charts gap list D1, closed as a misread 11-30). Adding v1 words would be phrase-freeze growth. |
+| G-ROUTE-CHANNEL-V1 | a | drawing.add.channel | "add a channel from oct 1 at 100 to oct 20 at 120 with the top at 130" | agent-pl | legacy v1 routing: the drawingTools group's words do not name a channel; routing v2 (production default) carries drawing.add (Charts gap list D1, closed as a misread 11-30). Adding v1 words would be phrase-freeze growth. |
+| G-ROUTE-CHANNEL-V1 | a | drawing.add.channel | "parallel channel on this chart, base oct 1 to oct 20, top at 130" | agent-pl | legacy v1 routing: the drawingTools group's words do not name a channel; routing v2 (production default) carries drawing.add (Charts gap list D1, closed as a misread 11-30). Adding v1 words would be phrase-freeze growth. |
 | GAP-WIDGET-READ-ROUTE | a | widget.readOptions | "how is that one set right now" | agent-lead | v1 ONLY (the kill-switch fallback): boardEdit has no v1 words in this message (workspace + agent only); the model can still ask for the group (need_groups). Routing v2 (production) reaches it since the budget-cut tie rule (routingV2.js TIE) |
 | CG-13 | collision | routing data | "how does NVDA stack up against AMD" | nlfix builder (routing.js) | the charts compare words select 'against' |
 | CG-4 | collision | routing indicators | "add the relative strength index" | nlfix builder (routing.js) | 'relative strength' is a screener strength word (SUBTRACTIVE: indicators not named) |
@@ -103,7 +106,7 @@ Catalog: **299** capabilities (every server-gated kind on; 265 with production's
 | definition.describe | definitions | local | none | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | · | ✗ | ✗ |
 | definition.duplicate | definitions | confirm | exact | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
 | definition.search | definitions | local | none | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✓ | · | ✗ | ✓ |
-| drawing.add | drawingTools | local | exact | ✓ | ✗ | ✓ | ✓ | ✓ | ✗ | ✓ | ✗ | ✓ | ✗ |
+| drawing.add | drawingTools | local | exact | ✓ | ✗ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ | ✓ |
 | drawing.addAvwap | drawingTools | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | drawing.addFib | drawingTools | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | drawing.addHorizontalRay | drawingTools | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
