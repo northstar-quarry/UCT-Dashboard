@@ -545,7 +545,9 @@ def _ingest(payload: dict) -> dict:
     # still applying as `in_progress`, so a slow push is never applied twice.
     key = (epoch, seq)
     with _lock:
-        if epoch is not None:
+        # Only a forwarder that re-sends as is (`resend_as_is`): an older one sends NEW rows under an unacknowledged
+        # seq after a failure, and answering those as a duplicate would drop them (a mixed deploy stays safe).
+        if epoch is not None and payload.get("resend_as_is"):
             done = _state.get("applied")
             if done is not None and done[0] == epoch and seq <= done[1]:
                 _state["duplicate_pushes"] = _state.get("duplicate_pushes", 0) + 1

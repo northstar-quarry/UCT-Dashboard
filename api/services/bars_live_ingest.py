@@ -248,6 +248,9 @@ def take_payload(max_rows: Optional[int] = None) -> dict:
         "watermark_ms": (_watermark_ms or None) if complete else None,
         "rows": rows,
         "minutes": minutes,
+        # This forwarder re-sends an unacknowledged push AS IS (`_pending`), so the tier may answer a repeat of an
+        # (epoch, seq) it applied as a duplicate. An older forwarder (no key) merges after a failure: never deduped.
+        "resend_as_is": True,
     }
     if enabled_1m():
         payload["m1"] = m1_rows(dirty, b0_syms)

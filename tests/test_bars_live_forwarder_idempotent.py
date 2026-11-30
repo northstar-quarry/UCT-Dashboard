@@ -110,10 +110,25 @@ def tier(monkeypatch, tmp_path):
 FFB = 1_000_000_200_000
 
 
-def _push(seq, epoch=1_000_000_000_000, rows=None):
+def _push(seq, epoch=1_000_000_000_000, rows=None, as_is=True):
     rows = [["AAA", FFB // 1000, 1, 2, 1, 2, 20]] if rows is None else rows
-    return bls.ingest({"epoch_ms": epoch, "seq": seq, "first_full_bucket_ms": FFB, "watermark_ms": FFB,
-                       "rows": rows})
+    p = {"epoch_ms": epoch, "seq": seq, "first_full_bucket_ms": FFB, "watermark_ms": FFB, "rows": rows}
+    if as_is:
+        p["resend_as_is"] = True
+    return bls.ingest(p)
+
+
+def test_the_forwarder_declares_it_resends_as_is(fwd):
+    assert ing.next_payload()["resend_as_is"] is True
+
+
+def test_an_older_forwarder_s_repeat_seq_is_applied_never_dropped(tier):
+    """A mixed deploy: an old forwarder merges new rows under an unacknowledged seq after a failure. Without its
+    `resend_as_is` the tier applies them, as before (answering a duplicate would drop them)."""
+    store, writes = tier
+    assert _push(1, as_is=False)["accepted"] == 1
+    out = _push(1, as_is=False, rows=[["BBB", FFB // 1000, 1, 2, 1, 2, 20]])
+    assert out.get("duplicate") is not True and out["accepted"] == 1 and writes == [1, 1]
 
 
 def test_the_same_epoch_and_seq_is_applied_once(tier):
