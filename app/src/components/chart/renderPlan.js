@@ -33,10 +33,10 @@ export function barsRenderPlan(prevBars, nextBars) {
   const n = nextBars ? nextBars.length : 0
   const p = prevBars ? prevBars.length : 0
 
-  // First paint, a clear, or a length change → full.
+  // First paint, a clear, or a length change → full (an APPEND of newer bars excepted: appendPlan below).
   if (n === 0) return { mode: 'full' }
   if (p === 0) return { mode: 'full' }
-  if (p !== n) return { mode: 'full' }
+  if (p !== n) return n > p ? appendPlan(prevBars, nextBars) : { mode: 'full' }
 
   // Equal length: compare bar-by-bar. All bars except possibly the last MUST be
   // identical for an incremental update to be safe. Track whether the last bar
@@ -57,12 +57,104 @@ export function barsRenderPlan(prevBars, nextBars) {
       if (a && b && a.t === b.t) { lastChanged = true; continue }
       return { mode: 'full' }
     }
-    // An interior bar differs → must fully repaint.
-    return { mode: 'full' }
+    // An interior bar differs: a restated tail of recent rows (same times) is written in place ('append' with
+    // added 0, below); anything deeper must fully repaint.
+    return appendPlan(prevBars, nextBars)
   }
 
   if (!lastChanged) return { mode: 'noop' }
   return { mode: 'incremental', lastBar: nextBars[n - 1] }
+}
+
+// ⭐ (2026-11-30, the random-flip run 46456411564: on 11 of 240 flips a 1m chart's series were set again 0.3-3.6 s after
+// the flip, each adding exactly ONE row at the first trade of a new minute, and sometimes the view moved: MOV -4 bars,
+// AIG -1) A BUCKET ROLL IS AN APPEND, NOT A NEW CHART. The store seals the minute that ended and the base grows by its
+// newest row; this plan read every length change as 'full', so every series was set again (`setData`) and the pass's
+// backfill re-anchor (StockChart: "the bar COUNT changed") moved the view. 'append' names the case so the chart writes
+// the new rows with `update()` and leaves the view to the library, which follows the newest bar only when it was in
+// view (its own `shiftVisibleRangeOnNewBar`) and otherwise holds the range.
+// (2026-11-30, the noon profiles) ...and the same for a RESTATED TAIL: the feed's final of the minute that just closed
+// changes the row BEFORE the forming bar (both are in the painted bars), an interior change this plan read as 'full'.
+// Rows at the same times whose values moved, within the newest MAX_APPEND_ROWS, are written in place too.
+/** At most this many newer rows count as an append (a minute feed catching up a few closed minutes), and at most this
+ *  many newest rows may be restated in place; more is a reload. */
+export const MAX_APPEND_ROWS = 8
+const _barSame = (a, b) => !!a && !!b && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v
+const _later = (a, b) => (typeof a === 'number' && typeof b === 'number' ? a > b : String(a) > String(b))
+/** `next` is `prev` with at most its newest MAX_APPEND_ROWS rows restated at the same times (values moved), plus
+ *  0..MAX_APPEND_ROWS newer rows in time order: { mode: 'append', added }. Anything else: { mode: 'full' }. */
+function appendPlan(prev, next) {
+  const p = prev.length
+  const added = next.length - p
+  if (added < 0 || added > MAX_APPEND_ROWS) return { mode: 'full' }
+  let f = 0
+  while (f < p && _barSame(prev[f], next[f])) f++
+  if (p - f > MAX_APPEND_ROWS) return { mode: 'full' }
+  for (let i = f; i < p; i++) if (!next[i] || !prev[i] || next[i].t !== prev[i].t) return { mode: 'full' }
+  for (let i = p; i < next.length; i++) if (!next[i] || !_later(next[i].t, next[i - 1].t)) return { mode: 'full' }
+  if (f === p && added === 0) return { mode: 'noop' }
+  return { mode: 'append', added }
+}
+
+const _pointSame = (a, b) => {
+  if (a === b) return true
+  if (!a || !b) return false
+  const ka = Object.keys(a)
+  if (ka.length !== Object.keys(b).length) return false
+  for (const k of ka) if (a[k] !== b[k]) return false
+  return true
+}
+const _older = (a, b) => (typeof a === 'number' && typeof b === 'number' ? a < b : String(a) < String(b))
+
+/**
+ * The `update()` calls that take ONE series from `prev` (the data it was last handed) to `next` (an append of it), or
+ * null when only a full `setData` is correct. `held` (an array, or a function returning one: `series.data()`) is what
+ * the series holds now: it may hold points newer than `prev`'s newest that the live writer put there since (the
+ * developing bar, an average dragged out to it).
+ *   - every point of `prev` but its newest MAX_APPEND_ROWS + 1 must be unchanged in `next`, and those at their own
+ *     times: an indicator that redraws deeper history (a pivot confirmed, a lagging line's head) is set again in full;
+ *   - each changed or new point is written with `update(p)` when it is not older than the newest point the series
+ *     holds, else with `update(p, true)` (the library's historical update) and only for a time the series HOLDS: in
+ *     lightweight-charts 5.2 a historical update at a time the series does not hold overwrites another row.
+ * Returns [[point, historical], ...] (empty: nothing to write).
+ */
+export function appendSeriesOps(prev, next, held) {
+  if (!Array.isArray(prev) || !Array.isArray(next) || !prev.length || next.length < prev.length) return null
+  if (next.length - prev.length > MAX_APPEND_ROWS) return null
+  const L = prev.length
+  // the first point that moved: only the newest MAX_APPEND_ROWS + 1 may (the plan's restated tail and the newest), at
+  // their own times (each held by the series: it was handed `prev`)
+  let f = 0
+  while (f < L && _pointSame(prev[f], next[f])) f++
+  if (L - f > MAX_APPEND_ROWS + 1) return null
+  const restated = new Set()
+  for (let i = f; i < L; i++) {
+    if (!next[i] || next[i].time !== prev[i].time) return null
+    restated.add(prev[i].time)
+  }
+  const prevLast = prev[L - 1].time
+  let rows = null
+  try { rows = typeof held === 'function' ? held() : held } catch { rows = null }
+  if (!Array.isArray(rows)) return null
+  // the times the series holds newer than prev's newest (scanned from its end)
+  const ahead = new Set()
+  let newest = prevLast
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const t = rows[i] && rows[i].time
+    if (t == null || !_older(prevLast, t)) break
+    ahead.add(t)
+    if (_older(newest, t)) newest = t
+  }
+  const ops = []
+  for (let i = Math.min(f, L - 1); i < next.length; i++) {
+    const d = next[i]
+    if (!d || d.time == null) return null
+    if (i < L && _pointSame(prev[i], d)) continue
+    if (!_older(d.time, newest)) { ops.push([d, false]); newest = d.time; continue }
+    if (!restated.has(d.time) && !ahead.has(d.time)) return null
+    ops.push([d, true])
+  }
+  return ops
 }
 
 /**
