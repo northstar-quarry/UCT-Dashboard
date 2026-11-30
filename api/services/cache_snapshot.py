@@ -83,6 +83,66 @@ MAX_TOTAL_BYTES = 24 * 1024 * 1024
 # expire during the boot it was meant to accelerate.
 MIN_REMAINING_SECONDS = 5.0
 
+# ⭐ MEMBER-FACING BODIES FIRST (2026-11-30). Measured on a web pod 3 minutes after a deploy: the Breadth Monitor's
+# 90-day window, its pre-serialised bodies, the deep series and the RS rankings all started COLD (12-30 s answers),
+# because the 90-day rows are ~357 KB (over the per-value cap), the bodies are `(bytes, nrows)` (not JSON), the deep
+# series is MB-scale, and the RS rankings live in their own cache this module never saw. Meanwhile ~3.3 MB of the
+# budget went to `bars_*` payloads that have their own disk cache. Keys under these prefixes are saved FIRST, with
+# their own per-value cap; bytes and tuples round-trip exactly (tagged); registered extra caches ride along.
+PRIORITY_PREFIXES = ("breadth_", "rs_rankings")
+PRIORITY_MAX_VALUE_BYTES = 6 * 1024 * 1024
+
+#: Extra caches (name -> object with items_with_expiry() and set()) saved and restored beside the shared one.
+_EXTRA: dict = {}
+#: Restored entries for an extra cache that has not registered yet: applied when it does (import order is free).
+_PENDING: dict = {}
+_TAG = "__snap__"
+
+
+def register_extra(name: str, cache) -> None:
+    """Carry `cache` through the snapshot under `name` (e.g. rs_ranking's own TTLCache). Entries restored before the
+    registration are applied now, each with what is left of its life."""
+    _EXTRA[name] = cache
+    now = time.time()
+    for key, (value, expires_at) in list(_PENDING.pop(name, {}).items()):
+        remaining = float(expires_at) - now
+        if remaining > 0:
+            try:
+                cache.set(key, value, ttl=remaining)
+            except Exception:
+                continue
+
+
+def _enc(v):
+    if isinstance(v, (bytes, bytearray)):
+        import base64
+        return {_TAG: "b64", "v": base64.b64encode(bytes(v)).decode("ascii")}
+    if isinstance(v, tuple):
+        return {_TAG: "tuple", "v": [_enc(x) for x in v]}
+    if isinstance(v, list):
+        return [_enc(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _enc(x) for k, x in v.items()}
+    return v
+
+
+def _dec(v):
+    if isinstance(v, dict):
+        tag = v.get(_TAG)
+        if tag == "b64" and len(v) == 2:
+            import base64
+            return base64.b64decode(v["v"])
+        if tag == "tuple" and len(v) == 2:
+            return tuple(_dec(x) for x in v["v"])
+        return {k: _dec(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_dec(x) for x in v]
+    return v
+
+
+def _is_priority(key: str) -> bool:
+    return key.startswith(PRIORITY_PREFIXES) or key.startswith("@")
+
 
 def save(cache, path: str | None = None) -> dict:
     """Write live, serializable, small cache entries to the volume. Never raises."""
@@ -90,10 +150,17 @@ def save(cache, path: str | None = None) -> dict:
     stats = {"considered": 0, "written": 0, "skipped_big": 0,
              "skipped_unserializable": 0, "skipped_expiring": 0, "bytes": 0}
     try:
-        entries = cache.items_with_expiry()
+        entries = list(cache.items_with_expiry())
     except Exception:
         log.exception("[cache-snapshot] could not read cache")
         return stats
+    for name, extra in list(_EXTRA.items()):
+        try:
+            entries += [(f"@{name}/{k}", v, e) for k, v, e in extra.items_with_expiry()]
+        except Exception:
+            log.exception("[cache-snapshot] could not read extra cache %s", name)
+    # Member-facing bodies first, so the whole-file budget is spent on them before anything else.
+    entries.sort(key=lambda kve: 0 if _is_priority(kve[0]) else 1)
 
     now = time.time()
     out: dict[str, list] = {}
@@ -104,7 +171,7 @@ def save(cache, path: str | None = None) -> dict:
             stats["skipped_expiring"] += 1
             continue
         try:
-            blob = json.dumps(value, separators=(",", ":"), default=None)
+            blob = json.dumps(_enc(value), separators=(",", ":"), default=None)
         except (TypeError, ValueError, RecursionError):
             stats["skipped_unserializable"] += 1
             continue
@@ -116,11 +183,13 @@ def save(cache, path: str | None = None) -> dict:
             stats["skipped_unserializable"] += 1
             continue
         size = len(blob)
-        if size > MAX_VALUE_BYTES:
+        if size > (PRIORITY_MAX_VALUE_BYTES if _is_priority(key) else MAX_VALUE_BYTES):
             stats["skipped_big"] += 1
             continue
         if total + size > MAX_TOTAL_BYTES:
-            break
+            stats.setdefault("skipped_budget", 0)
+            stats["skipped_budget"] += 1
+            continue
         out[key] = [json.loads(blob), expires_at]
         total += size
         stats["written"] += 1
@@ -203,7 +272,16 @@ def restore(cache, path: str | None = None) -> dict:
             stats["expired"] += 1
             continue
         try:
-            cache.set(key, value, ttl=remaining)
+            value = _dec(value)
+            if key.startswith("@"):
+                name, _, inner = key[1:].partition("/")
+                extra = _EXTRA.get(name)
+                if extra is None:
+                    _PENDING.setdefault(name, {})[inner] = (value, float(expires_at))
+                else:
+                    extra.set(inner, value, ttl=remaining)
+            else:
+                cache.set(key, value, ttl=remaining)
             stats["restored"] += 1
         except Exception:
             continue
