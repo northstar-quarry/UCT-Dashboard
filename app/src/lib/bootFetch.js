@@ -17,7 +17,9 @@
 //  * A failed boot request is "no answer": the caller fetches as it always did.
 
 import { startBootChartBars } from './bootChartBars'
+import { startBootChartLayouts } from './bootChartLayouts'
 import { startBootWatchQuotes } from './bootWatchQuotes'
+import { clearBoardSnapshot } from './boardSnapshot'
 
 export const BOOT_MAX_AGE_MS = 10_000
 export const ME_URL = '/api/auth/me'
@@ -69,7 +71,16 @@ export function startBootFetches({ fetchImpl = (typeof fetch === 'function' ? fe
     // that member and handed only while that member is the page's (bootChartBars). The same on the no-mark /charts path:
     // a signed-out visit's /me names no member, so nothing is asked.
     const bodyOf = (entry) => entry.p.then((r) => (r?.response?.ok && typeof r.response.clone === 'function' ? r.response.clone().json() : null)).catch(() => null)
-    Promise.all([bodyOf(entries.get(ME_URL)), bodyOf(entries.get(PREFS_URL))]).then(([me, j]) => {
+    const meBody = bodyOf(entries.get(ME_URL))
+    // ⭐ (2026-11-29, the toolbar jump) on /charts, the member's layout list leaves when /me names them
+    // (lib/bootChartLayouts.js): the Layout Dock's tabs are then known at the workspace's first render
+    if (MEMBER_BOOT_PATH_RE.test(path || '')) {
+      meBody.then((me) => {
+        const user = me && me.user && me.user.id != null ? me.user.id : null
+        if (user != null) startBootChartLayouts({ user, fetchImpl })
+      }).catch(() => { /* useChartLayouts asks itself */ })
+    }
+    Promise.all([meBody, bodyOf(entries.get(PREFS_URL))]).then(([me, j]) => {
       const user = me && me.user && me.user.id != null ? me.user.id : null
       if (user != null && j && typeof j === 'object') startBootChartBars(j, { user })
       // ⭐ (2026-11-29, 3C) ...and the board's watchlists and their first quotes (lib/bootWatchQuotes.js)
@@ -113,6 +124,8 @@ export function setSignedInHint(signedIn, storage = safeStorage()) {
     if (signedIn) storage?.setItem(SIGNED_IN_HINT, '1')
     else storage?.removeItem(SIGNED_IN_HINT)
   } catch { /* storage blocked */ }
+  // ⛔ (2026-11-29, lib/boardSnapshot.js) signed out: the device's copy of the member's board goes with the mark
+  if (!signedIn) clearBoardSnapshot(storage)
 }
 
 /** usePreferences' fetcher: the boot preferences Response, only for the member the boot /me named. */

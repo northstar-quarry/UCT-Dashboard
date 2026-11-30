@@ -397,7 +397,18 @@ def test_the_house_cases_are_the_house_set_and_nothing_else():
     house = {c["id"]: c for c in doc["cases"] if c["id"].startswith("house-")}
     left_out = set(doc["left_out"])
     assert left_out == {i for i, e in examples.items() if _trees_read_elsewhere(e["ops"])}
-    assert {i.replace("house-", "").replace("-", "_") for i in house} == set(examples) - left_out
+    # ⭐ (2026-11-29, starter library A2) AN EXAMPLE THE SYNTHETIC SERIES CANNOT VALUE is named with its reason, and the
+    # reason is proved here: one of its outputs is unknown on every synthetic bar (the runner would stop as LANE
+    # UNAVAILABLE, never grade it). Its values are held on real bars by tests/test_house_starter_library.py.
+    unvaluable = dict(doc.get("unvaluable") or {})
+    assert set(unvaluable) <= set(examples) and not set(unvaluable) & left_out
+    from api.services import ast_interpret
+    bars = ce.synthetic_bars(ce.bar_count_of(doc))
+    for slug in unvaluable:
+        cols = [ast_interpret.interpret(o["tree"], bars, {}, None, None, {"tf": "D"})
+                for op in examples[slug]["ops"] if op.get("op") == "create" for o in op["outputs"]]
+        assert any(all(x is None or (isinstance(x, float) and x != x) for x in col) for col in cols), slug
+    assert {i.replace("house-", "").replace("-", "_") for i in house} == set(examples) - left_out - set(unvaluable)
     assert len(house) >= 9
     for cid, case in house.items():
         ex = examples[cid.replace("house-", "").replace("-", "_")]

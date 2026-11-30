@@ -267,6 +267,8 @@ import { plotRepaintNotice, repaintNotices } from './chart/engine/repaintVerdict
 import ProofBadges from './chart/proof/ProofBadges'
 // ⭐⭐ G7 (pillar 4) — a signal indicator's history against its base rate, beside the proofs (lazy: `signalBacktestDoor`).
 import { LazySignalBacktest } from './chart/proof/signalBacktestDoor'
+// ⭐⭐ G8 — other values of one setting side by side, each beside its proofs and backtest (lazy: `variantsDoor`).
+import { LazyVariants } from './chart/proof/variantsDoor'
 import { servedHistoryOf } from './chart/engine/proofBadges'
 import ContextPopover from './mobile/ContextPopover'
 import popStyles from './mobile/ContextPopover.module.css'
@@ -21349,6 +21351,7 @@ function StockChartBody({
               <ProofBadges def={def} servedHistory={servedHistoryOf(chipAbout.chip.instanceId, binderNoticeScope)} />
               {/* ⛔ the bars through the ref, never `filteredBars`: a render closure that names it keeps old symbols alive (StockChart.closureChains.test.jsx) */}
               <LazySignalBacktest def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
+              <LazyVariants def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
               {notices.map((n) => (
                 <div
                   key={n.plotKey}

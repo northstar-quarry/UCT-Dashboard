@@ -34,7 +34,10 @@ MODEL-ISOLATED (ADR-005; when in doubt, isolate): the figures are computed from 
 market-data vendor's end-of-day history (docs/terminal-research/09-security-licensing-cost/licensing-register.md, rows
 T-04 and T-09: member display of daily history, and its storage) and, before 2003-09-10, yfinance history (row T-71: the
 pre-2003 daily tail, class X). No row of that register names these statistics, and no row clears them for a model
-provider (row T-14, AI processing of the vendor's numbers, is restricted and names none of them). The corrections come
+provider (row T-14, AI processing of the vendor's numbers, is restricted and names none of them).
+⚰️ That was the class when this kind was written: T-14 is owner-authorized LA (2026-11-29); this kind stays isolated
+until its own per-source PR under ADR-005's amendment.
+The corrections come
 from MKTH's held answer over UCT's index store, which no row names either. The same rule as `seasonality.stock`. Shown
 to the member only; the capability is local-only.
 """

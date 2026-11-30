@@ -23,7 +23,10 @@ read; each row carries its own day. Every read is `periodic`.
 
 MODEL-ISOLATED (ADR-005; when in doubt, isolate): the estimates vendor's lists, which no row of
 docs/terminal-research/09-security-licensing-cost/licensing-register.md names for these lists; the nearest rows are T-39
-(FMP's index constituents for member display, "R") and T-44 (FMP's numbers into a model, "No AI clause"). The SEC filing
+(FMP's index constituents for member display, "R") and T-44 (FMP's numbers into a model, "No AI clause").
+⚰️ That was the class when this kind was written: T-44 is owner-authorized LA (2026-11-29); this kind stays isolated
+until its own per-source PR under ADR-005's amendment.
+The SEC filing
 each deal links to is public (row T-83), but the list that found it is the vendor's. No row clears these lists for a model
 provider. Shown to the member only; the capability is local-only.
 """

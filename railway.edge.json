@@ -52,7 +52,13 @@
       "requirements.txt",
       "nixpacks.toml",
       "runtime.txt",
-      "railway.edge.json"
+      "railway.edge.json",
+      "api/services/bars_api_roles.py",
+      "api/services/bars_cpu_pin.py",
+      "api/services/bars_payload.py",
+      "api/services/live_price_source.py",
+      "api/services/realtime_candle_feed.py",
+      "api/services/stream_prev_close.py"
     ]
   },
   "deploy": {

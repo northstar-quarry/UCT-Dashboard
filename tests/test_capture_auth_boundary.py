@@ -142,6 +142,10 @@ class TestBlastRadius:
             "/api/j2/personal/notes": {ca.SCOPE_NOTES_CREATE},
             "/api/j2/personal/notes/{note_id}/append": {ca.SCOPE_NOTES_APPEND},
             "/api/j2/personal/daily/append": {ca.SCOPE_NOTES_APPEND},
+            # H2 (2026-11-29): a personal token writes points into the member's OWN data series; the member
+            # is the token's (`principal["id"]`), never the body's. A third personal scope, never granted to
+            # the extension (pinned below).
+            "/api/j2/personal/series/{name}/points": {ca.SCOPE_SERIES_WRITE},
             # NOT in this census, BY DESIGN: `POST /api/j2/inbound-email` carries
             # no session and no bearer dependency at all -- its credential is the
             # HMAC over "<timestamp>.<raw body>" that the Cloudflare Email Worker
@@ -161,6 +165,7 @@ class TestBlastRadius:
         assert ca.GRANTED_SCOPES == (ca.SCOPE_CAPTURE_WRITE, ca.SCOPE_DESTINATIONS_READ)
         assert ca.SCOPE_NOTES_CREATE not in ca.GRANTED_SCOPES
         assert ca.SCOPE_NOTES_APPEND not in ca.GRANTED_SCOPES
+        assert ca.SCOPE_SERIES_WRITE not in ca.GRANTED_SCOPES
 
     def test_the_probe_can_actually_SEE_a_capture_scoped_route(self, app):
         # Non-vacuity. A walker that found nothing would pass the assertion

@@ -494,3 +494,89 @@ def test_without_a_signal_the_exit_line_still_names_the_join(tmp_path):
     assert rc == 0, err
     lines = [ln for ln in err.splitlines() if ln.startswith("[serve-dual] exit after ")]
     assert len(lines) == 1 and "no shutdown signal was seen" in lines[0] and "the thread join" in lines[0], err
+
+
+# ── several processes (WEB_WORKERS > 1, api/services/web_roles.py) ──
+#
+# Mutation proof (restore from a saved copy):
+#    10. main() passes the WRAPPED server to the supervisor  -> test_the_supervised_target_can_be_pickled RED
+#    11. run_supervised leaves uvicorn's 5 s healthcheck    -> test_the_supervisor_is_configured_from_web_workers RED
+#    12. main() routes on WEB_CONCURRENCY                     -> test_only_web_workers_starts_several_processes RED
+
+def _route_main(monkeypatch, env, ready=True):
+    import uvicorn
+    from api.services import web_roles
+    for k in ("WEB_WORKERS", "WEB_CONCURRENCY"):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(web_roles, "_read_container_memory_bytes", lambda: None)
+    monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", ready)
+    monkeypatch.setenv("WEB_RATE_STORE_PATH", os.path.join(os.environ.get("TEMP", "/tmp"), "sd-route-policy.tbl"))
+    web_roles._mem_limit_cache.clear()
+    calls = []
+    monkeypatch.setattr(serve_dual, "build_sockets", lambda port: [])
+    monkeypatch.setattr(serve_dual, "run_supervised", lambda server, socks, n, sig: calls.append(("supervised", n)))
+    monkeypatch.setattr(serve_dual, "exit_after_shutdown", lambda code, **k: calls.append(("exit", code)))
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self, sockets=None: calls.append(("single", None)))
+    serve_dual.main()
+    web_roles._mem_limit_cache.clear()
+    return calls
+
+
+def test_the_gate_keeps_one_process_however_web_workers_is_set(monkeypatch):
+    """On a build that is not MULTIPROCESS_READY, WEB_WORKERS=4 still starts the single server, never the supervisor."""
+    from api.services import web_roles
+    calls = _route_main(monkeypatch, {"WEB_WORKERS": "4"}, ready=False)
+    assert calls[0] == ("single", None)
+
+
+def test_only_web_workers_starts_several_processes(monkeypatch):
+    assert _route_main(monkeypatch, {})[0] == ("single", None)
+    # uvicorn's own WEB_CONCURRENCY must never start N full copies of the lifespan behind our back
+    assert _route_main(monkeypatch, {"WEB_CONCURRENCY": "4"})[0] == ("single", None)
+    assert _route_main(monkeypatch, {"WEB_WORKERS": "1"})[0] == ("single", None)
+    assert _route_main(monkeypatch, {"WEB_WORKERS": "3"}) == [("supervised", 3), ("exit", 0)]
+
+
+class _FakeSupervisor:
+    seen: dict = {}
+
+    def __init__(self, config, target, sockets):
+        import pickle
+        _FakeSupervisor.seen.update(workers=config.workers, hc=config.timeout_worker_healthcheck, sockets=sockets,
+                                    pickled=len(pickle.dumps(target)))
+        self.handle_term = lambda: None
+        self.handle_int = lambda: None
+
+    def run(self):
+        _FakeSupervisor.seen["ran"] = True
+
+
+def test_the_supervisor_is_configured_from_web_workers(monkeypatch):
+    import uvicorn
+    import uvicorn.supervisors
+    monkeypatch.setattr(uvicorn.supervisors, "Multiprocess", _FakeSupervisor)
+    _FakeSupervisor.seen.clear()
+    serve_dual.run_supervised(uvicorn.Server(serve_dual.build_config()), ["s"], 4, [])
+    assert _FakeSupervisor.seen["workers"] == 4 and _FakeSupervisor.seen["ran"]
+    assert _FakeSupervisor.seen["hc"] == serve_dual.WORKER_HEALTHCHECK_S >= 30
+    assert _FakeSupervisor.seen["sockets"] == ["s"]
+
+
+def test_the_supervised_target_can_be_pickled(monkeypatch):
+    """The supervisor spawns each child with the target pickled: main() must hand it a server it can pickle."""
+    import uvicorn.supervisors
+    from api.services import web_roles
+    monkeypatch.setenv("WEB_WORKERS", "2")
+    monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", True)
+    monkeypatch.setenv("WEB_RATE_STORE_PATH", os.path.join(os.environ.get("TEMP", "/tmp"), "sd-route-policy.tbl"))
+    monkeypatch.setattr(web_roles, "_read_container_memory_bytes", lambda: None)
+    web_roles._mem_limit_cache.clear()
+    monkeypatch.setattr(uvicorn.supervisors, "Multiprocess", _FakeSupervisor)
+    monkeypatch.setattr(serve_dual, "build_sockets", lambda port: [])
+    monkeypatch.setattr(serve_dual, "exit_after_shutdown", lambda code, **k: None)
+    _FakeSupervisor.seen.clear()
+    serve_dual.main()
+    web_roles._mem_limit_cache.clear()
+    assert _FakeSupervisor.seen["pickled"] > 0

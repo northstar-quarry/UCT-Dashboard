@@ -2337,6 +2337,14 @@ def admin_toggle_maintenance(req: MaintenanceRequest, user: dict = Depends(get_c
     _main_module = sys.modules.get("api.main")
     if _main_module is None:
         raise HTTPException(503, "Maintenance mode is not available in this process")
+    # ⛔ web in several processes (api/services/web_roles.py): the flag lives in THIS process's memory, and a follower
+    # answers its allowlisted reads itself, so the other processes are told FIRST (a marker file they read). If that
+    # cannot be written, nothing is switched: a window that only half the processes honour is not a window.
+    from api.services import web_roles
+    try:
+        web_roles.publish_maintenance(req.enabled)
+    except OSError as e:
+        raise HTTPException(503, f"Maintenance mode not switched: the other web processes could not be told ({e})")
     _main_module._MAINTENANCE_MODE = req.enabled
     log_activity(user["id"], "maintenance_toggled", details=f"enabled={req.enabled}")
     return {"ok": True, "maintenance": req.enabled}

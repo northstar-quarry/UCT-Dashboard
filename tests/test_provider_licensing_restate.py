@@ -16,7 +16,11 @@ What these rails hold:
     gates every read sits in an ECHO position (a dict value, a keyword, an assignment, a message), never a test;
   * the two gates: the UCT Agent's asset-quote kinds (values that can reach a model) read no member-display row, and
     the fundamentals snapshot archive's retention does not follow the class at all;
-  * nothing under app/src reads a class off a response.
+  * nothing under app/src reads a class off a response;
+  * the owner's licensing Option 2 answer (2026-11-29): the AI-processing rows (T-14 Massive, T-44 FMP, T-54 Finnhub,
+    and N-16 / X-14b in the register) read LA as their OWN `ai_processing` rows, each quoting the owner verbatim and
+    dated, admin-only; no member-display row moves; copyrighted text (X-14a, T-43 / ESC-11) and FRED-via-AV
+    (T-59 / ESC-15) are excluded and stay as they were.
 
 ⚠️ The echo-position rule sees the DIRECT form only (`if r.licensing_class == ...`). A class copied into a local
 first and tested later escapes it; the module censuses are what catch that: a new reader must be classified here by a
@@ -62,6 +66,14 @@ HELD = {("fmp", "transcripts"): ("T-43", "ESC-11")}
 ANSWERED = {("massive", "derived_analytics"): ("T-11", "ESC-03", "register 2026-11-22: ESC-03 answered by the owner")}
 OWNER_WORDS_ESC03 = '"the license we are good on and fully approved and verified. DO it all"'
 REGISTER = REPO / "docs" / "terminal-research" / "09-security-licensing-cost" / "licensing-register.md"
+ADR005 = REPO / "docs" / "agent" / "program" / "decisions" / "ADR-005-model-isolation.md"
+#: the owner's licensing Option 2 answer, verbatim (2026-11-29) — the literal lives HERE, not imported from the module
+OWNER_WORDS_OPTION2 = ("I confirm that we have the necessary permissions for UCT Agent to access, process, and reason over our "
+                       "financial data using AI. I choose Option 2. Update the licensing register to reflect my authorization "
+                       "for the covered sources.")
+AI_ROWS = {("massive", "ai_processing"): "T-14", ("fmp", "ai_processing"): "T-44", ("finnhub", "ai_processing"): "T-54"}
+AI_SCOPE = ("Scope: AI processing only, admin-only until the owner authorizes otherwise; member display, external "
+            "publication and attribution are their own rows.")
 
 
 # ── the restated rows ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -126,10 +138,101 @@ def test_the_register_records_esc03_as_the_owners_answer_quoted_and_dated():
 
 @pytest.mark.parametrize("row_id", ["T-14", "N-16"])
 def test_the_ai_processing_rows_esc03_held_are_not_moved_by_its_answer(row_id):
-    """AI use is its own gate (coordinator scope 2026-11-22): the answer releases T-14 / N-16 from ESC-03 and moves
-    neither, and no row of the licensing table names either as its own (nothing in code reads an AI-processing row)."""
-    assert "its class is NOT moved by that answer" in _register_row(row_id)
-    assert [pair for pair, e in plc.all_entries().items() if row_id in e.register_row.split("/")] == []
+    """AI use is its own gate (coordinator scope 2026-11-22): ESC-03's answer released T-14 / N-16 and moved neither.
+    That sentence stays (it is history); what moved them is the owner's OWN AI answer of 2026-11-29 (Option 2), cited
+    in the same cell — never ESC-03."""
+    row = _register_row(row_id)
+    assert "its class is NOT moved by that answer" in row
+    assert "OWNER-AUTHORIZED 2026-11-29, licensing Option 2" in row
+
+
+# ── the owner's licensing Option 2 answer (2026-11-29): AI processing of UCT's financial data ─────────────────────────
+
+def test_the_register_records_option2_as_the_owners_answer_quoted_dated_and_admin_only():
+    text = REGISTER.read_text(encoding="utf-8")
+    head = "### ⭐⭐⭐ AI PROCESSING OF UCT'S FINANCIAL DATA AUTHORIZED BY THE OWNER, 2026-11-29 (licensing Option 2)"
+    assert text.count(head) == 1
+    sec = text.split(head, 1)[1].split("\n### ", 1)[0]
+    assert f"> \"{OWNER_WORDS_OPTION2}\"" in sec, "the owner's words, verbatim"
+    assert "Recorded as an owner answer, quoted and dated" in sec and "evidence ceiling" in sec and "is unchanged" in sec
+    assert "admin-only" in sec
+    for row in ("T-14", "T-44", "T-54", "N-16", "X-14b"):
+        assert f"**{row}**" in sec, row
+    # what it does NOT move
+    for kept in ("X-14a", "T-43 / ESC-11", "T-59 / ESC-15", "T-46", "T-15"):
+        assert kept in sec, kept
+
+
+@pytest.mark.parametrize("row_id,was", [("T-14", "R"), ("T-44", "U"), ("T-54", "R")])
+def test_each_covered_ai_row_reads_LA_in_the_register_and_cites_the_answer(row_id, was):
+    row = _register_row(row_id)
+    assert f"| **LA** (was **{was}**; owner-authorized 2026-11-29, Option 2) |" in row
+    assert "OWNER-AUTHORIZED 2026-11-29, licensing Option 2" in row and "Admin-only" in row
+
+
+def test_the_terminal_and_addendum_ai_rows_move_with_it():
+    assert "| **LA** (was **R (Ind / noDDLA)**; owner-authorized 2026-11-29, Option 2) |" in _register_row("N-16")
+    x14b = _register_row("X-14b")
+    assert "**LA** for the Massive, FMP and Finnhub inputs (owner-authorized 2026-11-29, Option 2;" in x14b
+    assert "The chart screenshot to OpenAI stays **R**" in x14b
+
+
+def test_copyrighted_text_is_not_moved():
+    """X-14a (verbatim transcripts and tweets) is outside "financial data" as the owner worded it: unchanged, pending."""
+    x14a = _register_row("X-14a")
+    assert "| **R** (display) / **U** (the AI derivative)." in x14a
+    assert "Not moved by the owner's 2026-11-29 Option 2 authorization" in x14a
+    for row_id in ("T-43", "T-58", "T-65", "T-59", "T-15"):
+        assert "Option 2" not in _register_row(row_id), row_id
+
+
+@pytest.mark.parametrize("pair", sorted(AI_ROWS))
+def test_an_ai_processing_row_reads_LA_quotes_the_owner_and_scopes_itself(pair):
+    e = plc.entry_for(*pair)
+    assert (e.licensing_class, e.register_row) == ("LA", AI_ROWS[pair])
+    assert OWNER_WORDS_OPTION2 in e.note and "2026-11-29" in e.note
+    assert AI_SCOPE in e.note
+    assert CITATION not in e.note and SCOPE not in e.note, "an AI row is not a member-display row"
+
+
+def test_the_ai_rows_are_the_only_rows_that_quote_the_answer_and_no_display_row_moved():
+    quoting = {pair for pair, e in plc.all_entries().items() if OWNER_WORDS_OPTION2 in e.note}
+    assert quoting == set(AI_ROWS)
+    # member display: every restated and answered row is unchanged in class and scope
+    for pair in [*RESTATED, *ANSWERED]:
+        e = plc.entry_for(*pair)
+        assert e.licensing_class == "LA" and SCOPE in e.note and OWNER_WORDS_OPTION2 not in e.note, pair
+    # the only table rows naming the AI register rows are the ai_processing rows
+    for row_id in ("T-14", "T-44", "T-54"):
+        assert [p for p, e in plc.all_entries().items() if row_id in e.register_row.split("/")] == \
+            [p for p, r in AI_ROWS.items() if r == row_id]
+
+
+@pytest.mark.parametrize("pair,row", [(("fmp", "transcripts"), "T-43"), (("alphavantage", "commodities"), "T-59")])
+def test_the_excluded_rows_stay_R(pair, row):
+    """ESC-11 (FMP call transcripts, third-party prose) and ESC-15 (FRED terms via AV commodities) are AUDIT's open
+    contractual questions to the owner: not moved by Option 2."""
+    e = plc.entry_for(*pair)
+    assert (e.licensing_class, e.register_row) == ("R", row)
+    assert OWNER_WORDS_OPTION2 not in e.note
+
+
+def test_adr005_carries_the_dated_amendment_as_the_per_source_authority():
+    adr = ADR005.read_text(encoding="utf-8")
+    head = "## Amendment 2026-11-29: the per-source licensing authority for AI processing (owner, licensing Option 2)"
+    assert adr.count(head) == 1
+    sec = adr.split(head, 1)[1].split("\n## ", 1)[0]
+    assert f"> \"{OWNER_WORDS_OPTION2}\"" in sec
+    assert "per-source authority" in sec and "AI_USE" in sec and "project_for_model" in sec
+    assert "breadth.current" in sec and "ratings" in sec and "admin-only" in sec
+    for kept in ("X-14a", "T-43 / ESC-11", "T-59 / ESC-15"):
+        assert kept in sec, kept
+
+
+def test_option2_switches_no_ai_use_entry():
+    """The research engine's per-source switch is its own PR per source: every AI_USE entry is still `none`."""
+    from api.services.uct_agent.study import policy
+    assert set(policy.AI_USE.values()) == {"none"}
 
 
 # ── the analyst_grades split, per endpoint ───────────────────────────────────────────────────────────────────────
@@ -196,6 +299,9 @@ GATES = {
     "api/services/uct_agent/marketdata/asset_quotes.py": "UCT Agent asset-quote kinds: values can reach a model",
     "api/services/uct_agent/study/catalog.py": ("member display: research answers shown to the admin/member; AI use "
                                                 "decided by policy.AI_USE, never by this class"),
+    # ⭐⭐ E106 Units 5-7 (2026-11-29): each formula data field's own vendor and data class (`field_licence_refusal`)
+    "api/services/pine_financial_uct.py": ("member display: a formula's UCT data read on the member's own chart (the "
+                                           "financial door, beside pine_data_catalog's family gate)"),
 }
 IMPORTERS = {
     "api/services/fmp_client.py": "stamp",

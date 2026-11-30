@@ -254,6 +254,28 @@ async def append_to_note(
     return {"note": papi.public_note(note)}
 
 
+@router.post("/series/{name}/points")
+async def push_series_points(
+    name: str,
+    request: Request,
+    principal: dict = Depends(personal_scope(capture_auth.SCOPE_SERIES_WRITE)),
+) -> dict[str, Any]:
+    """H2 (2026-11-29): write points into the member's own data series ``MY:<name>`` (created on first push).
+    ``{"points": [{"date": "2026-11-27", "value": 1.5}]}``; a point with no date (``{"value": 1.5}``) is recorded
+    today and placed today, never on an earlier day. The member is the token's, never the body's."""
+    from api.services import member_series as ms
+    body = await _json_body(request)
+    points = body.get("points") if "points" in body else ({k: body[k] for k in ("date", "value") if k in body} or None)
+    try:
+        return await run_in_threadpool(ms.push_points, principal["id"], name, points)
+    except ms.MemberSeriesError as e:
+        raise HTTPException(status_code=e.status, detail=e.message) from e
+    except sqlite3.OperationalError as e:
+        if not _database_busy(e):
+            raise
+        raise _busy() from e
+
+
 @router.post("/daily/append")
 async def append_to_daily(
     request: Request,
