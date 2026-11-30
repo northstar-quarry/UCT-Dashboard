@@ -33,6 +33,7 @@ import threading
 import time
 from typing import Optional
 
+from api.services import jobs_split
 from api.services.options_analytics import oi_change as oic
 
 MAX_ROWS = 50
@@ -238,6 +239,33 @@ def _build_bg(pair: dict) -> None:
             _inflight = None
 
 
+#: The jobs move-out, stage 2 (api/services/jobs_split.py): this task's name in WEB_JOBS_MOVED.
+JOB_NAME = "options_oi_market"
+#: In the jobs process: the first look after its start, then one every JOBS_LOOP_S (a new pair appears once a session;
+#: a look with the lists held is one listing check, `held`).
+JOBS_FIRST_S = 120.0
+JOBS_LOOP_S = 300.0
+
+
+def start_in_jobs() -> None:
+    """The jobs process's starter: `warm()` on its own thread, now and every JOBS_LOOP_S (it builds and persists)."""
+    def _loop():
+        time.sleep(JOBS_FIRST_S)
+        while True:
+            try:
+                print(f"[web-jobs] OIC market lists: {warm()}", flush=True)
+            except Exception as e:  # noqa: BLE001 - the next look tries again
+                print(f"[web-jobs] OIC market lists failed: {type(e).__name__}: {e}", flush=True)
+            time.sleep(JOBS_LOOP_S)
+
+    threading.Thread(target=_loop, name="web-jobs-oi-market", daemon=True).start()
+
+
+def start_on_leader() -> None:
+    """The leader's start after a hand-back: the boot warm it skipped, on its own thread (it may wait on the pair)."""
+    threading.Thread(target=warm, name="oi-market-handback-warm", daemon=True).start()
+
+
 def warm(*, store=None, wait_s: Optional[float] = None) -> str:
     """Boot (a DATE job in api/main.py, past the boot's busy minutes; polish pass 2): start the ONE background
     build of the market lists, so the first OIC after a deploy is an answer, not `computing`. It waits (at most
@@ -291,7 +319,9 @@ def market_change(view: Optional[str] = None, side: Optional[str] = None, *, sto
         held = _held if _held is not None and (_held["session"], _held["prior_session"]) == key else None
         failed = _failed if (_failed and _failed[0] == key and now - _failed[1] < ERROR_HOLD_S) else None
         stale = _held if held is None else None
-        if held is None and _inflight is None and failed is None:
+        # The jobs move-out, stage 2: while the jobs process builds the lists (WEB_JOBS_MOVED), this process only
+        # loads what it persisted (`_load` above) and never starts a scan; it says `computing` until the file is there.
+        if held is None and _inflight is None and failed is None and jobs_split.produces_here(JOB_NAME):
             _inflight = key
             builds_started += 1
             threading.Thread(target=_build_bg, args=(pair,), daemon=True, name="options-oi-market").start()

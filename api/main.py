@@ -11569,6 +11569,12 @@ async def lifespan(app: FastAPI):
 
             def _oi_market_warm_job():
                 from api.services.options_analytics import oi_market as _oim_w
+                from api.services import jobs_split as _js_w
+                # The jobs move-out, stage 2: the jobs process builds the lists when WEB_JOBS_MOVED names
+                # them; the leader builds them again only after a hand-back (asked at run time, not at boot).
+                if not _js_w.leader_runs(_oim_w.JOB_NAME):
+                    print("[scheduler] OIC market list warm: in the jobs process")
+                    return
                 print(f"[scheduler] OIC market list warm: {_oim_w.warm()}")
 
             def _insider_market_warm_job():
@@ -11695,6 +11701,16 @@ async def lifespan(app: FastAPI):
                   "registered job(s) will not run")
         else:
             _scheduler.start()
+        # The jobs move-out, stage 2 (api/services/jobs_split.py): the leader watches for a jobs process that is
+        # gone and takes its tasks back. Nothing when WEB_JOBS_MOVED names no task.
+        try:
+            from api.services import jobs_split as _js
+            from api.services.options_analytics import oi_market as _js_oim
+            _js.on_handback(_js_oim.JOB_NAME, _js_oim.start_on_leader)
+            if _js.start_handback_watch():
+                print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
+        except Exception as e:  # noqa: BLE001
+            print(f"[startup] jobs hand-back watch failed (non-fatal): {e}")
         _boot_mark("S10266")
         print("[startup] COT scheduler running -- Fridays at 3:50 PM ET (retries 4:15, 4:45); daily catchup at 6 PM ET")
         _boot_mark("S10267")
