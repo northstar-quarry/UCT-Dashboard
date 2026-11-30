@@ -12,7 +12,7 @@
 //                            uses its last close; the Agent reads the current price, and refuses the entry when it
 //                            cannot). Always shown first; Undo removes the alerts unless one already went off.
 //
-//   drawing.pasteTo           Ctrl+C on one chart, Ctrl+V on ANOTHER (ChartDrawingOverlay's copy / paste): the source drawing
+//   drawing.duplicateTo           Ctrl+C on one chart, Ctrl+V on ANOTHER (ChartDrawingOverlay's copy / paste): the source drawing
 //                            without its id, unlocked, added through the same store writer to the DESTINATION symbol's
 //                            drawings (the target). Its points are kept exactly: a different chart, so nothing to step
 //                            off (the UI's paste offset exists so a copy on the SAME chart is not drawn on top). The
@@ -60,7 +60,7 @@ export function copySource(src, { drawing, kind }) {
 export const copyBody = (d) => { const { id: _id, ...rest } = d; return { ...JSON.parse(JSON.stringify(rest)), locked: false } }
 
 /**
- * PR4-style VERIFIER READER for drawing.pasteTo, over the live host after the write: the copy LANDED on the destination
+ * PR4-style VERIFIER READER for drawing.duplicateTo, over the live host after the write: the copy LANDED on the destination
  * (a drawing with the copy's id, type and points on `dest`) and the SOURCE is unchanged (the same drawings, by value, as
  * before the write). → { ok, why }. Never trusts the plan: it reads both entries back.
  */
@@ -80,7 +80,7 @@ export function verifyCopy(host, { source, dest, sourceBefore, added }) {
 export function registerDrawingOps(common, { registerCapability, byId, notFound, boundIds, prepareBound, money, addedBy }) {
   registerCapability({
     ...common,
-    name: 'drawing.pasteTo',
+    name: 'drawing.duplicateTo',
     summary: 'Paste ONE drawing onto ANOTHER chart (Ctrl+C on its chart, Ctrl+V on this one): the same drawing, same points, unlocked, on the target chart\'s symbol. The source drawing stays as it is. Undo removes the pasted one only.',
     hints: 'target = the DESTINATION drawings entry (the chart the member named or clicked; never a guess: ask). from = the SOURCE drawings entry. drawing = the source drawing\'s id, or null with kind = its type (trendline, horizontal, …) when the member named the kind; several of that kind there → ask. On the SAME chart use drawing.duplicate.',
     args: { type: 'object', properties: { from: { type: 'string' }, drawing: { type: ['string', 'null'] }, kind: { type: ['string', 'null'] } },

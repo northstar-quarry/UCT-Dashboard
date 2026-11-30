@@ -1003,6 +1003,19 @@
    ],
    "fast": false
   },
+  "drawing.duplicateTo": {
+   "domain": "drawing",
+   "group": "drawings",
+   "target": "drawing",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "charts"
+   ],
+   "fast": false
+  },
   "drawing.favoriteTool": {
    "domain": "drawing",
    "group": "drawingExtras",
@@ -1030,19 +1043,6 @@
    "fast": false
   },
   "drawing.lock": {
-   "domain": "drawing",
-   "group": "drawings",
-   "target": "drawing",
-   "risk": "local",
-   "reversible": true,
-   "undo": "exact",
-   "query": false,
-   "surfaces": [
-    "charts"
-   ],
-   "fast": false
-  },
-  "drawing.pasteTo": {
    "domain": "drawing",
    "group": "drawings",
    "target": "drawing",

@@ -11635,14 +11635,14 @@
       ]
     },
     {
-      "id": "drawing.pasteTo",
+      "id": "drawing.duplicateTo",
       "source": "Charts gap list D2 (11-30): copy a drawing to another chart (ChartDrawingOverlay Ctrl+C / Ctrl+V)",
       "board": "TIMED_TWO",
       "needs": [
-        "drawing.pasteTo"
+        "drawing.duplicateTo"
       ],
       "capabilities": [
-        "drawing.pasteTo"
+        "drawing.duplicateTo"
       ],
       "before": [
         {
@@ -11680,7 +11680,7 @@
       "model": {
         "ops": [
           {
-            "action": "drawing.pasteTo",
+            "action": "drawing.duplicateTo",
             "target": "$drawings[1]",
             "args": {
               "from": "$ctx:drawings.0.ref",

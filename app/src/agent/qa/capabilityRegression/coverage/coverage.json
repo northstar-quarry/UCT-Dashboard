@@ -4399,6 +4399,62 @@
     "phrasings": []
    }
   },
+  "drawing.duplicateTo": {
+   "domain": "drawing",
+   "group": "drawings",
+   "target": "drawing",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "charts"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": true,
+    "multiStep": true,
+    "phrasings": true
+   },
+   "phrasings": 3,
+   "evidence": {
+    "nl": [
+     "drawing.duplicateTo: \"copy this trendline to the AMD chart\"",
+     "drawing.duplicateTo: \"copy the trendline onto the AMD chart too\"",
+     "drawing.duplicateTo: \"put a copy of this trendline on the AMD chart\""
+    ],
+    "routing": [
+     "drawing.duplicateTo: \"copy this trendline to the AMD chart\"",
+     "drawing.duplicateTo: \"copy the trendline onto the AMD chart too\"",
+     "drawing.duplicateTo: \"put a copy of this trendline on the AMD chart\""
+    ],
+    "args": [
+     "corpus drawing.duplicateTo"
+    ],
+    "execution": [
+     "drawing.duplicateTo (c)"
+    ],
+    "receipt": [
+     "drawing.duplicateTo (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [
+     "drawing.duplicateTo: undo restores"
+    ],
+    "multiStep": [
+     "drawing.duplicateTo: after an earlier turn"
+    ],
+    "phrasings": []
+   }
+  },
   "drawing.favoriteTool": {
    "domain": "drawing",
    "group": "drawingExtras",
@@ -4542,62 +4598,6 @@
     "permission": [],
     "undo": [],
     "multiStep": [],
-    "phrasings": []
-   }
-  },
-  "drawing.pasteTo": {
-   "domain": "drawing",
-   "group": "drawings",
-   "target": "drawing",
-   "risk": "local",
-   "reversible": true,
-   "undo": "exact",
-   "query": false,
-   "surfaces": [
-    "charts"
-   ],
-   "fast": false,
-   "protections": {
-    "nl": true,
-    "routing": true,
-    "args": true,
-    "execution": true,
-    "receipt": true,
-    "refusal": false,
-    "permission": true,
-    "undo": true,
-    "multiStep": true,
-    "phrasings": true
-   },
-   "phrasings": 3,
-   "evidence": {
-    "nl": [
-     "drawing.pasteTo: \"copy this trendline to the AMD chart\"",
-     "drawing.pasteTo: \"copy the trendline onto the AMD chart too\"",
-     "drawing.pasteTo: \"put a copy of this trendline on the AMD chart\""
-    ],
-    "routing": [
-     "drawing.pasteTo: \"copy this trendline to the AMD chart\"",
-     "drawing.pasteTo: \"copy the trendline onto the AMD chart too\"",
-     "drawing.pasteTo: \"put a copy of this trendline on the AMD chart\""
-    ],
-    "args": [
-     "corpus drawing.pasteTo"
-    ],
-    "execution": [
-     "drawing.pasteTo (c)"
-    ],
-    "receipt": [
-     "drawing.pasteTo (c)"
-    ],
-    "refusal": [],
-    "permission": [],
-    "undo": [
-     "drawing.pasteTo: undo restores"
-    ],
-    "multiStep": [
-     "drawing.pasteTo: after an earlier turn"
-    ],
     "phrasings": []
    }
   },

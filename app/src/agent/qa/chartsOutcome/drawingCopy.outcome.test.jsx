@@ -1,5 +1,5 @@
 // D2 (Charts gap list #2): COPY a drawing to ANOTHER chart — Ctrl+C on one chart, Ctrl+V on another
-// (ChartDrawingOverlay's copy / paste), as drawing.pasteTo. Asserted on the REAL drawings store through the real panel;
+// (ChartDrawingOverlay's copy / paste), as drawing.duplicateTo. Asserted on the REAL drawings store through the real panel;
 // only the model is scripted (outcomeHarness.jsx). The destination is the target (named, clicked or asked); the source a
 // specific drawing; the PR4-style verifier reader (drawingOps.verifyCopy) reads both back.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
@@ -23,7 +23,7 @@ const quad = (o = {}) => {
 const ref = (c, s) => drawingsOf(c, s).ref
 const TREND = (c, s = 'NVDA', p = 100) => [{ action: 'drawing.addTrendline', target: ref(c, s), args: { from: { date: '2026-10-01', price: p }, to: { date: '2026-10-20', price: p + 20 }, color: 'red', style: 'dashed' } }]
 const COPY = (c, { to = 'AMD', from = 'NVDA', drawing = null, kind = 'trendline' } = {}) =>
-  [{ action: 'drawing.pasteTo', target: ref(c, to), args: { from: ref(c, from), drawing, kind } }]
+  [{ action: 'drawing.duplicateTo', target: ref(c, to), args: { from: ref(c, from), drawing, kind } }]
 const strip = (d) => { const rest = { ...d }; delete rest.id; return rest }
 
 describe('D2 copy a drawing to another chart', () => {

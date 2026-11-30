@@ -116,10 +116,10 @@ Catalog: **300** capabilities (every server-gated kind on; 266 with production's
 | drawing.createBoard | drawingBoards | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | drawing.deleteBoard | drawingBoards | confirm | none | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | · | ✗ | ✓ |
 | drawing.duplicate | drawingOps | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ | ✓ |
+| drawing.duplicateTo | drawings | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ | ✓ |
 | drawing.favoriteTool | drawingExtras | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | drawing.list | drawings | local | none | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✓ | · | ✓ | ✓ |
 | drawing.lock | drawings | local | exact | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ |
-| drawing.pasteTo | drawings | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ | ✓ |
 | drawing.positionCalculator | drawingExtras | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | drawing.remove | drawings | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ | ✓ |
 | drawing.renameBoard | drawingBoards | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
