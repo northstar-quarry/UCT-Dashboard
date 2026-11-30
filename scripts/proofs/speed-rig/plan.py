@@ -139,6 +139,9 @@ ACT_PASSES = [
     # (2026-11-29) the repeat visit: the cold document, then 3 new /charts documents in the same profile, then (where a
     # second bench member exists) the same profile signed in as another member (interactions.mjs kind 'reopen')
     ("reopen-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=3", "--reopen-wrong-member=1", "--reopen-trace=1"], 13, 0, True),
+    # (2026-11-30, the lead: E1's repeat-open gap) every repeat document traced (boot tasks, network, V8 samples), no
+    # wrong-member step: what a repeat /charts open spends its time on, side by side
+    ("reopen-prof-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=3", "--reopen-trace=all"], 13, 0, True),
     # the same, the previous document's teardown paid on about:blank first (a forced GC): the new-tab-like repeat
     ("reopen-gc-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=3", "--reopen-trace=1", "--reopen-settle=gc"], 13, 0, True),
     # (2026-11-29, zero shifts) every document watched 30 s past its first chart paint (live updates, the countdown, the late
