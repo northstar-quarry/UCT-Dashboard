@@ -27,7 +27,7 @@ import pytest
 from api.services import member_series as ms
 
 GONE, STAYS = "member-series-gone-0001", "member-series-stays-0002"
-TABLES = ("member_series", "member_series_points")
+TABLES = ("member_series", "member_series_points", "member_series_keys")
 
 
 def at(day: str, hour: int = 22) -> datetime:
@@ -38,10 +38,16 @@ def at(day: str, hour: int = 22) -> datetime:
 def series_db(tmp_path, monkeypatch):
     path = tmp_path / "member_series.db"
     monkeypatch.setenv("MEMBER_SERIES_DB_PATH", str(path))
+    from cryptography.fernet import Fernet
+    monkeypatch.setenv("BROKER_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.delenv("BROKER_ENCRYPTION_ACTIVE_VERSION", raising=False)
     return path
 
 
 def _seed(uid: str) -> None:
+    import secrets
+    # I4 (2026-11-30): the member's own vendor key (encrypted) goes with the account too
+    ms.save_key(uid, "VENDOR", "k" + secrets.token_hex(12), host="data.example.com")
     ms.import_upload(uid, "UP", "date,value\n2026-11-02,1\n2026-11-03,2\n", now=at("2026-11-10"))
     ms.push_points(uid, "PUSHED", [{"date": "2026-11-04", "value": 3}], now=at("2026-11-10"))
     ms.connect_web(uid, "WEB", "https://example.com/v.json", fmt="json", value_field="v",
@@ -79,8 +85,8 @@ def test_deleting_an_account_erases_the_members_series_and_points_and_keeps_the_
     _seed(STAYS)
     before_stays = _rows(series_db, STAYS)
     # Non-vacuity: the seed reached both tables for both members, and the failure log is written.
-    assert _rows(series_db, GONE) == {"member_series": 3, "member_series_points": 4}
-    assert before_stays == {"member_series": 3, "member_series_points": 4}
+    assert _rows(series_db, GONE) == {"member_series": 3, "member_series_points": 4, "member_series_keys": 1}
+    assert before_stays == {"member_series": 3, "member_series_points": 4, "member_series_keys": 1}
     assert ms.describe(GONE, "WEB", now=at("2026-11-11")) is not None
     c = sqlite3.connect(series_db)
     assert c.execute("SELECT last_error FROM member_series WHERE user_id = ? AND name = 'WEB'",
@@ -95,9 +101,10 @@ def test_deleting_an_account_erases_the_members_series_and_points_and_keeps_the_
     member_errors = [e for e in report["errors"] if "member_series" in e]
     assert member_errors == [], member_errors
     stores = report["member_stores"]["stores"]
-    assert stores["member_series.db"]["rows_deleted"] == {"member_series": 3, "member_series_points": 4}
+    assert stores["member_series.db"]["rows_deleted"] == {"member_series": 3, "member_series_points": 4,
+                                                          "member_series_keys": 1}
 
-    assert _rows(series_db, GONE) == {"member_series": 0, "member_series_points": 0}
+    assert _rows(series_db, GONE) == {"member_series": 0, "member_series_points": 0, "member_series_keys": 0}
     assert _cells_naming(series_db, GONE) == []                 # no cell anywhere still names them
     assert _rows(series_db, STAYS) == before_stays              # the other member is untouched
     assert ms.build_bars(GONE, "MY:UP", "D", 5000, now=at("2026-11-11"))["bars"] == []
@@ -130,7 +137,7 @@ def test_a_fetch_in_flight_when_the_series_goes_writes_nothing_back(series_db):
         mse.purge_user(GONE)                                    # the deletion lands during the fetch
         return b'{"v": 9}'
     ms.refresh(GONE, "WEB", fetcher=erase_mid_fetch, now=at("2026-11-11"))
-    assert _rows(series_db, GONE) == {"member_series": 0, "member_series_points": 0}
+    assert _rows(series_db, GONE) == {"member_series": 0, "member_series_points": 0, "member_series_keys": 0}
 
     def fail_mid_fetch(url):
         ms.delete_series(STAYS, "WEB")
@@ -153,5 +160,5 @@ def test_a_series_store_this_pod_never_had_is_reported_absent_and_never_created(
     monkeypatch.setenv("MEMBER_SERIES_DB_PATH", str(nope))
     rep = mse._purge_live_store(mse.BY_NAME["member_series"], GONE)
     assert rep["ok"] is True and rep.get("absent") is True, rep
-    assert rep["rows_deleted"] == {"member_series": 0, "member_series_points": 0}
+    assert rep["rows_deleted"] == {"member_series": 0, "member_series_points": 0, "member_series_keys": 0}
     assert not nope.exists() and not nope.parent.exists()

@@ -4,6 +4,10 @@ Upload a CSV, connect a public CSV / JSON link (a Google Sheet published as CSV 
 delete. Every route acts as the ONE member the session resolves to (`get_current_user`); no route takes a member id.
 Points pushed from outside UCT arrive through the Personal API (`notebook_personal_api.py`, H2), not here. The
 series are read by a formula as ``sym('MY:<NAME>', close)`` through ``/api/bars`` (`api/routers/bars.py`).
+
+I4 (2026-11-30): ``/keys`` saves the member's own vendor API key (encrypted like broker secrets), lists them MASKED
+and deletes them; a link names a key by ``keyName`` and the server adds it to that link's requests. G14: the list
+also names the member's own-data series (``api/services/member_own_data.py``).
 """
 from __future__ import annotations
 
@@ -54,7 +58,31 @@ def _s(v: Any) -> Any:
 
 @router.get("")
 async def list_my_series(user: dict = Depends(get_current_user)):
-    return _no_store({"series": await _run(ms.list_series, user["id"])})
+    from api.services import member_own_data
+    # G14: and the series every member's journal, positions and alerts answer (names and words only, no values)
+    return _no_store({"series": await _run(ms.list_series, user["id"]), "ownData": member_own_data.catalog()})
+
+
+# ── I4: the member's own vendor keys. ⛔ A key goes IN and never comes back out: every answer is masked. ──
+
+@router.get("/keys")
+async def list_my_keys(user: dict = Depends(get_current_user)):
+    return _no_store({"keys": await _run(ms.list_keys, user["id"])})
+
+
+@router.post("/keys")
+async def save_my_key(request: Request, user: dict = Depends(get_current_user)):
+    b = await _body(request)
+    out = await _run(ms.save_key, user["id"], b.get("name"), b.get("key"), host=b.get("host"),
+                     placement=_s(b.get("placement")) or "query", param=_s(b.get("param")) or "apikey")
+    return _no_store({"key": out})
+
+
+@router.delete("/keys/{name}")
+async def delete_my_key(name: str, user: dict = Depends(get_current_user)):
+    if not await _run(ms.delete_key, user["id"], name):
+        raise HTTPException(status_code=404, detail="You have no saved key by that name.")
+    return _no_store({"deleted": True})
 
 
 @router.post("/upload")
@@ -71,7 +99,8 @@ async def link(request: Request, user: dict = Depends(get_current_user)):
     b = await _body(request)
     out = await _run(ms.connect_web, user["id"], b.get("name"), b.get("url"), fmt=_s(b.get("format")) or "csv",
                      date_field=_s(b.get("dateField")) or None, value_field=_s(b.get("valueField")) or None,
-                     json_path=_s(b.get("jsonPath")) or None, cadence=b.get("cadence"))
+                     json_path=_s(b.get("jsonPath")) or None, cadence=b.get("cadence"),
+                     key_name=_s(b.get("keyName")) or None)
     return _no_store(out)
 
 

@@ -94,8 +94,15 @@ def world(tmp_path, monkeypatch):
     minted = [owh.create(f"u{i}", "https://hooks.example.com/x", db_path=str(at),
                          resolver=lambda h: ["93.184.216.34"])["secret"] for i in range(2)]
 
-    return {"auth": str(auth), "at": str(at), "old_b": old_b, "old_n": old_n,
-            "new_b": new_b, "new_n": new_n, "webhook_secrets": minted}
+    # I4 (2026-11-30): a member's own vendor key, written by the product writer into member_series.db
+    from api.services import member_series as ms
+    msdb = tmp_path / "member_series.db"
+    monkeypatch.setenv("MEMBER_SERIES_DB_PATH", str(msdb))
+    vendor_key = "vk-" + Fernet.generate_key().decode()[:20]
+    ms.save_key("u0", "VENDOR", vendor_key, host="data.example.com")
+
+    return {"auth": str(auth), "at": str(at), "ms": str(msdb), "old_b": old_b, "old_n": old_n,
+            "new_b": new_b, "new_n": new_n, "webhook_secrets": minted, "vendor_key": vendor_key}
 
 
 def _rotate(monkeypatch, w, family):
@@ -131,7 +138,7 @@ def _values(path, table, col):
 
 
 def _broker_args(w, *extra):
-    return ["--family", "broker", "--db", w["auth"], "--db", w["at"], *extra]
+    return ["--family", "broker", "--db", w["auth"], "--db", w["at"], "--db", w["ms"], *extra]
 
 
 def _note_args(w, *extra):
@@ -147,7 +154,7 @@ def test_dry_run_is_default_and_changes_nothing(world, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert _digest(world["auth"], world["at"]) == before
     assert "dry run: nothing written" in out
-    assert "to-convert=7 failures=0 unknown-columns=0" in out   # 3 broker + 2 totp + 2 webhooks
+    assert "to-convert=8 failures=0 unknown-columns=0" in out   # 3 broker + 2 totp + 2 webhooks + 1 member key
 
 
 def test_dry_run_never_prints_secrets_or_keys(world, monkeypatch, capsys):
@@ -155,7 +162,7 @@ def test_dry_run_never_prints_secrets_or_keys(world, monkeypatch, capsys):
     tool.main(_broker_args(world))
     tool.main(_broker_args(world, "--apply"))
     out = capsys.readouterr().out
-    for s in SECRETS["broker"] + SECRETS["totp"] + world["webhook_secrets"]:
+    for s in SECRETS["broker"] + SECRETS["totp"] + world["webhook_secrets"] + [world["vendor_key"]]:
         assert s not in out
     for k in (world["old_b"], world["new_b"]):
         assert k not in out
@@ -171,7 +178,8 @@ def test_apply_converts_everything_and_values_roundtrip(world, monkeypatch, caps
 
     assert tool.main(_broker_args(world, "--apply")) == 0
     out = capsys.readouterr().out
-    assert "post-apply: rewritten=7 still-to-convert=0 active-failures=0" in out
+    assert "post-apply: rewritten=8 still-to-convert=0 active-failures=0" in out
+    assert all(v.startswith("v2:") for v in _values(world["ms"], "member_series_keys", "key_enc"))
 
     for table, col in (("j2_broker_users", "user_secret_enc"), ("user_totp", "secret_encrypted")):
         assert all(v.startswith("v2:") for v in _values(world["auth"], table, col))
@@ -189,6 +197,9 @@ def test_apply_converts_everything_and_values_roundtrip(world, monkeypatch, caps
     monkeypatch.delenv("BROKER_ENCRYPTION_KEYS_V1")
     assert [crypto_box.decrypt(v) for v in _values(world["auth"], "j2_broker_users",
                                                     "user_secret_enc")] == SECRETS["broker"]
+    # I4: the member's key is read back by its own reader, the same key
+    from api.services import member_series as ms
+    assert ms.key_auth("u0", "VENDOR").secret == world["vendor_key"]
     # The other family was not touched.
     assert _values(world["auth"], "j2_note_connectors", "token_enc") == note_before
 
@@ -285,7 +296,7 @@ def test_census_flags_uninventoried_ciphertext_column(world, monkeypatch, capsys
 
 def test_census_is_clean_on_the_real_schema(world):
     """No false positives on the product schema: only inventoried columns hold tokens."""
-    assert tool.census([world["auth"], world["at"]]) == []
+    assert tool.census([world["auth"], world["at"], world["ms"]]) == []
 
 
 def test_apply_refuses_when_an_inventoried_table_is_in_no_db(world, monkeypatch, capsys):
@@ -353,7 +364,7 @@ def test_inventory_columns_exist_in_product_ddl(world):
     from api.services.wisdom.core import private
     c = sqlite3.connect(":memory:")
     c.execute(private._DDL)
-    dbs = {"auth": world["auth"], "alert_taxonomy": world["at"]}
+    dbs = {"auth": world["auth"], "alert_taxonomy": world["at"], "member_series": world["ms"]}
     for col in tool.INVENTORY:
         conn = sqlite3.connect(dbs[col.db]) if col.db in dbs else c
         cols = [r[1] for r in conn.execute(f'PRAGMA table_info("{col.table}")')]
