@@ -133,6 +133,8 @@ const InspectBarPanel = lazy(() => import('./inspect/InspectBarPanel'))
 const BarComments = lazy(() => import('./comments/BarComments'))
 // ⭐⭐ H6 — why did a formula condition fire on a bar: loaded on demand, like Inspect a bar
 const WhyFiredPanel = lazy(() => import('./inspect/WhyFiredPanel'))
+// ⭐⭐ G2 — draw what you mean (marked bars to a rule): loaded on demand, like the two above
+const DrawRulePanel = lazy(() => import('./inspect/DrawRulePanel'))
 // ⭐ H11 / H14 — the refinement panel and the lesson, loaded when the draft's proofs are shown
 const ImprovementSuggestion = lazy(() => import('../proof/ImprovementSuggestion'))
 const TeachMe = lazy(() => import('../proof/TeachMePanel'))
@@ -1684,6 +1686,8 @@ export default function BuilderSheet({
     return marks.find((m) => m.symbol === sym && m.tf === tf && m.output === markOutput && String(m.t) === String(bar.t)) || null
   }, [bars, marks, sym, tf, markOutput])
   const onRemoveMark = useCallback((m) => setMarks((prev) => removeMark(prev, m)), [])
+  // ⭐⭐ G2 — the start view's "Mark the bars I mean" opens the editor with the draw panel open
+  const [drawOpen, setDrawOpen] = useState(false)
 
   /** ⭐⭐ P1 — THE TYPED READ-BACK, through the ONE gate, over EVERY output. */
   const intentRead = useMemo(() => (baseDraft
@@ -2670,6 +2674,12 @@ export default function BuilderSheet({
                   data-guide="builder.writeMyself" onClick={() => { writeMyself(); setBuildMode('formula') }}>
                   Write the formula myself →
                 </button>
+                {Array.isArray(bars) && bars.length > 0 ? (
+                  <button type="button" className={styles.writeLink} data-testid="start-draw"
+                    onClick={() => { writeMyself(); setBuildMode('formula'); setDrawOpen(true) }}>
+                    Mark the bars I mean, and get the rule →
+                  </button>
+                ) : null}
               </section>
             )}
 
@@ -2855,6 +2865,16 @@ export default function BuilderSheet({
           ) : null}
           {/* ⭐⭐ H5 — the member's marked bars, answered by THIS draft on every change */}
           <ExpectationsPanel check={markCheck} onRemove={onRemoveMark} />
+          {/* ⭐⭐ G2 — DRAW WHAT YOU MEAN: the member's marked bars to a formula rule, counted by the engine on this
+              chart, written into the formula field only on "Use this rule" (the same door as a typed formula). */}
+          {Array.isArray(bars) && bars.length > 0 ? (
+            <Suspense fallback={null}>
+              <DrawRulePanel key={drawOpen ? 'draw-open' : 'draw'} bars={bars} sym={sym} tf={tf} marks={marks}
+                output={markOutput} onMark={sym && tf ? onMark : null} onRemoveMark={onRemoveMark}
+                defaultOpen={drawOpen} replaces={!!(source && source.trim())}
+                onApply={(proposal) => acceptProposal(proposal)} />
+            </Suspense>
+          ) : null}
 
           {/* ── PLOT 1's OWN ACKNOWLEDGEMENT ─────────────────────────────────
               ⛔⛔ GATED AND WORDED ON PLOT 1's OWN VERDICT, NOT THE SHEET-WIDE
