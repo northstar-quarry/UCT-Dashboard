@@ -101,6 +101,42 @@ describe('the answer', () => {
   })
 })
 
+describe('two saved indicators with one name (live check 2026-11-30)', () => {
+  const A = { def_id: 'u_cccccccccccc', definition: doc('Oops Reversal', 'Oops Reversa') }
+  const B = { def_id: 'u_dddddddddddd', definition: doc('Oops Reversal', 'Oops Reversa', [{ key: 'value', style: 'line', label: 'Trigger' }, { key: 'ext', style: 'line', label: 'Extension %' }]) }
+  function twins(cells = {}) {
+    const asked = []
+    setDefinitionValueDeps({
+      readRows: async () => ({ ok: true, rows: [A, B] }),
+      readCatalog: async () => ({ ok: true, columns: [
+        { key: `ind:${A.def_id}.value`, label: 'Oops Reversal (saved Nov 3, 2026)', def_id: A.def_id, indicator: 'Oops Reversal (saved Nov 3, 2026)', output: null },
+        { key: `ind:${B.def_id}.value`, label: 'Oops Reversal (saved Nov 20, 2026): Trigger', def_id: B.def_id, indicator: 'Oops Reversal (saved Nov 20, 2026)', output: 'Trigger' },
+        { key: `ind:${B.def_id}.ext`, label: 'Oops Reversal (saved Nov 20, 2026): Extension %', def_id: B.def_id, indicator: 'Oops Reversal (saved Nov 20, 2026)', output: 'Extension %' },
+      ] }),
+      readColumns: async (keys, sym) => { asked.push(keys); return Object.fromEntries(keys.map((k) => [k, { label: k, cells: { [sym]: cells[k] } }])) },
+      proofWords: async () => null,
+    })
+    return asked
+  }
+
+  it('the refusal lists the names the catalog shows, so the member can say which one', async () => {
+    const asked = twins()
+    expect(await answerValue({ indicator: 'Oops Reversal', ticker: 'NVDA' }))
+      .toBe(REFUSALS.ambiguous('Oops Reversal', ['Oops Reversal (saved Nov 3, 2026)', 'Oops Reversal (saved Nov 20, 2026)']))
+    expect(asked).toEqual([])
+  })
+
+  it('the shown name picks one, and each output reads by its own label', async () => {
+    const asked = twins({ [`ind:${B.def_id}.ext`]: { state: 'value', value: 4.2, t: '2026-11-27' } })
+    const a = await answerValue({ indicator: 'oops reversal (saved Nov 20, 2026)', ticker: 'NVDA' })
+    expect(asked).toEqual([[`ind:${B.def_id}.value`, `ind:${B.def_id}.ext`]])
+    const lines = a.text.split('\n')
+    expect(lines[0]).toBe('Your “Oops Reversal (saved Nov 20, 2026)” on NVDA, on the newest closed daily bar:')
+    expect(lines[1].startsWith('• Trigger: ')).toBe(true)
+    expect(lines[2]).toBe('• Extension %: 4.20 (on the 2026-11-27 close).')
+  })
+})
+
 describe('the capability', () => {
   it('is a read offered on every page, for the planner only (no instant-path claim)', () => {
     registerDefinitionValueCapability()
