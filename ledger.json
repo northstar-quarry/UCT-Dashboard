@@ -23824,6 +23824,41 @@
     "ALX",
     "STLD"
    ]
+  },
+  {
+   "id": "cloud/46428616303-1/ACT-scangrid",
+   "at": "2026-11-30T13:40:53+00:00",
+   "source": "cloud",
+   "tickers": [
+    "IMAX",
+    "DX",
+    "EXPD",
+    "MFIC",
+    "MTRN",
+    "FWRG",
+    "PHG",
+    "TTWO",
+    "ICUI",
+    "GSK",
+    "RPRX",
+    "CCSI",
+    "DEA"
+   ],
+   "reused": [
+    "IMAX",
+    "DX",
+    "EXPD",
+    "MFIC",
+    "MTRN",
+    "FWRG",
+    "PHG",
+    "TTWO",
+    "ICUI",
+    "GSK",
+    "RPRX",
+    "CCSI",
+    "DEA"
+   ]
   }
  ]
 }
