@@ -27024,6 +27024,76 @@
     "ASTH",
     "AAPG"
    ]
+  },
+  {
+   "id": "cloud/46524759516-1/ACT-pageswitch",
+   "at": "2026-11-30T22:17:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PLNT",
+    "AMRZ",
+    "KDK",
+    "SU",
+    "BEPC",
+    "PNW",
+    "TEX",
+    "RDNT",
+    "BCML",
+    "USAC",
+    "LINE",
+    "CDZI",
+    "MLR"
+   ],
+   "reused": [
+    "PLNT",
+    "AMRZ",
+    "KDK",
+    "SU",
+    "BEPC",
+    "PNW",
+    "TEX",
+    "RDNT",
+    "BCML",
+    "USAC",
+    "LINE",
+    "CDZI",
+    "MLR"
+   ]
+  },
+  {
+   "id": "cloud/46524759516-1/ACT-score-m1",
+   "at": "2026-11-30T22:17:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RPM",
+    "TRGP",
+    "STRO",
+    "FBP",
+    "EQX",
+    "CVLG",
+    "SSII",
+    "HYLN",
+    "TPB",
+    "KLC",
+    "EVCM",
+    "TRV",
+    "VMD"
+   ],
+   "reused": [
+    "RPM",
+    "TRGP",
+    "STRO",
+    "FBP",
+    "EQX",
+    "CVLG",
+    "SSII",
+    "HYLN",
+    "TPB",
+    "KLC",
+    "EVCM",
+    "TRV",
+    "VMD"
+   ]
   }
  ]
 }
