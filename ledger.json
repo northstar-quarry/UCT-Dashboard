@@ -25999,6 +25999,76 @@
     "PANL",
     "LVWR"
    ]
+  },
+  {
+   "id": "cloud/46487616057-1/ACT-pageswitch",
+   "at": "2026-11-30T18:49:10+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ECO",
+    "DLTR",
+    "CRML",
+    "CGNT",
+    "PSNY",
+    "BHF",
+    "HSY",
+    "EXLS",
+    "DHI",
+    "BANR",
+    "PUMP",
+    "STZ",
+    "NAGE"
+   ],
+   "reused": [
+    "ECO",
+    "DLTR",
+    "CRML",
+    "CGNT",
+    "PSNY",
+    "BHF",
+    "HSY",
+    "EXLS",
+    "DHI",
+    "BANR",
+    "PUMP",
+    "STZ",
+    "NAGE"
+   ]
+  },
+  {
+   "id": "cloud/46487616057-1/ACT-pageswitch-heap",
+   "at": "2026-11-30T18:49:10+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SPRY",
+    "RGC",
+    "ECL",
+    "CFG",
+    "CCO",
+    "APP",
+    "LUCK",
+    "KN",
+    "FRT",
+    "ADSE",
+    "ZION",
+    "LUMN",
+    "DUOL"
+   ],
+   "reused": [
+    "SPRY",
+    "RGC",
+    "ECL",
+    "CFG",
+    "CCO",
+    "APP",
+    "LUCK",
+    "KN",
+    "FRT",
+    "ADSE",
+    "ZION",
+    "LUMN",
+    "DUOL"
+   ]
   }
  ]
 }
