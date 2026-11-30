@@ -1033,10 +1033,19 @@ def _put_budgeted(bars_sqlite, sym: str, tf: str, rows: list, t0: float) -> None
     write. NEVER deferred: a repair runs because a member is looking (1m) or the ticker is uncovered until it lands,
     and coverage flips only after every slice is in."""
     from api.services import rth_write_budget as rth
-    for part in rth.chunks(rows):
-        with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(t0):
-            bars_sqlite.put_bars(sym, tf, part)
-        rth.rest()
+    parts = rth.chunks(rows)
+    acc = {} if len(parts) > 1 else None        # slices bump `rev` only; ONE history bump (review of #3461, F2)
+    try:
+        for part in parts:
+            with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(t0):
+                if acc is None:
+                    bars_sqlite.put_bars(sym, tf, part)
+                else:
+                    bars_sqlite.put_bars(sym, tf, part, history_acc=acc)
+            rth.rest()
+    finally:
+        if acc:
+            bars_sqlite.bump_history_once(acc)
 
 
 def _fetch(sym: str, mult: int, frm, to) -> list[dict]:

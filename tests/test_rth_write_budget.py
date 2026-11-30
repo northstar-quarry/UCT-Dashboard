@@ -65,9 +65,12 @@ def test_the_merge_holds_less_and_rests_more_in_session(monkeypatch):
     assert rth.merge_rest(0.3, 0.1) == 0.1                      # data_sync's own min(held, cap)
     monkeypatch.setattr(rth, "TEST_SESSION", True)
     assert rth.merge_chunk_budget_s(0.5) == 0.2
-    assert rth.merge_rest(0.01, 0.1) == 0.25                    # at least 0.25 s
+    assert rth.merge_rest(0.01, 0.1) == pytest.approx(0.03)     # a quick chunk rests in proportion only (F1)
+    assert rth.merge_rest(0.06, 0.1) == 0.25                    # a chunk over 50 ms rests at least 0.25 s
     assert rth.merge_rest(0.2, 0.1) == pytest.approx(0.6)       # three times the hold
     assert rth.merge_rest(2.0, 0.1) == 1.0                      # at most 1 s
+    assert rth.merge_rest(0.2, 0.1, rested_s=rth.MERGE_REST_BUDGET_S) == 0.1    # the run's rest budget is spent
+    assert rth.merge_rest(0.2, 0.1, rested_s=rth.MERGE_REST_BUDGET_S - 0.05) == pytest.approx(0.05)
 
 
 @pytest.fixture
@@ -116,8 +119,13 @@ def _bars(n):
     return [{"t": t0 + 60 * i, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1} for i in range(n)]
 
 
-def _deepfill(n_missing):
-    put = MagicMock()
+def _deepfill(n_missing, fold=False):
+    def _fold(*a, history_acc=None, **k):     # as the real put_bars: a slice folds its history change in
+        if fold and history_acc is not None:
+            history_acc.setdefault("hist", {})[("ARES", "15")] = 1
+        return len(a[2])
+
+    put = MagicMock(side_effect=_fold)
     with patch.object(bars_fetch, "_fetch_intraday", return_value=_bars(n_missing)), \
          patch.object(bars_fetch, "_is_intraday_stale", return_value=False), \
          patch.object(bars_fetch._sqlite, "get_bars_since", return_value=[]), \
@@ -178,7 +186,7 @@ def test_the_store_caps_its_wal_file_at_64mb(tmp_path, monkeypatch):
 
 
 # ── the R2 merge and the repairs, under the budget ─────────────────────────────────────────────────────────────────
-def test_in_session_the_merge_rests_at_least_a_quarter_second_between_chunks(tmp_path, monkeypatch):
+def test_in_session_the_merge_rests_between_chunks(tmp_path, monkeypatch):
     from api.services import data_sync
     from tests.test_data_sync_delta_skip_unchanged import _setup
     naps = []
@@ -187,7 +195,7 @@ def test_in_session_the_merge_rests_at_least_a_quarter_second_between_chunks(tmp
     monkeypatch.setattr(rth, "TEST_SESSION", True)
     local, snap = _setup(tmp_path)
     data_sync._merge_ohlcv_from(snap, local_db=local)
-    assert len(naps) == 2 and all(0.25 <= s <= 1.0 for s in naps), naps
+    assert len(naps) == 2 and all(0 < s <= 1.0 for s in naps), naps
 
 
 def test_in_session_a_locked_adoption_pass_still_does_not_rest(tmp_path, monkeypatch):
@@ -208,8 +216,153 @@ def test_a_repair_writes_in_slices_in_session_and_never_defers(queue, monkeypatc
     from api.services import bars_live_store as bls
     monkeypatch.setattr(rth, "TEST_SESSION", session)
     monkeypatch.setattr(rth.time, "sleep", lambda s: None)
-    sizes = []
-    fake = type("S", (), {"put_bars": staticmethod(lambda sym, tf, rows: sizes.append(len(rows)))})
+    sizes, bumps = [], []
+
+    def put(sym, tf, rows, history_acc=None):
+        sizes.append(len(rows))
+        if history_acc is not None:
+            history_acc.setdefault("hist", {})[(sym, tf)] = 1
+
+    fake = type("S", (), {"put_bars": staticmethod(put),
+                          "bump_history_once": staticmethod(lambda acc: bumps.append(dict(acc)) or 1)})
     bls._put_budgeted(fake, "NA", "1", _bars(4500), time.time())
     assert sizes == want
+    assert len(bumps) == (1 if session else 0)          # one history bump for a sliced repair, none for one write
     assert rth.pending() == 0
+
+
+# ── review of #3461 ────────────────────────────────────────────────────────────────────────────────────────────────
+def test_f1_one_heavy_pair_does_not_pin_the_merge_at_one_pair_per_chunk(tmp_path, monkeypatch):
+    """64 pairs, the first one heavy (0.3 s): the chunk size halves once and grows back, and the run's rests are about
+    the heavy chunk's own plus a proportional sliver per quick chunk, not a flat 0.25 s floor per chunk."""
+    from api.services import data_sync
+    from tests.test_data_sync_delta_skip_unchanged import _db
+    local, snap = str(tmp_path / "bars.db"), str(tmp_path / "delta.db")
+    _db(local, [])
+    _db(snap, [(f"T{i:02d}", "D", 100, 10, 100) for i in range(64)])
+    clock = [1000.0]
+    naps = []
+    monkeypatch.setattr(data_sync.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(data_sync.time, "sleep", lambda s: naps.append(s) or clock.__setitem__(0, clock[0] + s))
+    real = data_sync._merge_pair
+
+    def timed(conn, ticker, tf):
+        clock[0] += 0.3 if ticker == "T00" else 0.001
+        return real(conn, ticker, tf)
+
+    monkeypatch.setattr(data_sync, "_merge_pair", timed)
+    monkeypatch.setattr(data_sync, "_MERGE_CHUNK_PAIRS", 8)
+    monkeypatch.setattr(rth, "TEST_SESSION", True)
+    data_sync._merge_ohlcv_from(snap, local_db=local)
+    chunks = len(naps) + 1
+    assert chunks <= 10, chunks                # 8 (heavy) -> 4 -> back to 8: ~9 chunks; pinned at 4 it would be 15
+    assert naps[0] == pytest.approx(0.921)     # the heavy chunk: 3x its hold
+    assert sum(naps[1:]) < 0.5, naps           # quick chunks: proportional, no 0.25 s floor each
+
+
+def _day(d):
+    return {"t": f"2025-10-{d:02d}", "o": 10, "h": 11, "l": 9, "c": 10, "v": 100}
+
+
+def test_f2_a_sliced_write_makes_one_additive_history_bump(tmp_path, monkeypatch):
+    """Three slices filling holes in held history: ONE history bump, `history_changed_since` still the rev a client
+    held before the fill, kind "additive", `history_changed_from` the oldest filled key. Per-slice bumps would move
+    `since` past that client after the second slice."""
+    monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
+    bars_sqlite.bump_db_epoch()
+    try:
+        bars_sqlite.init_db()
+        days = [d for d in range(1, 31) if datetime(2025, 10, d).weekday() < 5]      # October: no holiday
+        keep = [d for i, d in enumerate(days) if i % 2 == 0]
+        holes = [d for i, d in enumerate(days) if i % 2 == 1][:6]
+        tail = {"t": "2026-11-27", "o": 10, "h": 11, "l": 9, "c": 10, "v": 100}
+        bars_sqlite.put_bars("AAA", "D", [_day(d) for d in keep] + [tail], date_tf=True)
+        h0 = bars_sqlite.series_meta("AAA", "D")["history_rev"]
+        acc = {}
+        for part in (holes[0:2], holes[2:4], holes[4:6]):
+            bars_sqlite.put_bars("AAA", "D", [_day(d) for d in part], date_tf=True, history_acc=acc)
+            assert bars_sqlite.series_meta("AAA", "D")["history_rev"] == h0      # slices never move history
+        assert bars_sqlite.bump_history_once(acc) == 1
+        assert bars_sqlite.series_meta("AAA", "D")["history_rev"] > h0
+        row = bars_sqlite._conn().execute("SELECT history_changed_from, history_changed_since, history_change_kind "
+                                          "FROM series_meta WHERE ticker='AAA' AND tf='D'").fetchone()
+        assert row[0] == int(f"202510{holes[0]:02d}")
+        assert row[1] == h0
+        assert row[2] == "additive"
+        assert bars_sqlite.bump_history_once(acc) == 0                            # spent: nothing twice
+    finally:
+        bars_sqlite.bump_db_epoch()
+
+
+def test_f2_deepfill_uses_one_history_bump_only_when_it_slices(queue, monkeypatch):
+    monkeypatch.setattr(rth.time, "sleep", lambda s: None)
+    bumps = []
+    monkeypatch.setattr(bars_fetch._sqlite, "bump_history_once", lambda acc: bumps.append(dict(acc)) or 1)
+    monkeypatch.setattr(rth, "TEST_SESSION", True)
+    _, put = _deepfill(4500, fold=True)
+    assert all(c.kwargs.get("history_acc") is not None for c in put.call_args_list) and len(bumps) == 1
+    bumps.clear()
+    monkeypatch.setattr(rth, "TEST_SESSION", False)
+    _, put = _deepfill(4500)
+    assert put.call_args_list[0].kwargs.get("history_acc") is None and bumps == []
+
+
+def test_f3_a_failing_job_backs_off_then_parks_and_is_never_deleted(queue, monkeypatch, caplog):
+    import logging
+    caplog.set_level(logging.WARNING)
+    monkeypatch.setattr(rth, "TEST_SESSION", False)
+    calls = []
+
+    def boom(t, tf, arg):
+        calls.append(t)
+        raise RuntimeError("provider down")
+
+    rth.register("deepfill", boom)
+    rth.defer("deepfill", "NA", "5", 1152)
+    t = 10_000.0
+    rth.run_deferred_now(now=t)                     # try 1 fails
+    rth.run_deferred_now(now=t + 10)                # inside the 30 s backoff: not tried
+    assert calls == ["NA"]
+    t += 31
+    rth.run_deferred_now(now=t)                     # try 2
+    rth.run_deferred_now(now=t + 200)               # inside 5 min: not tried
+    assert len(calls) == 2
+    for _ in range(rth.PARK_AFTER - 2):
+        t += 3601
+        rth.run_deferred_now(now=t)
+    assert len(calls) == rth.PARK_AFTER
+    assert rth.pending() == 0 and rth.parked() == 1             # parked, kept
+    t += 10 * 3600
+    rth.run_deferred_now(now=t)
+    assert len(calls) == rth.PARK_AFTER                         # never retried once parked
+    assert any("PARKED after" in r.getMessage() for r in caplog.records)
+    c = sqlite3.connect(str(queue))
+    assert c.execute("SELECT attempts, parked FROM rth_deferred").fetchall() == [(rth.PARK_AFTER, 1)]
+    c.close()
+
+
+def test_f1_the_merge_spends_its_rest_budget_once_per_run(tmp_path, monkeypatch):
+    """Every chunk heavy: the first rest is cut to what is left of the run's rest budget, every later one falls back to
+    data_sync's own min(held, cap): the merge passes what it has rested so far."""
+    from api.services import data_sync
+    from tests.test_data_sync_delta_skip_unchanged import _db
+    local, snap = str(tmp_path / "bars.db"), str(tmp_path / "delta.db")
+    _db(local, [])
+    _db(snap, [(f"T{i:02d}", "D", 100, 10, 100) for i in range(4)])
+    clock = [1000.0]
+    naps = []
+    monkeypatch.setattr(data_sync.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(data_sync.time, "sleep", lambda s: naps.append(s) or clock.__setitem__(0, clock[0] + s))
+    real = data_sync._merge_pair
+
+    def heavy(conn, ticker, tf):
+        clock[0] += 0.3
+        return real(conn, ticker, tf)
+
+    monkeypatch.setattr(data_sync, "_merge_pair", heavy)
+    monkeypatch.setattr(data_sync, "_MERGE_CHUNK_PAIRS", 1)
+    monkeypatch.setattr(rth, "MERGE_REST_BUDGET_S", 0.05)
+    monkeypatch.setattr(rth, "TEST_SESSION", True)
+    data_sync._merge_ohlcv_from(snap, local_db=local)
+    assert naps[0] == pytest.approx(0.05)
+    assert naps[1:] == [pytest.approx(data_sync._MERGE_YIELD_MAX_S)] * 2

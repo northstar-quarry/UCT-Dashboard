@@ -95,12 +95,23 @@ def merge_chunk_budget_s(default: float, now: Optional[datetime] = None) -> floa
     return min(default, MERGE_CHUNK_BUDGET_S) if in_session(now) else default
 
 
-def merge_rest(held_s: float, default_cap: float, now: Optional[datetime] = None) -> float:
-    """Seconds the R2 merge rests after a chunk that held the write lock `held_s`: outside the session data_sync's own
-    `min(held, cap)`; inside it three times the hold, at least 0.25 s and at most 1 s."""
-    if not in_session(now):
+#: In session, at most this much rest in all per merge run: past it the merge rests data_sync's own `min(held, cap)`.
+MERGE_REST_BUDGET_S = float(os.environ.get("BARS_RTH_MERGE_REST_BUDGET_S", "120"))
+#: A chunk that held the lock at least this long earns the 0.25 s floor; a quicker one rests in proportion only.
+MERGE_REST_FLOOR_AFTER_S = 0.05
+
+
+def merge_rest(held_s: float, default_cap: float, now: Optional[datetime] = None, rested_s: float = 0.0) -> float:
+    """Seconds the R2 merge rests after a chunk that held the write lock `held_s`. Outside the session: data_sync's
+    own `min(held, cap)`. Inside it: three times the hold, at most 1 s, at least 0.25 s only after a chunk that held
+    more than MERGE_REST_FLOOR_AFTER_S (review of #3461, F1: a flat floor on every chunk made a 20k-pair merge rest
+    ~83 min), and never more than MERGE_REST_BUDGET_S in one run (`rested_s` = what it has rested so far)."""
+    if not in_session(now) or rested_s >= MERGE_REST_BUDGET_S:
         return min(held_s, default_cap)
-    return min(max(3.0 * held_s, 0.25), 1.0)
+    rest_s = min(3.0 * held_s, 1.0)
+    if held_s > MERGE_REST_FLOOR_AFTER_S:
+        rest_s = max(rest_s, 0.25)
+    return min(rest_s, MERGE_REST_BUDGET_S - rested_s)
 
 
 # ── deferred work: PERSISTED, run after the session on one leader thread ───────────────────────────────────────────
@@ -114,7 +125,17 @@ _dlock = threading.Lock()
 _runner: Optional[threading.Thread] = None
 _stats = {"deferred": 0, "ran": 0, "failed": 0, "deduped": 0}
 _DDL = ("CREATE TABLE IF NOT EXISTS rth_deferred (kind TEXT NOT NULL, ticker TEXT NOT NULL, tf TEXT NOT NULL, "
-        "arg INTEGER NOT NULL, queued_at REAL NOT NULL, PRIMARY KEY (kind, ticker, tf))")
+        "arg INTEGER NOT NULL, queued_at REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_try REAL, "
+        "parked INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, ticker, tf))")
+#: A failing job waits this long before its next try, by how many tries it has failed (review of #3461, F3: a
+#: failing job retried every 30 s all night). After PARK_AFTER failures it is PARKED: kept, logged, never retried by
+#: the drain and never deleted (`status()` counts it; clear it by hand once its cause is fixed).
+BACKOFF_S = (30.0, 300.0, 3600.0)
+PARK_AFTER = int(os.environ.get("BARS_RTH_DEFERRED_PARK_AFTER", "6"))
+
+
+def _backoff_s(attempts: int) -> float:
+    return BACKOFF_S[min(max(attempts, 1), len(BACKOFF_S)) - 1]
 
 
 def _db_path() -> str:
@@ -172,7 +193,7 @@ def pending() -> int:
     try:
         c = _conn()
         try:
-            return int(c.execute("SELECT COUNT(*) FROM rth_deferred").fetchone()[0])
+            return int(c.execute("SELECT COUNT(*) FROM rth_deferred WHERE parked = 0").fetchone()[0])
         finally:
             c.close()
     except Exception:  # noqa: BLE001
@@ -184,7 +205,7 @@ def _runnable() -> int:
     try:
         c = _conn()
         try:
-            kinds = [k for (k,) in c.execute("SELECT DISTINCT kind FROM rth_deferred")]
+            kinds = [k for (k,) in c.execute("SELECT DISTINCT kind FROM rth_deferred WHERE parked = 0")]
         finally:
             c.close()
     except Exception:  # noqa: BLE001
@@ -192,31 +213,61 @@ def _runnable() -> int:
     return sum(1 for k in kinds if k in _handlers)
 
 
+def parked() -> int:
+    try:
+        c = _conn()
+        try:
+            return int(c.execute("SELECT COUNT(*) FROM rth_deferred WHERE parked = 1").fetchone()[0])
+        finally:
+            c.close()
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def status() -> dict:
-    return {"enabled": ENABLED, "in_session": in_session(), "pending": pending(), **_stats,
+    return {"enabled": ENABLED, "in_session": in_session(), "pending": pending(), "parked": parked(), **_stats,
             "row_chunk": ROW_CHUNK, "defer_rows": DEFER_ROWS}
 
 
-def run_deferred_now() -> int:
-    """Run every queued job whose kind has a handler, oldest first, each row deleted only after it ran (a failure
-    leaves it queued for the next pass). The after-session thread's body; also a test seam. Returns how many ran."""
+def run_deferred_now(now: Optional[float] = None) -> int:
+    """Run every queued, unparked job whose kind has a handler and whose backoff has passed, oldest first. A job's row
+    is deleted only after it ran; a failure counts an attempt and waits its backoff, and after PARK_AFTER failures the
+    row is parked (kept, logged, never retried here). The after-session thread's body; also a test seam."""
+    now = time.time() if now is None else now
     c = _conn()
     try:
-        jobs = c.execute("SELECT kind, ticker, tf, arg FROM rth_deferred ORDER BY queued_at").fetchall()
+        jobs = c.execute("SELECT kind, ticker, tf, arg, attempts, last_try FROM rth_deferred WHERE parked = 0 "
+                         "ORDER BY queued_at").fetchall()
     finally:
         c.close()
     n = 0
-    for kind, ticker, tf, arg in jobs:
+    for kind, ticker, tf, arg, attempts, last_try in jobs:
         if in_session():
             break                      # the session came back (a restart near the open): wait for the next close
         fn = _handlers.get(kind)
         if fn is None:
             continue
+        if attempts and last_try is not None and now < last_try + _backoff_s(attempts):
+            continue
         try:
             fn(ticker, tf, int(arg))
         except Exception as e:  # noqa: BLE001 - one job never stops the rest; it stays queued
             _stats["failed"] += 1
-            _log.warning("[rth-budget] deferred %s %s tf=%s failed: %s", kind, ticker, tf, e)
+            tries = int(attempts or 0) + 1
+            park = tries >= PARK_AFTER
+            c = _conn()
+            try:
+                c.execute("UPDATE rth_deferred SET attempts=?, last_try=?, parked=? WHERE kind=? AND ticker=? AND tf=?",
+                          (tries, now, 1 if park else 0, kind, ticker, tf))
+                c.commit()
+            finally:
+                c.close()
+            if park:
+                _log.warning("[rth-budget] deferred %s %s tf=%s PARKED after %d failed tries (kept, not retried): %s",
+                             kind, ticker, tf, tries, e)
+            else:
+                _log.warning("[rth-budget] deferred %s %s tf=%s failed (try %d, next in %.0fs): %s",
+                             kind, ticker, tf, tries, _backoff_s(tries), e)
             continue
         c = _conn()
         try:
@@ -232,14 +283,12 @@ def run_deferred_now() -> int:
 
 
 def _run_after_session() -> None:
-    failures = 0
     while True:
         if not in_session():
             try:
                 run_deferred_now()
-            except Exception as e:  # noqa: BLE001
-                failures += 1
+            except Exception as e:  # noqa: BLE001 - the store of the queue itself; try again next pass
                 _log.warning("[rth-budget] deferred pass failed: %s", e)
-            if not _runnable() or failures > 20:
+            if not _runnable():
                 return
         time.sleep(30)

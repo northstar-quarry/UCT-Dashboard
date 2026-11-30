@@ -395,10 +395,17 @@ def _deepfill_once(ticker: str, tf: str, bars: int) -> int:
         if _rth.should_defer(len(missing)):
             _rth.defer("deepfill", ticker_up, tf, int(bars))
             return 0
-        for _part in _rth.chunks(missing):
-            with _provider_write(_t0):
-                _sqlite.put_bars(ticker_up, tf, _part, date_tf=False)
-            _rth.rest()
+        _parts = _rth.chunks(missing)
+        # Slices bump `rev` only; ONE history bump for the whole fill (review of #3461, F2), even when a slice fails.
+        _acc = {} if len(_parts) > 1 else None
+        try:
+            for _part in _parts:
+                with _provider_write(_t0):
+                    _sqlite.put_bars(ticker_up, tf, _part, date_tf=False, history_acc=_acc)
+                _rth.rest()
+        finally:
+            if _acc:
+                _sqlite.bump_history_once(_acc)
         _record_full_cover(ticker_up, tf, fetched, _t0)
         cache.delete_prefix(f"bars_{ticker_up}_{tf}_")  # bust stale gappy payloads
     else:
