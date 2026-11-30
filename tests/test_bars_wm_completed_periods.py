@@ -34,9 +34,46 @@ def test_a_stale_completed_week_behind_the_tail_is_served_as_the_daily_resample(
     got = {r[0]: r for r in rows}
     for key in (20261113, 20261120):
         assert got[key][4] == pytest.approx(want[key]["c"]) and got[key][5] == want[key]["v"]
-    # SERVED only: the stored rows are not rewritten by the read path for those completed weeks
-    held = {r[0]: r for r in bars_sqlite.get_bars("AAA", "W", 400)}
-    assert held[20261113][5] == int(want[20261113]["v"] * 0.2)
+
+
+def _wait_stored(sym, tf, key, v, timeout=5.0):
+    import time
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        r = {x[0]: x for x in bars_sqlite.get_bars(sym, tf, 400)}.get(key)
+        if r is not None and r[5] == v:
+            return r
+        time.sleep(0.05)
+    return {x[0]: x for x in bars_sqlite.get_bars(sym, tf, 400)}.get(key)
+
+
+def test_F1_the_corrected_completed_week_is_written_history_rev_moves_and_the_undo_restores(store, monkeypatch, clock):
+    clock(2026, 11, 28, 12, 0)
+    daily, derived, stored = _seed_through("W", FRI, monkeypatch)
+    want = {int(p["t"].replace("-", "")): p for p in derived}
+    _partialize("AAA", "W", 20261113)
+    partial = {x[0]: x for x in bars_sqlite.get_bars("AAA", "W", 400)}[20261113]
+    h0 = bars_sqlite.series_meta("AAA", "W")["history_rev"]
+    _overlay("W")
+    got = _wait_stored("AAA", "W", 20261113, want[20261113]["v"])
+    assert got[4] == pytest.approx(want[20261113]["c"]) and got[5] == want[20261113]["v"]
+    assert bars_sqlite.series_meta("AAA", "W")["history_rev"] > h0
+    u = bars_fetch.wm_undo("AAA", "W")
+    assert u["restored"] >= 1
+    assert {x[0]: x for x in bars_sqlite.get_bars("AAA", "W", 400)}[20261113] == partial
+
+
+def test_F1_an_unchanged_completed_period_is_not_written(store, monkeypatch, clock):
+    clock(2026, 11, 28, 12, 0)
+    daily, derived, stored = _seed_through("W", FRI, monkeypatch)
+    writes = []
+    real = bars_fetch._wm_write
+    monkeypatch.setattr(bars_fetch, "_wm_write",
+                        lambda t, tf, todo, pre: writes.append((todo, pre)) or real(t, tf, todo, pre))
+    _overlay("W")
+    import time
+    time.sleep(0.3)
+    assert all(not pre for _todo, pre in writes)              # no completed period behind the tail rewritten
 
 
 def test_a_week_the_daily_does_not_fully_cover_keeps_the_stored_row(store, monkeypatch, clock):
