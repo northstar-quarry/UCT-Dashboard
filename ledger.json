@@ -21001,6 +21001,56 @@
     "CRWD",
     "YPF"
    ]
+  },
+  {
+   "id": "cloud/46327523166-1/COV-def-dd-arrows",
+   "at": "2026-11-30T00:13:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CNS",
+    "FFIV",
+    "NET",
+    "GRND",
+    "CRS",
+    "ES",
+    "FLNC",
+    "ASTS",
+    "CVCO",
+    "ENR",
+    "LEA",
+    "RKT",
+    "CRK"
+   ],
+   "reused": [
+    "CNS",
+    "FFIV",
+    "NET",
+    "GRND",
+    "CRS",
+    "ES",
+    "FLNC",
+    "ASTS",
+    "CVCO",
+    "ENR",
+    "LEA",
+    "RKT",
+    "CRK"
+   ]
+  },
+  {
+   "id": "cloud/46327523166-1/COV-def-tabs",
+   "at": "2026-11-30T00:13:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "STC",
+    "ELF",
+    "NOVT"
+   ],
+   "reused": [
+    "STC",
+    "ELF",
+    "NOVT"
+   ]
   }
  ]
 }
