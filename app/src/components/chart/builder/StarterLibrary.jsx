@@ -37,13 +37,17 @@
 // holds.
 
 import { withoutGuardIds } from '../engine/ast/guardIdText'
-import { useMemo, useState } from 'react'
+import { Suspense, lazy, useMemo, useState } from 'react'
 import UIcon from '../../ui/UIcon'
+import { starterCredit } from '../house/traderTemplates'
 import { SETUP_GROUPS } from '../../../constants/setupGroups'
 import { parseFormula, astHash } from '../engine/ast/parse'
 import { sentenceFor } from '../engine/ast/sentence'
 import CATALOG from '../engine/ast/starterScans.json'
 import styles from './StarterLibrary.module.css'
+
+// ⭐ H14 — each starter's lesson, clause by clause from its own tree (lazy: the sentence writer it brings)
+const TeachMe = lazy(() => import('../proof/TeachMePanel'))
 
 /**
  * One walk of the TAXONOMY producing every answer this module gives.
@@ -178,10 +182,15 @@ export default function StarterLibrary({ onPick = null, activeSource = '' }) {
                     {withoutGuardIds(entry.sentence)}
                   </span>
                   <code className={styles.cardSource}>{entry.source}</code>
+                  {/* ⭐ H14 — a credited trader template: the firm's setup by its own name, family and grounding */}
+                  <span className={styles.cardSentence} data-testid="starter-credit">
+                    {starterCredit(entry.setup, (CATALOG.starters || {})[entry.setup], SETUP_GROUPS)}
+                  </span>
                   <span className={styles.cardAction}>
                     <UIcon name="edit" size={13} />Open it and edit
                   </span>
                 </button>
+                <Suspense fallback={null}><TeachMe tree={entry.ast} name={entry.setup} /></Suspense>
               </li>
             ))}
           </ul>

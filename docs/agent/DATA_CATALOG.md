@@ -107,7 +107,7 @@ Econ series use the econ registry's own rail: GREEN (public domain) is A, and an
 ### 3.5 `ai_use`, per source and per field
 
 `policy.AI_USE[(vendor, data_class) | ("uct", family)]` is `none`, `shape` or `values`.
-- **Every entry is `none` today. A missing entry is `none`.**
+- **The two fundamentals pairs, `("fmp", "fundamentals")` and `("sec_edgar", "fundamentals")`, are now `values` (ADR-005's amendment of 2026-11-29, each with AI authority: `catalog.ai_authority`); every other entry is `none`. A missing entry is `none`.**
 - A field's `model` is stamped by `project_for_model` from its source. Builders cannot set it.
 - A handle's level is the minimum over every field, filter and sort that shaped it (D3; executor S2a).
 - The levels map to the browser's frozen `MODEL_PROJECTIONS`: `none` → `none`, `shape` → `shape`, `values` → `full`.

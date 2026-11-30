@@ -78,6 +78,11 @@ def _next_session(d: date) -> date:
     return n
 
 
+def next_session(d: date) -> date:
+    """The trading session after ``d`` (the exchange calendar)."""
+    return _next_session(d)
+
+
 def _next_weekday(d: date) -> date:
     n = d + timedelta(days=1)
     while n.weekday() >= 5:

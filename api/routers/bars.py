@@ -751,6 +751,15 @@ def _member_series_response(user_id, ticker, tf, bars):
     return resp
 
 
+def _breadth_published_response(ticker, tf, bars):
+    """`/api/bars/<UCT symbol>?pit=1`: the series as UCT published it (`breadth_published.build_bars`)."""
+    from api.services import breadth_published as _bpub
+    resp = JSONResponse(content=_bpub.build_bars(ticker, tf if isinstance(tf, str) else "D",
+                                                 bars if isinstance(bars, int) else 200))
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 @router.get("/api/bars/{ticker}")
 async def get_bars(
     ticker: str,
@@ -761,6 +770,7 @@ async def get_bars(
     to: str = Query(default="", description="Return bars ending at this date (YYYY-MM-DD) — replay pre-cutoff window"),
     warm: int = Query(default=0, description="1 = best-effort background warm (skips the provider fetch when the pod is busy, so it can't starve a real chart request)"),
     session: str = Query(default="", description="Chart session: 'rth' | 'eth' (intraday only). eth on tf=60 serves TradingView's extended 60m grid (clock hours); tail_status is judged against this session. Absent = legacy behaviour."),
+    pit: int = Query(default=0, description="1 = a UCT breadth series as UCT PUBLISHED it, each session's value from that session (a formula's read): never a reconstructed or rebuilt value"),
     request: Request = None,
 ):
     """HTTP route → the dedicated bars-serving tier (Path B Phase 2) or the local
@@ -792,6 +802,14 @@ async def get_bars(
         _uid = _access.get("id") if isinstance(_access, dict) else None
         _resp, _ms = await _bars_thread(False, _member_series_response, _uid, ticker, tf, bars)
         return _stamp_bars_wait(_resp, _gate_ms + _ms)
+    # ⭐⭐ (2026-11-29, Unit 2 point in time) -- a FORMULA's read of one of UCT's 45 breadth / regime / sentiment series
+    # (`secondaryBars.js` asks `pit=1`): the collector's own record, each session's value from that session, never the
+    # chart's reconstructed or model-rebuilt history (`api/services/breadth_published.py`). Breadth is this pod's.
+    if isinstance(pit, int) and pit == 1:
+        from api.services import breadth_published as _bpub
+        if _bpub.serves(ticker):
+            _resp, _ms = await _bars_thread(False, _breadth_published_response, ticker, tf, bars)
+            return _stamp_bars_wait(_resp, _gate_ms + _ms)
     from api.routers import crypto as _crypto
     if _crypto.serves(ticker, _access):
         _resp, _ms = await _bars_thread(_warm, _crypto.pair_bars_response, ticker, tf, bars, since, to)

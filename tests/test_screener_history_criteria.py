@@ -242,3 +242,16 @@ def test_h11_supervisor_waits_for_first_earnings_dates(monkeypatch, tmp_path):
     assert sup.tick() == 1800.0 and not ran
     sup.tick()                                                   # 3rd: go ahead without earnings dates
     assert ran
+
+
+def test_h12_worker_reads_the_index_once_when_not_held(monkeypatch):
+    from api import index_bars
+    from api.services.screener import volume_volatility as V
+    monkeypatch.setattr(asof_scan, "_VV", {})
+    states = iter([{"state": "not_held"}, {"state": "ok", "completed": []}])
+    monkeypatch.setattr(V, "index_context", lambda: next(states))
+    calls = []
+    monkeypatch.setattr(index_bars, "fetch_index_bars", lambda *a, **k: calls.append(a) or {"bars": []})
+    assert asof_scan._vv_context() == {"state": "ok", "completed": []}
+    assert calls and calls[0][0] == "SPX"
+    assert asof_scan._vv_context() is asof_scan._VV["ctx"] and len(calls) == 1     # once per process

@@ -886,12 +886,14 @@ export const revokeShareLink = (defId) => shareCall('DELETE', defId)
  * without withdrawing the listing — and a panel holding a single boolean could
  * not explain why the entry disappeared.
  */
-async function listingCall(method, defId) {
+async function listingCall(method, defId, payload = null) {
   let r
   try {
     r = await fetch(`${USER_DEFINITIONS_KEY}/${encodeURIComponent(defId)}/list`, {
       method,
       credentials: 'include',
+      // ⭐ G12 — a publish may carry the owner's credit line; nothing else ever sends a body here
+      ...(payload ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) } : {}),
     })
   } catch {
     return { ok: false, error: 'Could not reach the server — check your connection and try again.' }
@@ -912,6 +914,8 @@ async function listingCall(method, defId) {
       // ⭐ MODERATION (2026-11-16): UCT took it down; and the licence its script declares
       takenDown: !!(body && body.taken_down),
       licence: (body && typeof body.licence === 'string' && body.licence) || null,
+      // ⭐ G12 — the credit line the listing now carries (a publish answer only), null when unnamed
+      credit: (body && typeof body.credit === 'string' && body.credit) || null,
       // ⭐ publishing mints a link, so its answer says whether that link carries the script
       includesSource: body && body.includesSource !== undefined ? !!body.includesSource : undefined,
     }
@@ -949,7 +953,8 @@ export async function moderateListing(token, { down = true, reason = 'other' } =
 }
 
 export const readListing = (defId) => listingCall('GET', defId)
-export const publishToLibrary = (defId) => listingCall('POST', defId)
+/** ⭐ G12 — `credit`: the line the owner chose to publish under (`''` publishes unnamed); omitted, unchanged. */
+export const publishToLibrary = (defId, { credit } = {}) => listingCall('POST', defId, typeof credit === 'string' ? { credit } : null)
 export const withdrawFromLibrary = (defId) => listingCall('DELETE', defId)
 
 /**

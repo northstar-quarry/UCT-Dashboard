@@ -46,7 +46,7 @@ import {
 
 // Re-exported for existing importers (the functions moved with the pipeline).
 export { typeWord, replyLines } from '../authoring/authoringSession'
-import { settingTurn } from '../authoring/authoringSession'
+import { settingTurn, settingsTurn } from '../authoring/authoringSession'
 import { settingsOf } from '../authoring/derivedSettings'
 import { savedVersionRows, restoreTurn } from '../authoring/restoreVersion'
 // ⭐⭐ H12 — branch and compare: the winner of a side-by-side comparison is kept through the same `settingTurn`.
@@ -248,7 +248,8 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     if (busy || saving || !cur.working) return { ok: false, message: 'Wait for the current step to finish.' }
     const why = keepCheck(cur, row)
     if (why) return { ok: false, message: why }
-    const out = settingTurn(cur, row.setting, row.value, { gateCtx })
+    // G9: a walk-forward combination carries `changes` (one or two settings), kept as ONE step
+    const out = Array.isArray(row.changes) ? settingsTurn(cur, row.changes, { gateCtx }) : settingTurn(cur, row.setting, row.value, { gateCtx })
     if (!out.ok) return { ok: false, message: out.stale ? 'The indicator changed after these were compared. Compare again before keeping one.' : out.message }
     const line = keptLine(row, Array.isArray(compared) && compared.length ? compared : [row.value],
       { saved: !!cur.defId && Number.isInteger(cur.baseVersion) })

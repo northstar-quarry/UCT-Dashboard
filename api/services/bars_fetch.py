@@ -24,7 +24,7 @@ import json as _json
 import os as _os
 import threading as _threading
 import time as _time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from operator import itemgetter as _itemgetter, sub as _op_sub
 from zoneinfo import ZoneInfo as _ZI
 from fastapi import HTTPException, Request
@@ -2943,35 +2943,61 @@ def _fetch_intraday_massive(ticker: str, tf: str, max_bars: int) -> list[dict]:
     # 30m/60m ~8.7yr (60m resamples from the 30m fetch, so 30's ceiling feeds it).
     # Raised 30/60 to 3200d so the frontend's deeper hourly target (fullBarsFor 60
     # → ~8yr) isn't clipped — the provider has the history; these are only ceilings.
-    bars_per_day = (16 * 60) // multiplier
     # 15m is the SOURCE of the 30m and 60m resamples (src = 2x / 4x bars), so its
     # ceiling must reach their depth; a plain 15m chart (fullBarsFor 15 ≈ 700 days)
     # never asks for that much, so the raise only changes the resample paths.
     max_lookback = {1: 60, 5: 365, 15: 3200, 30: 3200, 60: 3200}.get(multiplier, 2200)
-    lookback_days = min(max_lookback, max(10, int(max_bars / max(bars_per_day, 1) * 1.5) + 5))
-    to_date = datetime.utcnow().strftime("%Y-%m-%d")
-    from_date = (datetime.utcnow() - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
+    # ⛔ (2026-11-30, STLD 15m eth) ADAPTIVE. The first read keeps the dense assumption (every extended-hours slot
+    # prints: `16*60/tf` a day), so a liquid name costs exactly what it did. Only when that answer holds FEWER rows than
+    # asked is the window extended, ONCE, at the density the answer itself shows over FULL sessions (today, and days
+    # under half the median day, are dropped), and never past 3x the first window or the per-TF ceiling. STLD prints
+    # ~34.5 of 64 15m slots: bars=30000 covered 708 days (~19k rows), and the client dropped the older lake rows as
+    # unproven.
+    dense_per_day = (16 * 60) // multiplier
+    lookback_days = min(max_lookback, max(10, int(max_bars / max(dense_per_day, 1) * 1.5) + 5))
+    now = datetime.utcnow()
+    to_date = now.strftime("%Y-%m-%d")
+    from_date = (now - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
 
     try:
         client = _get_client()
-        url = (
-            f"{_REST_BASE}/v2/aggs/ticker/{to_polygon_symbol(ticker)}/range/{multiplier}/minute"
-            f"/{from_date}/{to_date}"
-            f"?adjusted=true&sort=asc&limit=50000&apiKey={client._api_key}"
-        )
-        all_results: list[dict] = []
-        # Safety cap: 20 pages × 50000 bars = 1M bars — way more than we'd ever
-        # use, but bounds the worst case if Polygon changes pagination behavior.
-        for _page in range(20):
-            data = client._get(url)
-            page_results = data.get("results") or []
-            all_results.extend(page_results)
-            next_url = data.get("next_url")
-            if not next_url:
-                break
-            # next_url comes back without the apiKey — append it.
-            sep = "&" if "?" in next_url else "?"
-            url = f"{next_url}{sep}apiKey={client._api_key}"
+
+        def _pages(frm: str, to: str) -> list:
+            url = (
+                f"{_REST_BASE}/v2/aggs/ticker/{to_polygon_symbol(ticker)}/range/{multiplier}/minute"
+                f"/{frm}/{to}"
+                f"?adjusted=true&sort=asc&limit=50000&apiKey={client._api_key}"
+            )
+            got: list[dict] = []
+            # Safety cap: 20 pages × 50000 bars = 1M bars — way more than we'd ever
+            # use, but bounds the worst case if Polygon changes pagination behavior.
+            for _page in range(20):
+                data = client._get(url)
+                got.extend(data.get("results") or [])
+                next_url = data.get("next_url")
+                if not next_url:
+                    break
+                # next_url comes back without the apiKey — append it.
+                sep = "&" if "?" in next_url else "?"
+                url = f"{next_url}{sep}apiKey={client._api_key}"
+            return got
+
+        all_results: list[dict] = _pages(from_date, to_date)
+        # A young listing (its whole history starts INSIDE the first window: the oldest bar lands more than ~a week
+        # after `from_date`) has nothing older to read: no second, empty read on every cold fetch.
+        starts_inside = bool(all_results) and (
+            min(int(b["t"]) for b in all_results) / 1000
+            > (now - timedelta(days=lookback_days - 7)).replace(tzinfo=timezone.utc).timestamp())
+        if 0 < len(all_results) < int(max_bars) and lookback_days < max_lookback and not starts_inside:
+            density = _full_session_density(all_results)
+            if density:
+                wider = min(max_lookback, 3 * lookback_days, max(10, int(max_bars / density * 1.5) + 5))
+                if wider > lookback_days:
+                    older_to = (now - timedelta(days=lookback_days + 1)).strftime("%Y-%m-%d")
+                    older_from = (now - timedelta(days=wider)).strftime("%Y-%m-%d")
+                    first_t = min(int(b["t"]) for b in all_results)
+                    older = [b for b in _pages(older_from, older_to) if int(b["t"]) < first_t]
+                    all_results = older + all_results
 
         if not all_results:
             return []
@@ -2998,6 +3024,27 @@ def _fetch_intraday_massive(ticker: str, tf: str, max_bars: int) -> list[dict]:
             f"[bars] _fetch_intraday_massive {ticker} tf={tf} failed: {type(_e).__name__}: {_redact_log(str(_e))}"
         )
         return []
+
+
+def _full_session_density(results) -> float | None:
+    """Rows per FULL ET session of a vendor answer (`t` in ms): today's session and any day holding fewer than half
+    the median day's rows are dropped (a partial day must not make a dense name read as thin). None under two days."""
+    tz = _ZI("America/New_York")
+    today = datetime.now(tz).date()
+    per: dict = {}
+    for b in results:
+        try:
+            d = datetime.fromtimestamp(int(b["t"]) / 1000, tz).date()
+        except Exception:  # noqa: BLE001
+            continue
+        if d != today:
+            per[d] = per.get(d, 0) + 1
+    if len(per) < 2:
+        return None
+    counts = sorted(per.values())
+    med = counts[len(counts) // 2]
+    full = [n for n in counts if n * 2 >= med]
+    return (sum(full) / len(full)) if len(full) >= 2 else None
 
 
 def _grid_from(frm: str, multiplier: int) -> str:
