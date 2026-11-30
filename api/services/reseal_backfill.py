@@ -294,17 +294,31 @@ def _assess(sym: str, tf: str, lo: int, hi: int, got: list) -> dict:
             "refuse": refuse}
 
 
-# ⭐ THE UNDO LOG (2026-11-29): every row the reconcile deletes or replaces is logged here first, its stored values
-# before, so any one can be restored (`restore_changes`). Bounded (oldest rows dropped past CHANGES_MAX), indexed.
+# ⭐ THE UNDO LOG (2026-11-29): every row the reconcile deletes or replaces is logged here FIRST, its stored values
+# before, so any one can be restored (`restore_changes`). Indexed by key. NEVER EVICTED (review of #3338, U2): when the
+# log is full the logging refuses (`UndoLogFull`), so the change it would have logged is never made and the run stops
+# and says so; nothing unreviewed is ever lost. Trimming is an operator's explicit act (`trim_changes(before_at)`).
 CHANGES_MAX = int(os.environ.get("RESEAL_CHANGES_MAX", "3000000"))
 _CHANGES_DDL = ("CREATE TABLE IF NOT EXISTS reseal_changes (id INTEGER PRIMARY KEY, sym TEXT NOT NULL, tf TEXT NOT NULL, "
                 "ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v INTEGER, reason TEXT NOT NULL, at REAL NOT NULL)")
 _CHANGES_IDX = "CREATE INDEX IF NOT EXISTS reseal_changes_key ON reseal_changes(sym, tf, ts)"
 
 
+class UndoLogFull(RuntimeError):
+    """The undo log is at RESEAL_CHANGES_MAX: no change is made until an operator trims it."""
+
+
+def _changes_held(c) -> int:
+    """Rows held, from the rowid's two ends (O(log n), never a scan under the write lock: review U1). Trims remove the
+    OLDEST rows (by `at`, so the lowest ids), so the span is the count."""
+    r = c.execute("SELECT MIN(id), MAX(id) FROM reseal_changes").fetchone()
+    return 0 if r is None or r[0] is None else int(r[1]) - int(r[0]) + 1
+
+
 def _log_changes(sym: str, tf: str, before: dict, keys, reason: str) -> int:
     """Log the stored rows of `keys` (from `before`, {ts: (ts, o, h, l, c, v)}) BEFORE the reconcile changes them. A key
-    the store did not hold (a missing bucket the vendor fills) has nothing to restore and is not logged."""
+    the store did not hold (a missing bucket the vendor fills) has nothing to restore and is not logged. Raises
+    UndoLogFull (and logs nothing) when the rows would take the log past CHANGES_MAX."""
     from api.services import bars_sqlite
     rows = [(sym.upper(), str(tf), int(k), *(before[int(k)][1:6]), reason, time.time())
             for k in keys if int(k) in before]
@@ -314,33 +328,62 @@ def _log_changes(sym: str, tf: str, before: dict, keys, reason: str) -> int:
         c = bars_sqlite._conn()
         c.execute(_CHANGES_DDL)
         c.execute(_CHANGES_IDX)
+        if _changes_held(c) + len(rows) > CHANGES_MAX:
+            raise UndoLogFull(f"the reseal undo log holds {CHANGES_MAX}: trim it (trim_changes) before more changes")
         c.executemany("INSERT INTO reseal_changes(sym, tf, ts, o, h, l, c, v, reason, at) "
                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
-        n = c.execute("SELECT COUNT(*) FROM reseal_changes").fetchone()[0]
-        if n > CHANGES_MAX:
-            c.execute("DELETE FROM reseal_changes WHERE id IN (SELECT id FROM reseal_changes ORDER BY id LIMIT ?)",
-                      (n - CHANGES_MAX,))
         c.commit()
     return len(rows)
 
 
-def restore_changes(sym: str, tf: str, since: float = 0.0) -> int:
-    """Put back, for (sym, tf), every row the reconcile changed at or after `since` (the EARLIEST logged value of each
-    key: the store's row before the first change). The operator's undo; it is a plain write."""
+def trim_changes(before_at: float) -> int:
+    """The operator's trim: drop the log rows recorded before `before_at` (unix s). Rows deleted."""
     from api.services import bars_sqlite
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        try:
+            n = c.execute("DELETE FROM reseal_changes WHERE at < ?", (float(before_at),)).rowcount
+        except Exception:  # noqa: BLE001 - no log yet
+            return 0
+        c.commit()
+    return int(n or 0)
+
+
+def restore_changes(sym: str, since: float = 0.0) -> dict:
+    """Put back every row of `sym` (5m/1m AND its derived tiers, together, so they agree) the reconcile changed at or
+    after `since`: each key's EARLIEST logged value, the store's row before the first change. Review U3: refused while
+    a reseal / cleanup / settle run is in progress; each restored tf's seal is lowered below its earliest restored key
+    (the restored rows are not the vendor-verified ones). U2: a key whose history STARTS before `since` (an earlier
+    change the window would skip) is not restored and is reported. {restored: {tf: n}, skipped: [[tf, ts]], refused}."""
+    from api.services import bars_sqlite
+    from api.services import reseal_cleanup
+    bls = _bls()
+    if running() or reseal_cleanup.running() or bls._settle.get("running"):
+        return {"restored": {}, "skipped": [], "refused": "a reseal, cleanup or settle run is in progress"}
     c = bars_sqlite._conn()
     try:
-        rows = c.execute("SELECT ts, o, h, l, c, v FROM reseal_changes WHERE sym=? AND tf=? AND at>=? ORDER BY id",
-                         (sym.upper(), str(tf), float(since))).fetchall()
+        rows = c.execute("SELECT tf, ts, o, h, l, c, v, at FROM reseal_changes WHERE sym=? ORDER BY id",
+                         (sym.upper(),)).fetchall()
     except Exception:  # noqa: BLE001 - nothing logged
-        return 0
-    first = {}
+        return {"restored": {}, "skipped": [], "refused": None}
+    first, started = {}, {}
     for r in rows:
-        first.setdefault(int(r[0]), r)
-    bars = [{"t": int(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in first.values()]
-    if bars:
+        key = (str(r[0]), int(r[1]))
+        started.setdefault(key, float(r[7]))
+        if float(r[7]) >= float(since):
+            first.setdefault(key, r)
+    out = {"restored": {}, "skipped": [], "refused": None}
+    by_tf = {}
+    for key, r in first.items():
+        if started[key] < float(since):
+            out["skipped"].append([key[0], key[1]])          # its first change predates the window
+            continue
+        by_tf.setdefault(key[0], []).append({"t": key[1], "o": r[2], "h": r[3], "l": r[4], "c": r[5], "v": r[6]})
+    for tf, bars in sorted(by_tf.items()):
+        bars_sqlite.revert_seal(sym, tf, float(min(int(b["t"]) for b in bars)))
         bars_sqlite.put_bars(sym, tf, bars, checked_at=time.time())
-    return len(bars)
+        out["restored"][tf] = len(bars)
+    return out
 
 
 def _derive_plan(sym: str, lo: int, hi: int, base5: list, deleted5: list) -> dict:
@@ -569,7 +612,7 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
         _status.update(running=True, started_at=time.time(), finished_at=None, done=0, total=len(work), sealed=0,
                        partial=0, stream_only=0, failed=0, refused=0, rows_replaced=0, derived_rows=0,
                        derived_sealed=0, requests=0, last=None, lacking=[], rows_deleted=0, derived_deleted=0,
-                       derived_extra_kept=0, vendor_gap=0)
+                       derived_extra_kept=0, vendor_gap=0, log_full=None)
         _log.info("[reseal] start: %d series to %s", len(work), end)
         pos = [0]
         guard = threading.Lock()
@@ -583,6 +626,13 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
                     pos[0] += 1
                 try:
                     o = _one(sym, tf, cur, end)
+                except UndoLogFull as e:
+                    # (review U2) the undo log is full: nothing of this series changed, and the run STOPS and says so
+                    _stop.set()
+                    with guard:
+                        _status["log_full"] = str(e)
+                    _log.warning("[reseal] %s", e)
+                    return
                 except Exception as e:  # noqa: BLE001 - one series' failure is recorded and retried next run
                     o = {"status": "failed", "note": type(e).__name__, "replaced": 0, "derived": 0,
                          "derived_sealed": 0, "requests": 1, "sealed_to": None, "first_lacking": None}
@@ -777,7 +827,7 @@ def _reset_for_tests() -> None:
     _stop.clear()
     _status.update(running=False, done=0, total=0, sealed=0, partial=0, stream_only=0, failed=0, refused=0,
                    rows_replaced=0, derived_rows=0, derived_sealed=0, requests=0, last=None, lacking=[],
-                   rows_deleted=0, derived_deleted=0, derived_extra_kept=0, vendor_gap=0)
+                   rows_deleted=0, derived_deleted=0, derived_extra_kept=0, vendor_gap=0, log_full=None)
     _recon_plan.update(plan=None, running=False, started_at=None, finished_at=None)
     _BLIND.clear()
     _bucket.update(tokens=None, at=None)

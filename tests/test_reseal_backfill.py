@@ -8,6 +8,7 @@ idempotent, leader-only, never during the settle; `plan` is read-only. A stubbed
 from __future__ import annotations
 
 import sqlite3
+import time
 from datetime import datetime
 
 import pytest
@@ -733,7 +734,7 @@ def test_F2_an_unreadable_half_day_calendar_blinds_the_WHOLE_et_day(recon, monke
     assert k["stream"] in _tier(sq, "SPY", "5") and out["rows_deleted"] == 0      # nothing deleted on a blind day
 
 
-def test_the_undo_log_holds_every_change_and_restores_it(recon):
+def test_the_undo_log_holds_every_change_and_restores_5m_and_derived_together(recon):
     sq, vendor, k = recon
     before5 = _tier(sq, "SPY", "5")
     before15 = _tier(sq, "SPY", "15")
@@ -741,17 +742,52 @@ def test_the_undo_log_holds_every_change_and_restores_it(recon):
     logged = {(r[0], r[1]): r[2] for r in sq._conn().execute("SELECT tf, ts, reason FROM reseal_changes")}
     assert logged[("5", k["stream"])] == "delete" and logged[("5", k["diff"])] == "replace"
     assert logged[("15", k["carry"])] == "derived-delete"
-    assert rb.restore_changes("SPY", "5") >= 2
+    assert _sealed(sq) == END
+    out = rb.restore_changes("SPY")
+    assert out["refused"] is None and out["restored"]["5"] >= 2 and out["restored"]["15"] >= 1
     after = _tier(sq, "SPY", "5")
     assert after[k["stream"]] == before5[k["stream"]] and after[k["diff"]] == before5[k["diff"]]
-    assert rb.restore_changes("SPY", "15") >= 1 and _tier(sq, "SPY", "15")[k["carry"]] == before15[k["carry"]]
+    assert _tier(sq, "SPY", "15")[k["carry"]] == before15[k["carry"]]
+    # (U3) the restored rows are not the vendor-verified ones: the seal is lowered below the earliest restored key
+    s5 = sq.series_meta("SPY", "5")["sealed_through"]
+    assert s5 is None or s5 <= min(k["stream"], k["diff"])     # sealed_through is an exclusive end
 
 
-def test_the_undo_log_is_bounded(recon, monkeypatch):
+def test_U3_restore_refuses_while_a_run_is_in_progress(recon, monkeypatch):
     sq, vendor, k = recon
-    monkeypatch.setattr(rb, "CHANGES_MAX", 3)
     rb.run(NOW)
-    assert sq._conn().execute("SELECT COUNT(*) FROM reseal_changes").fetchone()[0] <= 3
+    monkeypatch.setattr(rb, "running", lambda: True)
+    assert rb.restore_changes("SPY")["refused"]
+    assert k["stream"] not in _tier(sq, "SPY", "5")
+
+
+def test_U2_a_key_whose_history_starts_before_since_is_reported_not_restored(recon):
+    sq, vendor, k = recon
+    rb._log_changes("SPY", "5", {k["diff"]: (k["diff"], 1.0, 1.0, 1.0, 1.0, 1)}, [k["diff"]], "replace")
+    cut = time.time() + 0.01
+    while time.time() < cut:
+        pass
+    rb._log_changes("SPY", "5", {k["diff"]: (k["diff"], 2.0, 2.0, 2.0, 2.0, 2)}, [k["diff"]], "replace")
+    now_row = _tier(sq, "SPY", "5")[k["diff"]]
+    out = rb.restore_changes("SPY", since=cut)
+    assert out["skipped"] == [["5", k["diff"]]] and out["restored"] == {}
+    assert _tier(sq, "SPY", "5")[k["diff"]] == now_row
+
+
+def test_U2_a_full_log_refuses_the_change_and_stops_the_run(recon, monkeypatch):
+    sq, vendor, k = recon
+    monkeypatch.setattr(rb, "CHANGES_MAX", 1)
+    before = _tier(sq, "SPY", "5")
+    out = rb.run(NOW)
+    assert out["log_full"] and _tier(sq, "SPY", "5") == before          # nothing changed without its undo
+    assert _state(sq) == {}                                             # the series is not recorded: retried later
+
+
+def test_U2_trim_is_explicit_and_counts(recon):
+    sq, vendor, k = recon
+    rb._log_changes("SPY", "5", {k["diff"]: (k["diff"], 1.0, 1.0, 1.0, 1.0, 1)}, [k["diff"]], "replace")
+    assert rb.trim_changes(time.time() + 1) == 1
+    assert sq._conn().execute("SELECT COUNT(*) FROM reseal_changes").fetchone()[0] == 0
 
 
 def test_the_undo_restores_the_FIRST_logged_value_of_a_key_changed_twice(recon):
@@ -762,5 +798,5 @@ def test_the_undo_restores_the_FIRST_logged_value_of_a_key_changed_twice(recon):
     mid = (original[0], original[1] + 1.0, original[2], original[3], original[4])
     rb._log_changes("SPY", "5", {k["diff"]: (k["diff"], *mid)}, [k["diff"]], "replace")
     sq.put_bars("SPY", "5", [{"t": k["diff"], "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1}])
-    assert rb.restore_changes("SPY", "5") == 1
+    assert rb.restore_changes("SPY")["restored"] == {"5": 1}
     assert _tier(sq, "SPY", "5")[k["diff"]] == original

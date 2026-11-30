@@ -618,6 +618,16 @@ def _build_app() -> FastAPI:
         from api.services import reseal_backfill
         return reseal_backfill.start_reconcile_plan(limit=limit or None)
 
+    @app.post("/internal/reseal-backfill/trim-changes")
+    def reseal_backfill_trim_changes(request: Request, before: float = Query(..., gt=0),
+                                     _svc: dict = Depends(require_bars_service)):
+        """The operator's trim of the reseal undo log: rows recorded before `before` (unix s) are dropped."""
+        fwd = _reseal(request, "POST", f"/internal/reseal-backfill/trim-changes?before={float(before)}")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_backfill
+        return {"trimmed": reseal_backfill.trim_changes(before)}
+
     @app.post("/internal/reseal-backfill/stop")
     def reseal_backfill_stop(request: Request, _svc: dict = Depends(require_bars_service)):
         fwd = _reseal(request, "POST", "/internal/reseal-backfill/stop")

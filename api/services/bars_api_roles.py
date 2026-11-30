@@ -721,6 +721,16 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001 - best effort
                 _log.info("[bars-api] kick %s failed: %s", payload.get("kind"), e)
             return self._reply(200, {"ok": True})
+        if path == "/internal/reseal-backfill/trim-changes":
+            from urllib.parse import parse_qs, urlsplit
+            from api.services import reseal_backfill
+            try:
+                before = float((parse_qs(urlsplit(self.path).query).get("before") or ["0"])[0])
+            except ValueError:
+                return self._reply(400, {"detail": "bad before"})
+            if before <= 0:
+                return self._reply(400, {"detail": "bad before"})
+            return self._reply(200, {"trimmed": reseal_backfill.trim_changes(before)})
         if path in ("/internal/reseal-backfill/start", "/internal/reseal-backfill/stop",
                     "/internal/reseal-backfill/plan-reconcile"):
             from urllib.parse import parse_qs, urlsplit
