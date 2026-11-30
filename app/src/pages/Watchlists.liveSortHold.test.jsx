@@ -22,7 +22,7 @@ const WL = { id: 'wl1', name: 'Momentum Plays', description: '', items: [{ id: '
 const lists = vi.hoisted(() => ({ value: null }))
 vi.mock('swr', () => ({
   default: (key) => {
-    if (key === '/api/watchlists') return { data: lists.value, mutate: () => {} }
+    if (key === '/api/watchlists?include_prebuilt=0') return { data: lists.value, mutate: () => {} }
     if (key === '/api/watchlists/public') return { data: [], mutate: () => {} }
     return { data: [], mutate: () => {} }
   },

@@ -45,7 +45,7 @@ const WL = {
 const EXTRA_LISTS = []
 vi.mock('swr', () => ({
   default: (key) => {
-    if (key === '/api/watchlists') return { data: [WL, ...EXTRA_LISTS], mutate: () => {} }
+    if (key === '/api/watchlists?include_prebuilt=0') return { data: [WL, ...EXTRA_LISTS], mutate: () => {} }
     if (key === '/api/watchlists/public') return { data: [], mutate: () => {} }
     return { data: [], mutate: () => {} }
   },
