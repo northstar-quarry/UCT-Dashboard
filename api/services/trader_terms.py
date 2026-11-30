@@ -1,0 +1,235 @@
+"""TRADER WORDS IN THE CREATE INDICATOR CONVERSATION (G4).
+
+A member says "pocket pivot", "undercut and rally", "tight closes", "inside week", "distribution day" or
+"follow-through day". Each is a word with a meaning at the firm, and the conversation must build THAT meaning, say it,
+and let the member change it. A word the firm has no published rule for is asked about, never guessed.
+
+⭐ THIS MODULE OWNS NO VOCABULARY. The words, the definitions and the citations are DATA
+(``api/data/trader_terms.json``). Every ``defined`` term cites a firm artifact that already exists: a house indicator
+(``houseIndicators.json``) or an entry of the checked library (``checkedLibrary.json``); ``tests/test_trader_terms.py``
+resolves each citation and fails on a number the definition holds that the artifact does not. A term with an ``ask``
+is one the firm names (``setupGroups.js``) and has not published a rule or a number for: the door asks.
+
+What the door does with them (``definition_conversation._converse_turn``):
+  * ``found(words)``: the terms a request names, longest phrase first, never two over one span;
+  * ``open_question(found, words)``: the ONE question asked before any model call, for a term the request does not
+    settle, as a clarify turn the browser shows with its choices;
+  * ``pending(message, turns)``: the member's answer to that question, read as the request plus the answer;
+  * ``turn_notes(found, words)``: what the assistant is told (the definition, the firm's own formula where there is
+    one, and the rule for it), as data in the user turn;
+  * ``door_notes(found, words)``: the sentence the member reads in the read-back of a change, with the way to change it.
+"""
+from __future__ import annotations
+
+import functools
+import json
+import re
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional
+
+ROOT = Path(__file__).resolve().parents[2]
+TERMS_PATH = ROOT / "api" / "data" / "trader_terms.json"
+HOUSE_PATH = ROOT / "app" / "src" / "components" / "chart" / "house" / "houseIndicators.json"
+CHECKED_PATH = ROOT / "app" / "src" / "components" / "chart" / "builder" / "authoring" / "checkedLibrary.json"
+CONTRACT = "uct.trader-terms/1"
+
+#: The question id a term's question is asked under (the browser shows it like any clarify question).
+QUESTION_PREFIX = "term-"
+
+#: A request SETTLES a term with choices when it carries a number (the lookback the choices offer).
+_NUMBER = re.compile(r"(?<![\w.])(\d{1,4})(?![\d.])")
+#: A request settles a term with no published rule when it states one: a number or a comparison in its own words.
+_RULE_WORDS = re.compile(
+    r"\d|\b(?:above|below|over|under|cross(?:es|ed|ing)?|higher|lower|greater|less|than|break(?:s|ing)?|"
+    r"closes?|reclaims?|within|percent|%)\b", re.I)
+
+DEFINED_RULE = (
+    "a TRADER TERM with UCT's own definition (`definition`, and `firm_formula` where UCT has one). Build exactly that "
+    "definition, with its numbers, unless the member states their own rule or their own number for it in this request: "
+    "then build theirs and say in `assumptions` how it differs from UCT's. Never a third meaning")
+MEMBER_RULE = (
+    "a TRADER TERM UCT has no published rule for. The member's own words in this request ARE the rule: build exactly "
+    "what they wrote, and say in `assumptions` what you read each part as")
+UNKNOWN_TERM_RULE = (
+    "a trader term the member uses that is not listed in `trader_terms` and that their words do not define (a setup "
+    "or pattern name such as a 'power play' or a 'gilligan'): never guess its meaning. Answer with disposition "
+    "`clarify` and ONE question asking what it should mark")
+
+
+@functools.lru_cache(maxsize=1)
+def load() -> Dict[str, Any]:
+    """The trader-term file, read once."""
+    data = json.loads(TERMS_PATH.read_text(encoding="utf-8"))
+    if data.get("contract") != CONTRACT:
+        raise ValueError(f"trader_terms.json: contract {data.get('contract')!r} != {CONTRACT!r}")
+    return data
+
+
+def terms() -> List[Dict[str, Any]]:
+    return list(load()["terms"])
+
+
+def term(term_id: str) -> Optional[Dict[str, Any]]:
+    return next((t for t in terms() if t["id"] == term_id), None)
+
+
+@functools.lru_cache(maxsize=1)
+def _patterns() -> List[tuple]:
+    """(compiled phrase, term) pairs, the longest phrase first, so "tight weekly closes" wins over "tight closes"."""
+    pairs = [(p, t) for t in terms() for p in t["phrases"]]
+    pairs.sort(key=lambda pair: -len(pair[0]))
+    return [(re.compile(r"(?<![A-Za-z0-9])" + re.escape(p) + r"(?![A-Za-z0-9])", re.I), t) for p, t in pairs]
+
+
+def found(words: Any) -> List[Dict[str, Any]]:
+    """The terms a request names, each once, in the order written: ``[{id, wrote, term}]``. A phrase inside a span a
+    longer phrase already took is not read again ("tight weekly closes" is one term, never two)."""
+    text = str(words or "")
+    taken: List[tuple] = []
+    hits: List[tuple] = []
+    for pattern, t in _patterns():
+        for m in pattern.finditer(text):
+            span = (m.start(), m.end())
+            if any(span[0] < b and a < span[1] for a, b in taken):
+                continue
+            taken.append(span)
+            if all(h[1]["id"] != t["id"] for h in hits):
+                hits.append((span[0], t, m.group(0)))
+    hits.sort(key=lambda h: h[0])
+    return [{"id": t["id"], "wrote": wrote, "term": t} for _at, t, wrote in hits]
+
+
+def member_number(words: Any) -> Optional[int]:
+    """The first whole number the member wrote, or None."""
+    m = _NUMBER.search(str(words or ""))
+    return int(m.group(1)) if m else None
+
+
+def settled(t: Mapping[str, Any], words: Any) -> bool:
+    """Does this request settle the term? A defined term with nothing open always does. A term whose question offers
+    choices (a lookback) is settled by a number; a term with no published rule, by a rule in the member's words."""
+    ask = t.get("ask")
+    if not ask:
+        return True
+    text = str(words or "")
+    if ask.get("choices"):
+        return member_number(text) is not None
+    # the term's own words are not a rule: "a 2b reversal" says nothing about what crosses what
+    rest = text
+    for p in t["phrases"]:
+        rest = re.sub(r"(?<![A-Za-z0-9])" + re.escape(p) + r"(?![A-Za-z0-9])", " ", rest, flags=re.I)
+    return bool(_RULE_WORDS.search(rest))
+
+
+def question_id(t: Mapping[str, Any]) -> str:
+    return (QUESTION_PREFIX + t["id"].replace("_", "-"))[:24]
+
+
+def open_question(hits: List[Dict[str, Any]], words: Any) -> Optional[Dict[str, Any]]:
+    """The ONE question the door asks for a term this request leaves open (the first such term), or None."""
+    for h in hits:
+        t = h["term"]
+        if not settled(t, words):
+            q: Dict[str, Any] = {"id": question_id(t), "text": t["ask"]["text"]}
+            if t["ask"].get("choices"):
+                q["choices"] = list(t["ask"]["choices"])
+            return q
+    return None
+
+
+def _asked_in(text: Any) -> Optional[Dict[str, Any]]:
+    said = str(text or "")
+    return next((t for t in terms() if t.get("ask") and t["ask"]["text"] in said), None)
+
+
+def pending(message: Any, turns: List[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """⭐ AN ANSWER IS THE REQUEST PLUS THE ANSWER. When the last thing said was one of these questions, the member's
+    words before it and this message are read as one request: "Mark an undercut and rally. The lowest low of the last 20
+    bars". Returned only when that settles the term (``{term, message}``); otherwise the message stands alone."""
+    if not turns or len(turns) < 2:
+        return None
+    last, before = turns[-1], turns[-2]
+    if last.get("role") != "assistant" or before.get("role") != "member":
+        return None
+    t = _asked_in(last.get("text"))
+    if t is None:
+        return None
+    original = str(before.get("text") or "").strip().rstrip(".")
+    combined = f"{original}. {str(message or '').strip()}"
+    if not original or not settled(t, combined):
+        return None
+    return {"term": t["id"], "message": combined}
+
+
+def _house(slug: str) -> Optional[Mapping[str, Any]]:
+    data = json.loads(HOUSE_PATH.read_text(encoding="utf-8"))
+    return next((i for i in data.get("indicators") or [] if i.get("slug") == slug), None)
+
+
+def firm_tree(t: Mapping[str, Any]) -> Optional[Any]:
+    """The tree of the firm artifact a defined term cites, or None (a term with no single tree)."""
+    src = t.get("source") or {}
+    if src.get("kind") == "house":
+        entry = _house(src.get("slug"))
+        compute = ((entry or {}).get("definition") or {}).get("compute") or {}
+        return compute.get("ast")
+    if src.get("kind") == "checked_library":
+        data = json.loads(CHECKED_PATH.read_text(encoding="utf-8"))
+        entry = next((i for i in data.get("indicators") or [] if i.get("id") == src.get("id")), None)
+        outs = (entry or {}).get("outputs") or []
+        return outs[0].get("tree") if len(outs) == 1 else None
+    return None
+
+
+def definition_of(t: Mapping[str, Any], words: Any) -> Optional[str]:
+    """The definition the member reads, with their own number where it takes one; None for a term with none."""
+    text = t.get("definition")
+    if not text:
+        return None
+    if "{n}" in text:
+        n = member_number(words)
+        return text.replace("{n}", str(n)) if n is not None else None
+    return text
+
+
+def turn_notes(hits: List[Dict[str, Any]], words: Any, formula_for: Any = None) -> Dict[str, Any]:
+    """What the assistant is told about the terms of this request, as data: ``{trader_terms: [...]}`` (always with the
+    rule for a trader term that is NOT listed), or {} when the request names none."""
+    out: List[Dict[str, Any]] = []
+    for h in hits:
+        t = h["term"]
+        said = definition_of(t, words)
+        row: Dict[str, Any] = {"wrote": h["wrote"], "term": t["id"]}
+        if said:
+            row["definition"] = said
+            tree = firm_tree(t) if formula_for is not None else None
+            if tree is not None:
+                try:
+                    row["firm_formula"] = formula_for(tree)
+                except Exception:                  # noqa: BLE001 -- a formula the reader cannot print is left out
+                    pass
+            if (t.get("source") or {}).get("on") == "W":
+                row["bars"] = "weekly bars: on a weekly chart the bar itself, below a week read with tf W"
+            row["rule"] = DEFINED_RULE
+        else:
+            row["rule"] = MEMBER_RULE
+        out.append(row)
+    return {"trader_terms": out, "unknown_trader_term_rule": UNKNOWN_TERM_RULE} if out else {}
+
+
+def door_notes(hits: List[Dict[str, Any]], words: Any) -> List[Dict[str, Any]]:
+    """The member's sentence for each term a change was built for: what the word was read as, and how to change it."""
+    notes: List[Dict[str, Any]] = []
+    for h in hits:
+        t = h["term"]
+        said = definition_of(t, words)
+        if said and "{n}" not in (t.get("definition") or "") and member_number(words) is not None:
+            # the member gave their own number: what was built is theirs, and UCT's is said beside it
+            text = (f"“{h['wrote']}” is built with the numbers you gave. UCT's definition is: {said}. "
+                    "Describe your own rule to change it.")
+        elif said:
+            text = f"“{h['wrote']}” is read as UCT's definition: {said}. Describe your own rule to change it."
+        else:
+            text = f"“{h['wrote']}” is built from your own words, since UCT has no published rule for it."
+        notes.append({"text": text[:300]})
+    return notes
