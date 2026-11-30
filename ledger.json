@@ -21101,6 +21101,41 @@
     "TDOC",
     "ASX"
    ]
+  },
+  {
+   "id": "cloud/46327198125-1/ACT-arrows-ladder-m1",
+   "at": "2026-11-30T00:14:21+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AIR",
+    "AZN",
+    "PAYC",
+    "FNF",
+    "SBGI",
+    "FHN",
+    "LIF",
+    "FFIN",
+    "FSM",
+    "RY",
+    "FLR",
+    "DDOG",
+    "ATEN"
+   ],
+   "reused": [
+    "AIR",
+    "AZN",
+    "PAYC",
+    "FNF",
+    "SBGI",
+    "FHN",
+    "LIF",
+    "FFIN",
+    "FSM",
+    "RY",
+    "FLR",
+    "DDOG",
+    "ATEN"
+   ]
   }
  ]
 }
