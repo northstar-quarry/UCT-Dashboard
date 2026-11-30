@@ -306,6 +306,15 @@ export function provenThroughClose(s, closeUnix) {
     && s.tailStatus !== 'unverified'
 }
 
+/** ⛔ THE SAVED-COPY HALF OF THE AFTER-ROLL LAG GUARD (one owner: createPrefetch `_closeProofLanded` with no record of the
+ *  answer, and the early-paint rule, earlyPaint.js): the copy's `verified_through` reaches at least TAIL_LAG_WINDOW_MS past
+ *  the edge `edgeSec` (a close, or a bucket roll), its tail not `unverified`. The server can stamp a proof at or past a
+ *  roll before it has stored the bucket that just ended, so a proof only just past the edge proves nothing about it. */
+export function proofStampedPast(s, edgeSec) {
+  return !!s && Number.isFinite(s.verifiedThrough) && Number.isFinite(edgeSec) && s.tailStatus !== 'unverified'
+    && s.verifiedThrough * 1000 - edgeSec * 1000 >= TAIL_LAG_WINDOW_MS
+}
+
 export const LAKE_JOIN_WAIT_MS = 550
 /** D/W/M: the longest the daily handoff's prepare waits, from Enter, for the deep history to join
  *  the tail answer (prepareDailyForDisplay). Just under the handoff's own bound (useSymbolHandoff
@@ -898,7 +907,7 @@ export function createPrefetch(o = {}) {
     if (!Number.isFinite(s?.verifiedThrough) || s.verifiedThrough * 1000 < closeMs) return false
     const a = asked.get(key)
     if (a?.answered && Number.isFinite(a.at)) return a.at - closeMs >= TAIL_LAG_WINDOW_MS
-    return s.verifiedThrough * 1000 - closeMs >= TAIL_LAG_WINDOW_MS
+    return proofStampedPast(s, closeMs / 1000)
   }
   /** The switch's own answer, still `n` buckets behind: is it the name not printing (painted as it is), see below. */
   function _ownGrace(key, s, n, showExtended) {

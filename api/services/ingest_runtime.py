@@ -111,6 +111,21 @@ BUFFER_LIMITS = fp.BufferLimits(max_pending_bars=65536)
 _stallwatch_started = False
 
 
+def bar_seeded_enabled() -> bool:
+    """(2026-11-29, early paint on #3364) Does stream-ingest put the broadcaster's `seeded` on the bars it sends?
+    ⛔ OFF BY DEFAULT, AND A DEPLOY ORDER: feed_protocol's bar parser refuses an unknown field, so a receiver (web,
+    stream-edge, bars-api) on a build older than #3364 would refuse EVERY batch carrying it and drop the live feed.
+    Set it only once every receiver runs #3364 or later; before rolling a receiver back past it, unset it first.
+    Read per bar (an env read), so flipping it needs no restart of the reader loop's state."""
+    return os.environ.get("INGEST_BAR_SEEDED_ENABLED", "").strip() == "1"
+
+
+def _wire_bar(bar: dict, seeded: bool) -> dict:
+    """The bar as stream-ingest offers it: with `seeded` only when INGEST_BAR_SEEDED_ENABLED=1, else the exact old
+    shape (t, o, h, l, c, v, final?, trade_ts?). The client reads a missing `seeded` as false: early paint stays off."""
+    return {**bar, "seeded": bool(seeded)} if bar_seeded_enabled() else bar
+
+
 def connect_requested() -> bool:
     return os.environ.get("STREAM_INGEST_CONNECT", "0") == "1"
 
@@ -309,9 +324,11 @@ class IngestRuntime:
         for sym, key in added:
             tf, sess = fp.KEY_SPEC[key]
             held = sym in self._seed_hold and self._holding(sym)
+            seeded = self.bc.is_seeded(sym)
             for bar in self.bc.snapshot_bars(sym, tf, sess, lookback_ms=self.lookback_ms):
                 if held and not bar.get("final"):
                     continue                  # partial: the seed's _reoffer sends it
+                bar = _wire_bar(bar, seeded)      # (early paint, #3364) the frame's seed state, when enabled
                 if buf.offer_bar(sym, key, bar, bool(bar.get("final"))) is fp.Offer.STALLED:
                     return
                 self.counters["snapshot_bars"] += 1
@@ -367,7 +384,7 @@ class IngestRuntime:
         tf = msg["tf"]
         key = "60e" if (tf == "60" and msg.get("session") == "eth") else tf
         sym = msg["sym"]
-        bar = msg["bar"]
+        bar = _wire_bar(msg["bar"], msg.get("seeded") is True)   # (early paint, #3364) relayed on the frame, when enabled
         targets = self._key_routes.get((sym, key))
         if not targets:
             self.counters["bars_unrouted"] += 1
@@ -641,7 +658,8 @@ class IngestRuntime:
             if not targets:
                 continue
             tf, sess = fp.KEY_SPEC[key]
-            bars = self.bc.snapshot_bars(s, tf, sess, lookback_ms=self.lookback_ms)
+            seeded = self.bc.is_seeded(s)
+            bars = [_wire_bar(b, seeded) for b in self.bc.snapshot_bars(s, tf, sess, lookback_ms=self.lookback_ms)]
             for client in targets:
                 for bar in bars:
                     if client.buffer.offer_bar(s, key, bar, bool(bar.get("final"))) is fp.Offer.STALLED:

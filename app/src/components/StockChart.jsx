@@ -2,6 +2,7 @@
 // Optimized: chart instance reuse, O(n) HVC, memoized data transforms
 // ⭐⭐ the script lane's sandbox, installed for the chart (never in a worker's graph)
 import './chart/engine/jsLane/install.js'
+import { DEFAULT_VISIBLE_BARS } from './chart/defaultVisibleBars'
 import { anchorHistoryDone } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
@@ -1715,17 +1716,8 @@ function newestLogicalIndex(chart, candleSeries, fallbackCount) {
 }
 
 // Per-timeframe default number of visible bars (Daily on the workspace is
-// overridden to ~126 ≈ 6 months via dailyDefaultBars).
-const DEFAULT_VISIBLE_BARS = {
-  '1': 390,   // ~1 trading day of 1min bars
-  '5': 78,    // ~1 trading day of 5min bars
-  '15': 78,   // ~3 trading days of 15min bars
-  '30': 65,   // ~5 trading days of 30min bars
-  '60': 65,   // ~10 trading days of 1hr bars
-  'D': 65,    // ~3 months of daily bars
-  'W': 52,    // ~1 year of weekly bars
-  'M': 36,    // ~3 years of monthly bars
-}
+// overridden to ~126 ≈ 6 months via dailyDefaultBars): one owner, chart/defaultVisibleBars.js (the early-paint
+// rule reads it too).
 
 // The canonical default-zoom visible logical range: the newest candle anchored at
 // a CONSTANT fraction (LAST_CANDLE_POS) of the plot width, showing the timeframe's

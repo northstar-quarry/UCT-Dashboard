@@ -32,6 +32,7 @@ import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
 import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf, devWrittenStale, edgeSettled } from '../../data/barStore/prefetch'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
+import { earlyPaintArmed, earlyPaintRefusal, liveTailDelivered } from '../../data/barStore/earlyPaint'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix } from '../../data/barStore/types'
 import { isNativeTf, fetchTf, resampleSpec } from './timeframes'
@@ -110,7 +111,9 @@ export { viewWindowOfDate } from './viewWindow'
  * @param {{frozen?: boolean, spec?: object|null}} [view]
  */
 export function viewDevelopingOf(s, base, view = {}) {
-  if (!s?.restSeen || view?.frozen) return null
+  // ⭐ (step 2, data/barStore/earlyPaint.js) ...or a first frame PROVEN complete through the bucket that last closed
+  // (`view.early`): the live tail applies the forming bar onto it before the answer, unless the stream left a gap
+  if ((!s?.restSeen && !(view?.early && s?.liveGapFrom == null)) || view?.frozen) return null
   const d = legacyDevelopingOf(s)
   if (!d) return null
   if (!view?.spec) return { ...d, devRev: s.devRev }
@@ -157,6 +160,16 @@ function _datedShort(store, key, dateUnix, width) {
     if (lo >= rowsLeftOfDate(width)) return false
     return !!store.deepPending?.(key)
   } catch { return false }
+}
+
+// (step 2, review of #3364 F2) when the copy's forming row was taken: its saved time, else the device copy's stamp
+function _formingStampMs(store, key) {
+  try {
+    const saved = store.persist?.savedAtOf?.(key)
+    if (Number.isFinite(saved)) return saved
+    const dt = store.persist?.deviceThroughOf?.(key)
+    return Number.isFinite(dt) ? dt * 1000 : null
+  } catch { return null }
 }
 
 export function useBarSnapshotBars({
@@ -266,6 +279,37 @@ export function useBarSnapshotBars({
     && _devicePaintedRef.current !== _deviceView
     // eslint-disable-next-line react-hooks/purity
     && !!deviceRefusalOf(snap, { extended: !!showExtended, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow(), killed: deviceStoreKillSeen() })
+  // ⭐⛔ (2026-11-29, REPEAT-VISIT INSTANT OPEN, step 2: data/barStore/earlyPaint.js) A CHART'S FIRST FRAME FROM A SAVED
+  // COPY NO SERVER HAS ANSWERED IN THIS LIFE IS THAT COPY ONLY WHEN IT IS PROVABLY COMPLETE FOR THE VIEW RIGHT NOW (the
+  // lead's rule: a stale or short chart is a FAIL even with a badge). Proven: painted whole, its last candle included, and
+  // kept (per view) until the answer replaces it. Refused: the chart's loading state until the answer, then ONE paint.
+  // Only a chart with nothing on screen yet (no frame of any timeframe: `_shownTfRef`, `_onScreenSrcRef`); every other
+  // door (a switch, a press) keeps its own rule. Armed with the board snapshot; off, nothing here runs.
+  const _earlyArmed = useMemo(() => earlyPaintArmed(), [])
+  const _earlyView = key ? `${key}|${showExtended ? 'eth' : 'rth'}` : null
+  const _earlyPaintedRef = useRef(null)
+  const _earlyCandidate = _earlyArmed && !!snap && !snap.restSeen && !!all?.length && _intradayLike && !_hasOverride
+    && !replayCutoff && !!key && !_onScreenSrcRef.current && !_shownTfRef?.current && _earlyPaintedRef.current !== _earlyView
+  // eslint-disable-next-line react-hooks/purity
+  const _earlyNow = _earlyCandidate ? serverNow() : 0
+  const _earlyRefusal = _earlyCandidate ? earlyPaintRefusal(snap, {
+    extended: !!showExtended,
+    nowMs: _earlyNow,
+    pushes: !!store.live?.pushes?.(key, _session),
+    delivered: liveTailDelivered(snap, {
+      delivering: store.live?.pushState?.(key, _session) != null,
+      frame: store.live?.mergedFrame?.(key) ?? null,
+      nowMs: _earlyNow,
+    }),
+    formingStampMs: _formingStampMs(store, key),
+    custom: _isCustomTf,
+    deviceThrough: store.persist?.deviceThroughOf?.(key) ?? null,
+    killed: deviceStoreKillSeen(),
+    historyComplete: !!store.historyComplete?.(key),
+  }) : null
+  const _earlyRefused = _earlyCandidate && _earlyRefusal != null
+  const _earlyProven = (_earlyCandidate && _earlyRefusal == null)
+    || (_earlyArmed && !!_earlyView && _earlyPaintedRef.current === _earlyView && !!snap && !snap.restSeen && !!all?.length)
   // ⛔⛔ (review of #3034, the owner's decision: a short chart must be impossible) A CUT SHORT IS NEVER PAINTED. A D/W/M key
   // whose tail was cut to EDGE_TAIL_BARS while its deep history (and the cover page that stands in for it) is still out
   // (network.cutShort) shows the chart's loading state, never 30 rows; it paints the moment the rows land. Still short
@@ -292,9 +336,12 @@ export function useBarSnapshotBars({
   if (_overrideArr) chosen = barsOverride
   else if (barsOverridePending || _econId) chosen = null
   else if (_deviceRefused) chosen = null
+  else if (_earlyRefused) chosen = null
   else if (_isCustomTf) chosen = _customBars
   else if (all?.length) {
     if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _cutShort) ? null : all
+    // (step 2, above) a first frame proven complete paints whole, never minus its last candle
+    else if (_earlyProven) chosen = all
     // (2026-11-28) a local copy the server PROVED complete through the closed session's close (its saved `verified_through`,
     // prefetch edgeSettled) is not stale context: it is painted whole, its last candle included
     else if (status === STATUS.PROVISIONAL) chosen = (!_hasOverride && !replayCutoff && !!key && edgeSettled(key, { showExtended }) === 'closed') ? all : _staleContext
@@ -534,6 +581,9 @@ export function useBarSnapshotBars({
   // ended, would paint a copy the rule refuses.
   const _shownDeviceView = bars?.length && snap?.deviceRows === true ? _deviceView : null
   useLayoutEffect(() => { if (_shownDeviceView) _devicePaintedRef.current = _shownDeviceView }, [_shownDeviceView])
+  // (step 2) ...and of a first frame proven complete: after the commit, for the same reason
+  const _shownEarlyView = bars?.length && _earlyCandidate && _earlyRefusal == null ? _earlyView : null
+  useLayoutEffect(() => { if (_shownEarlyView) _earlyPaintedRef.current = _shownEarlyView }, [_shownEarlyView])
 
   // ── `data` / `error`: the server's answer as the legacy SWR surfaced it ─────────
   const data = useMemo(() => {
@@ -654,7 +704,7 @@ export function useBarSnapshotBars({
     || (!!bars && bars === _staleContext))
   // What the channel callback needs from this render (the view's freeze and custom spec).
   const _devViewRef = useRef(null)
-  _devViewRef.current = { frozen: _devFrozen, spec: _isCustomTf ? _customSpec : null }
+  _devViewRef.current = { frozen: _devFrozen, spec: _isCustomTf ? _customSpec : null, early: _earlyProven && !!bars?.length }
 
   const _devHeldRef = useRef({ key: null, devRev: -1 })
   const _baseSnapRef = useRef(null)
@@ -681,7 +731,7 @@ export function useBarSnapshotBars({
     const onDev = (s) => {
       const base = _baseSnapRef.current
       // A flush for a base this hook has not rendered yet is left to that render (fix (a) above).
-      if (!base || base.key !== key || s.key !== key || s.baseRev !== base.baseRev || !s.restSeen) return
+      if (!base || base.key !== key || s.key !== key || s.baseRev !== base.baseRev || (!s.restSeen && !_devViewRef.current?.early)) return
       const h = _devHeldRef.current
       if (h.key === key && s.devRev <= h.devRev) return
       _devHeldRef.current = { key, devRev: s.devRev }
