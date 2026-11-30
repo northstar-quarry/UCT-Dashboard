@@ -370,3 +370,22 @@ def test_get_live_limit_caps_each_side():
         _tick(_snap(AAA=(100.0 + m, 98.0, 100.0 + m)), minute=m)   # AAA: 5 new highs
     out = nhnl_live.get_live(limit=3)
     assert [e["count"] for e in out["highs"]] == [5]   # ONE deduped row (count 5)
+
+
+def test_an_in_session_form_t_print_never_sets_a_live_high():
+    """(2026-11-30, the 09:30 candle; review of #3474) the print path classifies with the trade's own time: a Form T print
+    stamped at 09:30:00.000 is a pre-market trade reported late and never moves the live high or the H/L Pulse; the
+    same code before the open (every pre-market print carries it) still does."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York")
+    open_ms = int(datetime(2026, 11, 30, 9, 30, tzinfo=et).timestamp() * 1000)
+    nhnl_live._print_counts["AAA"] = {"app": "AAA", "hod": 100.0, "lod": 90.0, "nh": 0, "nl": 0,
+                                      "hi_ms": None, "lo_ms": None, "last": 95.0}
+    nhnl_live._rt_hi = 0
+    nhnl_live._on_trade_print("AAA", {"p": 105.0, "s": 300, "c": [12], "t": open_ms})
+    assert nhnl_live._print_counts["AAA"]["nh"] == 0 and nhnl_live._rt_hi == 0
+    nhnl_live._on_trade_print("AAA", {"p": 101.0, "s": 300, "c": [], "t": open_ms + 5})
+    assert nhnl_live._print_counts["AAA"]["nh"] == 1 and nhnl_live._rt_hi == 1
+    nhnl_live._on_trade_print("AAA", {"p": 102.0, "s": 300, "c": [12], "t": open_ms - 60_000})
+    assert nhnl_live._print_counts["AAA"]["nh"] == 2

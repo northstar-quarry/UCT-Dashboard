@@ -542,7 +542,7 @@ class BarBroadcaster:
                     if t0 < self._t_requested.get(sym, 0) - _STRAGGLER_MS:
                         return    # stamped well before T was asked for: a straggler, not the flow
                     self._first_trade(sym, t0)
-                hl_ok, last_ok, vol_ok = trade_conditions.classify3(payload.get("c"))
+                hl_ok, last_ok, vol_ok = trade_conditions.classify3(payload.get("c"), ts_ms=int(payload["t"]))
                 minute = self._apply_trade(sym, int(payload["t"]), payload["p"],
                                            payload.get("s") or 0, hl_ok, last_ok, vol_ok)
             else:
@@ -739,7 +739,7 @@ class BarBroadcaster:
                         e = _Minute()
                         for (t, p, s, conds) in gap_trades:
                             if prev <= t < gap[0]:
-                                hl_ok, last_ok, vol_ok = trade_conditions.classify3(conds)
+                                hl_ok, last_ok, vol_ok = trade_conditions.classify3(conds, ts_ms=t)
                                 self._fold_trade(e, t, p, s, hl_ok, last_ok, vol_ok)
                         e.auth = True
                         mins[prev] = e
@@ -767,7 +767,7 @@ class BarBroadcaster:
                 if not st.auth:
                     for (t, p, s, conds) in gap_trades:
                         if m0 <= t <= b0:      # through B's own ms (the feed keeps t > B)
-                            hl_ok, last_ok, vol_ok = trade_conditions.classify3(conds)
+                            hl_ok, last_ok, vol_ok = trade_conditions.classify3(conds, ts_ms=t)
                             self._fold_trade(st, t, p, s, hl_ok, last_ok, vol_ok)
                     st.seeded = True
                 self._cover_from.pop(su, None)
