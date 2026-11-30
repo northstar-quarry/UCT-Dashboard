@@ -1541,10 +1541,13 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
 
 
 def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Mapping[str, Any], bars: Any,
-                             params: Any, tf: Optional[str] = None) -> list:
+                             params: Any, tf: Optional[str] = None) -> tuple:
     """⭐⭐ (2026-11-29) A script document's plots, each a value function over the SAME prelude the chart runs. The
     script is run once here on the arm-time bars: a script that fails is refused by name before anything is armed.
-    ⭐⭐ (2026-11-30, gap #1) with its declared other symbols and higher timeframes, each the formula lane's read."""
+    ⭐⭐ (2026-11-30, gap #1) with its declared other symbols and higher timeframes, each the formula lane's read.
+    ⭐⭐ (gap #2) ``(plots, drawings_note)``: a plot is a column the run returns (a colour by bar is one: a number), and
+    the script's labels, boxes, lines and tables are never one; when it draws any, ``drawings_note`` says so
+    (``script_server_lane.DRAWINGS_NOTE``), else None."""
     from api.services import script_server_lane as ssl
     source = str((definition.get("compute") or {}).get("source") or "")
     why = ssl.read_refusal(definition)
@@ -1564,7 +1567,7 @@ def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Ma
         out.append((f"{def_id}.{key}", _make_script_value_fn(def_id, key, definition)))
     if not out:
         raise AdmissionRefused("plot", f"{def_id!r}: the script returns none of its declared plots")
-    return out
+    return out, (probe.get("drawings") or {}).get("note")
 
 
 def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, Any]) -> Callable[..., Optional[float]]:
@@ -2408,13 +2411,14 @@ def admit_user_definition(user_id: Any, def_id: str,
     _gate_repaint(row, definition)
     from api.services import script_definitions as _sd
     if _sd.is_script(definition):
-        fns = _admit_script_definition(row, def_id, definition, bars, params, tf=tf)
+        fns, drawings_note = _admit_script_definition(row, def_id, definition, bars, params, tf=tf)
         with _REGISTRY_LOCK:
             for address, fn in fns:
                 _with_line(fn, user_id, def_id, split_user_address(address)[1], row.get("version"))
                 USER_FUNCS[scoped_key(user_id, address)] = fn
         return {"def_id": def_id, "version": row.get("version"), "rev": row.get("rev"),
-                "ast_hash": row.get("ast_hash"), "addresses": [a for a, _ in fns], "compared": None, "rel_tol": None}
+                "ast_hash": row.get("ast_hash"), "addresses": [a for a, _ in fns], "compared": None, "rel_tol": None,
+                **({"drawings_note": drawings_note} if drawings_note else {})}
     if is_runtime_document(definition):
         # ⭐ W5-T13 -- `sym`, `tf` and `params` are the alert's own: the arm-time run
         # (`_gate_runtime_service`) is taken on what the alert will evaluate.

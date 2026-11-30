@@ -14,6 +14,11 @@ binding (the same engine family the chart's wasm build is), so one source answer
   the script asks for is ONE ordinary formula tree (``read_tree``: ``sym('SPY', close)``, ``tf(close, 'W')``,
   ``sym('XLK', tf(close, 'W'))``), the chart's own (``jsLane/scriptReads.js::readTree``), computed by the caller's
   reader (``alert_user_series._make_value_fn`` on the store's bars) and handed to the sandbox through ``__uctHostRead``.
+* ⭐⭐ (2026-11-30, gap #2) ITS DRAWINGS ARE THE CHART'S ONLY. A colour by bar, a fill's colour, a background and a
+  candle's colour are NUMBERS in the run's columns (the packed colour word the chart paints), so an alert reads them
+  like any value. Labels, boxes, lines and tables are never a column: ``run`` returns them apart (``drawings``), with
+  ``DRAWINGS_NOTE``, and nothing an alert reads is built from them. The run gets the same caps as the chart's
+  (``drawingBounds.json``) and every drawing refusal by the same name (``UCT-REFUSED[<guard>]``).
 """
 from __future__ import annotations
 
@@ -25,6 +30,11 @@ from typing import Any, Dict, List, Mapping, Optional
 
 PRELUDE_PATH = (pathlib.Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine"
                 / "jsLane" / "prelude.js")
+#: ⭐⭐ (gap #2) the drawing caps, the chart's own file (``jsSandbox.js::DRAWING_CAPS`` reads it too)
+DRAWING_BOUNDS_PATH = PRELUDE_PATH.parent / "drawingBounds.json"
+#: what an alert or a scan says of a script's drawings: they are on the chart, never a value
+DRAWINGS_NOTE = ("its labels, boxes, lines and tables are drawn on the chart only; alerts and scans read the script's "
+                 "numbers (its lines, and its colours as numbers), never its drawings")
 TIME_LIMIT_S = 2
 MEMORY_BYTES = 64 * 1024 * 1024
 MAX_BARS = 5000
@@ -61,6 +71,22 @@ def prelude() -> str:
     start = text.index("String.raw`") + len("String.raw`")
     end = text.rindex("`")
     return text[start:end]
+
+
+@functools.lru_cache(maxsize=1)
+def drawing_caps() -> Dict[str, int]:
+    """``{maxDrawings, maxTableCells, maxTextChars}`` (``drawingBounds.json``), handed to every run as ``IN.caps``."""
+    bounds = json.loads(DRAWING_BOUNDS_PATH.read_text(encoding="utf-8"))
+    return {k: int(bounds[k]) for k in ("maxDrawings", "maxTableCells", "maxTextChars")}
+
+
+def prelude_refusal(message: str) -> Optional[tuple]:
+    """``(guard, sentence)`` of a refusal the prelude raised by name (``UCT-REFUSED[<guard>] <sentence>``), or None."""
+    at = message.find("UCT-REFUSED[")
+    end = message.find("] ", at) if at >= 0 else -1
+    if at < 0 or end < 0:
+        return None
+    return message[at + 12:end], message[end + 2:].strip()
 
 
 def _cross_context() -> Mapping[str, Any]:
@@ -161,7 +187,8 @@ _ROUND_READER = ("var __uctNeed = []; var __uctData = %s; "
 
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
         reads: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-    """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]}}``.
+    """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
+    "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
     ``reads`` (gap #1): ``{"symbols", "timeframes", "read": key -> {"v": [...]} | {"guard", "message"}}``, the declared
     reads this run supplies and the reader of one (``read_key``). The ``quickjs`` binding cannot call into Python while a
     time limit is set, so the reads are supplied in ROUNDS: a run records each read it asks for and does not hold yet,
@@ -194,7 +221,8 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
         data[key] = {"v": ans["v"]}
 
     payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
-               "inputs": dict(inputs or {}), "data": {}, **({"reads": supplied} if supplied is not None else {})}
+               "inputs": dict(inputs or {}), "data": {}, "caps": drawing_caps(),
+               **({"reads": supplied} if supplied is not None else {})}
     for rnd in range(MAX_READ_ROUNDS + 1):
         if supplied is not None and rnd == MAX_READ_ROUNDS:
             for key in allowed:                      # the rounds ran out: every declared read, once, for the last run
@@ -227,6 +255,9 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
             msg = str(failure)
             if "interrupted" in msg.lower():
                 raise ScriptRefused(GUARD_DEADLINE, f"the script ran past {TIME_LIMIT_S} s and was stopped") from failure
+            named = prelude_refusal(msg)
+            if named is not None:
+                raise ScriptRefused(named[0], named[1][:300]) from failure
             if "UCT-READS-UNDECLARED:" in msg:
                 raise ScriptRefused(GUARD_READS_UNDECLARED,
                                     msg.split("UCT-READS-UNDECLARED:", 1)[1].strip()[:300]) from failure
@@ -238,7 +269,11 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     cols = {}
     for k, col in (parsed.get("columns") or {}).items():
         cols[k] = [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]
-    return {"meta": parsed.get("meta") or {}, "columns": cols}
+    drawings = parsed.get("drawings") if isinstance(parsed.get("drawings"), list) else []
+    return {"meta": parsed.get("meta") or {}, "columns": cols,
+            "drawings": {"count": len(drawings),
+                         "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
+                         "note": DRAWINGS_NOTE if drawings else None}}
 
 
 def _ms(t: Any) -> Optional[float]:

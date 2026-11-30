@@ -1,0 +1,6 @@
+{
+  "description": "THE BOUNDS OF A JAVASCRIPT INDICATOR'S DRAWINGS (gap #2, 2026-11-30), read by every host that runs the prelude (jsLane/jsSandbox.js hands them to __run as IN.caps; api/services/script_server_lane.py does the same) and written into the model's contract (api/services/script_js_conversation.py::_contract_values). ONE file, so the chart, the server and the prompt cannot disagree. maxDrawings: labels, boxes, lines and tables alive at once in one run (a create past it is refused by name, script:object-cap; bar.remove(id) frees one). maxTableCells: table cells across every table of one run (script:table-cells-cap). maxTextChars: the longest text one label, box or cell carries (script:object).",
+  "maxDrawings": 500,
+  "maxTableCells": 400,
+  "maxTextChars": 500
+}
