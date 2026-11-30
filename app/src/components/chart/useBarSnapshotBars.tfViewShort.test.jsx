@@ -20,11 +20,13 @@
 //   F2 the read fails during the hold: the rows paint at once, with the note
 //   F3 the retry's covering rows clear the note · F4 CONTROL: nothing more exists: no note
 // (re-review of #3381, b) S1 any first paint (a symbol switch) short while unavailable: the note · S2 CONTROL: settled: none
-// (review of #3381, S1) S3 a first paint short while DUE: the loading note ('first'); the read then failing: the note
+// (review of #3381, S1) S3 a first paint short while DUE: the loading note ('first') once still due FIRST_NOTE_DELAY_MS after
+// the paint; the read then failing: the note · S4 a join landing within the delay: never the loading note · S5 a failure:
+// the unavailable note at once
 // All prices are synthetic.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { useBarSnapshotBars, TF_SWITCH_EMPTY_HOLD_MS } from './useBarSnapshotBars'
+import { useBarSnapshotBars, TF_SWITCH_EMPTY_HOLD_MS, FIRST_NOTE_DELAY_MS } from './useBarSnapshotBars'
 import { getBarStore, _resetBarStoreForTests } from '../../data/barStore/index'
 import { keyOf } from '../../data/barStore/types'
 import { memClear } from '../../utils/barsMemCache'
@@ -232,17 +234,40 @@ describe('a timeframe press onto D / W / M and the rows the view it will show ne
   })
   // ⛔ (review of #3381, S1) a first paint while DUE, short of the view: the loading note ('first': no pressed timeframe to
   // mark); and when the read then FAILS, the unavailable note. Armed only on 'unavailable', it stayed silent.
-  it('S3 a symbol switch paints 300 of a 1,000-row view while due, then the full read fails: loading, then the note', () => {
+  it('S3 a symbol switch paints 300 of a 1,000-row view while due, then the full read fails: loading, then the note', async () => {
+    vi.useFakeTimers()
     const state = arm('D', true)
     const { result, rerender } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }), _chartRef: chartShowing(600) }) })
     land('D', 300)
     expect(viewNeedOfSpan(600)).toBe(1000)
     expect(result.current.bars?.length).toBe(300)
-    expect(result.current._historyPartial, 'a short first paint while due read as complete').toBe('first')
+    // (lead's rule) not at once: only once still due FIRST_NOTE_DELAY_MS after the paint (a fast join never flashes a note)
+    expect(result.current._historyPartial, 'the loading note flashed at once').toBe(false)
+    await wait(FIRST_NOTE_DELAY_MS + 50)
+    expect(result.current._historyPartial, 'a short first paint still due after the delay read as complete').toBe('first')
     rerender(params('D', { _shownTfRef: ref({ sym: 'VSX', tf: 'D' }), _chartRef: chartShowing(600) }))   // (painted: no longer a first paint)
     fails(state)
     expect(result.current._historyPartial).toBe(false)
     expect(result.current._historyUnavailable, 'a due first paint whose read then failed stayed silent').toBe(300)
+  })
+  it('S4 a first paint short while due whose join lands within the delay (300 ms): never the loading note', async () => {
+    vi.useFakeTimers()
+    const state = arm('D', true)
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }), _chartRef: chartShowing(600) }) })
+    land('D', 300)
+    const seen = [result.current._historyPartial]
+    await wait(300); seen.push(result.current._historyPartial)
+    state.deep = false
+    land('D', 2400)                                                    // the join lands at 300 ms
+    await wait(FIRST_NOTE_DELAY_MS + 200); seen.push(result.current._historyPartial)
+    expect(seen, 'the note flashed on a fast join').toEqual([false, false, false])
+  })
+  it('S5 a failure right after a short first paint: the unavailable note at once, no delay', () => {
+    const state = arm('D', true)
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }), _chartRef: chartShowing(600) }) })
+    land('D', 300)
+    fails(state)
+    expect(result.current._historyUnavailable).toBe(300)
   })
   it('S2 CONTROL: the same first paint with nothing more existing (settled): no note', () => {
     const state = arm('D', true)

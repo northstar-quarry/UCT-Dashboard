@@ -65,6 +65,9 @@ function _noteTfEdge(seen, key, wait, proof) {
   else if (proof === 'live') _tfEdge.live += 1
   else _tfEdge.asked += 1
 }
+/** (lead's rule on #3381) How long a first paint short of its view must stay DUE before "Loading full history…" shows: a
+ *  normal lake / deep join lands well inside it, so the note never flashes on a common path. */
+export const FIRST_NOTE_DELAY_MS = 800
 /** (#3034) How long a chart shows a cut short D/W/M key as loading before it says the full history could not be loaded. */
 export const CUT_SHORT_GIVE_UP_MS = 15000
 /** How long a chart must rest on (symbol, timeframe) before its older history starts loading. */
@@ -589,7 +592,23 @@ export function useBarSnapshotBars({
   const _shortShown = !!bars?.length && !!key && _shortPressRef.current?.key === key
   // 'press' (a timeframe press painted short: StockChart's pending marker) | 'first' (a first paint short: the loading note
   // on every host) | false
-  const _historyPartial = _shortShown && _deepDue ? (_shortPressRef.current.press ? 'press' : 'first') : false
+  const _partialNow = _shortShown && _deepDue ? (_shortPressRef.current.press ? 'press' : 'first') : false
+  // ⛔ (lead, after the owner removed the UPDATING pill on 11-11) A NOTE NEVER FLASHES ON A COMMON PATH. A first paint short
+  // of its view is usually covered by the lake / deep join within a few hundred ms: "Loading full history…" shows only once
+  // the history has STILL been due FIRST_NOTE_DELAY_MS after that paint (a timer armed on it, dropped on 'done' or covering:
+  // a fast load costs no render at all). The press's marker ('press') and the unavailable note stay immediate.
+  const _firstDueKey = _partialNow === 'first' ? key : null
+  const [_firstNoteKey, _setFirstNoteKey] = useState(null)
+  useEffect(() => {
+    if (!_firstDueKey) {
+      if (_firstNoteKey != null) _setFirstNoteKey(null)   // (only when it was showing: that render removes the note)
+      return undefined
+    }
+    if (_firstNoteKey === _firstDueKey) return undefined
+    const id = setTimeout(() => _setFirstNoteKey(_firstDueKey), FIRST_NOTE_DELAY_MS)
+    return () => clearTimeout(id)
+  }, [_firstDueKey, _firstNoteKey])
+  const _historyPartial = _partialNow === 'first' ? (_firstNoteKey === key ? 'first' : false) : _partialNow
   const _historyUnavailable = _shortShown && _deepState === 'unavailable' ? bars.length : 0
   // (what this chart has painted of a D/W/M key: its first paint is past; written after the commit, never in the render)
   const _paintedKey = bars?.length && key ? key : null
