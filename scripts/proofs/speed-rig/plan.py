@@ -75,10 +75,6 @@ def passes() -> list[dict]:
     # lane's case: a press within the post-paint tasks of the one before)
     add("COV-zo-m1-fast", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=200", "--zoom-out-max=1", *J],
         13, 0, "arrows", "m1", "zo")
-    # (2026-11-29, the flip's ladder reads) the default arrows on the two-chart board with the product's ladder log (#3332's
-    # opt-in diagnostic): which signature part misses at a flip, per press
-    add("COV-def-m1-arrows-ladder", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1000",
-                                     "--ladder-trace=1", *J], 13, 0, "arrows", "m1", "def")
     # (review of #3052) the default arrows with a KEPT board ticking behind the board pressed on (tab B visited first)
     add("COV-def-kept-arrows", [f"--board={BOARDS_DIR}/test-board.json", f"--tab-b={BOARDS_DIR}/tc2000-board.json", "--tab-b-ids=own",
                                 "--kept-tab=1", "--pattern=down", "--flips=12", "--dwell=1000", *J], 13, 0, "arrows", "kept", "def")
@@ -135,6 +131,9 @@ ACT_PASSES = [
     # (2026-11-29, zero shifts) every document watched 30 s past its first chart paint (live updates, the countdown, the late
     # fields), each layout shift with the DOM change before it: CHART_SHIFT / TOOLBAR_SHIFT must be 0
     ("reopen-shift-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=2", "--reopen-watch=30000", "--shift-cause=1", "--ladder-trace=1"], 13, 0, True),
+    # (2026-11-29, the flip's ladder reads) the two-chart arrows with the product's ladder log (#3332's opt-in diagnostic):
+    # which fit-signature part misses at a flip, per press
+    ("arrows-ladder-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1000", "--ladder-trace=1"], 13, 0, False),
     # (2026-11-29) the boot-garbage budget: the same opens, every allocated byte summed (grade_acts OPEN_ALLOC_MB); untimed
     ("openalloc-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2", "--open-alloc=1"], 13, 0, False),
     ("popup", ["--tf=D", "--pattern=popup", "--act-n=4"], 13, 0, False),
@@ -391,7 +390,7 @@ def self_check() -> None:
     assert {"--cpuprofile=3,4,5", "--typed-profile=3,4,5"} <= set(ra["args"]) and "--pattern=typed" in ra["args"]
     allp = passes()
     names = [p["name"] for p in allp]
-    assert len(names) == 49 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
+    assert len(names) == 48 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
     need = sum(p["list"] + p["typed"] for p in allp)
     assert need == 475 + 3 * 51 + sum(a[2] + a[3] for a in ACT_PASSES), need
     # the interaction passes: their own names (a ^COV- select never runs them), each a known rig pattern
@@ -399,7 +398,9 @@ def self_check() -> None:
     assert len(acts) == len(ACT_PASSES) and all(any(a.startswith("--pattern=") for a in p["args"]) for p in acts)
     assert not any(re.search("^COV-", p["name"]) for p in acts)
     known = {"pan", "wheel", "hover", "ind", "ext", "range", "search", "wlswitch", "layout", "resize", "bg", "open", "reopen", "popup", "live"}
-    assert {next(a.split("=", 1)[1] for a in p["args"] if a.startswith("--pattern=")) for p in acts} == known, "a pattern without a pass or a pass without a pattern"
+    pats = {next(a.split("=", 1)[1] for a in p["args"] if a.startswith("--pattern=")) for p in acts}
+    # (2026-11-29) an ACT pass may also run the switch pattern ('down') with a diagnostic (arrows-ladder-m1)
+    assert known <= pats and pats - known <= {"down"}, "a pattern without a pass or a pass without a pattern"
     names = [n for n in names if n.startswith("COV-")]   # the sweep checks below are the switch passes' own (475 tickers)
     led = L.empty()
     led["pool"]["tickers"] = [f"T{i:04d}" for i in range(1300)]
