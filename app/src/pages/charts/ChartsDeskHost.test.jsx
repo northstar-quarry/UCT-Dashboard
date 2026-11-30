@@ -183,7 +183,8 @@ describe('ChartsDeskHost', () => {
   it('⛔ THE CONTROL: Layout itself gained no state for this', () => {
     const src = readFileSync(path.join(HERE, '..', '..', 'components', 'Layout.jsx'), 'utf8')
     const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-    expect((code.match(/useState\(/g) || []).length, 'Layout holds only moreOpen and skipSlot').toBe(2)
+    // (f66c18f95b, review of #3467: transient overlays close on a change of page) + morePageKey, the page the More sheet opened on
+    expect((code.match(/useState\(/g) || []).length, 'Layout holds only moreOpen, morePageKey and skipSlot').toBe(3)
     expect(code).toMatch(/<ChartsDeskHost/)
   })
 })
