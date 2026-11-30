@@ -126,3 +126,44 @@ def test_stream_edge_starts_the_load_and_reports_the_source(monkeypatch):
         assert started == [1]
         body = client.get("/internal/status").json()
     assert body["trade_rules"] in ("provider", "fallback")
+
+
+# ── review of #3502: the table missing from a build never takes a service down ─────────────────────────────────────
+def test_the_embedded_sets_equal_the_recorded_table():
+    hl, last, vol = tc._parse_provider_rules3(_recorded())
+    assert (tc._EMBEDDED_HL, tc._EMBEDDED_LAST, tc._EMBEDDED_VOL) == (hl, last, vol)
+
+
+def test_a_missing_table_file_falls_back_to_the_embedded_copy_loudly(monkeypatch, caplog, tmp_path):
+    import logging
+    monkeypatch.setattr(tc, "RECORDED_TABLE_PATH", str(tmp_path / "missing.json"))
+    with caplog.at_level(logging.ERROR, logger=tc.log.name):
+        sets = tc._fallback_sets()
+    assert sets == (tc._EMBEDDED_HL, tc._EMBEDDED_LAST, tc._EMBEDDED_VOL)
+    assert any("could not be read" in r.getMessage() for r in caplog.records)
+
+
+def test_the_module_imports_without_the_table_file(tmp_path):
+    """A fresh interpreter with the JSON unreadable: the import succeeds and the rules are the embedded copy."""
+    import os
+    import subprocess
+    import sys
+    code = ("import sys, builtins; sys.path.insert(0, %r)\n"
+            "real = builtins.open\n"
+            "def _open(p, *a, **k):\n"
+            "    if str(p).endswith('massive_trade_conditions.json'): raise FileNotFoundError(p)\n"
+            "    return real(p, *a, **k)\n"
+            "builtins.open = _open\n"
+            "from api.services import trade_conditions as tc\n"
+            "print(tc._LAST_INELIGIBLE_FALLBACK == tc._EMBEDDED_LAST)\n") % os.getcwd()
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert out.stdout.strip().splitlines()[-1] == "True", out.stderr
+
+
+def test_git_keeps_the_table_file_in_every_working_copy():
+    import subprocess
+    r = subprocess.run(["git", "check-ignore", "-q", "api/data/massive_trade_conditions.json"], capture_output=True)
+    assert r.returncode == 1                              # 1 = not ignored
+    r = subprocess.run(["git", "ls-files", "--error-unmatch", "api/data/massive_trade_conditions.json"],
+                       capture_output=True)
+    assert r.returncode == 0                              # tracked

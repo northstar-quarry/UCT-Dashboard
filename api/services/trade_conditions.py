@@ -140,8 +140,24 @@ def _recorded_results() -> list:
         return json.load(f)["results"]
 
 
-_HL_INELIGIBLE_FALLBACK, _LAST_INELIGIBLE_FALLBACK, _VOL_INELIGIBLE_FALLBACK = (
-    frozenset(x) for x in _parse_provider_rules3(_recorded_results()))
+#: The same three sets, EMBEDDED (review of #3502): a build from a working copy that honours .gitignore could ship
+#: without the JSON, and an import-time FileNotFoundError here would take down every service that imports this module.
+#: A rail holds these equal to the parse of the recorded JSON; regenerate both together.
+_EMBEDDED_HL = frozenset({2, 7, 15, 16, 20, 21, 29, 37, 52, 53})
+_EMBEDDED_LAST = frozenset({2, 5, 7, 10, 15, 16, 20, 21, 22, 29, 32, 33, 37, 52, 53})
+_EMBEDDED_VOL = frozenset({15, 16, 38})
+
+
+def _fallback_sets() -> tuple:
+    try:
+        return tuple(frozenset(x) for x in _parse_provider_rules3(_recorded_results()))
+    except Exception as e:  # noqa: BLE001 - never fail the import: the embedded copy is the same table
+        log.error("[trade_conditions] the recorded condition table could not be read (%s: %s); using the embedded "
+                  "copy of the same sets", type(e).__name__, e)
+        return _EMBEDDED_HL, _EMBEDDED_LAST, _EMBEDDED_VOL
+
+
+_HL_INELIGIBLE_FALLBACK, _LAST_INELIGIBLE_FALLBACK, _VOL_INELIGIBLE_FALLBACK = _fallback_sets()
 
 #: ⭐ PINNED OUT OF HIGH/LOW, WHATEVER THE VENDOR'S TABLE SAYS (2026-11-26, the spike probe). The vendor counts these
 #: toward a bar's high/low (its aggregates carried the SPY 2025-12-22 15:00 low from one derivatively priced TRF print,
