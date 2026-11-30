@@ -14,8 +14,10 @@
 // (follow-up of #3391, F1)
 //   F5 the lake load REJECTS: no hold to the bound, the rows paint at once with the unavailable note (not busy)
 //   F6 the lake slow, then lands: held, then the whole depth, no note
-//   T1 (the #3388 warm trap) settled deep, trimmed to the cap after the last subscriber left, pressed back: the subscribe's
-//      fresh lake load ends the hold, never the 4 s bound
+//   F7 (review of #3391, b) a FIRST paint (no press) short of the view: loading while the lake is due, the note once it rejects
+//   T1 (the #3388 warm trap) settled deep, trimmed below that after the last subscriber left, pressed back: the press's
+//      subscribe STARTS a fresh lake load (history.olderBars asked again) and that load's settle ends the hold, painting
+//      the reloaded depth once; never the 4 s bound
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
@@ -271,10 +273,10 @@ describe('an intraday timeframe press never paints a page short of the view it w
   // ⛔ (follow-up of #3391, the #3388 warm trap) A KEY SETTLED DEEP, TRIMMED TO ITS CAP AFTER ITS LAST SUBSCRIBER LEFT (held now
   // less than it settled at: lakePending reads due again), PRESSED BACK: its subscribe starts a fresh lake load and that
   // load's settle ends the hold. Never the 4 s bound.
-  it('T1 settled deep, trimmed to the cap after unsubscribe, pressed back: no 4 s hold', async () => {
+  it('T1 settled deep, trimmed below its settled depth after unsubscribe, pressed back: a fresh lake load starts, and its settle ends the hold', async () => {
     const caps = { ...DEFAULT_DEPTH_CAPS }
     let lakeMs = 50
-    world({ lakeDelayMs: () => lakeMs, restDelayMs: 80, caps })
+    const { history } = world({ lakeDelayMs: () => lakeMs, restDelayMs: 80, caps })
     const warm = params()
     const w = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: warm })
     await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
@@ -283,19 +285,57 @@ describe('an intraday timeframe press never paints a page short of the view it w
     expect(deep, 'the lake depth settled while shown').toBeGreaterThanOrEqual(700)
     expect(S.store.lakePending(K5)).toBe(false)
     w.unmount()                                                       // the last subscriber leaves
-    caps['5'] = 500                                                   // ...and the off-screen trim takes it to its cap
+    caps['5'] = 500                                                   // ...and the off-screen trim takes it below its settled depth
     act(() => { const b0 = S.store.peek(K5).bars[0]; S.store.registry.dispatch(K5, { type: ACTION.LAKE_HIT, key: K5, payload: { sym: SYM, bars: [{ ...b0, t: b0.t - 300 }, b0] } }) })   // (any change: the trim is finalize's)
-    expect(S.store.peek(K5).bars.length, `trimmed to the cap (depthFloor ${S.store.peek(K5).depthFloor})`).toBe(500)
+    caps['5'] = DEFAULT_DEPTH_CAPS['5']                               // (#3388: a shown key is never trimmed again)
+    expect(S.store.peek(K5).bars.length, 'trimmed').toBe(500)
     expect(S.store.lakePending(K5), 'non-vacuity: the trimmed key reads due again').toBe(true)
-    lakeMs = 200
+    lakeMs = 400
+    const loads = (k) => history.olderBars.mock.calls.filter(([key]) => key === k).length
+    // which load: the subscribe's FRESH lake load (network.lakeSeed: asks the newest rows, `beforeT` past now) or the chart's
+    // SCROLL-BACK window (network._lakeScrollJob, the depth the chart asks of an entry shallower than it: `beforeT` = the
+    // held oldest bar). Both read history.olderBars.
+    const kinds = (k, from) => history.olderBars.mock.calls.slice(from).filter(([key]) => key === k).map(([, beforeT]) => (beforeT * 1000 > Date.now() - 60_000 ? 'fresh' : 'scroll'))
+    const before = loads(K5)
+    const allBefore = history.olderBars.mock.calls.length
     const p = params({ resolvedTf: 'D', _barsTf: 'D', isIntraday: false })
     const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
     const q = await pressFromDaily(h, { ...p, isIntraday: true }, '5', 300)
+    const held0 = S.store.peek(K5).bars.length
     const painted = []
-    await watch(h, q, 1000, painted)
-    // (the cap here applies to a shown key too: this branch predates #3388, so the reload settles at the cap; what this rails
-    // is the release, inside the reload's time, never the 4 s bound)
-    expect(painted.length, 'the press back held for a trimmed key until the bound').toBeGreaterThanOrEqual(1)
-    expect(h.result.current._tfSwitchHold).toBe(false)
+    const t0 = Date.now()
+    let at = null
+    for (let t = 0; t < 1500 && at == null; t += 20) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(20) })
+      h.rerender(q)
+      const b = h.result.current.bars
+      if (Array.isArray(b) && b.length) { painted.push(b.length); at = Date.now() - t0 }
+    }
+    expect(held0, 'non-vacuity: still trimmed at the press').toBe(500)
+    expect(loads(K5), 'the press back started no lake load: a hold on the trimmed key could only end at the 4 s bound').toBeGreaterThan(before)
+    // ⛔ the press's own fresh load, not only the scroll-back window: the scroll-back alone also deepens the trimmed entry
+    // (so a hold would still end), but it is not what ends a hold when the chart asks no deeper depth
+    expect(kinds(K5, allBefore), 'the press back started no FRESH lake load (only the scroll-back window read the lake)').toContain('fresh')
+    expect(at, 'the hold did not end on the settle of the load').not.toBeNull()
+    expect(at, 'the hold outlived the load (400 ms)').toBeLessThan(1000)
+    expect(painted[0], 'the first paint is the reloaded depth, not the trimmed 500').toBeGreaterThanOrEqual(700)
+  })
+  // ⛔ (review of #3391, b) ANY FIRST PAINT of an intraday key (a symbol switch, a mount: no press), short of the view, not done:
+  // while the lake is due, the loading note ('first'); when the lake load then fails, the unavailable note
+  it('F7 a first paint (no press) short of the view: loading while the lake is due, then the note when it rejects', async () => {
+    world({ lakeDelayMs: 600, lakeFail: true, restDelayMs: 80 })
+    const p = params({ _chartRef: chartShowing(300) })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const seen = []
+    for (let t = 0; t < 1200; t += 20) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(20) })
+      h.rerender(p)
+      const r = h.result.current
+      const st = r.bars?.length ? (r._historyUnavailable ? 'unavailable' : r._historyPartial || 'none') : 'blank'
+      if (seen.at(-1) !== st) seen.push(st)
+    }
+    expect(seen, 'a short first paint read as complete (silent)').not.toContain('none')
+    expect(seen).toContain('first')
+    expect(seen.at(-1), 'the rejected lake left a silent short chart').toBe('unavailable')
   })
 })
