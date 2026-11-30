@@ -153,6 +153,7 @@ import { logIndicatorTelemetry, newImportId } from '../../../lib/indicatorTeleme
 import EvidenceTab from './EvidenceTab'
 // ⭐⭐ G10 (pillar 5) — the draft's three proofs (verdict, point in time, repaint), the one renderer.
 import ProofBadges from '../proof/ProofBadges'
+import MemberDataPanel from './MemberDataPanel'
 import { LazySignalBacktest } from '../proof/signalBacktestDoor'
 import SharePanel from './SharePanel'
 import RunsOnLine from './RunsOnLine'
@@ -2655,6 +2656,10 @@ export default function BuilderSheet({
                 </button>
               </section>
             )}
+
+            {/* ⭐ H1 / I1 (2026-11-29) — the member's own data series, read as sym('MY:NAME', close). Closed by
+                default; it asks the server for nothing until opened. */}
+            {!isEditor && <MemberDataPanel />}
 
             {!isEditor && rows.length === 0 && (
               <p className={styles.savedEmpty} data-testid="saved-empty">Indicators you save show up here.</p>
