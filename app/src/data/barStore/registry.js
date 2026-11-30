@@ -79,12 +79,23 @@ export function defaultFrame(fn) {
  * draw it asks for lands in the coming frame. The stream already sends at most one developing frame per pair per frame
  * (lib/barsStreamManager LIVE_CANDLE_MIN_GAP_MS).
  */
-export function defaultDevTick(fn) {
+export function defaultDevTick(fn, sub = null) {
   let hidden = false
   try { hidden = typeof document !== 'undefined' && document.hidden === true } catch { hidden = false }
-  if (!hidden && typeof queueMicrotask === 'function') { queueMicrotask(() => fn()); return null }
+  // ⛔ (review of #3452, N1) AT MOST ONE MICROTASK PAINT PER SUBSCRIBER PER FRAME. In the push-down fallback (liveFeed
+  // TICK_FALLBACK from candle.subscribe / prices.subscribe) every trade is a task of its own, so a microtask per change
+  // was one series.update per trade per chart (hundreds a second on a busy name, exactly during an outage). A subscriber
+  // that flushed less than DEV_MICROTASK_MIN_MS ago waits for the next animation frame instead (the latest snapshot).
+  if (!hidden && typeof queueMicrotask === 'function' && !(sub && _clockMs() - sub.lastFlushAt < DEV_MICROTASK_MIN_MS)) {
+    queueMicrotask(() => fn())
+    return null
+  }
   return defaultFrame(fn)
 }
+
+/** (review of #3452, N1) A dev subscriber flushed this recently waits for the next frame, never a second microtask. */
+export const DEV_MICROTASK_MIN_MS = 8
+const _clockMs = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
 
 /** Default per-tf depth caps (bars held per entry). */
 export const DEFAULT_DEPTH_CAPS = Object.freeze({
@@ -173,6 +184,7 @@ export function createRegistry({
 
   function _flushDev(e, sub) {
     sub.pending = false
+    sub.lastFlushAt = _clockMs()
     if (!e.subs.has(sub)) return   // unsubscribed meanwhile
     try { sub.cb(e.state) } catch { /* never blocks the others */ }
   }
@@ -187,7 +199,7 @@ export function createRegistry({
       if (sub.wake === 'dev') {
         if (!devOnly || sub.pending) continue
         sub.pending = true
-        frame(() => _flushDev(e, sub))
+        frame(() => _flushDev(e, sub), sub)
         continue
       }
       if (sub.wake === 'base' && devOnly) continue
@@ -284,7 +296,7 @@ export function createRegistry({
      *  Returns the unsubscribe function. */
     subscribe(key, cb, { wake = 'all' } = {}) {
       const e = _entry(key)
-      const sub = { cb, wake, pending: false }
+      const sub = { cb, wake, pending: false, lastFlushAt: -Infinity }
       e.subs.add(sub)
       e.used = ++clock
       e.dwell = false

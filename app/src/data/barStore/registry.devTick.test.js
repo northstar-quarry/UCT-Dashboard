@@ -6,8 +6,10 @@
 //   D2 every change of one task is coalesced into ONE call, with the latest snapshot
 //   D3 a hidden page: nothing until an animation frame (no paint is due there)
 //   D4 CONTROL: an injected `frame` is still used as given (the tests' and the hosts' seam)
+//   N1 (review of #3452) the push-down fallback (every trade its own task): 100 dev changes in separate tasks within one
+//      frame flush at most twice (one microtask, then one animation frame), with the latest snapshot
 // Synthetic prices only.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
 import { keyOf } from './types'
 import { etUnix } from './__fixtures__/seededSeries'
@@ -80,5 +82,35 @@ describe('the dev channel paints in the dispatching task on a shown page', () =>
     expect(got).toEqual([])
     q.shift()()
     expect(got).toEqual([10.1])
+  })
+
+  it('N1 100 changes in separate tasks within 16 ms: at most 2 flushes, the last with the latest snapshot', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'Date'] })
+    try {
+      const { registry, got } = world()
+      for (let i = 1; i <= 100; i++) {
+        push(registry, 10 + i / 1000, NOW + i)
+        await Promise.resolve()               // the task ends: its microtasks run
+        vi.advanceTimersByTime(0.15)          // the next trade's task, 0.15 ms later (15 ms in all)
+      }
+      expect(got.length, 'one microtask paint, the rest parked for the frame').toBe(1)
+      while (rafQ.length) rafQ.shift()()
+      expect(got.length, 'at most 2 flushes').toBeLessThanOrEqual(2)
+      expect(got[got.length - 1], 'the latest snapshot').toBe(10.1)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('N1 CONTROL: a subscriber quiet for a frame paints its next change in a microtask again', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'Date'] })
+    try {
+      const { registry, got } = world()
+      push(registry, 10.1, NOW + 1)
+      await Promise.resolve()
+      vi.advanceTimersByTime(20)
+      push(registry, 10.2, NOW + 2)
+      await Promise.resolve()
+      expect(got).toEqual([10.1, 10.2])
+      expect(rafQ.length).toBe(0)
+    } finally { vi.useRealTimers() }
   })
 })
