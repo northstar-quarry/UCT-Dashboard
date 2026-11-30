@@ -11,7 +11,7 @@ const label = (c) => c.querySelector('[data-testid="sym-label"]')
 
 describe('the reserved name room', () => {
   test('before the name: the ticker, and an EMPTY reserved name room (nothing to read)', () => {
-    const { container } = render(<SymbolSearch sym="DXC" displayLabel="DXC" fullLabel splitLabel reserveName onSymbolChange={() => {}} />)
+    const { container } = render(<SymbolSearch sym="DXC" displayLabel="DXC" fullLabel splitLabel reserveName="both" onSymbolChange={() => {}} />)
     const name = label(container).querySelector('[data-sym-name]')
     expect(name).not.toBeNull()
     expect(name.hasAttribute('data-sym-name-reserve')).toBe(true)
@@ -20,7 +20,7 @@ describe('the reserved name room', () => {
     expect(label(container).querySelector('[data-sym-ticker]').textContent).toBe('DXC')
   })
   test('after it lands: the same room, holding the name', () => {
-    const { container } = render(<SymbolSearch sym="DXC" displayLabel="DXC (DXC Technology Company)" fullLabel splitLabel reserveName onSymbolChange={() => {}} />)
+    const { container } = render(<SymbolSearch sym="DXC" displayLabel="DXC (DXC Technology Company)" fullLabel splitLabel reserveName="both" onSymbolChange={() => {}} />)
     const name = label(container).querySelector('[data-sym-name]')
     expect(name.hasAttribute('data-sym-name-reserve')).toBe(true)
     expect(name.textContent).toBe('DXC Technology Company')
@@ -32,5 +32,13 @@ describe('the reserved name room', () => {
   test('the room is a fixed width that ellipsizes a longer name', () => {
     const css = readFileSync(join(process.cwd(), 'src/pages/charts/ChartsWorkspace.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     expect(css).toMatch(/\[data-sym-name\]\[data-sym-name-reserve\]\s*\{[^}]*width:\s*12em;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/)
+  })  // (review of #3350, A2) the default company mode: the label IS the name; one reserved room for all of it
+  test('company mode: the symbol, then the name, in the same reserved room', () => {
+    const a = render(<SymbolSearch sym="DXC" displayLabel="DXC" fullLabel splitLabel reserveName="whole" onSymbolChange={() => {}} />)
+    const n1 = label(a.container).querySelector('[data-sym-name][data-sym-name-reserve]')
+    expect(n1.textContent).toBe('DXC')
+    a.unmount()
+    const b = render(<SymbolSearch sym="DXC" displayLabel="DXC Technology Company" fullLabel splitLabel reserveName="whole" onSymbolChange={() => {}} />)
+    expect(label(b.container).querySelector('[data-sym-name][data-sym-name-reserve]').textContent).toBe('DXC Technology Company')
   })
 })

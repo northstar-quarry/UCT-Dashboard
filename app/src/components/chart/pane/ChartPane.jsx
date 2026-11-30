@@ -144,6 +144,12 @@ function rememberFutileRefit(chartId, content, width, level) {
 function futileRefitAt(chartId, content, width) {
   return chartId ? _futileRefits.get(`${chartId}|${content}|${ladderWidthBucket(width)}`) : undefined
 }
+/** The one-row ladder's clip-answer signature: the EXACT pane width (review of #3350, A1: a fit cached at 466 px must
+ *  never answer for 465), the level, the symbol, the label on screen and the row's and strip's content signatures. */
+export function ladderClipSig(width, level, sym, label, rowSig, tfSig) { return `${width}|${level}|${sym}|${label}|${rowSig}|${tfSig}` }
+/** The label part of the ladder's content key (review of #3350, A2): the label where the mode shows a name and its room
+ *  is not reserved (a rename re-fits); nothing where the room is reserved (fixed width) or the mode shows the ticker. */
+export function ladderLabelKeyOf(titleMode, reserved, label) { return (titleMode !== 'ticker' && !reserved) ? label : '' }
 /** Tests only. */
 export function __ladderFitsForTests() { return { remember: rememberLadderFit, at: ladderFitAt, futile: rememberFutileRefit, futileAt: futileRefitAt, clear: () => { _ladderFits.clear(); _ladderClips.clear(); _futileRefits.clear() } } }
 /** ⚡ (2026-11-27, chart 2's paced mount) The one-row ladder's clip ANSWER per chart and row signature. `isClipped`
@@ -670,7 +676,8 @@ function ChartPane({
   // until it lands, for as long as it is shown: the row's fit (the ladder) is decided before the paint with that room in
   // it, and the name landing changes nothing. Only where the name is shown (titleMode both / name), never for a pair,
   // a breadth series, an economic series or a theme index view.
-  const nameShownMode = hdr.titleMode === 'both'   // the 'TICKER (Name)' row; 'name' mode shows the name alone
+  // (review of #3350, A2) both ('TICKER (Name)') and the default company mode (the name IS the whole label)
+  const nameShownMode = hdr.titleMode !== 'ticker'
   const nameReserveRef = useRef({ sym: null, on: false })
   if (nameReserveRef.current.sym !== sym) nameReserveRef.current = { sym, on: nameShownMode && !meta?.name && !isPair && !isDelisted }
   const nameReserved = nameReserveRef.current.on && nameShownMode && !isBreadthLike && !isEcon && !themeIdx.isIndex && !_themeViewLabel
@@ -879,7 +886,10 @@ function ChartPane({
   // the full row at once; a new symbol or different info re-fits from the full row only once
   // it has RESTED (useRowLadder: a scan never pays the climb). jsdom lays nothing out (every
   // width 0), so this is inert in tests.
-  const ladderContent = `${sym}|${hdr.titleMode}|${infoSig}|${visibleTfs.length}`
+  // (review of #3350, A2) where the name is SHOWN by the mode and its room is not reserved, a label change re-fits (a
+  // rename); a reserved room is fixed-width, so the name landing in it needs none
+  const ladderLabelKey = ladderLabelKeyOf(hdr.titleMode, nameReserved, headerLabel)
+  const ladderContent = `${sym}|${hdr.titleMode}|${ladderLabelKey}|${infoSig}|${visibleTfs.length}`
   useRowLadder({
     on: oneRowMode,
     width: paneWidth,
@@ -907,7 +917,9 @@ function ChartPane({
       // very row). This ran on every ChartPane render: 62-78 forced layouts over 8 switches on the owner's board.
       const row = identityRef.current
       const tf = tfBarRef.current
-      const sig = `${ladderWidthBucket(paneWidth)}|${rowLevel}|${sym}|${effHeaderLabel}|${rowFitSig(row)}|${rowFitSig(tf)}`
+      // (review of #3350, A1) the EXACT width: a fit cached at 466 px must never answer for 465 (a 1 px clip); only the
+      // start-level memory is bucketed
+      const sig = ladderClipSig(paneWidth, rowLevel, sym, effHeaderLabel, rowFitSig(row), rowFitSig(tf))
       const last = ladderFitRef.current
       if (last && last.sig === sig) return last.clipped
       // the same row on this chart before this pane mounted (`_ladderClips`): the answer it read stands
@@ -1573,7 +1585,7 @@ function ChartPane({
           searchRef={searchRef}
           sym={sym}
           displayLabel={effHeaderLabel}
-          reserveName={nameReserved}
+          reserveName={nameReserved ? (hdr.titleMode === 'both' ? 'both' : 'whole') : false}
           labelColor={hdrColors.title || null}
           defaultLabelColor={_hdrInk.title}
           logoSym={(_themeViewLabel || synthDailyOnly || exhibit) ? null : sym}

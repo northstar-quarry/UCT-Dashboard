@@ -213,3 +213,21 @@ describe('futile re-fits', () => {
     expect(result.current).toBe(3)
   })
 })
+
+// (review of #3350) levels <= 2 are not monotone (the full label vs the ticker): a switch whose remembered start is <= 2
+// climbs from the full row and settles at the LOWEST level that fits, never a descent that stops at the first clip
+describe('startOnKeyChange at the non-monotone levels', () => {
+  it('fits at 0 and 2, clips at 1: a remembered 2 still settles at 0', () => {
+    const fitsAt = { 0: true, 1: false, 2: true }
+    function useOdd(props) {
+      const [level, setLevel] = useState(3)
+      useRowLadder({ on: true, max: 9, level, setLevel, isClipped: () => !(fitsAt[level] ?? true), ...props })
+      return level
+    }
+    let key = 'A'
+    const { result, rerender } = renderHook((p) => useOdd({ ...p, startOnKeyChange: true, deferKey: key, startLevelFor: () => (key === 'B' ? 2 : 0) }), { initialProps: { width: 800, content: 'A' } })
+    key = 'B'
+    rerender({ width: 800, content: 'B' })
+    expect(result.current).toBe(0)
+  })
+})

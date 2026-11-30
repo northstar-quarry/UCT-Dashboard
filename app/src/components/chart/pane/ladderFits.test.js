@@ -2,7 +2,7 @@
 // layers of one chart sit at 465 and 466 px and used to miss each other's entry, so a ladder started over from the full
 // row), and kept per (chart, symbol, title mode) as well as per chart (a layer re-targeted to a symbol lands where it fitted).
 import { describe, it, expect, beforeEach } from 'vitest'
-import { __ladderFitsForTests, ladderWidthBucket } from './ChartPane'
+import { __ladderFitsForTests, ladderClipSig, ladderLabelKeyOf, ladderWidthBucket } from './ChartPane'
 
 const F = __ladderFitsForTests()
 beforeEach(() => F.clear())
@@ -27,5 +27,16 @@ describe('the ladder fit memory', () => {
     expect(F.futileAt('c1', 'DXC|both|x|8', 465)).toBe(14)
     expect(F.futileAt('c1', 'DXC|both|y|8', 466)).toBeUndefined()
     expect(F.futileAt('c1', 'DXC|both|x|8', 480)).toBeUndefined()
+  })  // (review of #3350, A1) only the START memory is bucketed: a clip answer is per EXACT width
+  it('a fits answer cached at 466 px is never the answer for 465 (the row may clip by 1 px there: it is read)', () => {
+    expect(ladderClipSig(466, 14, 'DXC', 'DXC', 'r', 't')).not.toBe(ladderClipSig(465, 14, 'DXC', 'DXC', 'r', 't'))
+    expect(F.at('c1', 465)).toBe(0)
+  })
+  // (review of #3350, A2) the label re-fits where the mode shows a name and its room is not reserved
+  it('the content key holds the label in company and both modes unless the name room is reserved; never in ticker mode', () => {
+    expect(ladderLabelKeyOf('company', false, 'DXC Technology')).toBe('DXC Technology')
+    expect(ladderLabelKeyOf('both', false, 'DXC (DXC Technology)')).toBe('DXC (DXC Technology)')
+    expect(ladderLabelKeyOf('company', true, 'DXC Technology')).toBe('')
+    expect(ladderLabelKeyOf('ticker', false, 'DXC')).toBe('')
   })
 })

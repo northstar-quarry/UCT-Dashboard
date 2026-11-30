@@ -78,6 +78,11 @@ function splitSymLabel(label, customColor = false, reserveName = false) {
   // first-ever symbol on this device) sits in a fixed room before and after it lands, so the row's fit, decided before the
   // paint, never changes when it lands (a longer name ellipsizes in the room)
   const r = reserveName ? { 'data-sym-name-reserve': '' } : null
+  if (reserveName === 'whole') {
+    // (review of #3350, A2) the company mode: the label IS the name (the symbol until it lands): one room for all of it
+    if (typeof label !== 'string' || !label) return label
+    return <span data-sym-name="" {...c} {...r}>{label}</span>
+  }
   if (!m) {
     if (!reserveName || typeof label !== 'string' || !label) return label
     return <><span data-sym-ticker="" {...c}>{label}</span> <span data-sym-name="" {...c} {...r} aria-hidden="true" /></>

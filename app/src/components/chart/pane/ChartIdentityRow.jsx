@@ -163,7 +163,7 @@ export default function ChartIdentityRow({
             hideIcon
             fullLabel
             splitLabel={!!dragHandleClass}
-            reserveName={!!reserveName}
+            reserveName={reserveName || false}
             logoSym={logoSym}
             brandLogo={brandLogo}
             displayLabel={displayLabel}
