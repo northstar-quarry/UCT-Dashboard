@@ -626,6 +626,8 @@
 .fixedFigures { display: inline-grid; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fixedFigures > * { grid-area: 1 / 1; display: inline-flex; align-items: center; white-space: nowrap; }
 .fixedFiguresSizer { visibility: hidden; pointer-events: none; user-select: none; }
+/* the sizer's pieces draw their text from an attribute (FixedFigures SizerText): no text node in the readout */
+.fixedFiguresSizer [data-sz]::before { content: attr(data-sz); white-space: pre; }
 /* Extended-hours (pre/post-market) change — shaded pill beside the regular number,
    neutral background so it reads on both light and dark canvases. */
 .chartDayGainExt {
@@ -2942,6 +2944,10 @@
 .tbStateSave:hover { text-decoration-color: var(--signature-page-bright, var(--signature-bright)); }
 .tbSep { width: 1px; height: 18px; background: #26282c; margin: 0 6px; flex: 0 0 auto; }
 .tbSpacer { flex: 1 1 auto; position: relative; align-self: stretch; min-width: 0; }
+/* (review of #3309, R2) a failed save's "Couldn't save — retry" must always be seen: a floor while failed, never clipped
+   to nothing by a narrow row (one layout change on failure, accepted: a hidden failure is not) */
+.tbSpacer[data-save-failed] { flex: 1 0 auto; min-width: 13rem; }
+.tbSpacer[data-save-failed] .tbStateSeat { overflow: visible; }
 /* (2026-11-29, the toolbar jump) the save state's seat: out of the flow, at the start of the free space, clipped to it */
 .tbStateSeat { position: absolute; inset: 0; display: flex; align-items: center; overflow: hidden; pointer-events: none; }
 .tbStateSeat > * { pointer-events: auto; }

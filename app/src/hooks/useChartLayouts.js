@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import useSWR from 'swr'
 import { CHART_LAYOUTS_URL, peekBootChartLayouts, takeBootChartLayouts } from '../lib/bootChartLayouts'
+import { prefsUser } from '../lib/prefsSession'
 
 // Named Charts-workspace layouts: admin-built PREBUILT templates (global) + the
 // user's own saved layouts (mine). Backed by /api/charts/layouts.
@@ -15,8 +16,15 @@ const fetcher = (url) => {
   // the page's /charts boot asked this list already (lib/bootChartLayouts.js): its answer, one use, this member's only
   const boot = url === CHART_LAYOUTS_URL ? takeBootChartLayouts() : null
   const own = () => fetch(url, { credentials: 'include' }).then(r => (r.ok ? r.json() : { global: [], mine: [] }))
-  return boot ? boot.then(j => j || own()) : own()
+  if (!boot) return own()
+  // (review of #3309, R3) a boot answer still pending after BOOT_ADOPT_GRACE_MS is raced by this read (the boot ask's own
+  // 4 s timeout is its bound, not the page's wait): whichever answers first
+  let mine = null
+  const ownOnce = () => (mine || (mine = own()))
+  const grace = new Promise((resolve) => { setTimeout(resolve, BOOT_ADOPT_GRACE_MS) }).then(ownOnce)
+  return Promise.race([boot.then(j => j || ownOnce()), grace])
 }
+export const BOOT_ADOPT_GRACE_MS = 500
 
 const EMPTY = { global: [], mine: [] }
 
@@ -45,7 +53,12 @@ function withoutId(cur, id) {
 export default function useChartLayouts() {
   // ⭐ (2026-11-29, the toolbar jump) the boot's answer, once landed, is the first render's list (SWR's fallback): the
   // Layout Dock's tabs are there when the board paints, never 300-600 ms later in front of Add widget / Tools
-  const seed = peekBootChartLayouts()
+  // (review of #3309, R1) LATCHED: the fetch's take() clears the boot entry, so a seed read anew each render vanished one
+  // render before SWR's cache held the list (one render loading and empty). Kept per hook, for the member it was for.
+  const seedRef = useRef(null)
+  if (seedRef.current && seedRef.current.user !== prefsUser()) seedRef.current = null
+  if (!seedRef.current) { const d = peekBootChartLayouts(); if (d) seedRef.current = { user: prefsUser(), data: d } }
+  const seed = seedRef.current ? seedRef.current.data : undefined
   const { data: swrData, mutate, isLoading: swrLoading } = useSWR(CHART_LAYOUTS_URL, fetcher, { revalidateOnFocus: false, fallbackData: seed })
   const data = swrData
   // ...and a mutation reads `cur ?? dataRef.current`: the seeded list, never an empty one, until SWR's cache holds it

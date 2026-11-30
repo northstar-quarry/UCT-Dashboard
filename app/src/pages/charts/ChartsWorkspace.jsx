@@ -5244,7 +5244,8 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
               moves a button. Owner 11-16's rule kept: words only while saving or after a failed save. */}
           {/* (2026-11-29, rig 46316744763) the seat EXISTS only while it holds words: an empty seat's box tracked the spacer's
               left edge and was the one thing that moved (336 px) when the hidden tabs arrived */}
-          <span className={styles.tbSpacer}>
+          {/* (review of #3309, R2) a FAILED save is never hidden: its retry gets a floor in the row (one shift on failure) */}
+          <span className={styles.tbSpacer} data-save-failed={saveState === 'failed' ? '' : undefined}>
             {saveState && saveState !== 'saved' && saveState !== 'auto' && (
             <span className={styles.tbStateSeat}>
             {/* SAVE STATE (owner 11-16): after the tabs; at rest the open tab's own dot says it (option 2). Words only while saving or after a

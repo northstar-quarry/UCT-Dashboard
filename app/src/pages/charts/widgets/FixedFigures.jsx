@@ -15,3 +15,10 @@ export default function FixedFigures({ children, sizer }) {
     </span>
   )
 }
+
+/** ⛔ (2026-11-29, review: the sizer's digits were TEXT, so the day change's textContent read "+1.23 (+0.45%)+0.00
+ *  (+0.00%)" for copy, the agent and tests) a sizer piece with NO text node: an empty span whose ::before draws `t` from
+ *  an attribute (`[data-sz]`, ChartsWorkspace.module.css). Lays out like the text; reads as nothing. */
+export function SizerText({ t }) {
+  return <span data-sz={t} />
+}

@@ -262,6 +262,12 @@ import { computeCustomStats } from './chart/engine/customStatCompute'
 // BADGE. See `engine/repaintVerdict.js`'s header for why it is computed rather
 // than stored and how it relates to the definition's own `meta.repaint`.
 import { plotRepaintNotice, repaintNotices } from './chart/engine/repaintVerdict'
+// ⭐⭐ G10 (pillar 5) — the indicator's three proofs (verdict, point in time, repaint) on its About page: ONE
+// renderer (`chart/proof/ProofBadges.jsx`) over ONE computation (`engine/proofBadges.js`).
+import ProofBadges from './chart/proof/ProofBadges'
+// ⭐⭐ G7 (pillar 4) — a signal indicator's history against its base rate, beside the proofs (lazy: `signalBacktestDoor`).
+import { LazySignalBacktest } from './chart/proof/signalBacktestDoor'
+import { servedHistoryOf } from './chart/engine/proofBadges'
 import ContextPopover from './mobile/ContextPopover'
 import popStyles from './mobile/ContextPopover.module.css'
 // ⭐ SUPPORT LOOP A3 (`docs/pine/support-loop/PHASE-A.md`) — the chip menu's
@@ -21340,6 +21346,9 @@ function StockChartBody({
                   <span>Glossary</span>
                 </LearnLink>
               ) : null}
+              <ProofBadges def={def} servedHistory={servedHistoryOf(chipAbout.chip.instanceId, binderNoticeScope)} />
+              {/* ⛔ the bars through the ref, never `filteredBars`: a render closure that names it keeps old symbols alive (StockChart.closureChains.test.jsx) */}
+              <LazySignalBacktest def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
               {notices.map((n) => (
                 <div
                   key={n.plotKey}

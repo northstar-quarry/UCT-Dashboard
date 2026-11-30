@@ -39,7 +39,7 @@
 // carries its author's own maths. This page implements the CURRENT rule and
 // makes it legible; it does not quietly widen it.
 
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import UIcon from '../../components/ui/UIcon'
@@ -48,6 +48,10 @@ import { whatToDo } from './shareRefusal'
 import { sharedVerdict } from './sharedVerdict'
 import { loadLine, deviceTimeLine } from './loadWords'
 import { useDeviceDrawTime } from './deviceDrawTime'
+// ⭐⭐ G10 (pillar 5) — the shared indicator's three proofs, COMPUTED from the document the link serves (the one
+// renderer, `chart/proof/ProofBadges.jsx`); the author's DECLARED repaint word is no longer printed as a fact.
+// Lazy: the proofs read the engine (the linter, the grammar), which this page otherwise never loads.
+const ProofBadges = lazy(() => import('../../components/chart/proof/ProofBadges'))
 import styles from './SharedFormula.module.css'
 
 /** Every plot's source text, as `[key, source]`, for a definition of either schema.
@@ -178,7 +182,6 @@ export default function SharedFormula({ deviceOptions } = {}) {
   const def = shared.definition || {}
   const meta = def.meta || {}
   const sources = plotSources(def)
-  const repaint = repaintWords(def)
   // ⭐ R4 — the verdict the AUTHOR was shown for this saved version, as the server sends it. Never
   // worked out here; nothing is drawn when the saved row has none (`sharedVerdict.js`).
   const verdict = sharedVerdict(shared)
@@ -217,10 +220,11 @@ export default function SharedFormula({ deviceOptions } = {}) {
           </ul>
         )}
 
+        <div data-testid="shared-formula-proof"><Suspense fallback={null}><ProofBadges def={shared.definition || null} /></Suspense></div>
+
         <dl className={styles.meta}>
           {meta.shortName ? (<><dt>Short name</dt><dd>{meta.shortName}</dd></>) : null}
           <dt>Version</dt><dd>v{shared.origin_version}</dd>
-          {repaint ? (<><dt>Honesty</dt><dd>{repaint}</dd></>) : null}
         </dl>
 
         {/* ⭐ THE SENTENCE THAT MAKES THIS SAFE TO SEND, and it is a different

@@ -1369,6 +1369,21 @@ test('save state: its words sit in the free space, out of the flow, so showing t
 })
 
 // (2026-11-29, rig 46316744763) with nothing to say, no seat exists: an empty seat's box moved with the spacer's edge
+// (review of #3309, R2) a failed save is never clipped to nothing: its spacer gets a floor while failed
+test('save state: a failed save gives the free space a floor, so its retry always has a box', async () => {
+  tabsSetup({ widgets: [], cols: 24 })
+  mockLayouts.saveLayout = vi.fn(async () => { throw new Error('nope') })
+  renderWS()
+  act(() => { vi.advanceTimersByTime(400) })
+  await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
+  expect(saveDot()).toHaveAttribute('data-state', 'failed')
+  const spacer = saveDot().closest('[class*="tbSpacer"]')
+  expect(spacer).toHaveAttribute('data-save-failed')
+  const css = require('node:fs').readFileSync(require('node:path').join(process.cwd(), 'src/pages/charts/ChartsWorkspace.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  expect(css).toMatch(/\.tbSpacer\[data-save-failed\]\s*\{[^}]*flex:\s*1 0 auto;[^}]*min-width:\s*13rem;/)
+  expect(css).toMatch(/\.tbSpacer\[data-save-failed\] \.tbStateSeat\s*\{[^}]*overflow:\s*visible;/)
+})
+
 test('save state: no words, no seat (nothing in the free space that could move)', () => {
   tabsSetup()
   renderWS()
