@@ -87,12 +87,33 @@ def memory_ceiling() -> int:
     return max(1, min(MAX_WORKERS, 1 + spare_mb // FOLLOWER_BUDGET_MB))
 
 
-def workers() -> int:
-    """`WEB_WORKERS`, clamped to 1..memory_ceiling() (unset, blank or junk = 1: the single process)."""
+#: ⛔⛔ THE HARD GATE (review of #3344, blocker). Several processes are safe only when ALL of it is in the tree: the
+#: follower's minimal lifespan (else N full lifespans: N schedulers, N Massive sockets, N snapshot writers, an
+#: outage), the follower allowlist + hand-off, and the shared route-policy limiter (else N times every member's
+#: budget). Until the change that lands the last of them sets this True, `WEB_WORKERS` is IGNORED, loudly.
+MULTIPROCESS_READY = False
+MULTIPROCESS_NOT_READY_REASON = ("the follower lifespan, the follower allowlist/hand-off and the shared "
+                                 "rate-limit storage are not all in this build")
+_warned: list = []
+
+
+def requested_workers() -> int:
+    """`WEB_WORKERS` as set (unset, blank or junk = 1), before the gate and the memory clamp."""
     try:
-        n = int(str(os.environ.get("WEB_WORKERS", "1")).strip() or 1)
+        return int(str(os.environ.get("WEB_WORKERS", "1")).strip() or 1)
     except ValueError:
-        n = 1
+        return 1
+
+
+def workers() -> int:
+    """THE authority: `WEB_WORKERS`, 1 unless `MULTIPROCESS_READY`, then clamped to 1..memory_ceiling()."""
+    n = requested_workers()
+    if n > 1 and not MULTIPROCESS_READY:
+        if not _warned:
+            _warned.append(n)
+            _log.warning("[web-roles] WEB_WORKERS=%d ignored: %s; running the single process", n,
+                         MULTIPROCESS_NOT_READY_REASON)
+        return 1
     return max(1, min(memory_ceiling(), n))
 
 
