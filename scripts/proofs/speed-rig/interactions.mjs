@@ -24,7 +24,7 @@
 // paint-probe.js's paint stamps. The sampler copies no series per frame (the indicator pass reads its new series until
 // it is found: that read is in its timings, and says so).
 
-export const ACT_KINDS = new Set(['pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
+export const ACT_KINDS = new Set(['scangrid', 'pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
 
 // ── page side (serialised with Function.prototype.toString: each is self-contained) ───────────────────────────────────
 function actLib(armed = false, armHover = false) {
@@ -914,6 +914,46 @@ export async function runActs(ctx) {
       await act(`open ${sym}`, async () => { await clickAt(el.x, el.y); return { sym, keysBefore: keys } }, DW || 3500)
       await key('Escape', 'Escape', 27)
       await sleep(1200)
+    }
+  } else if (kind === 'scangrid') {
+    // (2026-11-30, #3367 on the surface where the axis CAN move) THE BREADTH DRILL'S SCAN GRID: the breadth Monitor, the
+    // drill of the drillable list cell with the most names, its Grid mode (cards drawn with compactAxes: axis floor 0, the
+    // labels decide the plot width), then Weekly / Daily pressed in turn (ScanGrid's TFS toggle: every card's StockChart
+    // takes the new timeframe in place). Each press samples every on-screen card AFTER each frame (rAF, then a
+    // MessageChannel turn): its pane canvas width, and from window.__uctChartDebug['breadth-grid-<SYM>'] its visible
+    // logical range and newest index. grade_acts g_scangrid reads the axis case per card (pre vs settled width) and
+    // whether the view moved after the card's first frame on the new timeframe.
+    await c.send('Page.navigate', { url: ctx.base + '/breadth' })
+    await sleep(9000)
+    const cell = await run(`(()=>{const tds=[...document.querySelectorAll('td[data-drill-list]')].filter(e=>e.getBoundingClientRect().width>0);let best=null,bv=-1;for(const td of tds){const v=Number(String(td.textContent||'').replace(/[^0-9.]/g,''));if(Number.isFinite(v)&&v>bv&&v<=400){bv=v;best=td}}if(!best)return null;best.scrollIntoView({block:'center'});const r=best.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,n:bv,label:best.getAttribute('aria-label')}})()`)
+    if (!cell) throw new Error('scangrid: no drillable list cell on /breadth')
+    out.acts.drill = { n: cell.n, label: cell.label }
+    await sleep(400)
+    await clickAt(cell.x, cell.y)
+    await sleep(5000)
+    const gridBtn = await elAt('button[aria-pressed]', null, '^Grid$')
+    if (!gridBtn) throw new Error('scangrid: the drill has no Grid mode button')
+    await clickAt(gridBtn.x, gridBtn.y)
+    await sleep(Number(arg('scangrid-mount-ms', '9000')))   // one card's chart per frame, nearest the middle first
+    const SG_JS = `(()=>{if(window.__sgOn)return true;window.__sgOn=true;window.__sg={frames:[],on:false,key:null};
+      document.addEventListener('click',(e)=>{const b=e.target&&e.target.closest&&e.target.closest('button[aria-pressed]');if(b&&/^(Daily|Weekly)$/.test((b.textContent||'').trim())&&window.__sg.on&&window.__sg.key==null)window.__sg.key=performance.now()},true);
+      const snap=()=>{const D=window.__uctChartDebug||{};const c={};for(const el of document.querySelectorAll('[data-grid-card]')){const b=el.querySelector('button[aria-label^="Enlarge "]');if(!b)continue;const sym=b.getAttribute('aria-label').replace(/^Enlarge /,'').replace(/ chart$/,'');const r0=el.getBoundingClientRect();if(r0.bottom<0||r0.top>innerHeight)continue;let w=null,area=0;for(const cv of el.querySelectorAll('canvas')){const r=cv.getBoundingClientRect();if(r.width*r.height>area){area=r.width*r.height;w=Math.round(r.width)}}const h=D['breadth-grid-'+sym];let lr=null,ni=null;try{const v=h&&h.visibleRange();lr=v?[Math.round(v.from*100)/100,Math.round(v.to*100)/100]:null;ni=h?h.newestIndex():null}catch(e){}c[sym]={w,lr,ni}}return c};
+      const ch=new MessageChannel();ch.port1.onmessage=()=>{const S=window.__sg;if(!S.on)return;if(S.frames.length<600)S.frames.push({t:performance.now(),c:snap()})};
+      const loop=()=>{if(window.__sg.on)ch.port2.postMessage(0);requestAnimationFrame(loop)};requestAnimationFrame(loop);return true})()`
+    await run(SG_JS)
+    const presses = N || 8
+    for (let p = 0; p < presses; p++) {
+      const label = p % 2 === 0 ? 'Weekly' : 'Daily'
+      const btn = await elAt('button[aria-pressed]', null, `^${label}$`)
+      if (!btn) throw new Error(`scangrid: no ${label} button on the grid's toolbar`)
+      await run(`(()=>{const S=window.__sg;S.frames.length=0;S.key=null;S.on=true;return true})()`)
+      await sleep(120)   // frames before the press: each card's pre-press width and view
+      await clickAt(btn.x, btn.y)
+      await sleep(DW || 3000)
+      const got = await run(`(()=>{const S=window.__sg;S.on=false;return {key:S.key,frames:S.frames.slice()}})()`)
+      acts.push({ i: ai++, kind, sub: label === 'Weekly' ? 'D->W' : 'W->D', from: 0, key: got.key, frames: got.frames })
+      flush()
+      await sleep(800)
     }
   } else if (kind === 'live') {
     const ms = Number(arg('live-ms', '120000'))

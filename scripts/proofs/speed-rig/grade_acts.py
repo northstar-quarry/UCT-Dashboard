@@ -813,6 +813,60 @@ def g_live(a: dict) -> list:
 
 
 # ── a directory ─────────────────────────────────────────────────────────────────────────────────────────────────
+def g_scangrid(a: dict) -> dict:
+    """(2026-11-30, #3367 where the axis CAN move) ONE Weekly / Daily press on the breadth drill's scan grid (interactions.mjs
+    kind 'scangrid'). Per on-screen card: its first frame on the new timeframe (the newest index changed), the axis case
+    (pre-press pane width vs settled: narrower = the axis GREW, wider = it SHRANK), and whether its view MOVED after that
+    first frame (a range change not explained by rows prepended: lr shifting by exactly the newest-index shift keeps the
+    right edge on its time). complete = ms from the press to the LAST card's first frame on the new timeframe.
+    VISIBLE_CHANGE: a card's view moved after its first new-timeframe frame. NO_PAINT: a card never took the new timeframe."""
+    key = a.get('key')
+    frames = [f for f in (a.get('frames') or []) if isinstance(f.get('t'), (int, float))]
+    if key is None or not frames:
+        return _result(a, 'scangrid', None, None, None, {'NO_MOVE'}, cards={})
+    pre_f = [f for f in frames if f['t'] < key]
+    post_f = [f for f in frames if f['t'] >= key]
+    pre = pre_f[-1]['c'] if pre_f else {}
+    cards, flags, firsts = {}, set(), []
+    for sym, p0 in pre.items():
+        if p0.get('ni') is None:
+            continue
+        seq = [(f['t'] - key, f['c'][sym]) for f in post_f if sym in f['c'] and f['c'][sym].get('ni') is not None]
+        k0 = next((i for i, (_, x) in enumerate(seq) if x['ni'] != p0['ni']), None)
+        if k0 is None:
+            cards[sym] = {'case': None, 'painted': False}
+            flags.add('NO_PAINT')
+            continue
+        first_t, first = seq[k0]
+        firsts.append(first_t)
+        last = seq[-1][1]
+        w0, w1 = p0.get('w'), last.get('w')
+        case = None
+        if isinstance(w0, (int, float)) and isinstance(w1, (int, float)):
+            case = 'grow' if w1 < w0 - 1 else 'shrink' if w1 > w0 + 1 else 'same'
+        moved_at, dl = None, None
+        prev = first
+        for t, x in seq[k0 + 1:]:
+            if x.get('lr') and prev.get('lr') and x['lr'] != prev['lr']:
+                dn = (x['ni'] or 0) - (prev['ni'] or 0)
+                d_from, d_to = x['lr'][0] - prev['lr'][0], x['lr'][1] - prev['lr'][1]
+                if not (abs(d_from - dn) < 0.02 and abs(d_to - dn) < 0.02):
+                    moved_at, dl = round(t), round(d_from - dn, 2)
+                    break
+            prev = x
+        if moved_at is not None:
+            flags.add('VISIBLE_CHANGE')
+        cards[sym] = {'case': case, 'w0': w0, 'w1': w1, 'first': round(first_t, 1), 'moved': moved_at is not None, 'movedAt': moved_at, 'dl': dl}
+    complete = round(max(firsts), 1) if firsts else None
+    if not cards:
+        flags.add('NO_MOVE')
+    counts = {}
+    for c in cards.values():
+        k = f"{c.get('case')}/{'moved' if c.get('moved') else 'steady'}" if c.get('painted', True) else 'unpainted'
+        counts[k] = counts.get(k, 0) + 1
+    return _result(a, 'scangrid', 0.0, complete, complete, flags, cards=cards, counts=counts)
+
+
 def grade_pass(name: str, acts: list) -> list:
     out, bars, rth = [], None, None
     for a in acts:
@@ -846,6 +900,8 @@ def grade_pass(name: str, acts: list) -> list:
             r = [g_reopen(a)]
         elif k == 'popup':
             r = [g_popup(a)]
+        elif k == 'scangrid':
+            r = [g_scangrid(a)]
         elif k == 'live':
             r = g_live(a)
         else:
@@ -1179,6 +1235,22 @@ def self_check() -> None:
         assert ra and rb, sorted(gs['rows'])
         assert ra['failed'] == 0 and rb['failed'] == 1 and ra['actions'] == 1 and rb['actions'] == 1, (ra, rb)
         assert 'ACT pan' not in gs['rows'], 'the two sides were pooled'
+    # (2026-11-30) scangrid: a card that GROWS its axis and moves after its first new-timeframe frame is VISIBLE_CHANGE; one
+    # whose rows are prepended (lr shifts by exactly the newest-index shift) is steady; one that never switches is NO_PAINT
+    def sgf(t, cards):
+        return {'t': t, 'c': cards}
+    sg = {'i': 0, 'kind': 'scangrid', 'sub': 'D->W', 'key': 1000.0, 'frames': [
+        sgf(990, {'AAA': {'w': 300, 'lr': [0, 100], 'ni': 99}, 'BBB': {'w': 300, 'lr': [0, 100], 'ni': 99}, 'CCC': {'w': 300, 'lr': [0, 100], 'ni': 99}}),
+        sgf(1030, {'AAA': {'w': 300, 'lr': [0, 20], 'ni': 19}, 'BBB': {'w': 300, 'lr': [0, 20], 'ni': 19}, 'CCC': {'w': 300, 'lr': [0, 100], 'ni': 99}}),
+        sgf(1060, {'AAA': {'w': 290, 'lr': [1, 20], 'ni': 19}, 'BBB': {'w': 300, 'lr': [5, 25], 'ni': 24}, 'CCC': {'w': 300, 'lr': [0, 100], 'ni': 99}}),
+    ]}
+    g = g_scangrid(sg)
+    assert g['cards']['AAA']['case'] == 'grow' and g['cards']['AAA']['moved'] and g['cards']['AAA']['movedAt'] == 60, g['cards']['AAA']
+    assert g['cards']['BBB']['case'] == 'same' and not g['cards']['BBB']['moved'], g['cards']['BBB']
+    assert g['cards']['CCC'] == {'case': None, 'painted': False}, g['cards']['CCC']
+    assert 'VISIBLE_CHANGE' in g['flags'] and 'NO_PAINT' in g['flags'] and g['complete'] == 30.0, g
+    calm = g_scangrid({**sg, 'frames': [sg['frames'][0], sg['frames'][1], sgf(1060, {'AAA': {'w': 300, 'lr': [0, 20], 'ni': 19}, 'BBB': {'w': 300, 'lr': [0, 20], 'ni': 19}, 'CCC': {'w': 300, 'lr': [0, 20], 'ni': 19}})]})
+    assert 'VISIBLE_CHANGE' not in calm['flags'] and 'NO_PAINT' not in calm['flags'] and calm['complete'] == 60.0, calm
     print('grade_acts self-check: ok (pan gap/jump, wheel direction/limit, range, legend, indicators, session, search, list switch, layout, resize, background return, first open, popup, live ticks)')
 
 
