@@ -224,16 +224,46 @@ def test_F1_an_outlier_print_no_factor_makes_continuous_refuses_the_series(store
     assert p["status"] == "unjudged" and p["rescale"] == [] and "digest" not in p
 
 
-def test_F1_a_band_verdict_discontinuous_with_its_vendor_neighbours_is_downgraded_then_placed(store):
+def test_M1_a_contradicted_band_verdict_refuses_never_re_resolved(store):
     days, truth, k = _f1_series("DWN", lambda b: b["c"] * 8.0)
     band = _daily_band(truth)
-    d = _day(truth[k]["t"])
     c = truth[k]["c"] * 8.0
-    band[d] = (c * 1.0, c * 0.9)                                          # a band that admits only factor 1 for it
+    band[_day(truth[k]["t"])] = (c * 1.0, c * 0.9)                        # a band that admits only factor 1 for it
     p = _plan("DWN", "5", [(days[8].isoformat(), 8.0)], truth, drop={truth[k]["t"]}, daily=band)
-    assert p["band_downgraded"] == 1 and p["by_context"] == 1 and p["status"] == "ok"
-    _apply("DWN", "5", p)
-    assert _closes("DWN", "5")[truth[k]["t"]] == pytest.approx(truth[k]["c"], rel=1e-9)
+    assert p["band_downgraded"] == 1 and not p.get("by_context") and p["status"] == "unjudged" and p["rescale"] == []
+
+
+def test_M1_a_correct_squeeze_bar_beside_a_2_to_1_candidate_is_refused_not_halved(store):
+    """A real f=1 print at 2x its neighbours (a squeeze), stream-only, before a 2:1 split whose rows are adjusted."""
+    days = _sessions(12)
+    truth = _truth(random.Random(59), _grid("5", days))
+    k = 300
+    sq = dict(truth[k], o=truth[k]["c"] * 2, h=truth[k]["c"] * 2, l=truth[k]["c"] * 2, c=truth[k]["c"] * 2)
+    bs.put_bars("SQZ", "5", [sq if i == k else b for i, b in enumerate(truth)])
+    band = _daily_band(truth)
+    band[_day(truth[k]["t"])] = (sq["c"] * 1.05, sq["c"] * 0.95)
+    p = _plan("SQZ", "5", [(days[8].isoformat(), 2.0)], [sq if i == k else b for i, b in enumerate(truth)],
+              drop={truth[k]["t"]}, daily=band)
+    assert p["status"] == "unjudged" and p["rescale"] == []
+    assert _closes("SQZ", "5")[truth[k]["t"]] == sq["c"]                  # nothing written, never halved
+
+
+def _lone(tk, mult):
+    days = _sessions(12)
+    truth = _truth(random.Random(61), _grid("5", days))
+    d6 = days[6].isoformat()
+    sess = {b["t"] for b in truth if _day(b["t"]) == d6}
+    k = min(sess)
+    stored = [_scaled(b, 2.0) if _day(b["t"]) < days[8].isoformat() else b for b in truth]
+    stored = [dict(b, c=b["c"] * mult, h=max(b["h"], b["c"] * mult)) if b["t"] == k else b for b in stored]
+    bs.put_bars(tk, "5", stored)
+    return _plan(tk, "5", [(days[8].isoformat(), 2.0)], truth, drop=sess)
+
+
+def test_LoneB_a_band_verdict_with_no_vendor_neighbour_must_fit_without_slack(store):
+    assert _lone("LON", 1.0)["status"] == "ok"                             # strictly inside its band: accepted
+    p = _lone("LOO", 1.12)                                                 # inside only with the slack: refused
+    assert p["status"] == "unjudged" and p["band_lone_loose"] >= 1 and p["rescale"] == []
 
 
 def test_C1_interleaved_stream_only_old_basis_rows_between_new_basis_vendor_rows_are_scaled(store):

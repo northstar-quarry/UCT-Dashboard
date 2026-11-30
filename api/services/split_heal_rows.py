@@ -157,6 +157,7 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
     # One verdict per judged row, compact: ts, factor (0 = none), how (V vendor, B band, U unjudged, A ambiguous).
     v_ts, v_f, v_how = array("q"), array("d"), bytearray()
     v_c, v_s = array("d"), array("l")          # the stored close and the ET session (ordinal) of each row
+    v_strict = bytearray()                     # 1 = a band verdict inside its band WITHOUT slack
     window: list = []
     win_end = None
     day_cache: dict = {}
@@ -184,6 +185,8 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
             v_ts.append(int(ts))
             v_c.append(float(c))
             v_s.append(date.fromisoformat(s).toordinal())
+            bd = dmap.get(s)
+            v_strict.append(1 if how == "band" and bd and bd[1] * f <= c <= bd[0] * f else 0)
             v_f.append(float(f) if how in ("vendor", "band") else 0.0)
             v_how.append({"vendor": 86, "band": 66, "unjudged": 85, "ambiguous": 65}[how])
 
@@ -242,12 +245,16 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
     def continuous(k, f, j):
         return abs((v_c[k] / f) / (v_c[j] / v_f[j]) - 1.0) <= CONTINUITY_TOL
 
+    # ⛔ (review M1) a CONTRADICTED band verdict is never re-resolved to another factor: it is code 88 and refuses the
+    # series (a correct f=1 squeeze bar 2x its neighbours, beside a 2:1 candidate, would otherwise be halved). Only an
+    # ORIGINALLY unjudged row is resolved by context. (Lone-B) a band verdict with no vendor neighbour in reach stands
+    # only when it fits its band WITHOUT slack.
     for k in range(n):
         if v_how[k] == 66:
             ns = nbrs(k)
-            if ns and not any(continuous(k, v_f[k], j) for j in ns):
-                v_how[k], v_f[k] = 85, 0.0
-                out["band_downgraded"] = out.get("band_downgraded", 0) + 1
+            if (ns and not any(continuous(k, v_f[k], j) for j in ns)) or (not ns and not v_strict[k]):
+                v_how[k], v_f[k] = 88, 0.0
+                out["band_downgraded" if ns else "band_lone_loose"] =                     out.get("band_downgraded" if ns else "band_lone_loose", 0) + 1
         if v_how[k] == 85:
             ns = nbrs(k)
             if ns:
@@ -260,9 +267,9 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
     cur = None
     for k in range(n):
         how, f, ts = v_how[k], v_f[k], v_ts[k]
-        if how in (85, 65):
-            out["unjudged" if how == 85 else "ambiguous_left"] = out.get(
-                "unjudged" if how == 85 else "ambiguous_left", 0) + 1
+        if how in (85, 65, 88):
+            key_u = "ambiguous_left" if how == 65 else "unjudged"
+            out[key_u] = out.get(key_u, 0) + 1
             if cur is not None:
                 spans.append((cur[0], cur[1] + 1, cur[2]))
                 cur = None
