@@ -26,7 +26,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
 import { useBarSnapshot } from '../../data/barStore/useBarSnapshot'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
-import { forwardWhileShown, useLayerBoard } from './boardVisibility'
+import { forwardWhileShown, useLayerBoard, boardHiddenNow } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
@@ -622,13 +622,18 @@ export function useBarSnapshotBars({
   const _askDeepKey = !!key && _shortPressRef.current?.key === key && _deepDue ? key : null
   const _askCover = _askDeepKey ? _shortPressRef.current.need : 0
   const _askedDeepRef = useRef(null)
+  // (follow-up of #3381) a HIDDEN layer (the double buffer's shadow, a kept board) asks at the background rank and wants no
+  // cover fallback: it never competes with the reads of the charts on screen. Read at the ask (boardHiddenNow), not render.
+  const _askBoard = useLayerBoard()
   useEffect(() => {
     if (!_askDeepKey || _askedDeepRef.current === _askDeepKey) return
     _askedDeepRef.current = _askDeepKey
+    const hidden = boardHiddenNow(_askBoard)
+    const priority = hidden ? 'background' : 'visible'
     try {
       if (isDateTf(resolvedTf) && !_isCustomTf) {
-        store.deepPrime?.(_askDeepKey, { priority: 'visible', want: true })?.catch?.(() => {})
-        store.network?.fetchOnce?.(_askDeepKey, { priority: 'visible', depth: fullBarsFor(resolvedTf) || 0, cover: _askCover })?.catch?.(() => {})
+        store.deepPrime?.(_askDeepKey, { priority, want: !hidden })?.catch?.(() => {})
+        store.network?.fetchOnce?.(_askDeepKey, { priority, depth: fullBarsFor(resolvedTf) || 0, cover: _askCover })?.catch?.(() => {})
       } else store.lakeSeed?.(_askDeepKey)?.catch?.(() => {})
     } catch { /* an ask never breaks the chart */ }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per key shown short while due

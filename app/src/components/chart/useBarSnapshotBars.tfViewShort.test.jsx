@@ -23,9 +23,12 @@
 // (review of #3381, S1) S3 a first paint short while DUE: the loading note ('first') once still due FIRST_NOTE_DELAY_MS after
 // the paint; the read then failing: the note · S4 a join landing within the delay: never the loading note · S5 a failure:
 // the unavailable note at once
+// (follow-up of #3381) A1 a hidden layer's self-ask uses the background rank (no cover fallback) · A2 CONTROL: shown, 'visible'
 // All prices are synthetic.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createElement } from 'react'
 import { renderHook, act } from '@testing-library/react'
+import { BoardVisibilityContext, createBoardVisibility } from './boardVisibility'
 import { useBarSnapshotBars, TF_SWITCH_EMPTY_HOLD_MS, FIRST_NOTE_DELAY_MS } from './useBarSnapshotBars'
 import { getBarStore, _resetBarStoreForTests } from '../../data/barStore/index'
 import { keyOf } from '../../data/barStore/types'
@@ -269,6 +272,29 @@ describe('a timeframe press onto D / W / M and the rows the view it will show ne
     fails(state)
     expect(result.current._historyUnavailable).toBe(300)
   })
+  // ⛔ (follow-up of #3381) THE SELF-ASK'S RANK: a short first paint while due asks its deep read itself; on a HIDDEN layer (the
+  // double buffer's shadow, a kept board: boardHiddenNow) at the background rank with no cover fallback wanted, never beside
+  // the reads of the charts on screen; on a shown chart at 'visible'
+  for (const [label, state, want] of [['A1 a hidden layer', 'hidden', 'background'], ['A2 CONTROL: a shown chart', 'visible', 'visible']]) {
+    it(`${label}: the self-ask of a short first paint uses the ${want} rank`, async () => {
+      vi.useFakeTimers()
+      arm('D', true)
+      const st = getBarStore()
+      const prime = vi.spyOn(st, 'deepPrime').mockImplementation(() => Promise.resolve(false))
+      const once = vi.spyOn(st.network, 'fetchOnce').mockImplementation(() => Promise.resolve({}))
+      const vis = createBoardVisibility({ layer: true, current: true })   // (a CURRENT layer: its base feed stays fed)
+      vis.state = state
+      const wrapper = ({ children }) => createElement(BoardVisibilityContext.Provider, { value: vis }, children)
+      renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }), _chartRef: chartShowing(600) }), wrapper })
+      land('D', 300)
+      await wait(2000)   // (a hidden layer's feed re-renders in its own idle task: boardVisibility)
+      expect(prime, 'the short first paint asked no deep read').toHaveBeenCalled()
+      expect(prime.mock.calls.at(-1)[1]).toMatchObject({ priority: want, want: state !== 'hidden' })
+      const asks = once.mock.calls.filter(([, o]) => (o?.depth || 0) > 600)
+      expect(asks.length, 'no full-depth tail ask').toBeGreaterThan(0)
+      expect(asks.at(-1)[1].priority).toBe(want)
+    })
+  }
   it('S2 CONTROL: the same first paint with nothing more existing (settled): no note', () => {
     const state = arm('D', true)
     state.deep = false
