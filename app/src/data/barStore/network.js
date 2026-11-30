@@ -1139,6 +1139,10 @@ export function createNetwork({
     const why = answerReplacesHistory(held, json, { gen })
     if (!why) return null
     const oldest = answerOldestT(held, json)
+    // ⛔⛔ (2026-11-30, speed rig hl4: STLD W 1,567 rows -> 600 for ~55 ms, then back) A D/W/M answer of another history
+    // or basis is held the same way: its deep SEALED history (/api/bars-history) lands with it, never the answer alone
+    const pk = parseKey(r.key)
+    if (pk && isDateTf(pk.tf)) return pk.window ? null : _stageDeepDated(r, why, held, oldest, pk)
     // ⛔⛔ (2026-11-29, run 46252538603) AS DEEP AS THE ENTRY HELD. The server's window was asked at its default
     // (HISTORY_WINDOW_BARS, 2,000 rows) while the entry held 14-18k rows older than the answer: a risen history_rev landed
     // as the answer plus 2,000 rows, and every older row vanished (DAR 15m 23,292 -> 10,976). `want` (the held rows older
@@ -1177,6 +1181,21 @@ export function createNetwork({
     const pager = deep && finite(floor) ? _floorPager(r, held, oldest, floor, Number(json?.history_rev)) : null
     return _fetchStaged(r, why, url, held, oldest, want, pager)
       .then((x) => (x ? { ...x, ...(x.server ? { asked: x.asked ?? asked } : {}), riseEnd } : x))
+  }
+
+  /** The deep sealed D/W/M history (`_deepUrl`: the URL the key's history job asks, a primed answer taken as is) staged
+   *  with a full answer of another history or basis (`_stageDeep`): its rows land in the answer's own reduce
+   *  (reducer `_joinDeeper`, the window seam rules), within the staged bounds. Null when the split does not apply. */
+  function _stageDeepDated(r, why, held, oldest, pk) {
+    const url = _deepUrl(r.key)
+    if (!url) return null
+    const fetcher = (signal) => Promise.resolve(_primed(url) || request(url, { priority: 'urgent', signal })).then((json) => {
+      if (!json?.sealed || !Array.isArray(json.bars) || !json.bars.length) return null
+      if (json.partial === true) return null   // (review nit) the web's shallow fallback is not the deep history: no stage
+      if (json.ticker && String(json.ticker).toUpperCase() !== pk.sym) return null
+      return { lake: { bars: json.bars.map((b) => (typeof b?.t === 'string' ? { ...b, t: dateLabelToUnix(b.t) } : b)) } }
+    })
+    return _fetchStaged(r, why, url, held, oldest, held.bars.length, fetcher)   // (as a pager: its own fetch)
   }
 
   /**
@@ -1376,7 +1395,7 @@ export function createNetwork({
       if (prependOlder(before.bars, json.bars) === before.bars) {
         return filling ? { ok: true, added: 0, filling: true, retryAfterMs: 3000 } : { ok: true, added: 0, refused: true }
       }
-      const after = registry.dispatch(r.key, { type: ACTION.SCROLL_BACK, key: r.key, gen, payload: json })
+      const after = registry.dispatch(r.key, { type: ACTION.SCROLL_BACK, key: r.key, gen, payload: json, server: true })
       return { ok: true, added: after.depth - before.depth, ...(filling ? { filling: true, retryAfterMs: 3000 } : {}) }
     }
   }

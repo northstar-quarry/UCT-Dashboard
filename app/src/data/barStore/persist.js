@@ -130,6 +130,8 @@ export function encodeMeta(s) {
     historyRev: s.historyRev, seriesRev: s.seriesRev, adjBasis: s.adjBasis ?? null,
     // (review of #3438, E2) optional: the epoch of historyRev, so a restored copy keeps its riseClaim (older copies: null)
     historyEpoch: s.historyEpoch ?? null,
+    // (review of #3448) optional: the oldest row a SERVER answer carried (older copies: absent -> keep everything)
+    serverFrom: s.serverFrom ?? null,
     completeThrough: s.completeThrough, verifiedThrough: s.verifiedThrough,
     spans: (s.sealedSpans || []).map(([a, c]) => [a, c]), gen: s.gen,
     sealed: { t: sealedT, h: sealedH, hk: ROW_HASH_KIND },
@@ -161,7 +163,7 @@ export function decodeEntry(key, entry) {
   const p = parseKey(key)
   if (!p || !m || m.v !== META_VERSION || m.key !== key) return { bars }
   const out = { bars, cache_key: m.cacheKey ?? null, history_rev: m.historyRev ?? null, series_rev: m.seriesRev ?? null,
-    adj_basis: m.adjBasis ?? null, history_epoch: m.historyEpoch ?? null }
+    adj_basis: m.adjBasis ?? null, history_epoch: m.historyEpoch ?? null, server_from: m.serverFrom ?? null }
   if (m.grid != null) out.grid = m.grid
   if (m.verifiedThrough != null) out.verified_through = m.verifiedThrough
   if (m.cacheKey == null || m.historyRev == null || !Array.isArray(m.spans) || !m.spans.length) return out
