@@ -953,6 +953,9 @@ try {
       mode: 'browser', store: {}, version: vm ? Number(vm[1]) : (/reason=absent/.test(stamp) ? 0 : null),
       rttMs: Math.max(20, Math.min(400, Math.round(rtt || 80))), reads: reads.map((r) => ({ st: r.st, ms: r.ms })),
       answered: { prefsRead: 0, prefsWrite: 0, docRead: 0, docApply: 0, docOther: 0 }, passedWrites: [], rigWrites: [], errors: [],
+      // (2026-11-30, the lead: a write that changes nothing still bumps the board revision twice and churns every other device)
+      // every board-doc apply the page sends: its keys, the ones whose value equals what the board already holds, and when
+      docWrites: [],
     }
     iso.accountVersionStart = iso.version
     // api/services/workspace_doc_store.py WORKSPACE_PREF_KEYS: the keys a write answers with a board revision
@@ -1033,6 +1036,9 @@ try {
               if (iso.version == null) { later(() => fulfil(requestId, 404, { detail: 'Not Found' })); return }
               if (b.base_version !== iso.version) { const hv = iso.version; later(() => fulfil(requestId, 409, { detail: { code: 'workspace_conflict', head_version: hv, message: 'speed rig: a stale base' } })); return }
             }
+            const keys0 = Object.keys(b.prefs || {})
+            const noop = keys0.filter((k) => iso.store[k] !== undefined && iso.store[k] === asText(b.prefs[k]))
+            if (iso.docWrites.length < 60) iso.docWrites.push({ wall: Date.now(), board: b.board || 'charts', keys: keys0.slice(0, 20), noopKeys: noop.slice(0, 20), allNoop: keys0.length > 0 && noop.length === keys0.length, bytes: JSON.stringify(b).length })
             for (const [k, v] of Object.entries(b.prefs || {})) iso.store[k] = asText(v)
             const v = iso.version == null ? 0 : ++iso.version
             const keys = Object.keys(b.prefs || {})
