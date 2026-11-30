@@ -38,7 +38,7 @@ import { instancesOf } from '../components/chart/builder/agentSeams'
 import * as nativeRegistry from '../components/chart/engine/nativeRegistry'
 import { tickersIn } from './multiChart'
 import { matchPosition } from './fastPath'
-import { pronounReferent } from './chartRail'
+import { pronounReferent, movedIntoTabs } from './chartRail'
 
 export const STATE_RAIL_MARK = 'state-rail'
 
@@ -162,7 +162,8 @@ const READERS = {
     const out = []
     for (const id of pt.remove || []) {
       const w = was.get(String(id))
-      if (w && w.type !== 'chart') out.push({ state: 'widget', type: 'remove', name: `the ${nm(w.type)} widget` })
+      // a widget moved into another widget's tabs (widget.mergeAsTab) is not removed: the same widget lives on as that tab
+      if (w && w.type !== 'chart' && !movedIntoTabs(p.before?.board, p.after?.board).has(String(id))) out.push({ state: 'widget', type: 'remove', name: `the ${nm(w.type)} widget` })
     }
     for (const [id, d] of Object.entries(pt.set || {})) {
       const w = was.get(String(id))

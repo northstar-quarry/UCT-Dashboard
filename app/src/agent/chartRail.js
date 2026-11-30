@@ -35,6 +35,29 @@ import { widgetTabList } from '../pages/charts/widgetTabs'
 import { sanitizeChartTabs } from '../pages/charts/chartTabs'
 
 export const RAIL_MARK = 'chart-rail'
+
+/** Widgets MOVED into another widget's tabs by a change (widget.mergeAsTab, owner 2026-11-30): gone from the board, and the
+ *  same widget (its type, link colour and settings, with no tabs of its own) is a NEW tab of a widget that stays. Nothing the
+ *  member had is lost and its Undo is exact, so neither this rail nor the state rail reads it as a removal. Structural only (no
+ *  words): each new tab accounts for one widget, and a tab that does not match the widget exactly is no move. Ids as strings. */
+export function movedIntoTabs(before, after) {
+  const was = new Map((before || []).map(w => [String(w.id), w]))
+  const fresh = []
+  for (const w of after || []) {
+    const old = was.get(String(w.id))
+    if (!old) continue
+    const had = new Set((Array.isArray(old.wtabs) ? old.wtabs : []).map(t => t?.id))
+    for (const t of Array.isArray(w.wtabs) ? w.wtabs : []) if (t && !had.has(t.id)) fresh.push(t)
+  }
+  const stays = new Set((after || []).map(w => String(w.id)))
+  const out = new Set()
+  for (const [id, w] of was) {
+    if (stays.has(id) || (Array.isArray(w.wtabs) && w.wtabs.length)) continue
+    const i = fresh.findIndex(t => t.type === w.type && t.color === w.color && JSON.stringify(t.opts ?? {}) === JSON.stringify(w.opts ?? {}))
+    if (i >= 0) { out.add(id); fresh.splice(i, 1) }
+  }
+  return out
+}
 const up = (s) => String(s || '').trim().toUpperCase()
 
 // ── what a plan does to the charts on screen, by target kind ─────────────────────────────────────────────────────────
@@ -58,7 +81,8 @@ const EFFECTS = {
     const all = liveCharts(host)
     const chartOf = (id) => { const c = info.get?.(String(id)); const ref = c?.ref ?? String(id); return { ref, symbol: up(c?.symbol), position: all.find(x => x.ref === ref)?.position || null } }
     const was = (p.before?.board || []).filter(w => w.type === 'chart')
-    const gone = was.filter(w => !(p.after?.board || []).some(x => String(x.id) === String(w.id)))
+    const moved = movedIntoTabs(p.before?.board, p.after?.board)          // a chart moved into a widget's tabs is not removed
+    const gone = was.filter(w => !(p.after?.board || []).some(x => String(x.id) === String(w.id)) && !moved.has(String(w.id)))
     for (const w of gone) out.push({ type: 'remove', ...chartOf(w.id) })
     for (const r of p.after?.grid?.reuse || []) {
       const from = up(r.from?.symbol), to = up(r.symbol)
