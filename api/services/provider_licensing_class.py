@@ -328,6 +328,12 @@ _TABLE: dict[tuple[str, str], LicensingClassEntry] = {
     ("finnhub", "ai_processing"): LicensingClassEntry(
         "LA", OWNER_AI_2026_11_29 + " Covers Finnhub fields processed by AI inside the product. " + AI_SCOPE, "T-54",
     ),
+    # SEC EDGAR is public domain (register T-83, class A for "all seven uses"): its AI-processing row reads A on that row,
+    # not on the owner's answer; it is listed so `study.catalog.ai_authority` finds an explicit row (default-deny).
+    ("sec_edgar", "ai_processing"): LicensingClassEntry(
+        "A", "SEC EDGAR filings processed by AI inside the product: public domain (US Government work; register T-83, "
+             "class A for every use). " + AI_SCOPE, "T-83",
+    ),
 }
 
 _DEFAULT = LicensingClassEntry(

@@ -276,6 +276,36 @@ def run_child(workers: int, *, poll_s: float = 30.0) -> dict:
             "minutes": round((time.time() - t0) / 60, 1)}
 
 
+EARNINGS_MODULE = "api.services.screener.earnings_history"
+#: the longest the earnings-dates refresh may take (a 1.6 GB download at SEC's pace, then the parse)
+EARNINGS_TIMEOUT_S = 3 * 3600
+#: failed refreshes, while no table exists yet, before the backfill goes ahead without earnings dates
+EARNINGS_BLOCK_FAILURES = 3
+
+
+def refresh_earnings() -> dict:
+    """Rebuild the past earnings dates (earnings_history, SEC 8-K Item 2.02) when the table is a week old or
+    missing, in a child process at the backfill's priority. {state: fresh | refreshed | failed, ...}"""
+    from . import earnings_history
+    if not earnings_history.stale():
+        return {"state": "fresh"}
+    _rotate_log()
+    t0 = time.time()
+    with open(_log_path(), "ab") as out:
+        out.write(f"\n=== earnings history refresh {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n".encode())
+        out.flush()
+        posix = os.name == "posix"
+        try:
+            rc = subprocess.run([sys.executable, "-m", EARNINGS_MODULE], stdout=out, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, env=child_env(), cwd=os.getcwd(),
+                                preexec_fn=_child_preexec if posix else None, timeout=EARNINGS_TIMEOUT_S).returncode
+        except subprocess.TimeoutExpired:
+            rc = "timeout"
+    ok = rc == 0 and not earnings_history.stale()
+    return {"state": "refreshed" if ok else "failed", "rc": rc, "minutes": round((time.time() - t0) / 60, 1),
+            "exists": earnings_history.built_at() is not None}
+
+
 def _repair_and_coverage() -> dict:
     from api.services import bars_sqlite
     from . import asof_archive, asof_scan
@@ -337,6 +367,16 @@ def tick() -> float:
         return 600.0                                   # the worker's own peak passes first
     health = _repair_and_coverage()
     _save_status(**health)
+    earn = refresh_earnings()
+    if earn["state"] == "failed":
+        n = int(read_status().get("earnings_failures") or 0) + 1
+        _save_status(earnings=earn, earnings_failures=n)
+        _alert("earnings", n, 2, f"The past earnings dates could not be refreshed from SEC {n} times in a row. "
+               "See /data/screener_history_backfill.log on the worker.", {})
+        if not earn["exists"] and n < EARNINGS_BLOCK_FAILURES:
+            return 1800.0                              # no dates at all yet: try again before building sessions
+    else:
+        _save_status(earnings=earn, earnings_failures=0)
     workers = _workers()
     res = run_child(workers)
     rec = res["receipt"] or {}
