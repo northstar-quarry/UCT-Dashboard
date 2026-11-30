@@ -56,6 +56,8 @@ describe('fiberWhy names the keys of a bag prop that moved', () => {
     expect(fiberWhy(fib({ stockChartProps: { ...sc, onX: () => {} }, slots: { a: 1 }, sym: 'B' }, { stockChartProps: sc, slots: { a: 1 }, sym: 'A' })))
       .toBe('props:stockChartProps{onX},slots{=},sym')
     expect(fiberWhy(fib({ slots: { headerLeft: 1, extra: 2 } }, { slots: { headerLeft: 0 } }))).toBe('props:slots{headerLeft,extra}')
+    // a fresh literal of the same contents is marked ~ (it cannot be what made a memo'd pane render)
+    expect(fiberWhy(fib({ slots: { top: { a: 1 }, fn: () => {} } }, { slots: { top: { a: 1 }, fn: () => {} } }))).toBe('props:slots{~top,fn}')
     expect(fiberWhy(fib({ slots: { a: 1 } }, { slots: { a: 1, gone: 2 } }))).toBe('props:slots{gone}')
   })
   it('any other prop is named whole', () => {

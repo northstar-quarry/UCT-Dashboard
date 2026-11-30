@@ -19,6 +19,8 @@
 // boot). `take()` returns and clears { commits, bounds }: commits = [{ t, ms, upd, c: [[name, selfMs, why, n]] }]
 // on the page clock (performance.now() at commit), bounds = <Profiler> onRender rows (lib/ReactProfBoundary.jsx).
 
+import { sameStructure } from '../components/chart/pane/samePaneProps'
+
 const FLAG = import.meta.env.VITE_REACT_PROFILING === '1'
 
 const MAX_COMMITS = 4000
@@ -68,11 +70,13 @@ export function fiberWhy(f) {
     for (const k of Object.keys(p)) {
       if (k !== 'children' ? Object.is(p[k], q[k]) : p[k] === q[k]) continue
       // (2026-11-30) one level into the bag props a pane passes on whole (ChartPane stockChartProps / slots): WHICH of
-      // their keys moved, `stockChartProps{onX,y}`; `{=}` = a new bag with shallow-equal contents
+      // their keys moved, `stockChartProps{onX,~y}` (`~`: a new value of equal structure); `{=}` = a new bag, every key the same
       const pv = p[k], qv = q[k]
       if (NESTED_PROPS.has(k) && pv && qv && typeof pv === 'object' && typeof qv === 'object' && !Array.isArray(pv)) {
         const sub = []
-        for (const j of Object.keys(pv)) if (!Object.is(pv[j], qv[j])) sub.push(j)
+        // a key whose new value is STRUCTURALLY equal (samePaneProps: a fresh literal or JSX drawing the same) is marked
+        // `~key`; a plain name is a value that differs in substance (what makes a memo'd pane render)
+        for (const j of Object.keys(pv)) if (!Object.is(pv[j], qv[j])) sub.push(sameStructure(pv[j], qv[j], 1) ? '~' + j : j)
         for (const j of Object.keys(qv)) if (!(j in pv)) sub.push(j)
         keys.push(`${k}{${sub.length ? sub.slice(0, 8).join(',') : '='}}`)
       } else keys.push(k)
