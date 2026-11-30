@@ -139,6 +139,47 @@ def _factors(splits) -> list:
     return sorted(x for x in out if x > 0)
 
 
+def _rebuild_wm(sym: str, tf: str, stored_d: list, rewritten_d: list, vendor_first, series=None) -> list:
+    """The W or M bars the REPAIRED daily resamples to (`bars_fetch._resample_weekly_iso` / `_resample_monthly_iso`) for
+    every HELD period from the first rewritten D row's period on (and from vendor_first), the daily holding every
+    session of the period (`bars_fetch._wm_period_rows_complete`), where the rebuilt bar differs from the stored one.
+    Bars in the plan's shape ({t: YYYYMMDD int, o, h, l, c, v})."""
+    from api.services import bars_fetch
+    from api.services import bars_split_repair as bsr
+    post = {int(b["t"]): b for b in rewritten_d}
+    first = min(post)
+    if vendor_first is not None:
+        first = max(first, int(vendor_first))
+    start = bars_fetch._wm_period_start(tf, bars_fetch._wm_key_of(tf, first))
+    held = {int(b["t"]): b for b in ((series or {}).get(tf) or bsr._read_series(sym, tf))}
+    days = [post.get(int(b["t"]), b) for b in stored_d if int(b["t"]) >= start]
+    if not days:
+        return []
+    d_last = int(stored_d[-1]["t"])
+    by: dict = {}
+    for b in days:
+        by.setdefault(bars_fetch._wm_key_of(tf, int(b["t"])), []).append(b)
+    out = []
+    for k, rows in sorted(by.items()):
+        h = held.get(k)
+        if h is None or (vendor_first is not None and bars_fetch._wm_period_start(tf, k) < int(vendor_first)):
+            continue
+        if not bars_fetch._wm_period_rows_complete(tf, k, [(int(b["t"]),) for b in rows], d_last):
+            continue
+        iso = [{"t": f"{str(int(b['t']))[:4]}-{str(int(b['t']))[4:6]}-{str(int(b['t']))[6:]}", "o": b["o"],
+                "h": b["h"], "l": b["l"], "c": b["c"], "v": b["v"] or 0} for b in rows]
+        rs = (bars_fetch._resample_weekly_iso(iso, sym) if tf == "W" else bars_fetch._resample_monthly_iso(iso, sym))
+        p = next((x for x in rs if int(x["t"].replace("-", "")) == k), None)
+        if p is None:
+            continue
+        new = {"t": k, "o": float(p["o"]), "h": float(p["h"]), "l": float(p["l"]), "c": float(p["c"]),
+               "v": int(p["v"] or 0)}
+        if (float(h["o"]), float(h["h"]), float(h["l"]), float(h["c"]), int(h["v"] or 0)) != (
+                new["o"], new["h"], new["l"], new["c"], new["v"]):
+            out.append(new)
+    return out
+
+
 def _factor_between(q: float, splits) -> bool:
     """(review J1 of #3424) A listed factor, or its inverse, lies between `q` and 1 inclusive, or `q` is within
     PROOF_TOL of one: a junction ratio a split could have made (either direction; q = adjusted / raw ~ 1/f)."""
@@ -256,8 +297,16 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=N
         out["status"] = "unproven-coverage"          # more rewritten rows the vendor does not answer for than a holiday
     else:
         out["status"] = "ok"
-    # (review of #3411, F1) W and M are written only when THEIR post-image matches the vendor's adjusted week/month
-    # aggregates too; a W/M plan the vendor contradicts is dropped (its tf "unproven"), never written.
+    # ⭐ (approved, 2026-11-30) W and M are REBUILT from the repaired D (the store's own resample), never from W/M's own
+    # detector (which placed boundaries a week late and kept stale bars): every held period from the first rewritten
+    # D row's period on (none before vendor_first, consistent with the pre-vendor rule), the daily holding every session
+    # of it, where the rebuilt bar differs from the stored one. Each rebuilt bar is then proven against the vendor's
+    # adjusted week/month (2%); one disagreement refuses that tf ("unproven"), nothing of it written.
+    if d["rows"]:
+        for tf in ("W", "M"):
+            plans[tf] = {**plans[tf], "rows": _rebuild_wm(sym, tf, stored, d["rows"], vendor_first, series)}
+            out["tfs"][tf]["rows"] = len(plans[tf]["rows"])
+            out["tfs"][tf]["rebuilt"] = True
     for tf, span in (("W", "week"), ("M", "month")):
         p = plans[tf]
         if not p["rows"]:

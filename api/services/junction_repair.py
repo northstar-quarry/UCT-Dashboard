@@ -28,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import threading
 import time
 from datetime import date, datetime, timedelta
@@ -89,7 +90,7 @@ def _split_factors(sym: str) -> list:
             r = float(r)
         except (TypeError, ValueError):
             continue
-        if not (r > 0):
+        if not (math.isfinite(r) and r > 0):
             continue                             # a vendor row of 0: no basis move (and never a divisor)
         f *= r
         out.update({r, f})
