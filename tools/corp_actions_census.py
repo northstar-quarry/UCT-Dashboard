@@ -128,6 +128,15 @@ REGISTER: dict[tuple, tuple] = {
     # ⛔ D5 CP3 (2026-09-18): `massive.get_split_tickers` — the OUTSTANDING row
     # this used to be — is RETIRED (zero callers, zero tests; superseded
     # below). The confirmed source now lives in its own file, MIGRATED.
+    # (2026-11-30, #3386) the reseal reconcile's split guard: Massive's own per-ticker /v3/reference/splits (the
+    # confirmed source), read through massive_adapter with a finite timeout and a rate token, cached per ticker per
+    # ET day. It decides only whether a reconcile window may be rewritten (it REFUSES across a split); it adjusts
+    # nothing and stores nothing.
+    ("api/services/reseal_backfill.py", PROVIDER_READ): (
+        OUTSIDE,
+        "the reseal reconcile's split guard: Massive /v3/reference/splits per ticker (the confirmed source, as "
+        "reference_corp_actions' per-ticker reads), massive_adapter with a finite timeout; it only REFUSES a "
+        "reconcile across a split, adjusting and storing nothing."),
     ("api/services/reference_corp_actions.py", PROVIDER_READ): (
         MIGRATED,
         "D5 CP3 — the one confirmed splits source. Massive /v3/reference/"
