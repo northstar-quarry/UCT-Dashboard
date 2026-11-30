@@ -20951,6 +20951,56 @@
     "HL",
     "ZGN"
    ]
+  },
+  {
+   "id": "cloud/46327189519-1/COV-def-dd-arrows",
+   "at": "2026-11-30T00:09:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TALO",
+    "AGO",
+    "SYNA",
+    "CUBE",
+    "ALLY",
+    "ECO",
+    "AVBP",
+    "INFY",
+    "SLAB",
+    "ROIV",
+    "SMMT",
+    "WTW",
+    "CAMT"
+   ],
+   "reused": [
+    "TALO",
+    "AGO",
+    "SYNA",
+    "CUBE",
+    "ALLY",
+    "ECO",
+    "AVBP",
+    "INFY",
+    "SLAB",
+    "ROIV",
+    "SMMT",
+    "WTW",
+    "CAMT"
+   ]
+  },
+  {
+   "id": "cloud/46327189519-1/COV-def-tabs",
+   "at": "2026-11-30T00:09:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DRI",
+    "CRWD",
+    "YPF"
+   ],
+   "reused": [
+    "DRI",
+    "CRWD",
+    "YPF"
+   ]
   }
  ]
 }
