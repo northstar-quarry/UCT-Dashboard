@@ -7,6 +7,11 @@ this worker reaches but does not watch. Behaviour here is unchanged: WEB_JOBS_PR
 unset on this service, so every task stays where it runs today. `tests/test_flow_worker_watch_coverage.py` named them;
 this header edit is the trigger it prescribes. Deploy by hand, off-hours, as always.
 
+Redeploy trigger 2026-11-30 (one RS compute, never in the boot window): rs_ranking (service and router) changes modules
+this worker reaches but does not watch. The RS compute runs on web; this worker only reaches it.
+`tests/test_flow_worker_watch_coverage.py` named them; this header edit is the trigger it prescribes. Deploy by hand,
+off-hours, as always.
+
 Redeploy trigger 2026-11-30 (PR B, the live forwarder): bars_live_store changes a module this worker reaches but does
 not watch. The live store runs on bars-api; this worker only reaches it. `tests/test_flow_worker_watch_coverage.py`
 named it; this header edit is the trigger it prescribes. Deploy by hand, off-hours, as always.
