@@ -22052,6 +22052,56 @@
     "HIPO",
     "NXT"
    ]
+  },
+  {
+   "id": "cloud/46360817290-1/COV-def-dd-arrows",
+   "at": "2026-11-30T05:37:33+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FWONA",
+    "WST",
+    "SMCI",
+    "PG",
+    "PLPC",
+    "CENTA",
+    "EQIX",
+    "SHO",
+    "HRMY",
+    "LGN",
+    "ADM",
+    "ADC",
+    "AAPL"
+   ],
+   "reused": [
+    "FWONA",
+    "WST",
+    "SMCI",
+    "PG",
+    "PLPC",
+    "CENTA",
+    "EQIX",
+    "SHO",
+    "HRMY",
+    "LGN",
+    "ADM",
+    "ADC",
+    "AAPL"
+   ]
+  },
+  {
+   "id": "cloud/46360817290-1/COV-def-tabs",
+   "at": "2026-11-30T05:37:33+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BF-B",
+    "BMO",
+    "CR"
+   ],
+   "reused": [
+    "BF-B",
+    "BMO",
+    "CR"
+   ]
   }
  ]
 }
