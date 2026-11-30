@@ -22634,6 +22634,56 @@
     "WBI",
     "JMIA"
    ]
+  },
+  {
+   "id": "cloud/46377648743-1/COV-def-dd-arrows",
+   "at": "2026-11-30T07:57:10+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HUBS",
+    "STRL",
+    "INBX",
+    "URBN",
+    "NWSA",
+    "HSBC",
+    "LOPE",
+    "GAP",
+    "RCI",
+    "SKM",
+    "SIRI",
+    "CVNA",
+    "FNV"
+   ],
+   "reused": [
+    "HUBS",
+    "STRL",
+    "INBX",
+    "URBN",
+    "NWSA",
+    "HSBC",
+    "LOPE",
+    "GAP",
+    "RCI",
+    "SKM",
+    "SIRI",
+    "CVNA",
+    "FNV"
+   ]
+  },
+  {
+   "id": "cloud/46377648743-1/COV-def-tabs",
+   "at": "2026-11-30T07:57:10+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AFYA",
+    "ENIC",
+    "PLOW"
+   ],
+   "reused": [
+    "AFYA",
+    "ENIC",
+    "PLOW"
+   ]
   }
  ]
 }
