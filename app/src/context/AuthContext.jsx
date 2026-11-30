@@ -365,7 +365,8 @@ export function AuthProvider({ children }) {
     provisionalRef.current = true
     publishPrefsUser(data.user.id)
     // a record is only ever written for a member who may enter (lib/authSnapshot.js): the verification state is not kept
-    setUser({ ...data.user, email_verified: true })
+    data.user = { ...data.user, email_verified: true }
+    setUser(data.user)
     setPlan(data.plan)
     setAnnualAvailable(false)
     try { applyServerFlags(data) } catch { /* a flag the seed cannot carry stays at its default */ }
