@@ -519,6 +519,8 @@ function targetMismatch(e, c) {
   return false
 }
 // (an earlier clause that MAKES a thing — "add an RSI", "draw a trendline" — is what a destroying pronoun after it stands for)
+// a clause that ADDS (an add verb, or "a new / another …"), its negations aside — the thing it names is the thing being added
+const ADDITIVE_CLAUSE = (c) => MADE_NOW.test(String(c || '')) || STATE_ADDITIVE.test(strip(c))
 const MADE_NOW = /\b(?:add|adds|adding|put|puts|putting|insert\w*|include\w*|draw|draws|drawing|create\w*|make|makes|making)\b[^.;!?]*?\b(?:a|an|another|new)\b/i
 export function permits(e0, words, subjects = null, previous = null, previousSet = null, made = null, extra = null) {
   // (H14) the conversation's subject — the indicator this conversation just added or changed — is what a class noun said
@@ -527,6 +529,16 @@ export function permits(e0, words, subjects = null, previous = null, previousSet
   const why = extra?.why || {}
   // a PICK the member made from the choices this rail asked with: exactly that object
   if (e.id && extra?.picked && extra.picked.has(e.id)) return true
+  // (AUDIT finding ii, 11-29) an object THIS REQUEST CREATED — its exact id was not on the board when the request opened
+  // (createdSince) — may be changed by the rest of the request: changing it destroys nothing the member had ("add a chart for
+  // AMD with the 21 ema and make it orange"; a step plan's $e.indicator). Never by name or class: only that id.
+  const createdNow = !!(e.id && extra?.createdNow?.has?.(e.id))
+  if (createdNow && (e.type === 'overwrite' || e.type === 'replace')) return true
+  // (AUDIT finding ii, the D31 rule extended) a noun said in an ADDITIVE clause names the thing being ADDED: it never licenses
+  // an overwrite / replace of a PRE-EXISTING object — not by a pointer after it ("…with the 21 ema and make it orange") and
+  // not inside that clause itself ("…with an orange 21 ema"). A CHANGE clause that names the class itself is unaffected
+  // ("add an RSI and make the 21 ema orange"; "make the 21 ema orange").
+  const addedNoun = (clause) => e.type === 'overwrite' || e.type === 'replace' ? ADDITIVE_CLAUSE(clause) : false
   // before / prev: the classes and the clause the latest earlier clause NAMED; spoke: an earlier clause said anything of
   // substance (named a thing, or asked for something) — then a pointer speaks of THAT, never of the conversation before
   let before = [], prev = '', spoke = false
@@ -569,7 +581,7 @@ export function permits(e0, words, subjects = null, previous = null, previousSet
       // the conversation's drawing, named by a setting / level / anchor its change sets ("big arrow", "the top was 150",
       // "shade 0.5 to 0.618"): an overwrite of EXACTLY that drawing, never another (the subject bar)
       if (e.type === 'overwrite' && e.state === 'drawing' && !spoke && isSubject() && !named.some(k => k !== 'drawing') && (settingNamed(e, c) || levelNamed(e, c))) return true
-      if (e.type === 'overwrite' && VERBLESS.test(c) && (named.length ? namesObject(e, c) : spoke ? classesOf(e).some(k => before.includes(k)) : isSubject())) return true
+      if (e.type === 'overwrite' && VERBLESS.test(c) && !addedNoun(c) && (named.length ? namesObject(e, c) : spoke ? classesOf(e).some(k => before.includes(k)) : isSubject())) return true
       for (const m of c.matchAll(VERBS)) {
         if (!strengthOf(m[0], e)) continue
         const saving = e.via === 'save' && SAVE.test(m[0])
@@ -633,6 +645,7 @@ export function permits(e0, words, subjects = null, previous = null, previousSet
           // ⛔ (D31 oracle rm-appB-011, AUDIT 11-16 ruling — supersedes the #1247 allowance) "add an RSI, then delete it": the pronoun is
           // the one this turn MAKES — a destroy of a PRE-EXISTING instance is never licensed by it
           if (e.type !== 'overwrite' && e.type !== 'replace' && MADE_NOW.test(prev) && !(made && e.id && made.has(e.id))) continue
+          if (addedNoun(prev)) continue                                       // (AUDIT finding ii) the same, for an overwrite / replace
           const prevInd = e.state === 'indicator' && e.instanceId && Array.isArray(e.peers) ? indicatorsNamed(prev, e.peers) : null
           if (prevInd) { if (prevInd.unique.has(e.instanceId) || (prevInd.plural && prevInd.ids.includes(e.instanceId))) return true; if (prevInd.ids.includes(e.instanceId)) why.demo = true; continue }
           if (classesOf(e).some(k => before.includes(k)) && (e.type === 'overwrite' || namesThatObject(e, prev))) return true
@@ -715,7 +728,7 @@ export function stateRailDecision(plan, ctx = {}) {
   if (ask?.kind === 'rows') return { text: `I didn’t change anything: your list has changed since I showed it, so I can’t be sure which ones you mean. The top ones it showed were ${listOf(ask.rows)} — say them by name (for example “remove ${listOf(ask.rows)}”).`, ask }
   return { text, ask }
 }
-export function stateRailRefusal(plan, { words = '', mode = 'apply', subjects = null, previous = null, previousSet = null, made = null, views = null, picked = null, scope = null } = {}) {
+export function stateRailRefusal(plan, { words = '', mode = 'apply', subjects = null, previous = null, previousSet = null, made = null, views = null, picked = null, scope = null, createdNow = null } = {}) {
   if (!plan?.ok) return null
   // an APPROVED card was shown, naming what it removes or changes, to the member who approved it (and its binding is checked
   // before it runs): the card is the permit. Every other path — instant, model, proposal, composed, deferred — needs the words.
@@ -727,7 +740,7 @@ export function stateRailRefusal(plan, { words = '', mode = 'apply', subjects = 
     const amb = effects.map(e => homograph(e, w)).find(Boolean)
     if (amb) return `Do you mean your “${amb}” list, or the ticker ${String(amb).toUpperCase()}? Nothing was changed — say “show my ${amb} list” to switch the widget to it, or “add ${String(amb).toUpperCase()} to my watchlist” to add the symbol.${notDoneLine(notDoneAdds(plan))}`
     // (a save-over is never refused here: it goes to its card — stateRailDecision)
-    const bad = effects.filter(e => e.via !== 'save' && !permits(e, w, subjects, previous, previousSet, made, { views, picked }))
+    const bad = effects.filter(e => e.via !== 'save' && !permits(e, w, subjects, previous, previousSet, made, { views, picked, createdNow }))
     if (!bad.length) return null
     const what = listOf([...new Set(bad.map(said))])
     const lead = isStateAdditive(w) ? `you asked to add, but this would ${what}. Adding never replaces or removes what you already have` : `this would ${what}, and you didn’t ask for that`
@@ -735,6 +748,21 @@ export function stateRailRefusal(plan, { words = '', mode = 'apply', subjects = 
   } catch {
     return 'I didn’t change anything: I couldn’t check what this would remove or change. Ask again, or say exactly what to replace or remove.'
   }
+}
+
+// ── WHAT THIS REQUEST CREATED (AUDIT finding ii, 11-29): the exact ids of the objects on the board when a request opens; what is
+// there later and was not then is this request's own (an indicator, a drawing, a watchlist). Exact ids only, never a name ──
+export function objectIdsOf(host) {
+  const out = new Set()
+  try { for (const c of host?.charts?.list?.() || []) for (const r of indicatorRowsOf(host.charts.read(c.ref)?.cs)) out.add(`ind:${c.ref}:${r.instanceId}`) } catch { /* none */ }
+  try { for (const e of host?.drawings?.list?.() || []) for (const d of host.drawings.read(e.ref)?.drawings || []) out.add(`draw:${e.ref}:${d.id}`) } catch { /* none */ }
+  try { for (const l of host?.watchlists?.list?.() || []) out.add(`list:${l.ref}`) } catch { /* none */ }
+  return out
+}
+/** The ids created since `before` (objectIdsOf at the request's open), or null when there is no snapshot. */
+export function createdSince(host, before) {
+  if (!(before instanceof Set)) return null
+  try { return new Set([...objectIdsOf(host)].filter(x => !before.has(x))) } catch { return null }
 }
 
 // ── THE CONVERSATION'S SUBJECT (AUDIT #1247): exact object ids, read from the conversation memory (agent/memory.js) and the
