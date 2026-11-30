@@ -22684,6 +22684,56 @@
     "ENIC",
     "PLOW"
    ]
+  },
+  {
+   "id": "cloud/46377681508-1/COV-def-dd-arrows",
+   "at": "2026-11-30T07:57:44+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MATX",
+    "CNQ",
+    "DTE",
+    "NWAX",
+    "JBHT",
+    "SLM",
+    "ALRM",
+    "BLKB",
+    "BCS",
+    "SYY",
+    "MFG",
+    "VNO",
+    "DCOM"
+   ],
+   "reused": [
+    "MATX",
+    "CNQ",
+    "DTE",
+    "NWAX",
+    "JBHT",
+    "SLM",
+    "ALRM",
+    "BLKB",
+    "BCS",
+    "SYY",
+    "MFG",
+    "VNO",
+    "DCOM"
+   ]
+  },
+  {
+   "id": "cloud/46377681508-1/COV-def-tabs",
+   "at": "2026-11-30T07:57:44+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FET",
+    "CNX",
+    "HY"
+   ],
+   "reused": [
+    "FET",
+    "CNX",
+    "HY"
+   ]
   }
  ]
 }
