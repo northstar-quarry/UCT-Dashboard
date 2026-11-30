@@ -1660,7 +1660,11 @@ try {
         if (!clicked || clicked.miss != null) throw new Error(`no ${label} button on the flip chart's toolbar (front layer has: ${clicked && clicked.miss})`)
         // (2026-11-30, --inject-shift=1: the instrument's control) a genuine view change two frames after the press, a wheel on the
         // front chart's plot: the grader must still flag it after the first paint (the post-frame view read does not hide it)
-        if (arg('inject-shift', '') === '1') await run(`(()=>{requestAnimationFrame(()=>requestAnimationFrame(()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');if(!W)return;let best=null,area=0;for(const cv of W.querySelectorAll('canvas')){if(__inHidden(cv))continue;const r=cv.getBoundingClientRect();if(r.width*r.height>area){area=r.width*r.height;best=cv}}if(!best)return;const r=best.getBoundingClientRect();best.dispatchEvent(new WheelEvent('wheel',{deltaY:-480,clientX:r.x+r.width*0.6,clientY:r.y+r.height*0.5,bubbles:true,cancelable:true}))}));return true})()`)
+        if (arg('inject-shift', '') === '1') {
+          // a TRUSTED wheel (CDP input, as a hand's), ~2 frames after the press: a synthetic page event is ignored by the chart
+          const pr = await run(`(()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');if(!W)return null;let best=null,area=0;for(const cv of W.querySelectorAll('canvas')){if(__inHidden(cv))continue;const r=cv.getBoundingClientRect();if(r.width*r.height>area){area=r.width*r.height;best=r}}return best?{x:best.x+best.width*0.6,y:best.y+best.height*0.5}:null})()`)
+          if (pr) { await sleep(35); await c.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: pr.x, y: pr.y, deltaX: 0, deltaY: -480 }) }
+        }
         if (profiling) {
           await sleep(700)
           const { profile } = await c.send('Profiler.stop')
