@@ -1048,7 +1048,63 @@ export async function runActs(ctx) {
     await sleep(9000)
     await run(PS_JS)
     const heapStart = await heapNow()
-    for (let r = 0; r < rounds; r++) {
+    // (2026-11-30, #3513's merge check) --ps-away-ms=N: ONE long stay away from /charts, then the return. While away (the
+    // board kept behind the page): every request the page sends (CDP Network, path + type), every canvas draw call and
+    // every animation frame callback the APP runs (the rig's own probe loop is not counted), and the long tasks. On the
+    // return: each chart's drawn series and newest bar on the FIRST frame the route is /charts, and 2 s later, with the
+    // wall clock (its newest bar must be current, never minutes behind).
+    const AWAY_MS = Number(arg('ps-away-ms', '0')) || 0
+    if (AWAY_MS > 0) {
+      const awayTo = String(arg('ps-away-to', '/uct-20'))
+      await run(`(()=>{if(window.__awProbe)return true;const A=window.__awProbe={on:false,draws:0,drawsIn:0,raf:0,long:[]};
+        const P=CanvasRenderingContext2D.prototype;for(const m of ['fillRect','strokeRect','clearRect','fill','stroke','fillText','drawImage','putImageData']){const f=P[m];if(typeof f!=='function')continue;P[m]=function(...a){if(A.on){A.draws++;try{if(this.canvas&&this.canvas.closest&&this.canvas.closest('[data-charts-route-hidden]'))A.drawsIn++}catch(e){}}return f.apply(this,a)}}
+        const raf=window.requestAnimationFrame.bind(window);window.requestAnimationFrame=(cb)=>raf((t)=>{if(A.on&&!String(new Error().stack||'').includes('rig-probe'))A.raf++;return cb(t)});
+        try{new PerformanceObserver((l)=>{for(const e of l.getEntries())if(A.on)A.long.push({s:Math.round(e.startTime),d:Math.round(e.duration)})}).observe({type:'longtask'})}catch(e){}
+        return true})()`)
+      const reqs = []
+      let netOn = false
+      await c.send('Network.enable').catch(() => {})
+      c.on((m) => {
+        if (!netOn || m.method !== 'Network.requestWillBeSent') return
+        const u = String(m.params?.request?.url || '')
+        let path = u
+        try { const x = new URL(u); path = x.pathname + (x.search ? '?' + x.search.slice(1, 120) : '') } catch { /* keep */ }
+        reqs.push({ t: Date.now(), path, type: m.params?.type || '', method: m.params?.request?.method || '' })
+      })
+      const charts = `(()=>{const H=window.__uctChartDebug||{};const out={};for(const id of Object.keys(H)){try{const h=H[id];const s=h.drawnSeries?h.drawnSeries():null;const nb=h.newestBar?h.newestBar():null;out[id]={sym:s&&s.sym,tf:s&&s.tf,t:nb&&nb.time!=null?nb.time:null,c:nb&&nb.close!=null?nb.close:null}}catch(e){out[id]={err:String(e).slice(0,80)}}}return {wall:Date.now(),path:location.pathname,charts:out}})()`
+      const before = await run(charts)
+      // leave
+      const link = await run(`(()=>{const a=[...document.querySelectorAll('a[href="${awayTo}"]')].find(e=>{const b=e.getBoundingClientRect();return b.width>0&&b.height>0});if(!a)return null;const b=a.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
+      if (link) await clickAt(link.x, link.y)
+      else await run(`(()=>{history.pushState({}, '', ${JSON.stringify(awayTo)});window.dispatchEvent(new PopStateEvent('popstate',{state:{}}));return true})()`)
+      await sleep(8000)   // the page away settles: its own first requests are not the board's
+      await run('window.__awProbe.on=true;window.__awProbe.draws=0;window.__awProbe.drawsIn=0;window.__awProbe.raf=0;window.__awProbe.long.length=0;true')
+      reqs.length = 0
+      netOn = true
+      const awayStart = Date.now()
+      await sleep(AWAY_MS)
+      netOn = false
+      const awayEnd = Date.now()
+      const probe = await run('(()=>{const A=window.__awProbe;A.on=false;return {draws:A.draws,drawsIn:A.drawsIn,raf:A.raf,long:A.long.slice(0,200)}})()')
+      // the return: the first frame on /charts, and 2 s later
+      await run(`(()=>{window.__awFirst=null;const ch=new MessageChannel();ch.port1.onmessage=()=>{if(window.__awFirst||location.pathname!=='/charts')return;window.__awFirst=(${charts})};const loop=()=>{if(window.__awFirst)return;ch.port2.postMessage(0);requestAnimationFrame(loop)};requestAnimationFrame(loop);return true})()`)
+      const back = await run(`(()=>{const a=[...document.querySelectorAll('a[href="/charts"]')].find(e=>{const b=e.getBoundingClientRect();return b.width>0&&b.height>0});if(!a)return null;const b=a.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
+      const keyWall = Date.now()
+      if (back) await clickAt(back.x, back.y)
+      else await run(`(()=>{history.pushState({}, '', '/charts');window.dispatchEvent(new PopStateEvent('popstate',{state:{}}));return true})()`)
+      await sleep(2000)
+      const first = await run('window.__awFirst')
+      const later = await run(charts)
+      const byPath = {}
+      for (const q of reqs) {
+        const k = q.path.replace(/\?.*$/, '').replace(/\/[A-Z][A-Z0-9.\-]{0,9}(?=\/|$)/g, '/{SYM}')
+        byPath[k] = (byPath[k] || 0) + 1
+      }
+      acts.push({ i: ai++, kind, sub: `away ${AWAY_MS} ms on ${awayTo}`, from: 0, awayMs: awayEnd - awayStart, keyWall, before, first, later, probe,
+        requests: { total: reqs.length, byPath, sample: reqs.slice(0, 400) } })
+      flush()
+    }
+    for (let r = 0; r < (AWAY_MS > 0 ? 0 : rounds); r++) {
       for (let k = 0; k < ROUTES.length; k++) {
         const to = ROUTES[(k + 1) % ROUTES.length]
         const from = await run('location.pathname')

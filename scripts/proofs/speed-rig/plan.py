@@ -206,6 +206,10 @@ ACT_PASSES = [
     ("pageswitch-heap-nokeep", ["--tf=D", "--pattern=pageswitch", "--act-n=2", "--act-dwell=6000", "--ps-heap=1", "--ps-keep=0"], 13, 0, True),
     ("pageswitch-shot", ["--tf=D", "--pattern=pageswitch", "--act-n=2", "--act-dwell=6000", "--ps-shot=1"], 13, 0, True),
     ("pageswitch-heap-4gb", ["--tf=D", "--pattern=pageswitch", "--act-n=2", "--act-dwell=6000", "--ps-heap=1", "--ps-dm=4", "--ps-cpu=4"], 13, 0, True),
+    # (2026-11-30, #3513's merge check) one 150 s stay on /uct-20 with the board kept behind it: what it still requests,
+    # draws and animates, and each chart's newest bar on the return's first frame (on the 5-chart wm board and the default)
+    ("pageswitch-away", ["--tf=D", "--pattern=pageswitch", "--ps-away-ms=150000", "--run-timeout-s=900"], 13, 0, True),
+    ("pageswitch-away-1m", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=pageswitch", "--ps-away-ms=150000", "--run-timeout-s=900"], 13, 0, True),
     # (2026-11-30, the owner: "laggy and clunky") the SMOOTHNESS sweep: a member's five minutes on the live 1m + 15m board (idle,
     # hover, pan, zoom, list scroll, search, a menu, timeframes, flips, pages), with INP, long tasks, LoAF scripts, frame deltas,
     # idle busy % and a CPU profile; re-run after each fix
