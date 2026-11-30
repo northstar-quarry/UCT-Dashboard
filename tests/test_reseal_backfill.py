@@ -752,3 +752,15 @@ def test_the_undo_log_is_bounded(recon, monkeypatch):
     monkeypatch.setattr(rb, "CHANGES_MAX", 3)
     rb.run(NOW)
     assert sq._conn().execute("SELECT COUNT(*) FROM reseal_changes").fetchone()[0] <= 3
+
+
+def test_the_undo_restores_the_FIRST_logged_value_of_a_key_changed_twice(recon):
+    """Two changes of one key: restore puts back the row as it was BEFORE the first one, never an in-between value."""
+    sq, vendor, k = recon
+    original = _tier(sq, "SPY", "5")[k["diff"]]
+    rb._log_changes("SPY", "5", {k["diff"]: (k["diff"], *original)}, [k["diff"]], "replace")
+    mid = (original[0], original[1] + 1.0, original[2], original[3], original[4])
+    rb._log_changes("SPY", "5", {k["diff"]: (k["diff"], *mid)}, [k["diff"]], "replace")
+    sq.put_bars("SPY", "5", [{"t": k["diff"], "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1}])
+    assert rb.restore_changes("SPY", "5") == 1
+    assert _tier(sq, "SPY", "5")[k["diff"]] == original
