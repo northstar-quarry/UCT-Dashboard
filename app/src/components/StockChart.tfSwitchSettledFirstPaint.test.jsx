@@ -9,6 +9,7 @@
 // (the pin of the outgoing width with the new axis's margin) to 1.5e-3, from the first one to the end state, with the
 // settling commit forced as #3348's R1 forces it; both directions; locks tagged, untagged and wide.
 // The stand-in is #3348's (StockChart.tfFlipLockedParity.test.jsx), with the library's size-change order.
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
 // (R1/R2) the plot's width is the widget's (`baseW`) less the price axis (`axisOf(points)`: a test's labels per
@@ -226,15 +227,7 @@ function serve() {
   }))
 }
 
-const KEY = 'uct.charts.viewLock.t1-rail'
-const r3 = (v) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : v)
-// every series' values, as a set (the two charts create their series in another order) and to 1e-9: a moving average
-// built up across the normal switch's passes differs from one computed in one pass by float noise (1e-14) alone
-const seriesData = () => T.series.map((s) => JSON.stringify(s.__data, (k, v) => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e9) / 1e9 : v))).sort()
-const viewOf = (api) => {
-  const m = api.getDateMeta()
-  return { fromRight: r3(m.frame.fromRight), toRight: r3(m.frame.toRight), locked: m.frame.locked, lock: m.frame.lock }
-}
+const KEY = 'uct.charts.viewLock.settled-first-paint'
 
 beforeEach(() => {
   clock.retarget(NOW_ISO)
@@ -263,21 +256,6 @@ async function mount(tf, lock) {
 }
 
 /** NORMAL: tf A under lock L, the member presses B. Returns the front's meta at A (what the press reads) and the result. */
-async function normalSwitch(A, B, L, { firstSeen = null, behindB = null, behindKey = B } = {}) {
-  T.ts.W = T.baseW
-  const c = await mount(A, L)
-  const frontAtA = c.api().getDateMeta()
-  // (R1) the first frame the member SEES at B: the switch's pass on B's rows, the new axis laid out (`firstSeen(meta)`)
-  let seen = null
-  const id = firstSeen ? setInterval(() => { try { const m = c.api().getDateMeta(); if (!seen && m && m.frame && firstSeen(m)) seen = { view: viewOf(c.api()), data: seriesData() } } catch { /* mid-load */ } }, 1) : null
-  if (behindB) memPut('SYN', behindKey, behindB, { savedAt: (NOW - 10) * 1000 })
-  c.view.rerender(c.el(B))
-  await wait(behindB ? 1800 : 600)
-  if (id) clearInterval(id)
-  const out = { frontAtA, view: viewOf(c.api()), data: seriesData(), seen }
-  cleanup()
-  return out
-}
 
 describe('the first paint on the new axis is the settled frame: no post-paint move', () => {
   const gap = (pw) => Math.min(0.16, Math.max(0.05, 34 / pw))
