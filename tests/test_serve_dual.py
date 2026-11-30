@@ -512,6 +512,7 @@ def _route_main(monkeypatch, env, ready=True):
         monkeypatch.setenv(k, v)
     monkeypatch.setattr(web_roles, "_read_container_memory_bytes", lambda: None)
     monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", ready)
+    monkeypatch.setenv("WEB_RATE_STORE_PATH", os.path.join(os.environ.get("TEMP", "/tmp"), "sd-route-policy.tbl"))
     web_roles._mem_limit_cache.clear()
     calls = []
     monkeypatch.setattr(serve_dual, "build_sockets", lambda port: [])
@@ -569,6 +570,7 @@ def test_the_supervised_target_can_be_pickled(monkeypatch):
     from api.services import web_roles
     monkeypatch.setenv("WEB_WORKERS", "2")
     monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", True)
+    monkeypatch.setenv("WEB_RATE_STORE_PATH", os.path.join(os.environ.get("TEMP", "/tmp"), "sd-route-policy.tbl"))
     monkeypatch.setattr(web_roles, "_read_container_memory_bytes", lambda: None)
     web_roles._mem_limit_cache.clear()
     monkeypatch.setattr(uvicorn.supervisors, "Multiprocess", _FakeSupervisor)

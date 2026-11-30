@@ -1,0 +1,177 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "G1 a picture of a chart in the Create Indicator conversation (read in the same model call, under the picture reader's switch and file rules, every number of the change said as an assumption); G3 a spoken request typed into the box, editable, never sent by itself; G4 trader words read as UCT's stated definition, and a word with no published rule or number asked about by the door, never guessed.",
+ "mutants": [
+  {
+   "id": "G1-1",
+   "mutant": "a number used silently on a picture turn passes (any slot counts as said)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                if float(value) in typed or slot in slots:",
+   "to": "                if float(value) in typed or True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g1_picture_turn.py",
+   "expectRed": "test_a_number_used_silently_is_refused_and_repaired"
+  },
+  {
+   "id": "G1-2",
+   "mutant": "a number the member typed is asked for as an assumption",
+   "file": "api/services/definition_conversation.py",
+   "from": "                if float(value) in typed or slot in slots:",
+   "to": "                if slot in slots:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g1_picture_turn.py",
+   "expectRed": "test_a_number_the_member_TYPED_is_theirs"
+  },
+  {
+   "id": "G1-3",
+   "mutant": "the picture guard runs on a turn with no picture",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if picture:",
+   "to": "            if True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g1_picture_turn.py",
+   "expectRed": "test_a_turn_with_NO_picture_is_what_it_always_was"
+  },
+  {
+   "id": "G1-4",
+   "mutant": "a picture is read while the picture reader is switched off",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not vision.vision_enabled():",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g1_picture_turn.py",
+   "expectRed": "switched_off"
+  },
+  {
+   "id": "G1-5",
+   "mutant": "a type outside the picture reader's list is sent",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if media_type not in vision.MEDIA_TYPES:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g1_picture_turn.py",
+   "expectRed": "test_a_picture_the_reader_cannot_take_is_refused_by_its_own_gate"
+  },
+  {
+   "id": "G1-6",
+   "mutant": "a file is sent as the picture it only claims to be",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not raw.startswith(_PICTURE_MAGIC[media_type]) or (media_type == \"image/webp\" and raw[8:12] != b\"WEBP\"):",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g1_picture_turn.py",
+   "expectRed": "test_a_picture_the_reader_cannot_take_is_refused_by_its_own_gate"
+  },
+  {
+   "id": "G1-7",
+   "mutant": "a picture over the ceiling is sent",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if len(data) // 4 * 3 - len(data[-2:]) + len(data[-2:].rstrip(\"=\")) > vision.MAX_IMAGE_BYTES:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g1_picture_turn.py",
+   "expectRed": "test_a_picture_over_the_ceiling_is_refused_before_it_is_decoded"
+  },
+  {
+   "id": "G1-8",
+   "mutant": "a failed picture call is charged megabytes of base64 as tokens",
+   "file": "api/services/definition_conversation.py",
+   "from": "            return {\"type\": \"image\", \"source\": {\"type\": \"base64\", \"data\": \"x\" * vision.IMAGE_TOKENS_WORST}}",
+   "to": "            return block",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g1_picture_turn.py",
+   "expectRed": "test_a_failed_call_is_charged_the_pictures_worst_case_never_its_bytes"
+  },
+  {
+   "id": "G4-1",
+   "mutant": "a term with no published rule or number is guessed, never asked",
+   "file": "api/services/trader_terms.py",
+   "from": "        if not settled(t, words):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
+   "expectRed": "test_the_door_ASKS_which_low_an_undercut_and_rally_breaks_with_no_model_call"
+  },
+  {
+   "id": "G4-2",
+   "mutant": "an undercut and rally is settled without the lookback",
+   "file": "api/services/trader_terms.py",
+   "from": "        return member_number(text) is not None",
+   "to": "        return True",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
+   "expectRed": "test_the_door_ASKS_which_low"
+  },
+  {
+   "id": "G4-3",
+   "mutant": "an answer that settles nothing is still read as the request plus the answer",
+   "file": "api/services/trader_terms.py",
+   "from": "    if not original or not settled(t, combined):",
+   "to": "    if not original:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
+   "expectRed": "test_an_answer_that_does_not_settle_it_stands_alone"
+  },
+  {
+   "id": "G4-4",
+   "mutant": "the shortest phrase is read first (tight weekly closes read as tight closes)",
+   "file": "api/services/trader_terms.py",
+   "from": "    pairs.sort(key=lambda pair: -len(pair[0]))",
+   "to": "    pairs.sort(key=lambda pair: len(pair[0]))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
+   "expectRed": "test_the_longest_phrase_wins_and_one_span_is_one_term"
+  },
+  {
+   "id": "G4-5",
+   "mutant": "the member never reads what a trader word was read as",
+   "file": "api/services/definition_conversation.py",
+   "from": "                                            + trader_terms.door_notes(term_hits, message))   # G4: what each word was read as",
+   "to": "                                            + [])",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
+   "expectRed": "test_a_defined_term_reaches_the_assistant_with_its_definition_and_the_firms_formula"
+  },
+  {
+   "id": "G4-6",
+   "mutant": "a member's own number is said as UCT's definition",
+   "file": "api/services/trader_terms.py",
+   "from": "        if said and \"{n}\" not in (t.get(\"definition\") or \"\") and member_number(words) is not None:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
+   "expectRed": "test_a_member_who_gives_their_own_number_is_told_theirs_was_built"
+  },
+  {
+   "id": "G4-7",
+   "mutant": "a question about the word is answered with the door's question",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if term_hits and not understood_turn.get(\"advisory\") and not (refusal or {}).get(\"preflight\"):",
+   "to": "    if term_hits and not (refusal or {}).get(\"preflight\"):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
+   "expectRed": "test_a_question_ABOUT_the_word_is_the_assistants_to_answer"
+  },
+  {
+   "id": "G1-9",
+   "mutant": "the picture stays on the next turn",
+   "file": "app/src/components/chart/builder/ConverseBox.jsx",
+   "from": "    setMessage('')\n    setPicture(null)",
+   "to": "    setMessage('')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ConverseBox.g1g3.test.jsx",
+   "expectRed": "cleared after"
+  },
+  {
+   "id": "G1-10",
+   "mutant": "the picked picture never reaches the turn",
+   "file": "app/src/components/chart/builder/ConverseBox.jsx",
+   "from": "    const withPicture = picked ? { image: picked } : {}",
+   "to": "    const withPicture = {}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ConverseBox.g1g3.test.jsx",
+   "expectRed": "cleared after"
+  },
+  {
+   "id": "G1-11",
+   "mutant": "every request carries an image field, picture or not",
+   "file": "app/src/components/chart/builder/authoring/converseClient.js",
+   "from": "  if (picture) body.image = picture",
+   "to": "  body.image = picture",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/picturePick.test.js",
+   "expectRed": "a turn without sends none"
+  },
+  {
+   "id": "G3-1",
+   "mutant": "speech replaces what the member already typed",
+   "file": "app/src/components/chart/builder/ConverseBox.jsx",
+   "from": "    setMessage((m) => (m && m.trim() ? `${m.trimEnd()} ${said}` : said))",
+   "to": "    setMessage(said)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ConverseBox.g1g3.test.jsx",
+   "expectRed": "never in place of them"
+  }
+ ]
+}

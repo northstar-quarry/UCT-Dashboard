@@ -28,6 +28,7 @@ def _clean(monkeypatch, tmp_path):
     monkeypatch.delenv("WEB_WORKERS", raising=False)
     # the rails below exercise the multi-process path itself; the gate has its own rail
     monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", True)
+    monkeypatch.setenv("WEB_RATE_STORE_PATH", str(tmp_path / "route-policy.tbl"))   # a dev box has no /dev/shm
     web_roles._mem_limit_cache.clear()
     web_roles._release_for_tests()
     yield

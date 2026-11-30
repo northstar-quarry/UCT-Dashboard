@@ -267,6 +267,8 @@ import { plotRepaintNotice, repaintNotices } from './chart/engine/repaintVerdict
 import ProofBadges from './chart/proof/ProofBadges'
 // ⭐⭐ G7 (pillar 4) — a signal indicator's history against its base rate, beside the proofs (lazy: `signalBacktestDoor`).
 import { LazySignalBacktest } from './chart/proof/signalBacktestDoor'
+// ⭐⭐ G8 — other values of one setting side by side, each beside its proofs and backtest (lazy: `variantsDoor`).
+import { LazyVariants } from './chart/proof/variantsDoor'
 import { servedHistoryOf } from './chart/engine/proofBadges'
 import ContextPopover from './mobile/ContextPopover'
 import popStyles from './mobile/ContextPopover.module.css'
@@ -1979,7 +1981,7 @@ import {
 } from './chart/engine/displayTarget'
 import { parsePaneOfTarget, parseSource, sourceInputsOf, symbolsNeeded } from './chart/engine/sourceRef'
 import { readsVendorPrefix, setIndexHistoryNote } from './chart/engine/indexHistoryNotice'
-import { chromePlan, capturedPriceRange, viewLockFractions, joinedAutoscaleExtent, lookbackPlacementSettled, LOOKBACK_REVEAL_MAX_MS } from './chart/chromeGeometry'
+import { chromePlan, capturedPriceRange, viewLockFractions, joinedAutoscaleExtent, lookbackPlacementSettled, volumeLegendPlaced, LOOKBACK_REVEAL_MAX_MS } from './chart/chromeGeometry'
 import { healViewLocksOnce, healViewLocksV2Once, axisDoubleClickLock } from './chart/viewLockHeal'
 import { LIBRARY_HIDDEN_IDS } from './chart/discoveryCatalog'
 import { useSecondarySources, useOtherSymbolExchanges, useLowerTfSources } from './chart/engine/useSecondarySources'
@@ -18904,6 +18906,7 @@ function StockChartBody({
     // will keep -- see `lookbackPlacementSettled`. `rbSeen*` times each bar NODE, so a remount (a
     // symbol flip) waits again, and the time limit can never leave it hidden.
     let rbSeenNode = null, rbSeenAt = 0
+    let vlSeenNode = null, vlSeenAt = 0
     const revealRangeBar = (rb) => { if (!rb.hasAttribute('data-placed')) rb.setAttribute('data-placed', '') }
     // ⭐ ADAPTIVE, NOT EVERY FRAME FOREVER (2026-11-10, measured). This loop used to re-arm
     // requestAnimationFrame unconditionally: ~44 runs a second per chart, each forcing style and
@@ -19026,6 +19029,12 @@ function StockChartBody({
             // pane immediately under Price, which is the shipped default shape.
             const top = plan.volumeLegendTop
             if (top !== lastTop || vl !== lastVl) { lastTop = top; lastVl = vl; vl.style.top = `${top}px` }
+            // ⭐ (2026-11-29, zero shifts: rig 46308953737 saw it paint at its CSS fallback and jump 92 px up) shown only
+            // once it sits at the volume pane's top, i.e. the volume pane exists WITH a height (the lookback bar's rule,
+            // `.volLegend:not([data-placed])`), or once `LOOKBACK_REVEAL_MAX_MS` has passed for this node
+            if (vl !== vlSeenNode) { vlSeenNode = vl; vlSeenAt = performance.now() }
+            if (!vl.hasAttribute('data-placed') && (volumeLegendPlaced(paneHeights, indexOfSeries(volumeSeriesRef))
+              || performance.now() - vlSeenAt > LOOKBACK_REVEAL_MAX_MS)) vl.setAttribute('data-placed', '')
           }
           // …and every oscillator pane's own readout, by the same rule and in the
           // same frame, so the whole stack of labels slides with one divider drag.
@@ -20681,6 +20690,8 @@ function StockChartBody({
       // rows its frame is counted in (a frame reaching past them is a short paint), and the replay view lock the next
       // symbol switch frames from (a pan or zoom in change-date mode; null outside replay or with none)
       rows: bars.length,
+      // (re-review of #3348) a switch still settling (its guard re-pins the frame on the next commit); a mirror write ends it
+      settling: !!pendingTfReframeRef.current,
       // (owner, 2026-11-27) the date box's anchor and the frame it gives THESE rows (the double buffer's proof); whether
       // the date is before them (its earliest bars are shown, with a note)
       ...(() => {
@@ -20723,6 +20734,11 @@ function StockChartBody({
       const lastIdx = bars.length - 1
       const from = lastIdx - f.fromRight, to = lastIdx - f.toRight
       ts.setVisibleLogicalRange({ from, to })
+      // ⛔ (re-review of #3348, F-NEW) A FRAME WRITTEN HERE ENDS A SWITCH'S SETTLING GUARD. The double buffer's mirror (and
+      // UCT Agent's Undo) states the frame outright; a guard still armed from this chart's own switch (a hidden pane
+      // re-targeted A -> B, or to the next row) would re-pin ITS outgoing width on the next commit, and a pane flipped
+      // in between would jump in front of the member. Later phases keep this frame (the bars-from-right remap).
+      pendingTfReframeRef.current = null
       appliedRangeRef.current = f.activeRange != null ? { val: f.activeRange, from, to } : null
       userViewLockedRef.current = !!f.locked; userLockedViewRef.current = f.lock ? { ...f.lock } : null; persistViewLock()
       // (owner, 2026-11-27) the double buffer's mirror also carries the front's REPLAY view lock (getDateMeta replayLock);
@@ -21351,6 +21367,7 @@ function StockChartBody({
               <ProofBadges def={def} servedHistory={servedHistoryOf(chipAbout.chip.instanceId, binderNoticeScope)} />
               {/* ⛔ the bars through the ref, never `filteredBars`: a render closure that names it keeps old symbols alive (StockChart.closureChains.test.jsx) */}
               <LazySignalBacktest def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
+              <LazyVariants def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
               {notices.map((n) => (
                 <div
                   key={n.plotKey}

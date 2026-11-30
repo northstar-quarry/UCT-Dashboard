@@ -1,0 +1,150 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "G11 watchlist/screener columns from any indicator (the server lane's value on the newest closed daily bar, a yes/no for a signal, or a refusal by name: data late by H10's daily rule, another symbol, no value, no bars, gate off, caps), H4 indicators on indicators (a pinned copy of a source output; a changed source is told and the update applied only when asked), H9 engine-version pins (the engine a version was proved on, and each upgrade's before/after on the recent bars, never attributed to the engine when the bars were revised too).",
+ "mutants": [
+  {
+   "id": "G11-1",
+   "mutant": "late is judged from the due day, with no slack (a value inside H10's slack is refused)",
+   "file": "api/services/indicator_columns.py",
+   "from": "    if session >= due[\"lateFrom\"]:",
+   "to": "    if session >= due[\"nextDue\"]:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns.py -k inside_the_slack",
+   "expectRed": "inside_the_slack"
+  },
+  {
+   "id": "G11-2",
+   "mutant": "a late member column is computed anyway (yesterday's value shown as current)",
+   "file": "api/services/indicator_columns.py",
+   "from": "        return {o: refused(R_DATA_LATE, late) for o in outputs}",
+   "to": "        late = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns.py -k late_data_is_refused",
+   "expectRed": "late_data_is_refused"
+  },
+  {
+   "id": "G11-3",
+   "mutant": "an older bar's value stands in when the newest closed bar has none",
+   "file": "api/services/indicator_columns.py",
+   "from": "    v = column[-1]",
+   "to": "    v = next((x for x in reversed(column) if _finite(x)), None)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns.py -k never_an_older_value",
+   "expectRed": "never_an_older_value"
+  },
+  {
+   "id": "G11-4",
+   "mutant": "the forming bar is read",
+   "file": "api/services/indicator_columns.py",
+   "from": "    return dr.closed_only(list(reader(sym, TF, int(want)) or []), TF, now)",
+   "to": "    return list(reader(sym, TF, int(want)) or [])",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns.py -k forming_bar",
+   "expectRed": "forming_bar"
+  },
+  {
+   "id": "G11-5",
+   "mutant": "the bb relation alert (the close) is offered as a 'Bollinger Bands' column",
+   "file": "api/services/indicator_columns.py",
+   "from": "            if any(k[0] == address and v.get(\"kind\") == \"address\" for k, v in ev.THRESHOLD_OPERAND.items()):",
+   "to": "            if any(k[0] == address and v.get(\"kind\") == \"addr\" for k, v in ev.THRESHOLD_OPERAND.items()):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns.py -k relation_alert",
+   "expectRed": "relation_alert"
+  },
+  {
+   "id": "G11-6",
+   "mutant": "a column that reads another symbol is refused without naming it",
+   "file": "api/services/indicator_columns.py",
+   "from": "_ANOTHER_SYMBOL_RE = re.compile(r\"reads another symbol \\(([^)]*)\\)\")",
+   "to": "_ANOTHER_SYMBOL_RE = re.compile(r\"reads some other symbol \\(([^)]*)\\)\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns.py -k another_symbol",
+   "expectRed": "another_symbol"
+  },
+  {
+   "id": "G11-7",
+   "mutant": "symbols past the cap are dropped silently instead of refused by name",
+   "file": "api/services/indicator_columns.py",
+   "from": "    syms_now, syms_over = want_syms[:MAX_SYMBOLS], want_syms[MAX_SYMBOLS:]",
+   "to": "    syms_now, syms_over = want_syms[:MAX_SYMBOLS], []",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns.py -k caps_refuse",
+   "expectRed": "caps_refuse"
+  },
+  {
+   "id": "G11-8",
+   "mutant": "a refused cell carries a number",
+   "file": "app/src/pages/watchlist/indicatorColumns.js",
+   "from": "    return { v: null, t: cell.word || 'Refused', title: cell.why || cell.reason || 'Not computed' }",
+   "to": "    return { v: Number.isFinite(cell.value) ? cell.value : null, t: cell.word || 'Refused', title: cell.why || cell.reason || 'Not computed' }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/pages/watchlist/indicatorColumns.test.js",
+   "expectRed": "has no number"
+  },
+  {
+   "id": "H4-1",
+   "mutant": "the source's inputs are not replaced by their defaults in the copy",
+   "file": "api/services/definition_uses.py",
+   "from": "        return {\"type\": \"num\", \"value\": values[tree[\"name\"]]}",
+   "to": "        return tree",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_uses.py -k at_its_defaults",
+   "expectRed": "at_its_defaults"
+  },
+  {
+   "id": "H4-2",
+   "mutant": "a source version with the same maths is told as changed (an update offered for nothing)",
+   "file": "api/services/definition_uses.py",
+   "from": "        if svc.ast_hash(tree) == pin.get(\"tree_hash\"):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_uses.py -k same_maths",
+   "expectRed": "same_maths"
+  },
+  {
+   "id": "H4-3",
+   "mutant": "a copy the member edited away is updated anyway (a new version saved with nothing replaced)",
+   "file": "api/services/definition_uses.py",
+   "from": "        if not hits:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_uses.py -k edited_away",
+   "expectRed": "edited_away"
+  },
+  {
+   "id": "H4-4",
+   "mutant": "the update is offered on every pin, not only a changed one",
+   "file": "app/src/components/chart/builder/UsesNotice.jsx",
+   "from": "            {u.offer_update && onUpdate && (",
+   "to": "            {onUpdate && (",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/BuilderSheet.uses.test.jsx",
+   "expectRed": "offers nothing"
+  },
+  {
+   "id": "H9-1",
+   "mutant": "the proved-on engine follows the newest engine (the pin forgets what it was proved on)",
+   "file": "api/services/definition_recheck.py",
+   "from": "    fp[\"proved_on\"] = prior.get(\"proved_on\") or prior.get(\"engine\") or engine",
+   "to": "    fp[\"proved_on\"] = engine",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_engine_pin.py -k moves_a_value",
+   "expectRed": "moves_a_value"
+  },
+  {
+   "id": "H9-2",
+   "mutant": "an upgrade on revised bars is attributed to the engine",
+   "file": "api/services/definition_recheck.py",
+   "from": "    if old.get(\"times_hash\") != again.get(\"times_hash\") or old.get(\"bars_hash\") != again.get(\"bars_hash\"):",
+   "to": "    if old.get(\"times_hash\") != again.get(\"times_hash\"):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_engine_pin.py -k revised_bars",
+   "expectRed": "revised_bars"
+  },
+  {
+   "id": "H9-3",
+   "mutant": "the 'before' value is tonight's (a diff that can never show a change)",
+   "file": "api/services/definition_recheck.py",
+   "from": "            rec[\"rows\"].append({\"output\": name, \"t\": t, \"before\": v, \"after\": after[t], \"moved\": not same})",
+   "to": "            rec[\"rows\"].append({\"output\": name, \"t\": t, \"before\": after[t], \"after\": after[t], \"moved\": not same})",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_engine_pin.py -k moves_a_value",
+   "expectRed": "moves_a_value"
+  },
+  {
+   "id": "H9-4",
+   "mutant": "the moved bar is not marked in the member's before/after table",
+   "file": "app/src/components/chart/builder/RecheckNotice.jsx",
+   "from": "                  <tr key={`${r.output}-${r.t}`} data-moved={r.moved ? 'yes' : 'no'}>",
+   "to": "                  <tr key={`${r.output}-${r.t}`} data-moved=\"no\">",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/BuilderSheet.uses.test.jsx",
+   "expectRed": "the moved bar marked"
+  }
+ ]
+}

@@ -1,0 +1,123 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "E106 Unit 8 + C9: the server lanes (alerts, scans, screen backtests) read the UCT data families the chart reads (UCT breadth / regime / sentiment, the Market Indicators library, the options log ATM IV and straddle, the market tide, FINRA short data), placed by Python twins of the chart's supplies so the server's column is the chart's on the same bars (a generated parity fixture, exact); a late feed's bars are withheld so an alert never fires on stale data; every other family, timeframe and sweep read stays refused by name.",
+ "mutants": [
+  {
+   "id": "U8-1",
+   "mutant": "a bars venue series loses its freshness record (a late feed is carried as if it were current)",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    out.freshness = freshness_record_of(t, payload)",
+   "to": "    out.freshness = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_an_alert_never_fires_on_a_late_feed"
+  },
+  {
+   "id": "U8-2",
+   "mutant": "the late day itself is drawn (on or after lateFrom becomes after it)",
+   "file": "api/services/ast_interpret.py",
+   "from": "                late = day is not None and day >= late_from",
+   "to": "                late = day is not None and day > late_from",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_a_late_case_is_withheld_from_late_from"
+  },
+  {
+   "id": "U8-3",
+   "mutant": "a stale financial reading is drawn on the day it goes stale",
+   "file": "api/services/ast_data_supply.py",
+   "from": "              and days[i] >= p[\"staleFrom\"]):",
+   "to": "              and days[i] > p[\"staleFrom\"]):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_place_financial_is_the_charts_placement_by_hand"
+  },
+  {
+   "id": "U8-4",
+   "mutant": "a gap in the options log is carried over (the older reading drawn through it)",
+   "file": "api/services/ast_data_supply.py",
+   "from": "        elif (stepped and not known) if gaps else (not known):",
+   "to": "        elif False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_the_server_column_is_the_charts_on_the_charts_bars"
+  },
+  {
+   "id": "U8-5",
+   "mutant": "a figure lands one session after the day it became known (the placement drifts from the chart's)",
+   "file": "api/services/ast_data_supply.py",
+   "from": "        i = _first_where(n, lambda j, kf=p[\"knownFrom\"]: days[j] >= kf)",
+   "to": "        i = _first_where(n, lambda j, kf=p[\"knownFrom\"]: days[j] > kf)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_the_server_column_is_the_charts_on_the_charts_bars"
+  },
+  {
+   "id": "U8-6",
+   "mutant": "any list under a data read's name lifts the refusal (an unplaced, unmarked series is computed)",
+   "file": "api/services/ast_interpret.py",
+   "from": "    return isinstance(series, ast_data_supply.DataSeries) and ast_data_supply.is_server_read(ticker)",
+   "to": "    return isinstance(series, list)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_a_plain_list_under_a_data_reads_name_is_not_a_supply"
+  },
+  {
+   "id": "U8-7",
+   "mutant": "a data read is served on any timeframe (a weekly alert reads daily placements)",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    if tf is not None and str(tf).strip().upper() not in SERVER_TIMEFRAMES and str(tf).strip().upper() != \"1D\":",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_another_timeframe_and_a_sweep_and_mixed_venues_are_refused_by_name"
+  },
+  {
+   "id": "U8-8",
+   "mutant": "a universe sweep reads per-symbol financial documents",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    if sweep and not is_sweepable(t):",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_the_scan_door_admits_uct_series_and_refuses_the_rest_by_name"
+  },
+  {
+   "id": "U8-9",
+   "mutant": "the forming lane walks back past a late bar to the stale value",
+   "file": "api/services/alert_user_series.py",
+   "from": "            last = col[-1] if col else None",
+   "to": "            last = _last_finite(col)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_an_alert_never_fires_on_a_late_feed"
+  },
+  {
+   "id": "U8-10",
+   "mutant": "a data read not in hand (a document still gathering) is evaluated anyway",
+   "file": "api/services/alert_user_series.py",
+   "from": "            if refused:\n                return None\n            symbols.update(got)",
+   "to": "            symbols.update(got)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_a_document_still_gathering_answers_nothing_never_a_number"
+  },
+  {
+   "id": "U8-11",
+   "mutant": "a plot mixing a UCT series and a financial-door read is armed (the chart refuses it)",
+   "file": "api/services/alert_user_series.py",
+   "from": "    if \"bars\" in venues and len(venues) > 1:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_another_timeframe_and_a_sweep_and_mixed_venues_are_refused_by_name"
+  },
+  {
+   "id": "U8-12",
+   "mutant": "the nightly re-check compares a data read against a moved series",
+   "file": "api/services/definition_recheck.py",
+   "from": "            data = tuple(getattr(fn, \"reads_data\", ()) or ())",
+   "to": "            data = ()",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_the_nightly_recheck_names_a_data_read"
+  },
+  {
+   "id": "U8-13",
+   "mutant": "a screen backtest is never handed the UCT series it reads",
+   "file": "api/services/screener/backtest.py",
+   "from": "            opts = dict(opts or {}, symbols={**dict((opts or {}).get(\"symbols\") or {}), **got})",
+   "to": "            pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_a_screen_backtest_reads_a_uct_series"
+  }
+ ]
+}

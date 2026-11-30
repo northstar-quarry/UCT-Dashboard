@@ -78,6 +78,9 @@ export default function SharePanel({ defId, defName, onInstalled, noun = 'formul
   // have published every link any member ever sent, retroactively, the day this
   // shipped. `listing` is READ on mount and only written by the button.
   const [listing, setListing] = useState(null)
+  // ⭐ G12 — the credit line this owner chooses to publish under. Empty publishes unnamed; it is never
+  // filled in from the account (a display name on a public page is the member's to type, not ours).
+  const [credit, setCredit] = useState('')
 
   // ── the current state, READ, never minted ─────────────────────────────────
   useEffect(() => {
@@ -121,7 +124,7 @@ export default function SharePanel({ defId, defName, onInstalled, noun = 'formul
 
   const publish = useCallback(async () => {
     setBusy(true); setError('')
-    const r = await publishToLibrary(defId)
+    const r = await publishToLibrary(defId, { credit })
     setBusy(false)
     if (!r.ok) {
       // the server's sentence, plus the one thing the member can do about it
@@ -129,14 +132,14 @@ export default function SharePanel({ defId, defName, onInstalled, noun = 'formul
       if (r.reason === 'taken-down') setListing((l) => ({ ...(l || {}), listed: false, takenDown: true }))
       return
     }
-    setListing((l) => ({ listed: true, requested: true, shared: true, licence: (l && l.licence) || null }))
+    setListing((l) => ({ listed: true, requested: true, shared: true, licence: (l && l.licence) || null, credit: r.credit || null }))
     // ⭐ PUBLISHING MINTS THE LINK WHEN THERE ISN'T ONE — a listing nobody can
     // open is a broken row — so the share half of this panel has to learn about it
     // here, or it would keep saying "This formula is private" about something now
     // on a public page.
     if (r.token) setToken(r.token)
     if (r.includesSource !== undefined) setIncludesSource(!!r.includesSource)
-  }, [defId])
+  }, [defId, credit])
 
   const withdraw = useCallback(async () => {
     setBusy(true); setError('')
@@ -253,6 +256,11 @@ export default function SharePanel({ defId, defName, onInstalled, noun = 'formul
               This is in the public library, where any member can find and install it.
               {' '}Taking it out leaves your share link working.
             </p>
+            {listing.credit !== undefined ? (
+              <p className={styles.note} data-testid="library-credit-now">
+                {listing.credit ? `Its entry credits it to ${listing.credit}.` : 'Its entry is published unnamed.'}
+              </p>
+            ) : null}
             {librarySourceLine}
             <button
               type="button"
@@ -288,6 +296,18 @@ export default function SharePanel({ defId, defName, onInstalled, noun = 'formul
                 ? `Its script says it is under the ${listing.licence}. Publish it only if that licence lets you share it.`
                 : 'Publish only what you have the right to share. A script copied from someone else keeps the licence its author gave it.'}
             </p>
+            <label className={styles.note} style={{ display: 'block' }}>
+              Credit it to (optional, shown on its library entry; leave empty to publish unnamed)
+              <input
+                className={styles.link}
+                data-testid="library-credit"
+                value={credit}
+                maxLength={40}
+                placeholder="A name or handle, in your own words"
+                onChange={(e) => setCredit(e.target.value)}
+                aria-label="Credit line"
+              />
+            </label>
             <button
               type="button"
               className={styles.btn}

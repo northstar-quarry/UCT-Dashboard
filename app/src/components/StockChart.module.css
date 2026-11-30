@@ -40,6 +40,9 @@
    `visibility`, not `display`: the box still exists, so the legend-collapse measurement that
    reads around it is unchanged. Rail: `components/StockChart.lookbackPlacement.test.jsx`. */
 .rangeBar:not([data-placed]) { visibility: hidden; }
+/* (2026-11-29, zero shifts) the volume pane's readout, by the same rule: hidden until StockChart has pinned it at the
+   volume pane's top (`volumeLegendPlaced`), never painted at the 76% fallback first (it jumped 92 px, rig 46308953737) */
+.volLegend:not([data-placed]) { visibility: hidden; }
 
 /* Volume-pane legend — top-left of the volume pane: dollar volume + avg volume
    over the MA period. `top` is pinned live to the pane boundary by a rAF sampler. */

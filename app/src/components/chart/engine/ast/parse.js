@@ -250,6 +250,11 @@ export const SESSION_MAX_BARS = (() => {
  *  then a refusal AT THE DOOR beats a definition that saves and answers nothing. */
 export const TICKER_SHAPE = /^[A-Z][A-Z0-9.-]{0,9}$/
 
+/** ⭐ H1 (2026-11-29) — A MEMBER'S OWN DATA SERIES: `sym('MY:VIX_TERM', close)`. Shape only (which names a member
+ *  holds is the server's, `api/services/member_series.py`, whose `TICKER_RE` this mirrors; `tests/test_member_series.py`
+ *  reads this line and pins them equal). Served by `/api/bars/MY:<NAME>` for the member who owns it, nobody else. */
+export const MEMBER_SERIES_TICKER = /^MY:[A-Z][A-Z0-9_]{0,23}$/
+
 /** The clock names constant for ONE BINDING — read off the manifest.
  *
  *  ⛔ NEVER A LIST TYPED HERE. `dayofweek` and `isdaily` are the same KIND of
@@ -1468,7 +1473,8 @@ function enterNode(node) {
         // member built, kept, and can never use. The shape check belongs at the
         // door they typed at.
         // ⭐⭐ E106 — or a ticker of the formula data vocabulary (`COT:ES:COMM`, `CBOE:VVIX`): generated, never typed
-        if (!TICKER_SHAPE.test(ticker.value) && !Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, ticker.value)) {
+        if (!TICKER_SHAPE.test(ticker.value) && !Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, ticker.value)
+          && !MEMBER_SERIES_TICKER.test(ticker.value)) {
           return refuse('canonicalise:symbol')
         }
         return {
