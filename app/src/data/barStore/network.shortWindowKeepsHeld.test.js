@@ -77,7 +77,7 @@ describe('H1: a short re-read window never deletes the held rows older than it',
 describe('R1 (review of #3448): what a COMPLETE window may drop', () => {
   // held: the lake's rows below restFrom (ALL[0..999], LOCAL), then rows the server served (ALL[1000..]). The server now
   // starts at ALL[2000]: it deleted ALL[1000..1999], which it once served.
-  async function play(signal, claim = {}, k = 1, viaScroll = false) {
+  async function play(signal, claim = {}, k = 1, viaScroll = false, lake = true) {
     const request = vi.fn((url) => {
       const to = /[?&]to=([^&]+)/.exec(url)
       const srv = ALL.slice(2000).map((b) => bar(b.t, k))
@@ -93,7 +93,7 @@ describe('R1 (review of #3448): what a COMPLETE window may drop', () => {
     registry.dispatch(K, { type: ACTION.REST_FULL, key: K, payload: ans(ALL.slice(1000)) })
     // the lake's rows: a LAKE_HIT (applyLocal), or a lake WINDOW joined by scroll-back (network _joinLakeWindow's action),
     // which lowers restFrom but never the served marker (serverFrom)
-    if (viaScroll) registry.dispatch(K, { type: ACTION.SCROLL_BACK, key: K, gen: registry.getSnapshot(K).gen, payload: { bars: ALL.slice(0, 1001) } })
+    if (!lake) { /* every held row was served: no lake rows */ } else if (viaScroll) registry.dispatch(K, { type: ACTION.SCROLL_BACK, key: K, gen: registry.getSnapshot(K).gen, payload: { bars: ALL.slice(0, 1001) } })
     else registry.dispatch(K, { type: ACTION.LAKE_HIT, key: K, payload: { sym: 'SIM', bars: ALL.slice(0, 1001) } })
     const held = registry.getSnapshot(K)
     const seen = []
@@ -166,6 +166,17 @@ describe('R1 (review of #3448): what a COMPLETE window may drop', () => {
     const { serverFrom: _sf, ...old } = meta
     const r0 = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, key: K, payload: decodeEntry(K, { bars: held.bars.map((b) => ({ ...b })), meta: old }) }, ctx)
     expect(r0.serverFrom, 'an older copy names none: nothing is marked served').toBe(null)
+  })
+
+  // (follow-up of #3448, F1) a COMPLETE window that keeps nothing (every held row older than it was served: no lake row)
+  // glues nothing, so even an unproven seam (1% off) ends the rise: the served-then-deleted rows go, the server's land
+  it('R1i window_complete, nothing kept, a 1% seam mismatch: the END lands, the server-served rows older than the window go', async () => {
+    const { held, s } = await play(true, {}, 1.01, false, false)
+    expect(held.bars[0].t, 'non-vacuous: no lake rows, every held row served').toBe(ALL[1000].t)
+    expect(held.serverFrom).toBe(ALL[1000].t)
+    expect(s.historyRev, 'ended, not staged').toBe(6)
+    expect(s.bars[0].t, 'the served-then-deleted rows are gone').toBe(ALL[2000].t)
+    expect(s.bars.every((b) => b.c === 50.1 * 1.01), 'only the server rows').toBe(true)
   })
 
   it('R1b without the signal (an older server): nothing older is dropped', async () => {
