@@ -19,7 +19,7 @@ if (MODE) {
   const { schemaProblems } = await import('../validate')
 
   const out = globalThis.process?.env?.UCT_TEST_LEDGER_OUT || ''
-  const acc = { tests: 0, rows: [], timingsUs: [], annotateDropped: 0, orphans: 0, afterAbandon: 0, abandonedRows: 0, orphanKinds: {}, targetChecks: { calls: 0, judged: 0, ok: 0, decline: 0, failed: 0, T1: {}, T2: {}, T3: {}, byPath: {} }, unmapped: 0, openAtEnd: 0, schemaProblems: 0, problemSamples: [] }
+  const acc = { tests: 0, rows: [], timingsUs: [], annotateDropped: 0, orphans: 0, afterAbandon: 0, abandonedRows: 0, orphanKinds: {}, targetChecks: { calls: 0, judged: 0, ok: 0, decline: 0, failed: 0, uncoveredWrite: 0, T1: {}, T2: {}, T3: {}, byPath: {} }, unmapped: 0, openAtEnd: 0, schemaProblems: 0, problemSamples: [] }
 
   // a test that ENDS while its turn still runs unmounts the panel (Testing Library's cleanup): the ledger closes that row as
   // ABANDONED (refused/abandoned), and what the turn still says lands on it as late events, or — once a reset dropped it — is
@@ -51,7 +51,7 @@ if (MODE) {
     acc.unmapped += c.unmapped
     // (PR2a) the per-step target verdicts of this test, summed (what T1 / T2 / T3 WOULD do: `on` is unreachable)
     const tcs = c.targetChecks || {}
-    for (const k of ['calls', 'judged', 'ok', 'decline', 'failed']) acc.targetChecks[k] += tcs[k] || 0
+    for (const k of ['calls', 'judged', 'ok', 'decline', 'failed', 'uncoveredWrite']) acc.targetChecks[k] += tcs[k] || 0
     for (const k of ['T1', 'T2', 'T3', 'byPath']) for (const [v, n] of Object.entries(tcs[k] || {})) acc.targetChecks[k][v] = (acc.targetChecks[k][v] || 0) + n
     acc.annotateDropped += c.annotateDropped
     acc.timingsUs.push(...c.timings)

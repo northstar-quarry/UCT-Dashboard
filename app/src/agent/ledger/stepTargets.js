@@ -158,7 +158,10 @@ export function deriveSteps(message, ops, read, { live = null, sel = null } = {}
     else if (hits.length === 1) hits[0].ops.push(op)
     else unmapped.push(op)
   }
-  return { steps: steps.map(({ span, ops: o }) => ({ span, ops: o })), unmapped }
+  // (AUDIT-1, 11-29) a clause the panel's own step reader reads as a WRITE that no plan op landed on: counted (content-free) —
+  // the dropped-clause ACCOUNTING stays PR2b's model items' job; the ledger row's steps are never made of derived clauses
+  const uncoveredWrite = steps.filter(st => !st.ops.length && st.reads.some(r => r?.action && !getCapability(r.action)?.query)).length
+  return { steps: steps.map(({ span, ops: o }) => ({ span, ops: o })), unmapped, uncoveredWrite }
 }
 
 // (S4) args that hold a CHART-SCOPED id — an indicator instance, a drawing, an edits ref, a pane — are never re-aimed: a card

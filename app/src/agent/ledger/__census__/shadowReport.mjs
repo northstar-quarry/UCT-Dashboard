@@ -7,7 +7,7 @@ import path from 'node:path'
 const dir = process.argv[2]
 if (!dir) { console.error('usage: shadowReport.mjs <dir> [--json]'); process.exit(2) }
 const files = fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')))
-const R = { files: files.length, tests: 0, rows: 0, steps: 0, orphans: 0, afterAbandon: 0, abandonedRows: 0, orphanKinds: {}, tc: { calls: 0, judged: 0, ok: 0, decline: 0, failed: 0, T1: {}, T2: {}, T3: {}, byPath: {} }, unattributedInRows: 0, unmapped: 0, openAtEnd: 0, schemaProblems: 0,
+const R = { files: files.length, tests: 0, rows: 0, steps: 0, orphans: 0, afterAbandon: 0, abandonedRows: 0, orphanKinds: {}, tc: { calls: 0, judged: 0, ok: 0, decline: 0, failed: 0, uncoveredWrite: 0, T1: {}, T2: {}, T3: {}, byPath: {} }, unattributedInRows: 0, unmapped: 0, openAtEnd: 0, schemaProblems: 0,
   annotateDropped: 0, entries: {}, paths: {}, outcomes: {}, causes: {}, spanSources: {}, unaccounted: 0, unaccountedByEntry: {}, waiting: 0, final: {}, late: 0,
   rowsWithTargets: 0, filesWithOrphans: [], us: [] }
 const inc = (o, k, n = 1) => { o[k] = (o[k] || 0) + n }
@@ -18,7 +18,7 @@ for (const f of files) {
   for (const [k, n] of Object.entries(f.orphanKinds || {})) inc(R.orphanKinds, k, n)
   R.us.push(...(f.timingsUs || []))
   const tcs = f.targetChecks || {}
-  for (const k of ['calls', 'judged', 'ok', 'decline', 'failed']) R.tc[k] += tcs[k] || 0
+  for (const k of ['calls', 'judged', 'ok', 'decline', 'failed', 'uncoveredWrite']) R.tc[k] += tcs[k] || 0
   for (const k of ['T1', 'T2', 'T3', 'byPath']) for (const [v, n] of Object.entries(tcs[k] || {})) R.tc[k][v] = (R.tc[k][v] || 0) + n
   for (const r of f.rows) {
     R.rows += 1; inc(R.entries, r.entry); inc(R.final, r.final?.outcome || 'none')
@@ -57,7 +57,7 @@ else {
   console.log(`  outcomes ${JSON.stringify(R.outcomes)} · final ${JSON.stringify(R.final)}`)
   console.log(`  entries ${JSON.stringify(R.entries)} · paths ${JSON.stringify(R.paths)} · paths never seen ${JSON.stringify(R.pathsMissing)}`)
   console.log(`  span sources ${JSON.stringify(R.spanSources)}`)
-  console.log(`  target checks (PR2a, shadow): ${R.tc.calls} calls · ${R.tc.judged} judged · ok ${R.tc.ok} · instant declines ${R.tc.decline} · failed ${R.tc.failed} · by path ${JSON.stringify(R.tc.byPath)}`)
+  console.log(`  target checks (PR2a, shadow): ${R.tc.calls} calls · ${R.tc.judged} judged · ok ${R.tc.ok} · instant declines ${R.tc.decline} · failed ${R.tc.failed} · uncovered write clauses ${R.tc.uncoveredWrite} · by path ${JSON.stringify(R.tc.byPath)}`)
   console.log(`  T1 ${R.T1.hits} (${JSON.stringify(R.T1.byVerdict)}, rate ${R.T1.rate}) · T2 ${R.T2.hits} (rate ${R.T2.rate}) · T3 ${R.T3.hits} (${JSON.stringify(R.T3.byVerdict)}, rate ${R.T3.rate}) · false hits on ideal rows: the generated rows (M1-ACCC)`)
   console.log(`  ledger µs per row: p50 ${R.ledgerUs.p50} · p95 ${R.ledgerUs.p95} · max ${R.ledgerUs.max} (${R.ledgerUs.rows} rows)`)
   if (R.filesWithOrphans.length) console.log(`  files with orphans: ${R.filesWithOrphans.slice(0, 20).join(', ')}`)
