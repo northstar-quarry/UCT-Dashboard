@@ -784,6 +784,10 @@ def g_live(a: dict) -> list:
             continue
         # a price map repeats every symbol of its bucket: a tick equal to what the chart already shows is no change
         before = [x for x in per[s] if x[0] < t]
+        # (2026-11-30, the live open: AEHR's 927 ms was the first tick of a 5-min chunk) with NO frame before the tick, nobody
+        # knows what the chart showed: an unchanged price would be timed to the chunk's first frame. Never timed
+        if not before:
+            continue
         if before and abs((before[-1][1] or 0) - p) <= max(1e-9, 1e-7 * abs(p)):
             continue
         nxt = next((t2 for t2, s2, _, _s in ticks[j + 1:] if s2 == s and t2 > t), None)
@@ -887,6 +891,7 @@ def g_scangrid(a: dict) -> dict:
 
 def grade_pass(name: str, acts: list) -> list:
     out, bars, rth = [], None, None
+    last_live = None
     for a in acts:
         a = painted_only(a)
         k = a.get('kind')
@@ -921,7 +926,12 @@ def grade_pass(name: str, acts: list) -> list:
         elif k == 'scangrid':
             r = [g_scangrid(a)]
         elif k == 'live':
+            # a chunk with no base of its own starts from the previous chunk's last frame (what the chart showed then)
+            if not a.get('base') and last_live is not None:
+                a = {**a, 'base': last_live}
             r = g_live(a)
+            fr = a.get('frames') or []
+            last_live = fr[-1] if fr else a.get('base')
         else:
             continue
         for x in r:
@@ -1283,6 +1293,16 @@ def self_check() -> None:
         sgf(1693, {'AAA': {'w': 300, 'lr': [176, 312], 'ni': 299}}),
         sgf(1943, {'AAA': {'w': 300, 'lr': [475, 611], 'ni': 598}})]})
     assert 'HISTORY_LOSS' in fl['flags'] and fl['cards']['AAA']['lost'] == {'at': 693, 'from': 599, 'to': 300, 'recovered': True}, fl['cards']['AAA']
+    # (2026-11-30) live chunks: a tick with no frame before it is never timed; the next chunk starts from the previous one's
+    # last frame, so an UNCHANGED price is skipped and a changed one is timed
+    def lf(n, p):
+        return {'t': n, 'n': n, 'c': {'flip-chart': {'hs': 'AAA', 'nb': [1, p]}}}
+    m = lambda t, p: {'t': t, 'type': 'tick', 'd': json.dumps({'sym': 'AAA', 'price': p})}  # noqa: E731
+    c1 = {'i': 0, 'kind': 'live', 'sub': 'live part 0', 'msgs': [m(100, 10.0)], 'frames': [lf(130, 10.0)]}
+    c2 = {'i': 1, 'kind': 'live', 'sub': 'live part 1', 'msgs': [m(500, 10.0), m(900, 11.0)], 'frames': [lf(1430, 10.0), lf(1460, 11.0)]}
+    lv = [r for r in grade_pass('x', [c1, c2]) if r.get('kind') == 'live' and r.get('complete') is not None]
+    assert not any(r['i'] == 0 for r in lv), ('a tick with no frame before it was timed', lv)
+    assert [r['key'] for r in lv if r['i'] == 1] == [900], ('an unchanged price at a chunk start was timed, or a change was not', lv)
     print('grade_acts self-check: ok (pan gap/jump, wheel direction/limit, range, legend, indicators, session, search, list switch, layout, resize, background return, first open, popup, live ticks)')
 
 
