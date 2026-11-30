@@ -51,7 +51,8 @@ async function run(text, mode, shape) {
   await p.idle()
   const w = (id) => m.board.state.widgets.find(x => x.id === id)
   const tfOf = (id) => w(id)?.opts?.settings?.tf || w(id)?.opts?.tf
-  const out = { turns: p.turns(), transcript: p.transcript(), nvda: tfOf('cl'), amd: tfOf('cr'), census: ledgerCensus() }
+  // (the clock is not the transcript: two runs straddle a minute boundary — every time stamp normalised)
+  const out = { turns: p.turns(), transcript: p.transcript().replace(/\d{1,2}:\d{2}\s?[AP]M/g, '<t>'), nvda: tfOf('cl'), amd: tfOf('cr'), census: ledgerCensus() }
   cleanup(); _setLedgerTestMode(null)
   return out
 }
