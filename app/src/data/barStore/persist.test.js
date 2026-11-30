@@ -380,9 +380,10 @@ describe('persist.js — the real write path (barsMemCache + barsIDB on a fake I
     }
     expect(w.timers.length).toBeLessThanOrEqual(1)
     if (n) expect(w.timers[0].ms).toBe(PERSIST_DEBOUNCE_MS)
-    const puts0 = fakeDb._puts()
+    // (2026-11-30) one write of the series: one record (a chunked intraday tail also puts the chunks that changed)
+    const puts0 = fakeDb._recordPuts()
     w.fire(); await flushMicro()
-    const puts1 = fakeDb._puts()
+    const puts1 = fakeDb._recordPuts()
     expect(puts1 - puts0).toBeLessThanOrEqual(1)
     // a developing-only change (devRev) schedules nothing
     const s = w.registry.getSnapshot(sim.key)

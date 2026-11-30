@@ -1,0 +1,195 @@
+// ⚡ (2026-11-30, the 40 ms scoreboard: barsIDB.js:481 onsuccess, 46 ms in a keystroke, 103 ms in a hover gap; 1,784 ms
+// in one score sweep, 1,550 of it deserialising the whole stored series to merge into it) THE CHUNKED INTRADAY TAIL
+// (record layout 2, barsIDBChunks.js).
+//   CH1 (red first) a write that adds a bar to a stored series deserialises no stored row and puts one chunk + the manifest
+//   CH2 differential: every sequence of writes (full answers, deltas, newer-stored, bad seams, stamps, deep series)
+//       reads back through idbGet exactly what the whole-record writer gives
+//   CH3 a layout 1 record is migrated by the first write (its rows kept by the rule) and orphan chunks are removed
+//   CH4 a reader never assembles half a series: a listed chunk missing reads as absent
+//   CH5 rollback safety: an OLD reader reads a manifest as absent; a whole-record writer over a manifest removes its chunks
+//   CH6 two writers at once: the commit's check makes the later one read again (nothing lost, nothing torn)
+//   CH7 the delete paths (idbDelete, idbDeleteIntraday) remove the chunks
+//   CH8 the write side is never looser than the reader (an off-grid 60m row anywhere, a splice between chunks)
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { installFakeIndexedDB } from '../data/barStore/testing/fakeIndexedDB'
+import { mergeMonotonic } from './barsMerge'
+
+vi.mock('./marketSession', async (importOriginal) => ({ ...(await importOriginal()), classifyIntradayTail: () => 'current' }))
+
+let fake
+let IDB
+beforeEach(async () => {
+  vi.resetModules()
+  fake = installFakeIndexedDB()
+  IDB = await import('./barsIDB')
+})
+
+const T0 = 1_780_000_000 - (1_780_000_000 % 300)
+const bar = (t, c = 100) => ({ t, o: c, h: c + 1, l: c - 1, c, v: 1000 })
+const series = (from, n, step = 300, c = 100) => Array.from({ length: n }, (_, i) => bar(from + i * step, c + (i % 7) * 0.01))
+const recKeys = () => [...fake._rows().keys()].sort()
+
+describe('the chunked intraday tail', () => {
+  it('CH1 adding one bar reads no stored row and writes one chunk plus the manifest', async () => {
+    const s = series(T0, 2000)
+    await IDB.idbPutMonotonic('AAA', '5', s, { returnRows: false })
+    expect(fake._rows().get('AAA_5').layout, 'the tail is stored chunked').toBe(2)
+    const readBefore = fake._rowsRead()
+    const putsBefore = fake._puts()
+    await IDB.idbPutMonotonic('AAA', '5', [...s, bar(T0 + 2000 * 300)], { returnRows: false })
+    expect(fake._rowsRead() - readBefore, 'the write deserialised stored rows').toBe(0)
+    expect(fake._puts() - putsBefore, 'chunks written: only the one that changed, plus the manifest').toBe(2)
+    const got = await IDB.idbGet('AAA', '5')
+    expect(got.bars.length).toBe(2001)
+    expect(got.bars[2000].t).toBe(T0 + 2000 * 300)
+  })
+
+  it('CH2 every write sequence reads back what the whole-record writer gives', async () => {
+    // the reference: the same rule on one whole record (`_putWhole`), the D/W/M and @hist path (a series whose rows are
+    // not ascending numbers cannot be chunked: a reference row list that is plain is stored whole under another key
+    // through mergeMonotonic + the cap directly)
+    let seed = 7
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 }
+    let checked = 0
+    for (let run = 0; run < 40; run++) {
+      fake._clear()
+      let ref = null
+      let refSaved = 0
+      const sym = `R${run}`
+      let tail = T0 + Math.floor(rnd() * 50) * 300
+      for (let op = 0; op < 8; op++) {
+        const kind = rnd()
+        let incoming, opts = {}
+        if (kind < 0.35) {          // a full answer over a window ending at or after the tail
+          const n = 50 + Math.floor(rnd() * 3600)
+          tail += Math.floor(rnd() * 4) * 300
+          incoming = series(tail - (n - 1) * 300, n, 300, 100 + Math.floor(rnd() * 3))
+        } else if (kind < 0.55) {   // a delta of new bars
+          const n = 1 + Math.floor(rnd() * 20)
+          incoming = series(tail + 300, n)
+          tail += n * 300
+          opts = { delta: true }
+        } else if (kind < 0.7) {    // an older full answer (a warmer behind the chart), stored newer than it
+          const n = 100 + Math.floor(rnd() * 500)
+          incoming = series(tail - (n + 40) * 300, n, 300, 100.001)
+          opts = { startedAt: 1 }
+        } else if (kind < 0.75) {   // an older full answer, nothing stored newer than the request: the stored rows after
+          const n = 100 + Math.floor(rnd() * 500)                 // its window are kept
+          incoming = series(tail - (n + 40) * 300, n, 300, 100.002)
+        } else if (kind < 0.8) {    // a bad seam: the same window at another price basis
+          const n = 200 + Math.floor(rnd() * 400)
+          incoming = series(tail - (n - 1) * 300, n, 300, 300)
+        } else {                    // a re-write of the same rows (the persist layer's flush)
+          if (!ref) continue
+          incoming = ref.slice()
+        }
+        const curIsNewer = !!ref && Number.isFinite(opts.startedAt) && refSaved > opts.startedAt
+        const next = mergeMonotonic(ref, incoming, { delta: !!opts.delta, curIsNewer })
+        if (next?.length && next !== ref) { ref = IDB._capForWrite('5', next); refSaved = Date.now() }
+        await IDB.idbPutMonotonic(sym, '5', incoming, { ...opts, returnRows: false })
+        const got = await IDB.idbGet(sym, '5')
+        const want = ref ? ref.slice(-IDB.INTRADAY_MAX_BARS) : null
+        expect(got ? got.bars : null, `run ${run} op ${op}`).toEqual(want)
+        if (got) expect(got.lastT).toBe(want[want.length - 1].t)
+        checked++
+      }
+    }
+    expect(checked, 'NON-VACUITY').toBeGreaterThan(200)
+  })
+
+  it('CH2b with returnRows (the warmers) the write returns the stored series, capped', async () => {
+    const s = series(T0, 3300)
+    const out1 = await IDB.idbPutMonotonic('RET', '5', s)
+    expect(out1).toEqual(s.slice(-3000))
+    const out2 = await IDB.idbPutMonotonic('RET', '5', [bar(T0 + 3300 * 300)], { delta: true })
+    expect(out2).toEqual([...s, bar(T0 + 3300 * 300)].slice(-3000))
+  })
+
+  it('CH3 a layout 1 record is migrated by the first write; orphan chunks of the key go', async () => {
+    const s = series(T0, 1200)
+    await IDB.idbPut('MIG', '5', s)                                   // a whole record (the legacy writer)
+    fake._rows().set('MIG_5#000000001', { key: 'MIG_5#000000001', bars: [bar(1)] })   // an orphan from an old manifest
+    expect(fake._rows().get('MIG_5').layout).toBeUndefined()
+    await IDB.idbPutMonotonic('MIG', '5', series(T0 + 600 * 300, 700), { returnRows: false })
+    expect(fake._rows().get('MIG_5').layout).toBe(2)
+    expect(fake._rows().has('MIG_5#000000001'), 'the orphan chunk').toBe(false)
+    const got = await IDB.idbGet('MIG', '5')
+    expect(got.bars).toEqual(mergeMonotonic(s, series(T0 + 600 * 300, 700)))
+  })
+
+  it('CH4 a missing listed chunk reads as absent, never as half a series', async () => {
+    await IDB.idbPutMonotonic('HALF', '5', series(T0, 2000), { returnRows: false })
+    const chunkKeys = recKeys().filter((k) => k.startsWith('HALF_5#'))
+    expect(chunkKeys.length).toBeGreaterThan(2)
+    fake._rows().delete(chunkKeys[1])
+    expect(await IDB.idbGet('HALF', '5')).toBeNull()
+  })
+
+  it('CH5 an old reader reads a manifest as absent; a whole-record write over it removes its chunks', async () => {
+    await IDB.idbPutMonotonic('OLD', '5', series(T0, 900), { returnRows: false })
+    const m = fake._rows().get('OLD_5')
+    expect(IDB._entryReadable(m, '5'), 'the pre-layout-2 reader rule on a manifest').toBe(false)
+    await IDB.idbPut('OLD', '5', series(T0, 10))
+    expect(recKeys().filter((k) => k.startsWith('OLD_5#'))).toEqual([])
+    expect((await IDB.idbGet('OLD', '5')).bars.length).toBe(10)
+  })
+
+  it('CH6 two writers at once: neither is lost and the series is never torn', async () => {
+    const s = series(T0, 1500)
+    await IDB.idbPutMonotonic('RACE', '5', s, { returnRows: false })
+    const a = [bar(T0 + 1500 * 300, 101)]
+    const b = [bar(T0 + 1501 * 300, 102)]
+    await Promise.all([
+      IDB.idbPutMonotonic('RACE', '5', a, { delta: true, returnRows: false }),
+      IDB.idbPutMonotonic('RACE', '5', b, { delta: true, returnRows: false }),
+    ])
+    const got = await IDB.idbGet('RACE', '5')
+    expect(got.bars.slice(-2)).toEqual([...a, ...b])
+    expect(got.bars.length).toBe(1502)
+  })
+
+  it('CH7 idbDelete and idbDeleteIntraday remove the chunks', async () => {
+    await IDB.idbPutMonotonic('DEL', '5', series(T0, 900), { returnRows: false })
+    await IDB.idbPutMonotonic('DEL2', '15', series(T0, 900, 900), { returnRows: false })
+    await IDB.idbDelete('DEL', '5')
+    expect(recKeys().filter((k) => k.startsWith('DEL_5'))).toEqual([])
+    await IDB.idbDeleteIntraday()
+    expect(recKeys().filter((k) => k.startsWith('DEL2_15'))).toEqual([])
+  })
+
+  it('CH8 the write side never merges into what the reader refuses', async () => {
+    // a 60m series with an off-grid row in its MIDDLE (the reader probes the ends; the chunk flag checks every row: a
+    // stricter refusal, so the write replaces instead of merging)
+    const { isOnSixtyMinGrid } = await import('../components/chart/barTime')
+    const grid = []
+    for (let t = T0 - (T0 % 3600); grid.length < 1200; t += 1800) if (isOnSixtyMinGrid(t, false)) grid.push(bar(t))
+    const bad = grid.slice()
+    let off = bad[600].t + 60
+    while (isOnSixtyMinGrid(off, false)) off += 60
+    bad.splice(601, 0, bar(off, 55))
+    await IDB.idbPutMonotonic('GRID', '60', bad, { returnRows: false })
+    expect(fake._rows().get('GRID_60').layout, 'stored chunked').toBe(2)
+    expect(fake._rows().get('GRID_60').chunks.some((c) => c.og), 'the off-grid row is flagged').toBe(true)
+    expect(IDB._entryReadable(fake._records().get('GRID_60'), '60'), 'the READER would accept it (it probes the ends)').toBe(true)
+    const tail = grid.slice(-10)
+    await IDB.idbPutMonotonic('GRID', '60', tail, { returnRows: false })
+    const got = await IDB.idbGet('GRID', '60')
+    expect(got.bars, 'merged into an off-grid base').toEqual(tail)
+    // a splice between chunks (a hole over 7 days): the base is refused the same way
+    fake._clear()
+    const island = series(T0, 600)
+    const later = series(T0 + 600 * 300 + 8 * 86400, 600)
+    await IDB.idbPut('SPL', '5', [...island, ...later])
+    expect(await IDB.idbGet('SPL', '5'), 'the reader refuses a splice').toBeNull()
+    await IDB.idbPutMonotonic('SPL', '5', later.slice(-5), { returnRows: false })
+    expect((await IDB.idbGet('SPL', '5')).bars).toEqual(later.slice(-5))
+    // a splice made BY the rule, between two chunks (an answer 8 days past the stored tail keeps the stored rows: no seam
+    // row to disagree with), is refused by the next write as the reader refuses it
+    fake._clear()
+    await IDB.idbPutMonotonic('SP2', '5', island, { returnRows: false })
+    await IDB.idbPutMonotonic('SP2', '5', later, { returnRows: false })
+    expect(await IDB.idbGet('SP2', '5'), 'the reader refuses the spliced series').toBeNull()
+    await IDB.idbPutMonotonic('SP2', '5', later.slice(-5), { returnRows: false })
+    expect((await IDB.idbGet('SP2', '5')).bars).toEqual(later.slice(-5))
+  })
+})

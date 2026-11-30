@@ -1,0 +1,158 @@
+// ⚡ THE CHUNKED INTRADAY TAIL RECORD (2026-11-30, the 40 ms scoreboard; record layout 2).
+//
+// Run 46516651324 (production, source-mapped): `idbPutMonotonic`'s read-modify-write spent 1,784 ms of the score sweep
+// inside ONE IndexedDB `onsuccess` (barsIDB.js:481), 1,550 ms of it the onsuccess's own time: reading `req.result`
+// deserialises the WHOLE stored series (up to 3,000 row objects) before the merge can look at it. Each write landed as
+// one 46-103 ms task inside a keystroke or a hover. The write then merged in that onsuccess (81 ms) and put the whole
+// series back (a structured clone of every row, 128 ms).
+//
+// Layout 2 stores an intraday tail as a MANIFEST under the series key plus CHUNK records under `<key>#<id>`. A chunk
+// holds the rows whose time falls in one fixed window of CHUNK_ROWS bar slots (`chunkIdOf`: a pure function of `t` and
+// the timeframe, so a row always lands in the same chunk). The manifest lists every chunk ({ id, n, t0, t1, h, og, sg })
+// and carries the record's own fields (v, lastT, firstT, n, savedAt, meta, wseq). A write:
+//   1. reads the manifest alone (a few hundred bytes), and only the chunks the merge rule needs (`chunksNeeded`): none
+//      when the answer covers what is stored, which is the persist layer's normal write;
+//   2. merges OUTSIDE any transaction (barsMerge `mergeMonotonic`, the one write rule, on that region alone);
+//   3. in one readwrite transaction, checks that the manifest is still the one it read (`wseq`), then puts only the
+//      chunks whose content changed (`h`, a hash of their rows) and the manifest, and deletes the chunks that left.
+// A reader (idbGet) gets the manifest and its chunks in ONE readonly transaction, so it always sees one write whole.
+//
+// ⛔ The validity rules (`_entryReadable`) run on the WHOLE rows at read time, as before. The write side asks
+// `manifestReadable` instead, from per-chunk flags computed over EVERY row of each chunk when it was written: never
+// looser than the reader (the 60m grid flag `og` checks every row, the reader probes the ends; the splice flag `sg` and
+// the gaps between chunks are the reader's own 7-day rule), so a write can never keep alive what a read refuses.
+// ⛔ Only intraday TAIL records are chunked (`chunkable`). D/W/M records, the `@hist` segment and every pack writer stay
+// layout 1 (one record holding `bars`), which every reader still reads.
+import { logicTfOf, isOnSixtyMinGrid } from '../components/chart/barTime'
+
+export const RECORD_LAYOUT_CHUNKED = 2
+/** Bar slots per chunk window: a chunk holds at most this many rows (one per slot). */
+export const CHUNK_ROWS = 512
+/** The interior gap that makes a series a splice (barsIDB SPLICE_GAP_S, the server's BARS_SPLICE_GAP_DAYS). */
+export const CHUNK_SPLICE_GAP_S = 7 * 86400
+
+const TF_SEC = { '1': 60, '5': 300, '15': 900, '30': 1800, '60': 3600 }
+
+/** Is `tf` a timeframe whose tail record is chunked? (the cache tf: '60e' too) */
+export function chunkable(tf) {
+  return Object.prototype.hasOwnProperty.call(TF_SEC, logicTfOf(String(tf)))
+}
+
+export function chunkSpanSec(tf) {
+  return TF_SEC[logicTfOf(String(tf))] * CHUNK_ROWS
+}
+
+export function chunkIdOf(t, tf) {
+  return Math.floor(t / chunkSpanSec(tf))
+}
+
+/** The chunk record's key. Zero-padded, so the store's key order is the chunks' time order. */
+export function chunkKey(key, id) {
+  return `${key}#${String(id).padStart(9, '0')}`
+}
+/** Every chunk key of `key` sorts inside [chunkRangeLo, chunkRangeHi]. */
+export const chunkRangeLo = (key) => `${key}#`
+export const chunkRangeHi = (key) => `${key}#￿`
+
+/** Can these rows be chunked at all? (every `t` a finite number, strictly ascending) */
+export function rowsChunkable(rows) {
+  if (!Array.isArray(rows) || !rows.length) return false
+  let prev = -Infinity
+  for (let i = 0; i < rows.length; i++) {
+    const t = rows[i]?.t
+    if (typeof t !== 'number' || !Number.isFinite(t) || t <= prev) return false
+    prev = t
+  }
+  return true
+}
+
+// ── the content hash of a chunk's rows (every own field of every row, in order) ──
+const _f64 = new Float64Array(1)
+const _u32 = new Uint32Array(_f64.buffer)
+function _mixStr(h, s) {
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
+  return h
+}
+function _mixVal(h, v) {
+  if (typeof v === 'number') { _f64[0] = v; h = Math.imul(h ^ _u32[0], 16777619); return Math.imul(h ^ _u32[1], 16777619) }
+  if (typeof v === 'string') return _mixStr(Math.imul(h ^ 0x73, 16777619), v)
+  if (v === null || v === undefined) return Math.imul(h ^ (v === null ? 0x6e : 0x75), 16777619)
+  if (typeof v === 'boolean') return Math.imul(h ^ (v ? 0x74 : 0x66), 16777619)
+  // anything else (an object a vendor row may carry): its JSON
+  let j
+  try { j = JSON.stringify(v) } catch { j = String(v) }
+  return _mixStr(Math.imul(h ^ 0x6f, 16777619), j ?? '')
+}
+export function hashRows(rows) {
+  let h = 2166136261
+  for (const r of rows) {
+    h = Math.imul(h ^ 0x7c, 16777619)
+    if (!r || typeof r !== 'object') { h = _mixVal(h, r); continue }
+    for (const k in r) {
+      if (!Object.prototype.hasOwnProperty.call(r, k)) continue
+      h = _mixStr(h, k)
+      h = _mixVal(h, r[k])
+    }
+  }
+  return `${(h >>> 0).toString(36)}.${rows.length}`
+}
+
+/** The chunk's manifest entry: its id, row count, first and last time, content hash, and the two validity flags. */
+export function chunkMeta(id, rows, tf) {
+  const sixty = String(tf) === '60' || String(tf) === '60e'
+  const ext = String(tf) === '60e'
+  let og = false, sg = false, prev = null
+  for (const r of rows) {
+    const t = r.t
+    if (sixty && !og && !isOnSixtyMinGrid(t, ext)) og = true
+    if (prev !== null && t - prev > CHUNK_SPLICE_GAP_S) sg = true
+    prev = t
+  }
+  return { id, n: rows.length, t0: rows[0].t, t1: rows[rows.length - 1].t, h: hashRows(rows), og, sg }
+}
+
+/** Rows (ascending) grouped by chunk id: [[id, rows], ...] ascending. */
+export function groupByChunk(rows, tf) {
+  const out = []
+  let curId = null, cur = null
+  for (const r of rows) {
+    const id = chunkIdOf(r.t, tf)
+    if (id !== curId) { cur = []; out.push([id, cur]); curId = id }
+    cur.push(r)
+  }
+  return out
+}
+
+/** Would the reader's rules accept what this manifest describes? (the write side's question; see the header) */
+export function manifestReadable(m, { version, tailGapped }) {
+  if (!m || m.layout !== RECORD_LAYOUT_CHUNKED || !Array.isArray(m.chunks) || !m.chunks.length || !(m.n > 0)) return false
+  if (m.v !== version) return false
+  if (tailGapped(m.lastT)) return false
+  let prevT1 = null
+  for (const c of m.chunks) {
+    if (c.og || c.sg) return false
+    if (prevT1 !== null && c.t0 - prevT1 > CHUNK_SPLICE_GAP_S) return false
+    prevT1 = c.t1
+  }
+  return true
+}
+
+/**
+ * Which stored chunks the one write rule (barsMerge mergeMonotonic) needs to see for this answer, given the manifest:
+ *   - curIsNewer: every chunk (the stored rows win every overlap: mergeDelta(answer, stored));
+ *   - delta: the chunks from the answer's first chunk on (rows before it are kept as they are);
+ *   - full: the chunk holding the answer's first time when stored rows lie before it (the seam row, and the rows before
+ *     it in that chunk), and the chunks from the answer's last chunk on when stored rows lie after it.
+ * Returns the ids (ascending).
+ */
+export function chunksNeeded(m, incoming, tf, { delta = false, curIsNewer = false } = {}) {
+  const ids = m.chunks.map((c) => c.id)
+  if (curIsNewer) return ids
+  const firstId = chunkIdOf(incoming[0].t, tf)
+  const lastId = chunkIdOf(incoming[incoming.length - 1].t, tf)
+  if (delta) return ids.filter((id) => id >= firstId)
+  const need = new Set()
+  if (m.firstT < incoming[0].t) for (const id of ids) if (id === firstId) need.add(id)
+  if (m.lastT > incoming[incoming.length - 1].t) for (const id of ids) if (id >= lastId) need.add(id)
+  return ids.filter((id) => need.has(id))
+}
