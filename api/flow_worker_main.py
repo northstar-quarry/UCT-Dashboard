@@ -7,6 +7,10 @@ this worker reaches but does not watch. Behaviour here is unchanged: WEB_JOBS_PR
 unset on this service, so every task stays where it runs today. `tests/test_flow_worker_watch_coverage.py` named them;
 this header edit is the trigger it prescribes. Deploy by hand, off-hours, as always.
 
+Redeploy trigger 2026-11-30 (PR B, the live forwarder): bars_live_store changes a module this worker reaches but does
+not watch. The live store runs on bars-api; this worker only reaches it. `tests/test_flow_worker_watch_coverage.py`
+named it; this header edit is the trigger it prescribes. Deploy by hand, off-hours, as always.
+
 Redeploy trigger 2026-11-29 (G1/G3/G4, the Create Indicator conversation): definition_conversation, indicator_telemetry
 and the new trader_terms change modules this worker reaches but does not watch. The conversation runs on web; this worker
 only reaches them. `tests/test_flow_worker_watch_coverage.py` named them; this header edit is the trigger it prescribes.
