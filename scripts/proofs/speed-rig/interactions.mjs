@@ -1173,11 +1173,11 @@ export async function runActs(ctx) {
       S.popups=()=>[...document.querySelectorAll('[role="menu"],[role="dialog"],[role="listbox"],[data-radix-popper-content-wrapper]')].filter(vis).length;
       S.page=()=>{const m=document.querySelector('main')||document.body;const busy=[...m.querySelectorAll('[aria-busy="true"],[class*="skeleton" i],[class*="spinner" i],[class*="loading" i]')].filter(vis).length;return {p:location.pathname,txt:(m.innerText||'').length,busy,cv:[...m.querySelectorAll('canvas')].filter(vis).length}};
       S.ok=(C)=>{const a=C.want||{};if(a.kind==='sym'){const ids=S.chartIds();if(!ids.length)return false;for(const id of ids){const d=S.drawn(id);if(!d.nb||!d.sym)return false;if(a.sym?d.sym!==a.sym:d.sym===a.from)return false;if(S.label(id)!==d.sym)return false}return true}
-        if(a.kind==='tf'){const d=S.drawn('flip-chart');return d.nb&&d.tf===a.tf&&!!d.sym&&S.label('flip-chart')===d.sym}
+        if(a.kind==='tf'){const d=S.drawn('flip-chart');return d.nb&&(a.tf?d.tf===a.tf:d.tf!==a.from)&&!!d.sym&&S.label('flip-chart')===d.sym}
         if(a.kind==='popup')return S.popups()>a.before;
         if(a.kind==='popclose')return S.popups()<=a.before;
         if(a.kind==='page'){const g=S.page();if(g.p!==a.to||g.busy>0||g.txt<200)return false;if(a.to==='/charts'){const ids=S.chartIds();if(!ids.length)return false;for(const id of ids){const d=S.drawn(id);if(!d.nb||!d.sym)return false}}return true}
-        if(a.kind==='text'){return [...document.querySelectorAll('[role="option"],[role="listbox"] *,[data-ticker],[data-sym]')].some((e)=>vis(e)&&(e.textContent||'').toUpperCase().includes(a.text))}
+        if(a.kind==='text'){const inp=[...document.querySelectorAll('[role="dialog"] input')].find(vis);return !!inp&&String(inp.value||'').toUpperCase()===a.text}
         return false};
       const ch=new MessageChannel();ch.port1.onmessage=()=>{const C=S.cur;if(!C||C.hit!=null||C.t0==null||!C.want)return;let ok=false;try{ok=S.ok(C)}catch(e){}if(ok)C.hit=Math.round(performance.now()*10)/10};
       let last=0;const loop=(t)=>{if(S.frames.length<120000&&last)S.frames.push([Math.round(t*10)/10,Math.round((t-last)*10)/10]);last=t;const C=S.cur;if(C&&C.hit==null&&C.t0!=null&&C.want)ch.port2.postMessage(0);requestAnimationFrame(loop)};requestAnimationFrame(loop);
@@ -1227,13 +1227,16 @@ export async function runActs(ctx) {
         }
         await one('flip: typed + Enter', { kind: 'sym', sym }, () => key('Enter', 'Enter', 13, 0, '\r'), 4000); await sleep(400)
       }
-      // 4) TIMEFRAME switch, every timeframe on the first chart's bar, twice round
-      const TFS = [['5m', '5'], ['15m', '15'], ['30m', '30'], ['1h', '60'], ['1D', 'D'], ['1W', 'W'], ['1M', 'M'], ['1m', '1']]
+      // 4) TIMEFRAME switch: every button on the first chart's timeframe bar (not the menu arrow), twice round; done = the chart
+      // draws a timeframe other than the one before, with its symbol and label agreeing
       for (let r = 0; r < 2; r++) {
-        for (const [lab, code] of TFS) {
-          const b = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));if(!W)return null;const e=[...W.querySelectorAll('button')].find((x)=>(x.textContent||'').trim()===${JSON.stringify(lab)}&&x.getBoundingClientRect().width>0&&!__inHidden(x));if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)
+        const n = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));if(!W)return 0;return [...W.querySelectorAll('[data-guide="chart.timeframe"] button:not([data-guide])')].filter((x)=>x.getBoundingClientRect().width>0&&!__inHidden(x)).length})()`)
+        for (let q = 0; q < n; q++) {
+          const b = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));if(!W)return null;const e=[...W.querySelectorAll('[data-guide="chart.timeframe"] button:not([data-guide])')].filter((x)=>x.getBoundingClientRect().width>0&&!__inHidden(x))[${q}];if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,label:(e.textContent||'').trim()}})()`)
           if (!b) continue
-          await one(`tf: ${lab}`, { kind: 'tf', tf: code }, () => clickAt(b.x, b.y), 5000); await sleep(400)
+          const from = await run(`window.__sc.drawn('flip-chart').tf`)
+          if (from != null && b.label && (b.label === from || b.label === from + 'm')) continue
+          await one(`tf: ${b.label}`, { kind: 'tf', from }, () => clickAt(b.x, b.y), 5000); await sleep(400)
         }
       }
       // 5) CROSSHAIR hover (every pointermove: input -> next paint), both charts

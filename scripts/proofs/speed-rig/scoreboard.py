@@ -158,6 +158,12 @@ def profile_causes(prof, prof_at, windows, maps, side, top=3):
         return []
     base = (prof_at[0] + prof_at[1]) / 2.0      # performance.now() at profile.startTime
     nodes = {n['id']: n for n in prof['nodes']}
+    parent = {c: n['id'] for n in prof['nodes'] for c in (n.get('children') or [])}
+
+    def chain(nid):
+        while nid is not None:
+            yield nodes[nid]
+            nid = parent.get(nid)
     t = prof['startTime']
     ws = sorted(windows)
     agg = collections.Counter()
@@ -172,11 +178,24 @@ def profile_causes(prof, prof_at, windows, maps, side, top=3):
             continue
         cf = nd['callFrame']
         fn = cf.get('functionName') or '(anonymous)'
-        if fn in ('(idle)', '(root)'):
+        if fn in ('(idle)', '(root)', '(program)'):   # (program): the browser's own native work, not attributable
             continue
-        loc = maps.orig(side, cf.get('url'), cf.get('lineNumber'), cf.get('columnNumber')) if fn not in ('(program)', '(garbage collector)') else None
-        loc = loc or ((cf.get('url') or '').rsplit('/', 1)[-1][:40] + (f":{cf.get('lineNumber')}" if cf.get('url') else ''))
-        agg[(fn, loc)] += dt / 1000.0
+        # the measuring rig's own page scripts (sourceURL rig-probe.js): its cost, reported apart, never a product cause. ONLY
+        # when the rig's code is the nearest script frame: the rig's rAF / fetch / canvas wrappers also sit BELOW product
+        # callbacks, and that work is the product's
+        near = next((x for x in chain(sid) if x['callFrame'].get('url')), None)
+        if near is not None and 'rig-probe' in (near['callFrame'].get('url') or ''):
+            agg[('(the rig probe itself)', '')] += dt / 1000.0
+            continue
+        if fn == '(garbage collector)':
+            agg[(fn, '')] += dt / 1000.0
+            continue
+        # a native frame (no url): named by its nearest script caller
+        js = next((x for x in chain(sid) if x['callFrame'].get('url')), None)
+        jcf = js['callFrame'] if js else cf
+        loc = maps.orig(side, jcf.get('url'), jcf.get('lineNumber'), jcf.get('columnNumber')) or ((jcf.get('url') or '').rsplit('/', 1)[-1][:40] + (f":{jcf.get('lineNumber')}" if jcf.get('url') else ''))
+        name = fn if cf.get('url') or not js else f"{fn} <- {jcf.get('functionName') or '(anonymous)'}"
+        agg[(name, loc)] += dt / 1000.0
     return [(round(v), fn, loc) for (fn, loc), v in agg.most_common(top)]
 
 
@@ -196,6 +215,8 @@ def main():
     opts = dict(a[2:].split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)
     root = args[0]
     maps = Maps(opts.get('maps'))
+    # --maps-side=A: an A/A run builds one front end (maps-A.tar) that both sides serve
+    map_side = opts.get('maps-side')
     rows = collections.defaultdict(list)       # class -> [(score, inp, content, window, note, side, run)]
     sweeps = []
     for f in sorted(glob.glob(os.path.join(root, '**', 'ACT-score*.act.json'), recursive=True)):
@@ -262,14 +283,17 @@ def main():
         stl = collections.Counter()
         for si, wins in by_sweep.items():
             f, side, a, prof = sweeps[si]
-            for ms, fn, loc in profile_causes(prof, a.get('profAt'), wins, maps, side, top=12):
+            for ms, fn, loc in profile_causes(prof, a.get('profAt'), wins, maps, map_side or side, top=12):
                 causes[(fn, loc)] += ms
             t, by = loaf_style(a.get('loaf'), wins)
             style += t
             for k2, v2 in by:
                 stl[k2] += v2
+        rig = causes.pop(('(the rig probe itself)', ''), 0)
         for (fn, loc), ms in causes.most_common(3):
             out.append(f"- {ms} ms self: `{fn}` {loc}")
+        if rig:
+            out.append(f"- (measurement overhead, not a cause: the rig's own probe {rig} ms in these windows)")
         if style:
             out.append(f"- forced style/layout in LoAF scripts: {style} ms (most: {', '.join(f'{a} {b} {v} ms' for (a, b), v in stl.most_common(2))})")
         worst = sorted(bad, key=lambda x: -(x[0] or 0))[:3]
