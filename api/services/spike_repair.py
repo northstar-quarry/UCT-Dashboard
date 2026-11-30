@@ -42,6 +42,54 @@ _DDL = ("CREATE TABLE IF NOT EXISTS spike_repair_done ("
         "replaced INTEGER NOT NULL)")
 
 
+#: ⭐ THE REPAIRED KEYS (2026-11-29): every row this module replaced, so a later vendor reconcile
+#: (`reseal_backfill._assess`) exempts EXACTLY these and never writes the vendor's wick back over a repair.
+_KEYS_DDL = ("CREATE TABLE IF NOT EXISTS spike_repaired_keys (ticker TEXT NOT NULL, tf TEXT NOT NULL, ts INTEGER NOT NULL, "
+             "at REAL NOT NULL, PRIMARY KEY (ticker, tf, ts)) WITHOUT ROWID")
+
+
+def record_keys(sym: str, tf: str, keys, at: float) -> None:
+    from api.services import bars_sqlite
+    keys = sorted({int(k) for k in keys})
+    if not keys:
+        return
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        c.execute(_KEYS_DDL)
+        c.executemany("INSERT OR REPLACE INTO spike_repaired_keys(ticker, tf, ts, at) VALUES (?, ?, ?, ?)",
+                      [(sym.upper(), str(tf), k, float(at)) for k in keys])
+        c.commit()
+
+
+def repaired_keys(sym: str, tf: str, lo: int, hi: int) -> set:
+    """The keys of (sym, tf) in [lo, hi) this module replaced. READ-ONLY."""
+    from api.services import bars_sqlite
+    try:
+        return {int(r[0]) for r in bars_sqlite._conn().execute(
+            "SELECT ts FROM spike_repaired_keys WHERE ticker=? AND tf=? AND ts>=? AND ts<?",
+            (sym.upper(), str(tf), int(lo), int(hi))).fetchall()}
+    except Exception:  # noqa: BLE001 - no table yet
+        return set()
+
+
+def unrecorded_repair_days() -> set:
+    """ET days (yyyymmdd) the backfill marked done WITH replacements but that hold no recorded key: repaired before the
+    keys were recorded. The reconcile falls back to the inside-the-range rule on those days only. READ-ONLY."""
+    from api.services import bars_sqlite
+    try:
+        done = {int(r[0]) for r in bars_sqlite._conn().execute(
+            "SELECT ymd FROM spike_repair_done WHERE replaced > 0").fetchall()}
+    except Exception:  # noqa: BLE001
+        return set()
+    try:
+        from zoneinfo import ZoneInfo as _Z
+        rec = {int(datetime.fromtimestamp(int(r[0]), _Z("America/New_York")).strftime("%Y%m%d")) for r in
+               bars_sqlite._conn().execute("SELECT DISTINCT ts / 86400 * 86400 + 43200 FROM spike_repaired_keys")}
+    except Exception:  # noqa: BLE001
+        rec = set()
+    return done - rec
+
+
 def flag_sides(rows) -> list:
     """[(row, high_flagged, low_flagged)] for the rows (ts, o, h, l, c, v) of ONE ET day and ONE timeframe whose wick
     beyond the body exceeds max(FLAG_RANGE_MULT x the day's median bar range, FLAG_PRICE_PCT x the price)."""
@@ -142,6 +190,7 @@ def repair_day(sym: str, d: date, take: Callable[[], None], checked_at: Optional
     at = time.time() if checked_at is None else float(checked_at)
     for tf, rows in plan.items():
         bars_sqlite.put_bars(sym, tf, rows, checked_at=at)
+        record_keys(sym, tf, [r["t"] for r in rows], at)
         replaced += len(rows)
     if plan and rederive is not None:
         rederive(sym, day_lo, day_hi, at)

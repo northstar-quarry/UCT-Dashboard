@@ -193,6 +193,47 @@ def _ymd(t) -> int:
     return int(datetime.fromtimestamp(int(t), _ET).strftime("%Y%m%d"))
 
 
+# ⛔⛔ TWO DELIBERATE TRADE-LEVEL REPAIRS OF KNOWN VENDOR-AGGREGATE DEFECTS ARE NOT UNDONE (2026-11-29, review of the
+# reconcile): the vendor is the authority EXCEPT where the store holds one of them.
+#   * THE HALF-DAY GAP (`halfday_gap`): on an NYSE half day the vendor's aggregates hold NO bar in [13:01, 16:00) ET
+#     (Form T is priced only outside 09:30-16:00), and halfday_gap rebuilt those minutes from the trades. A row there is
+#     never "lacking": it is never deleted, and never counts toward a vendor gap.
+#   * THE SPIKE REPAIR (`spike_repair`): a bar whose high/low the vendor took from an out-of-sequence / contingent /
+#     derivatively priced print had ONLY that extreme re-aggregated from its eligible trades, open, close and volume
+#     left the vendor's. A stored row with the vendor's open/close/volume and a range INSIDE the vendor's is that
+#     narrowing (or the live fold's pinned codes): never replaced by the vendor's wick.
+def _vendor_blind(t) -> bool:
+    """`t` lies in a half day's [13:01, 16:00) ET, where the vendor's aggregates are blind by construction."""
+    from api.services import halfday_gap
+    d = datetime.fromtimestamp(int(t), _ET).date()
+    w = _BLIND.get(d, False)
+    if w is False:
+        try:
+            w = halfday_gap.gap_window(d)
+        except Exception:  # noqa: BLE001 - an unreadable calendar: treat it as blind (never a delete)
+            w = (int(t), int(t) + 1)
+        _BLIND[d] = w
+    return w is not None and w[0] <= int(t) < w[1]
+
+
+_BLIND: dict = {}
+
+
+def _repaired(b: dict, r) -> bool:
+    """FALLBACK ONLY (days repaired before `spike_repair` recorded its keys): the stored row `r` is the vendor's bar `b`
+    with only its extremes narrowed (the spike repair's shape)."""
+    if r is None:
+        return False
+    try:
+        if not (float(r[2]) <= float(b["h"]) and float(r[3]) >= float(b["l"])):
+            return False
+        if float(r[2]) == float(b["h"]) and float(r[3]) == float(b["l"]):
+            return False
+        return not _bls()._material(dict(b, h=r[2], l=r[3]), r)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _assess(sym: str, tf: str, lo: int, hi: int, got: list) -> dict:
     """READ-ONLY: what the reconcile does to one series' own tf over [lo, hi), given the vendor's aligned bars `got`.
     The plan reports it; `_one` applies it from the same numbers."""
@@ -200,8 +241,15 @@ def _assess(sym: str, tf: str, lo: int, hi: int, got: list) -> dict:
     bls = _bls()
     stored = bls._stored_rows(sym, tf, lo, hi)
     vend = {int(b["t"]): b for b in got}
-    diff = [b for b in got if bls._material(b, stored.get(int(b["t"])))]
-    lacking = sorted(t for t in stored if t not in vend and _in_session(t))
+    from api.services import spike_repair
+    spiked = spike_repair.repaired_keys(sym, tf, lo, hi)       # the EXPLICIT record of the repair's keys
+    legacy = spike_repair.unrecorded_repair_days()               # days repaired before the record: the fallback rule
+
+    def _keep(b):
+        t, r = int(b["t"]), stored.get(int(b["t"]))
+        return t in spiked or (_ymd(t) in legacy and _repaired(b, r))
+    diff = [b for b in got if bls._material(b, stored.get(int(b["t"]))) and not _keep(b)]
+    lacking = sorted(t for t in stored if t not in vend and _in_session(t) and not _vendor_blind(t))
     outside = sum(1 for t in stored if t not in vend and not _in_session(t))
     gaps = sorted({_ymd(t) for t in lacking} - {_ymd(t) for t in vend})
     return {"stored": stored, "diff": diff, "lacking": lacking, "outside_kept": outside, "gap_sessions": gaps}
@@ -410,6 +458,7 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
             return dict(_status, refused="the reseal cleanup is running")
         end = last_closed_session_end(now)
         work = candidates(now)[: limit or None]
+        _BLIND.clear()                           # the half-day calendar is read fresh by every run
         _stop.clear()
         _status.update(running=True, started_at=time.time(), finished_at=None, done=0, total=len(work), sealed=0,
                        partial=0, stream_only=0, failed=0, refused=0, rows_replaced=0, derived_rows=0,
@@ -529,6 +578,7 @@ def reconcile_plan(now: Optional[datetime] = None, limit: Optional[int] = None) 
     missing, zero-volume carries deleted, other extras kept). A sample of rows per kind (ET, stored vs vendor)."""
     end = last_closed_session_end(now)
     work = candidates(now)[: limit or None]
+    _BLIND.clear()
     t = {"series": len(work), "read_failed": 0, "vendor_gap_series": 0, "replace": {}, "delete": {},
          "outside_kept": 0, "derived": {tf: {"material": 0, "missing": 0, "carry_delete": 0, "extra_kept": 0}
                                        for tf in ("15", "30", "60")}, "requests": 0}

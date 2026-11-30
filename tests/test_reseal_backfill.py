@@ -538,3 +538,58 @@ def test_recon_a_flat_bar_WITH_volume_is_not_a_carry_and_is_kept(recon):
     assert p["totals"]["derived"]["30"]["extra_kept"] == 1 and p["totals"]["derived"]["30"]["carry_delete"] == 0
     rb.run(NOW)
     assert _tier(sq, "SPY", "30")[t30] == (9.5, 9.5, 9.5, 9.5, 12)
+
+
+# ── (2026-11-29) the vendor is the authority EXCEPT over a deliberate trade-level repair of a known aggregate defect ───
+
+def test_recon_never_deletes_a_half_day_gap_row_the_vendor_is_blind_to(recon, monkeypatch):
+    """halfday_gap rebuilt [13:01, 16:00) ET of a half day from trades: the vendor's aggregates have no bar there by
+    construction. Those rows are never deleted and never count toward a vendor gap; the plan does not count them."""
+    from api.services import halfday_gap
+    sq, vendor, k = recon
+    lo, hi = _ts(13, 1, day=D2), _ts(16, 0, day=D2)
+    monkeypatch.setattr(halfday_gap, "gap_window", lambda d: (lo, hi) if d == datetime(*D2).date() else None)
+    rebuilt = [t for t in _tier(sq, "SPY", "5") if lo <= t < hi]
+    assert rebuilt
+    vendor["rows"][("SPY", "5")] = [b for b in vendor["rows"][("SPY", "5")] if not (lo <= b["t"] < hi)]
+    p = rb.reconcile_plan(NOW)
+    assert p["totals"]["delete"] == {"5": 1} and p["totals"]["vendor_gap_series"] == 0   # only the stream print
+    out = rb.run(NOW)
+    assert all(t in _tier(sq, "SPY", "5") for t in rebuilt) and out["rows_deleted"] == 1 and out["sealed"] == 1
+
+
+def _narrow(sq, t):
+    """Store the spike repair's shape at `t`: the vendor's open/close/volume, the high pulled inside the vendor's."""
+    o, h, l, c, v = _tier(sq, "SPY", "5")[t]
+    sq.put_bars("SPY", "5", [{"t": t, "o": o, "h": round(max(o, c) + 0.001, 4), "l": l, "c": c, "v": v}])
+    return _tier(sq, "SPY", "5")[t]
+
+
+def test_recon_keeps_a_RECORDED_spike_repair(recon):
+    from api.services import spike_repair as sr
+    sq, vendor, k = recon
+    t = _ts(14, 0, day=D2)
+    kept = _narrow(sq, t)
+    sr.record_keys("SPY", "5", [t], 1.0)
+    rb.run(NOW)
+    assert _tier(sq, "SPY", "5")[t] == kept                    # the vendor's wick is not written back
+
+
+def test_recon_replaces_an_UNRECORDED_narrowing_on_a_day_with_no_repair(recon):
+    """No record and no repaired day: a narrower row is just a wrong row, and the vendor's bar replaces it."""
+    sq, vendor, k = recon
+    t = _ts(14, 0, day=D2)
+    _narrow(sq, t)
+    rb.run(NOW)
+    assert _tier(sq, "SPY", "5")[t] == _key(k["truth"][t])
+
+
+def test_recon_falls_back_to_the_inside_the_range_rule_on_a_day_repaired_before_keys_were_recorded(recon):
+    from api.services import spike_repair as sr
+    sq, vendor, k = recon
+    t = _ts(14, 0, day=D2)
+    kept = _narrow(sq, t)
+    sr.mark_done(datetime(*D2).date(), {"tickers": 1, "flagged": 1, "replaced": 1})   # a legacy repaired day
+    assert int("%04d%02d%02d" % D2) in sr.unrecorded_repair_days()
+    rb.run(NOW)
+    assert _tier(sq, "SPY", "5")[t] == kept

@@ -94,6 +94,9 @@ def test_a_wick_from_a_pinned_print_is_repaired_and_nothing_else_moves(env):
     assert {int(x[0]): tuple(x) for x in sq.get_bars_since("RDDT", "15", 0) if int(x[0]) != spike["t"]} == untouched
     assert sq.series_meta("RDDT", "15")["history_rev"] != before, "a past day's change is held history: one bump"
     assert sr.repair_day("RDDT", OLD, lambda: None, trade_pages=pages)["replaced"] == 0, "idempotent"
+    # (2026-11-29) the repaired key is RECORDED, so a vendor reconcile exempts exactly it
+    assert sr.repaired_keys("RDDT", "15", spike["t"], spike["t"] + 1) == {spike["t"]}
+    assert sr.repaired_keys("RDDT", "15", 0, 10 ** 10) == {spike["t"]}
 
 
 def test_a_real_move_every_eligible_print_supports_stays(env):
