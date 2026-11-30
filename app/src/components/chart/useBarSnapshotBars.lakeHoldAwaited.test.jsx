@@ -44,7 +44,7 @@ function dayBars(tfMin, d, uptoMs) {
 /** The server's answer at `nowMs`: today's session only (a few bars), developing bar included. */
 function answer(tfMin, nowMs) {
   const bars = []
-  for (let b = OPEN(13); b * 1000 <= nowMs; b += tfMin * 60) { const a = agg(tfMin, b, nowMs); if (a) bars.push(a) }
+  for (let b = OPEN(13); b * 1000 <= nowMs; b += tfMin * 60) { if (S.hole60 && tfMin === 60 && b === OPEN(13) + 3600) continue; const a = agg(tfMin, b, nowMs); if (a) bars.push(a) }
   const nowS = Math.floor(nowMs / 1000)
   const last = bars.at(-1)
   return {
@@ -56,7 +56,7 @@ function answer(tfMin, nowMs) {
 /** The lake: the four sessions before today plus today's closed buckets (they prove the basis). */
 function lakeRows(tfMin, nowMs) {
   const rows = []
-  for (const d of [9, 10, 11, 12, 13]) rows.push(...dayBars(tfMin, d, nowMs))
+  for (const d of [9, 10, 11, 12, 13]) rows.push(...dayBars(tfMin, d, nowMs).filter((r) => !(S.hole60 && tfMin === 60 && r.t === OPEN(13) + 3600)))
   return rows
 }
 
@@ -107,7 +107,7 @@ const k60 = keyOf({ sym: SYM, tf: '60' })
 const loadOf = (w) => w.history.olderBars.mock.calls.find((c) => c[0] === k60)
 const waitsNow = (w) => { const w0 = loadOf(w)?.[2]?.yieldTask?.(); return w0 && typeof w0.then === 'function' ? 'yields' : 'at once' }
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(SWITCH - 2000); S.saved60 = null })
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(SWITCH - 2000); S.saved60 = null; S.hole60 = false })
 afterEach(() => { S.store?.dispose(); vi.useRealTimers(); S.saved60 = null })
 
 describe("a timeframe switch's lake hold waits on a load that never yields", () => {
@@ -224,7 +224,32 @@ describe("a timeframe switch's lake hold waits on a load that never yields", () 
   })
 
   // ⛔ (review of #3063) PAST THE BOUND WITH NO ANSWER: the honest loading state, never the gapped copy
-  it('H6 (P2; 2026-11-30) a kept copy behind the clock whose key never answers: held to the bound, then its rows PAINT (never blank)', async () => {
+  it('H6 (P2) a GAPPED kept copy (a regular-session bucket missing inside the view) whose key never answers: past the bound, no bars (loading)', async () => {
+    const { TF_SWITCH_EMPTY_HOLD_MS } = await import('./useBarSnapshotBars')
+    S.hole60 = true                                                                  // the 10:30 hour never served
+    const w = world({ lakeDelayMs: 50, restDelayMs: 80 })
+    let p = params()
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    const off = w.store.keepKey(k60)
+    w.store.network.fetchOnce(k60, { priority: 'background', session: 'rth' }).catch(() => {})
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * 3600 * 1000) })
+    w.request.mockImplementation(() => new Promise(() => {}))                       // the press's ask never answers
+    h.rerender(p)
+    p = { ...p, resolvedTf: '60', _barsTf: '60' }
+    p._onScreenSrcRef.current = { sym: SYM, tf: '5', ext: false, bars: h.result.current.bars }
+    p._shownTfRef = { current: { sym: SYM, tf: '5' } }
+    h.rerender(p)
+    await act(async () => { await vi.advanceTimersByTimeAsync(TF_SWITCH_EMPTY_HOLD_MS + 100) })
+    h.rerender(p)
+    expect(h.result.current._tfSwitchHold, 'released at the bound').toBe(false)
+    expect(h.result.current.bars ?? null, 'the gapped copy painted past the bound').toBe(null)
+    off()
+  })
+
+
+  it('H6b (2026-11-30) a WHOLE kept copy only behind the clock (same session) whose key never answers: held to the bound, then its rows PAINT', async () => {
     const { TF_SWITCH_EMPTY_HOLD_MS } = await import('./useBarSnapshotBars')
     const w = world({ lakeDelayMs: 50, restDelayMs: 80 })
     let p = params()

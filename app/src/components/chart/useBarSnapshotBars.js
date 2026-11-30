@@ -39,7 +39,8 @@ import { isNativeTf, fetchTf, resampleSpec } from './timeframes'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
-import { dailyCachePaintVerdict, isDailyTodayBarStaleForPaint, expectedFormingBar, expectedLatestCompletedBar } from '../../utils/marketSession'
+import { dailyCachePaintVerdict, isDailyTodayBarStaleForPaint, expectedFormingBar, expectedLatestCompletedBar, classifyIntradayTail } from '../../utils/marketSession'
+import { isRthBar } from './barTime'
 import { createTailPollState, TAIL_CATCHUP_MAX_TRIES } from '../../utils/intradayTailPoll'
 import { timingMark } from '../../utils/intradayTiming'
 import { PREFETCH_WINDOWS, prefetchTargetBars } from '../../utils/historyPrepend'
@@ -167,6 +168,31 @@ export function keptCopyHeldOnPress({ tail, forming, step, answered, answeredAt,
 /** (review of #3187) The longest the frame on screen is kept on an Extended / Regular hours press whose held rows stop
  *  short of the new session's frontier, waiting for the key's answer in that session (the timeframe press's bound). */
 export const SESSION_SWITCH_HOLD_MS = TF_SWITCH_EMPTY_HOLD_MS
+
+/** ⛔ (2026-11-30, the lead: a chart with holes is a wrong chart) Are the rows a press would paint past its bound WHOLE
+ *  across the view: no closed session missing at the tail (`classifyIntradayTail` 'gapped'; a tail only behind the clock in
+ *  today's session is fine: the forming bar fills in), and within the last `need` rows no regular-session bucket missing
+ *  between two rows of one session, unless the server's seals prove that span (a sealed span counts absences as final).
+ *  `rows`: legacy rows ({t}) ascending; `snap`: the key's snapshot (its `sealedSpans`). Never throws. */
+export function heldRowsWhole(rows, tf, need, snap = null) {
+  try {
+    if (!Array.isArray(rows) || !rows.length) return false
+    const step = PERIOD_SEC[String(tf)]
+    if (!Number.isFinite(step)) return true
+    const tail = rows[rows.length - 1].t
+    if (classifyIntradayTail(tail, String(tf)) === 'gapped') return false
+    const n = Math.min(rows.length, Math.max(Number(need) || 0, 120))
+    const from = rows[rows.length - n].t
+    const spans = Array.isArray(snap?.sealedSpans) ? snap.sealedSpans : []
+    if (spans.some(([a, c]) => a <= from && c >= tail)) return true
+    for (let i = rows.length - n + 1; i < rows.length; i++) {
+      const a = rows[i - 1].t, b = rows[i].t
+      // one regular session (same day, both in it) with a bucket missing between them
+      if (b - a > step && b - a < 8 * 3600 && isRthBar(a) && isRthBar(b)) return false
+    }
+    return true
+  } catch { return false }
+}
 
 /** (review of #3081) A dated D/W/M key holds fewer rows at or before the date (`dateUnix`: its day, unix seconds) than the
  *  dated frame draws there (paintLog rowsLeftOfDate: the frame's width and the lookback; the date is the right edge) while
@@ -645,9 +671,13 @@ export function useBarSnapshotBars({
   // ⛔⛔ (2026-11-30, a deploy's slow pod: rig 46490868788, the press's key unanswered for 9.7-14.4 s, BLANK at +4.0 s) PAST
   // THE BOUND, ANY ROWS THE KEY HOLDS PAINT (lake, device, kept: even behind the clock and unanswered); the answer still
   // due lands on top (the network now sends the press's own request within PRESS_JOIN_DEADLINE_MS and retries a 503). A
-  // blank canvas under the new label is never the state past the bound when rows exist. (This replaces review of #3063's
-  // unanswered-copy skeleton.)
-  const bars = _tfSwitchHold ? null : chosen
+  // blank canvas under the new label is never the state past the bound when whole rows exist.
+  // ...but only when they are WHOLE across the view (`heldRowsWhole`). A GAPPED unanswered copy (a closed session missing
+  // at its tail, or a hole inside the view the seals do not prove) keeps review of #3063's rule: the loading state
+  // (StockChart's labelled skeleton), never a chart with holes.
+  const _behindExpired = _behindForming && !_answeredRows && _emptySwitchRef.current.key === key && _emptySwitchRef.current.done
+  const _gappedExpired = _behindExpired && !heldRowsWhole(chosen, resolvedTf, _viewNeedRows, snap)
+  const bars = (_tfSwitchHold || _gappedExpired) ? null : chosen
   // ⛔⛔ (follow-up of #3380) A PRESS WHOSE HOLD RAN OUT STILL SHORT OF THE VIEW IS NEVER SHOWN AS COMPLETE. Past
   // TF_SWITCH_EMPTY_HOLD_MS the held rows paint, but while they stay short of the view the press kept (`_viewNeedRows`) and
   // the deep history is still due, the chart reports the press PENDING (`_historyPartial`: StockChart's `_tfPending`, the
