@@ -23679,6 +23679,56 @@
     "HALO",
     "AENT"
    ]
+  },
+  {
+   "id": "cloud/46425941378-1/COV-def-dd-arrows",
+   "at": "2026-11-30T13:12:38+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PUMP",
+    "BFST",
+    "NDAQ",
+    "ZTO",
+    "NGNE",
+    "MCFT",
+    "NXST",
+    "FSBW",
+    "OMDA",
+    "SCHW",
+    "FRST",
+    "EPRT",
+    "YETI"
+   ],
+   "reused": [
+    "PUMP",
+    "BFST",
+    "NDAQ",
+    "ZTO",
+    "NGNE",
+    "MCFT",
+    "NXST",
+    "FSBW",
+    "OMDA",
+    "SCHW",
+    "FRST",
+    "EPRT",
+    "YETI"
+   ]
+  },
+  {
+   "id": "cloud/46425941378-1/COV-def-tabs",
+   "at": "2026-11-30T13:12:38+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CCK",
+    "DECK",
+    "CYTK"
+   ],
+   "reused": [
+    "CCK",
+    "DECK",
+    "CYTK"
+   ]
   }
  ]
 }
