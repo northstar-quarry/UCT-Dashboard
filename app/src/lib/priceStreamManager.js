@@ -311,8 +311,20 @@ function _connectBucket(bucket) {
       bucket.reconnectTimer = null
       if (_buckets.includes(bucket)) _connectBucket(bucket)
     }, delay)
-    _publish()
+    // ⚡ (2026-11-30, #3400's A/B 46355100045) THE SUBSCRIBERS ARE TOLD IN A TASK OF THEIR OWN. Chrome aborts a replaced
+    // document's streams in its frame detach BEFORE that document's pagehide (trace: onerror at +1 ms, pagehide at +122 ms
+    // of the CommitNavigation), so the unloading flag cannot see this abort; this notify re-rendered every subscriber
+    // synchronously inside the next document's commit (15-120 ms). The snapshot changes now (getSnapshot reads it at once);
+    // the notify runs in a timer, which a detached document never runs. A network error while shown is told one task later.
+    _refreshSnapshot()
+    _publishSoon()
   }
+}
+
+let _publishSoonTimer = null
+function _publishSoon() {
+  if (_publishSoonTimer != null) return
+  _publishSoonTimer = setTimeout(() => { _publishSoonTimer = null; _publish() }, 0)
 }
 
 function _watchdogSweep() {
@@ -444,6 +456,7 @@ export function _resetForTests() {
   if (_watchdogTimer) { clearInterval(_watchdogTimer); _watchdogTimer = null }
   if (_throttleTimer) { clearTimeout(_throttleTimer); _throttleTimer = null }
   _pendingPublish = false
+  if (_publishSoonTimer) { clearTimeout(_publishSoonTimer); _publishSoonTimer = null }
   for (const b of _buckets) _teardownBucket(b)
   _buckets = []
   _subscribers.clear()

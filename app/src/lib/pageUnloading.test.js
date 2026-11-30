@@ -8,6 +8,8 @@
 //   U4 a route change inside the app (pushState, popstate) never sets the flag
 //   U5 every EventSource error handler, and the flow WebSocket close handler (review of #3400), checks the flag first
 //   U6 (review of #3400, the belt) a pageshow or the page becoming visible clears the flag
+//   U7 (the A/B's trace: Chrome aborts the streams BEFORE pagehide) the prices pool never notifies inside an error; it
+//      tells its subscribers in a task of their own
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -71,8 +73,9 @@ describe('the streams are quiet while the document is replaced', () => {
     expect(isPageUnloading()).toBe(false)
     listener.mockClear()
     es.emitError()
-    expect(listener).toHaveBeenCalled()
     expect(mgr.getSnapshot().connected).toBe(false)
+    vi.advanceTimersByTime(0)
+    expect(listener).toHaveBeenCalled()
     vi.advanceTimersByTime(5000)
     expect(open(), 'reconnected after the backoff').toHaveLength(1)
   })
@@ -82,11 +85,28 @@ describe('the streams are quiet while the document is replaced', () => {
     const es = connected(listener)
     listener.mockClear()
     es.emitError()
-    expect(listener).toHaveBeenCalled()
-    expect(mgr.getSnapshot().connected).toBe(false)
+    expect(mgr.getSnapshot().connected, 'the snapshot changes at once').toBe(false)
+    vi.advanceTimersByTime(0)
+    expect(listener, 'told one task later').toHaveBeenCalledTimes(1)
     expect(open()).toHaveLength(0)
     vi.advanceTimersByTime(5000)
     expect(open()).toHaveLength(1)
+  })
+
+  // (#3400's A/B 46355100045) Chrome aborts a replaced document's streams in its frame detach BEFORE its pagehide: the
+  // flag is still false then, so the prices pool tells its subscribers in a task of their own (a detached document
+  // never runs it), never synchronously inside the error
+  it('U7 an abort before any pagehide (the detach) renders nothing synchronously; the snapshot still changes', () => {
+    const listener = vi.fn()
+    const es = connected(listener)
+    listener.mockClear()
+    expect(isPageUnloading()).toBe(false)
+    es.emitError()
+    expect(listener, 'a subscriber was told inside the error').not.toHaveBeenCalled()
+    expect(mgr.getSnapshot().connected).toBe(false)
+    es.emitError()
+    vi.advanceTimersByTime(0)
+    expect(listener).toHaveBeenCalledTimes(1)
   })
 
   it('U4 a route change inside the app is not an unload', () => {
@@ -116,7 +136,7 @@ describe('the streams are quiet while the document is replaced', () => {
     const files = ['lib/priceStreamManager.js', 'lib/barsStreamManager.js', 'lib/quotePush.js', 'lib/timeSalesStreamManager.js',
       'lib/tradeExchangeNewsStreamManager.js', 'lib/chatStreamManager.js', 'hooks/useRealtimePrices.js', 'useFlowWebSocket.js']
     for (const f of files) {
-      const src = fs.readFileSync(path.join(root, f), 'utf8')
+      const src = fs.readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n')
       const handlers = src.match(/(es\.onerror|ws\.onclose)\s*=\s*(async\s*)?\(\)\s*=>\s*\{[^\n]*\n(\s*\/\/[^\n]*\n)*\s*[^\n]+/g) || []
       expect(handlers.length, `${f}: NON-VACUITY, an es.onerror / ws.onclose`).toBeGreaterThan(0)
       for (const h of handlers) expect(h, `${f}: the first statement is the unloading check`).toMatch(/if \(isPageUnloading\(\)\) return$/)
