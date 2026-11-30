@@ -1695,9 +1695,9 @@ export function createNetwork({
      */
     cutShort(key) {
       const r = keys.get(key)
-      // ⛔ (re-review of #3381, b) a deep history that failed, was shed or answered partial is not one that settled: the cut
-      // tail is still short of its cover, never the chart (deepUnavailable reads it as still due here)
-      if (!r || r.edgeCutAt == null || r.coverAnswered || !(api.deepPending(key) || api.deepUnavailable(key))) return false
+      // (lead's ruling on the re-review of #3381) a deep history that failed, was shed or answered partial is NOT waited for:
+      // the cut tail paints at once, never silently (deepUnavailable: the chart's unavailable note, useBarSnapshotBars)
+      if (!r || r.edgeCutAt == null || r.coverAnswered || !api.deepPending(key)) return false
       return (registry.peek?.(key)?.bars?.length ?? 0) <= EDGE_TAIL_BARS
     },
     /**

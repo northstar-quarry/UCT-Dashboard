@@ -1,11 +1,10 @@
-// ⛔⛔ (re-review of #3381, b) A SYMBOL SWITCH ONTO D/W/M WHOSE DEEP HISTORY FAILED IS NOT ONE WHOSE HISTORY SETTLED. The edge
-// failed and the full read was shed (or failed, or the history answered partial): deepPending reads false and the settle
-// wakes the switch's watcher at once. Read as "nothing more is coming", the switch committed the 30-row cut tail at once and
-// silently. Now deepUnavailable counts as still due here (useSymbolHandoff deepDueOrUnavailable): the hold runs its bound.
-//   H1 (red first) the cut tail held (30 rows, answered), deep history unavailable: no commit before the hang guard, then
-//      the guard commits (the chart shows its own honest state: useBarSnapshotBars cut short / the unavailable note)
-//   H2 the same through a watcher wake (the settle's subscribers fire on the shed): still no commit before the bound
-//   H3 CONTROL: the join settled with nothing more existing (not unavailable): the held set is the whole chart, at once
+// ⛔⛔ (re-review of #3381, the lead's ruling) A SYMBOL SWITCH ONTO D/W/M WHOSE DEEP HISTORY IS UNAVAILABLE (the edge failed and
+// the full read was shed or failed, or the history answered partial) DOES NOT WAIT: nothing is expected within any bound, so
+// holding to the hang guard is only delay before the same short paint. It commits at once, and the chart's first paint says
+// so (useBarSnapshotBars `_historyUnavailable`: tfViewShort S1). Only a DUE deep history holds.
+//   H1 (D and W) the cut tail held (30 rows, answered), deep history unavailable: committed at once
+//   H2 a watcher wake (the shed's settle) changes nothing: committed, never held
+//   H3 the same with the deep history DUE: held (the bound decides)
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
@@ -54,28 +53,24 @@ const wait = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
 describe('a symbol switch onto D/W/M whose deep history is unavailable', () => {
   for (const tf of ['D', 'W']) {
-    it(`H1 ${tf}: the cut tail is not committed before the hang guard; the guard then commits`, async () => {
+    it(`H1 ${tf}: committed at once (the note is the chart's), never held to the hang guard`, async () => {
       const { result } = flip(tf)
-      expect(result.current, 'the cut tail committed at once').toBe('AAA')
-      await wait(HANDOFF_HANG_MS - 200)
-      expect(result.current, 'committed before the bound').toBe('AAA')
-      await wait(400)
-      expect(result.current, 'the hang guard never let the member move on').toBe('BBB')
+      await wait(50)
+      expect(result.current, 'held for a deep history nothing is expected from').toBe('BBB')
     })
   }
 
-  it('H2 the settle wakes the watcher (the shed): still no commit before the bound', async () => {
+  it('H2 the settle wakes the watcher (the shed): committed, never held', async () => {
     const { result } = flip('D')
-    await wait(50)
     act(() => { for (const cb of [...watchers]) cb() })
     await wait(50)
-    expect(result.current, 'the wake committed the cut tail').toBe('AAA')
+    expect(result.current).toBe('BBB')
   })
 
-  it('H3 CONTROL: nothing more exists (settled, not unavailable): the held set commits at once', async () => {
-    st.gone = false
+  it('H3 CONTROL: the deep history DUE: the cut tail is held', async () => {
+    st.deep = true; st.gone = false
     const { result } = flip('D')
     await wait(50)
-    expect(result.current).toBe('BBB')
+    expect(result.current).toBe('AAA')
   })
 })
