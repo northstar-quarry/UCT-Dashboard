@@ -36,10 +36,10 @@
   },
   {
    "id": "H15-5",
-   "mutant": "the fast path claims any sentence of the shape (a journal question answered as an indicator)",
+   "mutant": "a lapsed plan (402) is reported as a server failure instead of by its own name",
    "file": "app/src/agent/capabilities/definitionValue.js",
-   "from": "  return resolveIndicator(p.indicator, knownRows()).ok ? p : null",
-   "to": "  return p",
+   "from": "  if (!list || !list.ok) return list && list.status === 402 ? REFUSALS.paid() : REFUSALS.unreadable(list && list.status)",
+   "to": "  if (!list || !list.ok) return REFUSALS.unreadable(list && list.status)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/agent/agentDefinitionValue.test.js"
   },
   {
@@ -62,8 +62,8 @@
    "id": "H15-8",
    "mutant": "the model's pre-read reply is served beside a saved indicator's value (an invented figure)",
    "file": "api/services/uct_agent/turn.py",
-   "from": "    \"definition.showValue\",",
-   "to": "    \"definition.showValueX\",",
+   "from": "    \"definition.valueOn\",",
+   "to": "    \"definition.valueOnX\",",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_uct_agent_data_reply.py -k covers_every_market_read"
   }
  ]

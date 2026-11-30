@@ -1,4 +1,4 @@
-// ── H15 "EVERYWHERE": A MEMBER'S SAVED INDICATOR, ASKED ABOUT IN THE COMPASS — `definition.showValue` ─────────────────
+// ── H15 "EVERYWHERE": A MEMBER'S SAVED INDICATOR, ASKED ABOUT IN THE COMPASS — `definition.valueOn` ─────────────────
 //
 // "What does my Tight Pullback say on NVDA?" is answered with that indicator's value on NVDA's newest CLOSED daily bar,
 // on any page, with its proof words (the verdict and the point-in-time badge).
@@ -13,6 +13,9 @@
 // module cannot route to exactly one of the member's saved indicators is refused by name (`REFUSALS`) and nothing is
 // read: an unknown name, two indicators the words could mean, a word that is not a ticker.
 //
+// ⛔ THE MODEL PATH ONLY: no instant-path phrase reader and no routing word (the phrase freeze, owner 2026-11-28,
+// docs/agent/PHRASE_FREEZE.md); the planner picks this capability from its catalog entry.
+//
 // ⛔ PRIVATE. Every read is the member's own session's (`/api/user-definitions` is keyed by the session's id); another
 // member's indicator can never be named, read or computed here.
 
@@ -20,9 +23,9 @@ import { registerCapability } from '../capabilities'
 import { readMemberDefinitionRows } from '../../hooks/useUserDefinitions'
 import { indicatorColumnsFetcher, INDICATOR_COLUMNS_URL, INDICATOR_CATALOG_URL } from '../../hooks/useIndicatorColumns'
 import { cellView } from '../../pages/watchlist/indicatorColumns'
-import { listUserDefinitions, getDefinition } from '../../components/chart/engine/nativeRegistry'
+import { getDefinition } from '../../components/chart/engine/nativeRegistry'
 
-export const CAPABILITY = 'definition.showValue'
+export const CAPABILITY = 'definition.valueOn'
 const TICKER = /^[A-Z][A-Z0-9.-]{0,9}$/
 const quote = (s) => `“${s}”`
 
@@ -60,36 +63,9 @@ const nameRow = (defId, def) => {
   return { def_id: defId, name: String(meta.name || meta.shortName || defId), shortName: meta.shortName ? String(meta.shortName) : null }
 }
 
-/** The fast path's names: the member's installed indicators (a chart page) and the last list this module read. */
-let _lastRows = []
-function knownRows() {
-  let installed = []
-  try { installed = listUserDefinitions().map((d) => nameRow(d.id, d)) } catch { installed = [] }
-  return [...installed, ..._lastRows]
-}
-
-// "what does my Tight Pullback say on NVDA", "what's my TP reading for $amd?", "how does my RS line look on SMCI"
-const ASK_RE = /^\s*(?:what|how)(?:'s|’s|\s+is|\s+does|\s+do)\s+my\s+(.+?)\s+(?:say(?:s|ing)?|read(?:s|ing)?|show(?:s|ing)?|look(?:s|ing)?(?:\s+like)?)\s+(?:on|for|at)\s+\$?([A-Za-z][A-Za-z0-9.-]{0,9})\s*[?.!]*\s*$/i
-
-/** The member's sentence → `{indicator, symbol}`, or null. Pure. */
-export function parseValueAsk(text) {
-  const m = ASK_RE.exec(String(text || ''))
-  if (!m) return null
-  const indicator = m[1].replace(/\s+(?:indicator|study|formula)$/i, '').trim()
-  return indicator ? { indicator, symbol: m[2].toUpperCase() } : null
-}
-
-/** Fast path: claimed ONLY when the words name exactly one indicator this tab already knows is the member's (any
- *  other sentence of the shape — "what does my journal say on NVDA" — goes to the planner, which may ask). */
-export function fastMatch(text) {
-  const p = parseValueAsk(text)
-  if (!p) return null
-  return resolveIndicator(p.indicator, knownRows()).ok ? p : null
-}
-
 // ─── the doors (the member's own reads; a test hands in an in-memory server) ──────────────────────────────────────
 const defaultDeps = {
-  readRows: readMemberDefinitionRows,
+  readRows: () => readMemberDefinitionRows(),
   async readCatalog() {
     try {
       const r = await fetch(INDICATOR_CATALOG_URL, { credentials: 'include' })
@@ -146,14 +122,13 @@ export function answerFrom({ name, sym, outputs, columns, proof }) {
 /** The capability's answer. */
 export async function answerValue(args) {
   const words = String((args && args.indicator) || '').trim()
-  const rawSym = String((args && args.symbol) || '').trim().replace(/^\$/, '')
+  const rawSym = String((args && args.ticker) || '').trim().replace(/^\$/, '')
   const sym = rawSym.toUpperCase()
   if (!words) return REFUSALS.noIndicator()
   if (!TICKER.test(sym)) return REFUSALS.noSymbol(rawSym)
   const list = await deps.readRows()
   if (!list || !list.ok) return list && list.status === 402 ? REFUSALS.paid() : REFUSALS.unreadable(list && list.status)
   const named = list.rows.filter((r) => r && r.def_id).map((r) => ({ ...nameRow(r.def_id, r.definition), definition: r.definition }))
-  _lastRows = named.map(({ definition, ...rest }) => rest)
   const hit = resolveIndicator(words, named)
   if (!hit.ok) return hit.reason === 'ambiguous' ? REFUSALS.ambiguous(words, hit.names) : REFUSALS[hit.reason](words)
   const row = hit.row
@@ -182,14 +157,10 @@ export function registerDefinitionValueCapability() {
     name: CAPABILITY,
     surfaces: ['*'],
     target: 'market', query: true,
-    summary: 'Answer what ONE of the member\'s OWN saved indicators reads on ONE stock, on its newest closed daily bar (a value, or Yes / No for a signal), with its proof (verdict, point in time). Read-only. '
-      + 'Use this (disposition apply, research null) for "what does my Tight Pullback say on NVDA?", "what\'s my RS line reading for AMD?".',
-    hints: 'target = the ref of the stockData entry; indicator = the member\'s name for their saved indicator, as they said it; symbol = the ticker, uppercase. Never for a built-in indicator\'s value or a chart\'s indicators.',
-    args: { type: 'object', properties: { indicator: { type: 'string' }, symbol: { type: 'string' } }, required: ['indicator', 'symbol'], additionalProperties: false },
-    fastWhole: true,
-    fastCorrect: false,
-    fast: ({ raw }) => fastMatch(raw),
+    summary: 'Answer what ONE of the member\'s OWN saved indicators reads on ONE ticker, on its newest closed daily bar (a value, or Yes / No for a signal), with its proof (verdict, point in time). '
+      + 'Use this (disposition apply, research null) for "what does my Tight Pullback say on <ticker>?", "what\'s my RS line reading for <ticker>?".',
+    hints: 'target = the ref of the stockData entry; indicator = the member\'s name for their saved indicator, as they said it; ticker = the ticker, uppercase. Never for a built-in indicator\'s value or a chart\'s indicators.',
+    args: { type: 'object', properties: { indicator: { type: 'string' }, ticker: { type: 'string' } }, required: ['indicator', 'ticker'], additionalProperties: false },
     answer: (_snap, args) => answerValue(args),
   })
 }
-export const _resetForTest = () => { _lastRows = [] }

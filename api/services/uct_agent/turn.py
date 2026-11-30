@@ -1386,7 +1386,7 @@ DATA_READ_ACTIONS = frozenset({
     "stock.sectorPerformance",
     # H15 (2026-11-30): a member's saved indicator on one ticker is G11's server cell on the newest closed bar, read
     # AFTER the plan; any value the model's reply wrote first would be invented
-    "definition.showValue",
+    "definition.valueOn",
 })
 #: Brain response handling (owner, 2026-11-03, before activation). Planner v1 writes `reply` BEFORE any knowledge is
 #: read, so a plan holding ANY knowledge read (playbook.*, decided by action name: knowledge.frame) never serves it,

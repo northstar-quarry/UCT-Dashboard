@@ -115,7 +115,7 @@ export function registerBuiltins() {
   registerIndicatorTemplateCapabilities()
   registerVolumeProfileCapabilities()       // volumeProfile.set: Chart Settings → Indicators' Volume Profile row (never an instance)
   registerDefinitionCapabilities()
-  registerDefinitionValueCapability()       // definition.showValue: G11's server cells + G10's proof words, read-only, every page
+  registerDefinitionValueCapability()       // definition.valueOn: G11's server cells + G10's proof words, read-only, every page
   registerUctIntelligenceCapabilities()     // uctIntelligence.set: add / remove the UCT Intelligence indicator, its layers on / off
   registerAboutCapabilities()
   registerGuideCapabilities()

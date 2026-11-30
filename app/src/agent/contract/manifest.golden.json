@@ -7518,24 +7518,24 @@
    "shape": null
   },
   {
-   "name": "definition.showValue",
+   "name": "definition.valueOn",
    "domain": "definition",
    "target": "market",
-   "summary": "Answer what ONE of the member's OWN saved indicators reads on ONE stock, on its newest closed daily bar (a value, or Yes / No for a signal), with its proof (verdict, point in time). Read-only. Use this (disposition apply, research null) for \"what does my Tight Pullback say on NVDA?\", \"what's my RS line reading for AMD?\".",
-   "hints": "target = the ref of the stockData entry; indicator = the member's name for their saved indicator, as they said it; symbol = the ticker, uppercase. Never for a built-in indicator's value or a chart's indicators.",
+   "summary": "Answer what ONE of the member's OWN saved indicators reads on ONE ticker, on its newest closed daily bar (a value, or Yes / No for a signal), with its proof (verdict, point in time). Use this (disposition apply, research null) for \"what does my Tight Pullback say on <ticker>?\", \"what's my RS line reading for <ticker>?\".",
+   "hints": "target = the ref of the stockData entry; indicator = the member's name for their saved indicator, as they said it; ticker = the ticker, uppercase. Never for a built-in indicator's value or a chart's indicators.",
    "args": {
     "type": "object",
     "properties": {
      "indicator": {
       "type": "string"
      },
-     "symbol": {
+     "ticker": {
       "type": "string"
      }
     },
     "required": [
      "indicator",
-     "symbol"
+     "ticker"
     ],
     "additionalProperties": false
    },

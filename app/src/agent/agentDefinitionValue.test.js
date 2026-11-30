@@ -7,11 +7,10 @@
 //   * the proof line is G10's own words for that definition (`proofOf` + `PIT_TEXT`), not restated;
 //   * a word that is not a ticker, an unknown name, two names the words could mean and a lapsed plan are each refused
 //     by name, and nothing is computed;
-//   * the fast path claims the sentence only once the name is known to be the member's.
+//   * it is a read the planner may pick on every page, with no instant-path phrase reader (the phrase freeze).
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
-  parseValueAsk, resolveIndicator, answerValue, setDefinitionValueDeps, fastMatch, REFUSALS, CAPABILITY,
-  registerDefinitionValueCapability, _resetForTest,
+  resolveIndicator, answerValue, setDefinitionValueDeps, REFUSALS, CAPABILITY, registerDefinitionValueCapability,
 } from './capabilities/definitionValue'
 import { getCapability } from './capabilities'
 import { proofOf, PIT_TEXT } from '../components/chart/engine/proofBadges'
@@ -46,18 +45,9 @@ function server({ rows = [TP, RS, RS2], listStatus = 200, cells = {} } = {}) {
   return asked
 }
 
-beforeEach(() => { _resetForTest(); setDefinitionValueDeps(null) })
+beforeEach(() => { setDefinitionValueDeps(null) })
 
 describe('the sentence', () => {
-  it('reads the indicator and the ticker from the member\'s words', () => {
-    expect(parseValueAsk('what does my Tight Pullback say on NVDA?')).toEqual({ indicator: 'Tight Pullback', symbol: 'NVDA' })
-    expect(parseValueAsk("what's my TP indicator reading for $amd")).toEqual({ indicator: 'TP', symbol: 'AMD' })
-    expect(parseValueAsk('how does my RS Line look on smci')).toEqual({ indicator: 'RS Line', symbol: 'SMCI' })
-    for (const no of ['what is NVDA trading at', 'add my Tight Pullback to the chart', 'what does the RSI say on NVDA']) {
-      expect(parseValueAsk(no), no).toBe(null)
-    }
-  })
-
   it('names one indicator, or refuses: two it could mean is never a pick', () => {
     const rows = [TP, RS, RS2].map((r) => ({ def_id: r.def_id, name: r.definition.meta.name, shortName: r.definition.meta.shortName || null }))
     expect(resolveIndicator('tight pullback', rows).row.def_id).toBe(TP.def_id)
@@ -75,7 +65,7 @@ describe('the answer', () => {
       [`ind:${TP.def_id}.value`]: { state: 'value', value: 198.004, t: '2026-11-27' },
       [`ind:${TP.def_id}.fire`]: { state: 'signal', fired: true, t: '2026-11-27' },
     } })
-    const a = await answerValue({ indicator: 'Tight Pullback', symbol: 'nvda' })
+    const a = await answerValue({ indicator: 'Tight Pullback', ticker: 'nvda' })
     expect(asked).toEqual([{ keys: [`ind:${TP.def_id}.value`, `ind:${TP.def_id}.fire`], sym: 'NVDA' }])
     expect(asked[0].keys.some((k) => k.includes(OTHER))).toBe(false)
     const lines = a.text.split('\n')
@@ -90,7 +80,7 @@ describe('the answer', () => {
   it('a refused cell says the server\'s word and sentence, and never a number', async () => {
     const why = 'the newest daily bar on this server is 2026-11-24; the next session\'s was due 2026-11-25 and is still missing'
     server({ cells: { [`ind:${RS.def_id}.value`]: { state: 'refused', reason: 'data-late', word: 'Late', why } } })
-    const a = await answerValue({ indicator: 'RS Line', symbol: 'AMD' })
+    const a = await answerValue({ indicator: 'RS Line', ticker: 'AMD' })
     expect(a.text.split('\n')[1]).toBe(`• RS Line: Late — ${why}. No value is stated.`)
     expect(a.table.rows[0].reads).toBe('Late')
     expect(a.text.split('\n').slice(1, 2).join(' ')).not.toMatch(/\d+\.\d{2}\b/)
@@ -98,31 +88,27 @@ describe('the answer', () => {
 
   it('refuses by name, and computes nothing, when it cannot name one indicator on one ticker', async () => {
     let asked = server()
-    expect(await answerValue({ indicator: 'Tight Pullback', symbol: 'not a ticker' })).toBe(REFUSALS.noSymbol('not a ticker'))
-    expect(await answerValue({ indicator: 'Breakout', symbol: 'NVDA' })).toBe(REFUSALS.notFound('Breakout'))
-    expect(await answerValue({ indicator: 'RS', symbol: 'NVDA' })).toBe(REFUSALS.ambiguous('RS', ['RS Line', 'RS Line Weekly']))
-    expect(await answerValue({ indicator: '', symbol: 'NVDA' })).toBe(REFUSALS.noIndicator())
+    expect(await answerValue({ indicator: 'Tight Pullback', ticker: 'not a ticker' })).toBe(REFUSALS.noSymbol('not a ticker'))
+    expect(await answerValue({ indicator: 'Breakout', ticker: 'NVDA' })).toBe(REFUSALS.notFound('Breakout'))
+    expect(await answerValue({ indicator: 'RS', ticker: 'NVDA' })).toBe(REFUSALS.ambiguous('RS', ['RS Line', 'RS Line Weekly']))
+    expect(await answerValue({ indicator: '', ticker: 'NVDA' })).toBe(REFUSALS.noIndicator())
     expect(asked).toEqual([])
     asked = server({ listStatus: 402 })
-    expect(await answerValue({ indicator: 'Tight Pullback', symbol: 'NVDA' })).toBe(REFUSALS.paid())
+    expect(await answerValue({ indicator: 'Tight Pullback', ticker: 'NVDA' })).toBe(REFUSALS.paid())
     asked = server({ listStatus: 500 })
-    expect(await answerValue({ indicator: 'Tight Pullback', symbol: 'NVDA' })).toBe(REFUSALS.unreadable(500))
+    expect(await answerValue({ indicator: 'Tight Pullback', ticker: 'NVDA' })).toBe(REFUSALS.unreadable(500))
     expect(asked).toEqual([])
   })
 })
 
 describe('the capability', () => {
-  it('is a read offered on every page, and the fast path claims only a name it knows is the member\'s', async () => {
+  it('is a read offered on every page, for the planner only (no instant-path claim)', () => {
     registerDefinitionValueCapability()
     const cap = getCapability(CAPABILITY)
     expect(cap.query).toBe(true)
     expect(cap.surfaces).toEqual(['*'])
     expect(cap.target).toBe('market')
-    const say = 'what does my Tight Pullback say on NVDA?'
-    expect(fastMatch(say)).toBe(null)                      // nothing known yet: the planner decides
-    server()
-    await answerValue({ indicator: 'RS Line', symbol: 'AMD' })
-    expect(fastMatch(say)).toEqual({ indicator: 'Tight Pullback', symbol: 'NVDA' })
-    expect(fastMatch('what does my journal say on NVDA')).toBe(null)
+    expect(cap.fast).toBe(undefined)
+    expect(cap.args.required.sort()).toEqual(['indicator', 'ticker'])
   })
 })

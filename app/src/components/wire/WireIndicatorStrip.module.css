@@ -64,7 +64,7 @@
   font-style: italic;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 1024px) {
   .select {
     min-height: var(--tap-min, 44px);
   }
