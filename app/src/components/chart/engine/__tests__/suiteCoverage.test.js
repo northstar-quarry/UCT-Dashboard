@@ -230,6 +230,8 @@ const ACKNOWLEDGED_CHART = [
   // G7 (2026-11-29): a signal's history against its base rate (backtestBaseRate + the SignalBacktest panel).
   // Run green (2 files / 23 tests) BEFORE this line was added; `test:chart` covers it.
   'src/components/chart/proof',
+  // G13 Pine export (2026-11-30): the export's own round-trip and panel rails, run green before this line.
+  'src/components/chart/pineExport/__tests__',
 ]
 
 /** Every `src/`-ish path that any `test*` script hands to vitest. */

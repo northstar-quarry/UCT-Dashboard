@@ -45,8 +45,10 @@ APP = "api.main:app"
 DEFAULT_PORT = 8080
 
 #: The total time, across all leftover non-daemon threads, that the process waits for
-#: them after the server's shutdown, before it exits anyway.
-THREAD_JOIN_SECONDS = 5.0
+#: them after the server's shutdown, before it exits anyway. 3 (was 5, 2026-11-30): the graceful drain is now 15 s
+#: (`web_roles.GRACEFUL_SHUTDOWN_S`), and the whole shutdown must stay inside web's drainingSeconds=30 with room to
+#: spare (`tests/test_web_drain_503.py` sums the budget against railway.web.json).
+THREAD_JOIN_SECONDS = 3.0
 
 #: The exit code when the server never started: uvicorn's own (`uvicorn.main.STARTUP_FAILURE`),
 #: what the plain command line exits with.

@@ -17,7 +17,7 @@ from api.services.uct_agent.study import conditions as C
 from api.services.uct_agent.study import series as S
 from api.services.uct_agent.study import today as T
 from api.services.uct_agent.study.ops import (SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table,
-                                              register_op)
+                                              one_source, read_source, register_op)
 
 SERIES_IN = (SERIES_REF, "series")
 MAX_LAST = 60
@@ -335,19 +335,23 @@ def _compare(inputs: dict, a: dict, ctx: dict) -> Result:
             hist = [v for d, v in S.values(b, f) if d <= now_at]              # history up to `now` only
             row["now_pctile"] = round(sum(1 for v in hist if v <= now_v) / len(hist) * 100.0, 1) if hist else None
         rows.append(row)
+    # LINEAGE: the value columns hold every read field's value (one row per field): they carry the fields' one source,
+    # or UNKNOWN_LINEAGE for a mix; the table's sources gain every read field's
+    read = {read_source(b, f) for f in _field(b)} - {None}
+    vs = {"source": one_source(read)}
     cols = [{"key": "field", "type": "text"}, {"key": "label", "type": "text"}, {"key": "now_date", "type": "date"},
-            {"key": "now", "type": "number"}, {"key": "then_date", "type": "date"},
-            {"key": "then_requested", "type": "date"}, {"key": "then", "type": "number"},
-            {"key": "change", "type": "number"}, {"key": "change_pct", "type": "percent"}]
+            {"key": "now", "type": "number", **vs}, {"key": "then_date", "type": "date"},
+            {"key": "then_requested", "type": "date"}, {"key": "then", "type": "number", **vs},
+            {"key": "change", "type": "number", **vs}, {"key": "change_pct", "type": "percent", **vs}]
     if a.get("pctile"):
-        cols.append({"key": "now_pctile", "type": "percent"})
+        cols.append({"key": "now_pctile", "type": "percent", **vs})
     counts = {"now_date": now_d, "then_date": then_d, "fields": len(rows)}
     if notes:
         counts["date_note"] = notes[0]
     if missing:
         counts["missing_note"] = (f"{missing} measure(s) have no value on one of the two dates "
                                   "(for example before that history starts)")
-    return Result(Table(type="table", columns=cols, rows=rows, sources=b.sources, meta=_merge_meta(b)), counts=counts,
+    return Result(Table(type="table", columns=cols, rows=rows, sources=b.sources | read, meta=_merge_meta(b)), counts=counts,
                   notes=notes)
 
 
@@ -414,7 +418,9 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     cols = [{"key": "date", "type": "date"}, {"key": "entry", "type": "date"}]
     for f in fields:
         for h in hs:
-            cols.append({"key": f"{f}.{_hl(h)[0]}", "type": "percent" if kind == "return" else "number"})
+            # LINEAGE: each measure is computed from `f` alone, so it carries `f`'s source
+            cols.append({"key": f"{f}.{_hl(h)[0]}", "type": "percent" if kind == "return" else "number",
+                         "source": read_source(s, f)})
     rows, firsts, incomplete, missing = [], [], 0, 0
     for r in at.rows:
         d = r.get("date")
@@ -465,8 +471,9 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
             counts["baseline_median"] = _fmt(statistics.median(base), unit, signed=True)
     if len(firsts) and len(firsts) < 10:
         counts["small_sample_note"] = "a small sample: read it as a description, not a tendency"
-    return Result(Table(type="table", columns=cols, rows=rows, sources=s.sources | at.sources, meta=_merge_meta(s, at)),
-                  counts=counts)
+    read = {read_source(s, f) for f in fields} - {None}
+    return Result(Table(type="table", columns=cols, rows=rows, sources=s.sources | at.sources | read,
+                        meta=_merge_meta(s, at)), counts=counts)
 
 
 register_op(OpSpec("read", {"s": SERIES_IN}, "series", _read, _read_args))

@@ -224,7 +224,8 @@ def compute(ticker: str, tf: str, session, rows: list, *, delta: bool = False,
            "cache_key": cache_key(ticker, tf, sess), "series_rev": None,
            "history_rev": None, "verified_through": None, "sealed_through": None,
            "complete_through": None, "developing": None, "adj_basis": None,
-           "history_changed_from": None, "history_changed_since": None, "history_epoch": None}
+           "history_changed_from": None, "history_changed_since": None, "history_epoch": None,
+           "history_change_kind": None}
     rows = [r for r in (rows or []) if isinstance(r, dict)]
     src = source_series(tf, sess)
     if not store_backed:
@@ -450,7 +451,8 @@ def changed_from_fields(tf: str, grid, meta: dict, epoch: int, *, derived: bool 
     three missing (None), means everything may have changed (replace the copy). A derived tf floors the key to the
     bucket that contains it (a bucket straddling it may change). Railed by tests/test_history_changed_from.py P."""
     hcf, hcs = meta.get("history_changed_from"), meta.get("history_changed_since")
-    out = {"history_changed_from": None, "history_changed_since": None, "history_epoch": int(epoch)}
+    out = {"history_changed_from": None, "history_changed_since": None, "history_epoch": int(epoch),
+           "history_change_kind": None}
     if hcf is None or hcs is None or str(tf).upper() in PAIR_UNSAFE_TFS:
         return out
     from api.services import serve_epoch as _se
@@ -465,6 +467,9 @@ def changed_from_fields(tf: str, grid, meta: dict, epoch: int, *, derived: bool 
     hcf = min(hcf, int(b[0]))
     out["history_changed_from"] = hcf
     out["history_changed_since"] = int(hcs) + int(epoch)
+    # (2026-11-30) "additive": the change since `history_changed_since` only ADDED rows in holes from
+    # `history_changed_from` on (nothing held was rewritten): a holder at that rev may merge instead of resetting.
+    out["history_change_kind"] = meta.get("history_change_kind") if meta.get("history_change_kind") == "additive" else None
     return out
 
 
@@ -486,11 +491,14 @@ def derive_for_grid(ticker: str, tf: str, session, rows: list, base: dict,
            "developing": _developing(tf, grid, rows, base.get("series_rev"), now),
            "adj_basis": base.get("adj_basis"),
            "history_epoch": base.get("history_epoch"), "history_changed_since": base.get("history_changed_since"),
-           "history_changed_from": None}
+           "history_changed_from": None, "history_change_kind": None}
     if (base.get("history_changed_from") is not None and base.get("history_changed_since") is not None
             and str(tf).upper() not in PAIR_UNSAFE_TFS):
         b = bucket_bounds(tf, base["history_changed_from"], grid)   # the derived bucket containing it
         out["history_changed_from"] = None if b is None else int(b[0])
+        # a derived tier's bucket over an additive base change is itself additive only when the bucket was EMPTY in the
+        # base; a new base row inside a held bucket REWRITES that derived bucket: never additive here
+        out["history_change_kind"] = None
     if out["history_changed_from"] is None:
         out["history_changed_since"] = None             # never half a pair
     bct = base.get("complete_through")

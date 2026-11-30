@@ -993,6 +993,17 @@
       ]
     },
     {
+      "key": "uct.communityGate.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Navigation",
+      "kind": "cache",
+      "label": "Nav rail: whether each member's Community row is on, remembered on this device (no rail jump when it loads)",
+      "files": [
+        "app/src/lib/communityGateMemory.js"
+      ]
+    },
+    {
       "key": "uct.deskUsage.sent",
       "store": "localStorage",
       "scope": "device-local",
@@ -1024,6 +1035,18 @@
       "files": [
         "app/src/components/chart/engine/serverWarm.js",
         "app/src/lib/symbolResourceWarm.js"
+      ]
+    },
+    {
+      "key": "uct.layoutDockWidth.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Charts toolbar: each member's saved-layout tabs' remembered width on this device (no toolbar jump while the list loads)",
+      "files": [
+        "app/src/pages/charts/LayoutDock.jsx",
+        "app/src/pages/charts/layoutDockWidth.js"
       ]
     },
     {
