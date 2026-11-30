@@ -27304,6 +27304,41 @@
     "GTLB",
     "GAP"
    ]
+  },
+  {
+   "id": "cloud/46530998299-1/ACT-score-m1",
+   "at": "2026-11-30T22:56:25+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TSBK",
+    "CBU",
+    "LEGH",
+    "RUN",
+    "SRRK",
+    "OTLY",
+    "SLGN",
+    "ALCO",
+    "AME",
+    "OWL",
+    "CBIO",
+    "FIS",
+    "GDOT"
+   ],
+   "reused": [
+    "TSBK",
+    "CBU",
+    "LEGH",
+    "RUN",
+    "SRRK",
+    "OTLY",
+    "SLGN",
+    "ALCO",
+    "AME",
+    "OWL",
+    "CBIO",
+    "FIS",
+    "GDOT"
+   ]
   }
  ]
 }
