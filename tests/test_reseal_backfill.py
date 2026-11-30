@@ -823,3 +823,34 @@ def test_U2_trim_drops_only_the_rows_before_its_instant(recon):
     rb._log_changes("SPY", "5", {k["stream"]: (k["stream"], 2.0, 2.0, 2.0, 2.0, 2)}, [k["stream"]], "replace")
     assert rb.trim_changes(cut) == 1
     assert [r[0] for r in sq._conn().execute("SELECT ts FROM reseal_changes")] == [k["stream"]]
+
+
+# ── fix-forwards of #3338: the series' whole undo budget is reserved first; inserts are logged and undone ───────────
+
+def test_FF1_a_log_that_cannot_hold_the_whole_series_changes_NOTHING(recon, monkeypatch):
+    """The 5m changes alone would fit (2 rows) but the derived tiers' would not: refused before the first write, so the
+    5m is never reconciled with its derived tiers half done."""
+    sq, vendor, k = recon
+    monkeypatch.setattr(rb, "CHANGES_MAX", 2)
+    before = {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")}
+    out = rb.run(NOW)
+    assert out["log_full"] and {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")} == before
+    assert sq._conn().execute("SELECT COUNT(*) FROM reseal_changes").fetchone()[0] == 0
+
+
+def test_FF2_restore_returns_the_EXACT_prior_state_inserts_included(recon):
+    """A bucket the vendor fills (the store lacked it) is logged as an insert; restore deletes it again, so every tier
+    is exactly as before the run."""
+    sq, vendor, k = recon
+    hole = _ts(15, 0, day=D1)
+    with sq._WRITE_LOCK:
+        c = sq._conn()
+        c.execute("DELETE FROM ohlcv WHERE ticker='SPY' AND tf='5' AND ts=?", (hole,))
+        c.commit()
+    before = {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")}
+    rb.run(NOW)
+    assert hole in _tier(sq, "SPY", "5")                                   # the vendor filled it
+    reasons = {r[0] for r in sq._conn().execute("SELECT reason FROM reseal_changes WHERE tf='5' AND ts=?", (hole,))}
+    assert reasons == {"insert"}
+    rb.restore_changes("SPY")
+    assert {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")} == before
