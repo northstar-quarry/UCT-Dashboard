@@ -23629,6 +23629,56 @@
     "MS",
     "LOGI"
    ]
+  },
+  {
+   "id": "cloud/46425485304-1/COV-def-dd-arrows",
+   "at": "2026-11-30T13:09:16+00:00",
+   "source": "cloud",
+   "tickers": [
+    "IDT",
+    "CORZ",
+    "WDS",
+    "VAL",
+    "ABBV",
+    "IDCC",
+    "ACM",
+    "DIS",
+    "IT",
+    "ANSC",
+    "KMX",
+    "OR",
+    "MSIF"
+   ],
+   "reused": [
+    "IDT",
+    "CORZ",
+    "WDS",
+    "VAL",
+    "ABBV",
+    "IDCC",
+    "ACM",
+    "DIS",
+    "IT",
+    "ANSC",
+    "KMX",
+    "OR",
+    "MSIF"
+   ]
+  },
+  {
+   "id": "cloud/46425485304-1/COV-def-tabs",
+   "at": "2026-11-30T13:09:16+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AS",
+    "HALO",
+    "AENT"
+   ],
+   "reused": [
+    "AS",
+    "HALO",
+    "AENT"
+   ]
   }
  ]
 }
