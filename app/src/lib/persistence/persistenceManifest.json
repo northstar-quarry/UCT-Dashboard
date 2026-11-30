@@ -993,6 +993,17 @@
       ]
     },
     {
+      "key": "uct.communityGate.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Navigation",
+      "kind": "cache",
+      "label": "Nav rail: whether each member's Community row is on, remembered on this device (no rail jump when it loads)",
+      "files": [
+        "app/src/lib/communityGateMemory.js"
+      ]
+    },
+    {
       "key": "uct.deskUsage.sent",
       "store": "localStorage",
       "scope": "device-local",

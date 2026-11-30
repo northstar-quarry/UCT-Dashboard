@@ -1,6 +1,8 @@
 // app/src/components/NavBar.jsx
+import { useEffect, useMemo } from 'react'
 import { NavLink, Link } from 'react-router-dom'
 import useSWR from 'swr'
+import { readCommunityEnabled, rememberCommunityEnabled } from '../lib/communityGateMemory'
 import { useAuth } from '../context/AuthContext'
 import UIcon from './ui/UIcon'
 import { NAV_GROUPS } from './navGroups'
@@ -118,9 +120,17 @@ export default function NavBar({ onOpenPalette }) {
 
   // The Floor (community) — dark-launch gate + unread badge. Status poll is
   // cheap (2-min) and gates the nav item entirely while COMMUNITY_ENABLED is off.
-  const { data: communityStatus } = useSWR(user ? '/api/community/status' : null, fetcher, {
+  // ⭐ (2026-11-30, zero shifts: diag 46418248396) the gate's last answer is remembered per member on this device: The Floor's
+  // row used to join the rail only when /api/community/status answered (~0.5 s), and every rail item (space-between)
+  // moved ~30 px up. A member whose rail had the row has it from the first paint; the live answer still rules.
+  const communityKnown = useMemo(() => readCommunityEnabled(user?.id), [user?.id])
+  const { data: communityStatusLive } = useSWR(user ? '/api/community/status' : null, fetcher, {
     refreshInterval: 120_000,
   })
+  const communityStatus = communityStatusLive ?? (communityKnown ? { enabled: true } : undefined)
+  useEffect(() => {
+    if (communityStatusLive && user?.id != null) rememberCommunityEnabled(user.id, !!communityStatusLive.enabled)
+  }, [communityStatusLive, user?.id])
   const { data: communityUnread } = useSWR(
     communityStatus?.enabled && isPaid ? '/api/community/unread' : null,
     fetcher,
