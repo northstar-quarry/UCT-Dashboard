@@ -1032,17 +1032,20 @@ export async function runActs(ctx) {
         const to = ROUTES[(k + 1) % ROUTES.length]
         const from = await run('location.pathname')
         const link = await run(`(()=>{const a=[...document.querySelectorAll('a[href="${to}"]')].find(e=>{const b=e.getBoundingClientRect();return b.width>0&&b.height>0});if(!a)return null;const b=a.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
-        if (!link) throw new Error(`pageswitch: no visible sidebar link to ${to}`)
+        // the sidebar can be collapsed or hidden on a page (the /charts workspace): the SPA route change is then made as the
+        // router itself makes it (history.pushState + popstate), recorded per switch as via 'route'
+        const via = link ? 'link' : 'route'
         await run(`(()=>{const P=window.__ps;P.frames.length=0;P.long.length=0;P.cls=0;P.on=true;return true})()`)
         psErr.length = 0; psOn = true
         await sleep(150)   // the frame before the click: the page as it was
         const keyWall = Date.now()
         const key = await run('performance.now()')
-        await clickAt(link.x, link.y)
+        if (link) await clickAt(link.x, link.y)
+        else await run(`(()=>{history.pushState({}, '', ${JSON.stringify(to)});window.dispatchEvent(new PopStateEvent('popstate',{state:{}}));return true})()`)
         await sleep(DW || 6000)
         psOn = false
         const got = await run(`(()=>{const P=window.__ps;P.on=false;return {frames:P.frames.map(({j,...f})=>f),long:P.long.slice(),cls:P.cls,origin:performance.timeOrigin}})()`)
-        acts.push({ i: ai++, kind, sub: `${from} -> ${to}`, from: 0, key, keyWall, to, frames: got.frames, long: got.long, cls: got.cls,
+        acts.push({ i: ai++, kind, sub: `${from} -> ${to}`, via, from: 0, key, keyWall, to, frames: got.frames, long: got.long, cls: got.cls,
           errors: psErr.map((e) => ({ ...e, t: Math.round(e.wall - keyWall) })) })
         flush()
         await sleep(500)
