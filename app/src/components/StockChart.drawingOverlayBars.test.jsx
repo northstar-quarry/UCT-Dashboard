@@ -12,11 +12,18 @@ import { render, cleanup, act } from '@testing-library/react'
 // extended-hours bars. These tests drive the real StockChart and compare the overlay's
 // `bars` to what the candle series was given. All prices are synthetic.
 
-const H = vi.hoisted(() => ({ series: [], onBar: null, delivering: true, prices: {}, e1: [], overlay: [] }))
+const H = vi.hoisted(() => ({ series: [], onBar: null, delivering: true, prices: {}, e1: [], overlay: [], mounts: 0, unmounts: 0 }))
 
-vi.mock('./chart/ChartDrawingOverlay', () => ({
-  default: (props) => { H.overlay.push(props); return null },
-}))
+vi.mock('./chart/ChartDrawingOverlay', async () => {
+  const { useEffect } = await import('react')
+  return {
+    default: (props) => {
+      H.overlay.push(props)
+      useEffect(() => { H.mounts += 1; return () => { H.unmounts += 1 } }, [])
+      return null
+    },
+  }
+})
 
 vi.mock('lightweight-charts', () => {
   const makeSeries = (ctor, options) => {
@@ -122,6 +129,8 @@ beforeEach(async () => {
   cleanup()
   H.series.length = 0
   H.overlay.length = 0
+  H.mounts = 0
+  H.unmounts = 0
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(Date.UTC(2026, 10, 10, 17, 0, 0))
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) })))
@@ -172,5 +181,27 @@ describe('drawing overlay bars == candle series bars', () => {
     const after = rth2[RTH.length + 10].t
     const idx = ov.bars.findIndex(b => b.t === after)
     expect(idx).toBe(series.length + 10)
+  })
+})
+
+// ⚡ (2026-11-30, the 40 ms flip program) the overlay stayed gated on `bars?.length`, so a flip (bars null between
+// tickers) unmounted it and mounted it again inside the flip's commit. It now stays mounted through the gap, holding the
+// last bars and drawing no drawings, and takes the new bars and drawings with them.
+describe('the drawing overlay stays mounted across a flip', () => {
+  it('(red first) bars null between tickers: no unmount; the gap draws no drawings; the new bars arrive in place', async () => {
+    const view = render(<StockChart sym="SYN" tf="5" barsOverride={BARS} forceExtendedHours showDrawingTools />)
+    await act(async () => { await Promise.resolve() })
+    expect(H.mounts, 'NON-VACUITY: the overlay mounted').toBe(1)
+    const shown = lastOverlay().bars
+    view.rerender(<StockChart sym="NXT" tf="5" barsOverride={null} forceExtendedHours showDrawingTools />)
+    await act(async () => { await Promise.resolve() })
+    expect(H.unmounts, 'a flip unmounted the drawing overlay').toBe(0)
+    expect(lastOverlay().bars, 'the gap holds the bars it drew with').toBe(shown)
+    expect(lastOverlay().drawings, 'the gap draws no drawings').toEqual([])
+    const next = BARS.map((b) => ({ ...b, c: 21 }))
+    view.rerender(<StockChart sym="NXT" tf="5" barsOverride={next} forceExtendedHours showDrawingTools />)
+    await act(async () => { await Promise.resolve() })
+    expect(H.mounts).toBe(1)
+    expect(lastOverlay().bars.map((b) => b.c)).toEqual(next.map((b) => b.c))
   })
 })
