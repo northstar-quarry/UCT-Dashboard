@@ -65,6 +65,8 @@ const POINT_COUNT = {
 // the empty right-pad — e.g. extending a trendline forward). Bounded so a stray
 // far-right click can't fling a point thousands of bars into the void.
 const FUTURE_BARS_CAP = 500
+/** The size each chart's overlay last had, by the chart's API object (it outlives a flip's remount): see the canvas setup. */
+const _overlaySizes = new WeakMap()
 
 // ⛔ THE RENDERERS, THE GEOMETRY, THE HIT TESTS AND THE COLOUR RULES USED TO
 // LIVE HERE — roughly 750 lines of them, module-private inside a React
@@ -1063,13 +1065,25 @@ export default function ChartDrawingOverlay({
       sizeRef.current = { w: width, h: height }
     }
 
-    // Set initial size immediately
-    const rect = wrapper.getBoundingClientRect()
-    setSize(rect.width, rect.height)
+    // ⚡ (2026-11-30, the 40 ms scoreboard: this mount read was 62-75 ms summed over a flip sweep, production,
+    // source-mapped) StockChart mounts this overlay AGAIN on every symbol flip (it is gated on `bars?.length`, and the
+    // bars are null between tickers), and the read below forced a synchronous layout of the whole board inside the
+    // flip's commit. The size this chart's overlay last had (kept by the ResizeObserver, per chart API object, which
+    // outlives the flip) is used instead; only the first mount on a chart reads layout. A size that moved since is
+    // corrected by the observer's first observation, after the frame's layout and before its paint.
+    const chartKey = chartRef?.current || null
+    const known = chartKey ? _overlaySizes.get(chartKey) : null
+    if (known) setSize(known.w, known.h)
+    else {
+      const rect = wrapper.getBoundingClientRect()
+      setSize(rect.width, rect.height)
+    }
+    if (chartKey) _overlaySizes.set(chartKey, sizeRef.current)
 
     const ro = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
       setSize(width, height)
+      if (chartKey) _overlaySizes.set(chartKey, sizeRef.current)
       redrawRef.current?.()
     })
     ro.observe(wrapper)
