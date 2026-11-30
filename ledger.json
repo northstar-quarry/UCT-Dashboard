@@ -22378,6 +22378,41 @@
     "MEDP",
     "BFLY"
    ]
+  },
+  {
+   "id": "cloud/46369717234-1/ACT-reopen-shift-m1",
+   "at": "2026-11-30T06:59:49+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LBRDA",
+    "PAY",
+    "KRMN",
+    "MZTI",
+    "PODD",
+    "LSAK",
+    "CVI",
+    "SWKS",
+    "PAYX",
+    "ALVO",
+    "TD",
+    "TEM",
+    "TEO"
+   ],
+   "reused": [
+    "LBRDA",
+    "PAY",
+    "KRMN",
+    "MZTI",
+    "PODD",
+    "LSAK",
+    "CVI",
+    "SWKS",
+    "PAYX",
+    "ALVO",
+    "TD",
+    "TEM",
+    "TEO"
+   ]
   }
  ]
 }
