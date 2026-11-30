@@ -39,7 +39,7 @@ import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
 import { subscribeScanNeighbors, typedNextFor } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
 import { setFlipProbe, setFlipFreshener } from './flipReady'
-import { heldRows, lakePending, deepPending, historyComplete } from '../../data/barStore/prefetch'
+import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
   noteFreshen, doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
@@ -97,7 +97,14 @@ export function shadowWhole(report) {
     if (!report || !report.sym) return false
     const tf = String(report.tf)
     const sess = { showExtended: !!report.ext }
-    if (tf === 'D' || tf === 'W' || tf === 'M') return !deepPending(report.sym, tf, sess)
+    // ⛔ (re-review of #3381) a deep history that failed, was shed or answered partial is not whole: a short shadow on it is
+    // refused ('shadow-short'), and the normal switch commits it at once with the chart's unavailable note
+    if (tf === 'D' || tf === 'W' || tf === 'M') {
+      if (deepPending(report.sym, tf, sess)) return false
+      let gone = false
+      try { gone = !!deepUnavailable(report.sym, tf, sess) } catch { gone = false }   // (a source without the read: unknown)
+      return !gone
+    }
     // (owner, 2026-11-27: charts at any date) an intraday chart at a past date drew the WINDOW ending there: the lake
     // never joins a window (historyFeed lakeSeriesOfKey), so it is whole once the server answered it in this life
     const viewWindow = reportWindow(report)

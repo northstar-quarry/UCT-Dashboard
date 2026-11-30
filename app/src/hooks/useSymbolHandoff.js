@@ -152,6 +152,9 @@ function sessOf(showExtended, member = null, tf = null) {
 }
 
 const DAILY_SYM = /^[A-Z0-9.^-]{1,12}$/i
+// ⛔ (lead's ruling on the re-review of #3381) ONLY A DUE DEEP HISTORY HOLDS A SWITCH. One that failed, was shed or answered
+// partial (prefetch deepUnavailable) is not expected within any bound: holding for it is only delay before the same short
+// paint. The switch commits at once and the chart says so (useBarSnapshotBars `_historyUnavailable`, its first-paint note).
 /** Must a D/W/M switch hold the previous chart (the bounded daily prepare) before it can show `sym`?
  *  ⛔ D/W/M NEVER WAITS ON THE INTRADAY PREPARE, BUT IT MUST NOT BLANK EITHER. Measured on production: a daily
  *  symbol not yet in memory committed at once and tore the canvas down, 2 blank frames for a disk-cached name and

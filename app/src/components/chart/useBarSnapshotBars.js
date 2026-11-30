@@ -532,13 +532,36 @@ export function useBarSnapshotBars({
   // this page; the key's own subscribe starts that load), and the load's settle wakes the hold (network.subscribeSettled).
   // A key the lake does not carry, one already as deep, or a load that settled short (nothing more is coming) paints at
   // once; a load that never settles is the same bound as an empty key (TF_SWITCH_EMPTY_HOLD_MS).
+  // (follow-up of #3391, F1) ...and a lake load that FAILED is not one still coming: `lakeUnavailable` (network.lakeFailed)
+  // ends the hold, and the press paints at once with the chart's unavailable note (one note for both: `_historyUnavailable`)
   const _intraSwitch = _fromOtherTf && _intradayLike && !_hasOverride && !replayCutoff && Array.isArray(chosen) && chosen.length > 0
-  const _deepDue = useSyncExternalStore(
-    useCallback((cb) => (key && (_dateSwitch || _intraSwitch) && store.network?.subscribeSettled ? store.network.subscribeSettled(key, cb) : () => {}), [store, key, _dateSwitch, _intraSwitch]),
-    () => (key && _dateSwitch ? !!store.deepPending?.(key) : (key && _intraSwitch ? !!store.lakePending?.(key) : false)),
-    () => false,
+  const _pressShort = _dateSwitch || _intraSwitch
+  // (below, `_historyPartial`) a press whose hold ran out still short of the view: the key and the rows its view needs
+  const _shortPressRef = useRef(null)
+  const _shortArmed = !!key && _shortPressRef.current?.key === key
+  // ⛔ (re-review of #3381, b) ...AND ANY FIRST PAINT of a D/W/M key (a symbol switch, a mount), not only a timeframe press:
+  // short of the view while its deep history is unavailable (failed, shed, partial), it is never a silent short chart
+  const _paintedKeyRef = useRef(null)
+  const _firstDated = !!key && isDateTf(resolvedTf) && !_isCustomTf && !_hasOverride && !replayCutoff
+    && Array.isArray(chosen) && chosen === all && chosen.length > 0 && _paintedKeyRef.current !== key
+  const _deepWatch = _pressShort || _shortArmed || _firstDated
+  // the depth still to come, as one state: 'due' (more is coming), 'unavailable' (its read failed, was shed, or answered
+  // partial for now) or 'done' (joined, or nothing older exists). D/W/M: the deep history (deepPending / deepUnavailable);
+  // intraday, native or custom on its base key: the lake's depth (lakePending / lakeUnavailable, follow-up of #3391)
+  const _dated = isDateTf(resolvedTf) && !_isCustomTf
+  const _deepState = useSyncExternalStore(
+    useCallback((cb) => (key && _deepWatch && store.network?.subscribeSettled ? store.network.subscribeSettled(key, cb) : () => {}), [store, key, _deepWatch]),
+    () => {
+      if (!key || !_deepWatch) return 'done'
+      if (_dated) return store.deepPending?.(key) ? 'due' : store.deepUnavailable?.(key) ? 'unavailable' : 'done'
+      if (store.lakeUnavailable?.(key)) return 'unavailable'
+      return store.lakePending?.(key) ? 'due' : 'done'
+    },
+    () => 'done',
   )
-  const _viewShort = (_dateSwitch || _intraSwitch) && _deepDue && chosen.length < viewNeedOfSpan(_shownWidthOf(_chartRef))
+  const _deepDue = _deepState === 'due'
+  const _viewNeedRows = (_pressShort || _firstDated) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
+  const _viewShort = _pressShort && _deepDue && chosen.length < _viewNeedRows
   const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
     && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming || _viewShort) && !_settledEmpty
   useEffect(() => {
@@ -562,6 +585,25 @@ export function useBarSnapshotBars({
   // the gapped copy the hold was keeping off the screen
   const _behindExpired = _behindForming && _emptySwitchRef.current.key === key && _emptySwitchRef.current.done
   const bars = (_tfSwitchHold || _behindExpired) ? null : chosen
+  // ⛔⛔ (follow-up of #3380) A PRESS WHOSE HOLD RAN OUT STILL SHORT OF THE VIEW IS NEVER SHOWN AS COMPLETE. Past
+  // TF_SWITCH_EMPTY_HOLD_MS the held rows paint, but while they stay short of the view the press kept (`_viewNeedRows`) and
+  // the deep history is still due, the chart reports the press PENDING (`_historyPartial`: StockChart's `_tfPending`, the
+  // pressed timeframe's existing pending marker, ChartTfBar `data-pending` / aria-busy) until the deep rows land or the
+  // join settles. A join that settles with nothing more coming makes the short chart the truth: no marker. Remembered
+  // per key, as the press's need, because once the new timeframe paints it is no longer a switch (`_fromOtherTf`).
+  // ⛔⛔ (follow-up of #3381, F1) ...AND A DEEP HISTORY THAT FAILED IS NOT ONE THAT SETTLED. The full read failing or shed, or a
+  // partial answer the last word (its retry due), read deepPending false: the marker cleared and a still-short chart read
+  // as complete. Those end the busy state but leave an honest note (`_historyUnavailable`: the rows shown, StockChart's
+  // "history unavailable" note); only the join's "nothing more exists" (`done`) makes the short chart the truth.
+  // (counted in the rows the chart draws, `chosen`: a custom timeframe's are its resample, not its base key's rows)
+  if (((_pressShort && _deepState !== 'done') || (_firstDated && _deepState === 'unavailable')) && chosen.length < _viewNeedRows) _shortPressRef.current = { key, need: _viewNeedRows }
+  else if (_shortPressRef.current && (_shortPressRef.current.key !== key || _deepState === 'done' || !((Array.isArray(chosen) ? chosen.length : 0) < _shortPressRef.current.need))) _shortPressRef.current = null
+  const _shortShown = !!bars?.length && !!key && _shortPressRef.current?.key === key
+  const _historyPartial = _shortShown && _deepDue
+  const _historyUnavailable = _shortShown && _deepState === 'unavailable' ? bars.length : 0
+  // (what this chart has painted of a D/W/M key: its first paint is past; written after the commit, never in the render)
+  const _paintedKey = bars?.length && key ? key : null
+  useLayoutEffect(() => { if (_paintedKey) _paintedKeyRef.current = _paintedKey }, [_paintedKey])
   // (what this chart has SHOWN of a device copy, per key and view: see `_deviceRefused`). ⛔ Written after the commit, never
   // during the render (review of #2558, P4-L1): a render React throws away (a transition something else suspends, an
   // interrupted render) would otherwise mark a view as shown that never was, and the next render, possibly after the bucket
@@ -871,5 +913,6 @@ export function useBarSnapshotBars({
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch: false, _staleContext, _tfSwitchHold, _historyStaging,
+    _historyPartial, _historyUnavailable,
   }
 }
