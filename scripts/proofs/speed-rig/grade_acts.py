@@ -655,11 +655,19 @@ def g_reopen(a: dict) -> dict:
     flags = set(r.get('flags') or [])
     first = r.get('first')
     allShifts = [sh for sh in (a.get('shifts') or []) if sh.get('v', 0) > 0]
-    # (2026-11-29, trace 46325511210 item 4) a document watched N ms past its first paint is graded on THAT window: a
-    # shift after it is the rig's own next step (it switched the list's symbol at ~32 s), not the open's
+    # (review of #3331, F1) the window is cut at the FIRST RIG-DRIVEN STEP after the first paint (`rigActs`: the times the
+    # rig acted in this document), never at a time: a shift with no rig step before it is the PRODUCT's, however late.
+    # A rig step INSIDE the watched window is RIG_ACTED (the document was not left alone: never a pass). The shifts the
+    # cut drops are reported (shiftAreas.afterWindow).
     first0 = r.get('first')
-    if a.get('watchMs') and first0 is not None:
-        allShifts = [sh for sh in allShifts if sh.get('t', 0) <= first0 + a['watchMs']]
+    stamps = sorted(t for t in (a.get('rigActs') or []) if isinstance(t, (int, float)))
+    cut = next((t for t in stamps if first0 is not None and t >= first0), None)
+    if a.get('watchMs') and first0 is not None and any(first0 <= t <= first0 + a['watchMs'] for t in stamps):
+        flags.add('RIG_ACTED')
+    after_window = 0
+    if cut is not None:
+        after_window = sum(1 for sh in allShifts if isinstance(sh.get('t'), (int, float)) and sh['t'] > cut)
+        allShifts = [sh for sh in allShifts if not (isinstance(sh.get('t'), (int, float)) and sh['t'] > cut)]
     # (2026-11-29, the lead's ruling) a text leaf moved ONLY by its own text changing, with no other node moved in that entry
     # (`ownText`, the probe's): counted, never failed
     shifts = [sh for sh in allShifts if sh.get('ownText') is not True]
@@ -677,7 +685,11 @@ def g_reopen(a: dict) -> dict:
     def _area(sh):
         a = _areas(sh)
         return next((k for k in ('chart', 'board', 'toolbar') if k in a), 'page')
-    if any(_areas(sh) & {'chart', 'board'} and (first is None or sh.get('t', 0) >= first) for sh in shifts):
+    # (review of #3331) a shift with no time is never "before the paint": it is graded (it used to default to 0, unflagged)
+    def _after_paint(sh):
+        t = sh.get('t')
+        return first is None or not isinstance(t, (int, float)) or t >= first
+    if any(_areas(sh) & {'chart', 'board'} and _after_paint(sh) for sh in shifts):
         flags.add('CHART_SHIFT')
     # the toolbar at ANY time, before the first chart paint included (it paints first: its jump is seen)
     if any('toolbar' in _areas(sh) for sh in shifts):
@@ -688,6 +700,7 @@ def g_reopen(a: dict) -> dict:
         flags.add('SHORT_WATCH')
     r['shiftAreas'] = {k: sum(1 for sh in shifts if _area(sh) == k) for k in ('chart', 'board', 'toolbar', 'page')}
     r['shiftAreas']['ownText'] = sum(1 for sh in allShifts if sh.get('ownText') is True)
+    r['shiftAreas']['afterWindow'] = after_window
     if a.get('sub') == 'wrong member':
         snap = a.get('snapshot')
         if not isinstance(snap, dict):
@@ -887,6 +900,9 @@ def grade_dir(d: str) -> dict:
             continue
         try:
             rec = json.load(open(p, encoding='utf-8'))
+            # (review of #3331, F3) a DIAGNOSTIC pass (ACT-diag-*) records a log, not actions: labelled, never a problem
+            if n.startswith('ACT-diag-'):
+                continue
             problems.append(f"{n}: no actions recorded ({str(rec.get('error') or '')[:200]})")
         except (OSError, ValueError):
             problems.append(f'{n}: unreadable')
@@ -1079,15 +1095,21 @@ def self_check() -> None:
     assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.001, 'area': 'board', 'areas': ['board']}]})['flags']   # unknown: failed
     assert 'TOOLBAR_SHIFT' not in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.001, 'areas': ['toolbar'], 'ownText': True}]})['flags']
     assert not g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['flags']
-    assert g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['shiftAreas'] == {'chart': 0, 'board': 0, 'toolbar': 0, 'page': 1, 'ownText': 0}
+    assert g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['shiftAreas'] == {'chart': 0, 'board': 0, 'toolbar': 0, 'page': 1, 'ownText': 0, 'afterWindow': 0}
     # a document asked to be watched 30 s and watched less (or never painted) cannot pass
     assert 'SHORT_WATCH' in g_reopen({**ro, 'watchMs': 30000, 'watched': 12000})['flags']
     assert 'SHORT_WATCH' in g_reopen({**ro, 'watchMs': 30000, 'watched': None})['flags']
     assert 'SHORT_WATCH' not in g_reopen({**ro, 'watchMs': 30000, 'watched': 30400})['flags']
-    # a shift after the watched window is the rig's own next step: not graded
-    late = g_reopen({**ro, 'watchMs': 30000, 'watched': 30400, 'shifts': [{'t': 200 + 30000 + 1500, 'v': 0.01, 'areas': ['chart']}]})
-    assert 'CHART_SHIFT' not in late['flags'], late
-    assert 'CHART_SHIFT' in g_reopen({**ro, 'watchMs': 30000, 'watched': 30400, 'shifts': [{'t': 200 + 29000, 'v': 0.01, 'areas': ['chart']}]})['flags']
+    # (review of #3331, F1) no rig step: a shift past the watched window is still the product's
+    late = g_reopen({**ro, 'watchMs': 30000, 'watched': 30400, 'shifts': [{'t': 200 + 30000 + 200, 'v': 0.01, 'areas': ['chart']}]})
+    assert 'CHART_SHIFT' in late['flags'] and late['shiftAreas']['afterWindow'] == 0, late
+    # a rig step after the window cuts there: the shift after it is reported, not graded
+    cutr = g_reopen({**ro, 'watchMs': 30000, 'watched': 30400, 'rigActs': [200 + 30100], 'shifts': [{'t': 200 + 30300, 'v': 0.01, 'areas': ['chart']}]})
+    assert 'CHART_SHIFT' not in cutr['flags'] and cutr['shiftAreas']['afterWindow'] == 1 and 'RIG_ACTED' not in cutr['flags'], cutr
+    # a rig step INSIDE the window: never a pass
+    assert 'RIG_ACTED' in g_reopen({**ro, 'watchMs': 30000, 'watched': 30400, 'rigActs': [200 + 5000]})['flags']
+    # a shift with no time is graded (it used to default to 0, before the paint)
+    assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'v': 0.01, 'areas': ['chart']}]})['flags']
     wm = {**ro, 'sub': 'wrong member', 'firstUser': 'A', 'secondUser': 'B'}
     assert 'UNCHECKED' in g_reopen(wm)['flags']                                    # no product record: never a pass
     assert 'WRONG_MEMBER' in g_reopen({**wm, 'snapshot': {'renderedFor': 'A'}})['flags']

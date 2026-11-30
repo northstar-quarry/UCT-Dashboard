@@ -130,10 +130,11 @@ ACT_PASSES = [
     ("reopen-gc-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=3", "--reopen-trace=1", "--reopen-settle=gc"], 13, 0, True),
     # (2026-11-29, zero shifts) every document watched 30 s past its first chart paint (live updates, the countdown, the late
     # fields), each layout shift with the DOM change before it: CHART_SHIFT / TOOLBAR_SHIFT must be 0
-    ("reopen-shift-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=2", "--reopen-watch=30000", "--shift-cause=1", "--ladder-trace=1"], 13, 0, True),
-    # (2026-11-29, the flip's ladder reads) the two-chart arrows with the product's ladder log (#3332's opt-in diagnostic):
-    # which fit-signature part misses at a flip, per press
-    ("arrows-ladder-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1000", "--ladder-trace=1"], 13, 0, False),
+    ("reopen-shift-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=2", "--reopen-watch=30000", "--shift-cause=1"], 13, 0, True),
+    # (review of #3331, F3/F4) DIAGNOSTIC copies (ACT-diag-*): the product's opt-in ladder and group-symbol logs (#3332), never
+    # graded as the passes they copy; the graded reopen-shift pass above carries no diagnostic
+    ("diag-reopen-ladder-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=2", "--reopen-watch=30000", "--shift-cause=1", "--ladder-trace=1"], 13, 0, True),
+    ("diag-arrows-ladder-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1000", "--ladder-trace=1"], 13, 0, False),
     # (2026-11-29) the boot-garbage budget: the same opens, every allocated byte summed (grade_acts OPEN_ALLOC_MB); untimed
     ("openalloc-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2", "--open-alloc=1"], 13, 0, False),
     ("popup", ["--tf=D", "--pattern=popup", "--act-n=4"], 13, 0, False),
