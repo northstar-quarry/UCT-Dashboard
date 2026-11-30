@@ -139,6 +139,7 @@ import { ThinVolumeSeries } from '../thinVolumeSeries'
 import { isRthBar } from '../barTime'
 import { windowedPoints, firstIndexAtOrAfter, PLOT_WINDOW_STEP } from './plotWindow'
 import { FIRST_PAINT_MAX } from '../../../utils/barsBackfill'
+import { lwcSafeData } from '../renderPlan'
 
 /** The script a document's run half runs (`compute.runtimeObjects.source`, as `nativeRegistry.js::withRunHalf`
  *  reads it), or null. */
@@ -1362,7 +1363,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
 
   function applySeriesData(series, points, from, sym = passSym) {
     pendingData.delete(series)
-    attempt(() => series.setData(points))
+    attempt(() => series.setData(lwcSafeData(points)))   // (never a null value: renderPlan.lwcSafeData)
     if (typeof onSeriesSet === 'function') { try { onSeriesSet(series) } catch { /* the chart's own */ } }
     drawnFrom.set(series, from)
     drawnSym.set(series, sym)
@@ -3685,7 +3686,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             rs = made.ok ? made.value : null
           }
           if (!rs) continue
-          if (!same) attempt(() => rs.setData(wanted[k]))
+          if (!same) attempt(() => rs.setData(lwcSafeData(wanted[k])))
           runSeries.push(rs)
           runData.push(wanted[k])
         }

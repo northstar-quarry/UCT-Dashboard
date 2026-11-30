@@ -1,5 +1,31 @@
 import { describe, it, expect } from 'vitest'
-import { barsRenderPlan, seriesSig, appendSeriesOps, MAX_APPEND_ROWS } from './renderPlan'
+import { barsRenderPlan, seriesSig, appendSeriesOps, MAX_APPEND_ROWS, lwcSafePoint, lwcSafeData } from './renderPlan'
+
+// (2026-11-30, rig run 46490868788: "Value is null" thrown inside the library's Line renderer, production)
+describe('lwcSafePoint / lwcSafeData: nothing undrawable reaches the library', () => {
+  it('a line point with a null / undefined / NaN / Infinity value becomes whitespace ({time} only)', () => {
+    for (const v of [null, undefined, NaN, Infinity, '1']) {
+      expect(lwcSafePoint({ time: 5, value: v, color: 'red' })).toEqual({ time: 5 })
+    }
+    expect(lwcSafePoint({ time: 5, open: 1, high: 2, low: null, close: 1 })).toEqual({ time: 5 })
+  })
+  it('a drawable point and whitespace pass through as the same object', () => {
+    const ok = { time: 5, value: 1.5 }, ws = { time: 6 }, bar = { time: 7, open: 1, high: 2, low: 0.5, close: 1.2 }
+    expect(lwcSafePoint(ok)).toBe(ok)
+    expect(lwcSafePoint(ws)).toBe(ws)
+    expect(lwcSafePoint(bar)).toBe(bar)
+  })
+  it('an array: the same array when clean, else a copy with only the bad points replaced', () => {
+    const clean = [{ time: 1, value: 1 }, { time: 2 }, { time: 3, value: 3 }]
+    expect(lwcSafeData(clean)).toBe(clean)
+    const dirty = [{ time: 1, value: 1 }, { time: 2, value: null }, { time: 3, value: 3 }]
+    const out = lwcSafeData(dirty)
+    expect(out).not.toBe(dirty)
+    expect(out).toEqual([{ time: 1, value: 1 }, { time: 2 }, { time: 3, value: 3 }])
+    expect(out[0]).toBe(dirty[0])
+    expect(dirty[1]).toEqual({ time: 2, value: null })   // the caller's array is not changed
+  })
+})
 
 // A tiny bar factory. Bars are {t,o,h,l,c,v}; intraday t is unix seconds,
 // daily t is an ISO string — the planner must treat t as an opaque key either way.

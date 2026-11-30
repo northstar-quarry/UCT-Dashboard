@@ -183,3 +183,30 @@ export function seriesSig(data, extra = '') {
     extra,
   ].join('|')
 }
+
+// ⛔ (2026-11-30, rig run 46490868788: six lightweight-charts page errors "Value is null" in a Line renderer, production)
+// A POINT THE LIBRARY CANNOT DRAW IS NEVER HANDED TO IT. A line point is `{time, value}` with a finite value, a bar point
+// has finite open/high/low/close, and anything else is whitespace: `{time}` alone. `{time, value: null}` (an average or
+// indicator with no value yet, mis-shaped) is accepted by setData/update and throws later, inside the library's draw.
+const _fin = (x) => typeof x === 'number' && Number.isFinite(x)
+function _undrawable(p) {
+  if (!p || typeof p !== 'object') return false
+  if ('value' in p) return !_fin(p.value)
+  if ('open' in p || 'close' in p) return !(_fin(p.open) && _fin(p.high) && _fin(p.low) && _fin(p.close))
+  return false
+}
+/** The point as the library may take it: itself, or `{time}` (whitespace) when its value is not a finite number. */
+export function lwcSafePoint(p) {
+  return _undrawable(p) ? { time: p.time } : p
+}
+/** The array as the library may take it: the SAME array when every point is drawable, else a copy with the undrawable
+ *  points turned into whitespace. */
+export function lwcSafeData(data) {
+  if (!Array.isArray(data)) return data
+  let i = 0
+  while (i < data.length && !_undrawable(data[i])) i++
+  if (i === data.length) return data
+  const out = data.slice()
+  for (; i < out.length; i++) if (_undrawable(out[i])) out[i] = { time: out[i].time }
+  return out
+}
