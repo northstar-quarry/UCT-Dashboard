@@ -42,8 +42,9 @@ NIGHTLY_DAYS = 14
 PROOF_TOL = 0.02
 #: pages of the vendor's daily answer one proof may read (50k bars a page: decades of daily)
 MAX_PROOF_PAGES = 5
-#: the share of the REWRITTEN daily rows the vendor's adjusted daily must answer for (the rest: listing gaps, holidays)
-PROOF_COVERAGE = 0.95
+#: (review C1) rewritten rows inside [vendor_first, vendor_last] the vendor may leave unanswered (a holiday row); more
+#: refuses the symbol. Rows before vendor_first are never rewritten (`pre_vendor_kept`).
+MAX_UNCOVERED = 5
 _FEED_CHUNK_DAYS = 90
 
 _state: dict = {"plan": None, "run": None, "running": False, "started_at": None, "finished_at": None}
@@ -169,6 +170,18 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=N
     except Exception as e:  # noqa: BLE001
         out.update(status="vendor-error", error=type(e).__name__)
         return out
+    # ⛔ (review C1 of #3424) rows OLDER than the vendor's first daily bar (pre-vendor, Yahoo or graft history, possibly
+    # already adjusted) cannot be proven: they are EXCLUDED from the rewrite (left as stored) and listed.
+    vendor_first = min(v) if v else None
+    if vendor_first is not None:
+        pre = [b for b in d["rows"] if int(b["t"]) < vendor_first]
+        if pre:
+            out["pre_vendor_kept"] = len(pre)
+            d = plans["D"] = {**d, "rows": [b for b in d["rows"] if int(b["t"]) >= vendor_first]}
+            for tf in ("W", "M"):
+                plans[tf] = {**plans[tf], "rows": [b for b in plans[tf]["rows"] if int(b["t"]) >= vendor_first]}
+            for tf in plans:
+                out["tfs"][tf]["rows"] = len(plans[tf]["rows"])
     post = {int(b["t"]): float(b["c"]) for b in d["rows"]}
     facs = [f for f in _factors(splits) if abs(f - 1.0) > 1e-9]
     raw_now, bad_after, compared, covered = 0, 0, 0, 0
@@ -186,13 +199,13 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=N
         if abs(after - 1.0) > PROOF_TOL:
             bad_after += 1
     out["proof"] = {"compared": compared, "raw_now": raw_now, "off_after": bad_after,
-                    "rewritten": len(post), "rewritten_compared": covered}
+                    "rewritten": len(post), "rewritten_compared": covered, "vendor_first": vendor_first}
     if not d["rows"]:
         out["status"] = "undetected" if raw_now else "clean"
     elif bad_after:
         out["status"] = "unproven"
-    elif covered < PROOF_COVERAGE * len(post):
-        out["status"] = "unproven-coverage"          # the vendor did not answer for enough of the rewritten rows
+    elif len(post) - covered > MAX_UNCOVERED:
+        out["status"] = "unproven-coverage"          # more rewritten rows the vendor does not answer for than a holiday
     else:
         out["status"] = "ok"
     # (review of #3411, F1) W and M are written only when THEIR post-image matches the vendor's adjusted week/month
