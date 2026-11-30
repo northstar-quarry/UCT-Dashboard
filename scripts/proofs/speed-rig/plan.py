@@ -216,6 +216,13 @@ ACT_PASSES = [
     # (--one-run=B), run beside the A-side passes in other lanes; the QQQ trace on B
     *[(f"live-{s}-B", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=900000", f"--live-sym={s}", "--one-run=B", "--run-timeout-s=1500",
                        *(["--live-trace-ms=60000"] if s == "QQQ" else [])], 13, 0, True) for s in ("QQQ", "AAPL")],
+    # (2026-11-30, the lead: the probe may inflate receive->paint; the tail is GC) the NOON set, all on one side at once: QQQ with
+    # the probe ON and OFF (--no-paint-probe + --live-probe=0), each with a 60 s trace (CPU profiler on); AAPL with 60 s of
+    # allocation sampling
+    *[(name, ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=900000", f"--live-sym={sym}", "--one-run=1", "--run-timeout-s=1500", *extra], 13, 0, True)
+      for name, sym, extra in (("live-QQQ-pon-tr", "QQQ", ["--live-trace-ms=60000"]),
+                               ("live-QQQ-poff-tr", "QQQ", ["--live-trace-ms=60000", "--no-paint-probe=1", "--live-probe=0"]),
+                               ("live-AAPL-heap", "AAPL", ["--live-heap-ms=60000"]))],
     # (2026-11-30, the lead) THE CLOSE: 15:45-16:05 ET (20:44:30-21:06Z), the board default and fully zoomed out, the server's
     # latency instruments on (--live-lat: sent_ms / ingest_ms per frame); a run that starts after the window takes 10 s
     # (--live-end-at), so each pass's artifact lands minutes after the close

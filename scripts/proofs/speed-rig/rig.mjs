@@ -279,7 +279,9 @@ const LIGHT_SAMPLER = arg('light-sampler', '') === '1'
 // --pixels=1: THE PRESENTATION STAMP (the canary agent's pixels_both, uct-desktop pixels-both e2de491, copied
 // verbatim: paint-probe.js at document start, F.arm0 / F.take / F.startBusy / PP.onPresent and the Event Timing
 // observer in the sampler). Scored by pixels/pixels_score.mjs with the canary's scoreSwitch.
-const PIXELS = arg('pixels', '') === '1'
+// (2026-11-30, the lead: the rig's own rAF wrapper may inflate receive->paint) --no-paint-probe=1 wins over the common --pixels=1:
+// paint-probe.js (which wraps requestAnimationFrame) is not injected, so a pass measures the page WITHOUT the probe
+const PIXELS = arg('pixels', '') === '1' && arg('no-paint-probe', '') !== '1'
 const CHEAP_SAMPLER = arg('cheap-sampler', '') === '1' || LIGHT_SAMPLER
 const PIXELS_JS = "  // ── the presentation stamp's per-flip state (paint-probe.js records every chart paint and when it was presented)\n  const PP = window.__paintProbe || null;\n  F.evt = []; F.busy = []; F.gen = 0; F.pp0 = 0; F.arm = null;\n  // Event Timing: the input's own first presentation (a cross-check: the charts cannot be on screen before it)\n  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) { if (F.evt.length < 200 && (e.name === 'keydown' || e.name === 'keyup' || e.name === 'click' || e.name === 'pointerdown')) F.evt.push({ n: e.name, s: e.startTime, ps: e.processingStart, pe: e.processingEnd, d: e.duration }) } }).observe({ type: 'event', durationThreshold: 16, buffered: false }) } catch (e) {}\n  // THE POST-PAINT BUDGET: once every linked chart has PRESENTED the new symbol, a message-channel ping runs for\n  // 1 s (or until the next key): any gap over 8 ms between its turns is the main thread busy that long.\n  F.startBusy = (from, gen) => { try { const ch = new MessageChannel(); let last = performance.now(); const end = from + 1000; ch.port1.onmessage = () => { const now = performance.now(); if (now - last > 8 && F.busy.length < 500) F.busy.push({ s: Math.round(last * 10) / 10, d: Math.round((now - last) * 10) / 10 }); last = now; if (now < end && F.gen === gen) ch.port2.postMessage(0); else { ch.port1.close(); F.busyEnd = now } }; F.busyFrom = from; ch.port2.postMessage(0) } catch (e) {} };\n  const idsOf = () => [F.chart, F.chart2, F.chart3].filter(Boolean);\n  const newest = (id) => { try { const nb = window.__uctChartDebug[id].newestBar(); return nb ? { time: nb.time, close: nb.close } : { time: null, close: null } } catch (e) { return { time: null, close: null } } };\n  F.arm0 = () => { F.gen++; F.busy = []; F.evt = []; F.busyFrom = null; F.busyEnd = null; F.pp0 = PP ? PP.paints.length : 0; const need = {}; for (const id of idsOf()) need[id] = newest(id); const gen = F.gen; F.arm = { gen, need, found: {}, presented: {}, done: false, key: () => (F.gen === gen && F.keys.length ? F.keys[0] : Infinity) }; if (PP) PP.armed = F.arm };\n  F.take = () => { const finals = {}; for (const id of idsOf()) finals[id] = newest(id); if (PP && PP.armed === F.arm) PP.armed = null; return { paints: PP ? PP.paints.slice(F.pp0) : null, evt: F.evt.slice(), busy: F.busy.slice(), busyFrom: F.busyFrom, busyEnd: F.busyEnd, finals } };\n  if (PP) PP.onComplete = (p) => { const A = F.arm; if (!A || A.gen !== F.gen || A.done || !p.first || A.found[p.w] !== p) return; A.presented[p.w] = p.complete; if (Object.keys(A.presented).length === Object.keys(A.need).length) { A.done = true; F.startBusy(Math.max(...Object.values(A.presented)), A.gen) } };\n"
 const SAMPLER = `(()=>{
@@ -460,6 +462,17 @@ let originalVersion = null
 let exitCode = 0
 try {
   const { c, run, waitFor, charts } = app
+  // (2026-11-30, the lead) EVERY script the rig puts in the page names itself: a trace or profile then attributes the probe's
+  // own work to rig-probe.js instead of an anonymous wrapper
+  {
+    const send0 = c.send.bind(c)
+    const TAG = '\n//# sourceURL=rig-probe.js'
+    c.send = (method, params) => {
+      if (method === 'Runtime.evaluate' && params && typeof params.expression === 'string' && !params.expression.includes('sourceURL=')) params = { ...params, expression: params.expression + TAG }
+      else if (method === 'Page.addScriptToEvaluateOnNewDocument' && params && typeof params.source === 'string' && !params.source.includes('sourceURL=')) params = { ...params, source: params.source + TAG }
+      return send0(method, params)
+    }
+  }
   if (!HEADLESS) app.placeMainWindow(D.x, D.y, D.w, D.h)
   out.headless = HEADLESS
   out.labels = await labelsNow(run)

@@ -1086,9 +1086,12 @@ export async function runActs(ctx) {
     // bar and the one before it (the debug handle's renderedTail(2): exactly what the series draws), sampled on a timer, kept
     // only when it changed. renderedTail copies the series (series.data()), so it is never read per frame
     const OHLC_MS = Number(arg('live-ohlc-ms', '500'))
-    if (OHLC_MS > 0) await run(`(()=>{window.__liveOhlc=[];const ids=${JSON.stringify(ids)};const last={};clearInterval(window.__liveOhlcT);window.__liveOhlcT=setInterval(()=>{const D=window.__uctChartDebug||{};for(const id of ids){const h=D[id];if(!h||!h.renderedTail)continue;let r=null;try{r=h.renderedTail(2)}catch(e){}const j=JSON.stringify(r);if(j===last[id])continue;last[id]=j;if(window.__liveOhlc.length<60000)window.__liveOhlc.push({t:Math.round(performance.now()),w:Date.now(),id,r})}},${OHLC_MS});return true})()`)
-    await run(`window.__act.start(${JSON.stringify({ ids })})`)
-    const from = await run('window.__act.mark()')
+    // --live-probe=0 (2026-11-30): no action sampler, no shown-candle sampler: the page runs with only the stream hook (paint
+    // timing then comes from the trace: receive -> the commit of the next frame); pair it with --no-paint-probe=1
+    const LIVE_PROBE = arg('live-probe', '1') !== '0'
+    if (OHLC_MS > 0 && LIVE_PROBE) await run(`(()=>{window.__liveOhlc=[];const ids=${JSON.stringify(ids)};const last={};clearInterval(window.__liveOhlcT);window.__liveOhlcT=setInterval(()=>{const D=window.__uctChartDebug||{};for(const id of ids){const h=D[id];if(!h||!h.renderedTail)continue;let r=null;try{r=h.renderedTail(2)}catch(e){}const j=JSON.stringify(r);if(j===last[id])continue;last[id]=j;if(window.__liveOhlc.length<60000)window.__liveOhlc.push({t:Math.round(performance.now()),w:Date.now(),id,r})}},${OHLC_MS});return true})()`)
+    if (LIVE_PROBE) await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    const from = LIVE_PROBE ? await run('window.__act.mark()') : await run('performance.now()')
     const t0 = Date.now()
     const checks = []
     // --live-synthetic=N: N synthetic trade ticks on the charted symbol, 400 ms apart, each a new price (0.1-0.5% off the
@@ -1105,14 +1108,14 @@ export async function runActs(ctx) {
     const CHUNK = Number(arg('live-chunk-ms', '300000'))
     let cFrom = from, cStart = Date.now(), part = 0
     const flushChunk = async (last) => {
-      const got = await run(`window.__act.take(${cFrom})`)
+      const got = LIVE_PROBE ? await run(`window.__act.take(${cFrom})`) : { frames: [] }
       const msgs = await run('(window.__liveHook&&window.__liveHook.msgs.splice(0))||null')
       const long = await run('(window.__liveLong||[]).splice(0)')
       const ohlc = await run('(window.__liveOhlc||[]).splice(0)').catch(() => null)
       acts.push({ i: ai++, kind, sub: `live part ${part} ${Math.round((Date.now() - cStart) / 1000)} s`, from: cFrom, wallStart: cStart, ...got, msgs, checks: checks.splice(0), long, ohlc, hooked: msgs != null })
       flush()
       part += 1
-      if (!last) { cFrom = await run('window.__act.mark()'); cStart = Date.now() }
+      if (!last) { cFrom = LIVE_PROBE ? await run('window.__act.mark()') : await run('performance.now()'); cStart = Date.now() }
     }
     // --live-trace-ms=N (2026-11-30, the lead: what sits between the SSE message and the paint) a Chromium trace of N ms of live
     // ticks, from --live-trace-at-ms (60 s) into the window: tasks, V8 samples, user timing, frames, input/latency, scheduler.
@@ -1121,11 +1124,25 @@ export async function runActs(ctx) {
     const TRACE_AT = Number(arg('live-trace-at-ms', '60000'))
     let traceOn = false, traceDone = TRACE_MS <= 0
     const LIVE_TRACE_CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.frame',
-      'toplevel', 'v8.execute', 'blink.user_timing', 'disabled-by-default-v8.cpu_profiler', 'latencyInfo', 'scheduler', 'renderer.scheduler', 'cc', 'viz', 'blink', 'loading']
+      'toplevel', 'v8', 'v8.execute', 'blink.user_timing', 'disabled-by-default-v8.cpu_profiler', 'disabled-by-default-v8.cpu_profiler.hires',
+      'v8.gc', 'disabled-by-default-v8.gc', 'latencyInfo', 'scheduler', 'renderer.scheduler', 'cc', 'viz', 'blink', 'loading']
+    // --live-heap-ms=N (2026-11-30, the lead: the tail is GC; who allocates?) N ms of allocation SAMPLING (HeapProfiler) from
+    // --live-heap-at-ms (60 s) into the window, written beside the record as <out>.liveheap.json (the sampling profile)
+    const HEAP_MS = Number(arg('live-heap-ms', '0'))
+    const HEAP_AT = Number(arg('live-heap-at-ms', '60000'))
+    let heapOn = false, heapDone = HEAP_MS <= 0, heapT = 0
     while (Date.now() - t0 < msEff) {
       await sleep(5000)
       if (!traceDone && !traceOn && Date.now() - t0 >= TRACE_AT) { out.acts.liveTraceAlign = await traceStart(LIVE_TRACE_CATS); out.acts.liveTraceWall = Date.now(); traceOn = true }
       if (traceOn && Date.now() - out.acts.liveTraceWall >= TRACE_MS) { await traceStop('live'); traceOn = false; traceDone = true }
+      if (!heapDone && !heapOn && Date.now() - t0 >= HEAP_AT) {
+        await c.send('HeapProfiler.enable'); await c.send('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true })
+        heapOn = true; heapT = Date.now(); out.acts.liveHeapAt = heapT
+      }
+      if (heapOn && Date.now() - heapT >= HEAP_MS) {
+        const { profile } = await c.send('HeapProfiler.stopSampling'); heapOn = false; heapDone = true
+        writeFileSync(OUT.replace(/\.json$/, '') + '.liveheap.json', JSON.stringify(profile)); out.acts.liveHeapMs = Date.now() - heapT
+      }
       if (Date.now() - cStart >= CHUNK && Date.now() - t0 < msEff - 5000) await flushChunk(false)
       // the chart's developing close against the 1m API's forming bar, every 5 s
       checks.push(await run(`(async()=>{const o={t:Math.round(performance.now()),wall:Math.round(Date.now()/1000)};for(const id of ${JSON.stringify(ids)}){const r0=window.__act.read(id);if(!r0)continue;try{const r=await fetch('/api/bars/'+encodeURIComponent(r0.hs)+'?tf=1&bars=2&session=rth',{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=(j&&!Array.isArray(j)&&j.developing)||a[a.length-1];o[id]={sym:r0.hs,chart:r0.nb,api:x?[window.__act.tnum(x.t!=null?x.t:x.time),x.c!=null?x.c:x.close]:null,dev:!!(j&&!Array.isArray(j)&&j.developing)}}catch(e){o[id]={error:String(e).slice(0,60)}}}return o})()`))
