@@ -75,6 +75,10 @@ def passes() -> list[dict]:
     # lane's case: a press within the post-paint tasks of the one before)
     add("COV-zo-m1-fast", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=200", "--zoom-out-max=1", *J],
         13, 0, "arrows", "m1", "zo")
+    # (2026-11-29, the flip's ladder reads) the default arrows on the two-chart board with the product's ladder log (#3332's
+    # opt-in diagnostic): which signature part misses at a flip, per press
+    add("COV-def-m1-arrows-ladder", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1000",
+                                     "--ladder-trace=1", *J], 13, 0, "arrows", "m1", "def")
     # (review of #3052) the default arrows with a KEPT board ticking behind the board pressed on (tab B visited first)
     add("COV-def-kept-arrows", [f"--board={BOARDS_DIR}/test-board.json", f"--tab-b={BOARDS_DIR}/tc2000-board.json", "--tab-b-ids=own",
                                 "--kept-tab=1", "--pattern=down", "--flips=12", "--dwell=1000", *J], 13, 0, "arrows", "kept", "def")
