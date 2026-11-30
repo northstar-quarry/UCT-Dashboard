@@ -29,12 +29,14 @@ on:
     branches-ignore: ['gh-readonly-queue/**']
     paths:
       - 'api/serve_dual.py'
+      - 'api/services/shared_rate_store.py'
       - 'tests/test_serve_dual.py'
       - 'Dockerfile.web'
       - '.github/workflows/web-start.yml'
   pull_request:
     paths:
       - 'api/serve_dual.py'
+      - 'api/services/shared_rate_store.py'
       - 'tests/test_serve_dual.py'
       - 'Dockerfile.web'
       - '.github/workflows/web-start.yml'
@@ -55,8 +57,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install the two packages the module needs
-        run: python -m pip install --quiet 'uvicorn==0.41.0' 'pytest==8.3.4'
+      - name: Install the packages the module needs
+        run: python -m pip install --quiet 'uvicorn==0.41.0' 'pytest==8.3.4' 'slowapi==0.1.9'  # slowapi brings limits: serve_dual's shared rate table imports limits.storage
       - name: This runner can prove it
         # The proof is vacuous if the IPv6 cases are skipped, so a runner with no IPv6
         # loopback FAILS here instead of skipping them.
