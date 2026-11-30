@@ -155,7 +155,9 @@ export function boardHiddenNow(vis) {
 /** The pause gate of an adaptive frame loop on this board (adaptiveFrameLoop.js `gate`), or null (no layer handle). */
 export function boardLoopGate(vis) {
   if (!vis || !vis.layer || typeof vis.subscribe !== 'function') return null
-  return { paused: () => boardHiddenNow(vis), subscribe: vis.subscribe }
+  // (review of #3339, F3) `preparable`: a hidden handle about to be shown, the double buffer's slot (a CURRENT layer, its
+  // bars kept forwarded), may be placed while hidden; a kept board's is not (a live tape would wake them all constantly)
+  return { paused: () => boardHiddenNow(vis), subscribe: vis.subscribe, preparable: () => !!vis.current && !vis.kept }
 }
 
 /** The LAYER handle of the board this component sits on, or null (no handle, or the <Activity> mode's). Stable per

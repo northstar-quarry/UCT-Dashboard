@@ -31,6 +31,8 @@
 import { afterPaint as _afterPaint } from '../../utils/afterPaint'
 
 export const PREPARE_TRIES = 4
+// (review of #3339, F3) one hidden placement pass per loop at most this often: a live tape wakes hidden charts constantly
+export const PREPARE_MIN_GAP_MS = 500
 
 // ⭐ (2026-11-29, the wheel's late arrival, traced) A HOVER MUST NOT LEAVE A FRAME LOOP RUNNING. While a page keeps
 // frames coming, Chromium aligns its input to them: the browser forwards a wheel at the next BeginFrame and the main
@@ -79,6 +81,8 @@ export function createAdaptiveFrameLoop({
   idleIntervalMs = IDLE_INTERVAL_MS,
   gate = null,
   afterPaint = _afterPaint,
+  now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
+  docHidden = () => typeof document !== 'undefined' && document.hidden === true,
 }) {
   let frameId = null
   let timerId = null
@@ -94,6 +98,9 @@ export function createAdaptiveFrameLoop({
   let prepared = false
   let preparing = false
   let prepGen = 0
+  let lastPrepAt = -Infinity
+  // (review F3) only a handle about to be shown is prepared (the double buffer's hidden slot: `gate.preparable()`)
+  const mayPrepare = () => { try { return !!(gate && typeof gate.preparable === 'function' && gate.preparable()) } catch { return false } }
 
   const clearPending = () => {
     if (frameId !== null) { caf(frameId); frameId = null }
@@ -114,31 +121,32 @@ export function createAdaptiveFrameLoop({
     idle = false
     clearPending()
     prepGen++; preparing = false
-    if (prepared) {
+    if (prepared && !docHidden()) {
       // placed while hidden: the first painted frame already shows it; measure again only after that frame
       prepared = false
-      let gone = false
       const g = prepGen
-      afterPaint(() => { if (!gone && !stopped && !parked && g === prepGen && frameId === null && timerId === null) run() })
-      frameId = null
-      timerId = null
+      afterPaint(() => { if (!stopped && !parked && g === prepGen && frameId === null && timerId === null) run() })
       return
     }
+    prepared = false
     frameId = raf(run)
   }
   // a parked loop's one placement pass, after a paint (retried while the tick is still settling)
-  const prepare = (tries) => {
-    if (stopped || !parked) { preparing = false; return }
+  const prepare = (tries, prevSig) => {
+    if (stopped || !parked || docHidden()) { preparing = false; return }
     let sig = null
     try { sig = tick() } catch { sig = null }
-    if (sig === null && tries > 1) {
+    lastPrepAt = now()
+    // (review F2) settled = the same non-null signature twice in a row, as the visible loop asks before it idles
+    if (sig !== null && sig === prevSig) { preparing = false; lastSig = sig; prepared = true; return }
+    if (tries > 1) {
       const g = prepGen
-      afterPaint(() => { if (g === prepGen) prepare(tries - 1) })
+      afterPaint(() => { if (g === prepGen) prepare(tries - 1, sig) })
       return
     }
     preparing = false
     lastSig = sig
-    prepared = sig !== null
+    prepared = false
   }
 
   const schedule = () => {
@@ -205,12 +213,15 @@ export function createAdaptiveFrameLoop({
     wake() {
       if (stopped) return
       if (parked) {
-        // the hidden chart changed: its placement is stale until one pass after a paint places it again
+        // the hidden chart changed: its placement is stale until a pass after a paint places it again
         prepared = false
-        if (!preparing) {
+        if (!preparing && mayPrepare() && !docHidden()) {
           preparing = true
           const g = ++prepGen
-          afterPaint(() => { if (g === prepGen) prepare(PREPARE_TRIES) })
+          const go = () => { if (g === prepGen) prepare(PREPARE_TRIES, undefined) }
+          const wait = lastPrepAt + PREPARE_MIN_GAP_MS - now()
+          if (wait > 0) setTimer(() => afterPaint(go), wait)
+          else afterPaint(go)
         }
         return
       }
@@ -231,5 +242,9 @@ export function createAdaptiveFrameLoop({
       dropGate()
     },
     isIdle: () => idle,
+    /** (review of #3339, F1) the chart committed or swapped a series: a placement made while hidden is stale. */
+    invalidate() { prepared = false },
+    /** (tests) a hidden placement is trusted now */
+    isPrepared: () => prepared,
   }
 }
