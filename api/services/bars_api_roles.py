@@ -686,6 +686,9 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             from api.services import reseal_backfill
             return self._reply(200, {"plan": reseal_backfill.plan(), "status": reseal_backfill.status(),
                                      "reconcile_plan": reseal_backfill.last_reconcile_plan()})
+        if path == "/internal/split-repair":
+            from api.services import split_repair_sweep
+            return self._reply(200, split_repair_sweep.status())
         if path == "/internal/split-heal":
             from api.services import split_heal_driver
             return self._reply(200, split_heal_driver.status())
@@ -747,6 +750,17 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             if path.endswith("/plan-reconcile"):   # READ-ONLY, background: what the reconcile would do
                 return self._reply(200, reseal_backfill.start_reconcile_plan(limit=limit if limit > 0 else None))
             return self._reply(200, reseal_backfill.start(limit=limit if limit > 0 else None))
+        if path in ("/internal/split-repair/plan", "/internal/split-repair/start"):
+            from urllib.parse import parse_qs, urlsplit
+            from api.services import split_repair_sweep
+            q = parse_qs(urlsplit(self.path).query)
+            syms = [s.strip().upper() for s in (q.get("symbols") or [""])[0].split(",") if s.strip()]
+            try:
+                limit = int((q.get("limit") or ["0"])[0])
+            except ValueError:
+                return self._reply(400, {"detail": "bad limit"})
+            fn = split_repair_sweep.start_plan if path.endswith("/plan") else split_repair_sweep.start
+            return self._reply(200, fn(syms or None, limit if limit > 0 else None))
         if path in ("/internal/split-heal/plan", "/internal/split-heal/start"):
             from urllib.parse import parse_qs, urlsplit
             from api.services import split_heal_driver
