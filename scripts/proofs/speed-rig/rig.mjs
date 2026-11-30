@@ -623,6 +623,23 @@ try {
       c.send('Fetch.continueResponse', { requestId }).catch(() => {})
     })
   }
+  // --live-lat=1 (2026-11-30, the live close) the page's bars stream is opened with `lat=1`: the server then adds its latency
+  // instruments (sent_ms, ingest_ms) to every frame, so a live pass reads server send -> client receive per event
+  const LIVE_LAT = arg('live-lat', '') === '1'
+  const latOwns = (url) => {
+    if (!LIVE_LAT) return false
+    try { const u = new URL(url); return u.pathname === '/api/stream/bars' && !u.searchParams.has('lat') } catch { return false }
+  }
+  if (LIVE_LAT) {
+    out.liveLat = 0
+    c.on((m) => {
+      if (m.method !== 'Fetch.requestPaused' || m.params.responseStatusCode !== undefined || !latOwns(m.params.request.url)) return
+      const u = new URL(m.params.request.url)
+      u.searchParams.set('lat', '1')
+      out.liveLat += 1
+      c.send('Fetch.continueRequest', { requestId: m.params.requestId, url: u.toString() }).catch(() => {})
+    })
+  }
   // --log-basis=1 (2026-11-30, the lead: the reducer's verdict on real flows) every JS chunk served from --dist that holds the
   // bar store's local-copy judgement (`{unproven, verdict, proven} = judge(localRows, rows, adj)`: its property names survive
   // minification) is patched to log each verdict to globalThis.__uctBasisLog (time, verdict, proven, the local rows' and the
@@ -690,7 +707,7 @@ try {
     distOwns = ({ request, resourceType }) => {
       try { const u = new URL(request.url); return u.origin === origin && (u.pathname.startsWith('/assets/') || (resourceType === 'Document' && !u.pathname.startsWith('/api/'))) } catch { return false }
     }
-    await c.send('Fetch.enable', { patterns: [...distPatterns, ...(DELAY_BARS > 0 || FORCE_FULL.length ? [{ urlPattern: '*/api/bars/*' }] : []), ...(STAMP_BASIS.length || BUMP_HISTORY.length ? [{ urlPattern: '*/api/bars/*', requestStage: 'Response' }] : []), ...(replay ? replay.patterns : [])] })
+    await c.send('Fetch.enable', { patterns: [...distPatterns, ...(DELAY_BARS > 0 || FORCE_FULL.length ? [{ urlPattern: '*/api/bars/*' }] : []), ...(STAMP_BASIS.length || BUMP_HISTORY.length ? [{ urlPattern: '*/api/bars/*', requestStage: 'Response' }] : []), ...(LIVE_LAT ? [{ urlPattern: '*/api/stream/bars*', requestStage: 'Request' }] : []), ...(replay ? replay.patterns : [])] })
     const answer = (requestId, type, b64, cacheControl) => c.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: type }, { name: 'Cache-Control', value: cacheControl }, { name: 'Access-Control-Allow-Origin', value: '*' }], body: b64 }).catch(() => {})
     c.on((m) => {
       if (m.method !== 'Fetch.requestPaused') return
@@ -700,6 +717,7 @@ try {
       if (DELAY_BARS > 0 && u.pathname.startsWith('/api/bars/')) return    // the --delay-bars handler owns these
       if (forceOwns(request.url)) return    // the --force-full handler owns these
       if (barsAtResponse(m.params)) return    // the --stamp-basis handler owns bars answers
+      if (latOwns(request.url)) return    // the --live-lat handler sends these on, with lat=1
       if (isoOwns(u.pathname) && !distOwns(m.params)) return    // the --isolate=browser handler owns these
       if (u.pathname.startsWith('/assets/')) {
         const a = ASSETS.get(decodeURIComponent(u.pathname))
@@ -940,6 +958,7 @@ try {
       { urlPattern: `${origin}/api/workspace/doc*`, requestStage: 'Request' },
       ...(FORCE_FULL.length ? [{ urlPattern: `${origin}/api/bars/*`, requestStage: 'Request' }] : []),   // (--force-full) the forced bars requests
       ...(STAMP_BASIS.length || BUMP_HISTORY.length ? [{ urlPattern: `${origin}/api/bars/*`, requestStage: 'Response' }] : []),   // (--stamp-basis / --bump-history) the bars answers
+      ...(LIVE_LAT ? [{ urlPattern: `${origin}/api/stream/bars*`, requestStage: 'Request' }] : []),   // (--live-lat) the bars stream
     ] })
     c.on(async (m) => {
       if (m.method !== 'Fetch.requestPaused') return
@@ -948,6 +967,7 @@ try {
       if (distOwns(m.params)) return   // the --dist handler answers the candidate's documents and assets
       if (!atResponse && forceOwns(request.url)) return   // the --force-full handler sends these on, without since=
       if (barsAtResponse(m.params)) return   // the --stamp-basis handler answers or passes every bars answer
+      if (!atResponse && latOwns(request.url)) return   // the --live-lat handler sends these on, with lat=1
       try {
         const u = new URL(request.url)
         const path = u.pathname

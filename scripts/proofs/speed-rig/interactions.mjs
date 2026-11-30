@@ -1016,6 +1016,17 @@ export async function runActs(ctx) {
       out.acts.liveStartAt = { want: START_AT, waitedMs: Math.max(0, at - Date.now()) }
       while (Date.now() < at) await sleep(Math.min(5000, at - Date.now()))
     }
+    // --live-end-at=HH:MM:SS (UTC, today): the window ENDS then (the close's settle); a run that starts after it takes a 10 s
+    // token window, so the pass's later sequential runs (ABBA) finish at once and its artifact uploads minutes after the window
+    let msEff = ms
+    const END_AT = String(arg('live-end-at', ''))
+    if (/^\d{2}:\d{2}(:\d{2})?$/.test(END_AT)) {
+      const [eh, em, es] = END_AT.split(':').map(Number)
+      const d2 = new Date()
+      const endAt = Date.UTC(d2.getUTCFullYear(), d2.getUTCMonth(), d2.getUTCDate(), eh, em, es || 0)
+      msEff = Math.max(10000, Math.min(ms, endAt - Date.now()))
+      out.acts.liveEndAt = { want: END_AT, ms: msEff }
+    }
     // every long task in the window (the open burst's client cost), its own buffer (the action sampler's LoAF ring keeps 400)
     await run(`(()=>{window.__liveLong=[];try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(window.__liveLong.length<20000)window.__liveLong.push({s:Math.round(e.startTime),d:Math.round(e.duration)})}}).observe({type:'longtask'})}catch(e){}return true})()`)
     await run(`window.__act.start(${JSON.stringify({ ids })})`)
@@ -1044,9 +1055,9 @@ export async function runActs(ctx) {
       part += 1
       if (!last) { cFrom = await run('window.__act.mark()'); cStart = Date.now() }
     }
-    while (Date.now() - t0 < ms) {
+    while (Date.now() - t0 < msEff) {
       await sleep(5000)
-      if (Date.now() - cStart >= CHUNK && Date.now() - t0 < ms - 5000) await flushChunk(false)
+      if (Date.now() - cStart >= CHUNK && Date.now() - t0 < msEff - 5000) await flushChunk(false)
       // the chart's developing close against the 1m API's forming bar, every 5 s
       checks.push(await run(`(async()=>{const o={t:Math.round(performance.now()),wall:Math.round(Date.now()/1000)};for(const id of ${JSON.stringify(ids)}){const r0=window.__act.read(id);if(!r0)continue;try{const r=await fetch('/api/bars/'+encodeURIComponent(r0.hs)+'?tf=1&bars=2&session=rth',{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[a.length-1];o[id]={sym:r0.hs,chart:r0.nb,api:x?[window.__act.tnum(x.t!=null?x.t:x.time),x.c!=null?x.c:x.close]:null}}catch(e){o[id]={error:String(e).slice(0,60)}}}return o})()`))
     }

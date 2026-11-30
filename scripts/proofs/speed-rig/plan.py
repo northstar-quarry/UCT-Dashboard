@@ -190,6 +190,12 @@ ACT_PASSES = [
     # and runs 15 min in 5-min chunks. Four browsers at once (2 accounts): the passes run in waves of four, in this order
     *[(f"live-{s}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=900000", f"--live-sym={s}", "--live-start-at=14:29:30"], 13, 0, True)
       for s in ("SPY", "NVDA", "TSLA", "AEHR", "QQQ", "AAPL", "AMD", "CRSR", "META", "PLTR", "SMCI", "BAND")],
+    # (2026-11-30, the lead) THE CLOSE: 15:45-16:05 ET (20:44:30-21:06Z), the board default and fully zoomed out, the server's
+    # latency instruments on (--live-lat: sent_ms / ingest_ms per frame); a run that starts after the window takes 10 s
+    # (--live-end-at), so each pass's artifact lands minutes after the close
+    *[(f"livec-{s}-{z}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=1290000", f"--live-sym={s}", "--live-start-at=20:44:30",
+                          "--live-end-at=21:06:00", "--live-lat=1", *(["--zoom-out-max=1"] if z == "zo" else [])], 13, 0, True)
+      for s, z in (("SPY", "def"), ("SPY", "zo"), ("NVDA", "def"), ("AEHR", "def"))],
 ]
 
 
