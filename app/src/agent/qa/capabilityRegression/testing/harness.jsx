@@ -1104,6 +1104,18 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
       return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'periodic', as_of: null, fetched_at: '2026-11-03T16:00:00Z', delay_s: null,
         stale: false, source: 'fixture', coverage: null, notes: [], provider_calls: 0, ...TERMINAL_DATA[body.kind](body.params || {}) })
     }
+    // Research S4-3 (dark): the study catalog (the door's value-free schema) and an ISOLATED synthetic study run (a made-up
+    // answer, no market value; its node handle carries a server-style rs: ref)
+    if (u === '/api/agent/data' && body?.kind === 'catalog.describe') {
+      return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'periodic', as_of: null, stale: false, notes: [], coverage: null,
+        data: { datasets: [{ id: 'fundamentals.quarterly', title: 'Quarterly financial statements', fields: [{ key: 'revenue', label: 'Revenue', model: 'values' }] }] } })
+    }
+    if (u === '/api/agent/data' && body?.kind === 'study.run') {
+      const iso = (o) => ({ ...o, isolated: true })
+      return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'periodic', as_of: null, stale: false, notes: [], coverage: null, isolated: true,
+        data: iso({ nodes: [iso({ id: 'n1', status: 'ok', handle: iso({ type: 'table', ref: 'rs:capreg_turn:n1' }) })],
+          answer: iso({ header: 'Source: UCT financial statements.', text: 'Synthetic study: 8 quarters read.', notes: [], tables: [] }), outputs: iso({}) }) })
+    }
     if (u === '/api/agent/data') return json({ contract: 'MD-1.0', kind: body?.kind, params_echo: body?.params, status: 'unavailable', notes: [], data: null })
     return base(url, init)
   }

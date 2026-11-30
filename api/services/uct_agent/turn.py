@@ -1368,7 +1368,9 @@ LOCAL_ONLY_ACTIONS = frozenset({"breadth.show", "breadth.history", "history.afte
                                 "stock.straddleHistory", "stock.optionsPositioning", "stock.edgarFeed", "stock.congressTrades",
                                 "stock.dealsMarket", "stock.setupStudy", "stock.periodChange",
                                 "stock.ftdMarket", "stock.oiChangeMarket", "stock.relatedPeers",
-                                "stock.optionsVolatility", "stock.edgarSearch", "stock.edgarChanges", "stock.fundamentalsHistory"})
+                                "stock.optionsVolatility", "stock.edgarSearch", "stock.edgarChanges", "stock.fundamentalsHistory",
+                                # Research S4-3: a study's member answer is local; the model reads only study.forward's view
+                                "study.run"})
 #: ⛔ DATA-READ ANSWERS (hotfix 2026-11-03, live: "when does nvda report" got a reply inventing a date and a
 #: beat while the stock.earnings card said the date was not in UCT's data). These read-only actions (manifest
 #: `query: true`, market / screen data) answer with UCT's own deterministic card; the model's `reply` is written

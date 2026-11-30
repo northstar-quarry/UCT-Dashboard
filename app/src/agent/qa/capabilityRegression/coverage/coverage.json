@@ -1,53 +1,53 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 299,
+  "all": 301,
   "withProductionKinds": 265,
-  "darkGated": 34
+  "darkGated": 36
  },
  "totals": {
-  "capabilities": 299,
-  "withAnyRegressionCase": 248,
+  "capabilities": 301,
+  "withAnyRegressionCase": 250,
   "perProtection": {
    "nl": {
-    "covered": 245,
-    "applicable": 299
+    "covered": 247,
+    "applicable": 301
    },
    "routing": {
     "covered": 242,
-    "applicable": 299
+    "applicable": 301
    },
    "args": {
-    "covered": 248,
-    "applicable": 299
+    "covered": 250,
+    "applicable": 301
    },
    "execution": {
-    "covered": 245,
-    "applicable": 299
+    "covered": 247,
+    "applicable": 301
    },
    "receipt": {
-    "covered": 214,
-    "applicable": 299
+    "covered": 216,
+    "applicable": 301
    },
    "refusal": {
     "covered": 35,
-    "applicable": 299
+    "applicable": 301
    },
    "permission": {
-    "covered": 291,
-    "applicable": 299
+    "covered": 293,
+    "applicable": 301
    },
    "undo": {
     "covered": 86,
     "applicable": 146
    },
    "multiStep": {
-    "covered": 43,
-    "applicable": 299
+    "covered": 45,
+    "applicable": 301
    },
    "phrasings": {
     "covered": 238,
-    "applicable": 299
+    "applicable": 301
    }
   }
  },
@@ -13979,6 +13979,104 @@
     "permission": [],
     "undo": [],
     "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "study.catalog": {
+   "domain": "study",
+   "group": null,
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "charts",
+    "terminal"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": false,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": true,
+    "phrasings": false
+   },
+   "phrasings": 0,
+   "evidence": {
+    "nl": [
+     "GW-S4.study-catalog-then-run"
+    ],
+    "routing": [],
+    "args": [
+     "GW-S4.study-catalog-then-run"
+    ],
+    "execution": [
+     "GW-S4.study-catalog-then-run"
+    ],
+    "receipt": [
+     "GW-S4.study-catalog-then-run"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [
+     "GW-S4.study-catalog-then-run"
+    ],
+    "phrasings": []
+   }
+  },
+  "study.run": {
+   "domain": "study",
+   "group": null,
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "charts",
+    "terminal"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": false,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": true,
+    "phrasings": false
+   },
+   "phrasings": 0,
+   "evidence": {
+    "nl": [
+     "GW-S4.study-catalog-then-run"
+    ],
+    "routing": [],
+    "args": [
+     "GW-S4.study-catalog-then-run"
+    ],
+    "execution": [
+     "GW-S4.study-catalog-then-run"
+    ],
+    "receipt": [
+     "GW-S4.study-catalog-then-run"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [
+     "GW-S4.study-catalog-then-run"
+    ],
     "phrasings": []
    }
   },
