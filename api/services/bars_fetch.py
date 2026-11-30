@@ -4932,19 +4932,32 @@ def _to_window_proven(marker, bars) -> bool:
 # one-bar vendor read (sort desc, limit 1, ending at the cutoff) that holds NO intraday bar at or before the cutoff
 # settle the window as "no intraday history before here" (final for _TO_WINDOW_TTL; a 200 no_data answer, reason
 # `no_intraday_history`). A gap where the vendor DOES hold earlier bars stays warming (a temporary vendor gap).
-# BACKSTOP: past _TO_WINDOW_WARM_MAX consecutive warming answers for one window, the settled 200 is answered instead.
-_TO_WINDOW_WARM_MAX = int(_os.environ.get("BARS_TO_WINDOW_WARM_MAX", "10"))
+# BACKSTOP (review of #3378, B1): a window that has been warming for _TO_WINDOW_WARM_SLOW_S since its FIRST warming
+# answer (time, never hits: several charts reach any hit count in seconds) answers a SLOWER warming 503 (Retry-After
+# _TO_WINDOW_WARM_SLOW_RETRY, no-store): never terminal, never cached, so a real slow fill still lands. A fill that
+# proves the window resets it.
+_TO_WINDOW_WARM_SLOW_S = float(_os.environ.get("BARS_TO_WINDOW_WARM_SLOW_S", "60"))
+_TO_WINDOW_WARM_SLOW_RETRY = int(_os.environ.get("BARS_TO_WINDOW_WARM_SLOW_RETRY", "30"))
 
 
 def _vendor_has_intraday_before(ticker_up: str, tf: str, to_key: int) -> bool:
-    """One vendor read: is there ANY `tf` bar at or before `to_key` (unix s)? Raises on a provider fault (an error is
-    never "none")."""
+    """Is there ANY `tf` bar at or before `to_key` (unix s)? "No" only on the vendor's AFFIRMATIVE empty (review of
+    #3378, B2): status OK / DELAYED with the results present and empty (or resultsCount 0), on TWO reads. Anything
+    else (an error status, a missing results key, a provider fault) RAISES: never read as "none"."""
     from api.services.massive import _REST_BASE, _get_client, to_polygon_symbol
     client = _get_client()
     url = (f"{_REST_BASE}/v2/aggs/ticker/{to_polygon_symbol(ticker_up)}/range/{int(tf)}/minute/"
            f"{_INTRADAY_FLOOR_YMD}/{int(to_key) * 1000}?adjusted=true&sort=desc&limit=1&apiKey={client._api_key}")
-    data = client._get(url)
-    return bool(data.get("results"))
+    for _read in range(2):
+        data = client._get(url)
+        if not isinstance(data, dict) or str(data.get("status") or "").upper() not in ("OK", "DELAYED"):
+            raise RuntimeError(f"vendor probe status {data.get('status') if isinstance(data, dict) else type(data)}")
+        res = data.get("results")
+        if res:
+            return True
+        if not (isinstance(res, list) and res == []) and data.get("resultsCount") != 0:
+            raise RuntimeError("vendor probe: no affirmative empty (no results key, no resultsCount 0)")
+    return False
 
 
 def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int) -> bool:
@@ -4975,13 +4988,26 @@ def _no_intraday_response(resp_ticker: str, tf: str, ticker_up: str, bars: int, 
 
 
 def _window_warming(resp_ticker: str, tf: str, ticker_up: str, bars: int, win_key: str) -> JSONResponse:
-    """The warming 503 for an intraday `to=` window, counted: past _TO_WINDOW_WARM_MAX in a row the settled 200."""
+    """The warming 503 for an intraday `to=` window. Warming for _TO_WINDOW_WARM_SLOW_S since its first warming answer:
+    the same 503, slower (Retry-After _TO_WINDOW_WARM_SLOW_RETRY, no-store, `slow: true`). Never terminal."""
     k = "towinwarm_" + win_key[len("towin_"):]
-    n = int(cache.get(k) or 0) + 1
-    cache.set(k, n, ttl=_TO_WINDOW_TTL)
-    if n > _TO_WINDOW_WARM_MAX:
-        return _no_intraday_response(resp_ticker, tf, ticker_up, bars, "warming_exhausted")
-    return _replay_warming_response(resp_ticker, tf)
+    first = cache.get(k)
+    now = _time.time()
+    if first is None:
+        cache.set(k, now, ttl=_TO_WINDOW_TTL)
+        first = now
+    r = _replay_warming_response(resp_ticker, tf)
+    if now - float(first) >= _TO_WINDOW_WARM_SLOW_S:
+        r = JSONResponse(status_code=503, content={"ticker": resp_ticker, "tf": tf, "bars": [], "error": "warming",
+                                                   "slow": True})
+        r.headers["Retry-After"] = str(_TO_WINDOW_WARM_SLOW_RETRY)
+        r.headers["X-Bars-Shed"] = "warming"
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def _window_warming_reset(win_key: str) -> None:
+    cache.invalidate("towinwarm_" + win_key[len("towin_"):])
 
 
 def _replay_warming_response(resp_ticker: str, tf: str) -> JSONResponse:
@@ -5237,8 +5263,9 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                             if _why in ("floor", "listing") or _n >= int(eff_bars):
                                 cache.set(_win_key, {"n": int(_n), "final": _why in ("floor", "listing")},
                                           ttl=_TO_WINDOW_TTL)
+                                _window_warming_reset(_win_key)
                             elif _why == "gap" and _note_gap_end(_win_key, ticker_up, tf, to_key, _n):
-                                pass                  # settled: the vendor has no intraday before the cutoff
+                                _window_warming_reset(_win_key)   # settled: no vendor intraday before the cutoff
                             else:
                                 cache.set(_win_fail_key, 1, ttl=_TO_WINDOW_FAIL_TTL)
                         except Exception:     # noqa: BLE001 — background

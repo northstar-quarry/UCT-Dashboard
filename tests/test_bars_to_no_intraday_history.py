@@ -64,9 +64,63 @@ def test_a_temporary_gap_where_the_vendor_has_earlier_bars_stays_warming(win, mo
         assert r.status_code == 503 and r.headers.get("x-bars-shed") == "warming"
 
 
-def test_the_warming_backstop_answers_the_settled_200_past_the_cap(win, monkeypatch):
-    monkeypatch.setattr(bars_fetch, "_TO_WINDOW_WARM_MAX", 3)
+def test_B1_a_storm_of_warmings_on_a_window_that_later_fills_is_never_terminal_nor_cached(win, monkeypatch):
+    """11 warmings in a burst (many charts on one window): every one a 503, no-store, never a no_data; then the fill
+    lands and the window answers its bars."""
+    from tests.test_bars_to_window_short import _rth, _sessions, END
     monkeypatch.setattr(bars_fetch, "_vendor_has_intraday_before", lambda *a: True)
-    got = [bars_fetch._get_bars_to_response("STUCK", "15", ASK, TO) for _ in range(5)]
-    assert [r.status_code for r in got[:3]] == [503, 503, 503]
-    assert got[3].status_code == 200 and _body(got[3])["reason"] == "warming_exhausted" and _body(got[3])["no_data"]
+    got = [bars_fetch._get_bars_to_response("SLOWFILL", "15", ASK, TO) for _ in range(11)]
+    for r in got:
+        assert r.status_code == 503 and r.headers.get("cache-control") == "no-store" and not _body(r).get("no_data")
+    days = _sessions(END, 45)
+    rows = [b for d in days for b in _rth(d)]
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", lambda *a, **k: rows)
+    cache.delete_prefix("towinfail_")
+    _settled_jobs()
+    r = bars_fetch._get_bars_to_response("SLOWFILL", "15", ASK, TO)
+    _settled_jobs()
+    r = bars_fetch._get_bars_to_response("SLOWFILL", "15", ASK, TO)
+    assert r.status_code == 200 and len(_body(r)["bars"]) == ASK and not _body(r).get("no_data")
+    assert not _keys("towinwarm_")                                   # the proving fill reset the backstop clock
+
+
+def test_B1_past_the_slow_mark_the_warming_is_slower_never_terminal(win, monkeypatch):
+    monkeypatch.setattr(bars_fetch, "_TO_WINDOW_WARM_SLOW_S", 0)
+    monkeypatch.setattr(bars_fetch, "_vendor_has_intraday_before", lambda *a: True)
+    r = bars_fetch._get_bars_to_response("STUCK", "15", ASK, TO)
+    b = _body(r)
+    assert r.status_code == 503 and b.get("slow") is True and not b.get("no_data")
+    assert r.headers.get("retry-after") == str(bars_fetch._TO_WINDOW_WARM_SLOW_RETRY)
+    assert r.headers.get("cache-control") == "no-store"
+
+
+class _Client:
+    def __init__(self, answers):
+        self.answers, self._api_key = list(answers), "k"
+
+    def _get(self, url):
+        return self.answers.pop(0)
+
+
+@pytest.mark.parametrize("answers,want", [
+    ([{"status": "OK", "results": [{"t": 1}]}], True),
+    ([{"status": "OK", "results": []}, {"status": "DELAYED", "resultsCount": 0}], False),
+    ([{"status": "OK", "results": []}, {"status": "OK", "results": [{"t": 1}]}], True),   # the second read disagrees
+])
+def test_B2_the_probe_reads_none_only_from_an_affirmative_empty_twice(monkeypatch, answers, want):
+    from api.services import massive
+    monkeypatch.setattr(massive, "_get_client", lambda: _Client(answers))
+    assert bars_fetch._vendor_has_intraday_before("MAGN", "15", 1730000000) is want
+
+
+@pytest.mark.parametrize("answers", [
+    [{"status": "ERROR", "error": "x"}],
+    [{"status": "OK"}],                                               # no results key, no resultsCount
+    [{"status": "NOT_AUTHORIZED", "results": []}],
+    [{"status": "OK", "results": []}, {"status": "ERROR"}],
+])
+def test_B2_anything_but_an_affirmative_empty_raises(monkeypatch, answers):
+    from api.services import massive
+    monkeypatch.setattr(massive, "_get_client", lambda: _Client(answers))
+    with pytest.raises(RuntimeError):
+        bars_fetch._vendor_has_intraday_before("MAGN", "15", 1730000000)
