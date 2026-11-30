@@ -4,8 +4,10 @@
 //       1366 px, Safari: no memory report; review of #2911, M1); no matchMedia and no report: no board
 //   KD2 the order: storage ('0' is the opt-out, '1' / '2' a choice) over the build's VITE_BOARD_KEEPALIVE over the
 //       device's default, which is the LAYER mode
+//   KD3 (2026-11-30) the Charts ROUTE keep follows the same device rule: a device the board keep-alive refuses keeps no
+//       route; storage '0' opts out; the keep-alive off turns it off
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { boardKeepAliveMode, deviceCanKeepBoard, KEEPALIVE_MIN_DEVICE_GB, BOARD_KEEPALIVE_KEY } from './boardKeepAlive'
+import { boardKeepAliveMode, deviceCanKeepBoard, chartsRouteKeepOn, CHARTS_ROUTE_KEEP_KEY, KEEPALIVE_MIN_DEVICE_GB, BOARD_KEEPALIVE_KEY } from './boardKeepAlive'
 
 // a media query answer for a window `width` px wide with a `coarse` (or fine) pointer: each comma-separated part is OR-ed
 const mq = (narrow, coarse = false) => (q) => ({
@@ -60,5 +62,18 @@ describe('the kept-board limit', () => {
     expect(keptBoardLimit({}, false)).toBe(KEPT_BOARDS_MAX)
     localStorage.setItem(BOARD_KEEP_K_KEY, 'x')
     expect(keptBoardLimit({ deviceMemory: 8 }, false), 'a bad value is no choice').toBe(2)
+  })
+
+  it('KD3 the route keep follows the device rule', () => {
+    localStorage.setItem(BOARD_KEEPALIVE_KEY, '2')
+    expect(chartsRouteKeepOn({ deviceMemory: 8 }, mq(false)), 'NON-VACUITY: a desktop keeps the route').toBe(true)
+    expect(chartsRouteKeepOn({ deviceMemory: KEEPALIVE_MIN_DEVICE_GB }, mq(false))).toBe(true)
+    expect(chartsRouteKeepOn({ deviceMemory: KEEPALIVE_MIN_DEVICE_GB / 2 }, mq(false)), 'a small device kept the route').toBe(false)
+    expect(chartsRouteKeepOn({}, mq(true)), 'the touch tier kept the route').toBe(false)
+    localStorage.setItem(CHARTS_ROUTE_KEEP_KEY, '0')
+    expect(chartsRouteKeepOn({ deviceMemory: 8 }, mq(false)), 'the opt-out').toBe(false)
+    localStorage.removeItem(CHARTS_ROUTE_KEEP_KEY)
+    localStorage.setItem(BOARD_KEEPALIVE_KEY, '0')
+    expect(chartsRouteKeepOn({ deviceMemory: 8 }, mq(false)), 'the keep-alive off').toBe(false)
   })
 })
