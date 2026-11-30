@@ -91,7 +91,8 @@ def memory_ceiling() -> int:
 #: follower's minimal lifespan (else N full lifespans: N schedulers, N Massive sockets, N snapshot writers, an
 #: outage), the follower allowlist + hand-off, and the shared route-policy limiter (else N times every member's
 #: budget). Until the change that lands the last of them sets this True, `WEB_WORKERS` is IGNORED, loudly.
-MULTIPROCESS_READY = False
+#: True since web capacity 4/4 (the shared route-policy store), the last of the three parts.
+MULTIPROCESS_READY = True
 MULTIPROCESS_NOT_READY_REASON = ("the follower lifespan, the follower allowlist/hand-off and the shared "
                                  "rate-limit storage are not all in this build")
 _warned: list = []
