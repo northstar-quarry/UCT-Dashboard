@@ -222,6 +222,9 @@ def door_notes(hits: List[Dict[str, Any]], words: Any) -> List[Dict[str, Any]]:
     notes: List[Dict[str, Any]] = []
     for h in hits:
         t = h["term"]
+        if (t.get("source") or {}).get("kind") == "checked_library":
+            # the named library says it already ("Built to UCT's checked formula for ..."): one sentence, one authority
+            continue
         said = definition_of(t, words)
         if said and "{n}" not in (t.get("definition") or "") and member_number(words) is not None:
             # the member gave their own number: what was built is theirs, and UCT's is said beside it

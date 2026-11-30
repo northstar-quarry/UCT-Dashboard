@@ -151,6 +151,15 @@ def test_a_defined_term_reaches_the_assistant_with_its_definition_and_the_firms_
                and a["text"].endswith("Describe your own rule to change it.") for a in said)
 
 
+def test_the_checked_pocket_pivot_is_said_once_by_the_named_library():
+    """The named library already says it ("Built to UCT's checked formula for Pocket Pivot ..."): a second sentence
+    here would be a second authority over one statement (`tests/test_library_pocket_pivot.py` holds it to one note)."""
+    hits = trader_terms.found("add the pocket pivot")
+    assert [h["id"] for h in hits] == ["pocket_pivot"] and trader_terms.door_notes(hits, "add the pocket pivot") == []
+    # and the assistant is still told the definition
+    assert trader_terms.turn_notes(hits, "x")["trader_terms"][0]["definition"].startswith("true on an up day")
+
+
 def test_a_member_who_gives_their_own_number_is_told_theirs_was_built():
     hits = trader_terms.found("tight closes within 1%")
     note = trader_terms.door_notes(hits, "tight closes within 1%")[0]["text"]
