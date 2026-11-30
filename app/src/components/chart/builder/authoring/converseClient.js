@@ -261,6 +261,7 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
       ...(body && body.preflight === true ? { preflight: true } : {}),
       notUnderstood, unavailable,
       ...allowanceOf(body),
+      ...dataGapOf(body),
     }
   }
   if (!body.envelope || typeof body.envelope !== 'object') {
@@ -273,9 +274,29 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     ok: true, disposition: body.disposition, reply: typeof body.reply === 'string' ? body.reply : '',
     turn: body.turn || null, envelope: body.envelope, notUnderstood, unavailable,
     ...allowanceOf(body),
+    ...dataGapOf(body),
     ...offerOf(body),
     ...scriptOf(body),
   }
+}
+
+/** ⭐⭐ H3 — the door's answer to a request for data a formula cannot read (`definition_conversation.with_data_gap`):
+ *  the sentence it said, the families by id, the public series it offered (read off UCT's registry by the server),
+ *  and whether the data request was filed. Absent when the server sent none. */
+export function dataGapOf(body) {
+  const g = body && body.data_gap
+  if (!g || typeof g !== 'object' || typeof g.said !== 'string' || !g.said.trim()) return {}
+  const families = Array.isArray(g.families) ? g.families.filter((f) => f && typeof f.id === 'string').map((f) => f.id) : []
+  const sources = Array.isArray(g.sources)
+    ? g.sources.filter((x) => x && typeof x.symbol === 'string' && typeof x.name === 'string').slice(0, 3)
+      .map((x) => ({ symbol: x.symbol, name: x.name, agency: typeof x.agency === 'string' ? x.agency : '' }))
+    : []
+  return { dataGap: { said: g.said.slice(0, 600), families, sources, filed: g.filed === true } }
+}
+
+/** The lines a turn's data gap adds to what the member reads (none without one). */
+export function dataGapLines(res) {
+  return res && res.dataGap && typeof res.dataGap.said === 'string' ? [res.dataGap.said] : []
 }
 
 /** The bounds of a script answer and of its refusal (`pine_authoring.SCRIPT_MAX_CHARS`,

@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Account erasure of a member's own data series (member_series.db: the series with its web connector and failure log, and every recorded point) through member_store_erasure, listed in the deletion manifest; a fetch in flight when the series goes writes nothing back.",
+ "about": "Account erasure of a member's own data series (member_series.db: the series with its web connector and failure log, and every recorded point) through member_store_erasure, listed in the deletion manifest; a fetch in flight when the series goes writes nothing back. H3: a declined request for data no formula reads names the gap, offers only registry series, and files the closed family id in the demand-mining store. H7: one compare rule (equal to the precision TradingView shows), only a disagreement filed, as a member-reported capture request that can never be a verdict. H13: one comment thread per shared indicator for its author and the members holding a copy while the link is on, erased with the commenter and with the author.",
  "mutants": [
   {
    "id": "ER-1",
@@ -55,6 +55,141 @@
    "to": "",
    "rail": "python -m pytest tests/test_account_deletion_manifest.py -q -x -p no:cacheprovider",
    "expectRed": "member_series"
+  },
+  {
+   "id": "H3-1",
+   "mutant": "a turn that asked a question (or failed) is told it lacks data and files a request",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not _declined(out):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_ask_for_missing_data.py -q -p no:cacheprovider",
+   "expectRed": "test_a_turn_that_builds_or_asks_files_nothing"
+  },
+  {
+   "id": "H3-2",
+   "mutant": "the least specific registry series is offered first",
+   "file": "api/services/definition_conversation.py",
+   "from": "            scored.append((-hit, i, r))",
+   "to": "            scored.append((hit, i, r))",
+   "rail": "python -m pytest tests/test_ask_for_missing_data.py -q -p no:cacheprovider",
+   "expectRed": "test_the_sources_offered_are_series_the_registry_holds"
+  },
+  {
+   "id": "H3-3",
+   "mutant": "CPI is no longer read as a request for economic data",
+   "file": "api/services/definition_conversation.py",
+   "from": "     \"asked\": (\"cpi\", \"ppi\",",
+   "to": "     \"asked\": (\"ppi\",",
+   "rail": "python -m pytest tests/test_ask_for_missing_data.py -q -p no:cacheprovider",
+   "expectRed": "economic_data"
+  },
+  {
+   "id": "H3-4",
+   "mutant": "the demand store takes any short text as a data request (the member's words could be stored)",
+   "file": "api/services/indicator_telemetry.py",
+   "from": "        \"data_request\": _ids_of(_data_gap_ids),",
+   "to": "        \"data_request\": re.compile(r\".{1,80}\"),",
+   "rail": "python -m pytest tests/test_ask_for_missing_data.py -q -p no:cacheprovider",
+   "expectRed": "test_a_family_id_outside_the_table_is_never_stored"
+  },
+  {
+   "id": "H3-5",
+   "mutant": "data requests are ranked by name, not by distinct members",
+   "file": "api/services/indicator_telemetry.py",
+   "from": "                                key=lambda r: (-r[\"members\"], -r[\"turns\"], r[\"family\"])),",
+   "to": "                                key=lambda r: (r[\"family\"], -r[\"members\"])),",
+   "rail": "python -m pytest tests/test_ask_for_missing_data.py -q -p no:cacheprovider",
+   "expectRed": "test_the_request_is_ranked_by_distinct_members"
+  },
+  {
+   "id": "H7-1",
+   "mutant": "the server no longer refuses to file an agreement by name",
+   "file": "api/services/member_tv_reports.py",
+   "from": "    if verdict[\"state\"] == \"agree\":",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_member_tv_reports.py -q -p no:cacheprovider",
+   "expectRed": "test_an_agreement_is_refused_whatever_the_client_says"
+  },
+  {
+   "id": "H7-2",
+   "mutant": "the server rounds half to even, not as toFixed rounds (the two sides disagree)",
+   "file": "api/services/member_tv_reports.py",
+   "from": "rounding=ROUND_HALF_UP",
+   "to": "rounding=\"ROUND_HALF_EVEN\"",
+   "rail": "python -m pytest tests/test_member_tv_reports.py -q -p no:cacheprovider",
+   "expectRed": "test_the_rule_is_the_cases_files"
+  },
+  {
+   "id": "H7-3",
+   "mutant": "the table can hold a row that is not member-reported (a verdict)",
+   "file": "api/services/member_tv_reports.py",
+   "from": "  origin        TEXT    NOT NULL CHECK (origin = 'member-reported'),",
+   "to": "  origin        TEXT    NOT NULL,",
+   "rail": "python -m pytest tests/test_member_tv_reports.py -q -p no:cacheprovider",
+   "expectRed": "test_the_table_cannot_hold_a_verdict"
+  },
+  {
+   "id": "H7-4",
+   "mutant": "the browser compares one decimal past what TradingView shows",
+   "file": "app/src/components/chart/builder/inspect/tvCompare.js",
+   "from": "  const ours = uctValue.toFixed(d)",
+   "to": "  const ours = uctValue.toFixed(d + 1)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/tvCompare.test.jsx",
+   "expectRed": "answers every case"
+  },
+  {
+   "id": "H7-5",
+   "mutant": "an agreement is filed as a capture request too",
+   "file": "app/src/components/chart/builder/inspect/TvCompareRow.jsx",
+   "from": "    if (got.state !== 'disagree' || typeof fileReport !== 'function') return",
+   "to": "    if (got.state === 'unreadable' || typeof fileReport !== 'function') return",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/tvCompare.test.jsx",
+   "expectRed": "nothing is filed"
+  },
+  {
+   "id": "H13-1",
+   "mutant": "a copy whose share link was turned off still reads the author's thread",
+   "file": "api/services/definition_bar_comments.py",
+   "from": "            alive = ud.get(str(author), src_id) is not None and ud.share_status(str(author), src_id) is not None",
+   "to": "            alive = ud.get(str(author), src_id) is not None",
+   "rail": "python -m pytest tests/test_definition_bar_comments.py -q -p no:cacheprovider",
+   "expectRed": "test_a_copy_whose_link_is_off_is_its_holders_own_thread"
+  },
+  {
+   "id": "H13-2",
+   "mutant": "a member can delete anyone's comment on the thread",
+   "file": "api/services/definition_bar_comments.py",
+   "from": "            \"AND (user_id = ? OR owner_id = ?)\"",
+   "to": "            \"AND (user_id = ? OR 1 = 1 OR owner_id = ?)\"",
+   "rail": "python -m pytest tests/test_definition_bar_comments.py -q -p no:cacheprovider",
+   "expectRed": "test_who_may_delete"
+  },
+  {
+   "id": "H13-3",
+   "mutant": "the author's account deletion leaves the members' comments on their indicator",
+   "file": "api/services/user_definitions_erasure.py",
+   "from": "                cur = conn.execute(f\"DELETE FROM {table} WHERE owner_id = ?\", (uid,))",
+   "to": "                cur = conn.execute(f\"DELETE FROM {table} WHERE owner_id = ? AND 0\", (uid,))",
+   "rail": "python -m pytest tests/test_definition_bar_comments.py -q -p no:cacheprovider",
+   "expectRed": "test_deleting_the_author_takes_every_comment_on_their_indicator"
+  },
+  {
+   "id": "H13-4",
+   "mutant": "the author's comments are shown as a member's and a member's as the author's",
+   "file": "api/services/definition_bar_comments.py",
+   "from": "    return \"author\" if row[\"user_id\"] == row[\"owner_id\"] else \"member\"",
+   "to": "    return \"member\" if row[\"user_id\"] == row[\"owner_id\"] else \"author\"",
+   "rail": "python -m pytest tests/test_definition_bar_comments.py -q -p no:cacheprovider",
+   "expectRed": "test_the_author_and_a_member_holding_a_copy_share_one_thread"
+  },
+  {
+   "id": "H13-5",
+   "mutant": "a member (not the author) is offered a fix from a comment",
+   "file": "app/src/components/chart/builder/comments/BarComments.jsx",
+   "from": "  const canPropose = !!(data && data.canPropose) && typeof onPropose === 'function'",
+   "to": "  const canPropose = typeof onPropose === 'function'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/comments/BarComments.test.jsx",
+   "expectRed": "a member is not offered a fix"
   }
  ]
 }
