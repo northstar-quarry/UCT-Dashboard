@@ -885,14 +885,15 @@ def test_review3386_a_3_for_2_split_and_a_sub_dime_1_for_10():
     assert rb.split_basis(_pairs(10, 0.1, price=0.005)) == pytest.approx(0.1)    # $0.05 -> $0.005 after a 1:10
 
 
-def test_review3386_a_stock_dividend_105_100_is_caught_by_the_split_list(rbenv, monkeypatch):
-    """1.05 is no small rational and the volume does not move: only the vendor's split list can say it, and does."""
+def test_review3386_a_stock_dividend_is_caught_by_the_split_list(rbenv, monkeypatch):
+    """A factor that is no small rational, the volume unmoved (a stock dividend): only the vendor's split list can
+    say it, and does (the cluster backstop alone would not)."""
     sq, vendor = rbenv
     rows = _two_days(sq, vendor)
     ex = datetime(*D2).date().isoformat()
-    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: [(ex, 1.05)])
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: [(ex, 1.16)])     # 1.16: no p/q <= 20, volume unmoved
     d1 = [b for b in rows if b["t"] < _ts(4, 0, day=D2)]
-    sq.put_bars("SPY", "5", [dict(b, o=b["o"] * 1.05, h=b["h"] * 1.05, l=b["l"] * 1.05, c=b["c"] * 1.05) for b in d1])
+    sq.put_bars("SPY", "5", [dict(b, o=b["o"] * 1.16, h=b["h"] * 1.16, l=b["l"] * 1.16, c=b["c"] * 1.16) for b in d1])
     _seal(sq, "SPY", "5", STALE)
     before = _tier(sq, "SPY", "5")
     out = rb.run(NOW)
@@ -920,3 +921,17 @@ def test_review3386_an_unreadable_split_list_fails_closed_on_a_cluster(rbenv, mo
     _seal(sq, "SPY", "5", STALE)
     out = rb.run(NOW)
     assert out["split_basis"] == 1
+
+
+def test_review3386_a_rational_k_with_the_volume_unmoved_and_an_irrational_k_with_it_moved():
+    assert rb.split_basis(_pairs(10, 1.5, vk=1.0)) == pytest.approx(1.5)     # a feed that left the volume alone
+    assert rb.split_basis(_pairs(10, 1.16)) == pytest.approx(1.16)             # no p/q, but the volume moved by 1/k
+    assert rb.split_basis(_pairs(10, 1.16, vk=1.0)) == 0.0                     # neither: no split
+
+
+def test_review3386_a_sub_dime_name_rounded_to_the_store_grain_is_still_a_cluster():
+    """1:10 reverse on a $0.005 name: the stored raw closes are the vendor's / 10 ROUNDED to 4 dp, off by more than
+    0.5% relative, within the 0.0001 absolute floor."""
+    pairs = [((t, c / 10, c / 10, c / 10, round(c / 10, 4), 1000), {"c": c, "v": 100})
+             for t, c in enumerate([0.0537, 0.0543, 0.0551, 0.0538, 0.0549])]
+    assert rb.split_basis(pairs) == pytest.approx(0.1, rel=0.02)
