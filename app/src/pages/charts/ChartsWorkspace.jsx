@@ -989,9 +989,9 @@ function TbItem({ icon, label, hint = null, on = false, sub = false }) {
   )
 }
 
-export default function ChartsWorkspace({ hidden = false }) {
+export default function ChartsWorkspace({ hidden = false, routeHidden = false, disposeRef = null }) {
   const generation = useSyncExternalStore(onPrefsUserChange, prefsGeneration, prefsGeneration)
-  return <ChartsWorkspaceBoard key={generation} boardHidden={hidden === true} />
+  return <ChartsWorkspaceBoard key={generation} boardHidden={hidden === true} routeHidden={routeHidden === true} disposeRef={disposeRef} />
 }
 
 // ⛔ Kept out of the hook call's default so the empty list is one stable identity.
@@ -1009,7 +1009,7 @@ const SAVE_STATE_TIPS = {
   failed: 'Couldn’t save the latest changes. Click retry.',
 }
 
-function ChartsWorkspaceBoard({ boardHidden = false }) {
+function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, disposeRef = null }) {
   const isPhonePortrait = useMediaQuery('(max-width: 640px)')
   // A rotated phone (coarse pointer, short landscape viewport) also gets the
   // chart-first shell — TradingView's rotate-to-fullscreen. Without this the
@@ -1211,6 +1211,19 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // (Lane G) a LAYER board's handle is CURRENT: kept, its base bars stay forwarded and its opted-in feeds are caught up
   // in idle time (boardVisibility.js keptCurrentNow), so a show has (almost) nothing left to catch up
   if (!currentBoardRef.current) currentBoardRef.current = { slot: 0, key: null, vis: createBoardVisibility({ layer: layerMode, current: layerMode, kept: layerMode }) }
+  // ⭐ (2026-11-30, page switches) THE ROUTE KEEP (ChartsDeskHost): the whole workspace hidden behind another page, in an
+  // <Activity>. The board in front's handle must say 'hidden' BEFORE the commit that hides it (its charts' cleanups read it
+  // to keep their instances): an <Activity> hide tears the subtree's effects down before it renders it with new props, so
+  // the HOST writes it, in its own render, through `setRouteHidden` (registered below, on `disposeRef`). Directly: no
+  // effect of the board is connected to tell. 'visible' again before the commit that shows it. The kept boards' handles
+  // already say hidden.
+  const routeHiddenRef = useRef(false)
+  const setRouteHidden = (h) => {
+    routeHiddenRef.current = !!h
+    const v = currentBoardRef.current?.vis
+    if (keepAliveOn && v && v.ownState !== 'disposed') v.state = h ? 'hidden' : 'visible'
+  }
+  if (routeHidden !== routeHiddenRef.current) setRouteHidden(routeHidden)
   // { slot, key, vis, layout, hiddenAt } of each hidden board, the most recently shown first (an LRU of keepLimit)
   const [keptBoards, setKeptBoards] = useState(NO_KEPT_BOARDS)
   const keptBoardsRef = useRef(NO_KEPT_BOARDS)
@@ -3738,9 +3751,32 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
       if (t != null) clearTimeout(t)
+      // (2026-11-30) a route keep's hide is not the workspace leaving: its kept boards stay (the host disposes them
+      // through `disposeRef` if it lets the workspace go)
+      if (routeHiddenRef.current) return
       for (const k of keptBoardsRef.current) k.vis.dispose()
     }
   }, [keepAliveOn, dropKeptBoards])
+  // (2026-11-30) a shown workspace's board in front is never left 'hidden' by a route hide whose render was abandoned (a
+  // navigation that did not commit): effects run only while shown, so this corrects it in the first commit it can
+  useLayoutEffect(() => {
+    if (!keepAliveOn || routeHidden) return
+    const v = currentBoardRef.current?.vis
+    if (v && v.ownState === 'hidden') v.set('visible')
+  })
+  // (2026-11-30) the route keep's teardown, for the host: every board's handle disposed (the kept charts' teardowns run)
+  useLayoutEffect(() => {
+    if (!disposeRef) return undefined
+    const dispose = () => {
+      for (const k of keptBoardsRef.current) k.vis.dispose()
+      const v = currentBoardRef.current?.vis
+      if (v && v.ownState !== 'disposed') v.dispose()
+    }
+    // the host's hide / show of the route keep (above), before the commit that applies it
+    dispose.setRouteHidden = setRouteHidden
+    disposeRef.current = dispose
+    return undefined
+  })
 
   // ⭐ BOARD PRE-MOUNT (2026-11-28, boardPremount.js): once the board in front is quiet, the member's other dock boards are
   // mounted HIDDEN as kept boards, nearest tab first, one per step, into the FREE kept slots only (a visited board is never
