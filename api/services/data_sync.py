@@ -276,6 +276,29 @@ def put_bytes(key: str, data: bytes, content_type: str) -> bool:
         return False
 
 
+def list_keys(prefix: str, limit: int = 1000) -> list:
+    """The object keys under ``prefix`` (at most ``limit``, oldest listing order R2 gives), or [] when R2 is not
+    configured or the listing fails. Never raises. (The econ service reads the FRED demand markers this way.)"""
+    cl = _client()
+    if not cl or not prefix:
+        return []
+    out: list = []
+    token = None
+    try:
+        while len(out) < limit:
+            kw = {"Bucket": _bucket(), "Prefix": prefix, "MaxKeys": min(1000, limit - len(out))}
+            if token:
+                kw["ContinuationToken"] = token
+            resp = cl.list_objects_v2(**kw)
+            out += [o["Key"] for o in (resp.get("Contents") or []) if o.get("Key")]
+            token = resp.get("NextContinuationToken")
+            if not resp.get("IsTruncated") or not token:
+                break
+    except Exception:
+        return out[:limit]
+    return out[:limit]
+
+
 def get_bytes(key: str) -> Optional[bytes]:
     """Download an R2 object's bytes, or None (missing / unconfigured / error).
     Never raises — the caller decides how to degrade on a miss."""

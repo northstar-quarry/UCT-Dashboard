@@ -163,6 +163,18 @@ def macro_data_reads() -> List[Dict[str, Any]]:
             for t, r in sorted(formula_data_reads().items()) if r.get("field") in macro]
 
 
+#: The family the formula vocabulary gives a FRED series (`formula_data_reads_uct._fred_reads`).
+FRED_FAMILY = "fred"
+
+
+def fred_data_reads() -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-11-30) THE FRED SERIES A FORMULA READS BY ID (UCT's FRED list, `econ/fred.SERIES`), DERIVED from the
+    formula vocabulary (family ``fred``), never listed here: a series added to the list reaches the door's prompt with no
+    edit to the prompt. ``[{ticker, means, charts}]``; ``means`` is the series' own words, before its placement rule."""
+    return [{"ticker": t, "means": str(r.get("words") or "").split(" (FRED series ")[0], "charts": list(r.get("charts") or [])}
+            for t, r in sorted(formula_data_reads().items()) if r.get("family") == FRED_FAMILY]
+
+
 def own_data_turn_notes() -> Dict[str, Any]:
     """⭐⭐ (2026-11-30) THE MEMBER'S OWN JOURNAL SERIES (G14), as the door's prompt is handed them: every read
     ``member_own_data.door_reads`` derives from its catalog, and their limits (``member_own_data.LIMITS``), said once."""
@@ -949,6 +961,13 @@ DAY_LENGTH_CHOICE_RULE = (
     "`uct_language_notes.data_reads_macro` lists the market-wide economic series (Treasury yields, the federal funds "
     "rate, CPI, unemployment, jobless claims), read the same way: each value is placed POINT IN TIME, on the session "
     "its release became known (its `means` says when), never on the day or month it describes. "
+    # ⭐⭐ (2026-11-30) FRED by series id (`fred_data_reads`, derived from the vocabulary)
+    "`uct_language_notes.data_reads_fred` lists the FRED series UCT reads by id (the St. Louis Fed's series, ticker "
+    "`FRED:<ID>`), read as `sym(<ticker>, close)`: each value is placed on the session after the day ALFRED shows it "
+    "was published, never a later revision on an earlier date. When the member names a FRED series by its id or by "
+    "what it measures (the high-yield credit spread is `FRED:BAMLH0A0HYM2`), use its listed ticker; a FRED id not "
+    "listed there is not a formula read yet: build nothing in its place and say in the reply that UCT's FRED list "
+    "does not include it. "
     "`uct_language_notes.own_data_reads` lists the member's OWN journal series (their entries, exits, shares held, "
     "alerts and average R), read as `sym(<ticker>, close)`; a ticker with `<SETUP>` is written with the setup's name "
     "in capitals, other characters `_` (MY:OWN_AVG_R_VCP). Use them only when the member asks for their own trades, "
@@ -2170,6 +2189,10 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
              if code in (formula_data_reads().get(r["ticker"]) or {}).get("charts", ())]
     if macro:
         out["data_reads_macro"] = macro
+    # ⭐⭐ (2026-11-30) and the FRED series by id, every turn (derived: `fred_data_reads`), whatever the words
+    fred = [{"ticker": r["ticker"], "means": r["means"]} for r in fred_data_reads() if code in r["charts"]]
+    if fred:
+        out["data_reads_fred"] = fred
     # ⭐ fundamentals depth (2026-11-30): a measure the member names (CANSLIM C / A, EPS acceleration, margin
     # expansion, ROE), as its formula over these reads; derived, handed only when every read it names is served here
     from api.services import formula_data_recipes
