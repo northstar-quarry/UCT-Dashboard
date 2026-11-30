@@ -228,7 +228,17 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     // update stays idle-deferred, as before. Either way it is registered as pending, so flushCurrentNow can run it now.
     const prompt = Number.isFinite(vis.promptUntil) && (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) < vis.promptUntil
     const run = () => { cancel = null; pending().delete(runNow); if (vis.state !== 'disposed') notify() }
-    const runIdle = () => { cancel = null; pending().delete(runNow); if (vis.state !== 'disposed') (idleNotify || notify)() }
+    // ⛔ (review of #3482, F1) A TRANSITION IS PENDING UNTIL IT COMMITS: `idleNotify` only SCHEDULES the render, so the entry
+    // stays pending (`cancel` set, `runNow` registered) until it reports its commit (`settle`). Until then a flush
+    // (flushCurrentNow) and the show (catchUp) still run `notify` synchronously: a flip in that window renders the current
+    // snapshot in its own task, never the hidden layer's last committed frame.
+    const runIdle = () => {
+      if (vis.state === 'disposed' || !idleNotify) { cancel = null; pending().delete(runNow); if (vis.state !== 'disposed') notify(); return }
+      let settled = false
+      const forget = () => { settled = true; pending().delete(runNow) }
+      cancel = forget
+      idleNotify(() => { if (settled) return; settled = true; if (cancel === forget) cancel = null; pending().delete(runNow) })
+    }
     let taskCancel
     // (2026-11-29) ...and never in front of a press (whenInputQuiet)
     if (prompt) taskCancel = whenInputQuiet(run)

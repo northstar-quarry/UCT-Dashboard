@@ -5,9 +5,15 @@
 //   TR2 flushCurrentNow runs a pending idle re-render synchronously (notify), and the idle task never runs after it
 //   TR3 the show runs the catch-up synchronously in its own task, and the pending idle task never runs after it
 //   TR4 useBarSnapshot: a flip that lands while the hidden layer's transition is pending renders the CURRENT snapshot
+//   TR5 (review of #3482, F1; no act: React's own scheduling) the idle task has fired and its transition has NOT
+//       committed: the show, or a flushCurrentNow inside flushSync, renders the current snapshot synchronously; with no
+//       flip it commits in React's own time and only then is nothing pending
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { BoardVisibilityContext, createBoardVisibility, forwardWhileCurrent, flushCurrentNow } from './boardVisibility'
+import { createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
+import { BoardVisibilityContext, createBoardVisibility, forwardWhileCurrent, flushCurrentNow, hasPendingCurrent } from './boardVisibility'
 import { useBarSnapshot } from '../../data/barStore/useBarSnapshot'
 import { createBarStore } from '../../data/barStore/index'
 import { keyOf } from '../../data/barStore/types'
@@ -89,5 +95,52 @@ describe('a hidden current layer re-renders in idle time as a transition', () =>
     expect(view.result.current).toBe(s.getBaseSnapshot(K))
     expect(s.getBaseSnapshot(K), 'NON-VACUITY: the store moved after the idle task').not.toBe(before)
     view.unmount()
+  })
+
+  it('TR5 the idle transition has not committed: a show or a flush renders the current snapshot synchronously', async () => {
+    for (const via of ['show', 'flush', 'settle']) {
+      const prevAct = globalThis.IS_REACT_ACT_ENVIRONMENT
+      globalThis.IS_REACT_ACT_ENVIRONMENT = false
+      const ric = globalThis.requestIdleCallback
+      const idle = []
+      globalThis.requestIdleCallback = (fn) => { idle.push(fn); return idle.length }
+      globalThis.cancelIdleCallback = () => {}
+      const el = document.createElement('div')
+      document.body.appendChild(el)
+      const root = createRoot(el)
+      try {
+        const s = store()
+        const vis = createBoardVisibility({ layer: true, current: true })
+        const seen = { snap: null }
+        const C = () => { seen.snap = useBarSnapshot(K, { store: s, wake: 'base' }); return null }
+        flushSync(() => { root.render(createElement(BoardVisibilityContext.Provider, { value: vis }, createElement(C))) })
+        await new Promise((r) => setTimeout(r, 0))
+        s.applyLive(K, LIVE(1762786800, 1))
+        await new Promise((r) => setTimeout(r, 0))
+        vis.set('hidden')
+        s.applyLive(K, LIVE(1762787100, 2))
+        s.applyLive(K, LIVE(1762787400, 3))
+        expect(idle.length, `${via}: NON-VACUITY: an idle re-render was scheduled`).toBeGreaterThan(0)
+        const want = s.getBaseSnapshot(K)
+        expect(seen.snap, `${via}: NON-VACUITY: the layer shows an older frame`).not.toBe(want)
+        // the idle task runs: its transition is SCHEDULED, not rendered (no macrotask is let run below)
+        for (const fn of idle.splice(0)) fn({ timeRemaining: () => 50, didTimeout: false })
+        expect(hasPendingCurrent(vis), `${via}: the scheduled transition is not pending`).toBe(true)
+        if (via === 'show') vis.set('visible')
+        else if (via === 'flush') flushSync(() => { flushCurrentNow(vis) })
+        else {
+          // no flip: the transition commits in React's own time, and only then is nothing pending
+          for (let k = 0; k < 20 && hasPendingCurrent(vis); k++) await new Promise((r) => setTimeout(r, 5))
+          expect(hasPendingCurrent(vis), 'the committed transition is still pending').toBe(false)
+        }
+        await Promise.resolve(); await Promise.resolve()
+        expect(seen.snap, `${via}: the flip showed the hidden layer's stale frame`).toBe(want)
+      } finally {
+        root.unmount()
+        el.remove()
+        globalThis.requestIdleCallback = ric
+        globalThis.IS_REACT_ACT_ENVIRONMENT = prevAct
+      }
+    }
   })
 })

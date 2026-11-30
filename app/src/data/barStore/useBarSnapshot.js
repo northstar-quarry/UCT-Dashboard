@@ -5,7 +5,7 @@
 // same render — never the previous key's (S7). Subscribing starts the key's life cycle
 // (hydrate, persist, live feed, network loop); unmounting the last subscriber stops it.
 
-import { startTransition, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getBarStore } from './index'
 import { boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, useLayerBoard } from '../../components/chart/boardVisibility'
 
@@ -36,13 +36,21 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
   // ⚡ (2026-11-30) a hidden CURRENT layer's idle re-render is a TRANSITION (boardVisibility forwardWhileCurrent
   // `idleNotify`): React renders it interruptibly and reads the live base snapshot (`get` below) as it renders; the show,
   // a flush and the prompt pass stay synchronous through `cb`
-  const [, setIdleTick] = useState(0)
+  const [idleTick, setIdleTick] = useState(0)
+  // (review of #3482, F1) each scheduled transition's commit report, by the tick it renders: told from a layout effect of
+  // the commit that shows that tick (or a later one), never before
+  const idleSeqRef = useRef(0)
+  const idleDoneRef = useRef([])   // [{ tick, done }]
   const sub = useCallback((cb) => {
     if (!key) return () => {}
     // a CURRENT layer (the double-buffered row) keeps its BASE feed: re-rendered in an idle task while hidden
     // (Lane G) on a KEPT current board every other feed is caught up in an idle task about once a second
     const f = base && layer?.current
-      ? forwardWhileCurrent(layer, cb, undefined, { idleNotify: () => startTransition(() => setIdleTick((n) => n + 1)) })
+      ? forwardWhileCurrent(layer, cb, undefined, { idleNotify: (done) => {
+        const tick = ++idleSeqRef.current
+        idleDoneRef.current.push({ tick, done })
+        startTransition(() => setIdleTick(tick))
+      } })
       : forwardWhileShown(layer, cb, undefined, { idle: true })
     const off = s.subscribe(key, f.cb, { depth, session: sessionRef.current, priority, wake: base ? 'base' : 'all' })
     subRef.current = off
@@ -56,6 +64,13 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
     return base ? s.getBaseSnapshot(key) : s.getSnapshot(key)
   }, [s, key, base, layer])
   const snap = useSyncExternalStore(sub, get, get)
+  useLayoutEffect(() => {
+    const q = idleDoneRef.current
+    if (!q.length) return
+    const left = []
+    for (const e of q) { if (e.tick <= idleTick) { try { e.done() } catch { /* a report only */ } } else left.push(e) }
+    idleDoneRef.current = left
+  })
   if (!layer || !boardHiddenNow(layer) || keptCurrentNow(layer)) heldRef.current = { key, snap }
   return snap
 }
