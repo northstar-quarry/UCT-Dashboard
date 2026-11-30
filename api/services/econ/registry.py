@@ -375,9 +375,11 @@ def validate_registry(entries: Optional[list] = None, *, attributions: Optional[
         for k in lic.get("attribution_keys") or []:
             if k not in attributions:
                 E(f"{sym}: attribution_keys entry {k!r} does not resolve in attributions.json")
-        # FRED is never a source (owner ruling #10) -- only an excluded record may name it
+        # FRED is never a REGISTRY source (owner ruling #10; restated 2026-11-30: FRED is read by id through econ/fred.py
+        # under owner ruling OR-2026-11-30-ALL-DATA) -- only an excluded record may name it
         if licensing.is_fred_source(e) and e["status"] != SeriesStatus.EXCLUDED.value:
-            E(f"{sym}: FRED/ALFRED source on a non-excluded series (FRED is never a production source)")
+            E(f"{sym}: FRED/ALFRED source on a non-excluded series (FRED is read by id through econ/fred.py, never a "
+              "registry entry)")
         # aliases / synonyms normalized
         for field in ("aliases", "synonyms"):
             vals = e[field]

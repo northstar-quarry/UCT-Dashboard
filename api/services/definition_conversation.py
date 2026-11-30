@@ -163,6 +163,18 @@ def macro_data_reads() -> List[Dict[str, Any]]:
             for t, r in sorted(formula_data_reads().items()) if r.get("field") in macro]
 
 
+#: The family the formula vocabulary gives a FRED series (`formula_data_reads_uct._fred_reads`).
+FRED_FAMILY = "fred"
+
+
+def fred_data_reads() -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-11-30) THE FRED SERIES A FORMULA READS BY ID (UCT's FRED list, `econ/fred.SERIES`), DERIVED from the
+    formula vocabulary (family ``fred``), never listed here: a series added to the list reaches the door's prompt with no
+    edit to the prompt. ``[{ticker, means, charts}]``; ``means`` is the series' own words, before its placement rule."""
+    return [{"ticker": t, "means": str(r.get("words") or "").split(" (FRED series ")[0], "charts": list(r.get("charts") or [])}
+            for t, r in sorted(formula_data_reads().items()) if r.get("family") == FRED_FAMILY]
+
+
 def own_data_turn_notes() -> Dict[str, Any]:
     """⭐⭐ (2026-11-30) THE MEMBER'S OWN JOURNAL SERIES (G14), as the door's prompt is handed them: every read
     ``member_own_data.door_reads`` derives from its catalog, and their limits (``member_own_data.LIMITS``), said once."""
@@ -574,8 +586,10 @@ REFUSALS: Mapping[str, str] = {
     "unsupported:symbol-ambiguous": (
         "those letters also name a market index or commodity outside UCT's bar store, "
         "so which instrument they mean can't be settled"),
+    # ⭐⭐ (2026-11-30, gap #1) the number is the bounds file's (12, the fetch budget), never restated here
     "unsupported:symbol-count": (
-        "an indicator made here may read at most two other symbols"),
+        "an indicator made here may read at most %d other symbols"
+        % int(json.loads(CROSS_CONTEXT_PATH.read_text(encoding="utf-8"))["maxOtherSymbols"])),
     "unsupported:timeframe": (
         "a formula can read the weekly or monthly timeframe inside it, and no other"),
     "unsupported:symbol-unasked": (
@@ -931,6 +945,12 @@ DAY_LENGTH_CHOICE_RULE = (
     "A ticker ending `B1` is the figure for the quarter before the latest one and `B4` the same quarter a year earlier, "
     "each as UCT knew it on that bar, so growth versus a year ago is sym(\"EV-FRV-Q0\", close) / sym(\"EV-FRV-QB4\", close) - 1; "
     "never reach back to an earlier period with a bar offset (a bar offset counts chart bars, not quarters). "
+    # ⭐ fundamentals depth (2026-11-30) -- deeper offsets, fiscal years, and the measures a member names
+    "`B1` to `B8` reach one to eight quarters back (`QB2` two quarters before the latest, `QB8` two years); a ticker "
+    "ending `Y0` is the latest FISCAL YEAR as its 10-K reported it and `YB1` to `YB3` the fiscal years before it, never "
+    "a quarter. If `uct_language_notes.data_recipes` lists a measure the member named (CANSLIM C or A, EPS growth "
+    "accelerating, margin expansion, return on equity), build it as that recipe's `formula` and say in `reply` what it "
+    "means (its `means`), never another definition of it. "
     # ⭐⭐ E106 Units 5-7 (2026-11-29) -- current levels, and the data a formula cannot read, by name
     "A read whose `means` says it is the CURRENT level only is compared with this bar's values; never read its past "
     "values (no bar offset, window or cross over it). If `uct_language_notes.data_reads_refused` lists UCT data, a "
@@ -941,6 +961,13 @@ DAY_LENGTH_CHOICE_RULE = (
     "`uct_language_notes.data_reads_macro` lists the market-wide economic series (Treasury yields, the federal funds "
     "rate, CPI, unemployment, jobless claims), read the same way: each value is placed POINT IN TIME, on the session "
     "its release became known (its `means` says when), never on the day or month it describes. "
+    # ⭐⭐ (2026-11-30) FRED by series id (`fred_data_reads`, derived from the vocabulary)
+    "`uct_language_notes.data_reads_fred` lists the FRED series UCT reads by id (the St. Louis Fed's series, ticker "
+    "`FRED:<ID>`), read as `sym(<ticker>, close)`: each value is placed on the session after the day ALFRED shows it "
+    "was published, never a later revision on an earlier date. When the member names a FRED series by its id or by "
+    "what it measures (the high-yield credit spread is `FRED:BAMLH0A0HYM2`), use its listed ticker; a FRED id not "
+    "listed there is not a formula read yet: build nothing in its place and say in the reply that UCT's FRED list "
+    "does not include it. "
     "`uct_language_notes.own_data_reads` lists the member's OWN journal series (their entries, exits, shares held, "
     "alerts and average R), read as `sym(<ticker>, close)`; a ticker with `<SETUP>` is written with the setup's name "
     "in capitals, other characters `_` (MY:OWN_AVG_R_VCP). Use them only when the member asks for their own trades, "
@@ -1963,6 +1990,13 @@ _DATA_SYNONYMS = {
     "breadth": frozenset({"breadth", "advancing", "declining"}), "sentiment": frozenset({"survey", "sentiment"}),
     "dividend": frozenset({"dividend"}), "dividends": frozenset({"dividend"}), "split": frozenset({"split"}),
     "splits": frozenset({"split"}), "fcf": frozenset({"free", "cash", "flow"}), "equity": frozenset({"equity"}),
+    # ⭐ fundamentals depth (2026-11-30)
+    "roe": frozenset({"return", "equity"}), "canslim": frozenset({"earnings", "per", "share", "fiscal"}),
+    "profit": frozenset({"net", "income"}), "income": frozenset({"income"}), "margins": frozenset({"margin"}),
+    "annual": frozenset({"fiscal", "year"}), "yearly": frozenset({"fiscal", "year"}),
+    "accelerating": frozenset({"earnings", "per", "share", "quarters"}),
+    "acceleration": frozenset({"earnings", "per", "share", "quarters"}),
+    "debt": frozenset({"liabilities"}), "assets": frozenset({"assets"}), "liabilities": frozenset({"liabilities"}),
 }
 
 
@@ -1988,7 +2022,9 @@ def data_refused_notes(message: Any) -> List[Dict[str, str]]:
     out: List[Dict[str, str]] = []
     refused = (cat.families().get("financial") or {}).get("fieldsRefused") or {}
     for name, spec in sorted(refused.items()):
-        if not isinstance(spec, Mapping) or not spec.get("formulaOnly"):
+        # ⭐ fundamentals depth (2026-11-30): any refused id that names the words that ask for it (`asked`), a Pine id
+        # included (DEBT_TO_EQUITY), not only a formula's own
+        if not isinstance(spec, Mapping) or not (spec.get("formulaOnly") or spec.get("asked")):
             continue
         if any(re.search(rf"\b{re.escape(p)}\b", text) for p in spec.get("asked") or []):
             out.append({"what": name, "why": str(spec.get("why")), "unblock": str(spec.get("unblock"))})
@@ -2153,6 +2189,16 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
              if code in (formula_data_reads().get(r["ticker"]) or {}).get("charts", ())]
     if macro:
         out["data_reads_macro"] = macro
+    # ⭐⭐ (2026-11-30) and the FRED series by id, every turn (derived: `fred_data_reads`), whatever the words
+    fred = [{"ticker": r["ticker"], "means": r["means"]} for r in fred_data_reads() if code in r["charts"]]
+    if fred:
+        out["data_reads_fred"] = fred
+    # ⭐ fundamentals depth (2026-11-30): a measure the member names (CANSLIM C / A, EPS acceleration, margin
+    # expansion, ROE), as its formula over these reads; derived, handed only when every read it names is served here
+    from api.services import formula_data_recipes
+    recipes = formula_data_recipes.recipes_for(message, formula_data_reads(), code)
+    if recipes:
+        out["data_recipes"] = recipes
     return out
 
 

@@ -8,7 +8,8 @@ the financial door's dated points, POINT IN TIME, on hand-built fixtures (no sto
     observation period; only vintages captured as published or declared unrevised (``V`` / ``U``) are read, a value
     backfilled from the latest revised history (``L``) never, and a later revision of an older period never stands in
     for the newer period already out;
-  * FRED itself and the high-yield credit spread are refused by name, with what would unblock each.
+  * ⚰️ (until 2026-11-30) FRED itself and the high-yield credit spread were refused by name here; since the owner ruling
+    of that date they are read by series id on the bars path (`fred_series`, `tests/test_fred_series.py`).
 
 Each family has a point-in-time rail: a value never appears on a session before the one it became public.
 """
@@ -306,15 +307,13 @@ def test_build_fields_serves_the_families_from_one_store_read():
     assert out["UCT_INITIAL_CLAIMS:D"]["state"] == "none"
 
 
-# ── refused by name, with what would unblock it ──────────────────────────────────────────────────────────────────
-def test_fred_and_the_high_yield_spread_are_refused_by_name():
+# ── ⭐ (2026-11-30) FRED and the high-yield spread: no longer refused here, read by id ───────────────────────────────
+def test_fred_and_the_high_yield_spread_are_no_longer_refused_fields_they_are_fred_reads():
     refused = json.loads(CATALOG.read_text(encoding="utf-8"))["families"]["financial"]["fieldsRefused"]
-    for name, needle in (("UCT_FRED_SERIES", "storing"), ("UCT_HY_CREDIT_SPREAD", "licen")):
-        spec = refused[name]
-        assert spec["formulaOnly"] is True and needle in spec["why"] and spec["unblock"] and spec["asked"], name
+    assert "UCT_FRED_SERIES" not in refused and "UCT_HY_CREDIT_SPREAD" not in refused
     from api.services import definition_conversation as dc
-    got = {n["what"] for n in dc.data_refused_notes("plot the high yield spread against SPY")}
-    assert got == {"UCT_HY_CREDIT_SPREAD"}
-    got = {n["what"] for n in dc.data_refused_notes("use the FRED series for the 10 year")}
-    assert got == {"UCT_FRED_SERIES"}
-    assert dc.data_refused_notes("show the 10 year yield") == []
+    assert dc.data_refused_notes("plot the high yield spread against SPY") == []
+    assert dc.data_refused_notes("use the FRED series for the 10 year") == []
+    notes = dc.data_turn_notes({"tf": "D"}, "plot the high yield credit spread")
+    assert "FRED:BAMLH0A0HYM2" in {r["ticker"] for r in notes["data_reads_fred"]}
+    assert "FRED:BAMLH0A0HYM2" in {r["ticker"] for r in notes.get("data_reads_inside") or []}

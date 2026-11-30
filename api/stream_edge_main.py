@@ -42,6 +42,11 @@ def edge_access(uct_chart_edge: Optional[str] = Cookie(None)) -> dict:
     return {"via": "edge_token"}
 
 
+def _trade_rules_source() -> str:
+    from api.services import trade_conditions
+    return trade_conditions.rules_source()
+
+
 def build_app(start_feed: bool = True) -> FastAPI:
     # The bars route refuses unless the bars stream is enabled; here it is the whole point.
     os.environ.setdefault("STREAM_BARS_ENABLED", "1")
@@ -55,6 +60,10 @@ def build_app(start_feed: bool = True) -> FastAPI:
         if start_feed:
             feed_client.start_remote(side_feeds=False, client_prefix="edge")
             log.info("[stream-edge] feed client started")
+        # The vendor's trade-condition rules (fix 4, 2026-11-30): the forming bars this service builds classify every
+        # print. Without a vendor key here the recorded table is in force (`rules_source` says which).
+        from api.services import trade_conditions
+        trade_conditions.start_background_load()
         try:
             yield
         finally:
@@ -82,7 +91,8 @@ def build_app(start_feed: bool = True) -> FastAPI:
         # No `last_error`: this is a public domain and exception text can name internal hosts.
         return JSONResponse({"feed": {k: st.get(k) for k in ("connected", "gen", "counters")},
                              "streams": stream_router.subscriber_count("bars"),
-                             "quotes": quote_stream.status()})
+                             "quotes": quote_stream.status(),
+                             "trade_rules": _trade_rules_source()})
 
     app.include_router(router)
     app.dependency_overrides[require_bars_access] = edge_access

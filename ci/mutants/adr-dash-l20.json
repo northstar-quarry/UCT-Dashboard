@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The server lanes read company filings (2026-11-30): ast_data_supply supplies EV-F<code>-Q0/T0/Y0 and the lag forms QB1..QB8 / TB1..TB8 / YB1..YB3, placed on the filing's session and lagged by period end as the chart does (lag_financial_field, the port of pineFinancial.js::lagFinancialField); held equal to the chart's member path on real SEC filings (serverFilingsParity.json, written by tests/test_ast_data_supply_filings.py, held by serverFilingsParity.test.js). Sweeps still refuse a per-symbol document by name.",
+ "mutants": [
+  {
+   "id": "AL-1",
+   "mutant": "the server does not supply company filing fields (they stay refused by name)",
+   "file": "api/services/ast_data_supply.py",
+   "from": "            store = spec.get(\"store\") or (FILINGS_STORE if not spec.get(\"formulaOnly\") else None)",
+   "to": "            store = spec.get(\"store\")",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_ast_data_supply_filings.py",
+   "expectRed": "test_ast_data_supply_filings"
+  },
+  {
+   "id": "AL-2",
+   "mutant": "a lag form is read as the period's own latest figure (the lag is never applied)",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    if read.get(\"lag\"):",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_ast_data_supply_filings.py",
+   "expectRed": "test_ast_data_supply_filings"
+  },
+  {
+   "id": "AL-3",
+   "mutant": "a lag reads a figure published AFTER the point (a later restatement rewrites a drawn bar)",
+   "file": "api/services/ast_data_supply.py",
+   "from": "            if not (_finite(q.get(\"publicAt\")) and _finite(p.get(\"publicAt\")) and q[\"publicAt\"] <= p[\"publicAt\"]):",
+   "to": "            if not (_finite(q.get(\"publicAt\")) and _finite(p.get(\"publicAt\"))):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply_filings.py",
+   "expectRed": "test_the_lag_port_is_matched_by_period_end_and_a_restatement_never_reaches_back"
+  },
+  {
+   "id": "AL-4",
+   "mutant": "a lag matches a neighbouring period (the period-end window is widened to 200 days)",
+   "file": "api/services/ast_data_supply.py",
+   "from": "MATCH_DAYS = 20",
+   "to": "MATCH_DAYS = 200",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply_filings.py",
+   "expectRed": "test_ast_data_supply_filings"
+  },
+  {
+   "id": "AL-5",
+   "mutant": "a lag steps one month short of k periods back",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    y, mo = divmod(d.year * 12 + (d.month - 1) - months, 12)",
+   "to": "    y, mo = divmod(d.year * 12 + (d.month - 1) - months + 1, 12)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply_filings.py",
+   "expectRed": "test_ast_data_supply_filings"
+  },
+  {
+   "id": "AL-6",
+   "mutant": "a filing lands one session after the session it became known in",
+   "file": "api/services/ast_data_supply.py",
+   "from": "        i = _first_where(n, lambda j, kf=p[\"knownFrom\"]: days[j] >= kf)",
+   "to": "        i = _first_where(n, lambda j, kf=p[\"knownFrom\"]: days[j] > kf)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply_filings.py",
+   "expectRed": "test_ast_data_supply_filings"
+  },
+  {
+   "id": "AL-7",
+   "mutant": "a withheld per-share figure is not said by name (the split-history refusal is dropped)",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    if isinstance(field, Mapping) and field.get(\"state\") == \"withheld\":",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply_filings.py",
+   "expectRed": "split history could not be verified"
+  },
+  {
+   "id": "AL-8",
+   "mutant": "the chart's lag matches a neighbouring period: the chart's column leaves the server's",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "const MATCH_DAYS = 20                 // fiscal periods end on varying days (52/53-week years): a period within 20 days is it",
+   "to": "const MATCH_DAYS = 200                 // fiscal periods end on varying days (52/53-week years): a period within 20 days is it",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/serverFilingsParity.test.js",
+   "expectRed": "serverFilingsParity"
+  },
+  {
+   "id": "AL-9",
+   "mutant": "the chart lands a filing one session late: the chart's column leaves the server's",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "    const i = firstWhere(n, (j) => sessions[j].close >= p.knownFrom)",
+   "to": "    const i = firstWhere(n, (j) => sessions[j].close > p.knownFrom)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/serverFilingsParity.test.js",
+   "expectRed": "serverFilingsParity"
+  }
+ ]
+}

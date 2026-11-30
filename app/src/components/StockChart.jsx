@@ -305,6 +305,7 @@ import { _packStillIngesting, setPrefetchShowExtended, barsBeforeUrl, registerSy
 import { resolveShowExtended } from '../utils/viewSession'
 import * as realtimeCandle from '../lib/realtimeCandle'
 import { newestSeriesBar, newestRealLogicalIndex } from './chart/newestSeriesBar'
+import { captureFollow, applyFollow } from './chart/followNewest'
 import { barsHistorySplitEnabled } from '../utils/barsHistorySplit'
 import { LIVE_PERIOD_SECONDS } from '../lib/liveBarMerge'
 import { publishChartReadout } from '../lib/chartReadoutStore'
@@ -1939,7 +1940,7 @@ import { tailRetriesExhausted, liveBadgeState } from '../utils/intradayTailPoll'
 import { parseTf, tfLabel } from './chart/timeframes'
 import { bucketEventDate, barLookupFor } from './chart/eventBarLookup'
 import { _hollowFill, installNetChangePaint } from './chart/netChangePaint'
-import { barsRenderPlan } from './chart/renderPlan'
+import { barsRenderPlan, appendSeriesOps, lwcSafePoint, lwcSafeData } from './chart/renderPlan'
 import { settleBoardReady } from './chart/metaSettleGuard'
 import ChartSkeleton from './chart/ChartSkeleton'
 import { normalizeToPctChange } from './chart/comparisonUtils'
@@ -6176,6 +6177,11 @@ function StockChartBody({
   // change that lives only on the display path — the pre/post-market preview candle —
   // is read as "nothing changed" and never paints. See the plan comment in updateChart.
   const prevPaintBarsRef = useRef(null)
+  // (2026-11-30) the data each series was last handed by updateChart's `_applyData` (keyed by the series): what an
+  // 'append' plan (a bucket roll) diffs against to write only the new rows (chart/renderPlan.appendSeriesOps)
+  const appliedDataRef = useRef(new WeakMap())
+  // (the binder's own setData, outside `_applyData`: that series no longer holds what it was last handed here)
+  const forgetAppliedData = (s) => appliedDataRef.current.delete(s)
   // True only while a Shift+drag measure is in progress — every handleScroll site
   // reads it so a data-poll re-applyOptions can't unlock the chart mid-measure.
   const measureLockRef = useRef(false)
@@ -10355,6 +10361,7 @@ function StockChartBody({
   // real bar count, so nothing that keys off barsLen is disturbed. All ops try/caught.
   // (a function, so a landed earnings estimate between renders extends the axis too: `_onMetaLanded`)
   const _futureWsSigRef = useRef(null)   // what the future-axis series holds (`_applyFutureWs`)
+  const _futureWsHeldRef = useRef(null)  // ...as times: { key: sym|tf|slot, next, last } (an append extends it)
   const _applyFutureWs = (events) => {
     const chart = chartRef.current
     if (!chart) return
@@ -10388,7 +10395,29 @@ function StockChartBody({
         })
       } catch { futureWsSeriesRef.current = null }
     }
-    try { futureWsSeriesRef.current?.setData(pts); _futureWsSigRef.current = futureWsSeriesRef.current ? sig : null } catch { _futureWsSigRef.current = null /* series removed (chart recreate) */ }
+    // ⭐ (2026-11-30, the random-flip run: the future axis set again at every new minute) A NEWEST BAR THAT MOVED FORWARD
+    // EXTENDS THE AXIS, it does not rewrite it: the slots past what the line already holds are appended with update().
+    // Its own older slots stay (whitespace at a time a candle now holds draws nothing), so the library's time points
+    // only grow, as the candles' own append does. ONLY when the new newest bar took exactly the slot the held axis put
+    // next (`held.next`: one bar on, so no slot it skipped is left behind as a gap). Anything else (another symbol or
+    // timeframe, an earnings slot, an axis that moved back or jumped) is a full set, as before.
+    const held = _futureWsHeldRef.current
+    const _lt = (a, b) => (typeof a === 'number' && typeof b === 'number' ? a < b : String(a) < String(b))
+    const key = `${sym}|${resolvedTf}|${targetSlot}`   // (the same chart only: a symbol switch sets its axis in full)
+    if (futureWsSeriesRef.current && _futureWsSigRef.current && held && held.key === key
+        && held.next === lastLwc && !_lt(held.last, pts[0].time) && _lt(held.last, pts[pts.length - 1].time)) {
+      try {
+        for (const p of pts) if (_lt(held.last, p.time)) futureWsSeriesRef.current.update({ ...p })
+        _futureWsSigRef.current = sig
+        _futureWsHeldRef.current = { key, next: pts[0].time, last: pts[pts.length - 1].time }
+        return
+      } catch { /* a full set below */ }
+    }
+    try {
+      futureWsSeriesRef.current?.setData(pts)
+      _futureWsSigRef.current = futureWsSeriesRef.current ? sig : null
+      _futureWsHeldRef.current = futureWsSeriesRef.current ? { key, next: pts[0].time, last: pts[pts.length - 1].time } : null
+    } catch { _futureWsSigRef.current = null; _futureWsHeldRef.current = null /* series removed (chart recreate) */ }
   }
   const _applyFutureWsRef = useRef(null)
   _applyFutureWsRef.current = _applyFutureWs
@@ -12374,6 +12403,7 @@ function StockChartBody({
       }
       lastCfgSigRef.current = null
       prevPaintBarsRef.current = null   // series were cleared — next paint must be full
+      appliedDataRef.current = new WeakMap()   // ...and no series holds what it was last handed
       // ⛔ THE READOUT'S SOURCE IS CLEARED WITH THE SERIES IT DESCRIBES. This arm
       // emptied every series but left `prevBarsRef` holding the OUTGOING ticker's
       // bars, and `computeLatestCrosshair` reads that ref — so the bar-info strip
@@ -12525,6 +12555,17 @@ function StockChartBody({
     // developing bar (and the live-extended MAs) untouched; the price tags still
     // re-apply below.
     const _noop = _cfgSame && _plan.mode === 'noop' && !_freshChart && !_splitCancelled
+    // ⭐ (2026-11-30, the random-flip run: a 1m chart's series set again at the first trade of each new minute, the view
+    // moved by 1-4 bars) A BUCKET ROLL APPENDS. The base grew by its newest row(s) and nothing older changed: each
+    // series is written with update() from what it was last handed (`_applyData`, chart/renderPlan.appendSeriesOps;
+    // a series whose history changed is set in full on its own), and the framing below leaves the view to the library
+    // (it follows the newest bar only when that was in view).
+    const zoomKey = `${sym}_${resolvedTf}_${replayCutoff ?? ''}`
+    // ONLY on the chart already painted (the same symbol and timeframe as the last paint) and not while a switch still
+    // settles its frame (`pendingTfReframeRef`): a switch's later phases (a cache that was behind, then the answer) are
+    // framed by the switch's own rules below.
+    const _append = _cfgSame && _plan.mode === 'append' && !_freshChart && !_splitCancelled && !pendingTfReframeRef.current
+      && prevBarsSymRef.current === sym && prevBarsTfRef.current === resolvedTf && zoomKeyRef.current === zoomKey
     lastCfgSigRef.current = _cfgSig
     // ⭐⭐ (2026-11-28, the zoomed-out tc flip profile: after each flip a 56-75 ms task, the hidden layer's full pass of its
     // new row setting ~11k rows on candles, volume and every average in ONE task, blocking a press made inside 60-220 ms)
@@ -12535,11 +12576,11 @@ function StockChartBody({
     // show's own task (the layer follow below). `uct.splitHidden.off` = '1' turns it off.
     // ⛔ (review of #3141, F1) ...never inside a SYNCHRONOUS pass (the press's freshener: it decides on this pass's report
     // in the same flushSync, chart/boardVisibility runSyncPass)
-    const _split = !_noop && !_incr && boardHiddenNow(boardVisibilityRef.current) && splitHiddenPassOn() && !syncPassRunning()
+    const _split = !_noop && !_incr && !_append && boardHiddenNow(boardVisibilityRef.current) && splitHiddenPassOn() && !syncPassRunning()
     const _splitQ = _split ? { items: [], closed: false } : null
     // (2026-11-27) a pass on a hidden layer (the double buffer's shadow pane) is no group member's paint: the member is
     // the chart on screen, and a flip records its own (chart/useDoubleBuffer.js)
-    recordPaint(sym, resolvedTf, __heavy.committed.displayBars?.length ?? 0, _noop ? 'noop' : _incr ? 'incr' : 'full',
+    recordPaint(sym, resolvedTf, __heavy.committed.displayBars?.length ?? 0, _noop ? 'noop' : _incr ? 'incr' : _append ? 'append' : 'full',
       boardHiddenNow(boardVisibilityRef.current) ? null : paintMember)
     // ⭐⭐ (2026-11-27, owner on production: a new header over the OLD chart for a frame) the host learns the symbol this
     // pass DREW, so its header, logo and day change follow the candles, never run ahead of them (ChartPane `shownSym`).
@@ -12569,10 +12610,25 @@ function StockChartBody({
       // the newest (empty) point would leave that head frozen at the last full
       // paint. Fall through to setData for those; every other series still takes
       // the incremental path, which is the 30s-full-repaint fix.
-      if (_incr && data.length && !isWhitespacePoint(data[data.length - 1])) {
-        try { series.update(data[data.length - 1]); return true } catch { /* fall through to full setData */ }
+      // ⛔ (2026-11-30) update() is handed a COPY of the point: the library writes its own key onto the object it is given
+      // (`saveOriginalTime`), and the base candles are frozen, filed arrays (chartDerived.ohlcBaseOf), so update() of the
+      // point itself threw "object is not extensible" and every incremental write fell through to a full setData.
+      // The writes, ONE update() site for both incremental plans (railed by the writer census):
+      //   'incremental' — the newest point;
+      //   'append' (a bucket roll, a restated tail) — only the points that changed or are new, from what this series was
+      //   last handed (chart/renderPlan.appendSeriesOps). A series with no such record, or whose history moved deeper,
+      //   is set in full below (an indicator series: no view change).
+      const _applied = appliedDataRef.current
+      const ops = _incr && data.length && !isWhitespacePoint(data[data.length - 1]) ? [[data[data.length - 1], false]]
+        : _append ? appendSeriesOps(_applied.get(series), data, () => series.data()) : null
+      if (ops) {
+        try {
+          for (const [p, hist] of ops) series.update({ ...lwcSafePoint(p) }, !!hist)   // (never a null value: lwcSafePoint)
+          _applied.set(series, data)
+          return true
+        } catch { /* fall through to full setData */ }
       }
-      try { series.setData(data); return true } catch { return false }
+      try { series.setData(lwcSafeData(data)); _applied.set(series, data); return true } catch { _applied.delete(series); return false }
     }
     const _reportLayer = !layerPaint ? null : (() => {
       const _ac = anchorCfgRef.current
@@ -12645,7 +12701,7 @@ function StockChartBody({
     // `rightBarStaysOnScroll` strip a hundred lines below. A ticker or timeframe
     // switch changes `zoomKey`, so the pin stops owning them on the very pass that
     // re-frames the new chart and the band lands normally.
-    const zoomKey = `${sym}_${resolvedTf}_${replayCutoff ?? ''}`
+    // (`zoomKey` is declared above the render plan: the append gate reads it too)
     framingViewRef.current = zoomKeyRef.current !== zoomKey
     const _pinOwnsMargins = !!priceManualRef.current && zoomKeyRef.current === zoomKey
 
@@ -13275,6 +13331,11 @@ function StockChartBody({
     // zoom logic) on every focus change and fight the setup focus zoom.
     // (the debug handle's drawnSeries: the identity moves only once the candle series really holds this pass's rows; a
     // setData that threw leaves the series, and so the identity, as they were)
+    // (2026-11-30) an append (a bucket roll) moves the view only as the newest bar does: chart/followNewest.js, closed
+    // right after the developing bar's re-top below (either may add the newer bar)
+    // (the newest bar the series holds; a render window cut on the right answers none, so the newest painted row then)
+    const _newestNow = (rows) => newestSeriesBar(candleSeriesRef.current)?.time ?? (rows?.length ? adjustTime(rows[rows.length - 1].t) : null)
+    const _appendFollow = _append ? captureFollow(chartRef.current, _newestNow(prevPaintBarsRef.current)) : null
     if (_applyData(candleSeriesRef.current, isOhlcType(cs.chartType) ? __heavy.committed._big.ohlcData : __heavy.committed._big.closeData)) {
       drawnSeriesRef.current = { sym, tf: String(resolvedTf) }
     }
@@ -13325,6 +13386,7 @@ function StockChartBody({
       sessionOwnsDailyRef, sessionViewRef, showExtendedRef, candleSeriesRef, volumeSeriesRef, prevBarsRef,
       colorByNetChange, userCandleColors, boldCandles, modelBookLook, mbVolUp, mbVolDown,
     }, _paintStoreDev)
+    if (_appendFollow) applyFollow(chartRef.current, _appendFollow, _newestNow(__heavy.committed.displayBars))
 
     // ── THE INDICATOR ENGINE (Phase B) — what it owns, decided here ───────────
     //
@@ -14409,7 +14471,7 @@ function StockChartBody({
     const engineNeeded = engineInstances.length > 0
     if (engineRef.current && engineRef.current.chart !== chart) engineRef.current = null
     if (engineNeeded && !engineRef.current) {
-      engineRef.current = { chart, binder: createBinder({ chart, LWC: engineLwc(), scope: binderNoticeScope }) }
+      engineRef.current = { chart, binder: createBinder({ chart, LWC: engineLwc(), scope: binderNoticeScope, onSeriesSet: forgetAppliedData }) }
     }
     if (engineRef.current) {
       engineRef.current.binder.sync({
@@ -14611,7 +14673,7 @@ function StockChartBody({
             }
           },
         }),
-        plan: { noop: _noop, incr: _incr, fresh: _freshChart },
+        plan: { noop: _noop, incr: _incr || _append, fresh: _freshChart },   // (an append writes update()s too: never spread)
         // ⭐⭐ (switch smoothness, 2026-11-20) a heavy pass may hand the indicator series it already drew their data
         // over several tasks (`binder.js`, `SERIES_DATA_DEFER_MIN_ROWS`): only while the candles are built from the
         // very bars the indicators are (no session-preview candle, no Heikin-Ashi), so every point an indicator holds
@@ -15306,7 +15368,10 @@ function StockChartBody({
           }
         }
       }
-    } else if (!entryDate && !exactDateRange && _preUpdateRange && oldBarCount > 0
+    // (2026-11-30) never on an APPEND (`_append`, a bucket roll): the remap below assumes older history joined at the
+    // front and moved a scrolled-back view by the appended bar count (AIG -1 in the random-flip run). An append keeps
+    // the library's own view: it follows the newest bar only when that bar was in view.
+    } else if (!entryDate && !exactDateRange && _preUpdateRange && oldBarCount > 0 && !_append
                && oldBarCount !== __heavy.committed.filteredBars.length) {
       // Anchored chart: a backfill prepends older bars, shifting the anchor's index —
       // recompute the anchor frame from data instead of preserving relative position.
@@ -15675,8 +15740,13 @@ function StockChartBody({
       const ha = heikinAshiNext(prevHa, d)
       o = ha.o; h = ha.h; l = ha.l; c = ha.c
     }
+    // (2026-11-30) a new bucket (the developing bar moved to a new time) moves the view only as the newest bar does:
+    // follow it when it was in view, else stay put (chart/followNewest.js). After a setData, updateChart's own pass does.
+    const _follow = !afterSetData && (!painted || painted.time !== time)
+      ? captureFollow(chartRef.current, newestSeriesBar(series)?.time) : null
     try {
       series.update(isOhlcType(cs.chartType) ? { time, open: o, high: h, low: l, close: c } : { time, value: c })
+      if (_follow) applyFollow(chartRef.current, _follow, time)
       const vs = volumeSeriesRef.current
       const v = Number(d.v)
       if (vs && !blankVolume && Number.isFinite(v)) {
