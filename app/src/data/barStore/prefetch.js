@@ -1948,18 +1948,25 @@ export function createPrefetch(o = {}) {
     const p = k ? parseKey(k) : null
     if (!p || p.window || !isIntradayTf(p.tf) || !(need > 0) || !deepNeighbors()) return Promise.resolve(0)
     if ((S().peek(k)?.depth || 0) >= need) return Promise.resolve(S().peek(k).depth)
+    // a live run for at least this need: joined. (review of #3375) A LARGER need, or a run whose caller aborted it (it ends
+    // at its next window boundary), is CHAINED after it, never run beside it: one window run per key, so rapid presses
+    // never stack orphaned runs on the market-data family's budget. `signal` (the caller's target: the double buffer
+    // aborts it on a retarget, a front change or unmount) stops the run between windows.
     const cur = _deepening.get(k)
-    if (cur && cur.need >= need) return cur.p
+    if (cur && !cur.signal?.aborted && cur.need >= need) return cur.p
+    if (signal?.aborted) return Promise.resolve(S().peek(k)?.depth || 0)
     const st = S()
     try { st.registry?.acquire?.(k) } catch { /* no registry */ }
-    const run = _deepenKey(k, need, () => !signal?.aborted)
+    const after = cur ? cur.p.catch(() => 0) : Promise.resolve(0)
+    const run = after
+      .then(() => (signal?.aborted || (S().peek(k)?.depth || 0) >= need ? undefined : _deepenKey(k, need, () => !signal?.aborted)))
       .catch(() => {})
       .then(() => S().peek(k)?.depth || 0)
       .finally(() => {
         if (_deepening.get(k)?.p === run) _deepening.delete(k)
         try { st.registry?.release?.(k) } catch { /* no registry */ }
       })
-    _deepening.set(k, { need, p: run })
+    _deepening.set(k, { need, p: run, signal })
     return run
   }
 

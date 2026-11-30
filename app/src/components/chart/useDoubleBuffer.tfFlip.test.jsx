@@ -523,6 +523,30 @@ describe('useDoubleBuffer: the hidden habitual-timeframe pane is deepened to the
     expect(db.doubleBufferStats().why['view-short']).toBe(1)
   })
 
+  it('D5 (review of #3375) the deepening carries a signal tied to its target: a press (front change) aborts it, unmount too', async () => {
+    const h = await setup(1000)
+    const sig = DEEP.calls.find(([sym, tf]) => sym === 'AAA' && tf === '15')?.[2]?.signal
+    expect(sig, 'a signal').toBeTruthy()
+    expect(sig.aborted).toBe(false)
+    press(h, { ...I, tf: '60' })   // the front moves on (a normal switch to 60): the 15m frame is no longer the target
+    expect(sig.aborted, 'aborted on the front change').toBe(true)
+    await idle()
+    const later = DEEP.calls.filter(([, , o]) => o?.signal && !o.signal.aborted).map(([, , o]) => o.signal)
+    h.unmount()
+    expect(later.every((x) => x.aborted), 'aborted on unmount').toBe(true)
+  })
+
+  it('D6 the same target asked again keeps its signal (no abort, no new run per mirror pass)', async () => {
+    const h = await setup(1000)
+    const first = DEEP.calls.filter(([sym, tf]) => sym === 'AAA' && tf === '15')
+    act(() => { h.result.current.viewChanged(0) })
+    await idle()
+    const again = DEEP.calls.filter(([sym, tf]) => sym === 'AAA' && tf === '15')
+    expect(again.length).toBeGreaterThan(first.length)
+    expect(again.at(-1)[2].signal, 'the same signal').toBe(first[0][2].signal)
+    expect(first[0][2].signal.aborted).toBe(false)
+  })
+
   it('D4 a pane on another symbol (the row ahead) is never deepened by this path; nor in change-date mode', async () => {
     nf.publishScanNeighbors('AAA', ['BBB'], [])
     for (const p of panes) { p.m = { ...meta(), plotWidthPx: 1000, pinReserve: 0, rows: 1000 }; p.viewDo = applying(p) }

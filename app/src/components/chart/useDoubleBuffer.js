@@ -195,6 +195,21 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   const reportsRef = useRef(IDX.map(() => null))   // each layer's chart's last committed pass (F3)
   const pendingRef = useRef(null)           // the press's decision, applied in its commit (F8: no side effect in render)
   const mirrorRef = useRef({ timer: 0, idle: 0 })
+  // (review of #3375) each hidden layer's deepening, tagged by the TARGET it was asked for (the front's symbol and
+  // timeframe, the layer's own, the session): a retarget, a front change or unmount aborts it, so no orphaned window run
+  // keeps asking for a frame no layer will show
+  const deepCtlRef = useRef(new Map())   // layer -> {tag, ctrl}
+  const deepTagOf = (b, i, ext) => `${b.syms[b.front]}|${b.tfs[b.front]}|${b.syms[i]}|${b.tfs[i]}|${ext ? 1 : 0}`
+  const deepSignalFor = (i, tag) => {
+    const m = deepCtlRef.current
+    const cur = m.get(i)
+    if (cur && cur.tag === tag && !cur.ctrl.signal.aborted) return cur.ctrl.signal
+    if (cur) { try { cur.ctrl.abort() } catch { /* gone */ } }
+    if (typeof AbortController !== 'function') return null
+    const ctrl = new AbortController()
+    m.set(i, { tag, ctrl })
+    return ctrl.signal
+  }
   const heldRef = useRef(false)             // the widget holds a shadow NOW (set in the board handle's own task)
   const timesRef = useRef({ set: IDX.map(() => null), report: IDX.map(() => null) })   // when each layer was last set to a row / last reported
   const waitFrontRef = useRef(null)         // the mount's retarget, waiting for the front chart's first report (LOW-2)
@@ -467,7 +482,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
           if (otherTf && b.syms[i] === b.syms[b.front] && !cutoffRef.current) {
             const need = hiddenTfDepthNeed(fm)
             const ext = !!reportsRef.current[b.front]?.ext
-            if (need != null) { try { deepenKeyTo(b.syms[i], String(b.tfs[i]), { showExtended: ext, need }) } catch { /* a deepening is best effort */ } }
+            if (need != null) {
+              try { deepenKeyTo(b.syms[i], String(b.tfs[i]), { showExtended: ext, need, signal: deepSignalFor(i, deepTagOf(b, i, ext)) }) } catch { /* a deepening is best effort */ }
+            }
           }
           if (otherTf && fm && fm.replayLock) continue
           if (otherTf && fm && fm.frame && fm.frame.locked && fm.frame.lock) {
@@ -493,7 +510,16 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const m = mirrorRef.current
     if (m.timer) clearTimeout(m.timer)
     if (m.idle) _cic(m.idle)
+    for (const { ctrl } of deepCtlRef.current.values()) { try { ctrl.abort() } catch { /* gone */ } }
+    deepCtlRef.current.clear()
   }, [])
+  // (review of #3375) a retarget or a front change (a press, a flip): a deepening for the old target stops at its next window
+  useEffect(() => {
+    for (const [i, e] of deepCtlRef.current) {
+      const ext = e.tag.endsWith('|1')
+      if (i === buf.front || e.tag !== deepTagOf(buf, i, ext)) { try { e.ctrl.abort() } catch { /* gone */ } deepCtlRef.current.delete(i) }
+    }
+  }, [buf])   // (deepTagOf reads its arguments only)
 
   // each layer's chart reports its passes here (LayerPaintContext), with the widget's settings at that commit
   const retargetKickRef = useRef(null)   // (plan 2.4) a hidden pane reported: the others take what is left
