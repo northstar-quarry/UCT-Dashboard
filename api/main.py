@@ -12307,6 +12307,12 @@ app.add_middleware(_RequestTiming)
 # from Railway's / the front door's gateway failure and retry only the latter (api/app_response_stamp.py).
 from api.app_response_stamp import AppResponseStamp as _AppResponseStamp  # noqa: E402
 app.add_middleware(_AppResponseStamp)
+# ⭐ OUTERMOST OF ALL, AFTER AppResponseStamp (web in several processes, api/services/web_follower_proxy.py): in a
+# FOLLOWER every request off the allowlist is streamed to the leader before any layer here touches it (the leader's
+# own stack stamps, times and limits it); a leader-unreachable 503 carries no X-UCT-App, so the ride-throughs retry it.
+# In the single process (role "solo") it is one string compare and a pass-through. Rail: tests/test_web_follower_proxy.py.
+from api.services.web_follower_proxy import WebRoleMiddleware as _WebRole  # noqa: E402
+app.add_middleware(_WebRole)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
