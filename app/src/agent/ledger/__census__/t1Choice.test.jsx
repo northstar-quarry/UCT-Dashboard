@@ -8,7 +8,8 @@ import process from 'node:process'
 import { cleanup, screen } from '@testing-library/react'
 import { setupPanel, TWO } from '../../testing/panelHarness'
 import { _setLedgerTestMode } from '../flag'
-import { ledgerCensus, _resetLedger } from '../ledger'
+import { ledgerCensus, _resetLedger, registerTargets } from '../ledger'
+import { checkRowTargets } from '../targetCheck'
 import { settingsWithRsi } from '../../__fixtures__/stateBoard'
 import { mergeChartSettings } from '../../../components/chart/chartDefaults'
 
@@ -67,6 +68,7 @@ async function runWith({ mode = 'on', text = TEXT, disposition = 'apply', plan, 
   let after = ''
   if (pick && asked) { after = await m.click(pick); await p.idle() }
   const out = { asked, cardsAtAsk, board: [tfOf('cl'), tfOf('cr')], after, turns: p.turns(),
+    staleRecorded: p.st.calls.some(c => c[1] === '/api/agent/record' && JSON.stringify(c[2] || {}).includes('refused-stale-pick')),
     transcript: p.transcript(), cards: p.proposals().length, instances: p.instancesOn(m.board, 'cl').length, instancesBefore, tc: ledgerCensus().targetChecks }
   cleanup(); _setLedgerTestMode(null)
   return out
@@ -112,25 +114,65 @@ describe('T1 choice pins (11-30): a stale pick, a propose plan, the rails on App
   // two saved layouts holding the same two charts (the same widget ids): between the question and the pick only the open
   // layout — the board epoch chooseTarget checks — moves, so the re-aimed ops would still find both charts
   const LAYOUTS = { layouts: { entries: [{ id: 1, name: 'Mine' }, { id: 2, name: 'Other' }], active: 1 } }
-  it('the board epoch moved between the question and "Apply as I read it" (another layout open): refused, nothing written', async () => {
-    const control = await runWith({ plan: crossed, items: honest, mountOpts: LAYOUTS, pick: 'Apply as I read it' })
-    expect(control.board).toEqual(['W', 'M'])                    // the same layout still open: the reading is applied
-    const o = await runWith({ plan: crossed, items: honest, mountOpts: LAYOUTS, between: (b) => { b.state.layouts.activeId = 2 }, pick: 'Apply as I read it' })
+  // "Apply as I read it" is bound to the board as it was when asked: each change between the question and the pick → refused
+  // and recorded as a stale pick ('refused-stale-pick', as a rail pick is), nothing written. Each row trips exactly one check.
+  const STALE = /Your board changed since I asked, so I didn’t change anything — ask again and pick from the charts as they are now\./
+  const expectStale = (o) => {
     expect(o.asked).toBe(true)
     expect(o.board).toEqual(['D', 'D'])
-    expect(o.after).toMatch(/A different layout is open now, so I didn't change anything\. Ask again\./)
+    expect(o.after).toMatch(STALE)
+    expect(o.staleRecorded).toBe(true)
     expect(o.cards).toBe(0)
     expect(o.turns).toBe(1)
+  }
+  it('stale pick — control: nothing changed between the question and the pick, the reading is applied', async () => {
+    expect((await runWith({ plan: crossed, items: honest, pick: 'Apply as I read it' })).board).toEqual(['W', 'M'])
+    const o = await runWith({ plan: crossed, items: honest, mountOpts: LAYOUTS, pick: 'Apply as I read it' })
+    expect(o.board).toEqual(['W', 'M'])
+    expect(o.staleRecorded).toBe(false)
+  }, 60000)
+  it('stale pick — another layout open (the board epoch moved, the same widget ids): refused, nothing written', async () => {
+    expectStale(await runWith({ plan: crossed, items: honest, mountOpts: LAYOUTS, between: (b) => { b.state.layouts.activeId = 2 }, pick: 'Apply as I read it' }))
+  }, 60000)
+  it('stale pick — a chart the reading writes shows another ticker now (NVDA → TSLA): refused, nothing written', async () => {
+    expectStale(await runWith({ plan: crossed, items: honest, between: (b) => { b.state.groupSyms = { ...b.state.groupSyms, 'N:cl': 'TSLA' } }, pick: 'Apply as I read it' }))
+  }, 60000)
+  it('stale pick — a chart the reading writes was removed: refused, nothing written', async () => {
+    const o = await runWith({ plan: crossed, items: honest, between: (b) => { b.state.widgets = b.state.widgets.filter(w => w.id !== 'cl') }, pick: 'Apply as I read it' })
+    expect(o.after).toMatch(STALE)
+    expect(o.staleRecorded).toBe(true)
+    expect(o.board).toEqual(['D', 'D'])                          // (cl is gone: its 'D' is the default read of no chart)
+    expect(o.cards).toBe(0)
+  }, 60000)
+  it('stale pick — a chart was ADDED (the board around the reading changed): refused, nothing written', async () => {
+    const add = (b) => { b.state.widgets = [...b.state.widgets, { id: 'cx', type: 'chart', x: 0, y: 20, w: 24, h: 10, color: 'A', opts: {} }] }
+    expectStale(await runWith({ plan: crossed, items: honest, between: add, pick: 'Apply as I read it' }))
   }, 60000)
   it('a crossed plan the model PROPOSES keeps its approval card and is never asked', async () => {
-    // (two layers keep a propose plan off the question: checkSteps cards a propose verdict, and the panel offers the choice only
-    //  for disposition 'apply' — this row fails only when BOTH are removed; each alone is covered by the other)
+    // (end to end, both layers: checkSteps cards a propose verdict (stepTargets.test.js "propose: …"), and the panel offers the
+    //  choice only for disposition 'apply' (the stubbed-verdict row below) — each guard has its own row)
     const o = await runWith({ plan: crossed, items: honest, disposition: 'propose' })
     expect(o.tc.T1).toEqual({ ask: 1 })                          // T1 judged it (a single reading) …
     expect(o.asked).toBe(false)                                  // … but a propose plan is never the "Apply as I read it" question
     expect(o.transcript).not.toMatch(/I read each part of your request as being about these charts:/)
     expect(o.cardsAtAsk).toBe(1)
     expect(o.board).toEqual(['D', 'D'])
+  }, 60000)
+  it('the panel\'s own guard: a verdict that ASKS on a PROPOSE plan (checkSteps\' card conversion bypassed) → the card, no question', async () => {
+    // (registerTargets seam: a stub check whose verdict carries the "Apply as I read it" ask whatever the disposition — so only
+    //  useAgent's `disposition === 'apply'` keeps a propose plan off the question)
+    registerTargets({ check: (_row, ops, ctx) => (ctx.path !== 'model' ? null : {
+      verdict: { rule: 'T1', ask: { text: 'I read each part of your request as being about these charts:', lines: [],
+        choices: [{ ref: 'steps:apply', label: 'Apply as I read it', ops: ops.map((o, i) => ({ ...o, target: ops[1 - i]?.target ?? o.target })) }, { ref: 'steps:cancel', label: 'Cancel', ops: [] }] } },
+      hits: { T1: 'ask' }, targets: [], judged: true }) })
+    try {
+      const prop = await runWith({ plan: crossed, items: honest, disposition: 'propose' })
+      expect(prop.asked).toBe(false)
+      expect(prop.cardsAtAsk).toBe(1)
+      expect(prop.board).toEqual(['D', 'D'])
+      const app = await runWith({ plan: crossed, items: honest })        // (the stub is live: an apply plan IS asked)
+      expect(app.asked).toBe(true)
+    } finally { registerTargets({ check: checkRowTargets }) }
   }, 60000)
   it('"Apply as I read it" still goes through the rails: a re-aimed op the state rail refuses is refused, nothing written', async () => {
     // "add my Dark template to NVDA": the model crossed it onto AMD (no indicators to lose). The reading puts the template on NVDA,

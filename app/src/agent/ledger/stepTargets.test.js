@@ -122,6 +122,7 @@ describe('T1 — every write on its own step’s chart', () => {
   it('propose: the ask becomes the card with per-step lines; an instant path declines (never a new question)', () => {
     const steps = two(m, A, B); steps[0].ops = [tf('c1', 'W')]; steps[1].ops = [tf('c0', 'M')]
     const p = run(steps, { message: m, disposition: 'propose' })
+    expect(p.verdict.ask).toBeUndefined()                         // a propose verdict never offers steps:apply
     expect(p.verdict.card.note).toContain('“make the NVDA chart weekly” → Chart (NVDA)')
     expect(run(steps, { message: m, instant: true }).verdict).toEqual({ decline: 'step-target' })
   })

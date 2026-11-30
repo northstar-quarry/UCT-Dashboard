@@ -805,6 +805,22 @@ const chartsWrittenOn = (host, ops) => {
   return out
 }
 
+// (M1 T1) what "Apply as I read it" is bound to, taken when it is asked: the open layout, the rest of the board (every chart the
+// reading does NOT write), and each chart it writes with the ticker it shows. stepChoiceStale: has any of it changed since?
+const upSym = (s) => String(s || '').trim().toUpperCase()
+const readChart = (host, ref) => { try { return host?.charts?.read?.(ref) || null } catch { return null } }
+const otherCharts = (host, written) => { try { return (host?.charts?.list?.() || []).map(c => String(c.ref)).filter(r => !written.has(r)).sort().join('|') } catch { return null } }
+function stepChoiceSnapshot(host, ops) {
+  const written = chartsWrittenOn(host, ops)
+  return { layout: epochOf(host), rest: otherCharts(host, written), charts: [...written].map(chartRef => ({ chartRef, fp: upSym(readChart(host, chartRef)?.symbol) })) }
+}
+function stepChoiceStale(sc, host) {
+  const charts = sc?.charts || []
+  if (sc?.layout !== epochOf(host)) return true                                                // another layout open
+  if (sc?.rest !== otherCharts(host, new Set(charts.map(c => c.chartRef)))) return true        // a chart added (or another removed)
+  if (charts.some(c => !readChart(host, c.chartRef))) return true                              // a chart the reading writes is gone
+  return charts.some(c => { const now = readChart(host, c.chartRef); return !!now && upSym(now.symbol) !== c.fp })   // … or shows another ticker
+}
 
 export default function useAgent({ host: workspaceHost, gridMode = false, surface = 'charts' }) {
   // ⭐ M1: this panel's ledger — the rows of the requests THIS useAgent runs (an owner: a second panel, or a panel that unmounted
@@ -2379,6 +2395,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     if (!p || p.kind !== 'target') return
     pendingRef.current = null
     push({ role: 'member', text: label })
+    // ⛔ (M1 T1) "Apply as I read it" is bound to the board as it was when asked (stepChoiceStale: the layout, the rest of the
+    // board, and each chart the reading writes — still there, still showing its ticker): anything changed → refused, recorded
+    // as a stale pick (as a rail pick is), nothing written. The layout check below stays the backstop.
+    if (p.stepChoice && ref === p.stepChoice.ref && stepChoiceStale(p.stepChoice, host)) {
+      const text = 'Your board changed since I asked, so I didn’t change anything — ask again and pick from the charts as they are now.'
+      push({ role: 'refusal', text })
+      record({ member: label, outcome: text, outcomeData: { kind: 'refused-stale-pick' }, telemetry: { path: p.path, refused: true } })
+      return
+    }
     if (!p.draft && p.epoch !== epochOf(host)) {
       push({ role: 'refusal', text: "A different layout is open now, so I didn't change anything. Ask again." })
       return
@@ -3942,7 +3967,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // runs exactly the re-aimed ops; Cancel writes nothing. A card button, never words (no reader). Propose: the card, as before.
       const stepApply = disposition === 'apply' ? stepVerdict?.ask?.choices?.find(c => c.ref === 'steps:apply' && c.ops?.length) : null
       if (stepApply) {
-        pendingRef.current = { kind: 'target', ops: [], path: 'model', member: text, voice, epoch: epochOf(host), stepChoice: { ref: stepApply.ref, ops: stepApply.ops } }
+        pendingRef.current = { kind: 'target', ops: [], path: 'model', member: text, voice, epoch: epochOf(host), stepChoice: { ref: stepApply.ref, ops: stepApply.ops, ...stepChoiceSnapshot(host, stepApply.ops) } }
         const lines = (stepVerdict.ask.lines || []).map(l => l.label).filter(Boolean)
         const q = lines.length ? `${stepVerdict.ask.text} ${lines.join(' · ')}` : stepVerdict.ask.text
         push({ role: 'question', text: q, choices: [{ ref: stepApply.ref, label: stepApply.label }, { label: 'Cancel', cancel: true }], local: true })
