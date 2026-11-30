@@ -15,7 +15,9 @@ import { createPortal } from 'react-dom'
 // on a cold profile, pushing the timeframe strip 26 px right on every cold open (diag 46357584759). `inert`: the caret
 // keeps its exact box but is invisible, disabled, out of the tab order and hidden from assistive tech, with no menu.
 export default function SymbolActionsMenu({ children, styles, themeVars = null, label = 'More for this symbol', inert = false }) {
-  const [open, setOpen] = useState(false)
+  const [openState, setOpen] = useState(false)
+  // an inert slot can hold no open menu (actions gone, or never known)
+  const open = openState && !inert
   const [pos, setPos] = useState(null)
   const [target, setTarget] = useState(null)
   const btnRef = useRef(null)
@@ -25,9 +27,6 @@ export default function SymbolActionsMenu({ children, styles, themeVars = null, 
     const body = el?.ownerDocument?.body || null
     if (body && body !== target) setTarget(body)
   }
-
-  // an inert slot can hold no open menu (actions gone, or never known)
-  useEffect(() => { if (inert && open) setOpen(false) }, [inert, open])
 
   useLayoutEffect(() => {
     const btn = btnRef.current
