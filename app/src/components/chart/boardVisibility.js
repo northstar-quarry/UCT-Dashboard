@@ -197,7 +197,13 @@ function idleTask(fn) {
  *  while it is hidden forwarded TOO, coalesced into one call in an idle task (never in a key or input task), so the
  *  slot holds the current bars when it is flipped in; the show flushes a pending call in its own task. Any other handle:
  *  `forwardWhileShown`. Returns { cb, stop } like it. */
-export function forwardWhileCurrent(vis, notify, catchUp = () => notify()) {
+// ⚡ (2026-11-30, the smoothness sweep: this idle re-render ran as ONE 210-233 ms task) `idleNotify`: what the IDLE path
+// calls instead of `notify` (useBarSnapshot: a state bump inside startTransition, so React renders the hidden layer as
+// interruptible work and an input that arrives meanwhile is not held behind it). Everything that must land NOW stays
+// `notify` (synchronous): the prompt pass of a retargeted layer, flushCurrentNow (a stale shadow brought current inside
+// the press), and the show (`catchUp`): a flip that lands while the transition is pending renders the CURRENT snapshot
+// in its own task, never the old frame.
+export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idleNotify = null } = {}) {
   if (!vis || !vis.current) return forwardWhileShown(vis, notify, catchUp)
   let cancel = null
   // (review of #3052, G1) on a KEPT board the hidden re-render rides the board's ONE coalesced, input-quiet catch-up task
@@ -222,10 +228,11 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify()) {
     // update stays idle-deferred, as before. Either way it is registered as pending, so flushCurrentNow can run it now.
     const prompt = Number.isFinite(vis.promptUntil) && (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) < vis.promptUntil
     const run = () => { cancel = null; pending().delete(runNow); if (vis.state !== 'disposed') notify() }
+    const runIdle = () => { cancel = null; pending().delete(runNow); if (vis.state !== 'disposed') (idleNotify || notify)() }
     let taskCancel
     // (2026-11-29) ...and never in front of a press (whenInputQuiet)
     if (prompt) taskCancel = whenInputQuiet(run)
-    else taskCancel = idleTask(run)
+    else taskCancel = idleTask(runIdle)
     cancel = () => { taskCancel(); pending().delete(runNow) }
     pending().add(runNow)
   }
