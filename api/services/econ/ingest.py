@@ -50,7 +50,8 @@ than the first sighting)
   live, no event                   -> provider time if stated and <= first-seen, else first-seen
   backfill / gap fill              -> backfill_timing.place: registry lag_rule + holiday/
                                       closure/era bounds (late side), funding-lapse floor
-                                      (pit -> L), then SNAPPED to the authoritative release
+                                      (time only; the class is backfill_timing.pit_for),
+                                      then SNAPPED to the authoritative release
                                       time of the period when one is known (release history
                                       / calendar event); an unsnapped time is capped at
                                       first-seen; never earlier than a matched schedule
@@ -435,6 +436,70 @@ def republish_pending(store, now: int, publisher=None) -> list:
     pend = [r[0] for r in store.conn.execute(
         "SELECT series_id FROM series_ops WHERE publish_pending_at IS NOT NULL ORDER BY series_id")]
     return publish_symbols(store, pend, now, publisher)
+
+
+RECLASS_PREFIX = "reclass"
+
+_LATEST_BACKFILL_SQL = (
+    "SELECT series_id, period_start, period_end, value, flag, available_at, available_method, pit_class, acq_id,"
+    " inputs FROM (SELECT o.*, r.kind, ROW_NUMBER() OVER (PARTITION BY o.series_id, o.period_start"
+    " ORDER BY o.available_at DESC, o.release_id DESC) rn FROM observation o JOIN release r USING(release_id))"
+    " WHERE rn = 1 AND kind = 'backfill'")
+
+
+def reclassify_backfill(store, now: int, *, entries=None, publisher=None, publish: bool = True) -> dict:
+    """Bring the PIT class of every stored BACKFILL row into line with `backfill_timing.pit_for` --
+    append-only. {symbol: rows re-classed} (derived series included, by the rows derive appended).
+
+    The class of a backfilled row is a fact about the REGISTRY's declaration (unrevised -> U) and the
+    period (back-cast -> L), so when the rule that assigned it is corrected the stored rows must follow,
+    and the store refuses UPDATE. So for each period whose CURRENT latest vintage is a backfill row of
+    the wrong class, one new vintage is appended under the release 'reclass:<SYMBOL>:<now>' carrying
+    the SAME value, flag, available_at, method and acquisition -- only `pit_class` differs. At the same
+    available_at the higher release wins (`latest_rows`, `derive`), so every as-of read from then on sees
+    the corrected class, and the old row stays as the record of what was stored before.
+
+    Only BACKFILL rows are touched (a live capture is V by what it is, a derived row follows its inputs:
+    the derived series downstream of a re-classed one are re-derived here, and `derive._reconcile`
+    appends a class correction where only the class moved). Idempotent: a second run finds nothing.
+    2026-11-30: the funding-lapse rule stopped forcing L (backfill_timing step 4), which re-classes NSA
+    CPI Sep-2025..Feb-2026 (and the earlier lapse months) to U, and with them CPI YoY."""
+    from . import backfill_timing
+    ents = _registry_entries(entries)
+    by = {e["symbol"]: e for e in ents if not e.get("derivation")}
+    fixes: dict[str, list] = {}
+    for (sid, ps, pe, value, flag, avail, method, pit, acq, inputs) in store.conn.execute(_LATEST_BACKFILL_SQL):
+        e = by.get(sid)
+        if e is None:
+            continue                       # a series the registry no longer names: never guessed at
+        want, _ = backfill_timing.pit_for(e, ps)
+        if want != pit:
+            fixes.setdefault(sid, []).append((ps, pe, value, flag or "", int(avail), method, want, acq, inputs))
+    out: dict[str, int] = {}
+    for sid in sorted(fixes):
+        rows = sorted(fixes[sid])
+        rid = store.upsert_release(f"{RECLASS_PREFIX}:{sid}:{int(now)}", None, "backfill", None, None)
+        n = store.append_vintages(sid, [r + (rid,) for r in rows], now=now)
+        cur.update_series_ops(store, sid, now, publish_pending_at=now)
+        moved = sorted({r[6] for r in rows})
+        log.info("econ.reclass: %s %d backfill row(s) re-classed to %s (%s..%s)", sid, n, ",".join(moved),
+                 rows[0][0], rows[-1][0])
+        out[sid] = n
+    if not out:
+        return out
+    for d in downstream_derived(list(out), ents):
+        cur.update_series_ops(store, d["symbol"], now, publish_pending_at=now)
+        try:
+            n = _derive(store, d)
+        except Exception as e:  # noqa: BLE001 -- a derivation bug never undoes the parent's correction
+            log.warning("econ.reclass: derive %s failed: %s", d["symbol"], secrets.safe_exc(e))
+            continue
+        if n:
+            log.info("econ.reclass: %s %d derived row(s) appended", d["symbol"], n)
+        out[d["symbol"]] = n
+    if publish:
+        publish_symbols(store, list(out), now, publisher)
+    return out
 
 
 # ─────────────────────────────── the pipeline ────────────────────────────────

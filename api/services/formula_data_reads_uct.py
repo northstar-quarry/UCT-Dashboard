@@ -29,9 +29,11 @@ from api.services import breadth_symbols
 ROOT = Path(__file__).resolve().parents[2]
 PATH = ROOT / "app" / "src" / "components" / "chart" / "engine" / "ast" / "formulaDataReadsUct.json"
 DOC = ("E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators "
-       "library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), a FORMULA may "
+       "library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), and UCT's FRED "
+       "list (2026-11-30, FRED:<ID>, each value from the session after ALFRED shows it published), a FORMULA may "
        "read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED "
-       "from api/services/breadth_symbols.py (SYMBOLS) and api/services/market_indicators/registry.py (SERIES) by "
+       "from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and "
+       "api/services/econ/fred.py (SERIES) by "
        "api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.")
 _SOURCE_WORDS = {
     "uct_exposure": "the Morning Wire's published rating",
@@ -68,6 +70,25 @@ def _market_indicator_reads() -> List[Dict[str, Any]]:
     return out
 
 
+#: ⭐⭐ (2026-11-30) FRED / ALFRED by series id (`api/services/econ/fred.py`, owner ruling 2026-11-30): UCT's own FRED
+#: list (``fred.SERIES``), each served by /api/bars/FRED:<ID> (`api/services/fred_series.py`) point in time: a value from
+#: the session after the day ALFRED shows it published. A weekly series is served on daily and weekly charts, a monthly
+#: one on monthly charts too.
+_FRED_CHARTS = {"D": ["D"], "W": ["D", "W"], "BW": ["D", "W"]}
+
+
+def _fred_reads() -> List[Dict[str, Any]]:
+    from api.services.econ import fred
+    out = []
+    for sid, (freq, words) in sorted(fred.SERIES.items()):
+        out.append({"ticker": f"FRED:{sid}", "family": "fred", "field": f"FRED:{sid}", "period": None, "venue": "bars",
+                    "words": (f"{words} (FRED series {sid}, from the St. Louis Fed's ALFRED vintages: each value from "
+                              "the session after the day it was published, never a later revision on an earlier "
+                              "date)"),
+                    "charts": _FRED_CHARTS.get(freq, ["D", "W", "M"])})
+    return out
+
+
 def derive() -> List[Dict[str, Any]]:
     reads = []
     for symbol, spec in sorted(breadth_symbols.SYMBOLS.items()):
@@ -87,6 +108,8 @@ def derive() -> List[Dict[str, Any]]:
         })
     have = {r["ticker"] for r in reads}
     reads.extend(r for r in _market_indicator_reads() if r["ticker"] not in have)
+    have = {r["ticker"] for r in reads}
+    reads.extend(r for r in _fred_reads() if r["ticker"] not in have)
     return sorted(reads, key=lambda r: r["ticker"])
 
 

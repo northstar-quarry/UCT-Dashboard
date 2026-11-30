@@ -41,6 +41,12 @@ from api.services import ingest_runtime
 log = logging.getLogger("api.stream_ingest_main")
 
 
+def _trade_conditions_status() -> dict:
+    from api.services import trade_conditions
+    st = trade_conditions.status()
+    return {"rules_source": st["rules_source"], "load_error": st["load_error"]}
+
+
 def build_server(runtime: "ingest_runtime.IngestRuntime" = None) -> ifs.IngestFeedServer:
     lease = float(os.environ.get("INGEST_CLIENT_LEASE_S", str(fp.DEFAULT_LEASE_S)))
     runtime = runtime or ingest_runtime.IngestRuntime()
@@ -53,6 +59,7 @@ def build_server(runtime: "ingest_runtime.IngestRuntime" = None) -> ifs.IngestFe
             "vendor_socket": rt["vendor_socket"],
             "connect_requested": rt["connect"]["requested"],
             "secret_configured": bool(os.environ.get("PUSH_SECRET")),
+            "trade_conditions": _trade_conditions_status(),
             "runtime": rt,
         }
 
@@ -154,6 +161,10 @@ def main(argv=None) -> int:
     if not server.secret:
         log.warning("[stream-ingest] PUSH_SECRET is not set: the feed refuses every client (fail closed)")
     port = int(os.environ.get("PORT", "8080"))
+    # The vendor's trade-condition rules (fix 4, 2026-11-30): this service classifies every print it forwards and
+    # never loaded the live table. One background GET; the recorded table until it lands.
+    from api.services import trade_conditions
+    trade_conditions.start_background_load()
 
     async def run():
         stop = asyncio.Event()

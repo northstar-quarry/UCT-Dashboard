@@ -1,5 +1,5 @@
 {
-  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED from api/services/breadth_symbols.py (SYMBOLS) and api/services/market_indicators/registry.py (SERIES) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.",
+  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), and UCT's FRED list (2026-11-30, FRED:<ID>, each value from the session after ALFRED shows it published), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and api/services/econ/fred.py (SERIES) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.",
   "reads": [
     {
       "ticker": "AAII:BEARS",
@@ -2197,6 +2197,221 @@
       "period": null,
       "venue": "bars",
       "words": "Wheat (SRW) COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:BAMLC0A0CM",
+      "family": "fred",
+      "field": "FRED:BAMLC0A0CM",
+      "period": null,
+      "venue": "bars",
+      "words": "the ICE BofA US Corporate Index option-adjusted spread (the investment-grade credit spread), percent (FRED series BAMLC0A0CM, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:BAMLH0A0HYM2",
+      "family": "fred",
+      "field": "FRED:BAMLH0A0HYM2",
+      "period": null,
+      "venue": "bars",
+      "words": "the ICE BofA US High Yield Index option-adjusted spread (the high-yield credit spread), percent (FRED series BAMLH0A0HYM2, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:BAMLH0A3HYC",
+      "family": "fred",
+      "field": "FRED:BAMLH0A3HYC",
+      "period": null,
+      "venue": "bars",
+      "words": "the ICE BofA CCC and lower US High Yield Index option-adjusted spread, percent (FRED series BAMLH0A3HYC, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:DFF",
+      "family": "fred",
+      "field": "FRED:DFF",
+      "period": null,
+      "venue": "bars",
+      "words": "the effective federal funds rate (daily), percent (FRED series DFF, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:DFII10",
+      "family": "fred",
+      "field": "FRED:DFII10",
+      "period": null,
+      "venue": "bars",
+      "words": "the 10-year Treasury inflation-indexed (real) yield, percent (FRED series DFII10, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:DGS10",
+      "family": "fred",
+      "field": "FRED:DGS10",
+      "period": null,
+      "venue": "bars",
+      "words": "the 10-year Treasury constant-maturity yield, percent (FRED series DGS10, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:DGS2",
+      "family": "fred",
+      "field": "FRED:DGS2",
+      "period": null,
+      "venue": "bars",
+      "words": "the 2-year Treasury constant-maturity yield, percent (FRED series DGS2, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:DGS3MO",
+      "family": "fred",
+      "field": "FRED:DGS3MO",
+      "period": null,
+      "venue": "bars",
+      "words": "the 3-month Treasury constant-maturity yield, percent (FRED series DGS3MO, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:DTWEXBGS",
+      "family": "fred",
+      "field": "FRED:DTWEXBGS",
+      "period": null,
+      "venue": "bars",
+      "words": "the nominal broad US dollar index (FRED series DTWEXBGS, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:M2SL",
+      "family": "fred",
+      "field": "FRED:M2SL",
+      "period": null,
+      "venue": "bars",
+      "words": "the M2 money stock, billions of dollars (FRED series M2SL, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:MORTGAGE30US",
+      "family": "fred",
+      "field": "FRED:MORTGAGE30US",
+      "period": null,
+      "venue": "bars",
+      "words": "the 30-year fixed mortgage rate average, percent (FRED series MORTGAGE30US, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:NFCI",
+      "family": "fred",
+      "field": "FRED:NFCI",
+      "period": null,
+      "venue": "bars",
+      "words": "the Chicago Fed National Financial Conditions Index (FRED series NFCI, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:RRPONTSYD",
+      "family": "fred",
+      "field": "FRED:RRPONTSYD",
+      "period": null,
+      "venue": "bars",
+      "words": "overnight reverse repurchase agreements at the Fed, billions of dollars (FRED series RRPONTSYD, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:SOFR",
+      "family": "fred",
+      "field": "FRED:SOFR",
+      "period": null,
+      "venue": "bars",
+      "words": "the Secured Overnight Financing Rate, percent (FRED series SOFR, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:STLFSI4",
+      "family": "fred",
+      "field": "FRED:STLFSI4",
+      "period": null,
+      "venue": "bars",
+      "words": "the St. Louis Fed Financial Stress Index (FRED series STLFSI4, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:T10Y2Y",
+      "family": "fred",
+      "field": "FRED:T10Y2Y",
+      "period": null,
+      "venue": "bars",
+      "words": "the 10-year Treasury constant-maturity yield less the 2-year, percentage points (FRED series T10Y2Y, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:T10Y3M",
+      "family": "fred",
+      "field": "FRED:T10Y3M",
+      "period": null,
+      "venue": "bars",
+      "words": "the 10-year Treasury constant-maturity yield less the 3-month, percentage points (FRED series T10Y3M, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:T10YIE",
+      "family": "fred",
+      "field": "FRED:T10YIE",
+      "period": null,
+      "venue": "bars",
+      "words": "the 10-year breakeven inflation rate, percent (FRED series T10YIE, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:WALCL",
+      "family": "fred",
+      "field": "FRED:WALCL",
+      "period": null,
+      "venue": "bars",
+      "words": "the Federal Reserve's total assets, millions of dollars (FRED series WALCL, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
       "charts": [
         "D",
         "W"

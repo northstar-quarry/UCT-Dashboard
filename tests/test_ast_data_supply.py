@@ -107,8 +107,9 @@ def test_the_fixture_covers_every_family_the_server_reads_and_is_not_vacuous():
             f = fds.financial_read_of(t)
             if f:
                 stores.add(f["store"])
-    assert stores == set(fds.SERVER_FINANCIAL_STORES)
-    assert set(fds.server_financial_fields()) == {
+    # company filings are held by their own generated fixture (tests/test_ast_data_supply_filings.py)
+    assert stores == set(fds.SERVER_FINANCIAL_STORES) - {fds.FILINGS_STORE}
+    assert {f for f, s in fds.server_financial_fields().items() if s != fds.FILINGS_STORE} == {
         "UCT_ATM_IV", "UCT_ATM_STRADDLE_PCT", "UCT_MARKET_TIDE_NET", "UCT_MARKET_TIDE_CALLS", "UCT_MARKET_TIDE_PUTS",
         "UCT_SHORT_INTEREST", "UCT_DAYS_TO_COVER", "UCT_SHORT_VOLUME_RATIO"}
     for c in FIX["cases"]:
@@ -208,7 +209,7 @@ def test_a_document_still_gathering_answers_nothing_never_a_number(served, monke
 
 # ═══ 3. what stays refused, by name ═════════════════════════════════════════════════════════════════════════════════
 
-@pytest.mark.parametrize("ticker", ["EV-FED-T0", "EV-FRV-Q0", "EV-EA-00", "EV-DG-00", "EV-SN-00", "ADVN.NY"])
+@pytest.mark.parametrize("ticker", ["EV-EA-00", "EV-DG-00", "EV-SN-00", "ADVN.NY"])
 def test_a_family_the_server_does_not_supply_is_refused_by_name(ticker):
     assert ticker in ast_interpret._formula_data_reads() and not fds.is_server_read(ticker)
     with pytest.raises(aus.AdmissionRefused) as exc:
@@ -232,6 +233,7 @@ def test_another_timeframe_and_a_sweep_and_mixed_venues_are_refused_by_name(serv
     assert fds.lane_refusal("UCTHS", "D") is None and fds.lane_refusal("UCTHS", "1D") is None
     assert fds.lane_refusal("EV-FIV-D0", "D", sweep=True)[0] == fds.SWEEP
     assert fds.lane_refusal("EV-FMT-D0", "D", sweep=True)[0] == fds.SWEEP   # the tide rides each symbol's document
+    assert fds.lane_refusal("EV-FED-QB4", "D", sweep=True)[0] == fds.SWEEP  # a company's filings: its own document
     assert fds.lane_refusal("UCTHS", "D", sweep=True) is None
     fn = aus._make_value_fn("u_00000000u801", "value", _definition(_sym("UCTHS")))
     assert fds.TIMEFRAME in fn.withheld(FIX["chart"], {}, "W")
