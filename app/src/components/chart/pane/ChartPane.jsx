@@ -873,7 +873,7 @@ function ChartPane({
       const out = clipped(row) || (!!row && [...row.children].some(clipped)) || clipped(tf)
       // [diagnostic, #3332] a measured miss: which part of the signature moved, and where the row's markup changed
       try {
-        if (Array.isArray(typeof window !== 'undefined' ? window.__uctLadderTrace : null) && window.__uctLadderTrace.length < 400) {
+        if (Array.isArray(typeof window !== 'undefined' ? window.__uctLadderTrace : null)) {
           const names = ['w', 'level', 'sym', 'label', 'row', 'tf']
           const a = sig.split('|'); const b = last ? last.sig.split('|') : []
           const moved = names.filter((n, i) => a[i] !== b[i])
@@ -884,6 +884,8 @@ function ChartPane({
           while (at < html.length && at < prev.length && html[at] === prev[at]) at += 1
           window.__uctLadderTrace.push({ t: Math.round(performance.now()), k: 'miss', chart: String(chartId || ''), moved, out,
             was: prev ? prev.slice(Math.max(0, at - 60), at + 100) : null, now: html.slice(Math.max(0, at - 60), at + 100) })
+          window.__uctLadderTraceTotal = (window.__uctLadderTraceTotal || 0) + 1
+          if (window.__uctLadderTrace.length > 400) window.__uctLadderTrace.splice(0, window.__uctLadderTrace.length - 400)
           ladderHtmlRef.current = html
         }
       } catch { /* diagnostics only */ }

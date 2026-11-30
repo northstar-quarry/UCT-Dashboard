@@ -44,11 +44,17 @@ export const REFIT_REST_MS = 1500
 
 // (2026-11-29, the zero-shift trace) a step log only when a diagnostic run asks for it (`window.__uctLadderTrace` set to
 // an array before the page loads: the speed rig's --ladder-trace). Nothing is recorded otherwise. Bounded.
+// The logger marks itself ARMED (its version) so a run can tell "no entries" from "no logger in this build", counts every
+// entry, and keeps the LAST 400 (review of #3331, F2).
+try { if (typeof window !== 'undefined' && Array.isArray(window.__uctLadderTrace)) window.__uctLadderTraceArmed = 'ladder-v2' } catch { /* */ }
 function trace(rec) {
   try {
     const T = typeof window !== 'undefined' ? window.__uctLadderTrace : null
-    if (!Array.isArray(T) || T.length >= 400) return
+    if (!Array.isArray(T)) return
+    window.__uctLadderTraceArmed = 'ladder-v2'
+    window.__uctLadderTraceTotal = (window.__uctLadderTraceTotal || 0) + 1
     T.push({ t: Math.round(performance.now()), ...rec })
+    if (T.length > 400) T.splice(0, T.length - 400)
   } catch { /* diagnostics only */ }
 }
 
