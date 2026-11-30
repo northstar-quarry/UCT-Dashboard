@@ -66,6 +66,7 @@ RECONCILE_YEARS = 10
 RECONCILE_YEARS_DAILY = 2
 RECONCILE_QUIET_BEFORE_S = 1800
 RECONCILE_RETRY_S = 6 * 3600        # and never within 6 h of ANY attempt (spacing + retry)
+REBASE_RETRY_S = 3600               # a pending rebase's full-history pull: retried hourly until it lands
 BLS_LIMIT_KEYED = 500
 BLS_LIMIT_KEYLESS = 25
 
@@ -289,6 +290,23 @@ class Scheduler:
         return None
 
     # ---------------------------------------------------------------- planning
+    def _rebase_pending(self, spec: SeriesSpec) -> bool:
+        """`validate.rebase_pending` from the ONE row it reads (the oldest period's current vintage), not the
+        whole series; False at once for a series that declares no rebase."""
+        from . import validate
+        if validate.rebase_of(spec) is None:
+            return False
+        row = self.store.conn.execute(
+            "SELECT period_start, available_at FROM observation WHERE series_id=? AND period_start="
+            "(SELECT MIN(period_start) FROM observation WHERE series_id=?)"
+            " ORDER BY available_at DESC, release_id DESC LIMIT 1", (spec.symbol, spec.symbol)).fetchone()
+        if row is None:
+            return False
+
+        class _Oldest:
+            available_at = int(row[1])
+        return validate.rebase_pending(spec, {row[0]: _Oldest})
+
     def plan(self, spec: SeriesSpec, now: int, events_cache: Optional[dict] = None) -> Optional[SeriesPlan]:
         if spec.derivation:
             return None
@@ -298,6 +316,13 @@ class Scheduler:
             return SeriesPlan(sym, adapter, int(ops["blocked_until"]), reason="blocked (quota)")
         facts = cur.gather_facts(self.store, spec, now)
         la = facts.last_attempt_at
+        if facts.latest_period is not None and self._rebase_pending(spec):
+            # a declared index rebase (registry units.rebase): the ONLY fetch that may write is the full history
+            # in the new base (validate.check_rebase refuses every narrower payload), so that is the plan --
+            # never the latest-mode poll, which would leave new-base months next to old-base history
+            due = now if la is None else la + REBASE_RETRY_S
+            return SeriesPlan(sym, adapter, due, "history", "reconcile", "rebase: full history in the new base",
+                              start=None)
         if facts.latest_period is None:
             due = now if la is None else la + BACKFILL_RETRY_S
             if daily_limit(adapter) is not None:

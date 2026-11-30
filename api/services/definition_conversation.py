@@ -6695,6 +6695,83 @@ def _as_it_stood(live: Any) -> Any:
     return [] if isinstance(live, list) else {}
 
 
+# ⭐ 2026-11-30 (live check) -- A QUESTION ABOUT A SAVED INDICATOR'S VALUE ON A TICKER IS ANSWERED, NOT REFUSED.
+#
+# "What does my saved indicator ATR Extension say on NVDA" typed into Create Indicator reached the assistant, which can
+# only build and explain the indicator in front of it, and the member read an honest "I can't open your saved
+# indicator". The answer exists: the H15 capability `definition.valueOn` (`app/src/agent/capabilities/definitionValue.js`)
+# reads G11's server cells for that indicator on that ticker, with its refusals and its proof line. This door only
+# RECOGNISES the question and hands its two words (the indicator, the ticker) to the browser, which answers with that
+# capability's own answer path. ⛔ Nothing is computed, resolved or said about the value here: one answer path.
+#
+# ⛔ A CLOSED-FORM READER, AS `vwap_bands_ask` IS: the whole message must be the question ("what does / what's / what is
+# my [saved] [indicator] <name> say / read / show / reading on|for <TICKER>"), with "my" in it. Anything else goes on
+# to the assistant exactly as before, so the reader can be wrong one way only: by not answering. No model call, and it
+# is NOT a Compass routing phrase (the phrase freeze, 2026-11-28, is the planner's; this is the Create Indicator door).
+# ⛔ ONLY FOR A BROWSER THAT SAYS IT ANSWERS ONE (`ACCEPTS_SAVED_VALUE` in `accepts`): any other gets what it always got.
+ACCEPTS_SAVED_VALUE = "saved_value"
+SAVED_VALUE_MAX_CHARS = 160
+SAVED_VALUE_NAME_MAX = 80
+_SAVED_VALUE_ASK = re.compile(
+    r"^\s*(?:what|what's|whats|what’s|how)\s+(?:(?:does|do|is|are)\s+)?my\s+"
+    r"(?:saved\s+)?(?:(?:indicator|script|formula)\s+)?(?:called\s+|named\s+)?"
+    r"[\"'“‘]?(?P<name>[^\"”’?\n]+?)[\"'”’]?\s+"
+    r"(?:(?:say|says|saying|read|reads|reading|show|shows|showing|value|at|give|giving|look|looks|looking)"
+    r"(?:\s+like)?\s+)?(?:on|for)\s+"
+    r"\$?(?P<ticker>[A-Za-z][A-Za-z0-9.\-]{0,9})\s*(?:today|now|right\s+now)?\s*[?.!]*\s*$",
+    re.I)
+#: Words a "ticker" slot catches that name no ticker ("on it", "on this chart"): the reader stands aside for them.
+_SAVED_VALUE_NOT_TICKERS = frozenset(
+    "it this that these them here there chart today now me us the a an my your daily weekly".split())
+#: A "name" made only of these words names no saved indicator ("my indicator", "my formula look like"): it is about
+#: the indicator being built, the assistant's to answer.
+_SAVED_VALUE_NOT_NAMES = frozenset(
+    "indicator indicators script formula study one it this that current new working line plot look looks like say "
+    "says show shows read reads value saved custom own".split())
+
+
+def saved_value_ask(message: Any) -> Optional[Dict[str, str]]:
+    """``{indicator, ticker}`` when the WHOLE message asks what one of the member's saved indicators reads on one
+    ticker; else None (the turn goes on to the assistant as before). The words are the member's, unresolved."""
+    if not isinstance(message, str) or not message.strip() or len(message) > SAVED_VALUE_MAX_CHARS:
+        return None
+    m = _SAVED_VALUE_ASK.match(message)
+    if not m:
+        return None
+    name = " ".join(m.group("name").split()).strip(" \"'“”‘’")
+    ticker = m.group("ticker").strip(".-")
+    if not name or len(name) > SAVED_VALUE_NAME_MAX or not ticker or ticker.lower() in _SAVED_VALUE_NOT_TICKERS:
+        return None
+    if all(w in _SAVED_VALUE_NOT_NAMES for w in name.lower().split()):
+        return None
+    return {"indicator": name, "ticker": ticker.upper()}
+
+
+def accepts_saved_value(accepts: Any) -> bool:
+    """Did the browser say it answers a saved indicator's value (`definition.valueOn`)? A list holding that word."""
+    return isinstance(accepts, list) and ACCEPTS_SAVED_VALUE in accepts
+
+
+def saved_value_turn(asked: Mapping[str, str], view: Any) -> Optional[Dict[str, Any]]:
+    """The door's answer to a saved-value question: an ``answer`` that changes nothing, carrying ``saved_value`` for
+    the browser to answer with the capability's own path. Its ``reply`` only says what is being read (the browser
+    shows the capability's answer in its place). None when the view cannot carry an answer (the turn goes on)."""
+    revision = view.get("revision") if isinstance(view, Mapping) else None
+    if type(revision) is not int or revision < 0:
+        return None
+    said = f"Reading your saved indicator “{asked['indicator']}” on {asked['ticker']}."
+    answer = {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "answer", "reply": said}
+    try:
+        answer = check_envelope(answer, revision, view)
+    except _Refused:
+        logger.exception("[converse] the door's own saved-value answer did not pass the door")
+        return None
+    return {"ok": True, "disposition": "answer", "reply": said, "turn": "saved_value", "envelope": answer,
+            "answered_by": "door", "saved_value": {"indicator": asked["indicator"], "ticker": asked["ticker"]},
+            "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
 def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
              snippets: Any = None, chart: Any = None, admin: bool = False,
              conversation_id: Any = None, examples: Any = False,
@@ -6744,10 +6821,18 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     trace: Dict[str, Any] = {}
     cap_usd = conversation_cap_usd(admin=admin)
     started = time.monotonic()
+    # ⭐ 2026-11-30 -- "what does my <saved indicator> say on <TICKER>": the door hands it to the browser's
+    # `definition.valueOn` answer (`saved_value_turn`), with no model call; any other turn goes on as before.
+    asked_value = saved_value_ask(message) if accepts_saved_value(accepts) and image is None else None
+    door_value = saved_value_turn(asked_value, view) if asked_value is not None else None
+    if door_value is not None:
+        trace["saved_value"] = True
     # ⭐ One interactive AI call in flight per member, shared with /propose
     # (`dc.interactive_slot`): a concurrent turn is refused and spends nothing.
     with dc.interactive_slot(user_id) as free:
-        if free:
+        if door_value is not None:
+            result = door_value
+        elif free:
             cancelled = threading.Event()
             def formula_turn():
                 return _converse_turn(message, user_id=user_id, view=view, authoring=authoring,
@@ -6772,9 +6857,10 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 result = _refusal(TIMEOUT_GATE)
         else:
             result = {"ok": False, "gate": "rate:busy", "reason": dc.REFUSALS["rate:busy"]}
-    if asks_for_strategy(message):
-        result = with_strategy_sentence(result)                        # the door's sentence, never "no strategy tester"
-    result = with_data_gap(result, message)                            # ⭐⭐ H3: data a formula cannot read, by name
+    if door_value is None:                                             # (a value question builds nothing)
+        if asks_for_strategy(message):
+            result = with_strategy_sentence(result)                    # the door's sentence, never "no strategy tester"
+        result = with_data_gap(result, message)                        # ⭐⭐ H3: data a formula cannot read, by name
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
     latency_ms = int((time.monotonic() - started) * 1000)

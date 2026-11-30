@@ -17,7 +17,7 @@ This document is the audit of that contract for every enabled cohort series and 
 | 1 | registry `release.lag_rule` (period_end + N days at T, business days, ...) | base |
 | 2 | **family bounds**: holiday/closure-aware release-day rules per calendar key, plus **era margins** for periods whose release practice is not evidenced | later only |
 | 3 | **PIT class** `pit.backfill_class`, downgraded U→L where the stored value was *not* what was published at the time (`BACKCAST_BEFORE`) | U→L only |
-| 4 | **funding lapse**: a row of an affected family whose step-2 time falls in `[lapse start, window end]` is placed at `max(time, window end 23:59 ET)`, and its PIT class becomes L (never U/V) | later only |
+| 4 | **funding lapse**: a row of an affected family whose step-2 time falls in `[lapse start, window end]` is placed at `max(time, window end 23:59 ET)`. Its PIT class is NOT changed (2026-11-30, see below) | later only |
 | 5 | **snap**: the agency's own stated release time of *this* period replaces the estimate. Sources: (a) `release_history.json`, where a date-only row is the END of that ET day; (b) an active `calendar_event` from `authoritative_feed`/`authoritative_page`/`configured` with precision `exact`/`time_configured` and a NEW-period label equal to the row's period | = actual release |
 | 6 | an unsnapped time is capped at `now` (the first sighting); the result is never earlier than a matched NEW event's schedule | clamp |
 
@@ -27,6 +27,8 @@ This document is the audit of that contract for every enabled cohort series and 
   - `rule` (steps 1–2)
   - `rule:lapse` (step 4)
   - `scheduled:history` / `scheduled:calendar` (step 5)
+
+**The class of a backfilled row (2026-11-30).** It is `backfill_timing.pit_for`: the registry's declaration (`pit.backfill_class`, U exactly when `revision.type` is none) with U → L only for back-cast periods (step 3). Until 2026-11-30 a funding lapse also forced L. That was wrong: a lapse delays a release, it does not revise the value, and the lapse time is on the late side. It made NSA CPI Sep-2025..Feb-2026 (and the 1995/2013 lapse months) L although BLS never revises NSA CPI, so every CPI YoY that reads one of those months was L and unreadable by a formula (USCPIYOY stuck at Aug-2026). Stored rows are brought into line append-only at service boot (`ingest.reclassify_backfill`: same value, instant and method under a `reclass:<SYMBOL>:<t>` release, only the class differs; derived series follow through `derive._reconcile`).
 
 **Snap guards.** A snap does not change the PIT class. Some calendar labels are **inferred by UCT**:
 - BEA GDP/PIO: the feed gives dates only, and UCT reads the period from the lag.
