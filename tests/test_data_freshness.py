@@ -106,8 +106,8 @@ def test_the_bars_answer_carries_the_block(monkeypatch):
                                     "COT:ES:COMM", "ADVN.NY", "EV-FSI-D0", "EV-FIV-D0", "EV-EA-00", "EV-FED-T0"])
 def test_no_server_lane_computes_a_data_read_so_a_late_feed_never_fires_an_alert(ticker):
     """The Python twins (alerts, scans, backtests) refuse every data read where it is computed (E106, a758007c2a)
-    UNLESS the server's own data supply placed it (E106 Unit 8, `formula_data_supply`, which carries the freshness
-    record so a late feed's bars are withheld: `tests/test_formula_data_supply.py`). Handed nothing, it refuses."""
+    UNLESS the server's own data supply placed it (E106 Unit 8, `ast_data_supply`, which carries the freshness
+    record so a late feed's bars are withheld: `tests/test_ast_data_supply.py`). Handed nothing, it refuses."""
     assert ticker in ast_interpret._formula_data_reads()
     tree = {"type": "op", "name": ">", "args": [{"type": "series", "name": "close"},
             {"type": "sym", "value": ticker, "args": [{"type": "series", "name": "close"}]}]}

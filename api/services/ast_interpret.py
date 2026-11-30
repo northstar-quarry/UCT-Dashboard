@@ -309,13 +309,13 @@ TF_LIVE_BASE_BARS = dict(TF_BASE_BARS, **{"3M": 63})
 
 def _data_read_supplied(ticker: Any, supplied: Any) -> bool:
     """⭐⭐ Unit 8 -- was this data read's series handed in by the server's data supply (a
-    ``formula_data_supply.DataSeries``, placed and marked as the chart places it)? A plain list under the same key (a
+    ``ast_data_supply.DataSeries``, placed and marked as the chart places it)? A plain list under the same key (a
     store read, a hand-built fixture) is not: the read stays refused by name."""
     if not isinstance(supplied, Mapping):
         return False
-    from api.services import formula_data_supply  # noqa: PLC0415 (it imports this module)
+    from api.services import ast_data_supply  # noqa: PLC0415 (it imports this module)
     series = supplied.get(str(ticker).strip().upper())
-    return isinstance(series, formula_data_supply.DataSeries) and formula_data_supply.is_server_read(ticker)
+    return isinstance(series, ast_data_supply.DataSeries) and ast_data_supply.is_server_read(ticker)
 
 
 def _assert_sym_placement(root: Any, evaluating: bool = False, supplied: Any = None) -> None:
@@ -388,7 +388,7 @@ def _assert_sym_placement(root: Any, evaluating: bool = False, supplied: Any = N
             # backtests, the server's runs) is handed none of them, so it refuses by name rather than answer nothing as a
             # number (an unsupplied `sym` reads `na`, which a comparison would turn into a confident false).
             # ⭐⭐ Unit 8 (2026-11-29): UNLESS the lane was handed the read's series by the server's own supply
-            # (`formula_data_supply`, the twin of the chart's), which places it point in time and marks its freshness.
+            # (`ast_data_supply`, the twin of the chart's), which places it point in time and marks its freshness.
             _refuse("interpret:symbol",
                     "`sym('%s', close)` is %s, which the chart computes from UCT's own data; alerts, scans and "
                     "backtests do not read it yet, so this answers nothing rather than a value nobody measured"
@@ -6314,7 +6314,7 @@ def sym_alignment_mask(tree: Any, bars: List[dict],
             held.add(key)
             if first is None or key < first:
                 first = key
-        # ⭐⭐ Unit 8 -- the chart's two marks on a supplied UCT data series (``formula_data_supply.DataSeries``), ported
+        # ⭐⭐ Unit 8 -- the chart's two marks on a supplied UCT data series (``ast_data_supply.DataSeries``), ported
         # from ``interpret.js::symAlignmentMasks``: a placed read's bars before its first row are UNKNOWN
         # (``SERIES_UNKNOWN_BEFORE_FIRST``), and a bar on or after its feed's ``lateFrom`` is UNKNOWN
         # (``SERIES_FRESHNESS``): a late feed is withheld, never carried as if it were current.

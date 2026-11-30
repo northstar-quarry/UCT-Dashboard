@@ -160,16 +160,16 @@ def _reads_formula_data(tree: Any) -> bool:
 def formula_data_sweep_refusal(tree: Any) -> Optional[str]:
     """⭐⭐ E106 Unit 8 -- the sentence for the first UCT data read in ``tree`` a sweep cannot read, or None. A sweep
     reads UCT's own series (breadth, regime, sentiment, the Market Indicators library: one series for the whole market,
-    placed by ``formula_data_supply`` exactly as the chart places it); a company's figures, a symbol's options or short
-    documents, earnings, dividends and splits stay refused by name (``formula_data_supply.lane_refusal``)."""
-    from api.services import formula_data_supply
+    placed by ``ast_data_supply`` exactly as the chart places it); a company's figures, a symbol's options or short
+    documents, earnings, dividends and splits stay refused by name (``ast_data_supply.lane_refusal``)."""
+    from api.services import ast_data_supply
     data = ast_interpret._formula_data_reads()
     stack = [tree]
     while stack:
         node = stack.pop()
         if isinstance(node, dict):
             if node.get("type") == "sym" and str(node.get("value")) in data:
-                why = formula_data_supply.lane_refusal(node.get("value"), "D", sweep=True)
+                why = ast_data_supply.lane_refusal(node.get("value"), "D", sweep=True)
                 if why:
                     return why[1]
             stack.extend(v for v in node.values() if isinstance(v, (dict, list)))
@@ -667,7 +667,7 @@ def assert_scannable(definition: Any) -> dict:
     # it by name, so it would answer nothing for every symbol. Refused at the door, by name (the scan list never stamps
     # it scannable: `tests/test_ast_tf_sym.py`).
     # ⭐⭐ E106 (2026-11-28) -- A UCT DATA READ (`formulaDataReads*.json`) is placed by the chart's evaluator from its own
-    # supplies. ⭐⭐ Unit 8 (2026-11-29): the sweep is now handed UCT's own series (`formula_data_supply`, loaded once
+    # supplies. ⭐⭐ Unit 8 (2026-11-29): the sweep is now handed UCT's own series (`ast_data_supply`, loaded once
     # per sweep); every other data read would answer nothing for every symbol, so it is refused at the door, by name.
     data_why = formula_data_sweep_refusal(tree)
     if data_why:

@@ -184,7 +184,7 @@ REFUSALS: Mapping[str, str] = {
     "block_runs": ("this screen cannot be backtested on these symbols: it reads a call "
                    "whose code runs only on some bars, and on their bars that code ran "
                    "after a bar it skipped, so the member's chart withholds it there"),
-    # ⭐⭐ E106 Unit 8 — a UCT data read a sweep cannot read (`formula_data_supply.lane_refusal`)
+    # ⭐⭐ E106 Unit 8 — a UCT data read a sweep cannot read (`ast_data_supply.lane_refusal`)
     "data_read": "this screen reads UCT data a backtest does not read yet:",
 }
 
@@ -983,10 +983,10 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
             names=missing)
 
     # ⭐⭐ E106 Unit 8 — UCT'S OWN SERIES (breadth, the Market Indicators library) a screen reads are ONE series for
-    # the whole market: placed once by the server's twin of the chart's supply (`formula_data_supply`), keyed as the
+    # the whole market: placed once by the server's twin of the chart's supply (`ast_data_supply`), keyed as the
     # store keys a day, a late feed's bars withheld. Every other data read is refused here, by name, before a bar is read.
     if column_for is None:
-        from api.services import ast_interpret as _lane, formula_data_supply as _fds
+        from api.services import ast_interpret as _lane, ast_data_supply as _fds
         data_reads = _fds.data_reads_in(_lane.symbols_named(tree))
         if data_reads:
             # keyed as THIS universe's bars key a day (the store's `YYYYMMDD`, or an ISO day), read off its first bar

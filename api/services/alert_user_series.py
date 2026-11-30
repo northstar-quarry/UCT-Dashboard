@@ -538,10 +538,10 @@ _SYMBOL_MAX_BARS = HISTORY_WINDOW_BARS
 
 def data_read_refusal(tickers: Sequence[str]) -> Optional[tuple]:
     """⭐⭐ E106 Unit 8 -- ``(code, sentence)`` when this lane cannot read the UCT data reads ``tickers`` at all
-    (``formula_data_supply.lane_refusal``), or None. ⛔ A ``bars`` venue read and a financial-door read in ONE plot are
+    (``ast_data_supply.lane_refusal``), or None. ⛔ A ``bars`` venue read and a financial-door read in ONE plot are
     refused too: the member's chart refuses that combination today (``other-symbol:unspelled``, railed in
     ``serverFamiliesParity.test.js``), and an alert must never fire on a value the chart cannot show."""
-    from api.services import formula_data_supply as _fds
+    from api.services import ast_data_supply as _fds
     for t in tickers:
         why = _fds.lane_refusal(t)
         if why:
@@ -927,9 +927,9 @@ def _make_value_fn(def_id: str, plot_key: str,
     # supplied, so `ltf` keeps its own refusal unchanged.
     tickers, _lower = _external_reads(gate_tree)
     # ⭐⭐ E106 Unit 8 -- A UCT DATA READ (`sym('UCTA50', close)`, `sym('EV-FIV-D0', close)`) is not another symbol's
-    # bars: the server's own data supply (`formula_data_supply`, the chart's twin) places it at evaluation. A read it
+    # bars: the server's own data supply (`ast_data_supply`, the chart's twin) places it at evaluation. A read it
     # does not supply is refused here, by name, before the store-ticker gates below can call it an unservable spelling.
-    from api.services import formula_data_supply as _fds
+    from api.services import ast_data_supply as _fds
     data_syms = _fds.data_reads_in(tickers)
     tickers = tuple(t for t in tickers if t not in data_syms)
     data_why = data_read_refusal(data_syms)

@@ -3,7 +3,7 @@
 * PARITY, one case per family: the chart's own column (``tests/fixtures/ast/unit8_server_families_parity.json``,
   WRITTEN by the browser engine, ``serverFamiliesParity.test.js``) against this lane's -- the route's own builders and
   the financial document monkeypatched to hand the SAME inputs the chart was handed, then
-  ``formula_data_supply.supply`` + ``ast_interpret.interpret``. EXACT, on the chart's ISO bar keys and on the store's
+  ``ast_data_supply.supply`` + ``ast_interpret.interpret``. EXACT, on the chart's ISO bar keys and on the store's
   ``YYYYMMDD`` keys the alert lane actually holds.
 * A LATE FEED NEVER FIRES AN ALERT: through ``indicator_alert_evaluator._evaluate_one_closed`` with a condition the
   stale value satisfies, the newest closed bar is past ``lateFrom`` and the alert answers no value and does not fire;
@@ -21,7 +21,7 @@ import pytest
 
 from api.services import alert_user_series as aus
 from api.services import ast_interpret
-from api.services import formula_data_supply as fds
+from api.services import ast_data_supply as fds
 
 ROOT = Path(__file__).resolve().parents[1]
 FIX = json.loads((ROOT / "tests" / "fixtures" / "ast" / "unit8_server_families_parity.json").read_text("utf-8"))

@@ -22,7 +22,7 @@ THE TWO SUPPLIES, EACH A PORT OF THE CHART'S
 
 HELD EQUAL BY GENERATED FIXTURES: ``tests/fixtures/ast/unit8_server_families_parity.json`` is written by the browser
 engine itself (``app/src/components/chart/engine/serverFamiliesParity.test.js``, ``WRITE_UNIT8_PARITY=1``) and read
-back by ``tests/test_formula_data_supply.py``: one case per family, the chart's column and this lane's, exact.
+back by ``tests/test_ast_data_supply.py``: one case per family, the chart's column and this lane's, exact.
 
 WHAT STAYS REFUSED, BY NAME (``lane_refusal``): every vocabulary read outside ``SERVER_BARS_FAMILIES`` and
 ``server_financial_fields()`` (company filings, earnings, dividends, splits, the USI breadth spellings, and the families
