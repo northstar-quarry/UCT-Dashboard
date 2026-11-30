@@ -642,8 +642,12 @@ export function useBarSnapshotBars({
   // ⛔ (review of #3457, F1) ...for the UNANSWERED rule only. A kept copy this life answered (its tail behind the clock) is
   // real rows: past the bound it PAINTS, and the answer still due lands on top. The skeleton there was a new blank (a slow
   // server, a 429, a warming 503, a kept key whose poll was not due).
-  const _behindExpired = _behindForming && !_answeredRows && _emptySwitchRef.current.key === key && _emptySwitchRef.current.done
-  const bars = (_tfSwitchHold || _behindExpired) ? null : chosen
+  // ⛔⛔ (2026-11-30, a deploy's slow pod: rig 46490868788, the press's key unanswered for 9.7-14.4 s, BLANK at +4.0 s) PAST
+  // THE BOUND, ANY ROWS THE KEY HOLDS PAINT (lake, device, kept: even behind the clock and unanswered); the answer still
+  // due lands on top (the network now sends the press's own request within PRESS_JOIN_DEADLINE_MS and retries a 503). A
+  // blank canvas under the new label is never the state past the bound when rows exist. (This replaces review of #3063's
+  // unanswered-copy skeleton.)
+  const bars = _tfSwitchHold ? null : chosen
   // ⛔⛔ (follow-up of #3380) A PRESS WHOSE HOLD RAN OUT STILL SHORT OF THE VIEW IS NEVER SHOWN AS COMPLETE. Past
   // TF_SWITCH_EMPTY_HOLD_MS the held rows paint, but while they stay short of the view the press kept (`_viewNeedRows`) and
   // the deep history is still due, the chart reports the press PENDING (`_historyPartial`: StockChart's `_tfPending`, the

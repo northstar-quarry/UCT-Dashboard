@@ -224,7 +224,7 @@ describe("a timeframe switch's lake hold waits on a load that never yields", () 
   })
 
   // ⛔ (review of #3063) PAST THE BOUND WITH NO ANSWER: the honest loading state, never the gapped copy
-  it('H6 (P2) a kept copy behind the clock whose key never answers: past the bound, no bars (loading), never the gapped copy', async () => {
+  it('H6 (P2; 2026-11-30) a kept copy behind the clock whose key never answers: held to the bound, then its rows PAINT (never blank)', async () => {
     const { TF_SWITCH_EMPTY_HOLD_MS } = await import('./useBarSnapshotBars')
     const w = world({ lakeDelayMs: 50, restDelayMs: 80 })
     let p = params()
@@ -243,7 +243,8 @@ describe("a timeframe switch's lake hold waits on a load that never yields", () 
     await act(async () => { await vi.advanceTimersByTimeAsync(TF_SWITCH_EMPTY_HOLD_MS + 100) })
     h.rerender(p)
     expect(h.result.current._tfSwitchHold, 'released at the bound').toBe(false)
-    expect(h.result.current.bars ?? null, 'the gapped copy painted past the bound').toBe(null)
+    // (2026-11-30, rig 46490868788: BLANK at +4.0 s under the new label) past the bound the rows the key holds paint
+    expect(Array.isArray(h.result.current.bars) && h.result.current.bars.length > 0, 'past the bound the held rows did not paint').toBe(true)
     off()
   })
 
