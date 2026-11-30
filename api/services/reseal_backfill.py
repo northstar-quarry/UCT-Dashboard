@@ -245,7 +245,7 @@ GAP_RUN = {"5": 3, "1": 5}
 GAP_VOL_SHARE = float(os.environ.get("RESEAL_GAP_VOL_SHARE", "0.02"))
 
 
-def _assess(sym: str, tf: str, lo: int, hi: int, got: list) -> dict:
+def _assess(sym: str, tf: str, lo: int, hi: int, got: list, defer_last: bool = True) -> dict:
     """READ-ONLY: what the reconcile does to one series' own tf over [lo, hi), given the vendor's aligned bars `got`.
     The plan reports it; `_one` applies it from the same numbers.
     {stored, diff (replace), delete, deferred (lacking in the last session: kept, the seal stops before it),
@@ -288,8 +288,10 @@ def _assess(sym: str, tf: str, lo: int, hi: int, got: list) -> dict:
                 refuse = f"lacking volume {v} is over {GAP_VOL_SHARE:.0%} of session {d_}'s {vol.get(d_, 0)}"
                 break
     last = _ymd(int(hi) - 1)
-    deferred = [t for t in lacking if _ymd(t) == last]
-    delete = [t for t in lacking if _ymd(t) != last]
+    # the backfill defers the last session (the vendor may still be finalising it); the settle reconciles exactly that
+    # session, AFTER its own settled clock, under its ratio guard (`bars_live_store._settle_reconcile`)
+    deferred = [t for t in lacking if defer_last and _ymd(t) == last]
+    delete = [t for t in lacking if not (defer_last and _ymd(t) == last)]
     return {"stored": stored, "diff": diff, "delete": delete, "deferred": deferred, "outside_kept": outside,
             "refuse": refuse}
 

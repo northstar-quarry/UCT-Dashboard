@@ -1478,6 +1478,19 @@ SETTLE_BUCKET_SHARE = min(0.5, max(0.05, float(os.environ.get("BARS_LIVE_SETTLE_
 HALFDAY_GAP_ENABLED = os.environ.get("BARS_LIVE_HALFDAY_GAP_ENABLED", "1") == "1"
 #: The targeted stored-bar spike repair (`spike_repair`): today inside the settle, and a backfill of recent days.
 SPIKE_REPAIR_ENABLED = os.environ.get("BARS_LIVE_SPIKE_REPAIR_ENABLED", "1") == "1"
+#: ⭐ THE SETTLE RECONCILES TODAY TO THE VENDOR (owner ruling 2026-11-29: the vendor is the authority for sealed history,
+#: except over a deliberate trade-level repair). The settle replaced material differences but KEPT every row the vendor
+#: lacks and re-derived 15m/30m/60m from that 5m, so each day's stream-only prints (a late or excluded print, ABG
+#: 11-16 09:45 h199.23) were sealed in and baked into the derived tiers. With this on, the day's in-session rows the
+#: vendor lacks are deleted and the derived tiers reconciled by THE SAME code as the reseal backfill
+#: (`reseal_backfill._assess` / `_apply_derived`: the half-day gap and recorded spike repairs exempt, the gap guards),
+#: plus two guards of the settle's own: the vendor read must be SETTLED (taken at least SETTLE_RECONCILE_AFTER_MIN after
+#: the extended close: same-day aggregates still fill in shortly after it) and HOLD the day (its bar count at least
+#: SETTLE_RECONCILE_RATIO of the store's in-session rows); either failing, nothing is deleted that day (the replacements
+#: still land) and no seal advances. Default OFF until armed (read at import: flipping it takes a restart).
+SETTLE_RECONCILE = os.environ.get("BARS_LIVE_SETTLE_RECONCILE", "0") == "1"
+SETTLE_RECONCILE_AFTER_MIN = int(os.environ.get("BARS_LIVE_SETTLE_RECONCILE_AFTER_MIN", "30"))
+SETTLE_RECONCILE_RATIO = float(os.environ.get("BARS_LIVE_SETTLE_RECONCILE_RATIO", "0.8"))
 _settle: dict = {"done_ymd": None, "running": False, "tickers": 0, "changed_tickers": 0, "rows_replaced": 0,
                  "rows_vendor_lacks": 0, "rows_immaterial": 0, "derived_rows": 0, "failed": 0, "seals_touched": 0,
                  "seals_advanced": 0, "started_at": None, "finished_at": None}
@@ -1599,6 +1612,51 @@ def _prev_session_end(d: datetime) -> Optional[float]:
     return None
 
 
+def _settle_reconcile(sym: str, tf: str, lo: int, hi: int, got: list, checked_at: float,
+                      prev_end: Optional[float], seals_before: dict, now: Optional[float] = None) -> dict:
+    """Reconcile `sym`'s `tf` day [lo, hi) to the vendor's answer `got` (the block above SETTLE_RECONCILE).
+    {deleted, derived, derived_deleted, kept, clean, refused (a reason or None), advanced, seal_ck}."""
+    from api.services import bars_fetch, bars_sqlite
+    from api.services import reseal_backfill as rb
+    from api.services.extended_session import inside as _in_session
+    from api.services.bar_contract import SEAL_LAG_S
+    out = {"deleted": 0, "derived": 0, "derived_deleted": 0, "kept": 0, "clean": [], "refused": None, "advanced": 0}
+    a = rb._assess(sym, tf, lo, hi, got, defer_last=False)
+    in_sess = sum(1 for t in a["stored"] if _in_session(t) and not rb._vendor_blind(t))
+    ymd = int(datetime.fromtimestamp(int(lo), _ET).strftime("%Y%m%d"))
+    day0 = datetime.fromtimestamp(int(lo), _ET).replace(hour=0, minute=0, second=0, microsecond=0)
+    settled_at = day0.timestamp() + (bars_fetch._ext_close_minutes(ymd) + SETTLE_RECONCILE_AFTER_MIN) * 60
+    if a["refuse"]:
+        out["refused"] = a["refuse"]
+    elif float(checked_at) < settled_at:
+        out["refused"] = "the vendor read was taken before the day settled"
+    elif len(got) < SETTLE_RECONCILE_RATIO * in_sess:
+        out["refused"] = f"the vendor holds {len(got)} bars against {in_sess} stored: under the ratio"
+    deleted = []
+    if out["refused"] is None and a["delete"]:
+        rb._log_changes(sym, tf, a["stored"], a["delete"], "settle-delete")      # the undo log, first
+        out["deleted"] = bars_sqlite.delete_rows(sym, tf, a["delete"])
+        deleted = a["delete"]
+    if tf == "5":
+        out["derived"], out["derived_deleted"], out["kept"], out["clean"] = rb._apply_derived(
+            sym, lo, hi, deleted, checked_at)
+    if out["refused"] is not None:
+        return out
+    # a delete raises the series' seal floor (the old seal is void): the day's proof is the read AND its deletes, so the
+    # seal carries the instant after them; it is re-laid only where a seal reached the previous session before (the
+    # settle never STARTS one)
+    ck = time.time() if (out["deleted"] or out["derived_deleted"]) else float(checked_at)
+    for tf_ in [tf] + list(out["clean"]):
+        cur = seals_before.get(tf_)
+        if prev_end is None or cur is None or float(cur) < float(prev_end):
+            continue
+        bars_sqlite.record_sealed(sym, tf_, min(float(hi), ck - SEAL_LAG_S), float(prev_end), ck)
+        after = bars_sqlite.series_meta(sym, tf_).get("sealed_through")
+        if after is not None and float(after) > float(cur):
+            out["advanced"] += 1
+    return out
+
+
 def _settle_advance_seal(sym: str, tf: str, hi: int, prev_end: Optional[float], checked_at: float) -> bool:
     """Advance `sym`'s `tf` seal over the settled day (conditions in the block above; the caller proved (i))."""
     from api.services import bars_sqlite
@@ -1630,7 +1688,7 @@ def _settle_due(now: datetime) -> bool:
     return _settle["done_ymd"] != ymd
 
 
-def _settle_one(sym: str, tf: str, lo: int, hi: int) -> tuple[int, int, int, bool, float]:
+def _settle_one(sym: str, tf: str, lo: int, hi: int, keep_got: Optional[list] = None) -> tuple[int, int, int, bool, float]:
     """Re-read `sym`'s `tf` rows of [lo, hi) from the vendor; replace the ones that differ MATERIALLY.
     (replaced, vendor lacks, immaterial, answered, checked_at).
 
@@ -1641,6 +1699,8 @@ def _settle_one(sym: str, tf: str, lo: int, hi: int) -> tuple[int, int, int, boo
     _settle_take()
     checked_at = time.time()
     got = [b for b in _fetch(sym, int(tf), lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
+    if keep_got is not None:
+        keep_got.extend(got)              # the reconcile judges the same answer (one read)
     if not got:
         return 0, 0, 0, False, checked_at  # nothing answered: the stream's rows stand
     stored = _stored_rows(sym, tf, lo, hi)
@@ -1742,7 +1802,26 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
                 sym, tf = work[pos[0]]
                 pos[0] += 1
             try:
-                replaced, lacks, immaterial, answered, checked_at = _settle_one(sym, tf, lo, hi)
+                got: list = []
+                if SETTLE_RECONCILE:
+                    from api.services import bars_sqlite as _sq
+                    seals_before = {t_: _sq.series_meta(sym, t_).get("sealed_through")
+                                    for t_ in ([tf] + (["15", "30", "60"] if tf == "5" else []))}
+                replaced, lacks, immaterial, answered, checked_at = _settle_one(
+                    sym, tf, lo, hi, keep_got=got if SETTLE_RECONCILE else None)
+                if SETTLE_RECONCILE and answered:
+                    r = _settle_reconcile(sym, tf, lo, hi, got, checked_at, prev_end, seals_before)
+                    with guard:
+                        counts["rows_deleted"] = counts.get("rows_deleted", 0) + r["deleted"]
+                        counts["derived_rows"] += r["derived"]
+                        counts["derived_deleted"] = counts.get("derived_deleted", 0) + r["derived_deleted"]
+                        counts["rows_replaced"] += replaced
+                        counts["rows_immaterial"] += immaterial
+                        counts["seals_advanced"] += r["advanced"]
+                        counts["reconcile_refused"] = counts.get("reconcile_refused", 0) + (1 if r["refused"] else 0)
+                        counts["changed_tickers"] += 1 if (replaced or r["deleted"] or r["derived"]
+                                                           or r["derived_deleted"]) else 0
+                    continue
                 derived, held, clean = _settle_rederive(sym, lo, hi, checked_at) if tf == "5" else (0, [], [])
                 touched = advanced = 0
                 # (i): the vendor answered the whole day and holds every row we store for it
