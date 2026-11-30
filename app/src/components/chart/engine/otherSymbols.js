@@ -1839,7 +1839,7 @@ export function financialDecision(ticker, ctx = {}) {
       + 'not handed them, so what it reads is not computed' }
   }
   // ⭐⭐ E106 — the lag form reads the figure k quarters before the latest one, point in time (`lagFinancialField`)
-  const placed = placeFinancial(read.gaps, read.lag ? lagFinancialField(field, read.lag) : field, bars, tfCode)
+  const placed = placeFinancial(read.gaps, read.lag ? lagFinancialField(field, read.lag, read.lagMonths) : field, bars, tfCode)
   if (placed.why) return { code: R.FINANCIAL_ARGUMENT, reason: `${label} cannot be placed: ${placed.why}` }
   const first = placed.series.length ? isoDay(placed.series[0].t) : null
   return { series: markFinancialSeries(placed.series, { ticker, symbol: who, field: read.field, period: read.period,

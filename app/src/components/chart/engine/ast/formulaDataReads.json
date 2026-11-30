@@ -190,12 +190,90 @@
       ]
     },
     {
+      "ticker": "EV-FED-QB2",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly diluted earnings per share two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-QB3",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly diluted earnings per share three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FED-QB4",
       "family": "financial",
       "field": "EARNINGS_PER_SHARE_DILUTED",
       "period": "FQ",
       "venue": "@event",
       "words": "the quarterly diluted earnings per share a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-QB5",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly diluted earnings per share five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-QB6",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly diluted earnings per share six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-QB7",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly diluted earnings per share seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-QB8",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly diluted earnings per share two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
       "charts": [
         "D",
         "W",
@@ -229,12 +307,142 @@
       ]
     },
     {
+      "ticker": "EV-FED-TB2",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months diluted earnings per share two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-TB3",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months diluted earnings per share three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FED-TB4",
       "family": "financial",
       "field": "EARNINGS_PER_SHARE_DILUTED",
       "period": "TTM",
       "venue": "@event",
       "words": "the trailing twelve months diluted earnings per share a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-TB5",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months diluted earnings per share five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-TB6",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months diluted earnings per share six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-TB7",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months diluted earnings per share seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-TB8",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months diluted earnings per share two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-Y0",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the latest fiscal year diluted earnings per share (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-YB1",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the fiscal year diluted earnings per share one fiscal year before the latest one reported, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-YB2",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the fiscal year diluted earnings per share two fiscal years before the latest one reported, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-YB3",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the fiscal year diluted earnings per share three fiscal years before the latest one reported, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
       "charts": [
         "D",
         "W",
@@ -281,12 +489,90 @@
       ]
     },
     {
+      "ticker": "EV-FEQ-QB2",
+      "family": "financial",
+      "field": "TOTAL_EQUITY",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shareholders' equity two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FEQ-QB3",
+      "family": "financial",
+      "field": "TOTAL_EQUITY",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shareholders' equity three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FEQ-QB4",
       "family": "financial",
       "field": "TOTAL_EQUITY",
       "period": "FQ",
       "venue": "@event",
       "words": "the quarterly shareholders' equity a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FEQ-QB5",
+      "family": "financial",
+      "field": "TOTAL_EQUITY",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shareholders' equity five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FEQ-QB6",
+      "family": "financial",
+      "field": "TOTAL_EQUITY",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shareholders' equity six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FEQ-QB7",
+      "family": "financial",
+      "field": "TOTAL_EQUITY",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shareholders' equity seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FEQ-QB8",
+      "family": "financial",
+      "field": "TOTAL_EQUITY",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shareholders' equity two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
       "charts": [
         "D",
         "W",
@@ -333,12 +619,142 @@
       ]
     },
     {
+      "ticker": "EV-FFC-TB2",
+      "family": "financial",
+      "field": "FREE_CASH_FLOW",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months free cash flow two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FFC-TB3",
+      "family": "financial",
+      "field": "FREE_CASH_FLOW",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months free cash flow three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FFC-TB4",
       "family": "financial",
       "field": "FREE_CASH_FLOW",
       "period": "TTM",
       "venue": "@event",
       "words": "the trailing twelve months free cash flow a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FFC-TB5",
+      "family": "financial",
+      "field": "FREE_CASH_FLOW",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months free cash flow five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FFC-TB6",
+      "family": "financial",
+      "field": "FREE_CASH_FLOW",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months free cash flow six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FFC-TB7",
+      "family": "financial",
+      "field": "FREE_CASH_FLOW",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months free cash flow seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FFC-TB8",
+      "family": "financial",
+      "field": "FREE_CASH_FLOW",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months free cash flow two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FFC-Y0",
+      "family": "financial",
+      "field": "FREE_CASH_FLOW",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the latest fiscal year free cash flow (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FFC-YB1",
+      "family": "financial",
+      "field": "FREE_CASH_FLOW",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the fiscal year free cash flow one fiscal year before the latest one reported, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FFC-YB2",
+      "family": "financial",
+      "field": "FREE_CASH_FLOW",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the fiscal year free cash flow two fiscal years before the latest one reported, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FFC-YB3",
+      "family": "financial",
+      "field": "FREE_CASH_FLOW",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the fiscal year free cash flow three fiscal years before the latest one reported, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
       "charts": [
         "D",
         "W",
@@ -371,6 +787,123 @@
         "M"
       ],
       "current": true
+    },
+    {
+      "ticker": "EV-FGM-T0",
+      "family": "financial",
+      "field": "GROSS_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the latest trailing twelve months gross margin (percent) (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FGM-TB1",
+      "family": "financial",
+      "field": "GROSS_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months gross margin (percent) one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FGM-TB2",
+      "family": "financial",
+      "field": "GROSS_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months gross margin (percent) two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FGM-TB3",
+      "family": "financial",
+      "field": "GROSS_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months gross margin (percent) three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FGM-TB4",
+      "family": "financial",
+      "field": "GROSS_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months gross margin (percent) a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FGM-TB5",
+      "family": "financial",
+      "field": "GROSS_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months gross margin (percent) five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FGM-TB6",
+      "family": "financial",
+      "field": "GROSS_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months gross margin (percent) six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FGM-TB7",
+      "family": "financial",
+      "field": "GROSS_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months gross margin (percent) seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FGM-TB8",
+      "family": "financial",
+      "field": "GROSS_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months gross margin (percent) two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
     },
     {
       "ticker": "EV-FGP-D0",
@@ -506,6 +1039,643 @@
       ]
     },
     {
+      "ticker": "EV-FNI-Q0",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the latest quarterly net income (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-QB1",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly net income one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-QB2",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly net income two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-QB3",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly net income three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-QB4",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly net income a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-QB5",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly net income five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-QB6",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly net income six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-QB7",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly net income seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-QB8",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly net income two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-T0",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the latest trailing twelve months net income (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-TB1",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net income one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-TB2",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net income two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-TB3",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net income three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-TB4",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net income a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-TB5",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net income five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-TB6",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net income six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-TB7",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net income seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-TB8",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net income two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-Y0",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the latest fiscal year net income (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-YB1",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the fiscal year net income one fiscal year before the latest one reported, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-YB2",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the fiscal year net income two fiscal years before the latest one reported, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNI-YB3",
+      "family": "financial",
+      "field": "NET_INCOME",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the fiscal year net income three fiscal years before the latest one reported, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNM-T0",
+      "family": "financial",
+      "field": "NET_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the latest trailing twelve months net margin (percent) (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNM-TB1",
+      "family": "financial",
+      "field": "NET_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net margin (percent) one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNM-TB2",
+      "family": "financial",
+      "field": "NET_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net margin (percent) two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNM-TB3",
+      "family": "financial",
+      "field": "NET_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net margin (percent) three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNM-TB4",
+      "family": "financial",
+      "field": "NET_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net margin (percent) a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNM-TB5",
+      "family": "financial",
+      "field": "NET_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net margin (percent) five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNM-TB6",
+      "family": "financial",
+      "field": "NET_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net margin (percent) six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNM-TB7",
+      "family": "financial",
+      "field": "NET_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net margin (percent) seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FNM-TB8",
+      "family": "financial",
+      "field": "NET_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months net margin (percent) two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FOM-T0",
+      "family": "financial",
+      "field": "OPERATING_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the latest trailing twelve months operating margin (percent) (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FOM-TB1",
+      "family": "financial",
+      "field": "OPERATING_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months operating margin (percent) one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FOM-TB2",
+      "family": "financial",
+      "field": "OPERATING_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months operating margin (percent) two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FOM-TB3",
+      "family": "financial",
+      "field": "OPERATING_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months operating margin (percent) three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FOM-TB4",
+      "family": "financial",
+      "field": "OPERATING_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months operating margin (percent) a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FOM-TB5",
+      "family": "financial",
+      "field": "OPERATING_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months operating margin (percent) five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FOM-TB6",
+      "family": "financial",
+      "field": "OPERATING_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months operating margin (percent) six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FOM-TB7",
+      "family": "financial",
+      "field": "OPERATING_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months operating margin (percent) seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FOM-TB8",
+      "family": "financial",
+      "field": "OPERATING_MARGIN",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months operating margin (percent) two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-T0",
+      "family": "financial",
+      "field": "RETURN_ON_EQUITY",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the latest trailing twelve months return on equity (percent, net income over average equity) (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-TB1",
+      "family": "financial",
+      "field": "RETURN_ON_EQUITY",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months return on equity (percent, net income over average equity) one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-TB2",
+      "family": "financial",
+      "field": "RETURN_ON_EQUITY",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months return on equity (percent, net income over average equity) two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-TB3",
+      "family": "financial",
+      "field": "RETURN_ON_EQUITY",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months return on equity (percent, net income over average equity) three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-TB4",
+      "family": "financial",
+      "field": "RETURN_ON_EQUITY",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months return on equity (percent, net income over average equity) a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-TB5",
+      "family": "financial",
+      "field": "RETURN_ON_EQUITY",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months return on equity (percent, net income over average equity) five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-TB6",
+      "family": "financial",
+      "field": "RETURN_ON_EQUITY",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months return on equity (percent, net income over average equity) six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-TB7",
+      "family": "financial",
+      "field": "RETURN_ON_EQUITY",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months return on equity (percent, net income over average equity) seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRE-TB8",
+      "family": "financial",
+      "field": "RETURN_ON_EQUITY",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months return on equity (percent, net income over average equity) two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FRR-D0",
       "family": "financial",
       "field": "UCT_RS_RATING",
@@ -545,12 +1715,90 @@
       ]
     },
     {
+      "ticker": "EV-FRV-QB2",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly revenue two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-QB3",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly revenue three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FRV-QB4",
       "family": "financial",
       "field": "TOTAL_REVENUE",
       "period": "FQ",
       "venue": "@event",
       "words": "the quarterly revenue a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-QB5",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly revenue five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-QB6",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly revenue six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-QB7",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly revenue seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-QB8",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly revenue two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
       "charts": [
         "D",
         "W",
@@ -584,12 +1832,142 @@
       ]
     },
     {
+      "ticker": "EV-FRV-TB2",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months revenue two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-TB3",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months revenue three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FRV-TB4",
       "family": "financial",
       "field": "TOTAL_REVENUE",
       "period": "TTM",
       "venue": "@event",
       "words": "the trailing twelve months revenue a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-TB5",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months revenue five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-TB6",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months revenue six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-TB7",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months revenue seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-TB8",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months revenue two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-Y0",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the latest fiscal year revenue (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-YB1",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the fiscal year revenue one fiscal year before the latest one reported, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-YB2",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the fiscal year revenue two fiscal years before the latest one reported, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-YB3",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "FY",
+      "venue": "@event",
+      "words": "the fiscal year revenue three fiscal years before the latest one reported, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
       "charts": [
         "D",
         "W",
@@ -636,12 +2014,90 @@
       ]
     },
     {
+      "ticker": "EV-FSO-QB2",
+      "family": "financial",
+      "field": "TOTAL_SHARES_OUTSTANDING",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shares outstanding two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FSO-QB3",
+      "family": "financial",
+      "field": "TOTAL_SHARES_OUTSTANDING",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shares outstanding three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FSO-QB4",
       "family": "financial",
       "field": "TOTAL_SHARES_OUTSTANDING",
       "period": "FQ",
       "venue": "@event",
       "words": "the quarterly shares outstanding a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FSO-QB5",
+      "family": "financial",
+      "field": "TOTAL_SHARES_OUTSTANDING",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shares outstanding five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FSO-QB6",
+      "family": "financial",
+      "field": "TOTAL_SHARES_OUTSTANDING",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shares outstanding six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FSO-QB7",
+      "family": "financial",
+      "field": "TOTAL_SHARES_OUTSTANDING",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shares outstanding seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FSO-QB8",
+      "family": "financial",
+      "field": "TOTAL_SHARES_OUTSTANDING",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shares outstanding two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
       "charts": [
         "D",
         "W",
@@ -668,6 +2124,240 @@
       "period": "D",
       "venue": "@event",
       "words": "the latest daily short volume ratio (percent of the day's volume) (FINRA's daily off-exchange short sale volume as a percent of the day's volume, from the session after its date, for the last 60 sessions)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTA-Q0",
+      "family": "financial",
+      "field": "TOTAL_ASSETS",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the latest quarterly total assets (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTA-QB1",
+      "family": "financial",
+      "field": "TOTAL_ASSETS",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total assets one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTA-QB2",
+      "family": "financial",
+      "field": "TOTAL_ASSETS",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total assets two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTA-QB3",
+      "family": "financial",
+      "field": "TOTAL_ASSETS",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total assets three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTA-QB4",
+      "family": "financial",
+      "field": "TOTAL_ASSETS",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total assets a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTA-QB5",
+      "family": "financial",
+      "field": "TOTAL_ASSETS",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total assets five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTA-QB6",
+      "family": "financial",
+      "field": "TOTAL_ASSETS",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total assets six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTA-QB7",
+      "family": "financial",
+      "field": "TOTAL_ASSETS",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total assets seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTA-QB8",
+      "family": "financial",
+      "field": "TOTAL_ASSETS",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total assets two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTL-Q0",
+      "family": "financial",
+      "field": "TOTAL_LIABILITIES",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the latest quarterly total liabilities (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTL-QB1",
+      "family": "financial",
+      "field": "TOTAL_LIABILITIES",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total liabilities one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTL-QB2",
+      "family": "financial",
+      "field": "TOTAL_LIABILITIES",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total liabilities two quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTL-QB3",
+      "family": "financial",
+      "field": "TOTAL_LIABILITIES",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total liabilities three quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTL-QB4",
+      "family": "financial",
+      "field": "TOTAL_LIABILITIES",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total liabilities a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTL-QB5",
+      "family": "financial",
+      "field": "TOTAL_LIABILITIES",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total liabilities five quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTL-QB6",
+      "family": "financial",
+      "field": "TOTAL_LIABILITIES",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total liabilities six quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTL-QB7",
+      "family": "financial",
+      "field": "TOTAL_LIABILITIES",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total liabilities seven quarters before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTL-QB8",
+      "family": "financial",
+      "field": "TOTAL_LIABILITIES",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly total liabilities two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
       "charts": [
         "D",
         "W",
