@@ -21136,6 +21136,56 @@
     "DDOG",
     "ATEN"
    ]
+  },
+  {
+   "id": "cloud/46328641490-1/COV-def-dd-arrows",
+   "at": "2026-11-30T00:24:12+00:00",
+   "source": "cloud",
+   "tickers": [
+    "KMPR",
+    "PCAR",
+    "SHW",
+    "BSY",
+    "RTX",
+    "CALM",
+    "CHE",
+    "LSTR",
+    "GBCI",
+    "SNDK",
+    "PEGA",
+    "HSIC",
+    "FTNT"
+   ],
+   "reused": [
+    "KMPR",
+    "PCAR",
+    "SHW",
+    "BSY",
+    "RTX",
+    "CALM",
+    "CHE",
+    "LSTR",
+    "GBCI",
+    "SNDK",
+    "PEGA",
+    "HSIC",
+    "FTNT"
+   ]
+  },
+  {
+   "id": "cloud/46328641490-1/COV-def-tabs",
+   "at": "2026-11-30T00:24:12+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MOH",
+    "BMA",
+    "BAM"
+   ],
+   "reused": [
+    "MOH",
+    "BMA",
+    "BAM"
+   ]
   }
  ]
 }
