@@ -45,6 +45,8 @@ FOLLOWER_ROUTES: dict[str, str] = {
     #    GIL behind its background threads, so a busy leader read as a slow site) ──
     "/api/health": "this process's own uptime / threads / RSS / build / role; wire_date from the cache or the volume "
                    "copy the push writes (/data/wire_data.json): nothing only the leader holds",
+    "/internal/leader-latency": "PUSH_SECRET-gated diagnostic: this process's loop lag plus one timed loopback GET of "
+                                "the leader's /api/health; nothing held in memory",
     # ── the shell: who am I, my settings ──
     "/api/auth/me": "validate_session + get_user_plan read auth.db on every call; flags are per-call env reads",
     "/api/auth/preferences": "user_preferences rows; the workspace-doc heal writes with BEGIN IMMEDIATE CAS, not an in-process lock",

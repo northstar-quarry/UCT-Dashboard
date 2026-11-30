@@ -12668,6 +12668,7 @@ def health_cache(_admin: dict = Depends(require_admin)):
 
 from api import debug_dump_router as _debug_dump_router
 app.include_router(_debug_dump_router.router)
+app.include_router(_debug_dump_router.internal_router)   # GET /internal/leader-latency (PUSH_SECRET)
 app.include_router(terminal_next_reports.router)
 # TERM-007/017 + X-15: the Wednesday measurement window, read-only (require_admin).
 from api.routers import measurement_window as _measurement_window_router  # noqa: E402
