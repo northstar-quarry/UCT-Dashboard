@@ -161,6 +161,8 @@ import EvidenceTab from './EvidenceTab'
 import ProofBadges from '../proof/ProofBadges'
 import MemberDataPanel from './MemberDataPanel'
 import { LazySignalBacktest } from '../proof/signalBacktestDoor'
+// ⭐⭐ G13 — the draft as a Pine v6 script, checked against UCT's Pine engine first (lazy: `pineExportDoor`)
+import { LazyPineExport } from '../pineExport/pineExportDoor'
 import SharePanel from './SharePanel'
 import RunsOnLine from './RunsOnLine'
 import {
@@ -2842,6 +2844,8 @@ export default function BuilderSheet({
           ) : null}
           {/* ⭐ H14 — the draft explains itself, read from its own tree */}
           {previewDefinition ? <Suspense fallback={null}><TeachMe def={previewDefinition} /></Suspense> : null}
+          {/* ⭐⭐ G13 — Export to Pine (closed until opened; offered only once checked against UCT's Pine engine) */}
+          {result?.ok && previewDefinition ? <LazyPineExport def={previewDefinition} /> : null}
           {/* ⭐⭐ H6 — WHY DID IT FIRE HERE: the draft's clauses on a bar of this chart. Closed until opened. */}
           {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
             <Suspense fallback={null}>
