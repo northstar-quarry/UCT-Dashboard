@@ -23536,6 +23536,64 @@
     "TFX",
     "AIT"
    ]
+  },
+  {
+   "id": "cloud/46408315008-1/COV-tf-axis-def",
+   "at": "2026-11-30T11:59:07+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BRK.A",
+    "NVR",
+    "BKNG",
+    "AZO",
+    "TPL",
+    "FICO",
+    "MTD",
+    "SEB",
+    "MKL",
+    "CMG"
+   ],
+   "reused": [
+    "BRK.A",
+    "NVR",
+    "BKNG",
+    "AZO",
+    "TPL",
+    "FICO",
+    "MTD",
+    "SEB",
+    "MKL",
+    "CMG"
+   ]
+  },
+  {
+   "id": "cloud/46408315008-1/COV-tf-axis-zo",
+   "at": "2026-11-30T11:59:07+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BRK.A",
+    "NVR",
+    "BKNG",
+    "AZO",
+    "TPL",
+    "FICO",
+    "MTD",
+    "SEB",
+    "MKL",
+    "CMG"
+   ],
+   "reused": [
+    "BRK.A",
+    "NVR",
+    "BKNG",
+    "AZO",
+    "TPL",
+    "FICO",
+    "MTD",
+    "SEB",
+    "MKL",
+    "CMG"
+   ]
   }
  ]
 }
