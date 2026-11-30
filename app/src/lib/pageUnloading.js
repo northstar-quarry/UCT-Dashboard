@@ -11,7 +11,8 @@
 //   - a PERSISTED pagehide (the back/forward cache) never sets it: that page comes back as it was, and its streams'
 //     errors after the restore are handled as before;
 //   - a route change inside the app (pushState / popstate) fires no pagehide and never sets it;
-//   - a genuine network error while the page is shown is not a pagehide either: handled as before.
+//   - a genuine network error while the page is shown is not a pagehide either: handled as before;
+//   - (review of #3400) the belt: a pageshow (any) or the page becoming visible clears it.
 // The listener is added when this module first loads (each stream manager imports it), in the capture phase.
 
 let _unloading = false
@@ -21,12 +22,18 @@ function onPagehide(e) {
   if (e && e.persisted) return
   _unloading = true
 }
+// (review of #3400) the belt: a document shown again is not unloading, whatever came before (a pageshow of any kind, or
+// the page becoming visible)
+function onShown() { _unloading = false }
+function onVisibility() { try { if (document.visibilityState === 'visible') _unloading = false } catch { /* no document */ } }
 
 /** Install the pagehide listener (idempotent; done on import). */
 export function installPageUnloading(target = typeof window !== 'undefined' ? window : null) {
   if (_installed || !target?.addEventListener) return
   _installed = true
   target.addEventListener('pagehide', onPagehide, { capture: true })
+  target.addEventListener('pageshow', onShown, { capture: true })
+  try { target.document?.addEventListener('visibilitychange', onVisibility, { capture: true }) } catch { /* no document */ }
 }
 
 /** True once a non-persisted pagehide was seen: this document is being replaced or closed. */

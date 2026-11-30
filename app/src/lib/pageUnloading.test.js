@@ -6,7 +6,8 @@
 //      reconnects exactly as today
 //   U3 a genuine network error while the page is shown: told, disconnected, reconnected after the backoff, as today
 //   U4 a route change inside the app (pushState, popstate) never sets the flag
-//   U5 every stream that opens an EventSource with an error handler checks the flag first in it (the source audit)
+//   U5 every EventSource error handler, and the flow WebSocket close handler (review of #3400), checks the flag first
+//   U6 (review of #3400, the belt) a pageshow or the page becoming visible clears the flag
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -95,14 +96,29 @@ describe('the streams are quiet while the document is replaced', () => {
     expect(isPageUnloading()).toBe(false)
   })
 
-  it('U5 every EventSource error handler checks the flag first', () => {
+  it('U6 (review of #3400, the belt) a pageshow, or the page becoming visible, clears the flag', () => {
+    hide(false)
+    expect(isPageUnloading(), 'NON-VACUITY').toBe(true)
+    show(false)
+    expect(isPageUnloading()).toBe(false)
+    hide(false)
+    expect(isPageUnloading(), 'NON-VACUITY').toBe(true)
+    const own = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    try { document.dispatchEvent(new Event('visibilitychange')) } finally {
+      if (own) Object.defineProperty(document, 'visibilityState', own); else delete document.visibilityState
+    }
+    expect(isPageUnloading()).toBe(false)
+  })
+
+  it('U5 every EventSource error handler, and the flow WebSocket close handler, checks the flag first', () => {
     const root = path.resolve(globalThis.process.cwd(), 'src')
     const files = ['lib/priceStreamManager.js', 'lib/barsStreamManager.js', 'lib/quotePush.js', 'lib/timeSalesStreamManager.js',
-      'lib/tradeExchangeNewsStreamManager.js', 'lib/chatStreamManager.js', 'hooks/useRealtimePrices.js']
+      'lib/tradeExchangeNewsStreamManager.js', 'lib/chatStreamManager.js', 'hooks/useRealtimePrices.js', 'useFlowWebSocket.js']
     for (const f of files) {
       const src = fs.readFileSync(path.join(root, f), 'utf8')
-      const handlers = src.match(/es\.onerror\s*=\s*(async\s*)?\(\)\s*=>\s*\{[^\n]*\n(\s*\/\/[^\n]*\n)*\s*[^\n]+/g) || []
-      expect(handlers.length, `${f}: NON-VACUITY, an es.onerror`).toBeGreaterThan(0)
+      const handlers = src.match(/(es\.onerror|ws\.onclose)\s*=\s*(async\s*)?\(\)\s*=>\s*\{[^\n]*\n(\s*\/\/[^\n]*\n)*\s*[^\n]+/g) || []
+      expect(handlers.length, `${f}: NON-VACUITY, an es.onerror / ws.onclose`).toBeGreaterThan(0)
       for (const h of handlers) expect(h, `${f}: the first statement is the unloading check`).toMatch(/if \(isPageUnloading\(\)\) return$/)
     }
   })

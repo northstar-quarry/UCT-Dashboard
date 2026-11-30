@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
+import { isPageUnloading } from "./lib/pageUnloading";
 
 /**
  * useFlowWebSocket — connects to backend /ws/live-flow
@@ -70,6 +71,8 @@ export function useFlowWebSocket() {
       };
 
       ws.onclose = () => {
+        // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's close, not a dropped socket
+        if (isPageUnloading()) return
         if (unmounted) return;
         cleanup();
         setWsStatus("disconnected");
