@@ -548,7 +548,12 @@ export function useBarSnapshotBars({
   const _firstIntra = !!key && _intradayLike && !_hasOverride && !replayCutoff
     && Array.isArray(chosen) && chosen.length > 0 && _paintedKeyRef.current !== key
   const _firstShort = _firstDated || _firstIntra
-  const _deepWatch = _pressShort || _shortArmed || _firstShort
+  // ⛔ (StockChart.switchStateRenders: 4 renders per daily switch, the bound is 3) WATCHED ONLY WHILE SHORT OF THE VIEW: a
+  // first paint that covers it subscribed the depth's settle anyway, and the join landing after the paint flipped the state
+  // ('due' -> 'done') and re-rendered the whole chart for nothing on screen
+  const _viewNeedRows = (_pressShort || _firstShort) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
+  const _rowsNow = Array.isArray(chosen) ? chosen.length : 0
+  const _deepWatch = ((_pressShort || _firstShort) && _rowsNow < _viewNeedRows) || (_shortArmed && _rowsNow < _shortPressRef.current.need)
   // the depth still to come, as one state: 'due' (more is coming), 'unavailable' (its read failed, was shed, or answered
   // partial for now) or 'done' (joined, or nothing older exists). D/W/M: the deep history (deepPending / deepUnavailable);
   // intraday, native or custom on its base key: the lake's depth (lakePending / lakeUnavailable, follow-up of #3391)
@@ -564,7 +569,6 @@ export function useBarSnapshotBars({
     () => 'done',
   )
   const _deepDue = _deepState === 'due'
-  const _viewNeedRows = (_pressShort || _firstShort) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
   const _viewShort = _pressShort && _deepDue && chosen.length < _viewNeedRows
   const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
     && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming || _viewShort) && !_settledEmpty
