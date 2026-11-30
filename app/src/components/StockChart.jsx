@@ -9651,7 +9651,7 @@ function StockChartBody({
     bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
-    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging,
+    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial,
   } = useChartBars({
     sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, dedupMs, breadthSeries, replayCutoff,
     // (owner, 2026-11-27) the date box's anchor: an intraday chart reads the window ending at the date (the key the
@@ -15575,7 +15575,9 @@ function StockChartBody({
   // new timeframe paints or the skeleton covers the chart, so old candles never sit silently under the new label.
   const onTfHoldRef = useRef(onTfHold)
   onTfHoldRef.current = onTfHold
-  const _tfPending = !!_tfSwitchHold && !showSkeleton
+  // (follow-up of #3380) ...and past the hold, while a press painted short of its view still waits on the deep history
+  // (`_historyPartial`): the chart is not the complete history yet, so the pressed timeframe stays marked pending
+  const _tfPending = (!!_tfSwitchHold || !!_historyPartial) && !showSkeleton
   useEffect(() => { try { onTfHoldRef.current?.(_tfPending) } catch { /* a host callback never breaks the chart */ } }, [_tfPending])
 
   // ⭐ THE STORE'S DEVELOPING-BAR PAINT (P3-S2) — under BARSTORE the ONLY candle / volume update()

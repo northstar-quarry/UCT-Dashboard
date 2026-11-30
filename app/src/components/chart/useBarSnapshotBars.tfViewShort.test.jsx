@@ -11,6 +11,10 @@
 //   V4 W pressed (the same rule on W)
 //   C1 CONTROL: the D key already holds a covering page at the press: paints at once (no hold)
 //   C2 CONTROL: a default-width view (no wider than the cover page): the 600-row page paints at once
+// (follow-up of #3380) past the bound, still short with the deep history due, the chart is never the complete history:
+//   P1 (red first) expiry while still pending: the rows paint, marked partial (`_historyPartial`); the deep rows clear it
+//   P2 the join settles with nothing more coming: the short chart is the truth, the marker clears
+//   P3 a covering page (landing in time, or already held) never shows the marker
 // All prices are synthetic.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
@@ -108,6 +112,55 @@ describe('a timeframe press onto D / W / M and the rows the view it will show ne
     expect(result.current.bars, 'released before the bound').toBeNull()
     await wait(400)
     expect(result.current.bars?.length, 'past the bound the held rows paint').toBe(600)
+  })
+
+  // (follow-up of #3380) PAST THE BOUND, STILL SHORT WITH MORE COMING: the held rows paint, never as the complete history
+  // (`_historyPartial`: StockChart keeps the pressed timeframe's pending marker on). After the paint the chart has SHOWN the
+  // new timeframe (StockChart writes `_shownTfRef`), so the press is no longer a switch: the marker is remembered per key.
+  const shownNow = (p, tf) => { p._shownTfRef.current = { sym: 'VSX', tf } }
+  it('P1 expiry still short with the deep history due: painted, marked partial; the deep rows landing clear it', async () => {
+    vi.useFakeTimers()
+    arm('D', true)
+    const p = params('D')
+    const { result, rerender } = renderHook((q) => useBarSnapshotBars(q), { initialProps: p })
+    land('D', 600)
+    expect(result.current._historyPartial, 'marked while still held').toBe(false)
+    await wait(TF_SWITCH_EMPTY_HOLD_MS + 200)
+    expect(result.current.bars?.length).toBe(600)
+    expect(result.current._historyPartial, 'a short page past the bound read as the complete history').toBe(true)
+    shownNow(p, 'D'); rerender({ ...p })
+    expect(result.current._historyPartial, 'the marker dropped once the new timeframe painted').toBe(true)
+    land('D', 2400)
+    expect(result.current._historyPartial, 'still marked after the covering rows landed').toBe(false)
+  })
+  it('P2 expiry still short, then the join settles with nothing more coming: the short chart is the truth, no marker', async () => {
+    vi.useFakeTimers()
+    const state = arm('D', true)
+    const p = params('D')
+    const { result, rerender } = renderHook((q) => useBarSnapshotBars(q), { initialProps: p })
+    land('D', 600)
+    await wait(TF_SWITCH_EMPTY_HOLD_MS + 200)
+    shownNow(p, 'D'); rerender({ ...p })
+    expect(result.current._historyPartial).toBe(true)
+    state.deep = false
+    act(() => { for (const cb of [...settleCbs]) cb() })
+    expect(result.current.bars?.length).toBe(600)
+    expect(result.current._historyPartial, 'marked after the join said nothing more is coming').toBe(false)
+  })
+  it('P3 a covering page never shows the marker (in time, or already held)', async () => {
+    vi.useFakeTimers()
+    arm('D', true)
+    const p = params('D')
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: p })
+    const seen = []
+    land('D', 600); seen.push(result.current._historyPartial)
+    land('D', 2400); seen.push(result.current._historyPartial)
+    await wait(TF_SWITCH_EMPTY_HOLD_MS + 200); seen.push(result.current._historyPartial)
+    expect(seen).toEqual([false, false, false])
+    const q = params('D')
+    const held = renderHook((r) => useBarSnapshotBars(r), { initialProps: q })
+    expect(held.result.current.bars?.length).toBe(2400)
+    expect(held.result.current._historyPartial).toBe(false)
   })
 
   it('V4 W pressed: the same rule', () => {

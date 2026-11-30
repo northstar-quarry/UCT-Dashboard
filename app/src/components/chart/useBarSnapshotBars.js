@@ -524,12 +524,17 @@ export function useBarSnapshotBars({
   // still due (more is coming), the frame on screen stays (the same bounded hold as an empty key, below); the rows that
   // cover it, or the join's "nothing more is coming" (a young listing, a monthly chart), paint at once.
   const _dateSwitch = _fromOtherTf && isDateTf(resolvedTf) && !_isCustomTf && Array.isArray(chosen) && chosen === all && chosen.length > 0
+  // (below, `_historyPartial`) a press whose hold ran out still short of the view: the key and the rows its view needs
+  const _shortPressRef = useRef(null)
+  const _shortArmed = !!key && _shortPressRef.current?.key === key
+  const _deepWatch = _dateSwitch || _shortArmed
   const _deepDue = useSyncExternalStore(
-    useCallback((cb) => (key && _dateSwitch && store.network?.subscribeSettled ? store.network.subscribeSettled(key, cb) : () => {}), [store, key, _dateSwitch]),
-    () => (key && _dateSwitch ? !!store.deepPending?.(key) : false),
+    useCallback((cb) => (key && _deepWatch && store.network?.subscribeSettled ? store.network.subscribeSettled(key, cb) : () => {}), [store, key, _deepWatch]),
+    () => (key && _deepWatch ? !!store.deepPending?.(key) : false),
     () => false,
   )
-  const _viewShort = _dateSwitch && _deepDue && chosen.length < viewNeedOfSpan(_shownWidthOf(_chartRef))
+  const _viewNeedRows = _dateSwitch ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
+  const _viewShort = _dateSwitch && _deepDue && chosen.length < _viewNeedRows
   const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
     && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming || _viewShort) && !_settledEmpty
   useEffect(() => {
@@ -553,6 +558,15 @@ export function useBarSnapshotBars({
   // the gapped copy the hold was keeping off the screen
   const _behindExpired = _behindForming && _emptySwitchRef.current.key === key && _emptySwitchRef.current.done
   const bars = (_tfSwitchHold || _behindExpired) ? null : chosen
+  // ⛔⛔ (follow-up of #3380) A PRESS WHOSE HOLD RAN OUT STILL SHORT OF THE VIEW IS NEVER SHOWN AS COMPLETE. Past
+  // TF_SWITCH_EMPTY_HOLD_MS the held rows paint, but while they stay short of the view the press kept (`_viewNeedRows`) and
+  // the deep history is still due, the chart reports the press PENDING (`_historyPartial`: StockChart's `_tfPending`, the
+  // pressed timeframe's existing pending marker, ChartTfBar `data-pending` / aria-busy) until the deep rows land or the
+  // join settles. A join that settles with nothing more coming makes the short chart the truth: no marker. Remembered
+  // per key, as the press's need, because once the new timeframe paints it is no longer a switch (`_fromOtherTf`).
+  if (_viewShort) _shortPressRef.current = { key, need: _viewNeedRows }
+  else if (_shortPressRef.current && (_shortPressRef.current.key !== key || !_deepDue || !((all?.length ?? 0) < _shortPressRef.current.need))) _shortPressRef.current = null
+  const _historyPartial = !!bars?.length && !!key && _shortPressRef.current?.key === key
   // (what this chart has SHOWN of a device copy, per key and view: see `_deviceRefused`). ⛔ Written after the commit, never
   // during the render (review of #2558, P4-L1): a render React throws away (a transition something else suspends, an
   // interrupted render) would otherwise mark a view as shown that never was, and the next render, possibly after the bucket
@@ -862,5 +876,6 @@ export function useBarSnapshotBars({
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch: false, _staleContext, _tfSwitchHold, _historyStaging,
+    _historyPartial,
   }
 }

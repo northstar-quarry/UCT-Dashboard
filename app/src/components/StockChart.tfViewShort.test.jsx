@@ -7,6 +7,10 @@
 //   R1 (red first) the first D frame holds the covering rows (>= 1,500 + lookback), its view starts inside the data (logical
 //      from >= 0), and nothing on screen moves after it: the same visible first/last bar times and the same price extent
 //   R2 CONTROL: the D key already holds a covering page (D shown, then 1m, then D again): the press paints at once
+// (follow-up of #3380) past the bound, a press still short of its view with the deep history due is never shown as the
+// complete history: the pressed timeframe's existing pending marker (onTfHold -> ChartTfBar data-pending) stays on
+//   R3 (red first) the deep history lands only after the bound: pending through the hold AND past it while the short page
+//      is painted; cleared once the deep rows land
 // The lightweight-charts mock is the timeframe-press rail's (StockChart.tfSwitchFromDaily). All prices are synthetic.
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
@@ -144,7 +148,7 @@ const NOW_ISO = '2026-11-11T17:47:20Z'
 const clock = pinWallClock(NOW_ISO)
 afterAll(() => clock.restore())
 
-let StockChart, BARSTORE_ON
+let StockChart, BARSTORE_ON, TF_SWITCH_EMPTY_HOLD_MS
 const et = (d, h, m) => Math.floor(Date.UTC(2026, 10, d, h + 5, m) / 1000)
 const NOW = Math.floor(Date.parse(NOW_ISO) / 1000)
 function minutes() {
@@ -217,6 +221,7 @@ beforeEach(async () => {
   try { localStorage.setItem('barspack.version', '2026-11-10'); localStorage.setItem('uct.barsHistory.enabled', '1') } catch { /* */ }
   const mod = await loadWithBarStore(true, () => import('./StockChart'))
   StockChart = mod.default; BARSTORE_ON = mod.__barStore
+  ;({ TF_SWITCH_EMPTY_HOLD_MS } = await import('./chart/useBarSnapshotBars'))
 })
 
 /** sample every 2 ms what the member sees, from the press until `ms` later: the D frames in order (deduped) */
@@ -276,4 +281,23 @@ describe('a cold 1m -> D press under a zoomed-out view paints once, covering it 
     expect(T.historyAsks, 'the held page needed no new history').toBe(asks)
     expect(frame().from, 'the second press covers the view').toBeGreaterThanOrEqual(0)
   }, 20_000)
+  it('R3 the bound expires still short with the deep history due: the press stays pending until the deep rows land', async () => {
+    const late = TF_SWITCH_EMPTY_HOLD_MS + 1500
+    serve({ historyLatency: late })
+    const calls = []
+    const onTfHold = (v) => calls.push({ v, at: Date.now() })
+    const view = render(<StockChart sym="SYN" tf="1" backgroundWarm={false} forceExtendedHours={false} onTfHold={onTfHold} />)
+    await wait(500)
+    zoomOut(1500)
+    const t0 = Date.now()
+    view.rerender(<StockChart sym="SYN" tf="D" backgroundWarm={false} forceExtendedHours={false} onTfHold={onTfHold} />)
+    while (Date.now() - t0 < TF_SWITCH_EMPTY_HOLD_MS + 600) await wait(100)
+    expect(isDaily(realCandles().at(-1)), 'past the bound the held page painted').toBe(true)
+    expect(frame().from, 'the painted page is short of the view (the case under test)').toBeLessThan(0)
+    expect(calls.at(-1)?.v, 'a short page past the bound read as the complete history (not pending)').toBe(true)
+    while (Date.now() - t0 < late + 1200 && calls.at(-1)?.v !== false) await wait(100)
+    expect(T.historyAsks).toBeGreaterThan(0)
+    expect(calls.at(-1)?.v, 'still pending after the deep rows landed').toBe(false)
+    expect(frame().from, 'the deep rows cover the view').toBeGreaterThanOrEqual(0)
+  }, 60_000)
 })
