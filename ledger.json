@@ -26744,6 +26744,41 @@
     "LAUR",
     "STT"
    ]
+  },
+  {
+   "id": "cloud/46516642915-1/ACT-smooth-m1",
+   "at": "2026-11-30T21:32:11+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NRIM",
+    "TCBK",
+    "HCSG",
+    "ECG",
+    "HLNE",
+    "HOMB",
+    "OTTR",
+    "POWL",
+    "SPG",
+    "TTD",
+    "PWR",
+    "ADTN",
+    "SRZN"
+   ],
+   "reused": [
+    "NRIM",
+    "TCBK",
+    "HCSG",
+    "ECG",
+    "HLNE",
+    "HOMB",
+    "OTTR",
+    "POWL",
+    "SPG",
+    "TTD",
+    "PWR",
+    "ADTN",
+    "SRZN"
+   ]
   }
  ]
 }
