@@ -282,6 +282,43 @@ def _encode_payload(payload: dict) -> bytes:
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
 
 
+#: OBSERVATION ONLY (2026-11-30 open stall: ~5 failed pushes in 64 s logged nothing, because a failure logged only
+#: every 20th). Every failure is now logged with how long its POST took, at most once per FLUSH_FAIL_LOG_S (the line
+#: counts the failures it stands for), and the first success after a run of failures logs the run.
+FLUSH_FAIL_LOG_S = float(os.environ.get("BARS_LIVE_FLUSH_FAIL_LOG_S", "10"))
+_fail_run = {"n": 0, "since": None, "logged_at": None, "unlogged": 0}
+
+
+def _payload_sizes(payload: dict) -> str:
+    return "rows=%d m1=%d minutes=%d" % (len(payload.get("rows") or ()), len(payload.get("m1") or ()),
+                                        len(payload.get("minutes") or ()))
+
+
+def _note_flush_failure(e: BaseException, elapsed_s: float, payload: dict, now: Optional[float] = None) -> None:
+    now = time.monotonic() if now is None else now
+    run = _fail_run
+    if run["n"] == 0:
+        run["since"] = now
+    run["n"] += 1
+    run["unlogged"] += 1
+    if run["logged_at"] is None or now - run["logged_at"] >= FLUSH_FAIL_LOG_S:
+        _log.warning("[bars-live-ingest] flush failed after %.1fs (%d failure(s) since the last line, %d in this run "
+                     "over %.0fs; %s): %s", elapsed_s, run["unlogged"], run["n"], now - run["since"],
+                     _payload_sizes(payload), e)
+        run["logged_at"] = now
+        run["unlogged"] = 0
+
+
+def _note_flush_ok(elapsed_s: float, payload: dict, now: Optional[float] = None) -> None:
+    run = _fail_run
+    if run["n"] == 0:
+        return
+    now = time.monotonic() if now is None else now
+    _log.warning("[bars-live-ingest] flush recovered after %d failure(s) over %.0fs; this push took %.1fs (%s)",
+                 run["n"], now - run["since"], elapsed_s, _payload_sizes(payload))
+    run.update(n=0, since=None, logged_at=None, unlogged=0)
+
+
 async def _flush_loop() -> None:
     import httpx
     from api.bars_auth import bars_service_headers
@@ -296,6 +333,7 @@ async def _flush_loop() -> None:
             if _epoch_ms is None:
                 continue
             payload = take_payload()
+            t_post = time.monotonic()
             try:
                 if "m1" in payload:
                     # ⛔ OFF THE LOOP. With 1m the body after a busy minute is ~2 MB and its
@@ -316,9 +354,9 @@ async def _flush_loop() -> None:
                 _stats["flush_errors"] += 1
                 # Re-queue: the buckets are still held, so the next flush resends them.
                 requeue(payload)
-                if _stats["flush_errors"] % 20 == 1:
-                    _log.warning("[bars-live-ingest] flush failed: %s", e)
+                _note_flush_failure(e, time.monotonic() - t_post, payload)
                 continue
+            _note_flush_ok(time.monotonic() - t_post, payload)
             flushed(payload, reply)
 
 
