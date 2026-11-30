@@ -207,6 +207,30 @@ def test_a_class_correction_at_the_same_instant_is_the_vintage_in_force():
     assert field("UCT_CPI_YOY:D", {"cpi_yoy": down})["points"] == []
 
 
+def _yoy_rows_of(store):
+    return [[o.period_start, o.period_end, int(o.available_at), o.value, o.pit_class, int(o.release_id)]
+            for o in store.vintages("USCPIYOY")]
+
+
+def test_production_shaped_cpi_yoy_before_and_after_the_reclass(tmp_path):
+    """2026-11-30, end to end on production-shaped rows (tests/econ/test_reclass_and_rebase.py): before the fix the
+    formula's CPI YoY stops at Aug-2026 (Sep-2026 is L, the weakest of its inputs); after the append-only re-class
+    it reads Sep-2026 and withholds Oct-2026 BY NAME (Oct-2025 CPI was never published)."""
+    from api.services.econ import ingest, store as st
+    from tests.econ.test_reclass_and_rebase import NOW as RNOW, entries, seed_production_shape
+    s = st.connect(str(tmp_path / "econ.db"))
+    try:
+        seed_production_shape(s)
+        before = field("UCT_CPI_YOY:D", {"cpi_yoy": _yoy_rows_of(s)})["points"]
+        assert [p["periodEnd"] for p in before if p["v"] is not None][-1] == "2026-08-31"
+        ingest.reclassify_backfill(s, RNOW, entries=entries(), publish=False)
+        after = field("UCT_CPI_YOY:D", {"cpi_yoy": _yoy_rows_of(s)})["points"]
+        assert (after[-2]["periodEnd"], after[-2]["v"]) == ("2026-09-30", pytest.approx((336.94 / 313.0 - 1) * 100))
+        assert (after[-1]["periodEnd"], after[-1]["v"], after[-1]["method"]) == ("2026-10-31", None, "gap")
+    finally:
+        s.close()
+
+
 @pytest.mark.parametrize("key,series,rule", [
     ("UCT_FED_FUNDS_RATE:D", "fed_funds", df.RULE_DAILY),
     ("UCT_CPI_YOY:D", "cpi_yoy", df.RULE_RELEASE_MONTHLY),

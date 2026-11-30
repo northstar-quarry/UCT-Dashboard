@@ -1,5 +1,6 @@
 """2026-11-30 production fixes, on fixture rows shaped like production's (no network, no production store):
 
+  (the formula's read of these rows: tests/test_pine_financial_econ.py, which a Pine leg runs)
   1. CPI YoY stuck at Aug 2026 for a formula: NSA CPI Sep-2025..Feb-2026 were stored L because the 2025/2026
      funding lapses forced L, although BLS never revises NSA CPI (registry: revision none -> U). A derived value
      is as PIT-safe as its WEAKEST input (`model.weakest`), so USCPIYOY Sep-2026 (inputs Sep-2026 V + Sep-2025 L)
@@ -18,7 +19,6 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from api.services import pine_financial_econ as pe
 from api.services.econ import derive, ingest, registry, validate as va
 from api.services.econ import scheduler as sch
 from api.services.econ import store as st
@@ -84,21 +84,12 @@ def latest(s, sym):
     return {r.period_start: r for r in s.latest_rows(sym)}
 
 
-def formula_kv(s):
-    rows = [[o.period_start, o.period_end, int(o.available_at), o.value, o.pit_class, int(o.release_id)]
-            for o in s.vintages("USCPIYOY")]
-    r = pe.field({"series": "cpi_yoy"}, {"store": "econ_release"}, {"cpi_yoy": rows})
-    return [(p["periodEnd"], p["v"]) for p in r["points"]]
-
-
-def test_production_shape_before_the_fix_the_yoy_is_L_and_the_formula_stops_at_august(s):
+def test_production_shape_before_the_fix_the_yoy_is_L(s):
     seed_production_shape(s)
     y = latest(s, "USCPIYOY")
     assert y["2026-08-01"].pit_class == "U"
     assert y["2026-09-01"].pit_class == "L", "weakest input: Sep-2025 is L"
     assert y["2026-10-01"].value is None and y["2026-10-01"].pit_class == "L"
-    kv = formula_kv(s)
-    assert [k for k, v in kv if v is not None][-1] == "2026-08-31"
 
 
 def test_reclass_makes_nsa_cpi_U_and_the_yoy_readable_append_only_and_idempotent(s):
@@ -122,14 +113,6 @@ def test_reclass_makes_nsa_cpi_U_and_the_yoy_readable_append_only_and_idempotent
     # idempotent: nothing left to re-class, nothing left to derive
     assert ingest.reclassify_backfill(s, NOW + 60, entries=entries(), publish=False) == {}
     assert derive.compute_derived(s, registry.get("USCPIYOY")) == []
-
-
-def test_after_the_fix_the_formula_reads_september_and_says_october_is_a_gap(s):
-    seed_production_shape(s)
-    ingest.reclassify_backfill(s, NOW, entries=entries(), publish=False)
-    kv = formula_kv(s)
-    assert kv[-2] == ("2026-09-30", pytest.approx((336.94 / 313.0 - 1) * 100))
-    assert kv[-1] == ("2026-10-31", None), "Oct-2026 YoY is withheld BY NAME (a gap), never September carried"
 
 
 def test_negative_control_without_the_rule_fix_reclass_changes_nothing(s, monkeypatch):
