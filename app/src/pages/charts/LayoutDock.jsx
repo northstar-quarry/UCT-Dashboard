@@ -41,7 +41,7 @@ import {
   movePin, removePin, addPin, shiftPin,
 } from './layoutDockPins'
 import styles from './LayoutDock.module.css'
-import { dockLaneWidth, readDockWidth, writeDockWidth } from './layoutDockWidth'
+import { dockLaneWidth, dockSigHash, readDockWidth, writeDockWidth } from './layoutDockWidth'
 
 const NEW_BTN_GAP = 10
 
@@ -109,7 +109,8 @@ export default function LayoutDock({
     return () => { alive = false }
   }, [fontsReady])
   const pending = !!(loading || prefsLoading)
-  const dockSig = `${slots.map((s) => `${s.entry.id}:${s.entry.name}`).join('|')}|${activeId ?? ''}|${dirty ? 1 : 0}`
+  // (review of #3433, N1) a hash of the tabs, never their names (layoutDockWidth.js)
+  const dockSig = useMemo(() => dockSigHash(`${slots.map((s) => `${s.entry.id}:${s.entry.name}`).join('|')}|${activeId ?? ''}|${dirty ? 1 : 0}`), [slots, activeId, dirty])
   const laneW = dockLaneWidth({ natural, remembered, pending, fontsReady, sig: dockSig })
   // remembered once the list is in and the page's font has loaded: the width the next document starts from
   useEffect(() => {

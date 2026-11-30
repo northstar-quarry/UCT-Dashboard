@@ -4,33 +4,47 @@
 // the tabs measured in the fallback font widened 2 px each when the page's font loaded (the 4 px tbSoft nudges). The
 // lane's last natural width, measured with the page's font, and the tabs it held (`sig`) are kept here: while the list or
 // the preferences are loading the lane holds that width, and until the font has loaded it holds it for the same tabs.
-// (review of #3433) PER MEMBER: the record is a map of member id -> { sig, natural } (the newest DOCK_WIDTH_MEMBERS_MAX), so a
-// shared device never reserves another member's width; no member (signed out, auth loading) or none remembered: measure.
+// (review of #3433) PER MEMBER: an ORDERED list of [member id, { sig, natural }], oldest first, the newest
+// DOCK_WIDTH_MEMBERS_MAX kept (a write moves the member to the end), so a shared device never reserves another member's
+// width; no member (signed out, auth loading) or none remembered: measure.
+// (review of #3433, N1) `sig` is a 64-bit FNV-1a HASH of the tabs (16 hex: `dockSigHash`), never the layout names: nothing
+// readable about a member's layouts sits on a shared device.
 export const DOCK_WIDTH_STORE_NAME = 'uct.layoutDockWidth.v1'
 export const DOCK_WIDTH_MEMBERS_MAX = 8
+
+/** 64-bit FNV-1a of `text` (UTF-16 code units), as 16 hex digits. */
+export function dockSigHash(text) {
+  let h = 0xcbf29ce484222325n
+  const P = 0x100000001b3n
+  const M = 0xffffffffffffffffn
+  const s = String(text ?? '')
+  for (let i = 0; i < s.length; i++) { h ^= BigInt(s.charCodeAt(i)); h = (h * P) & M }
+  return h.toString(16).padStart(16, '0')
+}
+
 function readAll() {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(DOCK_WIDTH_STORE_NAME) : null
     const v = raw ? JSON.parse(raw) : null
-    return v && typeof v === 'object' && !Array.isArray(v) && v.members && typeof v.members === 'object' ? v.members : {}
-  } catch { return {} }
+    const list = v && Array.isArray(v.members) ? v.members : []
+    return list.filter((e) => Array.isArray(e) && e.length === 2 && typeof e[0] === 'string' && e[1] && typeof e[1] === 'object')
+  } catch { return [] }
 }
 /** This member's remembered lane ({ sig, natural }), or null. */
 export function readDockWidth(memberId) {
   if (memberId == null || memberId === '') return null
-  const v = readAll()[String(memberId)]
-  return v && Number.isFinite(v.natural) && v.natural > 0 && typeof v.sig === 'string' ? v : null
+  const hit = readAll().find(([id]) => id === String(memberId))
+  const v = hit ? hit[1] : null
+  return v && Number.isFinite(v.natural) && v.natural > 0 && typeof v.sig === 'string' && /^[0-9a-f]{16}$/.test(v.sig) ? v : null
 }
-/** Remember this member's lane (the newest DOCK_WIDTH_MEMBERS_MAX members are kept). */
+/** Remember this member's lane: moved to the end (the newest); the oldest dropped past DOCK_WIDTH_MEMBERS_MAX. */
 export function writeDockWidth(memberId, rec) {
   if (memberId == null || memberId === '') return
   try {
-    const all = readAll()
-    delete all[String(memberId)]
-    all[String(memberId)] = { sig: rec.sig, natural: rec.natural }
-    const ids = Object.keys(all)
-    while (ids.length > DOCK_WIDTH_MEMBERS_MAX) delete all[ids.shift()]
-    localStorage.setItem(DOCK_WIDTH_STORE_NAME, JSON.stringify({ members: all }))
+    const list = readAll().filter(([id]) => id !== String(memberId))
+    list.push([String(memberId), { sig: rec.sig, natural: rec.natural }])
+    while (list.length > DOCK_WIDTH_MEMBERS_MAX) list.shift()
+    localStorage.setItem(DOCK_WIDTH_STORE_NAME, JSON.stringify({ members: list }))
   } catch { /* full or blocked */ }
 }
 /** The lane width to draw: the remembered one while the list is pending, or (fonts still loading) for the same tabs. */

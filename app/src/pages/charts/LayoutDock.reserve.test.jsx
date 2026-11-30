@@ -6,12 +6,13 @@
 //   D3 font loaded, list in: the measured width, and it is remembered for the next document
 //   D4 other tabs than remembered (font still loading): the measured width (a stale width never stands for other tabs)
 //   D5 (review of #3433) per MEMBER: another member's width on this device is never reserved; no member: measured
+//   D6 (review of #3433, N2) the newest DOCK_WIDTH_MEMBERS_MAX members are kept BY RECENCY: rewriting an old member keeps it
 import React from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LayoutDock from './LayoutDock'
-import { DOCK_WIDTH_STORE_NAME } from './layoutDockWidth'
+import { DOCK_WIDTH_MEMBERS_MAX, DOCK_WIDTH_STORE_NAME, dockSigHash, writeDockWidth } from './layoutDockWidth'
 
 vi.mock('../../hooks/usePreferences', () => ({
   default: () => ({ prefs: {}, setPref: () => true, loading: false }),
@@ -19,7 +20,7 @@ vi.mock('../../hooks/usePreferences', () => ({
 }))
 
 const ENTRIES = [{ id: 1, name: 'Main Trading', scope: 'user' }, { id: 2, name: 'Breadth', scope: 'user' }]
-const SIG = '1:Main Trading|2:Breadth|1|0'
+const SIG = dockSigHash('1:Main Trading|2:Breadth|1|0')
 const TAB_W = 100, NEW_W = 28
 const MEASURED = 2 * TAB_W + NEW_W + 10   // LayoutDock's natural (tabs + the + + its gap)
 
@@ -50,7 +51,7 @@ describe('the Layout Dock lane holds its remembered width', () => {
   })
   const lane = () => host.querySelector('[aria-label="New layout"]').parentElement
   const draw = (props) => flushSync(() => root.render(<LayoutDock activeId={1} memberId="u1" onOpen={() => {}} {...props} />))
-  const remember = (rec, member = 'u1') => localStorage.setItem(DOCK_WIDTH_STORE_NAME, JSON.stringify({ members: { [member]: rec } }))
+  const remember = (rec, member = 'u1') => localStorage.setItem(DOCK_WIDTH_STORE_NAME, JSON.stringify({ members: [[member, rec]] }))
 
   it('D1 the list loading: the remembered width, in the first commit', () => {
     setFonts('loaded')
@@ -69,7 +70,11 @@ describe('the Layout Dock lane holds its remembered width', () => {
     draw({ entries: ENTRIES })
     expect(lane().style.width).toBe(`${MEASURED + 1}px`)
     await new Promise((r) => setTimeout(r, 0))
-    expect(JSON.parse(localStorage.getItem(DOCK_WIDTH_STORE_NAME))).toEqual({ members: { u1: { sig: SIG, natural: MEASURED } } })
+    expect(JSON.parse(localStorage.getItem(DOCK_WIDTH_STORE_NAME))).toEqual({ members: [['u1', { sig: SIG, natural: MEASURED }]] })
+    // (review of #3433, N1) nothing readable: no layout name is stored, the signature is a 16-hex hash
+    const raw = localStorage.getItem(DOCK_WIDTH_STORE_NAME)
+    expect(raw).not.toMatch(/Main Trading|Breadth/)
+    expect(SIG).toMatch(/^[0-9a-f]{16}$/)
   })
   it('D5 another member on this device, or no member: measured (a shared device never reserves another member width)', () => {
     setFonts('loaded')
@@ -84,8 +89,19 @@ describe('the Layout Dock lane holds its remembered width', () => {
 
   it('D4 other tabs than remembered: the measured width', () => {
     setFonts('loading')
-    remember({ sig: '9:Other|1|0', natural: 900 })
+    remember({ sig: dockSigHash('9:Other|1|0'), natural: 900 })
     draw({ entries: ENTRIES })
     expect(lane().style.width).toBe(`${MEASURED + 1}px`)
+  })
+
+  it('D6 the eviction is by recency: a member written again is the newest and is kept', () => {
+    for (let i = 0; i < DOCK_WIDTH_MEMBERS_MAX; i++) writeDockWidth(`m${i}`, { sig: SIG, natural: 100 + i })
+    writeDockWidth('m0', { sig: SIG, natural: 999 })                  // m0 is the newest now
+    writeDockWidth('new', { sig: SIG, natural: 50 })                  // one past the cap: the OLDEST (m1) goes
+    const ids = JSON.parse(localStorage.getItem(DOCK_WIDTH_STORE_NAME)).members.map(([id]) => id)
+    expect(ids).toHaveLength(DOCK_WIDTH_MEMBERS_MAX)
+    expect(ids).not.toContain('m1')
+    expect(ids).toContain('m0')
+    expect(ids.at(-1)).toBe('new')
   })
 })
