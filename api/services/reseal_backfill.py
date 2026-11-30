@@ -304,18 +304,30 @@ def split_basis(pairs) -> float:
 _SPLITS_CACHE: dict = {}
 
 
-def _ticker_splits(sym: str, from_iso: str, to_iso: str):
-    """[(execution date, factor raw / adjusted)] of `sym`'s splits (stock dividends included) with an execution date in
-    [from_iso, to_iso], or None when the vendor's list could not be read (the caller fails closed)."""
-    key = (sym.upper(), datetime.now(_ET).date().isoformat(), from_iso, to_iso)
+#: the split list's request timeout (a finite one: the call runs under a reconcile worker)
+SPLIT_LIST_TIMEOUT_S = 10.0
+SPLIT_LIST_FLOOR = "2003-09-01"
+
+
+def _ticker_splits(sym: str):
+    """((execution date, factor raw / adjusted) ..., fetched) of EVERY split of `sym` the vendor lists from the
+    intraday floor to TODAY (ET): adjusted=true reflects every split up to today, so a split executed after the
+    window's newest stored row still sets the window's basis (review of #3386, P1: SNDK raw through 11-19, executed
+    11-20). Cached per (ticker, ET day); one vendor token per real read. None when the list could not be read (the
+    caller fails closed through the backstop). `fetched` says a vendor call was made (for the requests count)."""
+    today = datetime.now(_ET).date().isoformat()
+    key = (sym.upper(), today)
     if key in _SPLITS_CACHE:
-        return _SPLITS_CACHE[key]
+        return _SPLITS_CACHE[key], False
     try:
         from api.services import massive_adapter
+        _take()
+        _bls()._settle_take()
         res = massive_adapter.get_pages(
             "/v3/reference/splits",
-            params={"ticker": sym.upper(), "execution_date.gte": from_iso, "execution_date.lte": to_iso, "limit": 1000},
-            data_class="reference", activity="reseal_backfill.split_list", max_pages=5)
+            params={"ticker": sym.upper(), "execution_date.gte": SPLIT_LIST_FLOOR, "execution_date.lte": today,
+                    "limit": 1000},
+            data_class="reference", activity="reseal_backfill.split_list", max_pages=5, timeout=SPLIT_LIST_TIMEOUT_S)
         rows = res.value if hasattr(res, "value") else res
         out = []
         for r in rows or []:
@@ -329,29 +341,36 @@ def _ticker_splits(sym: str, from_iso: str, to_iso: str):
     if len(_SPLITS_CACHE) > 20000:
         _SPLITS_CACHE.clear()
     _SPLITS_CACHE[key] = out
-    return out
+    return out, True
 
 
 def _split_refusal(sym: str, stored: dict, vend: dict, diff: list) -> tuple:
-    """(k, reason) when the window is on a split's basis, else (0.0, None). PRIMARY (a): the vendor's split list for
-    the ticker, execution date after the window's oldest stored row: the rows BEFORE that date must already sit at
-    k ~ 1 to the vendor's (any of them at the split's factor refuses the series). If the list cannot be read, the
-    BACKSTOP alone decides (fail closed on a constant-k cluster). BACKSTOP (b): a constant-k cluster among the diffs."""
+    """(k, reason, unreadable, fetched): k != 0 when the window is on a split's basis.
+    PRIMARY: the vendor's split list for the ticker (from the floor to today, filtered here to execution dates after
+    the window's oldest stored row). For each listed split, the stored rows BEFORE its execution date (the whole window
+    when the date is after it) must already sit at k ~ 1 to the vendor's: ANY of them at the split's factor refuses
+    the WHOLE series. An unreadable list: the BACKSTOP alone decides (fail closed on a constant-k cluster).
+    BACKSTOP: a constant-k cluster among the diffs."""
+    unreadable, fetched = False, False
     if stored:
-        oldest = datetime.fromtimestamp(min(stored), _ET).date().isoformat()
-        newest = datetime.fromtimestamp(max(stored), _ET).date().isoformat()
-        listed = _ticker_splits(sym, oldest, newest)
-        if listed:
+        oldest = min(stored)
+        listed, fetched = _ticker_splits(sym)
+        if listed is None:
+            unreadable = True
+        else:
             for ex_iso, f in sorted(listed):
                 ex = datetime.fromisoformat(ex_iso).replace(tzinfo=_ET).timestamp()
+                if ex <= oldest:
+                    continue                         # executed before the window: its rows are on today's basis
                 pre = [(stored[t], vend[t]) for t in stored if t < ex and t in vend]
                 if any(_near(float(r[4]), f * float(b["c"])) for r, b in pre if r[4] and b["c"]):
                     return f, (f"split-basis: the vendor lists a split on {ex_iso} (x{f:.4g}) and rows before it are "
-                               f"stored on the raw basis")
+                               f"stored on the raw basis"), unreadable, fetched
     k = split_basis([(stored.get(int(b["t"])), b) for b in diff if stored.get(int(b["t"])) is not None])
     if k:
-        return k, f"split-basis: a cluster of the stored rows sits at {k:.4g}x the vendor's (a split's basis)"
-    return 0.0, None
+        return k, f"split-basis: a cluster of the stored rows sits at {k:.4g}x the vendor's (a split's basis)", \
+            unreadable, fetched
+    return 0.0, None, unreadable, fetched
 
 
 def _assess(sym: str, tf: str, lo: int, hi: int, got: list, defer_last: bool = True) -> dict:
@@ -371,7 +390,7 @@ def _assess(sym: str, tf: str, lo: int, hi: int, got: list, defer_last: bool = T
         t = int(b["t"])
         return t in spiked or (_ymd(t) in legacy and _repaired(b, stored.get(t)))
     diff = [b for b in got if bls._material(b, stored.get(int(b["t"]))) and not _keep(b)]
-    k_split, split_why = _split_refusal(sym, stored, vend, diff)
+    k_split, split_why, split_unreadable, split_fetched = _split_refusal(sym, stored, vend, diff)
     lacking = sorted(t for t in stored if t not in vend and _in_session(t) and not _vendor_blind(t))
     outside = sum(1 for t in stored if t not in vend and not _in_session(t))
     refuse = None
@@ -405,7 +424,8 @@ def _assess(sym: str, tf: str, lo: int, hi: int, got: list, defer_last: bool = T
     deferred = [t for t in lacking if defer_last and _ymd(t) == last]
     delete = [t for t in lacking if not (defer_last and _ymd(t) == last)]
     return {"stored": stored, "diff": diff, "delete": delete, "deferred": deferred, "outside_kept": outside,
-            "refuse": refuse, "split": k_split}
+            "refuse": refuse, "split": k_split, "split_list_unreadable": split_unreadable,
+            "split_list_fetched": split_fetched}
 
 
 # ⭐ THE UNDO LOG (2026-11-29): every row the reconcile deletes or replaces is logged here FIRST, its stored values
@@ -658,6 +678,8 @@ def _one(sym: str, tf: str, cur: float, end: float) -> dict:
     # (the 03:55 ET overnight prints on every mega cap) is never served (the serve clamp) and never in the vendor's
     # aggregates, so it must not keep the seal from covering the session
     a = _assess(sym, tf, lo, hi, got)
+    out["requests"] += 1 if a.get("split_list_fetched") else 0
+    out["split_list_unreadable"] = 1 if a.get("split_list_unreadable") else 0
     diff = a["diff"]
     lacking = sorted(a["delete"] + a["deferred"])
     if RECONCILE and a["refuse"]:
@@ -746,7 +768,7 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
         _status.update(running=True, started_at=time.time(), finished_at=None, done=0, total=len(work), sealed=0,
                        partial=0, stream_only=0, failed=0, refused=0, rows_replaced=0, derived_rows=0,
                        derived_sealed=0, requests=0, last=None, lacking=[], rows_deleted=0, derived_deleted=0,
-                       derived_extra_kept=0, vendor_gap=0, split_basis=0, log_full=None)
+                       derived_extra_kept=0, vendor_gap=0, split_basis=0, split_list_unreadable=0, log_full=None)
         _log.info("[reseal] start: %d series to %s", len(work), end)
         pos = [0]
         guard = threading.Lock()
@@ -778,6 +800,8 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
                     _status["rows_replaced"] += o["replaced"]
                     _status["derived_rows"] += o["derived"]
                     _status["derived_sealed"] += o["derived_sealed"]
+                    _status["split_list_unreadable"] = (_status.get("split_list_unreadable", 0)
+                                                        + int(o.get("split_list_unreadable", 0) or 0))
                     _status["rows_deleted"] += int(o.get("deleted", 0) or 0)
                     _status["derived_deleted"] += int(o.get("derived_deleted", 0) or 0)
                     _status["derived_extra_kept"] += int(o.get("derived_extra_kept", 0) or 0)
@@ -888,6 +912,8 @@ def reconcile_plan(now: Optional[datetime] = None, limit: Optional[int] = None) 
             per.append({"series": f"{sym}:{tf}", "error": "off-grid" if off else "empty"})
             continue
         a = _assess(sym, tf, lo, hi, got)
+        t["requests"] += 1 if a.get("split_list_fetched") else 0
+        t["split_list_unreadable"] = t.get("split_list_unreadable", 0) + (1 if a.get("split_list_unreadable") else 0)
         row = {"series": f"{sym}:{tf}", "replace": len(a["diff"]), "delete": len(a["delete"]),
                "deferred": len(a["deferred"]), "outside_kept": a["outside_kept"]}
         if a["refuse"] and a.get("split"):
@@ -966,7 +992,7 @@ def _reset_for_tests() -> None:
     _stop.clear()
     _status.update(running=False, done=0, total=0, sealed=0, partial=0, stream_only=0, failed=0, refused=0,
                    rows_replaced=0, derived_rows=0, derived_sealed=0, requests=0, last=None, lacking=[],
-                   rows_deleted=0, derived_deleted=0, derived_extra_kept=0, vendor_gap=0, split_basis=0, log_full=None)
+                   rows_deleted=0, derived_deleted=0, derived_extra_kept=0, vendor_gap=0, split_basis=0, split_list_unreadable=0, log_full=None)
     _recon_plan.update(plan=None, running=False, started_at=None, finished_at=None)
     _BLIND.clear()
     _bucket.update(tokens=None, at=None)

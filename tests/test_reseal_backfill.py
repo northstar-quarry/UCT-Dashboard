@@ -29,7 +29,7 @@ def rbenv(env, monkeypatch):
     monkeypatch.setattr(rb, "PAUSE_S", 0.0)
     monkeypatch.setattr(rb, "_take", lambda: None)
     monkeypatch.setattr(bls, "_settle_take", lambda: None)
-    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: [])         # the vendor's split list: no split, by default
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: ([], False))   # the vendor split list: no split, by default
     yield sq, vendor
     rb._reset_for_tests()
 
@@ -891,7 +891,7 @@ def test_review3386_a_stock_dividend_is_caught_by_the_split_list(rbenv, monkeypa
     sq, vendor = rbenv
     rows = _two_days(sq, vendor)
     ex = datetime(*D2).date().isoformat()
-    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: [(ex, 1.16)])     # 1.16: no p/q <= 20, volume unmoved
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: ([(ex, 1.16)], True))     # 1.16: no p/q <= 20, volume unmoved
     d1 = [b for b in rows if b["t"] < _ts(4, 0, day=D2)]
     sq.put_bars("SPY", "5", [dict(b, o=b["o"] * 1.16, h=b["h"] * 1.16, l=b["l"] * 1.16, c=b["c"] * 1.16) for b in d1])
     _seal(sq, "SPY", "5", STALE)
@@ -904,7 +904,7 @@ def test_review3386_post_ex_date_genuine_diffs_still_reconcile(rbenv, monkeypatc
     """The list names a split on D2, the D1 rows already sit on the vendor's basis: D2's genuine diff is replaced."""
     sq, vendor = rbenv
     rows = _two_days(sq, vendor)
-    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: [(datetime(*D2).date().isoformat(), 8.0)])
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: ([(datetime(*D2).date().isoformat(), 8.0)], True))
     k = _ts(12, 0, day=D2)
     b = next(x for x in rows if x["t"] == k)
     sq.put_bars("SPY", "5", [dict(b, h=b["h"] + 3.0)])
@@ -916,7 +916,7 @@ def test_review3386_post_ex_date_genuine_diffs_still_reconcile(rbenv, monkeypatc
 def test_review3386_an_unreadable_split_list_fails_closed_on_a_cluster(rbenv, monkeypatch):
     sq, vendor = rbenv
     _two_days(sq, vendor)
-    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: None)
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: (None, True))
     _on_basis(sq, "SPY", "5", 8.0, _ts(11, 0, day=D1), _ts(11, 30, day=D1))  # a few rows only, inside the window
     _seal(sq, "SPY", "5", STALE)
     out = rb.run(NOW)
@@ -935,3 +935,51 @@ def test_review3386_a_sub_dime_name_rounded_to_the_store_grain_is_still_a_cluste
     pairs = [((t, c / 10, c / 10, c / 10, round(c / 10, 4), 1000), {"c": c, "v": 100})
              for t, c in enumerate([0.0537, 0.0543, 0.0551, 0.0538, 0.0549])]
     assert rb.split_basis(pairs) == pytest.approx(0.1, rel=0.02)
+
+
+def test_P1_a_split_executed_AFTER_the_window_still_sets_its_basis(rbenv, monkeypatch):
+    """SNDK's shape: the stored rows raw through day N, the split executed on N+1 (after the window's newest row), and
+    only TWO diff rows in the window (under any cluster): the PRIMARY (the split list up to today) refuses it."""
+    sq, vendor = rbenv
+    rows = _two_days(sq, vendor)
+    ex = "2026-11-12"                                                 # the day after D2, past the window
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: ([(ex, 8.0)], True))
+    two = [b for b in rows if b["t"] in (_ts(11, 0, day=D2), _ts(11, 5, day=D2))]
+    sq.put_bars("SPY", "5", [dict(b, o=b["o"] * 8, h=b["h"] * 8, l=b["l"] * 8, c=b["c"] * 8, v=max(1, b["v"] // 8))
+                             for b in two])
+    _seal(sq, "SPY", "5", STALE)
+    before = _tier(sq, "SPY", "5")
+    out = rb.run(NOW)
+    assert out["split_basis"] == 1 and _tier(sq, "SPY", "5") == before
+
+
+def test_P1_the_split_list_is_read_once_per_ticker_per_day_and_counted(monkeypatch):
+    """The real reader (no fixture stub): from the floor to today, a finite timeout, one read per ticker per day."""
+    calls = []
+    import types
+    from api.services import massive_adapter
+
+    def pages(path, **kw):
+        calls.append((path, kw.get("params"), kw.get("timeout")))
+        return types.SimpleNamespace(value=[{"execution_date": "2026-11-20", "split_from": 1, "split_to": 8}])
+    rb._SPLITS_CACHE.clear()
+    monkeypatch.setattr(massive_adapter, "get_pages", pages)
+    monkeypatch.setattr(rb, "_take", lambda: None)
+    monkeypatch.setattr(bls, "_settle_take", lambda: None)
+    a, f1 = rb._ticker_splits("SNDK")
+    b, f2 = rb._ticker_splits("SNDK")
+    assert a == b == [("2026-11-20", 8.0)] and (f1, f2) == (True, False) and len(calls) == 1
+    params, timeout = calls[0][1], calls[0][2]
+    assert params["execution_date.gte"] == rb.SPLIT_LIST_FLOOR and timeout and timeout < 60
+    rb._SPLITS_CACHE.clear()
+
+
+def test_P1_an_unreadable_split_list_is_counted(rbenv, monkeypatch):
+    sq, vendor = rbenv
+    _two_days(sq, vendor)
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: (None, True))
+    _seal(sq, "SPY", "5", STALE)
+    p = rb.reconcile_plan(NOW)
+    assert p["totals"]["split_list_unreadable"] == 1
+    out = rb.run(NOW)
+    assert out["split_list_unreadable"] == 1
