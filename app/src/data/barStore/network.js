@@ -1191,6 +1191,7 @@ export function createNetwork({
     if (!url) return null
     const fetcher = (signal) => Promise.resolve(_primed(url) || request(url, { priority: 'urgent', signal })).then((json) => {
       if (!json?.sealed || !Array.isArray(json.bars) || !json.bars.length) return null
+      if (json.partial === true) return null   // (review nit) the web's shallow fallback is not the deep history: no stage
       if (json.ticker && String(json.ticker).toUpperCase() !== pk.sym) return null
       return { lake: { bars: json.bars.map((b) => (typeof b?.t === 'string' ? { ...b, t: dateLabelToUnix(b.t) } : b)) } }
     })

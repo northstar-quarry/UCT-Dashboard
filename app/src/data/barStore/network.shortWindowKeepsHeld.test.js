@@ -127,11 +127,21 @@ describe('R1 (review of #3448): what a COMPLETE window may drop', () => {
     expect(held.restFrom).toBe(ALL[1000].t)
   })
 
-  it('R1d window_complete and a REWRITTEN seam (x1.01): the END still lands (the rows it keeps never touch the seam)', async () => {
-    const { s } = await play(true, {}, 1.01)
-    expect(s.historyRev, 'ended, not staged for ever').toBe(6)
-    expect(s.bars.filter((b) => b.t < ALL[1000].t).length, 'the lake rows').toBe(1000)
-    expect(s.bars.filter((b) => b.t >= ALL[2000].t).every((b) => b.c === 50.1 * 1.01), 'the server rows').toBe(true)
+  // ⛔ (review of #3448, F1) a COMPLETE window whose oldest bar is 1% off the held row there, with lake rows below it to
+  // keep: never glued (a cliff), staged; the held frame stays whole under the old rev
+  it('R1d window_complete, a 1% seam mismatch and lake rows below: staged, never glued', async () => {
+    const { held, s } = await play(true, {}, 1.01)
+    expect(s.historyRev, 'staged, not ended').toBe(5)
+    expect(s.bars.filter((b) => b.t < ALL[2000].t).every((b) => b.c === 50.1), 'no new row glued over the held span').toBe(true)
+    expect(s.bars.length).toBe(held.bars.length)
+  })
+
+  it('R1h the CLAIMED path: lake rows above the floor and a 1% seam mismatch: staged, never glued', async () => {
+    const claim = { history_changed_from: ALL[500].t, history_changed_since: 5, history_epoch: 0 }
+    const { held, s } = await play(true, claim, 1.01)
+    expect(s.historyRev).toBe(5)
+    expect(s.bars.filter((b) => b.t < ALL[2000].t).every((b) => b.c === 50.1)).toBe(true)
+    expect(s.bars.length).toBe(held.bars.length)
   })
 
   it('R1e (review of #3448) lake rows joined by SCROLL-BACK (restFrom lowered) survive a complete window; the served-then-deleted rows go', async () => {

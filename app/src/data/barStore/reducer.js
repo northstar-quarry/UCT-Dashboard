@@ -1686,7 +1686,11 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
   // above IS that signal: #3445.)
   // (review of #3448) `serverFrom`, not restFrom: a lake window joined by scroll-back lowers restFrom, never this
   const served = finite(state.serverFrom) ? state.serverFrom : Infinity
-  if (!gap || (exhausted && claimed)) {
+  // ⛔ (review of #3448, F1) NOTHING KEPT IS GLUED WITHOUT PROOF. Rows below the claim floor stay unconditionally (the
+  // server says they did not change); lake rows kept at or above it (below `served`) join the window only at a proven
+  // seam, else the rise stays staged (a basis-changed window would draw a cliff against them).
+  const keptLakeAbove = exhausted && older.some((b) => b.t >= floor && b.t < served)
+  if ((!gap || (exhausted && claimed)) && (!keptLakeAbove || seamProven())) {
     const kept = older.filter((b) => b.t < floor || (exhausted && b.t < served))
     if (!kept.length) return out
     const bars = out.bars.length ? prependOlder(out.bars, kept) : kept
@@ -1706,7 +1710,8 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
   // short one, review N1 of #3438; superseded by this owner rule.)
   // R1: under a COMPLETE window the server-served rows older than it are gone; the rest (below restFrom) stay. Without the
   // signal every held row older than the window stays, at a proven seam.
-  if (ending && (exhausted || seamProven())) {
+  // (F1) an END lands at a proven seam, or under a complete window that keeps nothing (no held row below `served`)
+  if (ending && (seamProven() || (exhausted && !older.some((b) => b.t < served)))) {
     const keep = exhausted ? older.filter((b) => b.t < served) : older
     const glued = !keep.length ? out.bars : out.bars.length ? prependOlder(out.bars, keep) : keep
     if (glued === out.bars) return out
