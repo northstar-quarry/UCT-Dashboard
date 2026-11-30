@@ -81,6 +81,7 @@ import Sheet from '../../mobile/Sheet'
 import ChoiceMenu from '../ChoiceMenu'
 import UIcon from '../../ui/UIcon'
 import { RecheckBadge, RecheckNotice } from './RecheckNotice'
+import { UsesPanel } from './UsesNotice'
 import { PORTAL_POPUP_ATTR } from '../ColorPicker'
 import { MARKER_SHAPES, MARKER_POSITIONS } from '../engine/defSchema'
 import { lexPine } from '../engine/ast/pine'
@@ -2748,6 +2749,13 @@ export default function BuilderSheet({
             return openRow ? (
               <RecheckNotice recheck={openRow.recheck} onDismiss={() => { dismissRecheck(openRow.def_id) }} />
             ) : null
+          })()}
+
+          {/* H4 — what the open definition is built on (pinned copies, the update offer when a source's maths
+              moved) and the door to build a new indicator on it (`UsesNotice.jsx`). */}
+          {editing && (() => {
+            const openRow = (Array.isArray(rows) ? rows : []).find((r) => r && r.def_id === editing.defId)
+            return openRow ? <UsesPanel key={openRow.def_id} row={openRow} /> : null
           })()}
 
           {/* W5-T18 - the server's per-lane answer for the open definition (runtime rows
