@@ -196,12 +196,12 @@ describe('P1 core — 8/9/10/11: one gate, P0\'s refusals, the chart agrees with
       if (g.status === STATUS.SUPPORTED) expect(g.final, c.name).toBe(false)
     }
     // ⭐ PHASE 5 SUPERSEDES P1-10: the alert lane SUPPLIES another symbol now; an
-    // ambiguous spelling or more than two tickers is still withheld by name.
+    // ambiguous spelling or more than twelve tickers (the fetch budget, 2026-11-30) is still withheld by name.
     const sym = ALERT_FIXTURE.cases.find((c) => c.name.startsWith('sym SPY ratio'))
     expect(sym.expect).toEqual({ status: 'supported', gate: null, codes: [] })
     const vix = ALERT_FIXTURE.cases.find((c) => c.name.startsWith('sym VIX ambiguous'))
     expect(vix.expect).toEqual({ status: 'refused', gate: 'withheld', codes: ['other-symbol:ambiguous'] })
-    const three = ALERT_FIXTURE.cases.find((c) => c.name.startsWith('sym three tickers'))
+    const three = ALERT_FIXTURE.cases.find((c) => c.name.startsWith('sym thirteen tickers'))
     expect(three.expect).toEqual({ status: 'refused', gate: 'withheld', codes: ['other-symbol:fan-out'] })
   })
 

@@ -574,8 +574,10 @@ REFUSALS: Mapping[str, str] = {
     "unsupported:symbol-ambiguous": (
         "those letters also name a market index or commodity outside UCT's bar store, "
         "so which instrument they mean can't be settled"),
+    # ⭐⭐ (2026-11-30, gap #1) the number is the bounds file's (12, the fetch budget), never restated here
     "unsupported:symbol-count": (
-        "an indicator made here may read at most two other symbols"),
+        "an indicator made here may read at most %d other symbols"
+        % int(json.loads(CROSS_CONTEXT_PATH.read_text(encoding="utf-8"))["maxOtherSymbols"])),
     "unsupported:timeframe": (
         "a formula can read the weekly or monthly timeframe inside it, and no other"),
     "unsupported:symbol-unasked": (
