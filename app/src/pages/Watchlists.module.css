@@ -1621,7 +1621,14 @@
    time a cell's value updates, mirroring the Theme Tracker's ReturnCell. The tint
    rides this content-sized inner box so it hugs the value (a small rounded box),
    not the full-width grid cell. */
-.tickInner { display: inline-block; padding: 0 2px; border-radius: 3px; }
+.tickInner { display: inline-block; padding: 0 2px; border-radius: 3px;
+  /* (2026-11-30, zero shifts: rig 46449742106, ~60 sideways moves a document in the live watch) A FIXED BOX for the value:
+     the cell centres this content-sized box, so every tick that changed the value's character count (9.99 -> 10.00, a sign
+     flip, a new digit) moved and resized it, and its row neighbours with it. Tabular digits (from the cell) and a minimum
+     of 7 characters keep the box the same for every realistic value (prices to 9999.99, changes to +-99.99%:
+     watchlistTickNoReflow.test.js); the tint still hugs the value's box. 7ch fits the default columns (Price 62 px less its
+     padding); a longer value (a 5-digit price, a +-100% change) widens it as before. */
+  min-width: 7ch; text-align: center; font-variant-numeric: tabular-nums; }
 /* (2026-11-29, zero shifts) the price / volume tick's bold pulse WITHOUT a width change: a heavier font-weight widened the
    value on every tick (a reflow per tick per row during a session); a same-colour text-shadow thickens the strokes and
    lays out exactly as the resting value does */
