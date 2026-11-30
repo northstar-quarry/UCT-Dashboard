@@ -72,7 +72,10 @@ def ledger_mode(user: dict | None) -> str:
         return "off"
     if not isinstance(user, dict) or user.get("role") != "admin":
         return "off"                         # members never, whatever UCT_AGENT_MEMBERS_ENABLED says (S10)
-    if str(user.get("id")) not in _allowlist():
+    uid = user.get("id")
+    if uid is None or not str(uid).strip():  # AUDIT-2 N1: no id never matches (str(None) == "None" is not an id)
+        return "off"
+    if str(uid) not in _allowlist():
         return "off"
     if v == "on" and not _planner_v1():
         return "shadow"                      # AUDIT-2 F2: planner v2 has no items / enforcement path -- at most shadow

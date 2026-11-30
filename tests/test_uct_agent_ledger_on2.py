@@ -239,3 +239,15 @@ def test_F2_an_unreadable_planner_fails_closed_to_shadow(monkeypatch):
     tv2 = importlib.import_module("api.services.uct_agent.turn_v2")
     monkeypatch.setattr(tv2, "planner", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
     assert ls.ledger_mode(OWNER) == "shadow"
+
+
+# ── AUDIT-2 N1: an admin with no id never matches the list (not even an entry "None" or "") ──────────────────────────
+@pytest.mark.parametrize("env", ["on", "shadow"])
+@pytest.mark.parametrize("who", [{"role": "admin"}, {"id": None, "role": "admin"}, {"id": "", "role": "admin"},
+                                 {"id": "  ", "role": "admin"}])
+def test_N1_an_admin_without_an_id_is_off_whatever_the_list(monkeypatch, env, who):
+    monkeypatch.setenv(ls.LEDGER_ENV, env)
+    monkeypatch.setenv(ls.LEDGER_USERS_ENV, f"None,null,{OWNER['id']}, ,")
+    assert ls.ledger_mode(who) == "off"
+    assert rx._ledger_items(who, "on") is False
+    assert ls.ledger_mode(OWNER) == env                         # the listed owner, same env
