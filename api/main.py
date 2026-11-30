@@ -12417,15 +12417,7 @@ def health():
     from api.services.cache import cache
     wire = cache.get("wire_data")
     wire_date = wire.get("date") if wire else None
-    body = _health_body(wire_date)
-    # web in several processes: which process answered and how many there are (the single process: no key at all).
-    from api.services import web_roles as _wr
-    if _wr.role() != "solo":
-        body["web"] = {"role": _wr.role(), "pid": os.getpid(), "workers": _wr.workers()}
-    return body
-
-
-def _health_body(wire_date):
+    # ⛔ ONE dict literal: tests/test_desktop_contract.py reads this function's returned keys by AST.
     return {
         "status": "ok",
         "wire_date": wire_date,
@@ -12442,7 +12434,16 @@ def _health_body(wire_date):
         # The background lane (api/services/bg_lane.py): knobs in force and, per sweep, items run,
         # busy/paused seconds and when its first and latest item ran. Counters only.
         "bg_lane": _bg_lane_stats(),
+        # web in several processes: which process answered and how many there are (the single process: no key).
+        **_web_process_health(),
     }
+
+
+def _web_process_health() -> dict:
+    from api.services import web_roles as _wr
+    if _wr.role() == "solo":
+        return {}
+    return {"web": {"role": _wr.role(), "pid": os.getpid(), "workers": _wr.workers()}}
 
 
 def _bg_lane_stats() -> dict:
