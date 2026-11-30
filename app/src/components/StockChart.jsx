@@ -21477,7 +21477,7 @@ function StockChartBody({
           with the pressed timeframe's pending marker (onTfHold, ChartPane) shows that; any other host gets this note. */}
       {!showSkeleton && _historyUnavailable > 0 && (
         <div className={styles.historyNote} role="status" data-testid="chart-history-unavailable">
-          Full history unavailable, {_historyUnavailable.toLocaleString('en-US')} bars shown.
+          Full history unavailable right now, {_historyUnavailable.toLocaleString('en-US')} bars shown.
         </div>
       )}
       {!showSkeleton && !_historyUnavailable && _historyPartial && !onTfHold && (

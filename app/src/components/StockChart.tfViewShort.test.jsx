@@ -13,7 +13,7 @@
 //      is painted; cleared once the deep rows land
 // (follow-up of #3381, F1)
 //   R4 the edge AND the origin's full read fail · R5 the history answers partial (its retry due): not pending, and the
-//      honest note "Full history unavailable, N bars shown." (chart-history-unavailable)
+//      honest note "Full history unavailable right now, N bars shown." (chart-history-unavailable)
 //   R6 a host with no onTfHold: past the bound the same minimal note says the history is still loading
 //      (chart-history-loading), gone once it lands
 // The lightweight-charts mock is the timeframe-press rail's (StockChart.tfSwitchFromDaily). All prices are synthetic.
@@ -235,7 +235,7 @@ beforeEach(async () => {
   const mod = await loadWithBarStore(true, () => import('./StockChart'))
   StockChart = mod.default; BARSTORE_ON = mod.__barStore
   ;({ TF_SWITCH_EMPTY_HOLD_MS } = await import('./chart/useBarSnapshotBars'))
-})
+}, 60_000)   // (the first test's cold import of StockChart under load ran past the 10 s default hook bound)
 
 /** sample every 2 ms what the member sees, from the press until `ms` later: the D frames in order (deduped) */
 async function pressAndWatch(view, ms) {
@@ -247,7 +247,15 @@ async function pressAndWatch(view, ms) {
     if (!prev || prev.n !== f.n || prev.first !== f.first || prev.last !== f.last || prev.pmin !== f.pmin || prev.pmax !== f.pmax) frames.push(f)
   }, 2)
   view.rerender(<StockChart sym="SYN" tf="D" backgroundWarm={false} forceExtendedHours={false} />)
-  for (let i = 0; i < ms / 20; i++) await wait(20)
+  // (wall clock, not a count of waits: under load each wait runs long, and the answers land on the wall clock) at least
+  // `ms`, and on until a D frame has been on screen 800 ms (a slow pass under load still gets its later frames watched)
+  const t0 = Date.now()
+  let seen = 0
+  while (Date.now() - t0 < 15_000) {
+    await wait(20)
+    if (frames.length && !seen) seen = Date.now()
+    if (Date.now() - t0 >= ms && seen && Date.now() - seen >= 800) break
+  }
   clearInterval(id)
   return frames
 }
@@ -328,7 +336,7 @@ describe('a cold 1m -> D press under a zoomed-out view paints once, covering it 
       for (let i = 0; i < 60 && !note; i++) { await wait(50); note = document.querySelector('[data-testid="chart-history-unavailable"]') }
       expect(isDaily(realCandles().at(-1)), 'the held rows painted').toBe(true)
       expect(note, 'a short chart whose deep history failed read as complete').not.toBeNull()
-      expect(note.textContent).toMatch(/^Full history unavailable, [\d,]+ bars shown\.$/)
+      expect(note.textContent).toMatch(/^Full history unavailable right now, [\d,]+ bars shown\.$/)
       expect(calls.at(-1), 'busy after the deep history failed').toBe(false)
       expect(document.querySelector('[data-testid="chart-history-loading"]')).toBeNull()
     }, 30_000)

@@ -1695,7 +1695,9 @@ export function createNetwork({
      */
     cutShort(key) {
       const r = keys.get(key)
-      if (!r || r.edgeCutAt == null || r.coverAnswered || !api.deepPending(key)) return false
+      // ⛔ (re-review of #3381, b) a deep history that failed, was shed or answered partial is not one that settled: the cut
+      // tail is still short of its cover, never the chart (deepUnavailable reads it as still due here)
+      if (!r || r.edgeCutAt == null || r.coverAnswered || !(api.deepPending(key) || api.deepUnavailable(key))) return false
       return (registry.peek?.(key)?.bars?.length ?? 0) <= EDGE_TAIL_BARS
     },
     /**

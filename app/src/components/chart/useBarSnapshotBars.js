@@ -527,7 +527,12 @@ export function useBarSnapshotBars({
   // (below, `_historyPartial`) a press whose hold ran out still short of the view: the key and the rows its view needs
   const _shortPressRef = useRef(null)
   const _shortArmed = !!key && _shortPressRef.current?.key === key
-  const _deepWatch = _dateSwitch || _shortArmed
+  // ⛔ (re-review of #3381, b) ...AND ANY FIRST PAINT of a D/W/M key (a symbol switch, a mount), not only a timeframe press:
+  // short of the view while its deep history is unavailable (failed, shed, partial), it is never a silent short chart
+  const _paintedKeyRef = useRef(null)
+  const _firstDated = !!key && isDateTf(resolvedTf) && !_isCustomTf && !_hasOverride && !replayCutoff
+    && Array.isArray(chosen) && chosen === all && chosen.length > 0 && _paintedKeyRef.current !== key
+  const _deepWatch = _dateSwitch || _shortArmed || _firstDated
   // the deep history's state: 'due' (more is coming), 'unavailable' (its read failed, was shed, or answered partial for now:
   // network.deepUnavailable, follow-up of #3381 F1) or 'done' (joined, or nothing older exists)
   const _deepState = useSyncExternalStore(
@@ -536,7 +541,7 @@ export function useBarSnapshotBars({
     () => 'done',
   )
   const _deepDue = _deepState === 'due'
-  const _viewNeedRows = _dateSwitch ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
+  const _viewNeedRows = (_dateSwitch || _firstDated) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
   const _viewShort = _dateSwitch && _deepDue && chosen.length < _viewNeedRows
   const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
     && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming || _viewShort) && !_settledEmpty
@@ -571,11 +576,14 @@ export function useBarSnapshotBars({
   // partial answer the last word (its retry due), read deepPending false: the marker cleared and a still-short chart read
   // as complete. Those end the busy state but leave an honest note (`_historyUnavailable`: the rows shown, StockChart's
   // "history unavailable" note); only the join's "nothing more exists" (`done`) makes the short chart the truth.
-  if (_dateSwitch && _deepState !== 'done' && chosen.length < _viewNeedRows) _shortPressRef.current = { key, need: _viewNeedRows }
+  if (((_dateSwitch && _deepState !== 'done') || (_firstDated && _deepState === 'unavailable')) && chosen.length < _viewNeedRows) _shortPressRef.current = { key, need: _viewNeedRows }
   else if (_shortPressRef.current && (_shortPressRef.current.key !== key || _deepState === 'done' || !((all?.length ?? 0) < _shortPressRef.current.need))) _shortPressRef.current = null
   const _shortShown = !!bars?.length && !!key && _shortPressRef.current?.key === key
   const _historyPartial = _shortShown && _deepDue
   const _historyUnavailable = _shortShown && _deepState === 'unavailable' ? bars.length : 0
+  // (what this chart has painted of a D/W/M key: its first paint is past; written after the commit, never in the render)
+  const _paintedKey = bars?.length && key ? key : null
+  useLayoutEffect(() => { if (_paintedKey) _paintedKeyRef.current = _paintedKey }, [_paintedKey])
   // (what this chart has SHOWN of a device copy, per key and view: see `_deviceRefused`). ⛔ Written after the commit, never
   // during the render (review of #2558, P4-L1): a render React throws away (a transition something else suspends, an
   // interrupted render) would otherwise mark a view as shown that never was, and the next render, possibly after the bucket

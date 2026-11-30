@@ -19,6 +19,7 @@
 //   F1 expiry, then the read fails: the busy marker ends, the unavailable note shows the rows held (`_historyUnavailable`)
 //   F2 the read fails during the hold: the rows paint at once, with the note
 //   F3 the retry's covering rows clear the note · F4 CONTROL: nothing more exists: no note
+// (re-review of #3381, b) S1 any first paint (a symbol switch) short while unavailable: the note · S2 CONTROL: settled: none
 // All prices are synthetic.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
@@ -213,6 +214,26 @@ describe('a timeframe press onto D / W / M and the rows the view it will show ne
     land('D', 600)
     state.deep = false
     act(() => { for (const cb of [...settleCbs]) cb() })
+    expect(result.current.bars?.length).toBe(600)
+    expect(result.current._historyUnavailable).toBe(0)
+  })
+
+  // ⛔ (re-review of #3381, b) ANY FIRST PAINT, not only a timeframe press: a symbol switch / mount whose D rows are short of
+  // the view while the deep history is unavailable shows the note; settled with nothing more existing, it does not
+  it('S1 a symbol switch (no timeframe press) painting short while the deep history is unavailable: the note', () => {
+    const state = arm('D', true)
+    state.deep = false; state.gone = true
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }) }) })
+    land('D', 600)
+    expect(result.current.bars?.length).toBe(600)
+    expect(result.current._historyUnavailable, 'a short first paint whose deep history failed was silent').toBe(600)
+    expect(result.current._historyPartial).toBe(false)
+  })
+  it('S2 CONTROL: the same first paint with nothing more existing (settled): no note', () => {
+    const state = arm('D', true)
+    state.deep = false
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }) }) })
+    land('D', 600)
     expect(result.current.bars?.length).toBe(600)
     expect(result.current._historyUnavailable).toBe(0)
   })

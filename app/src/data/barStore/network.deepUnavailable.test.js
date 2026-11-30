@@ -6,6 +6,7 @@
 //   U2 a full read is SHED (a best-effort warm, a chart now subscribed): the same
 //   U3 a PARTIAL answer is the last word, its retry due: the same; the sealed retry then joins and clears it
 //   U4 CONTROL: the history joins (nothing more exists): deepUnavailable false
+//   U5 (re-review of #3381, b) a view-cover ask cut to the edge tail whose full read fails: still cutShort
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
 import { createNetwork, PARTIAL_RETRY_MS } from './network'
@@ -97,6 +98,22 @@ describe('a deep D/W/M history that failed is not one that settled', () => {
     await vi.advanceTimersByTimeAsync(PARTIAL_RETRY_MS[0] + 200)
     expect(w.net.deepUnavailable(w.key), 'still unavailable after the sealed retry joined').toBe(false)
     expect(w.registry.getSnapshot(w.key).depth).toBeGreaterThan(400)
+  })
+
+  // ⛔ (re-review of #3381, b) A CUT TAIL WHOSE DEEP HISTORY FAILED IS STILL SHORT OF ITS COVER: cutShort keeps reading it as
+  // never the chart (the switch's hold and the chart's loading state), never as a settled 30-row history
+  it('U5 a view-cover ask cut to the edge tail, the edge fails and its full read fails: still cut short', async () => {
+    const { EDGE_TAIL_BARS } = await import('./network')
+    let fail
+    const w = world({ history: edgeDown, tail: (i) => (i === 1 ? new Promise((_, rej) => { fail = rej }) : null) })
+    w.net.fetchOnce(w.key, { depth: fullBarsFor('D'), cover: 1400 })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(w.registry.getSnapshot(w.key).bars.length).toBeLessThanOrEqual(EDGE_TAIL_BARS + 1)
+    expect(w.net.cutShort(w.key), 'the cut tail while the full read is out').toBe(true)
+    fail(Object.assign(new Error('origin down'), { status: 502 }))
+    await vi.advanceTimersByTimeAsync(50)
+    expect(w.net.deepPending(w.key)).toBe(false)
+    expect(w.net.cutShort(w.key), 'a failed full read made the 30-row cut tail the chart').toBe(true)
   })
 
   it('U4 CONTROL: the history joins: nothing more exists, never unavailable', async () => {

@@ -152,6 +152,13 @@ function sessOf(showExtended, member = null, tf = null) {
 }
 
 const DAILY_SYM = /^[A-Z0-9.^-]{1,12}$/i
+/** D/W/M: is more of the deep history due, OR did its read fail, get shed or answer partial (prefetch deepUnavailable)? Only
+ *  false is "nothing more exists": the held set is the whole chart. (re-review of #3381, b) */
+function deepDueOrUnavailable(sym, tf) {
+  if (storePrefetch.deepPending?.(sym, tf)) return true
+  // (a source without the read, e.g. a test's partial prefetch: unknown reads as not unavailable, the rule before it)
+  try { return !!storePrefetch.deepUnavailable?.(sym, tf) } catch { return false }
+}
 /** Must a D/W/M switch hold the previous chart (the bounded daily prepare) before it can show `sym`?
  *  ⛔ D/W/M NEVER WAITS ON THE INTRADAY PREPARE, BUT IT MUST NOT BLANK EITHER. Measured on production: a daily
  *  symbol not yet in memory committed at once and tore the canvas down, 2 blank frames for a disk-cached name and
@@ -169,7 +176,9 @@ function dailyHoldNeeded(sym, tf, need = COVER_ROWS) {
   // the view (`devicePaints`), and the deep history then filled the screen in. Short of the view, the switch holds while
   // the deep history is still due; with nothing more coming (its join settled) it paints what there is.
   const rows = storePrefetch.heldRows?.(sym, tf, {}) ?? 0
-  const deep = !!storePrefetch.deepPending(sym, tf)
+  // ⛔ (re-review of #3381, b) a deep history that failed, was shed or answered partial is not "nothing more is coming": the
+  // hold runs its bound (deepDueOrUnavailable), never commits the held page as the whole set
+  const deep = deepDueOrUnavailable(sym, tf)
   // (a count of zero: a source that cannot count rows, so the rule before this one decides, unchanged)
   if (!rows) return deep && !devicePaints(sym, tf)
   // nothing more is coming (the deep history joined or settled): what is held is the set
@@ -586,7 +595,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         // commits: the chart then shows its own honest state).
         // (zero rows counted: a source that cannot count them, so the bound and the report commit as before)
         const uncounted = () => BARSTORE && !(storePrefetch.heldRows?.(requestedSym, tf, {}) ?? 0)
-        const whole = () => !BARSTORE || uncounted() || covers(requestedSym, tf, {}, need) || !storePrefetch.deepPending?.(requestedSym, tf)
+        const whole = () => !BARSTORE || uncounted() || covers(requestedSym, tf, {}, need) || !deepDueOrUnavailable(requestedSym, tf)
         const landWhole = (outcome) => { if (outcome === 'error' || outcome === 'nodata' || whole()) land(outcome) }
         P.prepareDailyForDisplay(requestedSym, tf, { signal: ctl.signal, cover: need }).then(landWhole, () => land('error'))
         const bound = setTimeout(() => landWhole('hold-timeout'), DAILY_HOLD_MAX_MS)
@@ -620,7 +629,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
           // of a 145-month listing; most monthly charts: the view asks 600 months). The prepare's report and the
           // DAILY_HOLD_MAX_MS bound asked exactly this (`whole`), but only once, ~400 ms in; a join that settled after
           // that (a cold edge: the monthly history is an origin build, 0.6-2 s) left only the hang guard.
-          if (BARSTORE && !storePrefetch.deepPending?.(requestedSym, tf) && covers(requestedSym, tf, { answered: true }, 1)) { land('whole'); return true }
+          if (BARSTORE && !deepDueOrUnavailable(requestedSym, tf) && covers(requestedSym, tf, { answered: true }, 1)) { land('whole'); return true }
           return false
         }
         if (DEVICE || BARSTORE) {
