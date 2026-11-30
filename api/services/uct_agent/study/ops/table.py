@@ -37,7 +37,9 @@ def _derived(t: Table, rows: list, *, columns: Optional[list] = None, ordered: O
         c = t.column(k)
         if c and c.get("source"):
             srcs.add(tuple(c["source"]))
-        elif c is not None and k not in IDENTITY_KEYS:
+        elif k not in IDENTITY_KEYS:
+            # FAIL CLOSED (AUDIT-1, lineage review): a used key with no stated source, OR naming no column at this step
+            # (dropped upstream), is unknown lineage
             srcs.add(UNKNOWN_LINEAGE)
     return Table(type=type_ or t.type, columns=list(columns if columns is not None else t.columns), rows=rows,
                  ordered=t.ordered if ordered is None else ordered, sources=frozenset(srcs), meta=dict(t.meta))

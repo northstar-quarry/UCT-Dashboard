@@ -123,3 +123,15 @@ def test_a_first_n_reads_the_order_it_takes_even_when_the_table_forgot_it():
     t2 = Table(type="table", columns=cols2, rows=[{"symbol": "S1", "close": 2.0}], ordered=True,
                sources=frozenset({FUND}), meta={"order_key": "close"})
     assert BARS in _top(t2, 1).sources
+
+
+def test_a_used_key_that_names_no_column_at_this_step_fails_closed():
+    """AUDIT-1 (lineage review): a first-N whose order_key column was dropped upstream (the table keeps the order but no
+    longer the column) is unknown lineage, so none — never untainted."""
+    t = Table(type="table", columns=[{"key": "symbol", "type": "text"}], rows=[{"symbol": "S1"}, {"symbol": "S2"}],
+              ordered=True, sources=frozenset({FUND}), meta={"order_key": "close"})
+    top = _top(t, 1)
+    assert UNKNOWN_LINEAGE in top.sources and X.model_level(top) == "none"
+    # a rank/filter over an absent key is refused by the op itself; the identity keys still add nothing
+    f = T._filter({"t": _t([], ROWS)}, {"where": {"s": "symbol", "op": "eq", "v": "S1"}}, {}).table
+    assert UNKNOWN_LINEAGE not in f.sources
