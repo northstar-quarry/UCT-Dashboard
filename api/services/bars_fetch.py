@@ -1572,6 +1572,11 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
         for p in periods:
             k = int(p["t"].replace("-", ""))
             by[k] = (k, p["o"], p["h"], p["l"], p["c"], int(p["v"] or 0))
+        # ⭐ (2026-11-30, stale completed weeks) the COMPLETED periods behind the tail are served from the daily too
+        # (SERVED only, never written here): a period's first-arriving partial row stuck on bars-api (the R2 merge
+        # never corrects an existing W/M row, and this overlay used to start at the tail).
+        for k, row in _wm_back_periods(ticker_up, tf, int(d_last), wm_last, by).items():
+            by[k] = row
     except Exception:                      # noqa: BLE001 — the read serves the store as it is
         return None
     if todo and not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
@@ -1581,6 +1586,52 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
     if bars and len(rows) > max(int(bars), len(stored_rows)):
         rows = rows[-max(int(bars), len(stored_rows)):]
     return rows, rows[-1][0]
+
+
+#: how far behind the tail the overlay re-derives completed periods from the daily
+_WM_BACK_PERIODS = {"W": 8, "M": 3}
+
+
+def _wm_back_start(tf: str, d_last: int) -> int:
+    """The key of the oldest of the last `_WM_BACK_PERIODS[tf]` periods before `d_last`'s period."""
+    key = _wm_key_of(tf, int(d_last))
+    s = str(key)
+    if tf == "W":
+        return int((datetime(int(s[:4]), int(s[4:6]), int(s[6:])) - timedelta(weeks=_WM_BACK_PERIODS["W"]))
+                   .strftime("%Y%m%d"))
+    y, m = int(s[:4]), int(s[4:6]) - _WM_BACK_PERIODS["M"]
+    while m < 1:
+        y, m = y - 1, m + 12
+    return int(f"{y:04d}{m:02d}01")
+
+
+def _wm_back_periods(ticker_up: str, tf: str, d_last: int, wm_last: int, held: dict) -> dict:
+    """{key: row} the HELD completed periods from `_wm_back_start` up to (not including) the tail's period, each as the
+    stored daily resamples it, only where the daily holds EVERY session of the period (`_wm_period_rows_complete`), the
+    held row is not ahead of the daily (`_wm_ahead_of_daily`) and both are on one price basis. READ-ONLY."""
+    tail_start = _wm_period_start(tf, int(wm_last))
+    start_key = _wm_back_start(tf, d_last)
+    lo = _wm_period_start(tf, start_key)
+    if lo >= tail_start:
+        return {}
+    rows = [r for r in (_sqlite.get_bars_since(ticker_up, "D", lo - 1) or []) if int(r[0]) < tail_start]
+    by_period: dict = {}
+    for r in rows:
+        by_period.setdefault(_wm_key_of(tf, int(r[0])), []).append(r)
+    out = {}
+    for k, prows in by_period.items():
+        h = held.get(k)
+        if h is None or not _wm_period_rows_complete(tf, k, prows, d_last):
+            continue
+        daily = _fmt_sqlite_bars(prows, "D", ticker_up)
+        periods = _resample_weekly_iso(daily, ticker_up) if tf == "W" else _resample_monthly_iso(daily, ticker_up)
+        p = next((x for x in periods if int(x["t"].replace("-", "")) == k), None)
+        if p is None or _wm_ahead_of_daily(h, p):
+            continue
+        if not _wm_same_basis(p["o"], h[1], ticker_up, _wm_period_start(tf, k)):
+            continue
+        out[k] = (k, p["o"], p["h"], p["l"], p["c"], int(p["v"] or 0))
+    return out
 
 
 #: one repair of a (ticker, hole) per this many seconds: the provider's answer for a past session does not change
