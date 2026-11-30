@@ -22,6 +22,22 @@ UNKNOWN_LINEAGE = ("unknown", "lineage")
 IDENTITY_KEYS = ("symbol", "date")
 
 
+def read_source(t: "Table", key: str) -> Optional[tuple]:
+    """LINEAGE: the source a READ of `t`'s column `key` brings: its stated source, else UNKNOWN_LINEAGE (unsourced, or
+    no such column at this step: fail closed). An identity key brings nothing (None)."""
+    if key in IDENTITY_KEYS:
+        return None
+    c = t.column(key)
+    return tuple(c["source"]) if c and c.get("source") else UNKNOWN_LINEAGE
+
+
+def one_source(srcs) -> tuple:
+    """The source a column computed from several read sources carries: the one, when they agree; else UNKNOWN_LINEAGE
+    (conservative: a mix is never stated as any one of them; the table's `sources` hold every one)."""
+    s = {x for x in srcs if x is not None}
+    return next(iter(s)) if len(s) == 1 else UNKNOWN_LINEAGE
+
+
 @dataclass
 class Table:
     type: str                                   # HANDLE_TYPES
