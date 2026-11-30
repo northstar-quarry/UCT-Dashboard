@@ -260,7 +260,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       const p = panesNowRef.current ? panesNowRef.current() : []
       const fm = p[f]?.getDateMeta?.(), sm = p[s]?.getDateMeta?.()
       const vtf = tfPress ? String(wantTf) : fr?.tf
-      const v = tfPress ? tfViewParity(fm, sm, { tf: vtf }) : viewParity(fm, sm, { tf: vtf })
+      const v = tfPress ? tfViewParity(fm, sm, { tf: vtf, fromTf: fr?.tf ?? null }) : viewParity(fm, sm, { tf: vtf })
       // (diagnostics, 2026-11-28) a view refusal logs what it compared (doubleBufferStats().log[].view): a symbol press
       // (#3025) and a timeframe press alike, each against the timeframe it was framed at
       if (v !== 'ok') { try { detail = viewDetail(fm, sm, { tf: vtf }) } catch { detail = null } }
@@ -449,7 +449,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
             // front: the lock kept as it is, the frame the pin of the front's width (doubleBuffer.tfMirrorFrameFor). Only
             // a pane on the front's own symbol (the habitual timeframe): any other is no timeframe press's frame.
             if (b.syms[i] !== b.syms[b.front]) continue
-            try { frame = tfMirrorFrameFor(fm, shadow.getDateMeta?.()) } catch { frame = null }
+            try { frame = tfMirrorFrameFor(fm, shadow.getDateMeta?.(), { tf: b.tfs[i], fromTf: b.tfs[b.front] }) } catch { frame = null }
           } else {
             try { frame = mirrorFrameFor(fm, shadow.getDateMeta?.(), { tf: reportsRef.current[b.front]?.tf }) } catch { frame = null }
           }

@@ -56,7 +56,7 @@ beforeEach(() => {
   painted.length = 0
   scope = {}
   bars.clear()
-  for (const s of ['AAA', 'BBB']) for (const tf of ['60', 'D', 'W']) fresh(s, tf)
+  for (const s of ['AAA', 'BBB']) for (const tf of ['5', '15', '60', 'D', 'W']) fresh(s, tf)
   __setDoubleBufferBarsSourceForTests((k) => bars.get(k) ?? null)
   panes = [0, 1].map(() => { const p = { m: meta(), focus: vi.fn() }; p.getDateMeta = () => p.m; p.viewDo = () => {}; return p })
   nf.__setNeighborFramesForTests(true); nf.__resetScanForTests()
@@ -68,7 +68,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); nf.__setNeighborFra
 /** Mounted on AAA @ D (no list), both charts reported, the hidden layer on AAA @ W. */
 async function ready(over = {}) {
   const h = mount(over)
-  report(h, 0, 'AAA', 'D')
+  report(h, 0, 'AAA', over.tf ?? 'D')
   await idle()
   report(h, 1, h.result.current.syms[1], h.result.current.tfs[1])
   return h
@@ -287,6 +287,10 @@ describe('flipDecision: the timeframe-press form', () => {
 // component, that this preparation is exactly the normal switch's frame, lock and series.
 describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
   const PW = 1000
+  // (review of #3348, R3) the locked timeframe flip is proved between INTRADAY timeframes: 5m -> 15m (the bar's next longer)
+  const IBAR = ['5', '15', '60']
+  const I = { tf: '5', tfBar: IBAR }
+  const CTX = { tf: '15', fromTf: '5' }
   // the pin the normal switch gives width w (StockChart tfChanged: pinNewestRange, then the library's clamp to the axis)
   const pinOf = (w, pw = PW) => {
     const g = Math.min(0.16, Math.max(0.05, 34 / pw))
@@ -300,15 +304,15 @@ describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
     p.m = { ...p.m, frame: { fromRight: f.fromRight, toRight: f.toRight, locked: !!f.locked, lock: f.lock ? { ...f.lock } : null }, replayLock: f.replayLock ?? null }
   }
   const LOCKS = [
-    ['tagged with the front timeframe', { anchorFrac: 0.95, width: 160, tf: 'D', top: null, bottom: null }],
-    ['tagged with the timeframe pressed', { anchorFrac: 0.8, width: 90, tf: 'W', top: null, bottom: null }],
+    ['tagged with the front timeframe', { anchorFrac: 0.95, width: 160, tf: '5', top: null, bottom: null }],
+    ['tagged with the timeframe pressed', { anchorFrac: 0.8, width: 90, tf: '15', top: null, bottom: null }],
     ['untagged (legacy)', { anchorFrac: 0.9, width: 200, tf: null, top: null, bottom: null }],
-    ['panned into history', { anchorFrac: 1.6, width: 160, tf: 'D', top: null, bottom: null }],
+    ['panned into history', { anchorFrac: 1.6, width: 160, tf: '5', top: null, bottom: null }],
   ]
   async function lockedReady(lock, w = 160, pw = PW) {
     for (const p of panes) { p.m = { ...meta(), plotWidthPx: pw, pinReserve: 0, rows: 100000 }; p.viewDo = applying(p) }
     panes[0].m = lockedMeta(w, lock, pw)
-    const h = await ready()
+    const h = await ready(I)
     act(() => { h.result.current.viewChanged(0) })
     await idle()
     return h
@@ -318,9 +322,9 @@ describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
     it(`L1 the lock ${name}: the hidden chart is prepared at the switch's frame and lock, and the press flips onto it`, async () => {
       const h = await lockedReady(lock)
       expect(panes[1].restored, 'the mirror prepared the hidden chart').toBeGreaterThan(0)
-      press(h, { tf: 'W' })
+      press(h, { ...I, tf: '15' })
       expect(h.result.current.front, 'flipped').toBe(1)
-      expect(db.doubleBufferStats().log.at(-1)).toMatchObject({ sym: 'AAA@W', why: 'flip', press: 'tf' })
+      expect(db.doubleBufferStats().log.at(-1)).toMatchObject({ sym: 'AAA@15', why: 'flip', press: 'tf' })
       // what the normal switch would show: the pin of the front's width, the front's lock kept
       const shown = panes[1].m.frame
       const normal = pinOf(160)
@@ -330,27 +334,28 @@ describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
     })
   }
 
-  it('L2 both directions: W flips to the prepared pane, D flips back to the old front (prepared in turn)', async () => {
+  it('L2 both directions: 15 flips to the prepared pane, 5 flips back to the old front (prepared in turn)', async () => {
     const lock = LOCKS[0][1]
+    noteTfPress('15', '5'); noteTfPress('15', '5')   // the member goes back to 5 from 15: the old front is kept there
     const h = await lockedReady(lock)
-    press(h, { tf: 'W' })
+    press(h, { ...I, tf: '15' })
     expect(h.result.current.front).toBe(1)
     await idle()
-    expect(h.result.current.tfs[0]).toBe('D')
+    expect(h.result.current.tfs[0]).toBe('5')
     // the old front (AAA @ D), now hidden, is prepared from the new front at its next mirror
     act(() => { h.result.current.viewChanged(1) })
     await idle()
-    press(h, { tf: 'D' })
+    press(h, { ...I, tf: '5' })
     expect(h.result.current.front, 'flipped back').toBe(0)
     expect(db.doubleBufferStats().flips).toBe(2)
     expect({ locked: panes[0].m.frame.locked, lock: panes[0].m.frame.lock }).toEqual({ locked: true, lock })
   })
 
   it('L3 zoomed out past the axis: the frame is the pin CLAMPED to the hidden chart\'s axis (its right edge kept)', async () => {
-    const lock = { anchorFrac: 0.97, width: 4000, tf: 'D', top: null, bottom: null }
-    // the front's 310 px plot shows 3,099 bars at the library's minimum spacing (it clamped the lock's 4,000); the switch
-    // pins that VISIBLE width (StockChart reads the outgoing range, not the lock's width) on the new chart's axis, here
-    // 300 px (other price labels), which holds 2,999: clamped again, the right edge kept
+    const lock = { anchorFrac: 0.97, width: 4000, tf: '5', top: null, bottom: null }
+    // the front's 310 px plot shows 3,099 bars at the library's minimum spacing (it clamped the lock's 4,000). The switch
+    // pins that VISIBLE width (StockChart reads the outgoing range, not the lock's width) with the FRONT's margin (its pass
+    // runs before the new axis is laid out), then the new chart's 300 px axis keeps the spacing: 3,100 x 300 / 310 - 1
     const h = await lockedReady(lock, 4000, 310)
     panes[1].m = { ...panes[1].m, plotWidthPx: 300 }
     act(() => { h.result.current.viewChanged(0) })
@@ -358,31 +363,32 @@ describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
     const f = panes[1].m.frame
     expect(panes[0].m.frame.fromRight - panes[0].m.frame.toRight).toBeCloseTo(3099, 6)
     expect(f.fromRight - f.toRight).toBeCloseTo(2999, 6)
-    expect(f.toRight).toBeCloseTo(-(3099 * Math.min(0.16, 34 / 300)), 6)
-    press(h, { tf: 'W' })
+    expect(f.toRight).toBeCloseTo(-(3099 * Math.min(0.16, 34 / 310)), 6)
+    press(h, { ...I, tf: '15' })
     expect(h.result.current.front).toBe(1)
   })
 
-  it('L3b the developing slot the hidden chart\'s timeframe reserves moves the pin by it (pinNewestRange `reserve`)', async () => {
+  it('L3b a developing-slot reserve (D/W/M behind the period developing) is refused and never prepared', async () => {
     const lock = LOCKS[0][1]
     for (const p of panes) { p.m = { ...meta(), pinReserve: 0, rows: 100000 }; p.viewDo = applying(p) }
     panes[0].m = lockedMeta(160, lock)
     panes[1].m = { ...panes[1].m, pinReserve: 1 }
-    const h = await ready()
+    const h = await ready(I)
     act(() => { h.result.current.viewChanged(0) })
     await idle()
-    expect(panes[1].m.frame.toRight).toBeCloseTo(-(1 + 160 * 0.05), 9)
-    expect(panes[1].m.frame.fromRight).toBeCloseTo(-(1 + 160 * 0.05) + 160, 9)
-    press(h, { tf: 'W' })
-    expect(h.result.current.front).toBe(1)
+    expect(panes[1].restored || 0, 'prepared under a reserve').toBe(0)
+    expect(db.tfViewParity(panes[0].m, { ...lockedMeta(160, lock), pinReserve: 1 }, CTX)).toBe('view-reserve')
+    expect(db.tfViewParity({ ...panes[0].m, pinReserve: 1 }, lockedMeta(160, lock), CTX)).toBe('view-reserve')
+    press(h, { ...I, tf: '15' })
+    expect(h.result.current.front).toBe(0)
   })
 
   it('L4 a tick after the preparation: refused (stale), the normal switch', async () => {
     const h = await lockedReady(LOCKS[0][1])
-    fresh('AAA', 'W')   // the store's AAA @ W moved on since the hidden chart reported
-    press(h, { tf: 'W' })
+    fresh('AAA', '15')   // the store's AAA @ 15 moved on since the hidden chart reported
+    press(h, { ...I, tf: '15' })
     expect(h.result.current.front).toBe(0)
-    expect(h.result.current.tfs[0]).toBe('W')
+    expect(h.result.current.tfs[0]).toBe('15')
     expect(db.doubleBufferStats().why.stale).toBe(1)
   })
 
@@ -398,11 +404,11 @@ describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
       ['view-short', { ...prepared, rows: 50 }],
       ['view-price', { ...prepared, priceAuto: false }],
     ]
-    for (const [why, m] of cases) expect(db.tfViewParity(panes[0].m, m, { tf: 'W' }), why).toBe(why)
-    expect(db.tfViewParity(panes[0].m, prepared, { tf: 'W' })).toBe('ok')
+    for (const [why, m] of cases) expect(db.tfViewParity(panes[0].m, m, CTX), why).toBe(why)
+    expect(db.tfViewParity(panes[0].m, prepared, CTX)).toBe('ok')
     // and the press refuses on one of them (the mirror is debounced: nothing re-prepares it within the press)
     panes[1].m = cases[2][1]
-    press(h, { tf: 'W' })
+    press(h, { ...I, tf: '15' })
     expect(h.result.current.front).toBe(0)
     expect(db.doubleBufferStats().why['view-frame']).toBe(1)
   })
@@ -412,38 +418,44 @@ describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
     const front = lockedMeta(160, lock)
     const shadow = lockedMeta(160, lock)
     const bare = { ...shadow, frame: { ...shadow.frame, locked: false, lock: null } }
-    expect(db.tfViewParity(front, shadow, { tf: 'W' })).toBe('ok')
-    expect(db.tfViewParity({ ...front, replayLock: { barsFromRight: 1, width: 160 } }, shadow, { tf: 'W' })).toBe('view-lock')
-    expect(db.tfViewParity(front, { ...shadow, replayLock: { barsFromRight: 1, width: 160 } }, { tf: 'W' })).toBe('view-lock')
-    expect(db.tfMirrorFrameFor({ ...front, anchor: { date: '2020-01-02', width: 160 } }, bare)).toBe(null)
-    expect(db.tfMirrorFrameFor({ ...front, replayLock: { barsFromRight: 1, width: 160 } }, bare)).toBe(null)
-    expect(db.tfMirrorFrameFor({ ...front, priceAuto: false }, bare)).toBe(null)
-    expect(db.tfMirrorFrameFor(front, bare)).toMatchObject({ locked: true, lock, replayLock: null })
+    expect(db.tfViewParity(front, shadow, CTX)).toBe('ok')
+    expect(db.tfViewParity({ ...front, replayLock: { barsFromRight: 1, width: 160 } }, shadow, CTX)).toBe('view-lock')
+    expect(db.tfViewParity(front, { ...shadow, replayLock: { barsFromRight: 1, width: 160 } }, CTX)).toBe('view-lock')
+    expect(db.tfMirrorFrameFor({ ...front, anchor: { date: '2020-01-02', width: 160 } }, bare, CTX)).toBe(null)
+    expect(db.tfMirrorFrameFor({ ...front, replayLock: { barsFromRight: 1, width: 160 } }, bare, CTX)).toBe(null)
+    expect(db.tfMirrorFrameFor({ ...front, priceAuto: false }, bare, CTX)).toBe(null)
+    expect(db.tfMirrorFrameFor(front, bare, CTX)).toMatchObject({ locked: true, lock, replayLock: null })
+    // D / W / M on either side: refused, never prepared ('view-dwm'); a timeframe unknown: likewise
+    for (const ctx of [{ tf: 'W', fromTf: 'D' }, { tf: 'D', fromTf: '5' }, { tf: '15', fromTf: 'M' }, { tf: '15', fromTf: null }]) {
+      expect(db.tfViewParity(front, shadow, ctx), JSON.stringify(ctx)).toBe('view-dwm')
+      expect(db.tfMirrorFrameFor(front, bare, ctx), JSON.stringify(ctx)).toBe(null)
+    }
+    expect(db.tfViewParity(front, shadow, { tf: '240', fromTf: '60' }), 'a custom intraday timeframe').toBe('ok')
   })
 
   it('L7 an UNLOCKED front is as before: a hidden chart holding a lock refuses, an unlocked one flips at the same width', () => {
-    expect(db.tfViewParity(meta(), { ...meta(), frame: { ...meta().frame, locked: true, lock: LOCKS[0][1] } }, { tf: 'W' })).toBe('view-lock')
-    expect(db.tfViewParity(meta(), meta(), { tf: 'W' })).toBe('ok')
-    expect(db.tfViewParity(meta(160), meta(80), { tf: 'W' })).toBe('view-zoom')
+    expect(db.tfViewParity(meta(), { ...meta(), frame: { ...meta().frame, locked: true, lock: LOCKS[0][1] } }, CTX)).toBe('view-lock')
+    expect(db.tfViewParity(meta(), meta(), CTX)).toBe('ok')
+    expect(db.tfViewParity(meta(160), meta(80), CTX)).toBe('view-zoom')
     // the unlocked path keeps the half-bar tolerance it had
-    expect(db.tfViewParity(meta(), { ...meta(), frame: { ...meta().frame, toRight: meta().frame.toRight + 0.3, fromRight: meta().frame.fromRight + 0.3 } }, { tf: 'W' })).toBe('ok')
-    expect(db.tfMirrorFrameFor(meta(), meta())).toBe(null)
+    expect(db.tfViewParity(meta(), { ...meta(), frame: { ...meta().frame, toRight: meta().frame.toRight + 0.3, fromRight: meta().frame.fromRight + 0.3 } }, CTX)).toBe('ok')
+    expect(db.tfMirrorFrameFor(meta(), meta(), CTX)).toBe(null)
   })
 
   it('L8 a hidden pane on ANOTHER symbol at another timeframe (the row ahead, not yet retargeted) is never given the timeframe pin', async () => {
     db.__resetRetargetLaneForTests()
     nf.publishScanNeighbors('AAA', ['BBB'], [])
     for (const p of panes) { p.m = { ...meta(), pinReserve: 0, rows: 100000 }; p.viewDo = applying(p) }
-    const h = mount()
-    report(h, 0, 'AAA', 'D')
+    const h = mount(I)
+    report(h, 0, 'AAA', '5')
     expect(h.result.current.syms).toEqual(['AAA', 'BBB'])
     db.requestRetarget({ another: 'widget' }, () => true)   // another widget's retarget holds the page's lane (400 ms)
-    press(h, { tf: 'W' })      // the normal switch; the hidden row's retarget to W waits in the lane
-    expect(h.result.current.tfs).toEqual(['W', 'D'])
+    press(h, { ...I, tf: '15' })      // the normal switch; the hidden row's retarget to W waits in the lane
+    expect(h.result.current.tfs).toEqual(['15', '5'])
     panes[0].m = lockedMeta(160, LOCKS[0][1])
     act(() => { h.result.current.viewChanged(0) })
     await act(async () => { await vi.advanceTimersByTimeAsync(200) })   // the mirror ran; the lane (400 ms) not yet released
-    expect(h.result.current.tfs, 'still the row at the old timeframe').toEqual(['W', 'D'])
-    expect(panes[1].restored || 0, 'BBB @ D given the front lock at the AAA @ W pin').toBe(0)
+    expect(h.result.current.tfs, 'still the row at the old timeframe').toEqual(['15', '5'])
+    expect(panes[1].restored || 0, 'BBB @ 5 given the front lock at the AAA @ 15 pin').toBe(0)
   })
 })

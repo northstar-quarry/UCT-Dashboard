@@ -14,15 +14,20 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
-const T = vi.hoisted(() => ({ ts: null, series: [], onBar: null, push: null }))
+// (R1/R2) the plot's width is the widget's (`baseW`) less the price axis (`axisOf(points)`: a test's labels per
+// timeframe); with `lag` the axis is laid out a frame AFTER the data changes, as the library lays out in its paint, so a
+// pass right after setData still reads the old width. A range wider than the plot holds at `minBarSpacing` is clamped
+// with its right edge kept, as the library clamps it.
+const T = vi.hoisted(() => ({ ts: null, series: [], onBar: null, push: null, baseW: 600, axisOf: null, lag: false }))
 vi.mock('lightweight-charts', async (importOriginal) => {
   const real = await importOriginal()
-  const W = 600
   const ts = {
     points: [], base: null, rightOffset: 0, barSpacing: 6, opts: { shiftVisibleRangeOnNewBar: true },
-    subs: new Set(),
+    subs: new Set(), W: 600,
   }
   T.ts = ts
+  const layout = () => { ts.W = T.baseW - (T.axisOf ? T.axisOf(ts.points.length) : 0) }
+  const relayout = () => { if (T.lag) setTimeout(layout, 16); else layout() }
   const isWs = (p) => p && p.open === undefined && p.value === undefined
   const recompute = () => {
     const oldPts = ts.points
@@ -30,7 +35,7 @@ vi.mock('lightweight-charts', async (importOriginal) => {
     const set = new Set()
     let newBase = null
     for (const s of T.series) for (const p of s.__data) set.add(p.time)
-    const pts = [...set].sort((a, b) => a - b)
+    const pts = [...set].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     for (const s of T.series) {
       for (let i = s.__data.length - 1; i >= 0; i--) {
         if (!isWs(s.__data[i])) { const ix = pts.indexOf(s.__data[i].time); if (newBase == null || ix > newBase) newBase = ix; break }
@@ -39,7 +44,7 @@ vi.mock('lightweight-charts', async (importOriginal) => {
     const same = oldPts.length === pts.length && oldPts.every((t, i) => t === pts[i])
     if (oldPts.length && pts.length && oldBase != null && newBase != null) {
       const to = oldBase + ts.rightOffset
-      const from = to - W / ts.barSpacing + 1
+      const from = to - ts.W / ts.barSpacing + 1
       const lastVisible = oldBase >= from && oldBase <= to
       const leftShift = pts[0] < oldPts[0]
       // LWC compares base INDEXES; with a prepend the old base moves right by the prepend count.
@@ -50,6 +55,7 @@ vi.mock('lightweight-charts', async (importOriginal) => {
     }
     ts.points = pts
     ts.base = newBase
+    relayout()
   }
   const makeSeries = (ctor, options) => {
     const s = {
@@ -80,13 +86,13 @@ vi.mock('lightweight-charts', async (importOriginal) => {
   const range = () => {
     if (ts.base == null) return null
     const to = ts.base + ts.rightOffset
-    return { from: to - W / ts.barSpacing + 1, to }
+    return { from: to - ts.W / ts.barSpacing + 1, to }
   }
   const timeScale = new Proxy({
     applyOptions: (o) => { Object.assign(ts.opts, o || {}); if (o && Number.isFinite(o.barSpacing)) ts.barSpacing = o.barSpacing },
     setVisibleLogicalRange: ({ from, to }) => {
       if (ts.base == null) return
-      ts.barSpacing = W / (to - from + 1)
+      ts.barSpacing = Math.max(ts.opts.minBarSpacing > 0 ? ts.opts.minBarSpacing : 0.5, ts.W / (to - from + 1))
       ts.rightOffset = to - ts.base
     },
     getVisibleLogicalRange: () => range(),
@@ -94,7 +100,7 @@ vi.mock('lightweight-charts', async (importOriginal) => {
     scrollToPosition: (p) => { ts.rightOffset = p }, scrollPosition: () => ts.rightOffset,
     timeToCoordinate: () => 0, coordinateToTime: () => null, logicalToCoordinate: () => 0, coordinateToLogical: () => 0,
     options: () => ({ ...ts.opts, barSpacing: ts.barSpacing, rightOffset: ts.rightOffset }),
-    width: () => W, height: () => 40,
+    width: () => ts.W, height: () => 40,
     barSpacing: () => ts.barSpacing,
   }, { get: (t, p) => (p in t ? t[p] : (typeof p === 'symbol' || p === 'then') ? undefined : () => undefined) })
   const chart = {
@@ -104,7 +110,7 @@ vi.mock('lightweight-charts', async (importOriginal) => {
     applyOptions: (o) => { if (o?.timeScale) Object.assign(ts.opts, o.timeScale) },
     priceScale: () => ({ applyOptions: () => {}, width: () => 0 }),
     timeScale: () => timeScale,
-    paneSize: () => ({ width: W, height: 300 }),
+    paneSize: () => ({ width: ts.W, height: 300 }),
     subscribeCrosshairMove: () => {}, unsubscribeCrosshairMove: () => {},
     subscribeClick: () => {}, unsubscribeClick: () => {}, subscribeDblClick: () => {}, unsubscribeDblClick: () => {},
     panes: () => [0, 1, 2, 3].map(() => ({
@@ -140,7 +146,7 @@ const clock = pinWallClock(NOW_ISO)
 afterAll(() => clock.restore())
 
 const { default: StockChart } = await import('./StockChart')
-const { memClear } = await import('../utils/barsMemCache')
+const { memPut, memClear } = await import('../utils/barsMemCache')
 const { bucketStartUnix } = await import('./chart/barTime')
 
 const et = (d, h, m) => Math.floor(Date.UTC(2026, 10, d, h + 5, m) / 1000)
@@ -173,15 +179,39 @@ function agg(bars, tf) {
 }
 const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
 
+// (R3) D and W rows of their own shape, each ending BEFORE the period now developing (Tue 11-10; the week of 11-02), so
+// each timeframe has a developing-slot reserve (StockChart _intradayLoadReserve: D counts the missing sessions, W one slot)
+function days(n = 300) {
+  const out = []
+  const end = Date.UTC(2026, 10, 10)
+  for (let i = n - 1; i >= 0; i--) {
+    const k = i % 17
+    out.push({ t: new Date(end - i * 86400000).toISOString().slice(0, 10), o: 50 + k * 0.1, h: 51 + k * 0.1, l: 49 + k * 0.05, c: 50.5 + k * 0.08, v: 1000 + k })
+  }
+  return out
+}
+function weeks(n = 120) {
+  const out = []
+  const end = Date.UTC(2026, 10, 2)   // a Monday: the week before this one
+  for (let i = n - 1; i >= 0; i--) {
+    const k = i % 11
+    out.push({ t: new Date(end - i * 7 * 86400000).toISOString().slice(0, 10), o: 50 + k * 0.2, h: 52 + k * 0.2, l: 48 + k * 0.1, c: 51 + k * 0.15, v: 5000 + k })
+  }
+  return out
+}
+let served = {}   // (R3) a test's own D / W rows, served as well as cached
+const rowsOf = (tf) => (served[tf] || (tf === 'D' ? days() : tf === 'W' ? weeks() : agg(truth1m(), tf)))
 function serve() {
   vi.stubGlobal('fetch', vi.fn((url) => {
     const u = String(url)
-    if (!u.includes('/api/bars/')) return Promise.resolve({ ok: true, status: 200, json: async () => ({}) })
+    const ok = (body) => { const r = { ok: true, status: 200, headers: { get: () => null }, json: async () => body }; r.clone = () => r; return r }
+    if (/\/api\/bars-history\//.test(u)) return Promise.resolve(ok({ ticker: 'SYN', tf: 'D', sealed: true, bars: days() }))
+    if (!u.includes('/api/bars/')) return Promise.resolve(ok({}))
     const m = u.match(/\/api\/bars\/([^?]+)\?tf=([^&]+)/)
     const since = (u.match(/[?&]since=(\d+)/) || [])[1]
-    const all = agg(truth1m(), m[2])
-    const body = since ? { ticker: 'SYN', tf: m[2], delta: true, bars: all.filter(b => b.t > Number(since)) } : { ticker: 'SYN', tf: m[2], bars: all }
-    return new Promise((res) => setTimeout(() => res({ ok: true, status: 200, json: async () => body }), 30))
+    const all = rowsOf(m[2])
+    const body = since && typeof all[0]?.t === 'number' ? { ticker: 'SYN', tf: m[2], delta: true, bars: all.filter(b => b.t > Number(since)) } : { ticker: 'SYN', tf: m[2], bars: all }
+    return new Promise((res) => setTimeout(() => res(ok(body)), 30))
   }))
 }
 
@@ -203,8 +233,12 @@ beforeEach(() => {
   T.push = null; T.onBar = null
   T.series.length = 0
   T.ts.points = []; T.ts.base = null; T.ts.rightOffset = 0; T.ts.barSpacing = 6
+  T.baseW = 600; T.axisOf = null; T.lag = false; T.ts.W = 600
+  served = {}
   localStorage.clear()
   try { localStorage.setItem('barspack.version', '2026-11-10') } catch { /* */ }
+  // the developing-slot reserve ON (it is a bucketed gate; R3 needs it, and every case is decided under one setting)
+  try { localStorage.setItem('uct.intradayLoadAnchor.enabled', '1') } catch { /* */ }
 })
 
 async function mount(tf, lock) {
@@ -218,26 +252,31 @@ async function mount(tf, lock) {
 }
 
 /** NORMAL: tf A under lock L, the member presses B. Returns the front's meta at A (what the press reads) and the result. */
-async function normalSwitch(A, B, L) {
+async function normalSwitch(A, B, L, { firstSeen = null } = {}) {
+  T.ts.W = T.baseW
   const c = await mount(A, L)
   const frontAtA = c.api().getDateMeta()
+  // (R1) the first frame the member SEES at B: the switch's pass on B's rows, the new axis laid out (`firstSeen(meta)`)
+  let seen = null
+  const id = firstSeen ? setInterval(() => { try { const m = c.api().getDateMeta(); if (!seen && m && m.frame && firstSeen(m)) seen = { view: viewOf(c.api()), data: seriesData() } } catch { /* mid-load */ } }, 1) : null
   c.view.rerender(c.el(B))
   await wait(600)
-  const out = { frontAtA, view: viewOf(c.api()), data: seriesData() }
+  if (id) clearInterval(id)
+  const out = { frontAtA, view: viewOf(c.api()), data: seriesData(), seen }
   cleanup()
   return out
 }
 /** FLIP: the hidden chart at B, prepared from the front's meta at A as the mirror prepares it. */
-async function preparedFlip(B, L, frontAtA) {
+async function preparedFlip(B, L, frontAtA, A) {
   T.series.length = 0
-  T.ts.points = []; T.ts.base = null
+  T.ts.points = []; T.ts.base = null; T.ts.W = T.baseW
   const c = await mount(B, L)
-  const f = tfMirrorFrameFor(frontAtA, c.api().getDateMeta())
+  const f = tfMirrorFrameFor(frontAtA, c.api().getDateMeta(), { tf: B, fromTf: A })
   if (f) act(() => { c.api().restoreView(f) })
   await wait(50)
-  const parity = tfViewParity(frontAtA, c.api().getDateMeta(), { tf: B })
+  const parity = tfViewParity(frontAtA, c.api().getDateMeta(), { tf: B, fromTf: A })
   const m = c.api().getDateMeta()
-  const out = { prepared: !!f, parity, short: m.frame.fromRight > m.rows - 1 + 0.5, view: viewOf(c.api()), data: seriesData() }
+  const out = { prepared: !!f, parity, short: m.frame.fromRight > m.rows - 1 + 0.5, view: viewOf(c.api()), data: seriesData(), reserve: m.pinReserve, meta: m }
   cleanup()
   return out
 }
@@ -259,7 +298,7 @@ describe('T1 the locked timeframe flip equals the normal switch (real StockChart
         const normal = await normalSwitch(A, B, L)
         expect(normal.frontAtA.frame.locked, 'the front holds the lock at A').toBe(true)
         expect(normal.view.lock, 'the normal switch keeps the lock it held').toEqual(normal.frontAtA.frame.lock)
-        const flip = await preparedFlip(B, L, normal.frontAtA)
+        const flip = await preparedFlip(B, L, normal.frontAtA, A)
         // a frame reaching past the hidden chart's rows is refused for a timeframe press (useDoubleBuffer.tfFlip T5e): the
         // press then takes the normal switch; the prepared frame must still be the switch's
         expect(flip.parity, 'the prepared hidden chart passes the flip view check').toBe(flip.short ? 'view-short' : 'ok')
@@ -273,4 +312,129 @@ describe('T1 the locked timeframe flip equals the normal switch (real StockChart
   it('CONTROL: most cases flip (a rail where every case refused would prove nothing)', () => {
     expect(flippable).toBeGreaterThanOrEqual(10)
   })
+})
+
+// ─── (review of #3348) THE AXIS, THE CLAMP, THE RESERVE, THE PRESS BACK ──────────────────────────────────────────
+const caseOf = async (A, B, L) => {
+  const normal = await normalSwitch(A, B, L)
+  const flip = await preparedFlip(B, L, normal.frontAtA, A)
+  return { normal, flip }
+}
+const expectEqual = ({ normal, flip }) => {
+  expect(flip.parity, 'the prepared hidden chart passes the flip view check').toBe(flip.short ? 'view-short' : 'ok')
+  expect({ fromRight: flip.view.fromRight, toRight: flip.view.toRight }, 'the visible range').toEqual({ fromRight: normal.view.fromRight, toRight: normal.view.toRight })
+  expect({ locked: flip.view.locked, lock: flip.view.lock }, 'the locks').toEqual({ locked: normal.view.locked, lock: normal.view.lock })
+  expect(flip.data, 'every series\' values').toEqual(normal.data)
+}
+
+describe('R1 the price axis is another width at each timeframe (56 vs 62 px), laid out a frame after the data', () => {
+  // ⛔ What the normal switch does here, measured on this component: its pass pins on the FRONT's plot width (the new axis
+  // is laid out after it), then the layout keeps the bar spacing and the right edge. That is the first frame at B. A
+  // LATER settling commit (a network answer, a metadata answer, while the switch still settles) re-pins it on the new
+  // width: a move of a fraction of a bar the normal switch makes after its first frame. The flip shows the first frame.
+  for (const [A, B] of [['1', '5'], ['5', '1']]) {
+    for (const L of [{ anchorFrac: 0.9, width: 60, tf: A, top: null, bottom: null }, { anchorFrac: 0.95, width: 40, tf: null, top: null, bottom: null }]) {
+      it(`${A} -> ${B}, the lock ${L.tf == null ? 'untagged' : 'tagged ' + L.tf}`, async () => {
+        T.lag = true
+        T.axisOf = (n) => (n > 300 ? 56 : 62)   // the 1m chart's 588 rows, the 5m chart's 118
+        const wB = 600 - (B === '1' ? 56 : 62)
+        const rowsB = rowsOf(B).length
+        const normal = await normalSwitch(A, B, L, { firstSeen: (m) => m.plotWidthPx === wB && m.rows === rowsB })
+        expect(normal.frontAtA.plotWidthPx, 'the front measured its own axis').toBe(600 - (A === '1' ? 56 : 62))
+        expect(normal.seen, 'the first frame at B was sampled').toBeTruthy()
+        const flip = await preparedFlip(B, L, normal.frontAtA, A)
+        expect(flip.meta.plotWidthPx, 'the hidden chart measured its own axis').toBe(wB)
+        expect(flip.parity).toBe('ok')
+        // (to the rail's 3-decimal rounding: 0.001 bar)
+        expect(Math.abs(flip.view.fromRight - normal.seen.view.fromRight), 'the visible range: the switch\'s first frame (left)').toBeLessThanOrEqual(0.0015)
+        expect(Math.abs(flip.view.toRight - normal.seen.view.toRight), 'the visible range: the switch\'s first frame (right)').toBeLessThanOrEqual(0.0015)
+        expect({ locked: flip.view.locked, lock: flip.view.lock }, 'the locks').toEqual({ locked: normal.view.locked, lock: normal.view.lock })
+        expect(flip.data, 'every series\' values').toEqual(normal.data)
+        // the normal switch's own later re-pin (if any) is under a bar
+        expect(Math.abs(normal.view.fromRight - normal.seen.view.fromRight)).toBeLessThan(1)
+        expect(Math.abs(normal.view.toRight - normal.seen.view.toRight)).toBeLessThan(1)
+      }, 20000)
+    }
+  }
+})
+
+describe('R2 a narrow plot: the lock is wider than the axis holds (the library clamps, the right edge kept)', () => {
+  for (const [A, B] of [['1', '5'], ['5', '1']]) {
+    it(`${A} -> ${B} on a 40 px plot (399 bars at the minimum spacing) under a 500-bar lock`, async () => {
+      T.baseW = 40
+      const L = { anchorFrac: 0.97, width: 500, tf: A, top: null, bottom: null }
+      const c = await caseOf(A, B, L)
+      if (A === '1') expect(c.normal.frontAtA.frame.fromRight - c.normal.frontAtA.frame.toRight, 'the front itself is clamped').toBeCloseTo(399, 3)
+      expect(c.normal.view.fromRight - c.normal.view.toRight, 'the switch is clamped').toBeLessThanOrEqual(399 + 1e-6)
+      expectEqual(c)
+    }, 20000)
+  }
+})
+
+describe('R3 D and W: refused, never prepared (the normal switch draws them)', () => {
+  // the rows both paths hold (a flip needs the store's very bars: one set for both)
+  const seed = (d, w) => { served = { D: d, W: w }; memPut('SYN', 'D', d, { savedAt: Date.now() }); memPut('SYN', 'W', w, { savedAt: Date.now() }) }
+  // ⛔ MEASURED HERE FIRST (then refused): D -> W with a developing-slot reserve, the normal switch pinned while its rows
+  // had none and kept that right edge as they gained one (a bar from the pin `pinReserve` gives); with NO reserve it
+  // still landed a bar right of the pin (W painted before this week's bar, which then REPLACED the seeded whitespace
+  // slot: no index shift). D / W / M frame by the order their rows arrive in: the locked timeframe flip is intraday only.
+  // (W -> D is refused by the same rule; this stand-in does not frame a D chart mounted after a W one, so it is ruled in
+  // useDoubleBuffer.tfFlip L6, where D / W / M on either side refuses)
+  for (const [A, B, d, w, why] of [
+    ['D', 'W', () => days(), () => weeks(), 'with a developing-slot reserve'],
+    ['D', 'W', () => [...days(), { t: '2026-11-11', o: 50.2, h: 51.1, l: 49.7, c: 50.6, v: 900 }], () => [...weeks(), { t: '2026-11-09', o: 50.4, h: 52.3, l: 48.6, c: 51.2, v: 4000 }], 'with none'],
+  ]) {
+    it(`${A} -> ${B} ${why}`, async () => {
+      seed(d(), w())
+      const L = { anchorFrac: 0.9, width: 60, tf: A, top: null, bottom: null }
+      const front = await mount(A, L)
+      const frontAtA = front.api().getDateMeta()
+      expect(frontAtA && frontAtA.frame, `the ${A} front framed`).toBeTruthy()
+      cleanup()
+      T.series.length = 0; T.ts.points = []; T.ts.base = null
+      const hidden = await mount(B, L)
+      const m = hidden.api().getDateMeta()
+      expect(m && m.frame, `the hidden ${B} chart framed`).toBeTruthy()
+      if (why === 'with a developing-slot reserve') expect(m.pinReserve, `${B} reserves a developing slot`).toBeGreaterThan(0)
+      else expect(m.pinReserve, `${B} reserves none`).toBe(0)
+      expect(tfMirrorFrameFor(frontAtA, m, { tf: B, fromTf: A }), 'prepared').toBe(null)
+      expect(tfViewParity(frontAtA, m, { tf: B, fromTf: A })).toBe('view-dwm')
+      cleanup()
+    }, 20000)
+  }
+})
+
+describe('R4 a press straight back (A -> B by the flip, then B -> A at once)', () => {
+  for (const [A, B] of [['1', '5'], ['5', '1'], ['5', '15']]) {
+    it(`${A} -> ${B} -> ${A}`, async () => {
+      const L = { anchorFrac: 0.9, width: 60, tf: A, top: null, bottom: null }
+      // NORMAL: the same chart A -> B -> A
+      const c = await mount(A, L)
+      const frontAtA = c.api().getDateMeta()
+      c.view.rerender(c.el(B))
+      await wait(600)
+      c.view.rerender(c.el(A))
+      await wait(600)
+      const normal = { view: viewOf(c.api()), data: seriesData() }
+      cleanup()
+      // FLIP: the prepared B chart is the front now (its meta is what the press back reads) ...
+      const flipped = await preparedFlip(B, L, frontAtA, A)
+      expect(flipped.parity).toBe(flipped.short ? 'view-short' : 'ok')
+      // ... and the old front, still at A exactly as it was before the first press, is the hidden pane it reads
+      T.series.length = 0; T.ts.points = []; T.ts.base = null
+      const old = await mount(A, L)
+      const atOnce = tfViewParity(flipped.meta, old.api().getDateMeta(), { tf: A, fromTf: B })
+      if (atOnce === 'ok') expect(viewOf(old.api()), 'an unprepared old front that flips shows the normal frame').toEqual(normal.view)
+      else expect(['view-frame', 'view-short'], 'refused: the press back takes the normal switch').toContain(atOnce)
+      // once its mirror ran (the idle after the flip): exactly the normal path's A
+      const f = tfMirrorFrameFor(flipped.meta, old.api().getDateMeta(), { tf: A, fromTf: B })
+      if (f) act(() => { old.api().restoreView(f) })
+      await wait(50)
+      const m = old.api().getDateMeta()
+      expect(tfViewParity(flipped.meta, m, { tf: A, fromTf: B })).toBe(m.frame.fromRight > m.rows - 1 + 0.5 ? 'view-short' : 'ok')
+      expect(viewOf(old.api()), 'the press back shows the normal A -> B -> A frame and lock').toEqual(normal.view)
+      expect(seriesData(), 'every series\' values').toEqual(normal.data)
+      cleanup()
+    }, 30000)
+  }
 })

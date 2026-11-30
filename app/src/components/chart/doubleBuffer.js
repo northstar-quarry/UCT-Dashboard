@@ -137,7 +137,7 @@ export function __setThirdLayerForTests(v) { _third = v === null || v === undefi
  *  the chart still holds the very lock it held. A hidden chart is alike when it holds the SAME lock (sameLocks) and sits
  *  at that pin (tfPinFrameFor), its rows covering it (lockedTfParity). */
 export function tfViewParity(front, shadow, ctx = {}) {
-  if (lockedTfPress(front, shadow)) return lockedTfParity(front, shadow)
+  if (lockedTfPress(front, shadow)) return lockedTfParity(front, shadow, ctx)
   // ONE check: a lock only the front holds is refused by viewParity's own sameLocks; one only the hidden chart holds (a
   // stale lock its mount read from the shared key) is not what the front would hold after the switch: refused here
   if (shadow && shadow.frame && (lockOf(shadow) || shadow.replayLock)) return 'view-lock'
@@ -151,7 +151,7 @@ function lockedTfPress(front, shadow) {
  * (T1) THE FRAME A TIMEFRAME SWITCH GIVES THE HIDDEN CHART'S timeframe ({fromRight, toRight}), the front holding a view
  * lock: StockChart's `tfChanged` arm, `pinNewestRange(lastIdx, w, plotWidthPx, reserve)` with `w` the front's visible
  * width (the outgoing range: setData keeps it numerically), on the hidden chart's own axis (its plot width sets the
- * margin, its `pinReserve` the developing slots: the same symbol, timeframe and bars the switch would draw), clamped as
+ * margin; no developing-slot reserve, which lockedTfParity refuses: see there), clamped as
  * the library clamps a range wider than the axis holds (lockFrameOnAxis: the right edge kept). null when the pin cannot be
  * known (no plot width, no reserve, no width).
  */
@@ -159,21 +159,38 @@ export function tfPinFrameFor(front, shadow) {
   if (!front || !front.frame || !shadow || !shadow.frame) return null
   const w = spanOf(front.frame)
   if (!(w > 0)) return null
-  const g = gapFracOf(shadow.plotWidthPx)
-  const own = Number.isFinite(shadow.pinReserve) ? Math.max(0, shadow.pinReserve) : null
-  if (g == null || own == null) return null
-  const toRight = -(own + w * g)
-  return lockFrameOnAxis({ fromRight: toRight + w, toRight }, shadow.plotWidthPx)
+  // ⭐ (review of #3348, R1) THE WIDTH THE SWITCH READS IS THE FRONT'S: its pass pins right after setData, before the
+  // library lays out the new timeframe's price axis, so the margin is the FRONT plot's (front.plotWidthPx). The layout
+  // then gives the plot the new axis's width with the bar spacing and the right edge kept: the bars across scale by the
+  // two plot widths (the library's range is `width / barSpacing` bars, its left edge `+ 1`). Alike axes: the plain pin.
+  const pf = front.plotWidthPx, ps = shadow.plotWidthPx
+  const g = gapFracOf(pf)
+  if (g == null || !Number.isFinite(shadow.pinReserve) || !(ps > 0)) return null
+  const toRight = -(w * g)
+  const span = (w + 1) * (ps / pf) - 1
+  return lockFrameOnAxis({ fromRight: toRight + span, toRight }, ps)
 }
 /** (T1) How far the hidden chart may sit from the switch's pin, in bars: float noise only. (The symbol path's half bar let
  *  an untagged lock's own frame, 0.27 bars off the pin, pass as prepared: StockChart.tfFlipLockedParity.test.jsx.) */
 export const TF_FRAME_EPS = 0.01
 const atFrame = (m, want) => Math.abs(m.frame.fromRight - want.fromRight) <= TF_FRAME_EPS && Math.abs(m.frame.toRight - want.toRight) <= TF_FRAME_EPS
-function lockedTfParity(front, shadow) {
+/** (review of #3348, R3) The locked timeframe flip is proved between INTRADAY timeframes only (custom ones included): both
+ *  known, neither D / W / M. On D / W / M the chart seeds a whitespace slot for the developing period that the developing
+ *  bar later REPLACES (StockChart _developingBarISO), and the normal switch's frame there depends on the order its rows
+ *  arrived in (measured, StockChart.tfFlipLockedParity R3: a bar to the right of the pin, with no reserve at all). */
+const DWM = new Set(['D', 'W', 'M'])
+const intradayPair = (ctx) => ctx && ctx.tf != null && ctx.fromTf != null && !DWM.has(String(ctx.tf)) && !DWM.has(String(ctx.fromTf))
+function lockedTfParity(front, shadow, ctx = {}) {
   const b = viewBlocked(front) || viewBlocked(shadow)
   if (b) return b
   // the lock the front keeps through the switch is the lock the shown chart must hold after the flip
   if (!sameLocks(front, shadow)) return 'view-lock'
+  // ⛔ (review of #3348, R3) A DEVELOPING-SLOT RESERVE (D/W/M behind the period now developing; intraday never has one) is
+  // REFUSED. Measured on the real component (StockChart.tfFlipLockedParity R3, D -> W): the normal switch's frame is not
+  // a function of the rows it ends on there (it pinned while the rows had no reserve and kept that right edge as they
+  // gained one: one bar from the pin the hidden chart's `pinReserve` gives). Not proved, so never flipped.
+  if (!intradayPair(ctx)) return 'view-dwm'
+  if (shadow.pinReserve > 0 || front.pinReserve > 0) return 'view-reserve'
   const want = tfPinFrameFor(front, shadow)
   if (!want) return 'view-unknown'
   if (!atFrame(shadow, want)) return 'view-frame'
@@ -186,9 +203,10 @@ function lockedTfParity(front, shadow) {
  * (tfPinFrameFor). null when it is already there, or nothing may be mirrored (no lock, a replay lock, a date, a hand-set
  * price scale, a running replay, the pin unknown).
  */
-export function tfMirrorFrameFor(front, shadow) {
+export function tfMirrorFrameFor(front, shadow, ctx = {}) {
   if (viewBlocked(front) || viewBlocked(shadow)) return null
   if (!lockedTfPress(front, shadow)) return null
+  if (!intradayPair(ctx) || shadow.pinReserve > 0 || front.pinReserve > 0) return null   // refused (lockedTfParity): nothing to prepare
   const want = tfPinFrameFor(front, shadow)
   if (!want) return null
   if (sameLocks(front, shadow) && atFrame(shadow, want)) return null
