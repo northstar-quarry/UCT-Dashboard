@@ -1284,16 +1284,29 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // virtualized list is nudged fully into view a frame later, as a list rendered outright is. Its own ref, because
   // ScanRows' effect (which runs first) clears clickSelectRef.
   const clickNudgeRef = useRef(null)
-  const { sym: hubSym, setSym: setHubSym, tf: hubTf, tfs: hubTfs, group: hubGroup } = useChartsSym()
+  const { sym: hubSym, setSym: setHubSym, tf: hubTf, tfs: hubTfs, group: hubGroup, syncSym: hubSyncs = false } = useChartsSym()
   const hubGroupRef = useRef(hubGroup)
   const _urgentRef = useRef(null)   // (review of #3024) this list's urgent rows: its own owner (listUrgentWarm)
   if (_urgentRef.current === null) _urgentRef.current = createListUrgentWarm()
   // (review of #3064) unmounted: this list's families give up their urgent rows (its own only)
   useEffect(() => () => { releaseUrgent(_urgentRef.current, URGENT_WARM) }, [])
   hubGroupRef.current = hubGroup
+  // ⚡ (2026-11-30, the 40 ms flip program) THE LINKED SYMBOL SELECTS ITS ROW IN THE SAME RENDER, not in an effect after it.
+  // An effect's setState is a second render and a second commit of this whole page: the React profile build
+  // (lib/reactProfHook.js) measured 2.1 Watchlists renders per arrow flip on /charts, one for the group symbol (a store,
+  // rendered blocking) and one for the selection. Adjusting state during render re-runs only this body before the
+  // commit: one commit with the highlight already on the new row. Same rule as before: a new hub symbol is selected,
+  // whatever `selectedSym` is now (it is not a dependency, so a row picked here is never undone by an old hub symbol).
+  const [seenHubSym, setSeenHubSym] = useState(hubSym)
+  if (hubSym !== seenHubSym) {
+    setSeenHubSym(hubSym)
+    if (hubSym && hubSym !== selectedSym) setSelectedSym(hubSym)
+  }
+  // ...but the MOUNT's hub symbol is still selected in an effect, one commit after the list first renders: the selection
+  // scroll (below) then finds its row mounted (a review returning deep in the list: Watchlists.reviewreturn)
   useEffect(() => {
     if (hubSym && hubSym !== selectedSym) setSelectedSym(hubSym)
-  }, [hubSym]) // intentionally do NOT depend on selectedSym (avoid feedback loop)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- the mount's symbol only; later ones are adjusted in render
 
   // Group mode: member sym → its group name (UPPERCASE, matching scanGroups keys + row syms).
   const memberToGroup = useMemo(() => {
@@ -2231,8 +2244,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         // there from drawing every row is the handoff's settle rule (useSymbolHandoff), and the board's
         // setGroupSym decides the switch in this press (hooks/handoffGroups.js): one render, one frame.
         navPendingRef.current = { sym: nextSym, base: selectedSym }
+        // ⚡ (2026-11-30, the 40 ms flip program) ...EXCEPT THE ROW ITSELF WHERE THE HUB IS A STORE (`syncSym`: the /charts
+        // board). That hub renders blocking whatever this press asks, so a selection left in the transition was a
+        // SECOND render and commit of this whole page per press, the first one still showing the old row (profiled:
+        // 2.1 renders a flip). Set outside it, the row lands in the same blocking render as the symbol.
+        if (hubSyncs && nextSym !== selectedSym) setSelectedSym(nextSym)
         startTransition(() => {
-          if (nextSym !== selectedSym) setSelectedSym(nextSym)
+          if (!hubSyncs && nextSym !== selectedSym) setSelectedSym(nextSym)
           setHubSym(nextSym)   // always re-assert so this widget wins the color group
         })
       }
@@ -2256,7 +2274,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       toggleFlag(selectedSym)
       setFlagToast(willFlag ? 'added' : 'removed')
     }
-  }, [visibleSymsFlat, selectedSym, flagged, toggleFlag, setHubSym, layerBoard])
+  }, [visibleSymsFlat, selectedSym, hubSyncs, flagged, toggleFlag, setHubSym, layerBoard])
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown)
