@@ -56,6 +56,8 @@ export default function ChartIdentityRow({
   searchRef,
   sym,
   displayLabel,
+  // (2026-11-29) the company name's room is reserved for this symbol (its name was pending at the first render)
+  reserveName = false,
   labelColor = null,
   defaultLabelColor = null,   // the built-in title ink when no colour is saved; never marks the label "custom"
   logoSym = null,
@@ -161,6 +163,7 @@ export default function ChartIdentityRow({
             hideIcon
             fullLabel
             splitLabel={!!dragHandleClass}
+            reserveName={reserveName || false}
             logoSym={logoSym}
             brandLogo={brandLogo}
             displayLabel={displayLabel}

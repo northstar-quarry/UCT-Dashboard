@@ -76,7 +76,7 @@ const { USER_LISTS_URL } = await import('../hooks/useUserTickerSet')
 const rows = () => [...document.querySelectorAll('[data-watch-sym]')].map((e) => e.getAttribute('data-watch-sym'))
 // the member's list OF LISTS with items (not one list, not the public / prebuilt directories, not a slim count read)
 const fullListsKeys = () => [...new Set(seen.keys.filter((k) => typeof k === 'string'
-  && (k === '/api/watchlists' || k.startsWith('/api/watchlists?')) && !/[?&]include_items=(0|false)/.test(k)))]
+  && (k === '/api/watchlists' || k.startsWith('/api/watchlists?')) && !/[?&]include_items=(0|false)\b/.test(k)))]
 
 beforeEach(() => {
   localStorage.clear(); seen.keys = []; seen.role = 'user'; seen.listsBody = [WL]; live.prices = {}; live.loading = true
