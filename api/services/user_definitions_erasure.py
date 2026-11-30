@@ -80,6 +80,10 @@ MEMBER_TABLES = (
     # (`definition_recheck.py`). Keyed by their user_id and derived from their versions, so they leave with them.
     "definition_recheck_prints",
     "definition_recheck_changes",
+    # G15: the signals the member marked "find more like this" and each one's newest nightly list
+    # (`definition_find_more.py`). Keyed by their user_id, so they leave with them.
+    "definition_find_more_marks",
+    "definition_find_more_lists",
     # ⭐ H13 -- the member's comments on bars of indicators (`definition_bar_comments.py`). Their own comments go
     # by their user_id; every comment on a thread THEY authored goes too (`THREAD_TABLES`, below).
     "definition_bar_comments",

@@ -235,16 +235,29 @@ def house_column(address: str, sym: str, *, now: float, reader: BarsReader) -> d
     return cell_of(col, closed[-1].get("t"), signal=plot["signal"])
 
 
-def user_columns(row: Mapping[str, Any], outputs: Sequence[str], sym: str, *, now: float,
-                 reader: BarsReader) -> Dict[str, dict]:
-    """Every asked output of one member definition on ``sym``: ONE server-lane computation for all of them."""
-    from api.services import definition_recheck as dr
+def bars_wanted(row: Mapping[str, Any], output: str, sym: str) -> int:
+    """How many daily bars one output of a member definition reads (the alert lane's own derivation)."""
     from api.services import indicator_alert_evaluator as ev
-    definition = row.get("definition") or {}
-    def_id = str(row.get("def_id"))
-    want = ev.bars_needed_for_alert({"indicator": f"{def_id}.{outputs[0]}", "user_id": row.get("user_id"),
+    return ev.bars_needed_for_alert({"indicator": f"{row.get('def_id')}.{output}", "user_id": row.get("user_id"),
                                      "def_version": row.get("version"), "sym": sym, "tf": TF})
+
+
+def user_columns(row: Mapping[str, Any], outputs: Sequence[str], sym: str, *, now: float,
+                 reader: BarsReader, want: Optional[int] = None,
+                 keep: Optional[dict] = None) -> Dict[str, dict]:
+    """Every asked output of one member definition on ``sym``: ONE server-lane computation for all of them.
+
+    ``want`` (G15): the bars to read, when the caller derived it once for a whole universe (``bars_wanted``).
+    ``keep`` (G15): handed a dict, it receives the closed bars (``closed``) and the computed columns (``columns``),
+    so a caller that needs the whole column (the nightly "find more like this") reads THIS computation, never a
+    second one."""
+    from api.services import definition_recheck as dr
+    definition = row.get("definition") or {}
+    if want is None:
+        want = bars_wanted(row, outputs[0], sym)
     closed = closed_bars(sym, want, now, reader)
+    if keep is not None:
+        keep["closed"] = closed
     if not closed:
         return {o: refused(R_NO_BARS, f"this server holds no closed daily bars for {sym}") for o in outputs}
     late = late_sentence(closed, now)
@@ -260,6 +273,8 @@ def user_columns(row: Mapping[str, Any], outputs: Sequence[str], sym: str, *, no
                 skipped[name] = why
         if not skipped:
             return {o: refused(R_NOT_COMPUTABLE, exc.sentence) for o in outputs}
+    if keep is not None:
+        keep["columns"] = cols
     out: Dict[str, dict] = {}
     for o in outputs:
         if o in cols:

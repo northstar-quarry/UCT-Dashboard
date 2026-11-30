@@ -4260,6 +4260,20 @@ def register_indicator_recheck_job(scheduler):
     return True
 
 
+def register_indicator_find_more_job(scheduler):
+    """G15: "find more like this" (`definition_find_more.run_scheduled`), 02:15 ET daily: each marked signal run
+    over the scan universe for the last closed session, on this pod's scheduler beside the scan sweep and H8 (where
+    scans run today). After the evening bar fills, finished before H8 at 02:40 (a 900 s budget). Registered
+    unconditionally; the switch (`INDICATOR_FIND_MORE_ENABLED`, default ON) is read per run. Returns True."""
+    from apscheduler.triggers.cron import CronTrigger
+    from api.services import definition_find_more
+
+    scheduler.add_job(definition_find_more.run_scheduled, trigger=CronTrigger(hour=2, minute=15, timezone=_ET),
+                      id="indicator_find_more", max_instances=1, replace_existing=True, coalesce=True,
+                      misfire_grace_time=3600)
+    return True
+
+
 def register_logo_miss_retry_job(scheduler):
     """Register the daily ticker-logo miss-retry pass (03:25 ET).
 
@@ -9102,6 +9116,12 @@ async def lifespan(app: FastAPI):
             register_indicator_recheck_job(_scheduler)
         except Exception as e:
             print(f"[scheduler] indicator recheck registration error: {e}")
+
+        # -- G15: "find more like this", each marked signal over the scan universe (02:15 ET) --
+        try:
+            register_indicator_find_more_job(_scheduler)
+        except Exception as e:
+            print(f"[scheduler] indicator find-more registration error: {e}")
 
         # -- Ticker logo miss-retry (2026-08-05 cache-poison sweep) ----------
         try:

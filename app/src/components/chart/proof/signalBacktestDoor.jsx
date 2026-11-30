@@ -5,6 +5,8 @@
 import { lazy, Suspense } from 'react'
 
 const SignalBacktest = lazy(() => import('./SignalBacktest'))
+// G15 - "find more like this" (`FindMoreLikeThis.jsx`), lazily, in this same door (one module fewer on first open).
+const FindMoreLikeThis = lazy(() => import('./FindMoreLikeThis'))
 
 /** The G7 panel, lazily. Nothing without a definition. */
 export function LazySignalBacktest(props) {
@@ -12,6 +14,16 @@ export function LazySignalBacktest(props) {
   return (
     <Suspense fallback={null}>
       <SignalBacktest {...props} />
+    </Suspense>
+  )
+}
+
+/** The G15 panel, lazily. Nothing for a house or built-in indicator (only a saved one's `u_<12 hex>` id). */
+export function LazyFindMore({ defId }) {
+  if (!/^u_[0-9a-f]{12}$/.test(String(defId || ''))) return null
+  return (
+    <Suspense fallback={null}>
+      <FindMoreLikeThis defId={defId} />
     </Suspense>
   )
 }
