@@ -154,6 +154,43 @@ def test_yahoo_padding_no_trade_flat_v0_bars_are_dropped_at_every_tf(monkeypatch
     assert int(t0.timestamp()) in got
 
 
+def _yf_df(times, rows):
+    import pandas as pd
+    idx = pd.DatetimeIndex([pd.Timestamp(t, tz=ET) for t in times])
+    return pd.DataFrame({"Open": [r[0] for r in rows], "High": [r[1] for r in rows], "Low": [r[2] for r in rows],
+                         "Close": [r[3] for r in rows], "Volume": [r[4] for r in rows]}, index=idx)
+
+
+def test_F2_a_flat_v0_bar_at_ANOTHER_price_than_the_previous_close_is_kept(monkeypatch):
+    df = _yf_df(["2026-11-06 16:00", "2026-11-06 16:05"], [(1.0, 2.0, 0.5, 1.5, 10), (1.7, 1.7, 1.7, 1.7, 0)])
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda sym, **kw: df)
+    out = bars_fetch._fetch_intraday_yfinance("ABC", "5", 100)
+    assert _et(2026, 11, 6, 16, 5) in {b["t"] for b in out}
+
+
+def test_F1_a_pad_inside_regular_hours_is_kept(monkeypatch):
+    df = _yf_df(["2026-11-06 11:00", "2026-11-06 11:05"], [(1.0, 2.0, 0.5, 1.5, 10), (1.5, 1.5, 1.5, 1.5, 0)])
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda sym, **kw: df)
+    out = bars_fetch._fetch_intraday_yfinance("ABC", "5", 100)
+    assert _et(2026, 11, 6, 11, 5) in {b["t"] for b in out}
+
+
+@pytest.mark.parametrize("sym", ["^VIX", "VIX", "^GSPC", "BTC"])
+def test_F1_an_index_or_crypto_flat_v0_bar_is_kept(monkeypatch, sym):
+    """Yahoo is the primary source there and reports Volume 0 on every row: a quiet real bar is flat at v=0."""
+    df = _yf_df(["2026-11-06 16:00", "2026-11-06 16:01"], [(20.0, 20.5, 19.9, 20.1, 0), (20.1, 20.1, 20.1, 20.1, 0)])
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda s, **kw: df)
+    out = bars_fetch._fetch_intraday_yfinance(sym, "1", 100)
+    assert _et(2026, 11, 6, 16, 1) in {b["t"] for b in out}
+
+
+def test_F1_a_payload_with_no_volume_anywhere_keeps_its_flat_bars(monkeypatch):
+    df = _yf_df(["2026-11-06 16:00", "2026-11-06 16:05"], [(1.0, 2.0, 0.5, 1.5, 0), (1.5, 1.5, 1.5, 1.5, 0)])
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda sym, **kw: df)
+    out = bars_fetch._fetch_intraday_yfinance("ABC", "5", 100)
+    assert _et(2026, 11, 6, 16, 5) in {b["t"] for b in out}
+
+
 # ── 2. the write door ────────────────────────────────────────────────────────
 
 def test_put_bars_never_stores_an_off_grid_row(store):
