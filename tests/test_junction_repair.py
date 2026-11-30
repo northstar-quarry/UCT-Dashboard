@@ -207,3 +207,10 @@ def test_a_listed_split_with_ratio_0_is_skipped_by_the_junction_factors(monkeypa
     monkeypatch.setattr(san, "_meta_cached", lambda s: {"splits": [("2026-01-01", 0.0), ("2026-02-01", 2.0)]})
     facs = jr._split_factors("ZZZ")
     assert 0.0 not in facs and 2.0 in facs and 0.5 in facs
+
+
+def test_a_listed_split_with_an_infinite_ratio_is_skipped(monkeypatch):
+    from api.services import bars_sanitize as san
+    monkeypatch.setattr(san, "_meta_cached", lambda s: {"splits": [("2026-01-01", float("inf")), ("2026-02-01", 2.0)]})
+    facs = jr._split_factors("ZZZ")
+    assert all(f == f and f not in (float("inf"), 0.0) for f in facs) and 2.0 in facs

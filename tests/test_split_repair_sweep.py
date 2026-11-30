@@ -476,3 +476,46 @@ def test_J1_factor_between_rule():
     assert srs._factor_between(0.8, [("2026-01-01", 1.25)])           # 1/1.25 = 0.8: at q
     assert srs._factor_between(0.85, [("2026-01-01", 1.1)])           # 1/1.1 = 0.909 lies between 0.85 and 1
     assert not srs._factor_between(1.003, [("2026-01-01", 4.0)])      # continuous, no factor between
+
+
+def test_W_is_rebuilt_from_the_repaired_daily_a_mixed_split_week_and_a_stale_week_end_on_the_vendors(store, leader):
+    from api.services import bars_fetch
+    days = _days(120)
+    truth = _truth(days)
+    split = days[92].isoformat()                                 # a mid-week split: its week mixes the two bases
+    raw = _raw(truth, split, 4.0)
+    _store("WRB", raw)
+    stored_w = [dict(p) for p in bars_fetch._resample_weekly_iso(raw, "WRB")]
+    k_stale = len(stored_w) - 3
+    stored_w[k_stale] = dict(stored_w[k_stale], c=stored_w[k_stale]["o"], v=int(stored_w[k_stale]["v"]) // 5)
+    bs.put_bars("WRB", "W", stored_w, date_tf=True)
+    want = {_ymd(p["t"]): p for p in bars_fetch._resample_weekly_iso(truth, "WRB")}
+    vweeks = {}
+    for k, p in want.items():                                    # the vendor's adjusted week, keyed on its Monday
+        from datetime import date as _d
+        f = _d(k // 10000, k // 100 % 100, k % 100)
+        vweeks[_ymd((f - timedelta(days=f.weekday())).isoformat())] = p["c"]
+    one = lambda s: srs.plan_symbol(s, splits=[(split, 4.0)], vendor=_vendor(truth),
+                                    vendor_agg=lambda sym, span, a, b: vweeks if span == "week" else {})
+    p = one("WRB")
+    assert p["status"] == "ok" and p["tfs"]["W"].get("rebuilt") and p["tfs"]["W"].get("status") != "unproven"
+    srs.run(["WRB"], plan_one=one)
+    got = {r[0]: r for r in bs.get_bars("WRB", "W", 10 ** 6)}
+    for k, w in want.items():
+        if k in got:
+            assert got[k][4] == pytest.approx(w["c"], rel=1e-6), k                    # every week: the vendor's close
+    stale_key = _ymd(stored_w[k_stale]["t"])
+    assert got[stale_key][5] == want[stale_key]["v"]                                  # the stale week: finalized
+    assert bsr.undo_repair("WRB", "W")["restored"] > 0
+
+
+def test_W_rebuild_skips_a_week_the_daily_does_not_fully_cover():
+    from api.services import bars_fetch
+    days = _days(40)
+    truth = _truth(days)
+    rewritten = [dict(b, t=_ymd(b["t"])) for b in truth[:20]]
+    stored_d = [dict(b, t=_ymd(b["t"])) for b in truth if b["t"] != truth[7]["t"]]          # a hole in week 2
+    held = [dict(p, t=_ymd(p["t"]), c=p["c"] * 1.01) for p in bars_fetch._resample_weekly_iso(truth, "HOL")]
+    rows = srs._rebuild_wm("HOL", "W", stored_d, rewritten, None, series={"W": held})
+    hole_week = bars_fetch._wm_key_of("W", _ymd(truth[7]["t"]))
+    assert rows and hole_week not in {r["t"] for r in rows}
