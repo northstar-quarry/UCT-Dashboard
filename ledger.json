@@ -27549,6 +27549,41 @@
     "MEVO",
     "NXST"
    ]
+  },
+  {
+   "id": "cloud/46538425784-1/ACT-smooth-m1",
+   "at": "2026-11-30T23:43:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ARMK",
+    "GASS",
+    "HFWA",
+    "MTSI",
+    "CRVL",
+    "BIRK",
+    "RF",
+    "LMRI",
+    "HNI",
+    "DPZ",
+    "RNST",
+    "SSII",
+    "RBCAA"
+   ],
+   "reused": [
+    "ARMK",
+    "GASS",
+    "HFWA",
+    "MTSI",
+    "CRVL",
+    "BIRK",
+    "RF",
+    "LMRI",
+    "HNI",
+    "DPZ",
+    "RNST",
+    "SSII",
+    "RBCAA"
+   ]
   }
  ]
 }
