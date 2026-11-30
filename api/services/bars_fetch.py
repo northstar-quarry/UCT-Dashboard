@@ -2943,7 +2943,15 @@ def _fetch_intraday_massive(ticker: str, tf: str, max_bars: int) -> list[dict]:
     # 30m/60m ~8.7yr (60m resamples from the 30m fetch, so 30's ceiling feeds it).
     # Raised 30/60 to 3200d so the frontend's deeper hourly target (fullBarsFor 60
     # → ~8yr) isn't clipped — the provider has the history; these are only ceilings.
-    bars_per_day = (16 * 60) // multiplier
+    # ⛔ (2026-11-30, STLD 15m eth) SIZED FROM THE SERIES' OBSERVED ROWS PER SESSION, never `16*60/tf`: that assumes
+    # every extended-hours slot prints, and a name with sparse extended hours (STLD prints ~40 of 64 15m slots) came
+    # back with ~19k of 30k rows (708 days), so the client dropped the older lake rows as unproven and history vanished.
+    # Unobserved: the REGULAR session (6.5 h), which over-fetches an extended-hours printer rather than under-fetch a
+    # thin one; the per-TF ceilings below still bound it.
+    try:
+        bars_per_day = _rows_per_session(_sqlite.get_bars(ticker.upper(), tf, 3000)) or (390 / multiplier)
+    except Exception:  # noqa: BLE001 - unreadable store: the regular session
+        bars_per_day = 390 / multiplier
     # 15m is the SOURCE of the 30m and 60m resamples (src = 2x / 4x bars), so its
     # ceiling must reach their depth; a plain 15m chart (fullBarsFor 15 ≈ 700 days)
     # never asks for that much, so the raise only changes the resample paths.
