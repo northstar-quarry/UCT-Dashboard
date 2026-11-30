@@ -21051,6 +21051,56 @@
     "ELF",
     "NOVT"
    ]
+  },
+  {
+   "id": "cloud/46327484604-1/COV-def-dd-arrows",
+   "at": "2026-11-30T00:13:10+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LUNR",
+    "CBU",
+    "TXNM",
+    "BLTE",
+    "BKSY",
+    "NAMS",
+    "ROCK",
+    "IRTC",
+    "BOX",
+    "DHR",
+    "KOF",
+    "WIX",
+    "AYI"
+   ],
+   "reused": [
+    "LUNR",
+    "CBU",
+    "TXNM",
+    "BLTE",
+    "BKSY",
+    "NAMS",
+    "ROCK",
+    "IRTC",
+    "BOX",
+    "DHR",
+    "KOF",
+    "WIX",
+    "AYI"
+   ]
+  },
+  {
+   "id": "cloud/46327484604-1/COV-def-tabs",
+   "at": "2026-11-30T00:13:10+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GTLB",
+    "TDOC",
+    "ASX"
+   ],
+   "reused": [
+    "GTLB",
+    "TDOC",
+    "ASX"
+   ]
   }
  ]
 }
