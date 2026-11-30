@@ -800,3 +800,26 @@ def test_the_undo_restores_the_FIRST_logged_value_of_a_key_changed_twice(recon):
     sq.put_bars("SPY", "5", [{"t": k["diff"], "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1}])
     assert rb.restore_changes("SPY")["restored"] == {"5": 1}
     assert _tier(sq, "SPY", "5")[k["diff"]] == original
+
+
+def test_U2_a_full_log_STOPS_the_run_no_later_series_is_read(recon, monkeypatch):
+    sq, vendor, k = recon
+    rows = _two_days(sq, vendor, "AAA")
+    vendor["rows"][("AAA", "5")] = [b for b in rows if b["t"] != _ts(11, 0, day=D1)]   # its own stream print
+    _seal(sq, "AAA", "5", STALE)
+    monkeypatch.setattr(rb, "WORKERS", 1)
+    monkeypatch.setattr(rb, "CHANGES_MAX", 0)                         # full before the first change
+    calls = len(vendor["calls"])
+    out = rb.run(NOW)
+    assert out["log_full"] and len(vendor["calls"]) == calls + 1          # the first series stopped the run
+
+
+def test_U2_trim_drops_only_the_rows_before_its_instant(recon):
+    sq, vendor, k = recon
+    rb._log_changes("SPY", "5", {k["diff"]: (k["diff"], 1.0, 1.0, 1.0, 1.0, 1)}, [k["diff"]], "replace")
+    cut = time.time() + 0.01
+    while time.time() < cut:
+        pass
+    rb._log_changes("SPY", "5", {k["stream"]: (k["stream"], 2.0, 2.0, 2.0, 2.0, 2)}, [k["stream"]], "replace")
+    assert rb.trim_changes(cut) == 1
+    assert [r[0] for r in sq._conn().execute("SELECT ts FROM reseal_changes")] == [k["stream"]]
