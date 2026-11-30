@@ -26849,6 +26849,41 @@
     "UAL",
     "SYY"
    ]
+  },
+  {
+   "id": "cloud/46520504449-1/ACT-score-m1",
+   "at": "2026-11-30T21:51:10+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FTI",
+    "ATNI",
+    "DMII",
+    "STRO",
+    "FSM",
+    "IART",
+    "WRN",
+    "RR",
+    "TBN",
+    "USPH",
+    "MAZE",
+    "WBS",
+    "HPE"
+   ],
+   "reused": [
+    "FTI",
+    "ATNI",
+    "DMII",
+    "STRO",
+    "FSM",
+    "IART",
+    "WRN",
+    "RR",
+    "TBN",
+    "USPH",
+    "MAZE",
+    "WBS",
+    "HPE"
+   ]
   }
  ]
 }
