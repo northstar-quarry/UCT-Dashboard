@@ -2024,6 +2024,20 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
         "tf": tfu, "bars": sealed, "sealed": True,
         "version": version, "last_sealed": last_sealed, "count": len(sealed),
     }
+    # ⛔⛔ (2026-11-30) THE BODY NAMES THE HISTORY IT IS. This URL is cached immutable for a year and does not move when a
+    # server-side repair rewrites the series (history_rev moves, `d` does not), so an edge copy can be an older history than
+    # the member's tail answer. The client compares this stamp with the entry's known history_rev and, on a mismatch,
+    # refuses the body and re-asks with `&v=<rev>` (a fresh URL; `v` never changes the content). Best-effort: a store that
+    # cannot answer the meta leaves the body unstamped (the client treats it as unknown).
+    try:
+        from api.services import bars_sqlite as _bs_meta
+        _meta = _bs_meta.series_meta(sym, tfu) or {}
+        if _meta.get("history_rev") is not None:
+            payload["history_rev"] = _meta.get("history_rev")
+        if _meta.get("adj_basis") is not None:
+            payload["adj_basis"] = _meta.get("adj_basis")
+    except Exception:
+        pass
     if partial:
         payload["partial"] = True
     out = JSONResponse(content=payload)

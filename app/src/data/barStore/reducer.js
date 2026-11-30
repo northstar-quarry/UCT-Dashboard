@@ -1542,7 +1542,10 @@ function applyScrollBack(state, action, ctx) {
   if (!rows.length) return state
   const bars = mergeRows(state, rows)
   const restFrom = state.restFrom == null ? null : Math.min(state.restFrom, rows[0].t)
-  return finalize(state, { bars, restFrom, depthFloor: Math.max(state.depthFloor || 0, bars.length) }, ctx)
+  // (2026-11-30, the history body's stamp) deeper rows joined while the entry knew no history_rev yet stamp theirs on it, so
+  // a later answer of another rev is a RISEN history (applyRest's reset / staging) and replaces them, never sits under them
+  const adopt = state.historyRev == null && h != null ? { historyRev: h } : {}
+  return finalize(state, { bars, restFrom, depthFloor: Math.max(state.depthFloor || 0, bars.length), ...adopt }, ctx)
 }
 
 /** Join `deeper` ({ bars, lake } | { json }: a lake load or a server window, network._stageDeep) onto the entry a held

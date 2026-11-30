@@ -157,3 +157,33 @@ def test_weekly_current_week_is_excluded():
     ts = [b["t"] for b in r.json()["bars"]]
     assert this_week_key not in ts
     assert past_friday in ts and "2019-12-27" in ts
+
+
+# (2026-11-30) THE BODY NAMES THE HISTORY IT IS: the series' history_rev (and adj_basis) from the store's meta, so the
+# client can refuse an immutable edge copy of an older history and re-ask with `&v=<rev>` (app/src/data/barStore/network.js
+# `_historyJob`). `v` itself never changes the content.
+def _two_sealed():
+    return [
+        {"t": "2020-01-02", "o": 1, "h": 2, "l": 0.5, "c": 1.5, "v": 10},
+        {"t": "2020-01-03", "o": 1, "h": 2, "l": 0.5, "c": 1.6, "v": 10},
+    ]
+
+
+def test_history_body_carries_the_series_history_rev_and_adj_basis():
+    from api.services import bars_sqlite
+    with _stored(_two_sealed()), \
+         patch.object(bars_sqlite, "series_meta", return_value={"history_rev": 42, "adj_basis": "b7"}):
+        r = _client().get("/api/bars-history/AAPL?tf=D&d=2020-01-03")
+        rv = _client().get("/api/bars-history/AAPL?tf=D&d=2020-01-03&v=42")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["history_rev"] == 42 and body["adj_basis"] == "b7"
+    assert rv.json()["bars"] == body["bars"], "v must never change the content"
+
+
+def test_history_body_without_meta_is_simply_unstamped():
+    from api.services import bars_sqlite
+    with _stored(_two_sealed()), patch.object(bars_sqlite, "series_meta", side_effect=RuntimeError("no meta")):
+        r = _client().get("/api/bars-history/AAPL?tf=D&d=2020-01-03")
+    assert r.status_code == 200
+    assert "history_rev" not in r.json() and r.json()["bars"]

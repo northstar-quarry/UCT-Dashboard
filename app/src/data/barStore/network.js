@@ -893,18 +893,30 @@ export function createNetwork({
   /** History answers slower than EDGE_FALLBACK_MS (most likely an edge MISS), newest last: `{ key, ms }`. */
   const slowHistory = []
 
-  function _historyJob(r) {
+  /**
+   * ⛔⛔ (2026-11-30, the lead's decision) A REWRITTEN HISTORY IS NEVER JOINED FROM A STALE EDGE COPY. /api/bars-history is
+   * cached immutable for a year under a URL that does not move when a server-side repair rewrites the series (history_rev
+   * moves, `d` does not), so the edge and the browser kept the OLD rows until the next seal. The URL stays exactly as it is
+   * (the prime, this job and the prewarm sweep ask the same one: a cold member still meets the warmed edge copy); the body
+   * now carries the series' `history_rev`, and a body whose rev is not the entry's known one (this life's answer, held
+   * meta, a device copy) is refused here, never dispatched, and the SAME request is asked again with `&v=<entry rev>`: a
+   * fresh immutable URL the origin answers fresh. A body with no rev (an edge copy from before the stamp) is unknown, and
+   * against a known entry rev is re-asked the same way. With no entry rev yet it is joined, and stamps its rev on the entry
+   * (reducer applyScrollBack), so a later answer of another rev takes the reducer's own risen-history path.
+   * `v`: the entry rev a re-ask carries (never primed, never re-asked again).
+   */
+  function _historyJob(r, { v = null } = {}) {
     const askedAt = now()
     const s = registry.getSnapshot(r.key)
     const p = parseKey(r.key)
     const gen = s.gen
     const sealed = historySealedDate(p.tf, s.bars.map((b) => unixToDateLabel(b.t)), now())
-    const url = barsHistoryUrl(p.sym, p.tf, sealed)
+    const url = barsHistoryUrl(p.sym, p.tf, sealed) + (v != null ? `&v=${encodeURIComponent(String(v))}` : '')
     // A display waiting on this join asks at `visible` (never queued behind the warms).
     const priority = _wantedNow(r.key) ? 'visible' : (r.refs > 0 ? 'urgent' : 'background')
     // The answer a prime already fetched (or is fetching) is taken, once: no second request, no
     // second parse. A prime that failed asks again here.
-    const primed = _primed(url)
+    const primed = v == null ? _primed(url) : null
     if (primed) { const e = deepPrimes.get(url); if (e) e.pinned = true; deepPrimes.delete(url) }   // the job holds it now
     const viaPrime = primed
       ? { fetch: (signal) => primed.catch(() => request(url, { priority, signal })) }
@@ -912,6 +924,10 @@ export function createNetwork({
     return _send(r, 'scroll', url, priority, async (json) => {
       if (!json?.sealed || !Array.isArray(json.bars)) return { error: true }
       if (json.ticker && String(json.ticker).toUpperCase() !== p.sym) return { error: true }
+      // (above, `_historyJob`) a body of another history than the entry's known one is never joined: re-asked with `&v=`
+      const bodyRev = json.history_rev != null && Number.isFinite(Number(json.history_rev)) ? Number(json.history_rev) : null
+      const heldRev = registry.peek(r.key)?.historyRev ?? null
+      if (v == null && heldRev != null && bodyRev !== heldRev) return { staleRev: heldRev }
       // ⛔ (2026-11-28) the web's shallow fallback (the worker's deep origin did not answer) answers sealed AND partial:
       // its rows are joined for display, but the deep history is not here (see `_retryPartial`)
       const partial = json.partial === true
@@ -922,9 +938,11 @@ export function createNetwork({
         return rows.some((b) => before.bars.length && b.t < before.bars[0].t) ? { error: true } : { ok: true, added: 0, partial }
       }
       if (!rows.length) return { ok: true, added: 0, partial }
-      const after = registry.dispatch(r.key, { type: ACTION.SCROLL_BACK, key: r.key, gen, payload: { bars: rows, ticker: p.sym } })
+      const after = registry.dispatch(r.key, { type: ACTION.SCROLL_BACK, key: r.key, gen, payload: { bars: rows, ticker: p.sym, ...(bodyRev != null ? { history_rev: bodyRev } : {}) } })
       return { ok: true, added: (after?.depth ?? 0) - before.depth, source: 'history', partial }
     }, viaPrime).then((res) => {
+      // the stale body: the same request again under the entry's rev (its own fresh URL), settled by that answer
+      if (res?.staleRev != null && keys.get(r.key) === r) return _historyJob(r, { v: res.staleRev })
       if (res?.error && keys.get(r.key) === r) {
         // the edge could not give it: the full depth from /api/bars, as before the split
         r.splitOff = true
