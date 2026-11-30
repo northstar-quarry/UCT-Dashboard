@@ -391,7 +391,7 @@ def self_check() -> None:
     assert {"--cpuprofile=3,4,5", "--typed-profile=3,4,5"} <= set(ra["args"]) and "--pattern=typed" in ra["args"]
     allp = passes()
     names = [p["name"] for p in allp]
-    assert len(names) == 48 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
+    assert len(names) == 49 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
     need = sum(p["list"] + p["typed"] for p in allp)
     assert need == 475 + 3 * 51 + sum(a[2] + a[3] for a in ACT_PASSES), need
     # the interaction passes: their own names (a ^COV- select never runs them), each a known rig pattern
