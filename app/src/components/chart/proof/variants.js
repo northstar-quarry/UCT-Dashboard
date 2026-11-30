@@ -32,11 +32,12 @@ export const CHART_BARS = 120
 
 const NO_VALUES = 'Name the values to try, for example "try 10, 20 and 50".'
 const STALE = 'This number has changed since the list was read. Pick the setting again.'
-const NUMBER = /(?<![\w.])-?\d+(?:\.\d+)?/g
+// a number that starts a word (no lookbehind: the Agent's rail `agentNoLookbehindStrings` keeps them out of app/src)
+const NUMBER = /(^|[^\w.])(-?\d+(?:\.\d+)?)/g
 
 /** The numbers of the member's words, each once, in the order said. */
 export function parseTryValues(text) {
-  const found = String(text || '').match(NUMBER) || []
+  const found = [...String(text || '').matchAll(NUMBER)].map((m) => m[2])
   const values = []
   for (const s of found) {
     const v = Number(s)
