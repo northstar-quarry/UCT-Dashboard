@@ -256,3 +256,26 @@ def test_P3_a_full_log_rolls_the_delete_back(env, monkeypatch):
         sq.delete_rows_if_unchanged("SPY", "5", snap,
                                     before_commit=lambda c, g: rb._log_in_txn(c, "SPY", "5", snap, g, "settle-delete"))
     assert a in {int(r[0]) for r in sq.get_bars("SPY", "5", 10)}
+
+
+
+def test_P3_a_late_fold_between_the_read_and_the_delete_is_spared_AND_never_logged(day, monkeypatch):
+    """The live race at the delete itself: the row changes after the confirming read compared it. The delete spares it,
+    and its undo row is never written (the log lands in the delete's own transaction, for exactly the keys deleted)."""
+    sq, vendor, k, prev_end = day
+    monkeypatch.setattr(bls, "PENDING_MIN_AGE_S", -1)
+    bls.settle_pass(_AFTER)
+    real = sq.delete_rows_if_unchanged
+
+    def fold_then_delete(sym, tf, snapshot, before_commit=None):
+        o, h, l, c, v = _tier(sq, "5")[k]
+        sq.put_bars("SPY", "5", [{"t": k, "o": o, "h": h + 0.25, "l": l, "c": c, "v": v + 3}])   # lands just now
+        return real(sym, tf, snapshot, before_commit=before_commit)
+    monkeypatch.setattr(sq, "delete_rows_if_unchanged", fold_then_delete)
+    bls._reset_for_tests()
+    monkeypatch.setattr(bls, "SETTLE_RECONCILE", True)
+    with bls._lock:
+        bls._covered5.add("SPY")
+    bls.settle_pass(_AFTER)
+    assert k in _tier(sq, "5")
+    assert sq._conn().execute("SELECT COUNT(*) FROM reseal_changes WHERE tf='5' AND ts=?", (k,)).fetchone()[0] == 0

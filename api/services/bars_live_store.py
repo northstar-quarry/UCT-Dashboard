@@ -1718,11 +1718,11 @@ def _settle_confirm_pending(sym: str, tf: str, pass_started: float, seals_before
                                                                               tzinfo=_ET), "eth"))
         _settle_take()
         got = [b for b in _fetch(sym, int(tf), slo * 1000, shi * 1000 - 1) if slo <= int(b["t"]) < shi]
-        if not got:
-            continue                                # the vendor answered nothing for that session: keep them pending
         a = rb._assess(sym, tf, slo, shi, got, defer_last=False)
         if a["refuse"]:
-            continue                                # the first read's guards, on this session: keep them pending
+            # the first read's guards on THIS session (a session the vendor answered nothing for is one: the
+            # whole-session gap): nothing confirmed, the keys stay pending
+            continue
         lacking = set(a["delete"])
         stored = a["stored"]
         still = {t: r for t, r in keys.items() if t in lacking and stored.get(t) is not None
