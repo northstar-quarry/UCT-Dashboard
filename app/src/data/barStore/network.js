@@ -1126,6 +1126,10 @@ export function createNetwork({
     const why = answerReplacesHistory(held, json, { gen })
     if (!why) return null
     const oldest = answerOldestT(held, json)
+    // ⛔⛔ (2026-11-30, speed rig hl4: STLD W 1,567 rows -> 600 for ~55 ms, then back) A D/W/M answer of another history
+    // or basis is held the same way: its deep SEALED history (/api/bars-history) lands with it, never the answer alone
+    const pk = parseKey(r.key)
+    if (pk && isDateTf(pk.tf)) return pk.window ? null : _stageDeepDated(r, why, held, oldest, pk)
     // ⛔⛔ (2026-11-29, run 46252538603) AS DEEP AS THE ENTRY HELD. The server's window was asked at its default
     // (HISTORY_WINDOW_BARS, 2,000 rows) while the entry held 14-18k rows older than the answer: a risen history_rev landed
     // as the answer plus 2,000 rows, and every older row vanished (DAR 15m 23,292 -> 10,976). `want` (the held rows older
@@ -1161,11 +1165,25 @@ export function createNetwork({
     return _fetchStaged(r, why, url, held, oldest, want).then((x) => (x ? { ...x, ...(x.server ? { asked } : {}), riseEnd } : x))
   }
 
-  async function _fetchStaged(r, why, url, held, oldest, want) {
+  /** The deep sealed D/W/M history (`_deepUrl`: the URL the key's history job asks, a primed answer taken as is) staged
+   *  with a full answer of another history or basis (`_stageDeep`): its rows land in the answer's own reduce
+   *  (reducer `_joinDeeper`, the window seam rules), within the staged bounds. Null when the split does not apply. */
+  function _stageDeepDated(r, why, held, oldest, pk) {
+    const url = _deepUrl(r.key)
+    if (!url) return null
+    const fetcher = (signal) => Promise.resolve(_primed(url) || request(url, { priority: 'urgent', signal })).then((json) => {
+      if (!json?.sealed || !Array.isArray(json.bars) || !json.bars.length) return null
+      if (json.ticker && String(json.ticker).toUpperCase() !== pk.sym) return null
+      return { lake: { bars: json.bars.map((b) => (typeof b?.t === 'string' ? { ...b, t: dateLabelToUnix(b.t) } : b)) } }
+    })
+    return _fetchStaged(r, why, url, held, oldest, held.bars.length, fetcher)
+  }
+
+  async function _fetchStaged(r, why, url, held, oldest, want, fetcher = null) {
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
     const signal = ac?.signal ?? null
-    const server = () => Promise.resolve(request(url, { priority: 'urgent', signal }))
-      .then((j) => (j && Array.isArray(j.bars) && j.bars.length ? { server: j } : null))
+    const server = () => (fetcher ? Promise.resolve(fetcher(signal)) : Promise.resolve(request(url, { priority: 'urgent', signal }))
+      .then((j) => (j && Array.isArray(j.bars) && j.bars.length ? { server: j } : null)))
     const read = why !== 'history_rev' && why !== 'basis' && history?.olderBars && _lakeCarries(r)
       ? Promise.resolve(history.olderBars(r.key, oldest, { bars: want, signal }))
         .then((got) => (got && Array.isArray(got.bars) && got.bars.length ? { lake: got } : server()))

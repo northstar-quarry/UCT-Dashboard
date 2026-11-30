@@ -268,7 +268,8 @@ describe('B1 / E1: a rise that can never be covered backs off, and ENDS only on 
     expect(deltas).toBe(1 + 4 + 16 + RISE_RETRY_POLLS.length)
     expect(s.historyRev, 'ended: defined, the new history').toBe(6)
     expect(s.stagedRise).toBe(null)
-    expect(s.bars.length, 'the answer AND its window (never the answer alone); below a filling window nothing is kept').toBe(N_ANS + 1000)
+    // (2026-11-30, hl4) an END keeps every held row older than its window at a proven seam (was: dropped below a filling one)
+    expect(s.bars.length, 'the answer, its window, and every held row older than it').toBe(depth)
   })
 
   it('E1: windows that FAILED never end the rise: after 8 reads the held frame is whole and still staged', () => {
@@ -410,7 +411,10 @@ describe('B3: the seam day is counted from the first held row at or after the an
 })
 
 describe('N1: a short window keeps rows beyond it only for a CLAIMED rise', () => {
-  it('N1: an unclaimed rise whose server lost its oldest rows (a delete at the head): they never survive as the new history', async () => {
+  // ⛔ (2026-11-30, speed rig hl4: STLD 15m lost every lake row older than the server's start) SUPERSEDES review N1 of #3438:
+  // a short window says the SERVER holds nothing older, never that the held rows older than it are gone (the lake's, a
+  // device copy's). The rise ends at a proven seam with every held row (network.shortWindowKeepsHeld.test.js H1).
+  it('N1: an unclaimed rise whose server holds nothing older than its own start: the held rows older than it stay', async () => {
     const calls = []
     const rows = ALL.slice(3000)                            // the server deleted the 3,000 oldest rows
     const { registry, net, held } = rig(server({ rows, calls }))
@@ -422,7 +426,8 @@ describe('N1: a short window keeps rows beyond it only for a CLAIMED rise', () =
     for (let i = 0; i < RISE_RETRY_POLLS.length; i++) { net.fetchOnce(K, { full: true }); await vi.advanceTimersByTimeAsync(50) }
     const s = registry.getSnapshot(K)
     expect(s.historyRev).toBe(6)
-    expect(s.bars[0].t, 'the deleted rows are gone under the new history').toBe(rows[0].t)
+    expect(s.bars[0].t, 'the held rows older than the start of the server stay').toBe(held.bars[0].t)
+    expect(s.bars.length).toBe(held.bars.length)
   })
 
   it('N1 CONTROL: a CLAIMED rise with a short window lands at once: held rows below changed_from kept, the deleted ones gone', async () => {

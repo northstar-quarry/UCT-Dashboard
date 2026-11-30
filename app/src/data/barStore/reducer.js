@@ -1633,8 +1633,9 @@ export const RISE_RETRY_POLLS = Object.freeze([1, 4, 16])
  *   • an UNCLAIMED rise ENDS (review E1) only on a read whose window ANSWERED and joined, after RISE_RETRY_POLLS.length
  *     such reads stayed uncovered, or at once when the network knows one window can never cover it (`action.riseEnd`:
  *     the held span is deeper than STAGE_DEEP_MAX_BARS rows). The answer and its window land under the new rev; the held
- *     rows older than the window stay on PROOF at the seam (review E2), else (a short window: rows the server does not
- *     hold) they go — the one accepted shrink. Never the answer alone. A CLAIMED rise never ends uncovered: it stays
+ *     rows older than the window stay, short window or full, on PROOF at the seam (an unproven seam stays staged): a
+ *     short window says the server holds nothing older, never that the held rows are gone (2026-11-30, hl4). Never the
+ *     answer alone. A CLAIMED rise never ends uncovered: it stays
  *     staged (bounded by the backoff) until a window reaches its floor;
  *   • a staged frame joins rows that MAY have changed only on PROOF at the seam (the held row at the oldest new bar,
  *     closes within BASIS_EPS: #3170, a 0.99 re-basing is never glued). Without it the held frame stays whole and only
@@ -1675,13 +1676,15 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
   const sr = state.stagedRise && state.stagedRise.rev === inHist ? state.stagedRise : null
   const reads = (sr ? sr.reads : 0) + 1
   const tries = (sr ? sr.tries : 0) + (joinedDeeper ? 1 : 0)
-  const full = !exhausted && win?.filling !== true   // the window answered every row asked: the rows older are unread, not gone
   const ending = !claimed && joinedDeeper && (action.riseEnd === true || tries > RISE_RETRY_POLLS.length)
-  // a FULL window whose seam cannot be proven never ends the rise by dropping the held rows below it (E2): staged instead
-  if (ending && !(full && !seamProven())) {
-    // ENDED: the answer and the window it answered land under the new rev; the held rows older than a FULL window stay
-    // on proof at the seam (E2: the rows a >60k span's window did not reach), never below a short window (N1)
-    const glued = full ? prependOlder(out.bars, state.bars) : out.bars
+  // ⛔⛔ (2026-11-30, speed rig hl4: STLD 15m 37,500 -> 27,856, every row older than the server's own start gone for good)
+  // AN END NEVER DELETES THE HELD ROWS OLDER THAN ITS WINDOW. A short window says the SERVER holds nothing older; it says
+  // nothing about rows it never held (the lake's, a device copy's): they stay. The rise ends only at a PROVEN seam (the
+  // held row at the window's oldest bar, closes within BASIS_EPS), keeping every held row older than the window under the
+  // new rev; an unproven seam (another basis there) stays staged. (Was: kept below a FULL window only, dropped below a
+  // short one, review N1 of #3438; superseded by this owner rule.)
+  if (ending && seamProven()) {
+    const glued = out.bars.length ? prependOlder(out.bars, state.bars) : older
     if (glued === out.bars) return out
     return finalize(out, { bars: Object.freeze(glued), restFrom, depthFloor }, ctx)
   }
