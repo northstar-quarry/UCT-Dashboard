@@ -61,7 +61,18 @@ def accepts_js(accepts: Any) -> bool:
 
 
 def contract() -> str:
-    return CONTRACT_PATH.read_text(encoding="utf-8")
+    """The contract the model reads, with the bounds of other symbols and timeframes written in from the ONE bounds
+    file both lanes read (``crossContext.json``: ``maxOtherSymbols``, ``scriptTimeframes``), never restated by hand."""
+    text = CONTRACT_PATH.read_text(encoding="utf-8")
+    for name, value in _contract_values().items():
+        text = text.replace("{{" + name + "}}", value)
+    return text
+
+
+def _contract_values() -> Dict[str, str]:
+    cc = dconv.cross_context()
+    return {"MAX_OTHER_SYMBOLS": str(int(cc["maxOtherSymbols"])),
+            "SCRIPT_TIMEFRAMES": " or ".join(f"'{t}'" for t in cc["scriptTimeframes"])}
 
 
 def system_blocks() -> List[Dict[str, Any]]:
@@ -70,11 +81,13 @@ def system_blocks() -> List[Dict[str, Any]]:
 
 _DATA_LIST_RX = re.compile(r"\bdata\s*:\s*\[([^\]]*)\]")
 _DATA_CALL_RX = re.compile(r"\bbar\s*\.\s*data\s*\(\s*['\"]([^'\"]+)['\"]")
+_SYMBOLS_LIST_RX = re.compile(r"\bsymbols\s*:\s*\[([^\]]*)\]")
+_TIMEFRAMES_LIST_RX = re.compile(r"\btimeframes\s*:\s*\[([^\]]*)\]")
+_SYMBOL_CALL_RX = re.compile(r"\bbar\s*\.\s*symbol\s*\(\s*['\"]([^'\"]+)['\"]")
 
 
-def declared_data(source: str) -> List[str]:
-    """The ids a source declares in ``data: [...]`` (a literal list of strings), in order, without repeats."""
-    m = _DATA_LIST_RX.search(source or "")
+def _declared(rx: "re.Pattern[str]", source: str) -> List[str]:
+    m = rx.search(source or "")
     if not m:
         return []
     seen: List[str] = []
@@ -82,6 +95,42 @@ def declared_data(source: str) -> List[str]:
         if s not in seen:
             seen.append(s)
     return seen
+
+
+def declared_data(source: str) -> List[str]:
+    """The ids a source declares in ``data: [...]`` (a literal list of strings), in order, without repeats."""
+    return _declared(_DATA_LIST_RX, source)
+
+
+def declared_symbols(source: str) -> List[str]:
+    """⭐⭐ (2026-11-30, gap #1) the tickers a source declares in ``symbols: [...]``, upper-cased (the sandbox's reading)."""
+    return list(dict.fromkeys(s.strip().upper() for s in _declared(_SYMBOLS_LIST_RX, source) if s.strip()))
+
+
+def declared_timeframes(source: str) -> List[str]:
+    """⭐⭐ (2026-11-30, gap #1) the codes a source declares in ``timeframes: [...]``, upper-cased."""
+    return list(dict.fromkeys(s.strip().upper() for s in _declared(_TIMEFRAMES_LIST_RX, source) if s.strip()))
+
+
+def reads_problem(source: str) -> Optional[str]:
+    """Why the declared other symbols / timeframes cannot be supplied (the lanes' own bounds), or None."""
+    from api.services import alert_user_series as aus
+    cc = dconv.cross_context()
+    symbols = declared_symbols(source)
+    code = aus.cross_symbol_refusal(symbols)
+    if code == aus.OTHER_SYMBOL_FAN_OUT:
+        return f"symbols lists {len(symbols)} tickers; a script reads at most {int(cc['maxOtherSymbols'])} other symbols"
+    if code is not None:
+        return (f"symbols lists {', '.join(symbols)}: each must be a US ticker (1 to 5 letters, or a class share such as "
+                "BRK.B) that is not an index's letters (use SPY, not SPX or VIX)")
+    bad = [t for t in declared_timeframes(source) if t not in cc["scriptTimeframes"]]
+    if bad:
+        return f"timeframes lists {', '.join(bad)}; a script reads {' or '.join(cc['scriptTimeframes'])} only"
+    used = {s.strip().upper() for s in _SYMBOL_CALL_RX.findall(source or "")}
+    undeclared = sorted(used - set(symbols))
+    if undeclared:
+        return f"bar.symbol reads {', '.join(undeclared[:5])} without listing it in symbols: [...]"
+    return None
 
 
 def shape_problem(source: Any) -> Optional[str]:
@@ -103,7 +152,7 @@ def shape_problem(source: Any) -> Optional[str]:
     undeclared = sorted(used - set(data))
     if undeclared:
         return f"bar.data reads {', '.join(undeclared[:5])} without listing it in data: [...]"
-    return None
+    return reads_problem(source)
 
 
 def _request_text(message: str, chart: Any) -> str:

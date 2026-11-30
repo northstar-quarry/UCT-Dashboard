@@ -54,7 +54,7 @@ UNAVAILABLE = "data-read:unavailable"
 SWEEP = "data-read:per-symbol-in-sweep"
 
 _ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_FIN_TICKER = re.compile(r"^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[14])$")
+_FIN_TICKER = re.compile(r"^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3])$")
 
 
 class DataSeries(list):
