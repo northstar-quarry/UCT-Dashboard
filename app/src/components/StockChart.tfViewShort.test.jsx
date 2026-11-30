@@ -7,6 +7,18 @@
 //   R1 (red first) the first D frame holds the covering rows (>= 1,500 + lookback), its view starts inside the data (logical
 //      from >= 0), and nothing on screen moves after it: the same visible first/last bar times and the same price extent
 //   R2 CONTROL: the D key already holds a covering page (D shown, then 1m, then D again): the press paints at once
+// (follow-up of #3380) past the bound, a press still short of its view with the deep history due is never shown as the
+// complete history: the pressed timeframe's existing pending marker (onTfHold -> ChartTfBar data-pending) stays on
+//   R3 (red first) the deep history lands only after the bound: pending through the hold AND past it while the short page
+//      is painted; cleared once the deep rows land
+// (follow-up of #3381, F1)
+//   R4 the edge AND the origin's full read fail · R5 the history answers partial (its retry due): not pending, and the
+//      honest note "Full history unavailable right now, N bars shown." (chart-history-unavailable)
+//   R6 a host with no onTfHold: past the bound the same minimal note says the history is still loading
+//      (chart-history-loading), gone once it lands
+//   R8 backgroundWarm off, no hand-off: a short first paint makes the chart ask the deep read itself; the rows land, no note
+//   R7 (the 'first' note) a SYMBOL switch painting short of the zoomed-out view while the deep history is due: no note before
+//      FIRST_NOTE_DELAY_MS, "Loading full history…" past it (onTfHold wired or not: no timeframe to mark), gone on landing
 // The lightweight-charts mock is the timeframe-press rail's (StockChart.tfSwitchFromDaily). All prices are synthetic.
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
@@ -144,7 +156,7 @@ const NOW_ISO = '2026-11-11T17:47:20Z'
 const clock = pinWallClock(NOW_ISO)
 afterAll(() => clock.restore())
 
-let StockChart, BARSTORE_ON
+let StockChart, BARSTORE_ON, TF_SWITCH_EMPTY_HOLD_MS
 const et = (d, h, m) => Math.floor(Date.UTC(2026, 10, d, h + 5, m) / 1000)
 const NOW = Math.floor(Date.parse(NOW_ISO) / 1000)
 function minutes() {
@@ -172,22 +184,32 @@ const dayBar = (t) => {
 }
 const DEEP = 4000
 const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
-function serve({ historyLatency = 300 } = {}) {
+// `history`: 'ok' (the sealed deep history), 'fail' (the edge errors, and the origin's full read it queues fails too) or
+// 'partial' (the web's shallow fallback: sealed AND partial, 300 older rows)
+function serve({ historyLatency = 300, history = 'ok' } = {}) {
+  let dTails = 0
   vi.stubGlobal('fetch', vi.fn((url) => {
     const u = String(url)
     const ok = (body) => { const r = { ok: true, status: 200, headers: { get: () => null }, json: async () => body }; r.clone = () => r; return r }
+    const down = () => { const r = { ok: false, status: 502, headers: { get: () => null }, json: async () => ({ error: 'down' }) }; r.clone = () => r; return r }
     if (/\/api\/bars-history\//.test(u)) {
       T.historyAsks = (T.historyAsks || 0) + 1
-      const body = { ticker: 'SYN', tf: 'D', sealed: true, last_sealed: '2026-11-10', bars: weekdays(DEEP, '2026-11-10').map(dayBar) }
-      return new Promise((res) => setTimeout(() => res(ok(body)), historyLatency))
+      const hsym = /\/api\/bars-history\/([^?]+)/.exec(u)?.[1] || 'SYN'
+      const late = typeof historyLatency === 'function' ? historyLatency(hsym) : historyLatency
+      if (history === 'fail') return new Promise((res) => setTimeout(() => res(down()), late))
+      const body = history === 'partial'
+        ? { ticker: hsym, tf: 'D', sealed: true, partial: true, last_sealed: '2026-11-10', bars: weekdays(900, '2026-11-10').map(dayBar) }
+        : { ticker: hsym, tf: 'D', sealed: true, last_sealed: '2026-11-10', bars: weekdays(DEEP, '2026-11-10').map(dayBar) }
+      return new Promise((res) => setTimeout(() => res(ok(body)), late))
     }
+    if (history === 'fail' && /\/api\/bars\/[^?]+\?tf=D(&|$)/.test(u) && dTails++ > 0) return Promise.resolve(down())
     const m = u.match(/\/api\/bars\/([^?]+)\?tf=([^&]+)/)
     if (!m) return Promise.resolve(ok({}))
     if (m[2] === '1') return Promise.resolve(ok({ ticker: 'SYN', tf: '1', bars: minutes() }))
     if (m[2] === 'D') {
       const n = Math.min(Number(/[?&]bars=(\d+)/.exec(u)?.[1] || 600), 600)
       T.tailAsks = (T.tailAsks || []).concat(u)
-      return Promise.resolve(ok({ ticker: 'SYN', tf: 'D', bars: weekdays(n, '2026-11-11').map(dayBar) }))
+      return Promise.resolve(ok({ ticker: m[1], tf: 'D', bars: weekdays(n, '2026-11-11').map(dayBar) }))
     }
     return Promise.resolve(ok({ ticker: 'SYN', tf: m[2], bars: [] }))
   }))
@@ -217,7 +239,8 @@ beforeEach(async () => {
   try { localStorage.setItem('barspack.version', '2026-11-10'); localStorage.setItem('uct.barsHistory.enabled', '1') } catch { /* */ }
   const mod = await loadWithBarStore(true, () => import('./StockChart'))
   StockChart = mod.default; BARSTORE_ON = mod.__barStore
-})
+  ;({ TF_SWITCH_EMPTY_HOLD_MS } = await import('./chart/useBarSnapshotBars'))
+}, 60_000)   // (the first test's cold import of StockChart under load ran past the 10 s default hook bound)
 
 /** sample every 2 ms what the member sees, from the press until `ms` later: the D frames in order (deduped) */
 async function pressAndWatch(view, ms) {
@@ -229,7 +252,15 @@ async function pressAndWatch(view, ms) {
     if (!prev || prev.n !== f.n || prev.first !== f.first || prev.last !== f.last || prev.pmin !== f.pmin || prev.pmax !== f.pmax) frames.push(f)
   }, 2)
   view.rerender(<StockChart sym="SYN" tf="D" backgroundWarm={false} forceExtendedHours={false} />)
-  for (let i = 0; i < ms / 20; i++) await wait(20)
+  // (wall clock, not a count of waits: under load each wait runs long, and the answers land on the wall clock) at least
+  // `ms`, and on until a D frame has been on screen 800 ms (a slow pass under load still gets its later frames watched)
+  const t0 = Date.now()
+  let seen = 0
+  while (Date.now() - t0 < 15_000) {
+    await wait(20)
+    if (frames.length && !seen) seen = Date.now()
+    if (Date.now() - t0 >= ms && seen && Date.now() - seen >= 800) break
+  }
   clearInterval(id)
   return frames
 }
@@ -276,4 +307,114 @@ describe('a cold 1m -> D press under a zoomed-out view paints once, covering it 
     expect(T.historyAsks, 'the held page needed no new history').toBe(asks)
     expect(frame().from, 'the second press covers the view').toBeGreaterThanOrEqual(0)
   }, 20_000)
+  it('R3 the bound expires still short with the deep history due: the press stays pending until the deep rows land', async () => {
+    const late = TF_SWITCH_EMPTY_HOLD_MS + 1500
+    serve({ historyLatency: late })
+    const calls = []
+    const onTfHold = (v) => calls.push({ v, at: Date.now() })
+    const view = render(<StockChart sym="SYN" tf="1" backgroundWarm={false} forceExtendedHours={false} onTfHold={onTfHold} />)
+    await wait(500)
+    zoomOut(1500)
+    const t0 = Date.now()
+    view.rerender(<StockChart sym="SYN" tf="D" backgroundWarm={false} forceExtendedHours={false} onTfHold={onTfHold} />)
+    while (Date.now() - t0 < TF_SWITCH_EMPTY_HOLD_MS + 600) await wait(100)
+    expect(isDaily(realCandles().at(-1)), 'past the bound the held page painted').toBe(true)
+    expect(frame().from, 'the painted page is short of the view (the case under test)').toBeLessThan(0)
+    expect(calls.at(-1)?.v, 'a short page past the bound read as the complete history (not pending)').toBe(true)
+    expect(document.querySelector('[data-testid="chart-history-loading"]'), 'the note beside the pending marker').toBeNull()
+    while (Date.now() - t0 < late + 1200 && calls.at(-1)?.v !== false) await wait(100)
+    expect(T.historyAsks).toBeGreaterThan(0)
+    expect(calls.at(-1)?.v, 'still pending after the deep rows landed').toBe(false)
+    expect(frame().from, 'the deep rows cover the view').toBeGreaterThanOrEqual(0)
+  }, 60_000)
+  // ⛔⛔ (follow-up of #3381, F1) A FAILED DEEP HISTORY IS NOT A SETTLED ONE: the press ends its busy marker and the chart says
+  // so in a small note (`chart-history-unavailable`, the rows shown), never a silent short chart, never busy forever
+  for (const [label, history] of [['R4 the edge and the full read both fail', 'fail'], ['R5 the history answers partial (its retry due)', 'partial']]) {
+    it(`${label}: not pending, and the unavailable note with the rows shown`, async () => {
+      serve({ historyLatency: 100, history })
+      const calls = []
+      const view = render(<StockChart sym="SYN" tf="1" backgroundWarm={false} forceExtendedHours={false} onTfHold={(v) => calls.push(v)} />)
+      await wait(500)
+      zoomOut(1500)
+      view.rerender(<StockChart sym="SYN" tf="D" backgroundWarm={false} forceExtendedHours={false} onTfHold={(v) => calls.push(v)} />)
+      let note = null
+      for (let i = 0; i < 60 && !note; i++) { await wait(50); note = document.querySelector('[data-testid="chart-history-unavailable"]') }
+      expect(isDaily(realCandles().at(-1)), 'the held rows painted').toBe(true)
+      expect(note, 'a short chart whose deep history failed read as complete').not.toBeNull()
+      expect(note.textContent).toMatch(/^Full history unavailable right now, [\d,]+ bars shown\.$/)
+      expect(calls.at(-1), 'busy after the deep history failed').toBe(false)
+      expect(document.querySelector('[data-testid="chart-history-loading"]')).toBeNull()
+    }, 30_000)
+  }
+
+  // ⛔ (follow-up of #3381) A HOST WITH NO PENDING MARKER (no onTfHold: the grid cell, the admin flow chart, D/W/M-only hosts)
+  // gets the same minimal note while the deep history is still coming past the bound; a host with the marker does not
+  it('R6 no onTfHold: past the bound, still short with the deep history due, the loading note; gone once it lands', async () => {
+    const late = TF_SWITCH_EMPTY_HOLD_MS + 1500
+    serve({ historyLatency: late })
+    const view = render(<StockChart sym="SYN" tf="1" backgroundWarm={false} forceExtendedHours={false} />)
+    await wait(500)
+    zoomOut(1500)
+    const t0 = Date.now()
+    view.rerender(<StockChart sym="SYN" tf="D" backgroundWarm={false} forceExtendedHours={false} />)
+    while (Date.now() - t0 < TF_SWITCH_EMPTY_HOLD_MS + 600) await wait(100)
+    expect(isDaily(realCandles().at(-1))).toBe(true)
+    expect(document.querySelector('[data-testid="chart-history-loading"]'), 'a short page past the bound read as complete').not.toBeNull()
+    while (Date.now() - t0 < late + 1200 && document.querySelector('[data-testid="chart-history-loading"]')) await wait(100)
+    expect(document.querySelector('[data-testid="chart-history-loading"]'), 'the loading note after the deep rows landed').toBeNull()
+    expect(document.querySelector('[data-testid="chart-history-unavailable"]')).toBeNull()
+  }, 60_000)
+  // ⛔ (lead's rule on #3381) THE 'first' NOTE, through the real component: a SYMBOL switch (no timeframe press: no button
+  // to mark, so it shows whatever the host wires, onTfHold included) whose first D paint is short of the zoomed-out view
+  // while the deep history is still due. Not before FIRST_NOTE_DELAY_MS (a normal join lands inside it, never a flash);
+  // shown once still due past it; gone when the deep rows land.
+  it('R7 a symbol switch painting short while due: no note before the delay, "Loading full history…" past it, gone when the rows land', async () => {
+    const { FIRST_NOTE_DELAY_MS } = await import('./chart/useBarSnapshotBars')
+    // (backgroundWarm on, as a production host: it is what asks a plain switch's deep history; off, nothing asks it here)
+    serve({ historyLatency: (s) => (s === 'SY2' ? 3000 : 0) })
+    const calls = []
+    const onTfHold = (v) => calls.push(v)
+    const view = render(<StockChart sym="SYN" tf="D" backgroundWarm forceExtendedHours={false} onTfHold={onTfHold} />)
+    await wait(800)
+    zoomOut(1500)
+    const note = () => document.querySelector('[data-testid="chart-history-loading"]')
+    const t0 = Date.now()
+    view.rerender(<StockChart sym="SY2" tf="D" backgroundWarm forceExtendedHours={false} onTfHold={onTfHold} />)
+    let paintedAt = null, noteAt = null, goneAt = null
+    while (Date.now() - t0 < 6000 && goneAt == null) {
+      await wait(50)
+      const at = Date.now() - t0
+      if (paintedAt == null && realCandles().length && frame()?.last?.includes('2026-11-11')) paintedAt = at
+      if (noteAt == null && note()) noteAt = at
+      if (noteAt != null && !note()) goneAt = at
+    }
+    expect(paintedAt, 'the new symbol painted').not.toBeNull()
+    expect(noteAt, 'a short first paint still due past the delay read as complete').not.toBeNull()
+    expect(noteAt - paintedAt, 'the note flashed before the delay').toBeGreaterThanOrEqual(FIRST_NOTE_DELAY_MS - 100)
+    expect(note()?.textContent ?? 'Loading full history…').toBe('Loading full history…')
+    expect(goneAt, `the note stayed after the deep rows landed ${JSON.stringify({ paintedAt, noteAt, f: frame(), asks: T.historyAsks, hist: fetch.mock.calls.map(([u]) => String(u)).filter((u) => u.includes('SY2')) })}`).not.toBeNull()
+    expect(calls.includes(true) && calls.at(-1) === true, 'a symbol switch marked a timeframe pending').toBe(false)
+  }, 60_000)
+  // ⛔⛔ (lead, on #3381's Unsure 1) A SHORT CHART WHOSE DEEP HISTORY NOBODY ASKS FOR STAYS SHORT FOREVER. A host with no warm
+  // (backgroundWarm off) and no symbol hand-off: the chart's own hook asks the deep read for a first paint short of its view
+  // (prepareDailyForDisplay, the hand-off's call), the rows land, and the chart is whole: no note left up.
+  it('R8 backgroundWarm off, no hand-off, a short first paint: the chart asks the deep read itself, the rows land, no note', async () => {
+    serve({ historyLatency: (s) => (s === 'SY2' ? 1500 : 0) })
+    const view = render(<StockChart sym="SYN" tf="D" backgroundWarm={false} forceExtendedHours={false} />)
+    await wait(800)
+    zoomOut(1500)
+    const histOf = (s) => fetch.mock.calls.map(([u]) => String(u)).filter((u) => u.includes(`/api/bars-history/${s}`)).length
+    const t0 = Date.now()
+    view.rerender(<StockChart sym="SY2" tf="D" backgroundWarm={false} forceExtendedHours={false} />)
+    let askedAt = null
+    while (Date.now() - t0 < 6000) {
+      await wait(50)
+      if (askedAt == null && histOf('SY2')) askedAt = Date.now() - t0
+      if (askedAt != null && frame()?.from >= 0 && !document.querySelector('[data-testid="chart-history-loading"]')) break
+    }
+    expect(askedAt, 'nobody asked the deep history of a short chart: it stays short forever').not.toBeNull()
+    expect(frame()?.from, 'the deep rows never landed: still short').toBeGreaterThanOrEqual(0)
+    expect(document.querySelector('[data-testid="chart-history-loading"]'), 'the loading note left up').toBeNull()
+    expect(document.querySelector('[data-testid="chart-history-unavailable"]')).toBeNull()
+  }, 60_000)
 })
