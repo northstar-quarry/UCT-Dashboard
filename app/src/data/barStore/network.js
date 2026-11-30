@@ -149,6 +149,10 @@ export const STAGE_DEEP_HOLD_MS = 6_000
 /** The most rows one staged window asks: deeper than any intraday entry the store holds (the server answers 16k+ in one
  *  window, measured on DAR 15m). */
 export const STAGE_DEEP_MAX_BARS = 60_000
+/** ⭐ (2026-11-30, follow-up of #3438) The most `to=` windows one staged re-read chains back (`_stageDeep`'s pager) to
+ *  reach a CLAIMED rise's floor when the span is deeper than one window. Still short of it after these: the rise stays
+ *  staged (the reducer's backoff re-asks), never ended with rows the server says changed and nobody re-read. */
+export const RISE_PAGE_MAX = 5
 
 const finite = (x) => typeof x === 'number' && Number.isFinite(x)
 
@@ -297,6 +301,8 @@ export function createNetwork({
   // (key) => true when the entry already starts at its symbol's first served bar (index.js: persist.deviceWhole, the
   // full-depth daily device copy, zero-network PR 3.2): its deep history join is never due
   wholeHistory = null,
+  // the most rows one staged window asks (STAGE_DEEP_MAX_BARS; tests pass a smaller one to rail the pager on a small entry)
+  stageDeepMaxBars = STAGE_DEEP_MAX_BARS,
 } = {}) {
   /** key → per-key slot + loop state */
   const keys = new Map()
@@ -1152,20 +1158,56 @@ export function createNetwork({
     const devT = json?.developing?.t ?? json?.developing?.time
     if (typeof devT === 'number' && etDateOf(devT) === seamDay) answerSeam++
     want += Math.max(heldSeam, answerSeam)
-    const asked = Math.min(STAGE_DEEP_MAX_BARS, Math.max(HISTORY_WINDOW_BARS, want))
+    const asked = Math.min(stageDeepMaxBars, Math.max(HISTORY_WINDOW_BARS, want))
     const url = historyUrl(r.key, oldest, { session: _session(r), bars: asked })
     if (!url) return null
-    // ⛔ (review of #3438, B1) a held span deeper than one window can never be covered by it: the reducer ENDS the rise on
-    // this answer (the server-proven span lands) instead of staging it for retries that cannot succeed
-    const riseEnd = why === 'history_rev' && want > STAGE_DEEP_MAX_BARS
-    return _fetchStaged(r, why, url, held, oldest, want).then((x) => (x ? { ...x, ...(x.server ? { asked } : {}), riseEnd } : x))
+    const deep = why === 'history_rev' && want > stageDeepMaxBars
+    // ⛔ (review of #3438, B1 / E2) an UNCLAIMED span deeper than one window: the reducer ENDS the rise on this answer
+    // (its window lands, the held rows older than it stay on seam proof) instead of retries that cannot succeed
+    const riseEnd = deep && !finite(floor)
+    // ⭐ (follow-up of #3438) a CLAIMED one is PAGED: `to=` windows chained back from each page's oldest row until the
+    // floor is covered (at most RISE_PAGE_MAX), so no row the server says changed is ever kept without a re-read
+    const pager = deep && finite(floor) ? _floorPager(r, held, oldest, floor) : null
+    return _fetchStaged(r, why, url, held, oldest, want, pager)
+      .then((x) => (x ? { ...x, ...(x.server ? { asked: x.asked ?? asked } : {}), riseEnd } : x))
   }
 
-  async function _fetchStaged(r, why, url, held, oldest, want) {
+  /** The pager of a CLAIMED rise deeper than one window: `to=` windows of `stageDeepMaxBars` rows, each ending at the
+   *  previous page's oldest ET day, until a page reaches the first held row at or after the floor, says it is the
+   *  series' start (`window_complete`), is still `filling`, adds nothing older, or RISE_PAGE_MAX pages were asked. The
+   *  pages land as ONE window ({ server, asked }: rows merged by key, the first page's identity, `window_complete` of the
+   *  last page, `filling` if any page was). A page that fails ends the chain: what came lands, the reducer judges it. */
+  function _floorPager(r, held, oldest, floor) {
+    let need = null
+    for (const b of held.bars) { if (b.t >= floor) { need = b.t; break } }
+    return async (signal) => {
+      const pages = []
+      let to = oldest
+      for (let i = 0; i < RISE_PAGE_MAX; i++) {
+        const u = historyUrl(r.key, to, { session: _session(r), bars: stageDeepMaxBars })
+        let j = null
+        try { j = u ? await request(u, { priority: 'urgent', signal }) : null } catch { j = null }
+        if (!j || !Array.isArray(j.bars) || !j.bars.length) break
+        pages.push(j)
+        const t0 = j.bars[0]?.t ?? j.bars[0]?.time
+        if (typeof t0 !== 'number' || !(t0 < to) || (need != null && t0 <= need) || j.window_complete === true || j.filling === true) break
+        to = t0
+      }
+      if (!pages.length) return null
+      const byT = new Map()
+      for (let i = pages.length - 1; i >= 0; i--) for (const row of pages[i].bars) byT.set(row?.t ?? row?.time, row)
+      const bars = [...byT.keys()].filter((t) => typeof t === 'number').sort((a, b) => a - b).map((t) => byT.get(t))
+      const last = pages[pages.length - 1]
+      return { server: { ...pages[0], bars, window_complete: last.window_complete === true,
+        filling: pages.some((p) => p.filling === true) }, asked: pages.length * stageDeepMaxBars }
+    }
+  }
+
+  async function _fetchStaged(r, why, url, held, oldest, want, pager = null) {
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
     const signal = ac?.signal ?? null
-    const server = () => Promise.resolve(request(url, { priority: 'urgent', signal }))
-      .then((j) => (j && Array.isArray(j.bars) && j.bars.length ? { server: j } : null))
+    const server = () => (pager ? Promise.resolve(pager(signal)) : Promise.resolve(request(url, { priority: 'urgent', signal }))
+      .then((j) => (j && Array.isArray(j.bars) && j.bars.length ? { server: j } : null)))
     const read = why !== 'history_rev' && why !== 'basis' && history?.olderBars && _lakeCarries(r)
       ? Promise.resolve(history.olderBars(r.key, oldest, { bars: want, signal }))
         .then((got) => (got && Array.isArray(got.bars) && got.bars.length ? { lake: got } : server()))
@@ -1204,7 +1246,7 @@ export function createNetwork({
   /** (c) The staged window never came: the answer the server proved has landed; the depth the entry held is asked again
    *  in the background, from the SERVER's window for a corrected history (or an unproven basis), as a scroll would be. */
   function _deepenAfterStage(r, staged) {
-    const opts = { bars: Math.min(STAGE_DEEP_MAX_BARS, Math.max(HISTORY_WINDOW_BARS, staged.want || 0)), priority: 'background' }
+    const opts = { bars: Math.min(stageDeepMaxBars, Math.max(HISTORY_WINDOW_BARS, staged.want || 0)), priority: 'background' }
     const run = staged.why === 'history_rev' || staged.why === 'basis' ? () => _serverScrollJob(r, opts) : () => _scrollJob(r, opts)
     if (r.inflight) r.queue.push({ run, resolve: () => {} })
     else Promise.resolve().then(run).catch(() => {})
