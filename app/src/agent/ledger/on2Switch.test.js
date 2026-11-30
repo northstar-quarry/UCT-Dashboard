@@ -14,13 +14,13 @@ let config = {}
 function fakeFetch() {
   return vi.fn(async (url, init) => {
     if (url === '/api/agent/config') return new Response(JSON.stringify(config), { status: 200 })
-    sent.push({ url, body: JSON.parse(init.body) })
+    sent.push({ url, body: init?.body ? JSON.parse(init.body) : null })
     return new Response(JSON.stringify({ conversationId: 'c', envelope: { disposition: 'answer', reply: 'ok', ops: [] } }), { status: 200 })
   })
 }
-async function arm(serverSays, key) {
+async function arm(serverSays, key, planner = null) {
   client._resetAgentConfig()
-  config = serverSays == null ? {} : { ledger: serverSays }
+  config = { ...(serverSays == null ? {} : { ledger: serverSays }), ...(planner ? { planner } : {}) }
   globalThis.fetch = fakeFetch()
   await client.loadAgentConfig()
   if (key == null) localStorage.removeItem(LEDGER_KEY); else localStorage.setItem(LEDGER_KEY, key)
@@ -112,7 +112,7 @@ describe('ON-2: the turn body carries ledger:on only under an effective on', () 
     expect(JSON.stringify(sent[0].body)).toBe(JSON.stringify(client.modelSafeBody(BODY())))     // v2's body is master's
   })
 
-  it('a config that failed is off, and so is a failing mode read', async () => {
+  it('a config that failed is off, and so is a failing mode read (and a non-body request is recorded)', async () => {
     client._resetAgentConfig()
     globalThis.fetch = vi.fn(async (url, init) => {
       if (url === '/api/agent/config') throw new Error('down')
@@ -123,5 +123,47 @@ describe('ON-2: the turn body carries ledger:on only under an effective on', () 
     localStorage.setItem(LEDGER_KEY, 'on')
     expect(ledgerMode()).toBe('off')
     expect('ledger' in await turnBody({ ...BODY(), ledger: 'on' })).toBe(false)
+  })
+})
+
+// ── AUDIT-2 F1: EVERY turn sender in agentClient.js, enumerated from the module itself (a new sender is caught) ─────────
+// Each exported function is called with a body that ALREADY carries ledger:'on'; every request it makes to /api/agent/turn*
+// is recorded. Effective off: no request carries `ledger`. Effective on: only the two v1 senders carry it ('on', the switch);
+// planner v2's turn / resume / step result never do.
+const TURN_SENDERS = ['agentResumeV2', 'agentStepResult', 'agentTurn', 'agentTurnStream', 'agentTurnV2']
+const V1_SENDERS = ['agentTurn', 'agentTurnStream']
+async function sweep() {
+  const byName = {}
+  for (const name of Object.keys(client).sort()) {
+    const fn = client[name]
+    if (typeof fn !== 'function' || name.startsWith('_') || name === 'loadAgentConfig') continue
+    sent.length = 0
+    try {
+      await Promise.race([Promise.resolve().then(() => fn({ ...BODY(), ledger: 'on' }, () => {})), new Promise(r => setTimeout(r, 300))])
+    } catch { /* a non-sender refusing the argument is fine */ }
+    const turnReqs = sent.filter(s => String(s.url).startsWith('/api/agent/turn'))
+    if (turnReqs.length) byName[name] = turnReqs.map(s => s.body)
+  }
+  return byName
+}
+describe('AUDIT-2 F1: no turn sender lets a caller-set ledger reach the wire', () => {
+  it('effective OFF: every sender, every request, no ledger key', async () => {
+    await arm(null, null)
+    expect(ledgerMode()).toBe('off')
+    const by = await sweep()
+    expect(Object.keys(by).sort()).toEqual(TURN_SENDERS)
+    for (const [name, bodies] of Object.entries(by)) for (const b of bodies) expect([name, 'ledger' in b]).toEqual([name, false])
+  })
+  it('effective ON (planner v1): only the v1 senders carry ledger:on; v2 turn / resume / step never carry it', async () => {
+    await arm('on', 'on')
+    expect(ledgerMode()).toBe('on')
+    const by = await sweep()
+    expect(Object.keys(by).sort()).toEqual(TURN_SENDERS)
+    for (const [name, bodies] of Object.entries(by)) {
+      for (const b of bodies) {
+        if (V1_SENDERS.includes(name)) expect([name, b.ledger]).toEqual([name, 'on'])
+        else expect([name, 'ledger' in b]).toEqual([name, false])
+      }
+    }
   })
 })

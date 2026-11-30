@@ -83,8 +83,12 @@ export function withTurnLedger(body) {
   if (!body || typeof body !== 'object') return body
   let on = false
   try { on = ledgerMode() === 'on' } catch { on = false }
-  if (on) return { ...body, ledger: 'on' }
-  if (!('ledger' in body)) return body
+  return on ? { ...body, ledger: 'on' } : withoutLedger(body)
+}
+// Every OTHER turn sender (planner v2's turn / resume / step result): `ledger` never reaches the wire, whoever set it
+// (AUDIT-2 F1). A body without one is the very same object.
+export function withoutLedger(body) {
+  if (!body || typeof body !== 'object' || !('ledger' in body)) return body
   const { ledger: _dropped, ...rest } = body
   return rest
 }
@@ -157,9 +161,9 @@ export async function agentTurnStream(body, onEvent = () => {}) {
 // PLANNER v2 (STEP-1): the same event stream, ALWAYS streamed (the step events are the turn; the kill switch
 // above is for v1's early reply text). `onEvent` gets {t:'step', …} and {t:'paused', …}; the result is the
 // final event's JSON (its envelope is an `answer` with no ops — nothing executes from it).
-export const agentTurnV2 = (body, onEvent = () => {}) => streamTurn('/api/agent/turn/stream', body, onEvent)
-export const agentResumeV2 = (body, onEvent = () => {}) => streamTurn('/api/agent/turn/resume', body, onEvent)
-export const agentStepResult = (body) => post('/api/agent/turn/step', body)
+export const agentTurnV2 = (body, onEvent = () => {}) => streamTurn('/api/agent/turn/stream', withoutLedger(body), onEvent)
+export const agentResumeV2 = (body, onEvent = () => {}) => streamTurn('/api/agent/turn/resume', withoutLedger(body), onEvent)
+export const agentStepResult = (body) => post('/api/agent/turn/step', withoutLedger(body))
 
 async function streamTurn(url, body, onEvent) {
   let r
