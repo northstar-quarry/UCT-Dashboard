@@ -21347,7 +21347,8 @@ function StockChartBody({
                 </LearnLink>
               ) : null}
               <ProofBadges def={def} servedHistory={servedHistoryOf(chipAbout.chip.instanceId, binderNoticeScope)} />
-              <LazySignalBacktest def={def} bars={filteredBars} tf={resolvedTf} sym={sym} />
+              {/* ⛔ the bars through the ref, never `filteredBars`: a render closure that names it keeps old symbols alive (StockChart.closureChains.test.jsx) */}
+              <LazySignalBacktest def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
               {notices.map((n) => (
                 <div
                   key={n.plotKey}

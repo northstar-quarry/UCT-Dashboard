@@ -60,7 +60,7 @@ function Result({ result }) {
       {r.trust === TRUST.WITHHELD ? null : r.columns.map((c) => (
         <div key={c.key} style={S.col} data-backtest-column={c.key}>
           <div><span style={S.name}>{c.title || c.key}</span>: {c.signals} signal{c.signals === 1 ? '' : 's'} on {result.bars} bars</div>
-          <table style={S.table}>
+          <table style={S.table} aria-label={`${c.title || c.key}: after the signal, against every bar`}>
             <thead>
               <tr>
                 <th style={S.th} scope="col">After</th>
