@@ -12470,8 +12470,14 @@ def health():
     busy leader as a slow site. Every field describes the PROCESS that answered (`web.role`/`web.pid` say which);
     `wire_date` comes from the volume copy when this process's cache does not hold the wire."""
     from api.services.cache import cache
+    from api.services import web_roles as _wr
     wire = cache.get("wire_data")
-    wire_date = wire.get("date") if wire else _volume_wire_date()
+    wire_date = wire.get("date") if wire else None
+    follower = _wr.role() == "follower"
+    if follower or not wire_date:
+        # N1 (review of #3466): on a follower the newer of its cached and the volume's date (the push rewrites both).
+        vol = _volume_wire_date()
+        wire_date = max((d for d in (wire_date, vol) if d), default=None)
     # ⛔ ONE dict literal: tests/test_desktop_contract.py reads this function's returned keys by AST.
     return {
         "status": "ok",
@@ -12491,7 +12497,17 @@ def health():
         "bg_lane": _bg_lane_stats(),
         # web in several processes: which process answered and how many there are (the single process: no key).
         **_web_process_health(),
+        # A follower answers this (review of #3466, F1/F2): what its BACKGROUND ping last saw of the leader, and the
+        # leader's own boot / bg_lane (they replace this process's, with their age).
+        **_follower_leader_health(follower),
     }
+
+
+def _follower_leader_health(follower: bool) -> dict:
+    if not follower:
+        return {}
+    from api.services import web_follower
+    return {"leader": web_follower.leader_view(), **web_follower.leader_values()}
 
 
 def _web_process_health() -> dict:

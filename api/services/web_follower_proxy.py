@@ -44,7 +44,8 @@ FOLLOWER_ROUTES: dict[str, str] = {
     # ── liveness: answered by whichever process took the connection (2026-11-30: on the leader it waited 1-5 s for the
     #    GIL behind its background threads, so a busy leader read as a slow site) ──
     "/api/health": "this process's own uptime / threads / RSS / build / role; wire_date from the cache or the volume "
-                   "copy the push writes (/data/wire_data.json): nothing only the leader holds",
+                   "copy the push writes (/data/wire_data.json); the leader's state (`leader`, boot, bg_lane) from the "
+                   "follower's BACKGROUND loopback ping, with its age; `?leader=1` is handed to the leader",
     "/internal/leader-latency": "PUSH_SECRET-gated diagnostic: this process's loop lag plus one timed loopback GET of "
                                 "the leader's /api/health; nothing held in memory",
     # ── the shell: who am I, my settings ──
@@ -218,6 +219,16 @@ def follower_serves(app, method: str, path: str) -> bool:
     return not web_roles.maintenance_on()
 
 
+def _asks_the_leader(scope) -> bool:
+    """`/api/health?leader=1`: the LEADER answers (review of #3466, F1), for a monitor that must see the leader itself
+    (dead or GIL-stuck), while plain /api/health stays the follower's fast liveness answer."""
+    if scope.get("path") != "/api/health":
+        return False
+    from urllib.parse import parse_qs
+    q = parse_qs((scope.get("query_string") or b"").decode("latin-1"))
+    return (q.get("leader") or [""])[-1] in ("1", "true", "yes")
+
+
 class WebRoleMiddleware:
     """Pure ASGI (never BaseHTTPMiddleware: it buffers, and the tape and the price feed are SSE)."""
 
@@ -239,7 +250,8 @@ class WebRoleMiddleware:
         if role == "solo":
             await guard_drain(self.app, scope, receive, send, is_feed=feed)
             return
-        if role == "follower" and not follower_serves(route_app, scope.get("method", ""), scope.get("path", "")):
+        if role == "follower" and (not follower_serves(route_app, scope.get("method", ""), scope.get("path", ""))
+                                   or _asks_the_leader(scope)):
             await proxy_to_leader(scope, receive, send, is_feed=feed)
             return
         tag = web_roles.served_by().encode()

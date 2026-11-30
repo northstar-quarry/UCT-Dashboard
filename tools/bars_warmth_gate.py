@@ -185,7 +185,8 @@ def read_health(base: str, urlopen_fn=None) -> dict:
     """
     urlopen_fn = urlopen_fn or urllib.request.urlopen
     try:
-        req = urllib.request.Request(f"{base.rstrip('/')}/api/health",
+        # ?leader=1 (2026-11-30): "settled" is the LEADER's uptime (a follower answers plain /api/health).
+        req = urllib.request.Request(f"{base.rstrip('/')}/api/health?leader=1",
                                      headers={"User-Agent": _UA})
         with urlopen_fn(req, timeout=15) as r:      # noqa: S310 — the base is ours
             status = int(getattr(r, "status", None) or r.getcode())

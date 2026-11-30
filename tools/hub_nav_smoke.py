@@ -128,7 +128,8 @@ def pod_age_seconds(base: str):
     """`/api/health`'s uptime_seconds, or None when it cannot be read. ⛔ None is NOT "cold":
     an unreadable health endpoint is its own problem and must not be laundered into a pod age."""
     try:
-        req = urllib.request.Request(f"{base}/api/health",
+        # ?leader=1 (2026-11-30): the pod age that matters is the LEADER's (a follower answers plain /api/health).
+        req = urllib.request.Request(f"{base}/api/health?leader=1",
                                      headers={"User-Agent": "Mozilla/5.0 (hub_nav_smoke)"})
         with urllib.request.urlopen(req, timeout=10) as r:   # noqa: S310 — the base is ours
             body = json.load(r)
