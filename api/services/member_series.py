@@ -53,6 +53,9 @@ ET = ZoneInfo("America/New_York")
 TICKER_PREFIX = "MY:"
 NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,23}$")
 TICKER_RE = re.compile(r"^MY:[A-Z][A-Z0-9_]{0,23}$")
+#: G14 (2026-11-30): the member's journal, positions and alerts (`member_own_data.py`) are read under these names;
+#: a chart-scoped one rides the wire with the chart's symbol (`member_own_data.SCOPED_TICKER_RE`, asked, never restated).
+OWN_PREFIX = "OWN_"
 
 MAX_SERIES_PER_MEMBER = 25
 MAX_ROWS = 20_000
@@ -115,6 +118,16 @@ CREATE TABLE IF NOT EXISTS member_series_points (
   recorded_at TEXT NOT NULL,
   PRIMARY KEY (user_id, name, day)
 );
+CREATE TABLE IF NOT EXISTS member_series_keys (
+  user_id     TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  host        TEXT NOT NULL,
+  placement   TEXT NOT NULL,
+  param       TEXT NOT NULL,
+  key_enc     TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (user_id, name)
+);
 """
 
 
@@ -128,6 +141,12 @@ def _connect() -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=2000")
     conn.executescript(_SCHEMA)
+    # I4 (2026-11-30): a web series may name one of the member's saved keys (a file made before has no column)
+    if "key_name" not in {r[1] for r in conn.execute("PRAGMA table_info(member_series)")}:
+        try:
+            conn.execute("ALTER TABLE member_series ADD COLUMN key_name TEXT")
+        except sqlite3.OperationalError:            # another connection added it between the two statements
+            pass
     return conn
 
 
@@ -148,11 +167,22 @@ def clean_name(name: Any) -> str:
     if not NAME_RE.match(s):
         raise MemberSeriesError(400, "Name the series with a letter first, then letters, digits or _ "
                                      "(at most 24), for example VIX_TERM.")
+    if s.startswith(OWN_PREFIX):
+        # G14: `MY:OWN_*` names are the member's journal, positions and alerts (`member_own_data.py`)
+        raise MemberSeriesError(400, f"Names starting {OWN_PREFIX} are your journal's own series (MY:OWN_ENTRIES and "
+                                     "the rest); name your series something else.")
     return s
 
 
 def is_member_ticker(ticker: Any) -> bool:
-    return isinstance(ticker, str) and bool(TICKER_RE.match(ticker.strip().upper()))
+    """``MY:<NAME>``, or a G14 own-data read on a chart's symbol (``MY:OWN_ENTRIES@AAPL``)."""
+    if not isinstance(ticker, str):
+        return False
+    t = ticker.strip().upper()
+    if TICKER_RE.match(t):
+        return True
+    from api.services import member_own_data
+    return member_own_data.is_scoped_ticker(t)
 
 
 # ── parsing ──────────────────────────────────────────────────────────────────
@@ -328,15 +358,16 @@ def _ensure_series(conn, user_id: str, name: str, *, kind: str, basis: str, **fi
             raise MemberSeriesError(409, f"You already have {MAX_SERIES_PER_MEMBER} data series. Delete one first.")
         conn.execute(
             "INSERT INTO member_series (user_id, name, kind, basis, source_url, fmt, date_field, value_field, "
-            "json_path, cadence_days, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "json_path, cadence_days, created_at, key_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (user_id, name, kind, basis, fields.get("source_url"), fields.get("fmt"), fields.get("date_field"),
-             fields.get("value_field"), fields.get("json_path"), fields.get("cadence_days"), _now().isoformat()))
+             fields.get("value_field"), fields.get("json_path"), fields.get("cadence_days"), _now().isoformat(),
+             fields.get("key_name")))
         return
     if row["kind"] != kind:
         raise MemberSeriesError(409, f"MY:{name} is fed by {_KIND_WORDS[row['kind']]}. "
                                      "Pick another name, or delete it first.")
     sets = {k: v for k, v in fields.items() if k in ("source_url", "fmt", "date_field", "value_field",
-                                                       "json_path", "cadence_days")}
+                                                       "json_path", "cadence_days", "key_name")}
     sets.update(kind=kind, basis=basis)
     conn.execute("UPDATE member_series SET " + ", ".join(f"{k} = ?" for k in sets)
                  + " WHERE user_id = ? AND name = ?", (*sets.values(), user_id, name))
@@ -481,15 +512,20 @@ def _client():
     return media_http_client(timeout=httpx.Timeout(FETCH_TIMEOUT_S))
 
 
-async def _fetch_async(url: str) -> bytes:
+async def _fetch_async(url: str, auth: Optional["KeyedAuth"] = None) -> bytes:
     from api.services.journal_two.note_connectors.providers.base import guarded_media_stream
     from api.services.journal_two.note_connectors.errors import NoteConnUnsafeAddress, NoteConnTooLarge
     from api.services.journal_two.note_connectors.errors import NoteConnUnsupported, NoteConnTransient
+    # I4: a keyed request goes to the key's own host only, over https, and is never followed to another address
+    # (a redirect would carry the member's key somewhere they did not name). Its error text is UCT's own sentence:
+    # a library's message can quote the request URL, and a query-string key is in it.
+    request_url, extra = (keyed_request(url, auth) if auth is not None else (url, None))
     try:
         async with _client() as client:
             body, resp = await asyncio.wait_for(
-                guarded_media_stream(client, url, what="your data link", max_bytes=MAX_BYTES, allow_http=True,
-                                     max_redirects=3),
+                guarded_media_stream(client, request_url, what="your data link", max_bytes=MAX_BYTES,
+                                     allow_http=auth is None, max_redirects=0 if auth is not None else 3,
+                                     allowed_host=auth.host if auth is not None else None, extra_headers=extra),
                 timeout=FETCH_DEADLINE_S)
     except asyncio.TimeoutError:
         raise FetchFailed(f"the link did not answer within {int(FETCH_DEADLINE_S)} seconds") from None
@@ -498,16 +534,197 @@ async def _fetch_async(url: str) -> bytes:
     except NoteConnTooLarge:
         raise FetchFailed("the link's data is larger than 2 MB") from None
     except (NoteConnUnsupported, NoteConnTransient) as e:
+        if auth is not None:
+            raise FetchFailed(f"the vendor at {auth.host} could not be read with your key {auth.name} (a link that "
+                              "uses a saved key is never followed to another address)") from None
         raise FetchFailed(f"the link could not be read ({str(e)[:120]})") from None
+    except Exception:                                    # noqa: BLE001 - a keyed request's error never quotes it
+        if auth is None:
+            raise
+        raise FetchFailed(f"the vendor at {auth.host} could not be read with your key {auth.name}") from None
     if resp.status_code >= 300:
+        if auth is not None and resp.status_code in (401, 403):
+            raise FetchFailed(f"the vendor refused your saved key {auth.name} (HTTP {resp.status_code})")
         raise FetchFailed(f"the link answered HTTP {resp.status_code}")
     return body
 
 
-def fetch_url(url: str) -> bytes:
+def fetch_url(url: str, auth: Optional["KeyedAuth"] = None) -> bytes:
     """The guarded GET, from synchronous code (a request thread, the scheduler thread)."""
     check_url(url)
-    return asyncio.run(_fetch_async(url))
+    return asyncio.run(_fetch_async(url, auth))
+
+
+def _fetch(fetcher, url: str, auth: Optional["KeyedAuth"]) -> bytes:
+    """A link's fetch: the member's key (I4) rides only a keyed link's request."""
+    if auth is None:
+        return (fetcher or fetch_url)(url)
+    return (fetcher or fetch_url)(url, auth=auth)
+
+
+# ── I4: the member's own vendor keys ─────────────────────────────────────────
+
+KEY_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,23}$")
+KEY_PARAM_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_\-]{0,39}$")
+HOST_RE = re.compile(r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?)+$")
+KEY_PLACEMENTS = ("query", "header")
+#: Headers a key may never be sent as: the request's own framing and identity.
+_RESERVED_HEADERS = frozenset(("host", "cookie", "content-length", "transfer-encoding", "connection", "accept",
+                               "accept-encoding", "user-agent", "te", "upgrade", "proxy-authorization"))
+MAX_KEYS_PER_MEMBER = 10
+KEY_MIN, KEY_MAX = 8, 512
+#: Shown in place of a key: never the key, only its last four characters, and those only for a long key.
+MASK = "••••"
+
+
+class KeyedAuth:
+    """A saved key, decrypted for ONE request on the server. ⛔ Never returned, logged or put in an error: its
+    ``repr`` names it without its secret, and the secret's variable and attribute are named ``secret``, a name the
+    error reporter's default scrubber blanks."""
+
+    __slots__ = ("name", "host", "placement", "param", "secret")
+
+    def __init__(self, name: str, host: str, placement: str, param: str, secret: str):
+        self.name, self.host, self.placement, self.param, self.secret = name, host, placement, param, secret
+
+    def __repr__(self) -> str:
+        return f"KeyedAuth({self.name!r}, host={self.host!r}, placement={self.placement!r})"
+
+
+def keyed_request(url: str, auth: KeyedAuth) -> tuple[str, Optional[dict]]:
+    """``(the URL requested, extra headers)``: the key as a query parameter, or as a header."""
+    from urllib.parse import urlencode, urlunsplit, parse_qsl
+    if auth.placement == "header":
+        return url, {auth.param: auth.secret}
+    p = urlsplit(url)
+    q = [(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True) if k != auth.param]
+    q.append((auth.param, auth.secret))
+    return urlunsplit((p.scheme, p.netloc, p.path, urlencode(q), p.fragment)), None
+
+
+def masked(secret: str) -> str:
+    return MASK + secret[-4:] if len(secret) >= 12 else MASK
+
+
+def _clean_key_name(name: Any) -> str:
+    s = re.sub(r"[\s-]+", "_", str(name or "").strip().upper())
+    if not KEY_NAME_RE.match(s):
+        raise MemberSeriesError(400, "Name the key with a letter first, then letters, digits or _ (at most 24), "
+                                     "for example FMP.")
+    return s
+
+
+def _clean_host(host: Any) -> str:
+    h = str(host or "").strip().lower().rstrip(".")
+    if "://" in h:
+        h = (urlsplit(h).hostname or "")
+    if not HOST_RE.match(h):
+        raise MemberSeriesError(400, "Name the vendor's web address the key is for, for example "
+                                     "financialmodelingprep.com.")
+    return h
+
+
+def save_key(user_id: str, name: Any, secret: Any, *, host: Any, placement: Any = "query",
+             param: Any = "apikey") -> dict:
+    """I4: store a member's own API key, encrypted the way broker secrets are (``crypto_box``, the broker family).
+    It is used only by the member's own links to ``host``, on the server, and is never returned: the answer is its
+    masked tail."""
+    from api.services import crypto_box
+    name = _clean_key_name(name)
+    host = _clean_host(host)
+    placement = str(placement or "query").strip().lower()
+    if placement not in KEY_PLACEMENTS:
+        raise MemberSeriesError(400, "A key is sent as a query parameter (query) or as a header (header).")
+    param = str(param or "").strip()
+    if not KEY_PARAM_RE.match(param) or (placement == "header" and param.lower() in _RESERVED_HEADERS):
+        raise MemberSeriesError(400, "Name the parameter or header the vendor reads the key from, for example apikey "
+                                     "or X-API-Key.")
+    if not isinstance(secret, str) or not (KEY_MIN <= len(secret.strip()) <= KEY_MAX) \
+            or any(c.isspace() or not c.isprintable() for c in secret.strip()):
+        raise MemberSeriesError(400, f"Paste the key itself: {KEY_MIN} to {KEY_MAX} characters, no spaces.")
+    secret = secret.strip()
+    try:
+        # ⛔ the ONE guard: an unset or malformed broker key raises here, and nothing is saved
+        enc = crypto_box.encrypt(secret)
+    except crypto_box.CryptoBoxError:
+        raise MemberSeriesError(503, "UCT cannot store a key safely right now, so nothing was saved.") from None
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        held = conn.execute("SELECT 1 FROM member_series_keys WHERE user_id = ? AND name = ?",
+                            (user_id, name)).fetchone()
+        if held is None:
+            n = conn.execute("SELECT COUNT(*) FROM member_series_keys WHERE user_id = ?", (user_id,)).fetchone()[0]
+            if n >= MAX_KEYS_PER_MEMBER:
+                raise MemberSeriesError(409, f"You already have {MAX_KEYS_PER_MEMBER} saved keys. Delete one first.")
+        conn.execute("INSERT OR REPLACE INTO member_series_keys (user_id, name, host, placement, param, key_enc, "
+                     "created_at) VALUES (?,?,?,?,?,?,?)", (user_id, name, host, placement, param, enc,
+                                                           _now().isoformat()))
+        conn.commit()
+    finally:
+        conn.close()
+    return {"name": name, "host": host, "placement": placement, "param": param, "masked": masked(secret),
+            "readable": True, "usedBy": _key_users(user_id, name)}
+
+
+def _key_users(user_id: str, name: str) -> list[str]:
+    conn = _connect()
+    try:
+        return [TICKER_PREFIX + r["name"] for r in conn.execute(
+            "SELECT name FROM member_series WHERE user_id = ? AND key_name = ? ORDER BY name", (user_id, name))]
+    finally:
+        conn.close()
+
+
+def list_keys(user_id: str) -> list[dict]:
+    """The member's saved keys, each MASKED (``masked``): the key itself never leaves the server."""
+    from api.services import crypto_box
+    conn = _connect()
+    try:
+        rows = conn.execute("SELECT * FROM member_series_keys WHERE user_id = ? ORDER BY name", (user_id,)).fetchall()
+    finally:
+        conn.close()
+    out = []
+    for r in rows:
+        try:
+            shown, readable = masked(crypto_box.decrypt(r["key_enc"])), True
+        except crypto_box.CryptoBoxError:
+            shown, readable = MASK, False
+        out.append({"name": r["name"], "host": r["host"], "placement": r["placement"], "param": r["param"],
+                    "masked": shown, "readable": readable, "usedBy": _key_users(user_id, r["name"])})
+    return out
+
+
+def delete_key(user_id: str, name: Any) -> bool:
+    name = _clean_key_name(name)
+    users = _key_users(user_id, name)
+    if users:
+        raise MemberSeriesError(409, f"{', '.join(users)} use{'s' if len(users) == 1 else ''} the key {name}. "
+                                     "Delete or reconnect them first.")
+    conn = _connect()
+    try:
+        n = conn.execute("DELETE FROM member_series_keys WHERE user_id = ? AND name = ?", (user_id, name)).rowcount
+        conn.commit()
+    finally:
+        conn.close()
+    return n > 0
+
+
+def key_auth(user_id: str, name: str) -> KeyedAuth:
+    """The member's key ``name``, decrypted for one request. Refused by name when it is gone or unreadable."""
+    from api.services import crypto_box
+    conn = _connect()
+    try:
+        r = conn.execute("SELECT * FROM member_series_keys WHERE user_id = ? AND name = ?", (user_id, name)).fetchone()
+    finally:
+        conn.close()
+    if r is None:
+        raise MemberSeriesError(400, f"You have no saved key named {name}.")
+    try:
+        secret = crypto_box.decrypt(r["key_enc"])
+    except crypto_box.CryptoBoxError:
+        raise MemberSeriesError(400, f"Your saved key {name} can no longer be read; save it again.") from None
+    return KeyedAuth(r["name"], r["host"], r["placement"], r["param"], secret)
 
 
 def _parse_fetched(body: bytes, row) -> dict:
@@ -523,10 +740,13 @@ def _parse_fetched(body: bytes, row) -> dict:
 
 
 def connect_web(user_id: str, name: str, url: str, *, fmt: str = "csv", date_field=None, value_field=None,
-                json_path=None, cadence=None, fetcher=None, now: Optional[datetime] = None) -> dict:
+                json_path=None, cadence=None, fetcher=None, now: Optional[datetime] = None, key_name=None) -> dict:
     """I1 / I3: connect a public CSV / JSON URL. With a date field its rows are dated values; with none it is a
     "now" value recorded once a day from today. Fetched once now; refused (nothing saved) if that first fetch
-    fails."""
+    fails.
+
+    I4: ``key_name`` names one of the member's saved keys (``save_key``). The link must then be https on exactly
+    the key's host; the key is added to the request on the server, never written into the stored link."""
     name = clean_name(name)
     url = check_url(url)
     fmt = (fmt or "csv").strip().lower()
@@ -534,13 +754,24 @@ def connect_web(user_id: str, name: str, url: str, *, fmt: str = "csv", date_fie
         raise MemberSeriesError(400, "The link's format is csv or json.")
     if fmt == "json" and not value_field and date_field:
         raise MemberSeriesError(400, "Name the JSON field that holds the value.")
+    auth = None
+    if key_name:
+        auth = key_auth(user_id, _clean_key_name(key_name))
+        parts = urlsplit(url)
+        if (parts.scheme or "").lower() != "https" or (parts.hostname or "").lower() != auth.host:
+            raise MemberSeriesError(400, f"Your key {auth.name} is for https://{auth.host}; a link that uses it must "
+                                         "be on that address, over https.")
+        if auth.secret in url:
+            raise MemberSeriesError(400, f"Your link holds the key itself. Take it out: UCT adds your saved key "
+                                         f"{auth.name} to each request.")
     basis = BASIS_DATED if date_field else BASIS_RECORDED
     fields = dict(source_url=url, fmt=fmt, date_field=(date_field or None), value_field=(value_field or None),
-                  json_path=(json_path or None), cadence_days=_cadence(cadence))
+                  json_path=(json_path or None), cadence_days=_cadence(cadence),
+                  key_name=(auth.name if auth is not None else None))
     probe = {"fmt": fmt, "date_field": fields["date_field"], "value_field": fields["value_field"],
              "json_path": fields["json_path"]}
     try:
-        body = (fetcher or fetch_url)(url)
+        body = _fetch(fetcher, url, auth)
     except FetchFailed as e:
         raise MemberSeriesError(400, f"UCT could not read that link: {e}.") from None
     parsed = _parse_fetched(body, probe)
@@ -608,7 +839,15 @@ def refresh(user_id: str, name: str, *, fetcher=None, now: Optional[datetime] = 
     if row["kind"] != KIND_WEB:
         raise MemberSeriesError(400, f"MY:{name} is fed by {_KIND_WORDS[row['kind']]}, not a link.")
     try:
-        body = (fetcher or fetch_url)(row["source_url"])
+        key_name = row["key_name"] if "key_name" in row.keys() else None
+        if key_name:
+            try:
+                auth = key_auth(user_id, key_name)
+            except MemberSeriesError as e:
+                raise FetchFailed(e.message.rstrip(".")) from None
+        else:
+            auth = None
+        body = _fetch(fetcher, row["source_url"], auth)
         parsed = _parse_fetched(body, row)
     except (FetchFailed, MemberSeriesError) as e:
         reason = e.message if isinstance(e, MemberSeriesError) else str(e)
@@ -721,6 +960,8 @@ def describe(user_id: str, name: str, now: Optional[datetime] = None) -> Optiona
         "name": name, "ticker": TICKER_PREFIX + name, "kind": row["kind"], "basis": row["basis"],
         "sourceUrl": row["source_url"], "format": row["fmt"], "dateField": row["date_field"],
         "valueField": row["value_field"], "jsonPath": row["json_path"],
+        # I4: the NAME of the saved key a link uses, never the key
+        "keyName": row["key_name"] if "key_name" in row.keys() else None,
         "points": len(pts), "historyBegins": days[0] if days else None, "lastValueOn": days[-1] if days else None,
         "history": history_sentence(name, row["basis"], days[0] if days else None),
         "lastFetchAt": row["last_attempt_at"], "lastOkAt": row["last_ok_at"], "lastError": row["last_error"],
@@ -808,6 +1049,10 @@ def build_bars(user_id: Optional[str], ticker: str, tf: str = "D", bars: int = 5
     if not user_id or not is_member_ticker(t):
         return out
     name = t[len(TICKER_PREFIX):]
+    if name.startswith(OWN_PREFIX):
+        # G14: the member's journal, positions and alerts, read on each request from the modules that own them
+        from api.services import member_own_data
+        return member_own_data.build_bars(str(user_id), t, tf, bars, now=now)
     conn = _connect()
     try:
         row = _series_row(conn, str(user_id), name)

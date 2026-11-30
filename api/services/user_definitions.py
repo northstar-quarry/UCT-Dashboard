@@ -4566,6 +4566,7 @@ def share(user_id: Any, def_id: str, *, _for_listing: bool = False) -> Optional[
     why = consumer_refusal("share", row.get("requirements"))
     if why:
         raise ShareRefused("requirements", why)
+    _refuse_own_data(row)  # G14: the share door
     # ⭐ STUDIO R6 — a listed definition's link is about to pin `row`: measured first, and a
     # refusal leaves the link where it was (see the docstring).
     listed = _for_listing
@@ -4696,6 +4697,17 @@ class ShareRefused(Exception):
         super().__init__(f"[share:{reason}] {detail}")
 
 
+def _refuse_own_data(row: Any) -> None:
+    """⛔ G14 -- a definition reading the member's own journal, positions or alerts (``MY:OWN_*``,
+    ``member_own_data``) never leaves its author's own charts: not as a share link, not as a library listing, not
+    installed from a link. Refused by name (``own-data``), from the whole stored document and its source."""
+    from api.services import member_own_data
+    why = member_own_data.definition_refusal(
+        {"definition": (row or {}).get("definition"), "source": (row or {}).get("pine_source")})
+    if why:
+        raise ShareRefused("own-data", why)
+
+
 def _current_table_version() -> int:
     """The grammar version this process computes on. ⛔ READ FROM THE MANIFEST,
     never typed here — a second copy would be the authority that goes stale, and
@@ -4754,6 +4766,9 @@ def resolve_share(token: str, *, _with_author: bool = False) -> dict:
     doc = get(row["user_id"], row["def_id"], version=row["version"], with_source=True)
     if doc is None:
         raise ShareRefused("gone", "the version that was shared is no longer in the store")
+    # G14 -- a version reading the AUTHOR's own journal is never previewed or installed from a link, whenever the
+    # link was minted: the copy would read its holder's journal, never the one it was built on
+    _refuse_own_data(doc)
     # ⛔⛔ THE AUTHOR'S PINE NEVER TRAVELS WITH A SHARE (owner ruling) -- and an `ast` document can
     # carry it INSIDE itself: ENGINE 53's run half (`compute.runtimeObjects.source`) and DIV-4's
     # run-read colours (`compute.runtimeColours.source`) each hold the whole script. Stripped HERE,
@@ -4973,6 +4988,7 @@ def publish(user_id: Any, def_id: str, *, role: Any = None, credit: Any = None) 
         why = consumer_refusal("listing", row.get("requirements"))
         if why:
             raise ShareRefused("requirements", why)
+        # (G14: own data is refused by the share door this listing mints its link through, `share` below)
     with contextlib.closing(_connect()) as c:
         _ensure(c)
         if _taken_down(c, user_id, def_id):
