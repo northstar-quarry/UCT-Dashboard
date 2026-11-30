@@ -24,7 +24,7 @@
 // paint-probe.js's paint stamps. The sampler copies no series per frame (the indicator pass reads its new series until
 // it is found: that read is in its timings, and says so).
 
-export const ACT_KINDS = new Set(['pageswitch', 'scangrid', 'pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
+export const ACT_KINDS = new Set(['smooth', 'pageswitch', 'scangrid', 'pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
 
 // ── page side (serialised with Function.prototype.toString: each is self-contained) ───────────────────────────────────
 function actLib(armed = false, armHover = false) {
@@ -1051,6 +1051,106 @@ export async function runActs(ctx) {
         await sleep(500)
       }
     }
+  } else if (kind === 'smooth') {
+    // (2026-11-30, the owner: "laggy and clunky, make it silky smooth") A MEMBER'S FIVE MINUTES on a live board, re-runnable after
+    // each fix. Phases (each stamped on the page clock): idle 30 s (background cost: CDP task time / wall), then crosshair hover
+    // sweeps over both charts, drag-pan, wheel-zoom, watchlist scroll, symbol-search typing, a menu open/close, timeframe
+    // switches, symbol flips, page switches and back. Throughout: Event Timing (INP per interaction), every long task, every
+    // LoAF with its scripts (sourceURL, function, char position, forced style/layout), frame deltas during the continuous
+    // gestures, and a sampling CPU profile of the whole sweep (<out>.smooth.cpuprofile: functions, GC) for source-mapping.
+    const SM_JS = `(()=>{if(window.__smOn)return true;window.__smOn=true;const S=window.__sm={ev:[],loaf:[],long:[],frames:[],frameOn:false};
+      try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.ev.length<20000)S.ev.push({n:e.name,s:Math.round(e.startTime),d:Math.round(e.duration),id:e.interactionId||0,ps:Math.round(e.processingStart),pe:Math.round(e.processingEnd)})}}).observe({type:'event',durationThreshold:16,buffered:true})}catch(e){}
+      try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.loaf.length<20000)S.loaf.push({s:Math.round(e.startTime),d:Math.round(e.duration),blk:Math.round(e.blockingDuration||0),rs:Math.round(e.renderStart||0),sls:Math.round(e.styleAndLayoutStart||0),scripts:(e.scripts||[]).slice(0,10).map((x)=>({inv:String(x.invoker||'').slice(0,100),it:x.invokerType,src:String(x.sourceURL||'').replace(location.origin,'').slice(0,140),fn:String(x.sourceFunctionName||'').slice(0,80),pos:x.sourceCharPosition,s:Math.round(x.startTime),d:Math.round(x.duration),fs:Math.round(x.forcedStyleAndLayoutDuration||0)}))})}}).observe({type:'long-animation-frame',buffered:true})}catch(e){}
+      try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.long.length<20000)S.long.push({s:Math.round(e.startTime),d:Math.round(e.duration)})}}).observe({type:'longtask',buffered:true})}catch(e){}
+      let last=0;const loop=(t)=>{if(S.frameOn){if(last&&S.frames.length<60000)S.frames.push([Math.round(t*10)/10,Math.round((t-last)*10)/10]);last=t}else last=0;requestAnimationFrame(loop)};requestAnimationFrame(loop);return true})()`
+    await run(SM_JS)
+    const phases = []
+    const now = () => run('performance.now()')
+    const phase = async (name, fn, cont = false) => {
+      if (cont) await run('window.__sm.frameOn=true')
+      const t0 = await now()
+      let note = null
+      try { note = await fn() } catch (e) { note = { error: String(e && e.message || e).slice(0, 120) } }
+      const t1 = await now()
+      if (cont) await run('window.__sm.frameOn=false')
+      phases.push({ name, t0, t1, cont, note })
+      await sleep(600)
+    }
+    await c.send('Performance.enable').catch(() => {})
+    const metrics = async () => { const m = await c.send('Performance.getMetrics').catch(() => ({ metrics: [] })); const o = {}; for (const x of m.metrics || []) o[x.name] = x.value; return o }
+    await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 1000 }); await c.send('Profiler.start')
+    // 1) IDLE on the live board: what ticks, polls and timers cost with nobody touching it
+    const IDLE_MS = Number(arg('smooth-idle-ms', '30000'))
+    const m0 = await metrics(); const w0 = Date.now()
+    await phase('idle', async () => { await sleep(IDLE_MS); return null })
+    const m1 = await metrics(); const w1 = Date.now()
+    const idleBusy = { wallMs: w1 - w0, taskMs: Math.round(((m1.TaskDuration || 0) - (m0.TaskDuration || 0)) * 1000), scriptMs: Math.round(((m1.ScriptDuration || 0) - (m0.ScriptDuration || 0)) * 1000),
+      layoutMs: Math.round(((m1.LayoutDuration || 0) - (m0.LayoutDuration || 0)) * 1000), styleMs: Math.round(((m1.RecalcStyleDuration || 0) - (m0.RecalcStyleDuration || 0)) * 1000) }
+    idleBusy.busyPct = Math.round(100 * idleBusy.taskMs / Math.max(1, idleBusy.wallMs) * 10) / 10
+    // the charts' plots
+    const p1 = await plot('flip-chart'); const p2 = await plot('flip-chart-2')
+    const sweep = async (p, ms) => { if (!p) return null; const steps = Math.round(ms / 16); for (let k = 0; k <= steps; k++) { await mouse('mouseMoved', p.x + 10 + (p.w - 20) * (k / steps), p.y + p.h * (0.35 + 0.3 * Math.sin(k / 9))); await sleep(16) } return { steps } }
+    // 2) CROSSHAIR hover sweeps, both charts, there and back
+    await phase('hover', async () => { const a = await sweep(p1, 3000); const b = await sweep(p2, 3000); await sweep(p1, 2000); return { a, b } }, true)
+    // 3) DRAG-PAN on the first chart
+    await phase('pan', async () => {
+      if (!p1) return null
+      for (let r = 0; r < 3; r++) {
+        let x = p1.x + p1.w * 0.7; const y = p1.y + p1.h * 0.5
+        await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount: 1 })
+        for (let k = 0; k < 60; k++) { x -= 6; await mouse('mouseMoved', x, y, { button: 'left', buttons: 1 }); await sleep(16) }
+        await mouse('mouseReleased', x, y, { button: 'left', buttons: 0, clickCount: 1 }); await sleep(300)
+      }
+      return null
+    }, true)
+    // 4) WHEEL-ZOOM in and out
+    await phase('zoom', async () => { if (!p1) return null; const x = p1.x + p1.w * 0.6, y = p1.y + p1.h * 0.5; for (let k = 0; k < 24; k++) { await mouse('mouseWheel', x, y, { deltaX: 0, deltaY: k < 12 ? -120 : 120 }); await sleep(60) } return null }, true)
+    // 5) WATCHLIST scroll
+    await phase('wlscroll', async () => {
+      const wl = await run(`(()=>{const W=document.querySelector('[data-widget-id="flip-wl"]');if(!W)return null;const r=W.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height*0.6}})()`)
+      if (!wl) return { missing: 'watchlist' }
+      for (let k = 0; k < 30; k++) { await mouse('mouseWheel', wl.x, wl.y, { deltaX: 0, deltaY: k < 15 ? 100 : -100 }); await sleep(50) }
+      return null
+    }, true)
+    // 6) SYMBOL SEARCH typing (focus the chart, type, then Escape)
+    await phase('search', async () => {
+      if (!p1) return null
+      await clickAt(p1.x + p1.w * 0.5, p1.y + p1.h * 0.3); await sleep(300)
+      for (const ch of 'NVDA') { await key(ch, `Key${ch}`, ch.charCodeAt(0), 0, ch); await sleep(150) }
+      await sleep(800); await key('Escape', 'Escape', 27); return null
+    })
+    // 7) a MENU (or modal) open and close: the first visible popup trigger on the chart
+    await phase('menu', async () => {
+      const b = await run(`(()=>{const W=document.querySelector('[data-widget-id="flip-chart"]')||document;const e=[...W.querySelectorAll('[aria-haspopup]:not([aria-haspopup="false"])')].find((x)=>{const r=x.getBoundingClientRect();return r.width>0&&r.height>0});if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,label:(e.getAttribute('aria-label')||e.textContent||'').trim().slice(0,40)}})()`)
+      if (!b) return { missing: 'popup trigger' }
+      await clickAt(b.x, b.y); await sleep(900); await key('Escape', 'Escape', 27); await sleep(400)
+      await clickAt(b.x, b.y); await sleep(900); await key('Escape', 'Escape', 27); return { label: b.label }
+    })
+    // 8) TIMEFRAME switches on the first chart's own bar
+    await phase('tf', async () => {
+      const done = []
+      for (const lab of ['5m', '15m', '1h', '1D', '1m']) {
+        const b = await run(`(()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');if(!W)return null;const e=[...W.querySelectorAll('[data-guide="chart.timeframe"] button, button')].find((x)=>(x.textContent||'').trim()===${JSON.stringify(lab)}&&x.getBoundingClientRect().width>0);if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)
+        if (!b) continue
+        await clickAt(b.x, b.y); done.push(lab); await sleep(1800)
+      }
+      return { done }
+    })
+    // 9) SYMBOL FLIPS through the list (the chart focused)
+    await phase('flips', async () => { if (p1) await clickAt(p1.x + p1.w * 0.5, p1.y + p1.h * 0.5); await sleep(300); for (let k = 0; k < 10; k++) { await key('ArrowDown', 'ArrowDown', 40); await sleep(1500) } return null })
+    // 10) PAGE SWITCHES and back
+    await phase('pages', async () => {
+      for (const to of ['/dashboard', '/options-flow', '/breadth', '/charts']) {
+        await run(`(()=>{history.pushState({}, '', ${JSON.stringify(to)});window.dispatchEvent(new PopStateEvent('popstate',{state:{}}));return true})()`)
+        await sleep(4000)
+      }
+      return null
+    })
+    const { profile } = await c.send('Profiler.stop')
+    writeFileSync(OUT.replace(/\.json$/, '') + '.smooth.cpuprofile', JSON.stringify(profile))
+    const got = await run(`(()=>{const S=window.__sm;return {ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames}})()`)
+    acts.push({ i: ai++, kind, sub: 'smooth sweep', from: 0, phases, idleBusy, ...got })
+    flush()
   } else if (kind === 'live') {
     const ms = Number(arg('live-ms', '120000'))
     // --live-sym=SYM (2026-11-30, the live open): the list row of that symbol is clicked first, so this pass's charts (the
