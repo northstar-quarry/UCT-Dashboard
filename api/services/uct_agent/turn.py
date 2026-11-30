@@ -1670,6 +1670,10 @@ ACTIONLESS_OUTCOME_KINDS = frozenset({
     # fixed sentence ("Your board changed since I asked, so I didn't change anything …"), no data, nothing applied;
     # the same class as "refused-stale", so it is replayable and names no action
     "refused-stale-pick",
+    # M1 ON-0 (T1-choice): the step-target QUESTION ("I read each part of your request as being about these charts …",
+    # "Apply as I read it" / Cancel), asked under ledger `on` only. Nothing is applied when it is asked, so this row names
+    # no action. It's the same class as "clarify-multichart" (replayable, and the model never reads it as an applied change).
+    "clarify-step-target",
 })
 
 
