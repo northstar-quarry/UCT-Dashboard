@@ -320,9 +320,10 @@ def _bar_day(t) -> _dt.date:
     refuses, e.g. `YYYYMMDD`); every other string goes through strptime, so the result, and the ValueError on a bad
     one, are unchanged."""
     s = str(t)[:10]
-    if len(s) == 10 and s[4] == "-" and s[7] == "-":
-        # The exact shape only. Within it the two parsers agree, value and ValueError alike (held over every odd
-        # input, non-ASCII digits included, by tests/test_web_leader_gil_quick_wins.py).
+    if (len(s) == 10 and s[4] == "-" and s[7] == "-" and s.isascii()
+            and s[:4].isdigit() and s[5:7].isdigit() and s[8:].isdigit()):
+        # The exact ASCII-digit shape only: inside the 10-character shape strptime also reads fullwidth digits
+        # ("２０２６-11-30") and a space-padded field ("2026-11- 3"), which fromisoformat refuses (review of #3463).
         return _dt.date.fromisoformat(s)
     return _dt.datetime.strptime(s, "%Y-%m-%d").date()
 
