@@ -28,7 +28,10 @@ is `historical`; the kind is DECLARED `periodic`.
 
 MODEL-ISOLATED (ADR-005; when in doubt, isolate): the licensing register
 (docs/terminal-research/09-security-licensing-cost/licensing-register.md) row T-28 covers the vendor's options chain,
-Greeks and IV for display to members, restricted, and row T-14 is the vendor's numbers into a model, restricted. Neither
+Greeks and IV for display to members, restricted, and row T-14 is the vendor's numbers into a model, restricted.
+⚰️ That was the class when this kind was written: T-14 is owner-authorized LA (2026-11-29); this kind stays isolated
+until its own per-source PR under ADR-005's amendment.
+Neither
 clears these figures for a model provider, and no other row does. Shown to the member only; the capability is local-only.
 """
 from __future__ import annotations

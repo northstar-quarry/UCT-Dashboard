@@ -42,6 +42,15 @@ _lock = threading.Lock()
 _view: dict = {}
 
 
+def is_published_rating(row: dict) -> bool:
+    """Is ``row``'s ``uct_exposure`` a rating the Morning Wire published (the current formula, from CUTOVER), never a
+    value this model filled (``MARK``) or a reconstructed row's? THE ONE predicate: the formula's point-in-time reads
+    (``pine_financial_uct.exposure_points``, ``breadth_published``) both ask it."""
+    if not isinstance(row, dict) or row.get(MARK) or row.get("_reconstructed"):
+        return False
+    return str(row.get("date") or "")[:10] >= CUTOVER
+
+
 def enabled() -> bool:
     return os.environ.get("BREADTH_UCT_EXP_MODEL", "").strip().lower() in ("1", "true", "yes", "on")
 

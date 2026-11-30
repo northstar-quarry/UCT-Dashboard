@@ -87,6 +87,7 @@ function actLib(armed = false, armHover = false) {
   // marked unpainted (pt null): grade_acts.py never times or compares an unpainted read. Charts not on the board (the
   // ticker popup's, keyed 'popup' by the probe) are matched by elimination: the registered charts with no widget box.
   A.painted = {}
+  A.paintedH = {}   // the debug handle each painted read was taken from
   // (chained: the open probe's own reader, installed at document start, keeps reading)
   const prevRead = typeof window.__paintRead === 'function' ? window.__paintRead : null
   window.__paintRead = (w, at) => {
@@ -94,12 +95,20 @@ function actLib(armed = false, armHover = false) {
     if (!A.on) return
     const d = window.__uctChartDebug || {}
     const ids = d[w] ? [w] : Object.keys(d).filter((id) => !document.querySelector(`[data-widget-id="${CSS.escape(id)}"]`))
-    for (const id of ids) { const o = A.readChart(d[id]); o.pt = Math.round(at * 10) / 10; A.painted[id] = o }
+    for (const id of ids) { const o = A.readChart(d[id]); o.pt = Math.round(at * 10) / 10; A.painted[id] = o; A.paintedH[id] = d[id] }
   }
   A.read = (id) => {
     const h = (window.__uctChartDebug || {})[id]
     if (!h) return null
-    const p = window.__paintProbe ? A.painted[id] : null
+    let p = window.__paintProbe ? A.painted[id] : null
+    // ⭐ (2026-11-29, E1 #3295 S6) A LAYER FLIP SHOWS A CHART THAT IS ALREADY DRAWN: the debug handle moves to the new
+    // front, but nothing repaints, so __paintRead never fires and the painted snapshot stays the OLD front's (every E1
+    // ext flip read "never complete"). When the handle differs from the one the snapshot was taken from, the new front
+    // is read now and stamped at this frame, the first one the swap is on screen (A.read runs once per frame).
+    if (p && A.paintedH[id] && A.paintedH[id] !== h) {
+      const o2 = A.readChart(h); o2.pt = Math.round(performance.now() * 10) / 10; o2.swap = 1
+      A.painted[id] = o2; A.paintedH[id] = h; p = o2
+    }
     const o = p ? { ...p } : { ...A.readChart(h), pt: window.__paintProbe ? null : -1 }
     const W = A.front(id)
     o.r = A.rect(W, id)
@@ -138,7 +147,8 @@ function actLib(armed = false, armHover = false) {
     A.frames.length = 0
     // the charts as they stand at the start, settled (the action's base): painted already, nothing pending (pt -1)
     A.painted = {}
-    for (const id of A.ids()) { const h = (window.__uctChartDebug || {})[id]; if (h) A.painted[id] = { ...A.readChart(h), pt: -1 } }
+    A.paintedH = {}
+    for (const id of A.ids()) { const h = (window.__uctChartDebug || {})[id]; if (h) { A.painted[id] = { ...A.readChart(h), pt: -1 }; A.paintedH[id] = h } }
     let prev = ''
     // the state is read AFTER the frame's own work (a message posted from the frame's callback runs once its rendering
     // is done): the chart applies a new view inside its own frame callback, so a read at the frame's start saw the old
@@ -381,6 +391,8 @@ function openProbe() {
   requestAnimationFrame(tick)
 }
 export const OPEN_PROBE_JS = `(${openProbe.toString()})()`
+/** The ACT probe's page library, as source (paint_read_check.mjs loads it into a sandbox to rail A.read). */
+export const ACT_LIB_SRC = actLib.toString()
 
 // document-start: every stream message's arrival (EventSource / WebSocket), before any app listener sees it
 function liveHook() {
@@ -622,7 +634,9 @@ export async function runActs(ctx) {
         const nth = extNth++
         if (press === 'key') {
           await mouse('mouseMoved', 5, 5)
-          await run(`(()=>{const W=window.__act.front('flip-chart');const bs=W?[...W.querySelectorAll('[data-guide="chart.session"] button')]:[];const re=new RegExp(${JSON.stringify(which === 'ext' ? 'pre-market|^EXT$|Extended' : 'Regular session|^RTH$|Regular Hours')},'i');const el=bs.find(x=>re.test((x.getAttribute('aria-label')||'')+' '+(x.title||'')+' '+x.textContent.trim()));if(el)el.focus();return !!el})()`)
+          // the very control the hover path would click (elAt found it by its text), focused by its position
+          const focused = await run(`(()=>{const el=document.elementFromPoint(${b.x},${b.y});const btn=el&&el.closest('button');if(btn){btn.focus();return document.activeElement===btn}return false})()`)
+          if (!focused) throw new Error(`could not focus the ${which} session control`)
         } else {
           const p0 = await plot()
           const sx = p0 ? p0.x + p0.w * 0.5 : b.x - 200, sy = p0 ? p0.y + p0.h * 0.5 : b.y + 120
@@ -823,7 +837,7 @@ export async function runActs(ctx) {
       }
       const watched = await run(`(()=>{const m=performance.getEntriesByName('uct:first-chart-paint')[0];return m?Math.round(performance.now()-m.startTime):null})()`).catch(() => null)
       extra = { ...extra, watched, ...(WATCH > 0 ? { watchMs: WATCH } : {}) }
-      const o = await run(`(()=>{const O=window.__openProbe;const r=(x)=>x==null?null:Math.round(x*10)/10;const res=performance.getEntriesByType('resource').filter(e=>e.startTime<6000).map(e=>({u:e.name.replace(location.origin,'').slice(0,120),it:e.initiatorType,s:r(e.startTime),rsE:r(e.responseEnd),tx:e.transferSize,dec:e.decodedBodySize}));const nav0=performance.getEntriesByType('navigation')[0];const navT=nav0?{rsE:r(nav0.responseEnd),di:r(nav0.domInteractive),dcl:r(nav0.domContentLoadedEventStart),dclEnd:r(nav0.domContentLoadedEventEnd)}:null;const nav=performance.getEntriesByType('navigation')[0];const marks=performance.getEntriesByType('mark').filter(m=>/^uct:/.test(m.name)).map(m=>({n:m.name,t:Math.round(m.startTime)}));let snap=null;try{snap=window.__uctBoardSnapshot?JSON.parse(JSON.stringify(window.__uctBoardSnapshot)):null}catch(e){snap='unreadable'}return O?{frames:O.frames,done:O.done,shifts:O.shifts||[],marks,snapshot:snap,res,navT,nav:nav?{type:nav.type,domContentLoaded:Math.round(nav.domContentLoadedEventEnd),load:Math.round(nav.loadEventEnd),transfer:nav.transferSize}:null}:null})()`)
+      const o = await run(`(()=>{const O=window.__openProbe;const r=(x)=>x==null?null:Math.round(x*10)/10;const res=performance.getEntriesByType('resource').filter(e=>e.startTime<6000).map(e=>({u:e.name.replace(location.origin,'').slice(0,120),it:e.initiatorType,s:r(e.startTime),rsE:r(e.responseEnd),tx:e.transferSize,dec:e.decodedBodySize}));const nav0=performance.getEntriesByType('navigation')[0];const navT=nav0?{rsE:r(nav0.responseEnd),di:r(nav0.domInteractive),dcl:r(nav0.domContentLoadedEventStart),dclEnd:r(nav0.domContentLoadedEventEnd)}:null;const nav=performance.getEntriesByType('navigation')[0];const marks=performance.getEntriesByType('mark').filter(m=>/^uct:/.test(m.name)).map(m=>({n:m.name,t:Math.round(m.startTime)}));let snap=null;try{snap=window.__uctBoardSnapshot?JSON.parse(JSON.stringify(window.__uctBoardSnapshot)):null}catch(e){snap='unreadable'}return O?{frames:O.frames,done:O.done,shifts:O.shifts||[],ladder:Array.isArray(window.__uctLadderTrace)&&window.__uctLadderTraceArmed?window.__uctLadderTrace.slice(-400):(Array.isArray(window.__uctLadderTrace)?null:undefined),ladderArmed:Array.isArray(window.__uctLadderTrace)?!!window.__uctLadderTraceArmed:undefined,ladderTotal:window.__uctLadderTraceTotal,groupSyms:Array.isArray(window.__uctGroupSymLog)?window.__uctGroupSymLog.slice(-200):undefined,rigActs:Array.isArray(window.__rigActs)?window.__rigActs.slice():[],marks,snapshot:snap,res,navT,nav:nav?{type:nav.type,domContentLoaded:Math.round(nav.domContentLoadedEventEnd),load:Math.round(nav.loadEventEnd),transfer:nav.transferSize}:null}:null})()`)
       acts.push({ i: ai++, kind, sub: label, from: 0, expect: ctx.chartCount, ...extra, ...(o || { frames: [] }) })
       flush()
     }
@@ -832,6 +846,8 @@ export async function runActs(ctx) {
     // fast was the old document's teardown (a new tab's renderer would not pay it), one that stays slow is the new one's
     const SETTLE = arg('reopen-settle', '')
     const openCharts = async () => {
+      // (review of #3331, F1) every rig-driven step is stamped in the document it acts on (the grade cuts there)
+      try { await run('(window.__rigActs=window.__rigActs||[]).push(performance.now())') } catch { /* the page may be gone */ }
       await c.send('Page.navigate', { url: 'about:blank' })
       await sleep(800)
       if (SETTLE === 'gc') { await sleep(5000); try { await c.send('HeapProfiler.collectGarbage') } catch { /* none */ } await sleep(1000) }

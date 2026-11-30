@@ -55,7 +55,7 @@ const LONG = { id: 'wl1', name: 'Long List', description: '', items: Array.from(
 const SHORT = { id: 'wl2', name: 'Short List', description: '', items: ['AAPL', 'MSFT', 'NVDA', 'AMD', 'AVGO', 'MU'].map((s, i) => ({ id: `j${i}`, sym: s, notes: '' })) }
 vi.mock('swr', () => ({
   default: (key) => {
-    if (key === '/api/watchlists') return { data: [LONG, SHORT], mutate: () => {} }
+    if (key === '/api/watchlists?include_prebuilt=0') return { data: [LONG, SHORT], mutate: () => {} }
     if (key === '/api/watchlists/public') return { data: [], mutate: () => {} }
     return { data: [], mutate: () => {} }
   },

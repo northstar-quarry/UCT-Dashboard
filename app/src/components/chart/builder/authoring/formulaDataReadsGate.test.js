@@ -94,3 +94,45 @@ describe('G5 — a data read states what it assumes about time', () => {
     expect(r.assumptions.some((a) => /day it was public/.test(a.text || ''))).toBe(false)
   })
 })
+
+describe('Units 5-7 (2026-11-29) — more UCT data; a CURRENT level\'s past values are refused by name', () => {
+  const N = (value) => ({ type: 'num', value })
+  const call = (name, ...args) => ({ type: 'call', name, args })
+  const WALL = DATA('EV-FGC-D0')
+  it('⭐ the RS Rating, UCT 20, the Exposure Rating, estimates, insiders and news are in the vocabulary, each its history named', () => {
+    for (const t of ['EV-FRR-D0', 'EV-FUM-D0', 'EV-FXP-D0', 'EV-FEN-D0', 'EV-FER-D0', 'EV-FIN-D0', 'EV-FNC-D0']) {
+      expect(FORMULA_DATA_READS[t], t).toBeTruthy()
+      expect(FORMULA_DATA_READS[t].current, t).toBeUndefined()
+      expect(codeOf(() => gateTree(O('>', DATA(t), N(0)), {}, 'value', { tf: 'D' })), t).toBe(null)
+    }
+    expect(FORMULA_DATA_READS['EV-FRR-D0'].words).toMatch(/never backfilled/)
+    expect(FORMULA_DATA_READS['EV-FXP-D0'].words).toMatch(/history begins 2026-08-22/)
+    // a snapshot series may be looked back over: its past values are what UCT recorded on those nights
+    expect(codeOf(() => gateTree(call('sma', DATA('EV-FRR-D0'), N(10)), {}, 'value', { tf: 'D' }))).toBe(null)
+  })
+  it('⭐ a current level is readable against this bar (arithmetic, comparison, a pointwise function)', () => {
+    expect(FORMULA_DATA_READS['EV-FGC-D0'].current).toBe(true)
+    expect(codeOf(() => gateTree(O('>', S('close'), WALL), {}, 'value', { tf: 'D' }))).toBe(null)
+    expect(codeOf(() => gateTree(call('abs', O('-', S('close'), WALL)), {}, 'value', { tf: 'D' }))).toBe(null)
+  })
+  it('⛔ an offset, a look-back function or another timeframe over a current level is refused by name', () => {
+    const cases = [
+      [{ type: 'offset', value: 1, args: [WALL] }, /1 bar back/],
+      [call('sma', WALL, N(5)), /`sma` reads it over earlier bars/],
+      [call('crossOver', S('close'), DATA('EV-FDK-D0')), /`crossOver` reads it/],
+      [O('-', S('close'), call('highest', DATA('EV-FMX-D0'), N(20))), /`highest`/],
+      [{ type: 'tf', value: 'W', args: [WALL] }, /another timeframe/],
+    ]
+    for (const [tree, why] of cases) {
+      expect(codeOf(() => gateTree(tree, {}, 'value', { tf: 'D' })), JSON.stringify(tree)).toBe('tree:data-read-current')
+      expect(() => gateTree(tree, {}, 'value', { tf: 'D' })).toThrow(why)
+      expect(() => gateTree(tree, {}, 'value', { tf: 'D' })).toThrow(/current level only, so its past values cannot be read/)
+    }
+  })
+  it('⛔ CONTROL: the same offset over price is no refusal (the rule names the current read, not offsets)', () => {
+    expect(codeOf(() => gateTree(O('>', S('close'), { type: 'offset', value: 1, args: [S('close')] }), {}, 'value', { tf: 'D' }))).toBe(null)
+  })
+  it('⛔ what UCT does not supply is no read at all (model book, congress, a level\'s history)', () => {
+    for (const t of ['EV-FMB-D0', 'EV-FCT-D0', 'EV-FLH-D0', 'EV-FES-D0']) expect(FORMULA_DATA_READS[t], t).toBeUndefined()
+  })
+})

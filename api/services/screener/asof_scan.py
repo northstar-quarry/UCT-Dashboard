@@ -40,11 +40,12 @@ FORWARD = (("fwd_1w", 5), ("fwd_1m", 21), ("fwd_3m", 63), ("fwd_6m", 126))
 CHUNK = 150
 
 #: Classification facts taken from TODAY's row (they rarely change; the receipt says they are today's).
-STATIC_COLUMNS = ("security_type", "is_etf", "sector", "industry", "exchange", "country", "ipo_date", "company")
+STATIC_COLUMNS = ("security_type", "is_etf", "sector", "industry", "exchange", "country", "ipo_date", "company",
+                  "theme", "is_leveraged")
 #: Columns `build_row` stamps from the wall clock or from today's side data: never history.
 TODAY_ONLY = frozenset({
     "ticker", "snapshot_date", "built_at", "bars_asof", "pt_upside_pct", "pattern_entry_dist_pct",
-    "pattern_stop_dist_pct", "days_to_earnings", "next_earnings_date",
+    "pattern_stop_dist_pct",
 })
 #: Spec keys that scope or join rather than describe a stock.
 UNSUPPORTED_KEYS = {"scan": "another saved scan", "list": "one of your lists", "tickers": "a ticker list"}
@@ -291,7 +292,8 @@ def evaluate(spec: dict, rows: dict) -> list:
 
 def history_columns(sess) -> set:
     """What a session can answer: its own columns plus today's static classification."""
-    return set(sess.columns) | set(STATIC_COLUMNS)
+    from . import asof_columns
+    return set(sess.columns) | set(STATIC_COLUMNS) | asof_columns.derivable(sess.columns)
 
 
 def run(spec: dict, requested) -> dict:
@@ -326,6 +328,8 @@ def run(spec: dict, requested) -> dict:
     }
     if refused:
         return {"refused": refused, **receipt, "rows": [], "total": 0}
+    if sess.source == "backfill":
+        receipt["notes"].extend(_rebuilt_notes(spec))
     # the rows the filter reads: the session's columns, today's statics, the IPO age as of that day
     need = set()
     for f in (spec or {}).get("filters") or []:
@@ -336,7 +340,6 @@ def run(spec: dict, requested) -> dict:
     srt = scr_filters.FILTERS.get(((spec or {}).get("sort") or {}).get("key") or "", {}).get("column")
     if srt:
         need.add(srt)
-    sess_day = datetime.date(session // 10000, session // 100 % 100, session % 100)
     rows = {}
     for t in sess.tickers:
         r = {}
@@ -346,12 +349,15 @@ def run(spec: dict, requested) -> dict:
                 r[c] = sess.value(c, t)          # NaN → None
             elif c in st:
                 r[c] = st[c]
-        if "ipo_age_days" in need and r.get("ipo_age_days") is None and st.get("ipo_date"):
-            try:
-                r["ipo_age_days"] = max(0, (sess_day - datetime.date.fromisoformat(str(st["ipo_date"])[:10])).days)
-            except (TypeError, ValueError):
-                pass
         rows[t] = r
+    # what a past day answers through today's classification or a second session (asof_columns.derive)
+    from . import asof_columns
+    derived = need & set(asof_columns.QUERY_DERIVED)
+    if derived:
+        avail_set = set(avail)
+        asof_columns.derive(derived, session, sess, statics, rows,
+                            load=lambda s: asof_archive.load(s) if s in avail_set else None,
+                            calendar=_calendar_upto(session, 30))
     tickers = evaluate(spec, rows)
     shown = tickers[:MAX_RESULT_ROWS]
     # what came next: the close N market sessions later and the newest close, from the bars store in one
@@ -365,7 +371,12 @@ def run(spec: dict, requested) -> dict:
         base = closes.get((t, session))
         rec = {"ticker": t, "close_then": sess.value("price", t)}       # as traded that day
         for c in need | {"price", "chg_pct_1d"}:
-            v = sess.value(c, t) if c in sess.columns else (statics.get(t) or {}).get(c)
+            if c in sess.columns:
+                v = sess.value(c, t)
+            elif c in (rows.get(t) or {}):
+                v = rows[t][c]
+            else:
+                v = (statics.get(t) or {}).get(c)
             if v is not None:
                 rec[c] = v
         if (statics.get(t) or {}).get("company"):
@@ -379,6 +390,34 @@ def run(spec: dict, requested) -> dict:
             rec["last_session"] = ymd_text(newest_day)
         out_rows.append(rec)
     return {**receipt, "total": len(tickers), "rows": out_rows}
+
+
+#: criteria whose past value is rebuilt by a rule worth saying (asof_columns' docstring), and what to say
+_REBUILT_NOTES = (
+    (("rating_eps", "rating_growth", "rating_smr", "uct_composite", "accdis"),
+     "Ratings are ranked across that day's stocks from that day's filings and prices. UCT Composite has no "
+     "value part on past days (forward estimates have no history)."),
+    (("stage2", "stage4"), "Stage 2 and Stage 4 are worked out from that day's split-adjusted prices."),
+    (("sector_rs_pct", "group_rank", "group_rank_of", "group_rank_chg_4w"),
+     "Sector RS and group rank use that day's prices with today's sectors and industry groups."),
+)
+
+
+def _rebuilt_notes(spec: dict) -> list:
+    from . import filters as scr_filters
+    cols = set()
+    for f in (spec or {}).get("filters") or []:
+        m = scr_filters.FILTERS.get(f.get("key") or "")
+        if m:
+            cols.add(m["column"])
+    return [text for keys, text in _REBUILT_NOTES if cols & set(keys)]
+
+
+def _calendar_upto(session: int, n: int) -> list:
+    """The `n` market sessions before `session`, then `session` (SPY's daily bars), ascending."""
+    from api.services import bars_sqlite
+    rows = bars_sqlite.get_bars_before("SPY", "D", n + 1, int(session)) or []
+    return [int(r[0]) for r in rows]
 
 
 def submit(user_id, spec: dict, requested) -> dict:
@@ -409,6 +448,32 @@ def history_info() -> dict:
 
 # ── backfill: many sessions at once, one read of each ticker's history per block ──────────
 
+_VV = {}
+
+
+def _vv_context():
+    """`volume_volatility.index_context` once per worker process (the S&P 500's completed declines; a row reads
+    only the newest one that had recovered by its own session, so one context serves every past session)."""
+    if "ctx" not in _VV:
+        try:
+            from . import volume_volatility
+            ctx = volume_volatility.index_context()
+            if (ctx or {}).get("state") != "ok":
+                # ⛔ the WORKER does not run the index refresh loop, so its disk copy may never have been written
+                # (measured 2026-11-30: not_held, every row's corr_rel_last missing): one cold read writes it
+                from api import index_bars
+                from api.services import stock_stats
+                index_bars.fetch_index_bars(stock_stats.INDEX_KEY, "D", bars=20000)
+                ctx = volume_volatility.index_context()
+            _VV["ctx"] = ctx if (ctx or {}).get("state") == "ok" else None
+            if _VV["ctx"] is None:
+                log.warning("[asof] S&P 500 declines not held; corr_rel_last is left out")
+        except Exception:                                              # noqa: BLE001
+            log.warning("[asof] S&P 500 declines unavailable; corr_rel_last is left out", exc_info=True)
+            _VV["ctx"] = None
+    return _VV["ctx"]
+
+
 def _w_ticker_block(tickers: list, sessions: list, statics: dict) -> dict:
     """{session: {TICKER: row}} for a block of sessions: each ticker's history is read ONCE (to the last
     session of the block) and cut at each session in turn — the same row `_build_chunk` makes for one
@@ -435,6 +500,23 @@ def _w_ticker_block(tickers: list, sessions: list, statics: dict) -> dict:
 
     spy_by = {s: cut(spy_all, s)[-DEEP_BARS:] for s in sessions}
     rsp_by = {s: cut(rsp_all, s)[-DEEP_BARS:] for s in sessions}
+    # the second layer (asof_columns): one row-columns context per session (factor funds cut at it) and the
+    # S&P 500 declines once per process
+    from . import asof_columns
+    rc_by, vv_ctx = {}, _vv_context()
+    try:
+        funds_all = {sym: _bars_upto(sym, last) for sym in asof_columns._fund_symbols()}
+        for s in sessions:
+            rc_by[s] = asof_columns.rc_context(s, spy_by[s], {sym: cut(b, s) for sym, b in funds_all.items()})
+    except Exception:                                                  # noqa: BLE001
+        log.warning("[asof] row-columns context failed for block ending %s", last, exc_info=True)
+    # past earnings report dates (earnings_history: SEC 8-K Item 2.02), read once for the chunk
+    from . import earnings_history
+    try:
+        reports = earnings_history.read(tickers)
+    except Exception:                                                  # noqa: BLE001
+        log.warning("[asof] earnings history unavailable", exc_info=True)
+        reports = {}
     for t in tickers:
         try:
             from api.services import bars_sqlite
@@ -452,6 +534,18 @@ def _w_ticker_block(tickers: list, sessions: list, statics: dict) -> dict:
                 row = snapshot_builder.build_row(t, bars[-ROW_WINDOW:], None, {"ipo_date": st.get("ipo_date")},
                                                  spy_bars=spy, rsp_bars=rsp_by[s],
                                                  spy_closes=[b["c"] for b in spy[-snapshot_builder.RS_LINE_TREND_SPY_BARS:]])
+                ctx = rc_by.get(s)
+                try:
+                    earn, last_report = earnings_history.columns_at(reports.get(t) or [], s)
+                    row.update(earn)
+                    if ctx is not None:
+                        ctx["reports"] = {t: last_report} if last_report else {}
+                except Exception:                                      # noqa: BLE001
+                    log.debug("[asof] earnings columns failed for %s @ %s", t, s, exc_info=True)
+                try:
+                    row.update(asof_columns.ticker_columns(bars, t, st.get("security_type"), ctx, vv_ctx))
+                except Exception:                                      # noqa: BLE001
+                    log.debug("[asof] second-layer columns failed for %s @ %s", t, s, exc_info=True)
                 try:
                     row.update(technicals.ath_fields(technicals.usable_bars(bars), ipo_date=st.get("ipo_date")) or {})
                 except Exception:                                      # noqa: BLE001

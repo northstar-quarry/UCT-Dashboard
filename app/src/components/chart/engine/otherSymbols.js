@@ -45,6 +45,7 @@
 //     keeps its refusal (`other-symbol:class-share`).
 
 import { FORMULA_DATA_READS } from './ast/parse.js'
+import { isMemberSeriesTicker, memberSeriesWords, MEMBER_SERIES_FAMILY } from './memberSeries.js'
 import { SYMBOL_EXCHANGE_CONFIRMED } from './ast/bind'
 import { isoDay, SERIES_GAPS_READ_NA, SERIES_UNKNOWN_BEFORE_FIRST, isoWeekDayOf, isoDayPlus, tfBucket, EVENT_BEFORE_RECORD_CODE,
   SERIES_EVENT_RECORD, BREADTH_BEFORE_RECORD_CODE, SERIES_FRESHNESS, DATA_LATE_CODE } from './ast/interpret'
@@ -1509,7 +1510,11 @@ export function resolveFormulaSymbols(def, ctx = {}) {
     }
     // ⭐⭐ H10 — a UCT data read (the vocabulary's `bars` venue: UCT breadth, Market Indicators) carries its feed's
     // freshness: a bar past the day its next value was due is withheld and named, never drawn from the last one
-    const read = Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, ticker) ? FORMULA_DATA_READS[ticker] : null
+    // ⭐ H1 (2026-11-29) — and a member's OWN data series (`MY:<NAME>`) the same way: late or failed is withheld and
+    // named in the member's words (`memberSeries.memberSeriesWords`), never the last value carried as if current
+    const member = isMemberSeriesTicker(ticker)
+    const read = member ? { family: MEMBER_SERIES_FAMILY, words: memberSeriesWords(ticker, entry && entry.freshness), venue: 'bars' }
+      : Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, ticker) ? FORMULA_DATA_READS[ticker] : null
     const fresh = read && read.venue === 'bars' ? dataFreshnessRecordOf(ticker, entry, read) : null
     symbols[ticker] = fresh ? markDataFreshness(bars, fresh) : bars
     served.push(ticker)
@@ -1639,7 +1644,9 @@ export function dataFreshnessRecordOf(ticker, entry, read = null) {
   const r = read || FORMULA_DATA_READS[t] || null
   return { ticker: t, family: (r && r.family) || null, words: (r && r.words) || null, rule: f.rule || null,
     lastUpdated: f.lastUpdated, historyBegins: FRESH_DAY.test(String(f.historyBegins || '')) ? f.historyBegins : null,
-    nextDue: FRESH_DAY.test(String(f.nextDue || '')) ? f.nextDue : null, lateFrom: f.lateFrom }
+    nextDue: FRESH_DAY.test(String(f.nextDue || '')) ? f.nextDue : null, lateFrom: f.lateFrom,
+    // ⭐ (2026-11-29) a series read as UCT published it names why its history begins where it does
+    ...(f.historyBasis === 'published' && typeof f.historyFrom === 'string' && f.historyFrom ? { historyFrom: f.historyFrom } : {}) }
 }
 /** ⭐⭐ H10 — mark a served series with its freshness record (`interpret.js::SERIES_FRESHNESS`): its bars on or after
  *  `lateFrom` are withheld and named `data:late`. The HELD array is never marked (another read may share it): a copy,
