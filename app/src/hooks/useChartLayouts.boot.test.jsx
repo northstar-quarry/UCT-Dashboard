@@ -102,3 +102,20 @@ it('a boot answer that hangs: the hook reads itself after BOOT_ADOPT_GRACE_MS an
     expect(result.current.mine.map((t) => t.id)).toEqual(['m1'])
   } finally { vi.useRealTimers(); vi.unstubAllGlobals() }
 })
+
+// (review of #3309) a LANDED boot list cancels the grace read: no second request, ever
+it('a landed boot list: 1000 ms later the hook has made no request of its own', async () => {
+  vi.useFakeTimers()
+  try {
+    __resetPrefsSessionForTests(); __resetBootChartLayoutsForTests()
+    const net = vi.fn(() => ok({ global: [], mine: [] }))
+    vi.stubGlobal('fetch', net)
+    publishPrefsUser('A')
+    startBootChartLayouts({ user: 'A', fetchImpl: () => ok(LIST), schedule: () => {} })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    const { result } = renderHook(() => useChartLayouts(), { wrapper })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(net).toHaveBeenCalledTimes(0)
+    expect(result.current.mine.map((t) => t.id)).toEqual(['m1'])
+  } finally { vi.useRealTimers(); vi.unstubAllGlobals() }
+})

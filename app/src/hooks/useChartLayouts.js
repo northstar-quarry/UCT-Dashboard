@@ -21,8 +21,12 @@ const fetcher = (url) => {
   // 4 s timeout is its bound, not the page's wait): whichever answers first
   let mine = null
   const ownOnce = () => (mine || (mine = own()))
-  const grace = new Promise((resolve) => { setTimeout(resolve, BOOT_ADOPT_GRACE_MS) }).then(ownOnce)
-  return Promise.race([boot.then(j => j || ownOnce()), grace])
+  // (review of #3309) the grace read fires ONLY while the boot answer is still pending: a landed answer cancels it, so an
+  // open whose boot list arrived sends no second /api/charts/layouts
+  let timer = null
+  const grace = new Promise((resolve) => { timer = setTimeout(() => resolve(ownOnce()), BOOT_ADOPT_GRACE_MS) })
+  const fromBoot = boot.then((j) => { clearTimeout(timer); return j || ownOnce() }, () => { clearTimeout(timer); return ownOnce() })
+  return Promise.race([fromBoot, grace])
 }
 export const BOOT_ADOPT_GRACE_MS = 500
 
