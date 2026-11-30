@@ -190,7 +190,7 @@ class TurnIn(BaseModel):
     recentOutcome: Optional[str] = None
     voice: bool = False
     # M1 PR2b: the browser's ledger mode for this turn. Honoured ONLY when the server's own ledger_mode for this user is
-    # `on` too (admin + UCT_AGENT_LEDGER_USERS; `on` is unreachable: ledger_stats.ACCEPTED) — otherwise ignored entirely.
+    # `on` too (ON-2: an ADMIN on UCT_AGENT_LEDGER_USERS while UCT_AGENT_LEDGER=on) — otherwise ignored entirely.
     ledger: Optional[str] = None
 
 
@@ -255,7 +255,8 @@ def agent_config(user: dict = Depends(require_admin_dark)):
 
 def _ledger_items(user: dict, requested: Optional[str]) -> bool:
     """M1 PR2b: does this turn ask the model for step items? Only when BOTH the server (ledger_mode, admin + allowlist) and
-    the browser say `on` — unreachable while ledger_stats.ACCEPTED is ('shadow',)."""
+    the browser say `on` (ON-2: the server says `on` only to an admin on UCT_AGENT_LEDGER_USERS while UCT_AGENT_LEDGER=on;
+    a member never). Exact match: 'ON', 'items' or anything else asks for nothing."""
     from api.services.uct_agent import ledger_stats
     return requested == "on" and ledger_stats.ledger_mode(user) == "on"
 

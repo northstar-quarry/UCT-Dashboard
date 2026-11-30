@@ -656,7 +656,7 @@ function view(owner) {
     }
   }
   Object.defineProperty(v, 'mode', { get: () => slotOf(owner).open?.mode || ledgerMode(), enumerable: true })
-  Object.defineProperty(v, 'on', { get: () => false, enumerable: true })        // S9: enforcement is unreachable in PR1
+  Object.defineProperty(v, 'on', { get: () => (slotOf(owner).open?.mode || ledgerMode()) === 'on', enumerable: true })   // ON-2: types.js `mode === 'on'`
   Object.freeze(v)
   views.set(owner, v)
   return v
