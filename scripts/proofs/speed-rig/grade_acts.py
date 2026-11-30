@@ -928,6 +928,10 @@ def grade_pass(name: str, acts: list) -> list:
     out, bars, rth = [], None, None
     last_live = None
     for a in acts:
+        # (2026-11-30) the smoothness sweep and the live-settled record are read by their own analysers (smoothread.py,
+        # candle.py): their frames are [t, delta] pairs / no frames, never a sampled chart's
+        if a.get('kind') in ('smooth', 'live-settled'):
+            continue
         a = painted_only(a)
         k = a.get('kind')
         if a.get('bars'):
