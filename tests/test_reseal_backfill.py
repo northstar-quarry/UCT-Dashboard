@@ -417,15 +417,23 @@ def _key(b):
 @pytest.fixture
 def recon(rbenv):
     """SPY over two days, the vendor's 5m the truth. On top of it the store holds: a stream-only print in session
-    (D2 11:00, the vendor has no bar there), a row that differs (D2 12:00), an overnight stream row outside the session
+    (D1 11:00, the vendor has no bar there, the bucket's other two 5m rows absent from store and vendor alike: a thin
+    name, so its 15m bucket's ONLY base is that print), a row that differs (D2 12:00), an overnight stream row outside the session
     (D2 03:55: kept, never served); 15m/30m/60m derived from that polluted 5m; a zero-volume flat carry 15m row on a
     bucket nothing derives (D1 19:45, its 5m gone from store and vendor alike); and a vendor-native 60m bar with real
     volume on an hour the 15m base does not produce (D1 21:00: kept)."""
     sq, vendor = rbenv
     rows = _two_days(sq, vendor)
     truth = {b["t"]: dict(b) for b in rows}
-    k_stream = _ts(11, 0, day=D2)
+    k_stream = _ts(11, 0, day=D1)
     del truth[k_stream]                                             # the vendor has no bar there
+    thin = [k_stream + 300, k_stream + 600]
+    for t_ in thin:
+        del truth[t_]
+    with sq._WRITE_LOCK:
+        c_ = sq._conn()
+        c_.executemany("DELETE FROM ohlcv WHERE ticker='SPY' AND tf='5' AND ts=?", [(t_,) for t_ in thin])
+        c_.commit()
     k_diff = _ts(12, 0, day=D2)
     stored_diff = dict(truth[k_diff], h=truth[k_diff]["h"] + 3.0)  # a print the vendor's aggregate excludes
     sq.put_bars("SPY", "5", [stored_diff])
@@ -503,7 +511,7 @@ def test_recon_plan_is_read_only_and_counts_exactly_what_the_run_does(recon):
     assert p["sample"]["delete"][0]["t"].endswith("11:00") and p["sample"]["replace"][0]["vendor"]
     out = rb.run(NOW)
     assert out["rows_replaced"] == sum(t["replace"].values()) and out["rows_deleted"] == sum(t["delete"].values())
-    assert out["derived_deleted"] == sum(d["carry_delete"] for d in t["derived"].values()) == 1
+    assert out["derived_deleted"] == sum(d["delete"] for d in t["derived"].values()) == 2   # the carry + C4's bucket
     assert out["derived_extra_kept"] == sum(d["extra_kept"] for d in t["derived"].values()) == 1
     assert out["derived_rows"] == sum(d["material"] + d["missing"] for d in t["derived"].values())
 
@@ -512,7 +520,8 @@ def test_recon_off_keeps_the_old_rule(recon, monkeypatch):
     sq, vendor, k = recon
     monkeypatch.setattr(rb, "RECONCILE", False)
     out = rb.run(NOW)
-    assert k["stream"] in _tier(sq, "SPY", "5") and out["rows_deleted"] == 0 and out["partial"] == 1
+    assert k["stream"] in _tier(sq, "SPY", "5") and out["rows_deleted"] == 0
+    assert out["partial"] + out["stream_only"] == 1             # the old rule: the seal stops at the print's session
 
 
 def test_the_reconcile_default_is_on_and_env_overridable(monkeypatch):
@@ -535,7 +544,7 @@ def test_recon_a_flat_bar_WITH_volume_is_not_a_carry_and_is_kept(recon):
     t30 = bars_fetch._derived_bucket_start("30", _ts(22, 10, day=D1))     # overnight: no 15m base
     sq.put_bars("SPY", "30", [{"t": t30, "o": 9.5, "h": 9.5, "l": 9.5, "c": 9.5, "v": 12}])
     p = rb.reconcile_plan(NOW)
-    assert p["totals"]["derived"]["30"]["extra_kept"] == 1 and p["totals"]["derived"]["30"]["carry_delete"] == 0
+    assert p["totals"]["derived"]["30"]["extra_kept"] == 1 and p["totals"]["derived"]["30"]["delete"] == 0
     rb.run(NOW)
     assert _tier(sq, "SPY", "30")[t30] == (9.5, 9.5, 9.5, 9.5, 12)
 
@@ -547,8 +556,8 @@ def test_recon_never_deletes_a_half_day_gap_row_the_vendor_is_blind_to(recon, mo
     construction. Those rows are never deleted and never count toward a vendor gap; the plan does not count them."""
     from api.services import halfday_gap
     sq, vendor, k = recon
-    lo, hi = _ts(13, 1, day=D2), _ts(16, 0, day=D2)
-    monkeypatch.setattr(halfday_gap, "gap_window", lambda d: (lo, hi) if d == datetime(*D2).date() else None)
+    lo, hi = _ts(13, 1, day=D1), _ts(16, 0, day=D1)
+    monkeypatch.setattr(halfday_gap, "gap_window", lambda d: (lo, hi) if d == datetime(*D1).date() else None)
     rebuilt = [t for t in _tier(sq, "SPY", "5") if lo <= t < hi]
     assert rebuilt
     vendor["rows"][("SPY", "5")] = [b for b in vendor["rows"][("SPY", "5")] if not (lo <= b["t"] < hi)]
@@ -593,3 +602,69 @@ def test_recon_falls_back_to_the_inside_the_range_rule_on_a_day_repaired_before_
     assert int("%04d%02d%02d" % D2) in sr.unrecorded_repair_days()
     rb.run(NOW)
     assert _tier(sq, "SPY", "5")[t] == kept
+
+
+
+# ── review of #3338: C1 (a partial vendor gap never deletes), C3 (stream-only not final), C4 (orphaned buckets) ──────
+
+def test_C1_a_vendor_answer_missing_a_CHUNK_deletes_and_seals_nothing(recon):
+    """The vendor's answer lacks D1 10:00-10:30 (an outage chunk, a dropped page): six consecutive lacking buckets are
+    a vendor gap, not prints the vendor excludes. Nothing is written, nothing sealed."""
+    sq, vendor, k = recon
+    lo, hi = _ts(10, 0, day=D1), _ts(10, 30, day=D1)
+    vendor["rows"][("SPY", "5")] = [b for b in vendor["rows"][("SPY", "5")] if not (lo <= b["t"] < hi)]
+    before = {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")}
+    p = rb.reconcile_plan(NOW)
+    assert p["totals"]["vendor_gap_series"] == 1 and "consecutive" in p["sample"]["vendor_gap"][0]["why"]
+    out = rb.run(NOW)
+    assert out["vendor_gap"] == 1 and out["rows_deleted"] == 0
+    assert {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")} == before and _sealed(sq) == STALE
+
+
+def test_C1_an_isolated_thin_print_is_deleted(recon):
+    sq, vendor, k = recon
+    out = rb.run(NOW)
+    assert k["stream"] not in _tier(sq, "SPY", "5") and out["rows_deleted"] == 1 and out["sealed"] == 1
+
+
+def test_C1_lacking_volume_above_the_share_refuses(recon, monkeypatch):
+    sq, vendor, k = recon
+    o, h, l, c, _v = _tier(sq, "SPY", "5")[k["stream"]]
+    sq.put_bars("SPY", "5", [{"t": k["stream"], "o": o, "h": h, "l": l, "c": c, "v": 10 ** 6}])   # a big print
+    out = rb.run(NOW)
+    assert out["vendor_gap"] == 1 and k["stream"] in _tier(sq, "SPY", "5") and _sealed(sq) == STALE
+
+
+def test_C1_a_lacking_row_in_the_LAST_closed_session_is_kept_and_holds_the_seal_before_it(recon):
+    sq, vendor, k = recon
+    t = _ts(15, 0, day=D2)                                    # D2 is the last closed session (NOW is D2 21:00)
+    vendor["rows"][("SPY", "5")] = [b for b in vendor["rows"][("SPY", "5")] if b["t"] != t]
+    out = rb.run(NOW)
+    assert t in _tier(sq, "SPY", "5") and k["stream"] not in _tier(sq, "SPY", "5")
+    assert out["partial"] == 1 and _sealed(sq) == float(_ts(4, 0, day=D2))
+
+
+def test_C3_a_stream_only_outcome_is_not_final_under_the_reconcile(rbenv, monkeypatch):
+    sq, vendor = rbenv
+    _two_days(sq, vendor)
+    _seal(sq, "SPY", "5", STALE)
+    monkeypatch.setattr(rb, "RESEAL_STATE_VALID_FROM", 0.0)   # the row below is a post-cutoff outcome
+    rb._record("SPY", "5", "stream-only", STALE, None, "an earlier run")
+    assert [x[:2] for x in rb.candidates(NOW)] == [("SPY", "5")]
+    monkeypatch.setattr(rb, "RECONCILE", False)
+    assert rb.candidates(NOW) == []                            # the old rule: final
+
+
+def test_C4_a_derived_bucket_whose_ONLY_base_was_deleted_is_deleted(recon):
+    """D1 11:00's 15m bucket held only the stream print (its 11:05 / 11:10 absent): the print is deleted, so the bucket
+    has no base and goes too (the cleanup's F1 rule); the 30m/60m buckets over it are re-derived from what remains."""
+    from api.services import bars_fetch
+    sq, vendor, k = recon
+    b15 = bars_fetch._derived_bucket_start("15", k["stream"])
+    assert b15 in _tier(sq, "SPY", "15")
+    rb.run(NOW)
+    assert b15 not in _tier(sq, "SPY", "15")
+    for tf in ("30", "60"):
+        fresh = {int(b["t"]): _key(b) for b in _derive(sq, "SPY", tf, "15")}
+        b = bars_fetch._derived_bucket_start(tf, k["stream"])
+        assert _tier(sq, "SPY", tf).get(b) == fresh.get(b), tf
