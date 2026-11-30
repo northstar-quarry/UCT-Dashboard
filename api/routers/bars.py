@@ -742,6 +742,15 @@ def _stamp_bars_wait(resp, ms: float):
     return resp
 
 
+def _member_series_response(user_id, ticker, tf, bars):
+    """`/api/bars/MY:<NAME>` for the member `user_id` (H1): private, so never stored by a browser or the edge."""
+    from api.services import member_series as _member_series
+    resp = JSONResponse(content=_member_series.build_bars(user_id, ticker, tf if isinstance(tf, str) else "D",
+                                                          bars if isinstance(bars, int) else 200))
+    resp.headers["Cache-Control"] = "no-store, private"
+    return resp
+
+
 @router.get("/api/bars/{ticker}")
 async def get_bars(
     ticker: str,
@@ -775,6 +784,14 @@ async def get_bars(
     # to exactly the lines that follow.
     _warm = isinstance(warm, int) and warm == 1
     _gate_ms = float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0)
+    # ⭐ H1 (2026-11-29) -- a member's OWN data series (`MY:<NAME>`, `api/services/member_series.py`): served by
+    # this pod for the member the gate resolved, never the tier (it has no member identity), never cached by a
+    # browser or the edge. Another member's name answers the same empty series as a name nobody holds.
+    from api.services import member_series as _member_series
+    if _member_series.is_member_ticker(ticker):
+        _uid = _access.get("id") if isinstance(_access, dict) else None
+        _resp, _ms = await _bars_thread(False, _member_series_response, _uid, ticker, tf, bars)
+        return _stamp_bars_wait(_resp, _gate_ms + _ms)
     from api.routers import crypto as _crypto
     if _crypto.serves(ticker, _access):
         _resp, _ms = await _bars_thread(_warm, _crypto.pair_bars_response, ticker, tf, bars, since, to)

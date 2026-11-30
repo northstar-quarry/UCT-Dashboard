@@ -38,7 +38,7 @@ import {
   SIGNAL_MARKER_DEFAULT,
 } from '../authoringIntent'
 import { printFormula } from '../../engine/ast/pine'
-import { assertCanonical, astHash, TABLE } from '../../engine/ast/parse'
+import { assertCanonical, astHash, TABLE, isPointwise } from '../../engine/ast/parse'
 import { isBelowADay, intradayHtfRefusal } from '../../engine/ast/interpret'
 import { expandCalls, collapseExpansions, ExpansionRefusal } from '../../engine/ast/callExpansions'
 import { declaredInputs } from '../../engine/ast/lint'
@@ -129,6 +129,15 @@ export function gateTree(tree, scope, key, gateCtx = null) {
   } catch (e) {
     if (e instanceof ExpansionRefusal) throw err('tree:expansion', `${key}: ${e.message}`, { output: key })
     throw e
+  }
+  // ⭐⭐ E106 Unit 7 (2026-11-29) — A CURRENT LEVEL'S PAST VALUES ARE REFUSED BY NAME: a data read the vocabulary marks
+  // `current` (GEX walls, dark-pool zones, positioning levels) is served for the session it was computed in only, so
+  // an offset, a look-back function or another timeframe over it would ask for values UCT never recorded
+  const pastRead = currentReadPastUse(tree)
+  if (pastRead) {
+    throw err('tree:data-read-current', `${key}: ${pastRead.words.split(' (')[0]} is served as the current level only, `
+      + `so its past values cannot be read (${pastRead.how}). Compare the current level with this bar's values instead.`,
+    { output: key })
   }
   const stack = [tree]
   while (stack.length) {
@@ -1160,6 +1169,30 @@ const OPS = {
 export const HANDLED_OPS = Object.freeze(Object.keys(OPS))
 
 /** ⭐⭐ E106 — the chart timeframe code a data read is served on (`D` / `W` / `M`), or null below a day / unsaid. */
+/** ⭐⭐ E106 Unit 7 — the first `current` data read the tree asks the past of, as `{words, how}`, or null. A read sits
+ *  under its past when an ancestor is an offset (`x[1]`), a function that looks back (any call that is not pointwise:
+ *  `sma`, `highest`, `crossOver`, `change`, ...) or another timeframe (`tf`, `tf_live`); arithmetic, comparisons and
+ *  pointwise functions (`abs`, `max`, `min`, ...) read this bar only. */
+export function currentReadPastUse(tree) {
+  const stack = [[tree, null]]
+  while (stack.length) {
+    const [n, how] = stack.pop()
+    if (!n || typeof n !== 'object') continue
+    if (n.type === 'sym' && how && Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, String(n.value))
+        && FORMULA_DATA_READS[String(n.value)].current) {
+      return { words: FORMULA_DATA_READS[String(n.value)].words, how }
+    }
+    let next = how
+    if (!next && n.type === 'offset') next = `it is read ${n.value} bar${n.value === 1 ? '' : 's'} back`
+    else if (!next && (n.type === 'tf' || n.type === 'tf_live')) next = 'it is read on another timeframe'
+    else if (!next && n.type === 'call' && !isPointwise(TABLE.functions && TABLE.functions[n.name])) {
+      next = `\`${n.name}\` reads it over earlier bars`
+    }
+    for (const a of Array.isArray(n.args) ? n.args : []) stack.push([a, next])
+  }
+  return null
+}
+
 function dataReadTimeframe(tf) {
   const s = String(tf == null ? '' : tf).trim().toUpperCase()
   if (s === 'D' || s === '1D') return 'D'

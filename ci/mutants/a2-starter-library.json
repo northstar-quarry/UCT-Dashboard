@@ -1,0 +1,114 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A2 starter library: the owner's twenty starter asks in the UCT tab, each published as a house indicator held to an independent calculation on real bars (and the chart's own lane held to the same reference), or refused by name; themes read off the ask; H5 marks true on their bars.",
+ "mutants": [
+  {
+   "id": "A2-1",
+   "mutant": "the trailing stop sits 3 ATRs below the highest close, not 2",
+   "file": "app/src/components/chart/house/houseIndicators.json",
+   "from": "\n                   \"value\": 2\n",
+   "to": "\n                   \"value\": 3\n",
+   "rail": "python -m pytest tests/test_house_starter_library.py -q -x -p no:cacheprovider",
+   "expectRed": "trailing_stop_21_ema"
+  },
+  {
+   "id": "A2-2",
+   "mutant": "the 52-week volume line survives a close below it",
+   "file": "app/src/components/chart/house/houseIndicators.json",
+   "from": "2\n            }\n           ]\n          },\n          {\n           \"type\": \"op\",\n           \"name\": \">\"",
+   "to": "2\n            }\n           ]\n          },\n          {\n           \"type\": \"op\",\n           \"name\": \"<\"",
+   "rail": "python -m pytest tests/test_house_starter_library.py -q -x -p no:cacheprovider",
+   "expectRed": "highest_volume_day_52_weeks"
+  },
+  {
+   "id": "A2-3",
+   "mutant": "the AVWAP anchors at the highest volume of 50 sessions, not 60",
+   "file": "app/src/components/chart/house/houseIndicators.json",
+   "from": "  ]\n             }\n            ]\n           },\n           {\n            \"type\": \"op\",\n            \"name\": \"+\",\n            \"args\": [\n             {\n              \"type\": \"call\",\n              \"name\": \"highestbars\",\n              \"args\": [\n               {\n                \"type\": \"call\",\n                \"name\": \"tieNewest\",\n                \"args\": [\n                 {\n                  \"type\": \"series\",\n                  \"name\": \"volume\"\n                 }\n                ]\n               },\n               {\n                \"type\": \"num\",\n                \"value\": 60\n",
+   "to": "  ]\n             }\n            ]\n           },\n           {\n            \"type\": \"op\",\n            \"name\": \"+\",\n            \"args\": [\n             {\n              \"type\": \"call\",\n              \"name\": \"highestbars\",\n              \"args\": [\n               {\n                \"type\": \"call\",\n                \"name\": \"tieNewest\",\n                \"args\": [\n                 {\n                  \"type\": \"series\",\n                  \"name\": \"volume\"\n                 }\n                ]\n               },\n               {\n                \"type\": \"num\",\n                \"value\": 50\n",
+   "rail": "python -m pytest tests/test_house_starter_library.py -q -x -p no:cacheprovider",
+   "expectRed": "avwap_highest_volume_60"
+  },
+  {
+   "id": "A2-4",
+   "mutant": "a swing is confirmed 9 bars after it, so the anchor reads a bar not yet closed",
+   "file": "app/src/components/chart/house/houseIndicators.json",
+   "from": "High\": {\n       \"type\": \"op\",\n       \"name\": \"?:\",\n       \"args\": [\n        {\n         \"type\": \"op\",\n         \"name\": \"<\",\n         \"args\": [\n          {\n           \"type\": \"call\",\n           \"name\": \"barssince\",\n           \"args\": [\n            {\n             \"type\": \"op\",\n             \"name\": \"!\",\n             \"args\": [\n              {\n               \"type\": \"call\",\n               \"name\": \"na\",\n               \"args\": [\n                {\n                 \"type\": \"offset\",\n                 \"value\": 10",
+   "to": "High\": {\n       \"type\": \"op\",\n       \"name\": \"?:\",\n       \"args\": [\n        {\n         \"type\": \"op\",\n         \"name\": \"<\",\n         \"args\": [\n          {\n           \"type\": \"call\",\n           \"name\": \"barssince\",\n           \"args\": [\n            {\n             \"type\": \"op\",\n             \"name\": \"!\",\n             \"args\": [\n              {\n               \"type\": \"call\",\n               \"name\": \"na\",\n               \"args\": [\n                {\n                 \"type\": \"offset\",\n                 \"value\": 9",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/IndicatorHouseTab.starters.test.jsx",
+   "expectRed": "swing_anchored_vwaps"
+  },
+  {
+   "id": "A2-5",
+   "mutant": "the gap day's low is held for 21 bars, not 20",
+   "file": "app/src/components/chart/house/houseIndicators.json",
+   "from": ": \"num\",\n           \"value\": 19\n",
+   "to": ": \"num\",\n           \"value\": 20\n",
+   "rail": "python -m pytest tests/test_house_starter_library.py -q -x -p no:cacheprovider",
+   "expectRed": "gap_up_on_volume"
+  },
+  {
+   "id": "A2-6",
+   "mutant": "the new 52-week RS high is a red dot, not the blue one asked for",
+   "file": "app/src/components/chart/house/houseIndicators.json",
+   "from": "\"key\": \"rsNewHighColor\",\n      \"type\": \"color\",\n      \"label\": \"RS line at a 52-week high colour\",\n      \"default\": \"#2962FF\"\n     ",
+   "to": "\"key\": \"rsNewHighColor\",\n      \"type\": \"color\",\n      \"label\": \"RS line at a 52-week high colour\",\n      \"default\": \"#F23645\"\n     ",
+   "rail": "python -m pytest tests/test_house_starter_library.py -q -x -p no:cacheprovider",
+   "expectRed": "blue_dot"
+  },
+  {
+   "id": "A2-7",
+   "mutant": "the 10/21 trend reads the 10 EMA as 11",
+   "file": "app/src/components/chart/house/houseIndicators.json",
+   "from": "\n         \"value\": 10\n",
+   "to": "\n         \"value\": 11\n",
+   "rail": "python -m pytest tests/test_house_starter_library.py -q -x -p no:cacheprovider",
+   "expectRed": "ema_10_21_trend"
+  },
+  {
+   "id": "A2-8",
+   "mutant": "an H5 mark says the opposite of the bar it is on",
+   "file": "app/src/components/chart/house/houseIndicators.json",
+   "from": "-08\",\n       \"symbol\": \"NVDA\",\n       \"tf\": \"D\",\n       \"output\": \"ftd\",\n       \"expect\": true",
+   "to": "-08\",\n       \"symbol\": \"NVDA\",\n       \"tf\": \"D\",\n       \"output\": \"ftd\",\n       \"expect\": false",
+   "rail": "python -m pytest tests/test_house_starter_library.py -q -x -p no:cacheprovider",
+   "expectRed": "follow_through_day"
+  },
+  {
+   "id": "A2-9",
+   "mutant": "an ask is neither published nor refused (the partition is not total)",
+   "file": "app/src/components/chart/house/houseIndicators.json",
+   "from": "\"id\": \"L20\",\n    \"why\": \"Not published.",
+   "to": "\"id\": \"L21\",\n    \"why\": \"Not published.",
+   "rail": "python -m pytest tests/test_house_starter_library.py -q -x -p no:cacheprovider",
+   "expectRed": "published_once_or_refused"
+  },
+  {
+   "id": "A2-10",
+   "mutant": "the theme is not read off the ask",
+   "file": "app/src/components/chart/IndicatorHouseTab.jsx",
+   "from": "theme.has(it.starter) ? { ...it, theme: theme.get(it.starter) } : it",
+   "to": "it",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/IndicatorHouseTab.starters.test.jsx",
+   "expectRed": "theme"
+  },
+  {
+   "id": "A2-11",
+   "mutant": "the card shows no theme",
+   "file": "app/src/components/chart/IndicatorHouseTab.jsx",
+   "from": "{it.theme ? (",
+   "to": "{false ? (",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/IndicatorHouseTab.starters.test.jsx",
+   "expectRed": "house-theme"
+  },
+  {
+   "id": "A2-12",
+   "mutant": "a search no longer reaches a starter by its theme",
+   "file": "app/src/components/chart/IndicatorHouseTab.jsx",
+   "from": "[item.name, item.summary, item.theme]",
+   "to": "[item.name, item.summary]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/IndicatorHouseTab.starters.test.jsx",
+   "expectRed": "market health"
+  }
+ ]
+}

@@ -95,7 +95,7 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
     # what it read is real: sixteen guard gates (E101 added the intraday read's placement), each with its one owner, and the fourteen ways a reference can be wrong
     # (U-DAILY (e96) added the daily read's two: `check_daily_reads` had borrowed `envelope:reference`)
     raised = raisers()
-    assert set(dc.GUARD_REFUSALS) <= set(raised) and len(dc.GUARD_REFUSALS) == 21  # (2026-11-29, G1) + envelope:picture-number-unstated  # (2026-11-29) + envelope:adjustable-claim  # (2026-11-29) + envelope:input-unwired, check_unwired_inputs
+    assert set(dc.GUARD_REFUSALS) <= set(raised) and len(dc.GUARD_REFUSALS) == 22  # (2026-11-29, G1) + envelope:picture-number-unstated  # (2026-11-29) + envelope:data-read-current (E106 U7)  # (2026-11-29) + envelope:adjustable-claim  # (2026-11-29) + envelope:input-unwired, check_unwired_inputs
     assert {gate: next(iter(raised[gate])) for gate in dc.GUARD_REFUSALS} == {
         "envelope:days-as-bars": "check_day_lengths", "envelope:days-choice-in-days": "check_day_lengths",
         "envelope:date-number": "check_date_numbers", "envelope:bars-back-sign": "_refuse_negative_bars_back",
@@ -113,6 +113,8 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
         "envelope:intraday-read-placement": "check_intraday_reads",
         # ⭐⭐ E106 (2026-11-28): a UCT data read's placement and its field
         "envelope:data-read-placement": "check_data_reads", "envelope:input-unwired": "check_unwired_inputs", "envelope:adjustable-claim": "check_adjustable_claims", "envelope:data-field": "_check_scopes",
+        # ⭐⭐ E106 Unit 7 (2026-11-29): a current level's past values
+        "envelope:data-read-current": "check_current_reads",
         # ⭐⭐ G1 (2026-11-29): on a picture turn every number of the change is said as an assumption
         "envelope:picture-number-unstated": "check_picture_numbers"}
 

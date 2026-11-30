@@ -3955,6 +3955,15 @@
   },
   "knobs": {
     "_readme": "X-16 (TERMINAL-NEXT ledger hygiene, 2026-10-02). Env vars that DECIDE behaviour but that `flags` cannot hold, because its rail admits only names the AST index classifies as a gate (ENABLED/DISABLE/_ON), a visibility flag or a *_MODE_FLAGS entry: a CUTOVER switch, a SAMPLE RATE, and a gate that lives in ANOTHER REPO. Each row says where it is read and what its unset value does. tests/test_flag_ledger_knobs.py holds every `repo: uct-dashboard` row to the AST scan (a name the code no longer reads fails) and every row to the same status vocabulary as `flags`.",
+    "WEB_WORKERS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/web_roles.py (workers(), clamped by memory_ceiling(); read by api/serve_dual.py, which starts uvicorn's supervisor only when it is > 1)",
+      "kind": "config",
+      "status": "dark",
+      "default": "unset (1: the single web process, byte-identical to before)",
+      "where": [],
+      "note": "DARK until the leader/follower topology is measured on Railway (web capacity, 2026-11-29). >1 runs N web processes on one socket: ONE leader runs the whole lifespan and the loopback hand-off port (WEB_LEADER_PORT, default 18998), the others are followers that answer only web_follower_proxy.FOLLOWER_ROUTES and stream everything else to the leader. Takes effect only on the serve_dual start path (WEB_PRIVATE_LISTEN_ENABLED=1, which is how web starts in production). Memory-clamped: 1 + (container limit - WEB_LEADER_RESERVE_MB 26624) // WEB_FOLLOWER_BUDGET_MB 2048, at most 8 (4 in a 32 GB container). uvicorn's own WEB_CONCURRENCY is never read on this path. Revert: delete the variable AND redeploy web (a delete does not restart it)."
+    },
     "CONVERSE_ADMIN_CAP_DAILY": {
       "repo": "uct-dashboard",
       "read_at": "api/services/definition_conversation.py (CONVERSE_ADMIN_CAP_ENV, read on every Create Indicator turn; never below the member allowance)",

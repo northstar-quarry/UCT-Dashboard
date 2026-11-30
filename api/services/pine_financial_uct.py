@@ -1,0 +1,595 @@
+"""⭐⭐ E106 Units 5-7 (2026-11-29) -- more of UCT's own data, readable by a formula through the financial door's dated
+points (`pine_financial.build_fields`), each placed POINT IN TIME exactly as Units 3-4 place theirs: a point is
+``{publicAt, knownFrom, v, periodEnd, method, staleFrom}``, ``knownFrom`` is the first session whose close is at or after
+the instant the value became known to UCT (`pine_financial.known_from`), ``v: None`` is a GAP (unknown, never the older
+value carried), and a field's history begins at its first value, said by name in its disclosure.
+
+UNIT 5 -- SNAPSHOTS, NEVER DRAWN ON PAST BARS AS IF KNOWN THEN:
+  * ``rs_rating``      the IBD-style RS Rating as the NIGHTLY job recorded it (`screener.rs_rating_pit`, a first-write-wins
+                       ledger that starts with this change). ⛔ NOT `rs_rating_history`: that table holds a one-year
+                       BACKFILL computed over today's names and sessions RESTATED after the fact (`--restate-ranks`,
+                       `--restate-universe`), so its value for a past session is not what UCT knew that night.
+  * ``uct20_member``   1 / 0: the symbol is on the published UCT 20 list, from the compositions ledger the wire push
+                       records each morning (`uct20_nav`), known from that session.
+  * ``uct_exposure``   UCT's Exposure Rating as the Morning Wire PUBLISHED it (`breadth_monitor` rows), known from that
+                       session. ⛔ A value the rebuilt model filled (`breadth_uct_exposure_model.MARK`, everything before
+                       `CUTOVER`) or a reconstructed row is never read.
+
+UNIT 6 -- EVENT SERIES, EACH ON THE SESSION IT WAS PUBLIC:
+  * ``eps_est_next_q`` / ``eps_revision_30d``  UCT's own evening snapshot of the consensus EPS estimate for the next
+                       fiscal quarter (`estimate_history`, never back-filled), known from the session after the snapshot
+                       was fetched; the revision is that SAME quarter's consensus against its snapshot 30 days earlier.
+  * ``insider_net``    the net dollars of open-market insider purchases less sales FILED with the SEC that session (Form
+                       4, `edgar_ownership`, public domain), every session of the read window a point (0 when nothing was
+                       filed), known from the session after the filing day; a filing whose price was not reported makes
+                       its session a gap.
+  * ``news_count``     the company news items UCT holds as directly about the symbol, counted on the session each became
+                       public (an item public after a close counts on the next session); a session the whole store holds
+                       nothing for (an ingest outage) is a gap, never 0.
+
+UNIT 7 -- CURRENT LEVELS ONLY (`current_fields`): the GEX walls, the strongest dark-pool zone and the positioning max
+pain, read from what the server already HOLDS for the chart's own overlays (never a vendor walk on this path), served as
+ONE point in force for the session it was computed in. A formula may read the level as it stands; one that asks for its
+past values (an offset, a window, a cross) is refused by name at both gates (`applyPatch.js`, `definition_conversation`).
+
+LICENCE: every field names its vendor and data class in the catalogue (`licence`), and is served only when
+`provider_licensing_class` holds a servable class for it (`field_licence_refusal`), on top of the family's own gate.
+"""
+from __future__ import annotations
+
+import logging
+import math
+import os
+import sqlite3
+from contextlib import closing
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Optional
+
+log = logging.getLogger("pine_financial")
+
+#: Calendar days a daily value of these stores stays in force with no newer one (the options log's and short volume's).
+STALE_DAYS = 5
+#: The estimate revision's window and how far its earlier snapshot may sit from the window's start (EEHSC's own slack).
+REVISION_DAYS = 30
+REVISION_SLACK_DAYS = 4
+#: The news count's longest history (sessions are checked one by one against the whole store for an outage).
+NEWS_MAX_DAYS = 3 * 365
+#: News providers counted, each by the licensing pair it is served under; any other provider is not counted.
+NEWS_PROVIDERS = {"fmp": ("fmp", "news"), "sec": ("sec_edgar", "fundamentals")}
+NEWS_SOURCE_CLASSES = ("primary", "wire", "journalism", "social")
+
+
+# ── shared placement helpers (pine_financial's own calendar) ─────────────────────────────────────────────────────
+def _pf():
+    from api.services import pine_financial
+    return pine_financial
+
+
+def _num(v) -> Optional[float]:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _day(v) -> Optional[date]:
+    try:
+        return date.fromisoformat(str(v)[:10])
+    except (TypeError, ValueError):
+        return None
+
+
+def _stale(kf: str, days: int = STALE_DAYS) -> str:
+    return (date.fromisoformat(kf) + timedelta(days=days)).isoformat()
+
+
+def _point(public_at: float, kf: str, v: Optional[float], period_end: str, days: int = STALE_DAYS) -> dict:
+    return {"publicAt": int(public_at), "knownFrom": kf, "v": v, "periodEnd": period_end,
+            "method": "gap" if v is None else "direct", "staleFrom": None if v is None else _stale(kf, days)}
+
+
+def _close_instant(day: date) -> Optional[float]:
+    """The instant a value dated ``day`` is placed at when UCT holds no finer time: the day's session close (a value
+    published that morning is in force on that session), or, on a day that is not a session, the end of that day (so
+    the next session)."""
+    pf = _pf()
+    close = pf._session_close_utc(day)
+    if close is not None:
+        return close.timestamp()
+    from api.services.fundamentals_pit.filings import ET
+    return datetime(day.year, day.month, day.day, 23, 59, tzinfo=ET).timestamp()
+
+
+def _after_day(day: date) -> float:
+    """The instant just after ``day`` ends in New York: a value public at an unknown time on ``day`` (a filing date) is
+    known from the session AFTER it, never on it."""
+    from api.services.fundamentals_pit.filings import ET
+    return datetime(day.year, day.month, day.day, 23, 59, tzinfo=ET).timestamp()
+
+
+def _sessions(first: date, last: date) -> list[tuple[date, float]]:
+    """Every session from ``first`` to ``last`` (inclusive) with its close instant, oldest first."""
+    pf = _pf()
+    out = []
+    d = first
+    while d <= last:
+        c = pf._session_close_utc(d)
+        if c is not None:
+            out.append((d, c.timestamp()))
+        d += timedelta(days=1)
+    return out
+
+
+def finish(block: dict, pts: list, why: str) -> dict:
+    """A field's block from its points: ``ok`` from its first value (a leading gap is not a value), else ``none`` by
+    name. The points are ordered by ``publicAt`` then period."""
+    pts = sorted(pts, key=lambda p: (p["publicAt"], p["periodEnd"]))
+    first = next((p for p in pts if p["v"] is not None), None)
+    if first is None:
+        return {**block, "state": "none", "points": [], "knownFrom": None, "why": why}
+    pts = pts[pts.index(first):]
+    return {**block, "state": "ok", "points": pts, "knownFrom": first["knownFrom"], "historyBegins": first["knownFrom"]}
+
+
+def field_licence_refusal(spec: dict) -> Optional[str]:
+    """None when the field's own vendor and data class hold a servable licensing class, else the sentence naming it."""
+    lic = (spec or {}).get("licence")
+    if not isinstance(lic, dict):
+        return None
+    from api.services import pine_data_catalog as cat
+    from api.services.provider_licensing_class import licensing_class_for
+    klass = licensing_class_for(str(lic.get("vendor")), str(lic.get("dataClass")))
+    if klass in cat.servable_classes():
+        return None
+    return (f"this figure's source is not cleared for display on a member's chart (licensing class {klass}, "
+            f"{lic.get('dataClass')}), so UCT does not serve it")
+
+
+# ── Unit 5 ───────────────────────────────────────────────────────────────────────────────────────────────────────
+def rs_rating_points(rows: Optional[list]) -> list[dict]:
+    """``rs_rating_pit.series`` rows ``(session, ibd, recorded_at)``: each rating known from the first session whose
+    close follows the instant the NIGHTLY job recorded it (its session's next one, or later for a late run). A row
+    recorded before its own session closed cannot be what the night recorded, and is dropped."""
+    pf = _pf()
+    out = []
+    for r in rows or []:
+        if not isinstance(r, (list, tuple)) or len(r) < 3:
+            continue
+        day, rec = _day(r[0]), _num(r[2])
+        if day is None or rec is None:
+            continue
+        close = pf._session_close_utc(day)
+        if close is None or rec < close.timestamp():
+            continue
+        kf = pf.known_from(rec)
+        if kf is None:
+            continue
+        out.append(_point(rec, kf, _num(r[1]), day.isoformat()))
+    return out
+
+
+def uct20_points(sym: str, compositions: Optional[list]) -> list[dict]:
+    """The UCT 20 compositions ledger (``[{date, holdings}]``): on each published list's session the symbol reads 1 when
+    it is on the list, 0 when it is not; the list is published before that session's open and stays in force until the
+    next one (stale after ``STALE_DAYS`` with none newer)."""
+    pf = _pf()
+    s = str(sym or "").upper()
+    out = []
+    for c in compositions or []:
+        if not isinstance(c, dict) or not isinstance(c.get("holdings"), list):
+            continue
+        day = _day(c.get("date"))
+        if day is None:
+            continue
+        t = _close_instant(day)
+        kf = pf.known_from(t) if t is not None else None
+        if kf is None:
+            continue
+        on = s in {str(h).upper() for h in c["holdings"]}
+        out.append(_point(t, kf, 1.0 if on else 0.0, day.isoformat()))
+    return out
+
+
+def exposure_points(rows: Optional[list]) -> list[dict]:
+    """The Breadth monitor's rows: each session's ``uct_exposure`` as the Morning Wire PUBLISHED it that morning, known
+    from that session. ⛔ A row the rebuilt model filled (``MARK``), a reconstructed row, or one dated before the first
+    session the current formula was published (``CUTOVER``) is never a point."""
+    from api.services import breadth_uct_exposure_model as uxm
+    pf = _pf()
+    out = []
+    for r in rows or []:
+        if not isinstance(r, dict) or r.get(uxm.MARK) or r.get("_reconstructed"):
+            continue
+        day = _day(r.get("date"))
+        if day is None or day.isoformat() < uxm.CUTOVER:
+            continue
+        v = _num(r.get("uct_exposure"))
+        if v is None:
+            continue
+        t = _close_instant(day)
+        kf = pf.known_from(t) if t is not None else None
+        if kf is not None:
+            out.append(_point(t, kf, v, day.isoformat()))
+    return out
+
+
+# ── Unit 6 ───────────────────────────────────────────────────────────────────────────────────────────────────────
+def _next_quarter_rows(rows: list) -> dict:
+    """``{snap_date: (period_end, eps_avg, fetched_at)}``: each snapshot day's NEXT fiscal quarter (the earliest period
+    ending after that day)."""
+    out: dict = {}
+    for r in rows or []:
+        if not isinstance(r, (list, tuple)) or len(r) < 4:
+            continue
+        sd, pe = _day(r[0]), _day(r[1])
+        if sd is None or pe is None or pe <= sd:
+            continue
+        have = out.get(sd)
+        if have is None or pe < have[0]:
+            out[sd] = (pe, _num(r[2]), _num(r[3]))
+    return out
+
+
+def estimate_points(series: str, rows: Optional[list]) -> list[dict]:
+    """``estimate_snapshot`` rows ``(snap_date, period_end, eps_avg, fetched_at)``: one point per snapshot day, known
+    from the first session whose close follows the instant it was fetched (an evening snapshot: the next session).
+    * ``eps_est_next_q``  the consensus EPS for that day's next fiscal quarter;
+    * ``eps_revision_30d`` the percent change of THAT quarter's consensus since its snapshot ``REVISION_DAYS`` earlier
+      (the newest on or before that day, within ``REVISION_SLACK_DAYS`` of it); no such snapshot, or a zero or missing
+      estimate at either end, is a gap."""
+    pf = _pf()
+    by_day = _next_quarter_rows(rows or [])
+    hist: dict = {}
+    for r in rows or []:
+        if isinstance(r, (list, tuple)) and len(r) >= 4 and _day(r[0]) and _day(r[1]):
+            hist.setdefault(_day(r[1]), []).append((_day(r[0]), _num(r[2])))
+    out = []
+    for sd in sorted(by_day):
+        pe, eps, fetched = by_day[sd]
+        if fetched is None:
+            continue
+        kf = pf.known_from(fetched)
+        if kf is None:
+            continue
+        if series == "eps_est_next_q":
+            v = eps
+        else:
+            target = sd - timedelta(days=REVISION_DAYS)
+            earlier = [(d, e) for d, e in hist.get(pe, []) if d <= target]
+            then = max(earlier, key=lambda x: x[0]) if earlier else None
+            v = None
+            if then is not None and (target - then[0]).days <= REVISION_SLACK_DAYS and eps is not None \
+                    and then[1] not in (None, 0):
+                v = round((eps - then[1]) / abs(then[1]) * 100.0, 4)
+        out.append(_point(fetched, kf, v, sd.isoformat()))
+    return out
+
+
+def insider_points(doc: Optional[dict]) -> list[dict]:
+    """A complete Form 4 read (``edgar_ownership`` snapshot, state ``ok``): every session from the read window's start
+    to the last whole filing day before the read is a point: the net dollars (purchases less sales) filed on the
+    filing days that session is the first one after, 0 when nothing was filed. A filing with no reported price makes
+    its session a gap (the dollars are not known)."""
+    pf = _pf()
+    if not isinstance(doc, dict) or doc.get("state") != "ok":
+        return []
+    since = _day(doc.get("since"))
+    fetched = _num(doc.get("fetched_at"))
+    if since is None or fetched is None:
+        return []
+    from api.services.fundamentals_pit.filings import ET
+    last_day = datetime.fromtimestamp(fetched, tz=timezone.utc).astimezone(ET).date() - timedelta(days=1)
+    sums: dict = {}
+    for r in doc.get("rows") or []:
+        f = _day(r.get("filing_date"))
+        if f is None or f < since or f > last_day:
+            continue
+        kf = pf.known_from(_after_day(f))
+        if kf is None:
+            continue
+        amt = _num(r.get("amount"))
+        if kf in sums and sums[kf] is None:
+            continue
+        if amt is None:
+            sums[kf] = None
+            continue
+        sign = 1.0 if r.get("type") == "buy" else -1.0 if r.get("type") == "sell" else 0.0
+        sums[kf] = (sums.get(kf) or 0.0) + sign * amt
+    first = pf.known_from(_after_day(since))
+    last = pf.known_from(_after_day(last_day))
+    if first is None or last is None:
+        return []
+    out = []
+    for d, close in _sessions(date.fromisoformat(first), date.fromisoformat(last)):
+        kf = d.isoformat()
+        v = sums.get(kf, 0.0)
+        out.append(_point(close, kf, None if v is None else round(v, 2), kf))
+    return out
+
+
+def news_points(published: Optional[list], store_days: Optional[set], now: float) -> list[dict]:
+    """Counts per session: ``published`` the instants (unix seconds) the symbol's counted items became public, and
+    ``store_days`` the sessions (ISO) on which the WHOLE store holds any item. Every session from the first counted
+    item's to the last one whose close has passed is a point: how many items became public after the previous close and
+    by its own (``known_from``), 0 when none, a GAP when the store holds nothing at all that session."""
+    pf = _pf()
+    counts: dict = {}
+    for t in published or []:
+        kf = pf.known_from(t) if _num(t) is not None else None
+        if kf is not None:
+            counts[kf] = counts.get(kf, 0) + 1
+    if not counts:
+        return []
+    first = date.fromisoformat(min(counts))
+    from api.services.fundamentals_pit.filings import ET
+    last = datetime.fromtimestamp(now, tz=timezone.utc).astimezone(ET).date()
+    out = []
+    for d, close in _sessions(first, last):
+        if close > now:
+            break
+        kf = d.isoformat()
+        silent = store_days is not None and kf not in store_days and kf not in counts
+        out.append(_point(close, kf, None if silent else float(counts.get(kf, 0)), kf))
+    return out
+
+
+# ── the readers (the background pool only; each one never builds what it reads) ────────────────────────────────────
+def read_rs_rating(sym: str) -> Optional[list]:
+    from api.services.screener import rs_rating_pit
+    return rs_rating_pit.series(sym)
+
+
+def read_uct20() -> Optional[list]:
+    from api.services import uct20_nav
+    return uct20_nav._load_compositions()
+
+
+def read_exposure() -> Optional[list]:
+    from api.services import breadth_monitor
+    from api.services import breadth_uct_exposure_model as uxm
+    days = max(30, int((date.today() - date.fromisoformat(uxm.CUTOVER)).days * 5 / 7) + 20)
+    return breadth_monitor.get_history(days)
+
+
+def read_estimates(sym: str) -> Optional[list]:
+    """The snapshot rows, read-only (``mode=ro``: a server without the store creates none). None when the daily
+    snapshot is switched off on this server."""
+    from api.services import estimate_history as eh
+    if not eh.is_enabled():
+        return None
+    path = eh.db_path()
+    if not os.path.exists(path):
+        return None
+    uri = "file:" + path.replace("\\", "/") + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as c:
+        return [tuple(r) for r in c.execute(
+            "SELECT snap_date, period_end, eps_avg, fetched_at FROM estimate_snapshot WHERE symbol=? "
+            "ORDER BY snap_date, period_end", (str(sym or "").upper(),))]
+
+
+def read_insider(sym: str) -> Optional[dict]:
+    """The Form 4 snapshot as the server holds it (cache only; a miss queues ONE refresh on its own worker)."""
+    from api.services import edgar_ownership
+    if not edgar_ownership.is_enabled():
+        return None
+    snap = edgar_ownership.form4_snapshot(sym)
+    if isinstance(snap, dict) and snap.get("state") == "ok" and snap.get("fetched_at") is None:
+        return None
+    return snap
+
+
+def _store_days(c, first_iso: str, now: float) -> set:
+    """The sessions on which the whole news store holds any item (one indexed seek per session)."""
+    pf = _pf()
+    out = set()
+    first = date.fromisoformat(first_iso)
+    from api.services.fundamentals_pit.filings import ET
+    last = datetime.fromtimestamp(now, tz=timezone.utc).astimezone(ET).date()
+    prev_close = None
+    for d, close in _sessions(first - timedelta(days=7), last):
+        if prev_close is not None and d >= first:
+            lo = datetime.fromtimestamp(prev_close, tz=timezone.utc).isoformat()
+            hi = datetime.fromtimestamp(close, tz=timezone.utc).isoformat()
+            if c.execute("SELECT 1 FROM news_items WHERE published_at > ? AND published_at <= ? LIMIT 1",
+                         (lo, hi)).fetchone():
+                out.add(d.isoformat())
+        prev_close = close
+    return out
+
+
+def _instant(iso: str) -> Optional[float]:
+    try:
+        dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def read_news(sym: str, now: Optional[float] = None) -> Optional[dict]:
+    """``{published: [instants], storeDays: {ISO}}`` from the company news store, read-only; None without a store."""
+    import time as _time
+    from api.services import pine_data_catalog as cat
+    from api.services.news import store
+    from api.services.provider_licensing_class import licensing_class_for
+    now = _time.time() if now is None else now
+    path = store.db_path()
+    if not os.path.exists(path):
+        return None
+    ok = [p for p, pair in NEWS_PROVIDERS.items() if licensing_class_for(*pair) in cat.servable_classes()]
+    if not ok:
+        return None
+    floor = datetime.fromtimestamp(now - NEWS_MAX_DAYS * 86400, tz=timezone.utc).isoformat()
+    uri = "file:" + path.replace("\\", "/") + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as c:
+        q = ("SELECT i.published_at FROM news_items i JOIN news_tickers t ON t.news_id = i.id "
+             "WHERE t.ticker = ? AND t.relevance = 'direct' AND i.reject_reason = '' AND i.is_primary = 1 "
+             f"AND i.source_class IN ({','.join('?' * len(NEWS_SOURCE_CLASSES))}) "
+             f"AND i.provider IN ({','.join('?' * len(ok))}) AND i.published_at >= ?")
+        pub = [_instant(r[0]) for r in c.execute(q, (str(sym or "").upper(), *NEWS_SOURCE_CLASSES, *ok, floor))]
+        pub = [t for t in pub if t is not None]
+        if not pub:
+            return {"published": [], "storeDays": set()}
+        first = _pf().known_from(min(pub))
+        days = _store_days(c, first, now) if first else set()
+    return {"published": pub, "storeDays": days}
+
+
+#: series -> (reader key, points builder, the sentence when nothing is held)
+def _why(store: str) -> str:
+    return {
+        "rs_rating_pit": "UCT has recorded no nightly RS Rating for this symbol yet (the record began with this change; "
+                         "nothing earlier is filled in)",
+        "uct20_ledger": "UCT's UCT 20 ledger holds no published list yet",
+        "uct_exposure_published": "UCT holds no Exposure Rating the Morning Wire published yet",
+        "estimate_history": "UCT holds no evening snapshot of this symbol's consensus estimate (the daily snapshot "
+                            "covers the S&P 500 and the symbols members open, from its first snapshot on)",
+        "insider_form4": "UCT has not read this symbol's SEC Form 4 filings completely yet",
+        "company_news": "UCT holds no company news about this symbol yet",
+    }.get(store, "UCT holds no value for this figure yet")
+
+
+def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] = None) -> dict:
+    """One Unit 5-6 field's block (``pine_financial.build_fields``), refused by name when its licence is not cleared."""
+    import time as _time
+    refused = field_licence_refusal(spec)
+    if refused:
+        return {**block, "state": "refused", "points": [], "knownFrom": None, "why": refused}
+    kind = spec.get("store")
+    s = block["series"]
+    docs = store.get("uct") or {}
+    if kind == "rs_rating_pit":
+        pts = rs_rating_points(docs.get("rs_rating"))
+    elif kind == "uct20_ledger":
+        pts = uct20_points(sym, docs.get("uct20"))
+    elif kind == "uct_exposure_published":
+        pts = exposure_points(docs.get("exposure"))
+    elif kind == "estimate_history":
+        pts = estimate_points(s, docs.get("estimates"))
+    elif kind == "insider_form4":
+        pts = insider_points(docs.get("insider"))
+    elif kind == "company_news":
+        n = docs.get("news") or {}
+        pts = news_points(n.get("published"), n.get("storeDays"), _time.time() if now is None else now)
+    else:
+        pts = []
+    return finish(block, pts, _why(kind))
+
+
+UCT_STORES = ("rs_rating_pit", "uct20_ledger", "uct_exposure_published", "estimate_history", "insider_form4",
+              "company_news")
+
+
+def read_all(sym: str) -> dict:
+    """Every Unit 5-6 store for ``sym``, each read on its own: one that fails is None (its fields say so by name) and
+    never takes another down."""
+    out: dict = {}
+    for key, fn in (("rs_rating", lambda: read_rs_rating(sym)), ("uct20", read_uct20), ("exposure", read_exposure),
+                    ("estimates", lambda: read_estimates(sym)), ("insider", lambda: read_insider(sym)),
+                    ("news", lambda: read_news(sym))):
+        try:
+            out[key] = fn()
+        except Exception:  # noqa: BLE001 -- the field says so by name
+            log.exception("pine_financial %s read failed for %s", key, sym)
+            out[key] = None
+    return out
+
+
+# ── Unit 7: current levels only ──────────────────────────────────────────────────────────────────────────────────
+def current_point(value: Optional[float], as_of: Optional[float]) -> list[dict]:
+    """ONE point, in force for the session the level was computed in and no other (``staleFrom`` the next session): a
+    current level is never drawn on an earlier bar, and an old one is not carried onto today's."""
+    pf = _pf()
+    v, t = _num(value), _num(as_of)
+    if v is None or t is None:
+        return []
+    kf = pf.known_from(t)
+    if kf is None:
+        return []
+    nxt = date.fromisoformat(kf) + timedelta(days=1)
+    for _ in range(pf._SESSION_SEARCH_DAYS):
+        if pf._session_close_utc(nxt) is not None:
+            break
+        nxt += timedelta(days=1)
+    return [{"publicAt": int(t), "knownFrom": kf, "v": v, "periodEnd": kf, "method": "current",
+             "staleFrom": nxt.isoformat()}]
+
+
+def held_levels(sym: str) -> dict:
+    """What the server holds right now for the chart's own overlays (in-memory caches only; nothing is computed):
+    ``{"gxw": payload | None, "dpl": payload | None, "posn": payload | None}``."""
+    from api.services.cache import cache
+    s = str(sym or "").upper()
+    out = {"gxw": cache.get(f"sig:gxw:{s}"), "dpl": cache.get(f"sig:dpl:{s}"), "posn": None}
+    try:
+        from api.services.options_analytics import positioning
+        out["posn"] = positioning._RESULTS.get(f"posn::levels::{s}::month")
+    except Exception:  # noqa: BLE001 -- the field says so by name
+        out["posn"] = None
+    return out
+
+
+def _posn_as_of(p: dict) -> Optional[float]:
+    try:
+        return datetime.fromisoformat(str(p.get("computed_at")).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def current_value(series: str, held: dict) -> tuple[Optional[float], Optional[float]]:
+    """``(value, asOf)`` of one current level from the held payloads, or ``(None, None)``."""
+    g, d, p = held.get("gxw"), held.get("dpl"), held.get("posn")
+    if series in ("call_wall", "put_wall", "zero_gamma") and isinstance(g, dict) and not g.get("error"):
+        kind = {"call_wall": "callWall", "put_wall": "putWall", "zero_gamma": "zeroGamma"}[series]
+        hit = next((l for l in g.get("levels") or [] if l.get("kind") == kind), None)
+        return (hit.get("price"), g.get("asOf")) if hit else (None, None)
+    if series in ("dark_pool_level", "dark_pool_zone_low", "dark_pool_zone_high") and isinstance(d, dict) \
+            and isinstance(d.get("levels"), list) and d["levels"]:
+        top = next((l for l in d["levels"] if l.get("rank") == 1), None)
+        key = {"dark_pool_level": "price", "dark_pool_zone_low": "lo", "dark_pool_zone_high": "hi"}[series]
+        return (top.get(key), d.get("asOf")) if top else (None, None)
+    if series == "max_pain" and isinstance(p, dict):
+        row = next((r for r in p.get("levels") or [] if r.get("id") == "max_pain"), None)
+        return (row.get("value"), _posn_as_of(p)) if row else (None, None)
+    return None, None
+
+
+CURRENT_WHY = {
+    "call_wall": "UCT holds no current GEX reading for this symbol (one is computed while its GEX Walls overlay is open)",
+    "put_wall": "UCT holds no current GEX reading for this symbol (one is computed while its GEX Walls overlay is open)",
+    "zero_gamma": "UCT holds no current GEX reading for this symbol (one is computed while its GEX Walls overlay is open)",
+    "dark_pool_level": "UCT holds no current dark-pool zone for this symbol (one is computed while its Dark Pool Levels "
+                       "overlay is open)",
+    "dark_pool_zone_low": "UCT holds no current dark-pool zone for this symbol (one is computed while its Dark Pool "
+                          "Levels overlay is open)",
+    "dark_pool_zone_high": "UCT holds no current dark-pool zone for this symbol (one is computed while its Dark Pool "
+                           "Levels overlay is open)",
+    "max_pain": "UCT holds no current positioning read for this symbol (one is computed while its positioning levels "
+                "panel is open)",
+}
+
+
+def current_fields(sym: str, catalog: Optional[dict] = None, held: Optional[dict] = None) -> dict:
+    """Every ``current`` field's block for ``sym`` as it stands now (`pine_financial.read`, never stored)."""
+    pf = _pf()
+    held = held_levels(sym) if held is None else held
+    out = {}
+    for key, spec in pf.field_map(catalog).items():
+        if spec.get("store") != "current_levels":
+            continue
+        block = {"id": spec["id"], "period": spec["period"], "series": spec["series"], "unit": spec["unit"],
+                 "current": True}
+        refused = field_licence_refusal(spec)
+        if refused:
+            out[key] = {**block, "state": "refused", "points": [], "knownFrom": None, "why": refused}
+            continue
+        v, t = current_value(spec["series"], held)
+        pts = current_point(v, t)
+        if not pts:
+            out[key] = {**block, "state": "none", "points": [], "knownFrom": None,
+                        "why": CURRENT_WHY.get(spec["series"], "UCT holds no current level")}
+            continue
+        out[key] = {**block, "state": "ok", "points": pts, "knownFrom": pts[0]["knownFrom"]}
+    return out

@@ -753,6 +753,12 @@ trades (`imported:true` flag + `coach_prompts.py` rule).
   one row per scope, subject and ET day, failing OPEN when the counter cannot be read) —
   extend that pattern rather than adding new module dicts if the web pod ever goes
   multi-instance.
+  ⭐ **`WEB_WORKERS` > 1 (dark, 2026-11-29, `api/services/web_roles.py`):** several web processes, ONE leader.
+  Every item on this list stays correct because only the LEADER serves the routes that hold it: a follower answers
+  only `web_follower_proxy.FOLLOWER_ROUTES` (each entry with its reason, census-railed) and streams everything else
+  to the leader. ⛔ The one exception is the RATE_LIMIT_POLICY family counters, which the allowlisted reads spend in
+  the follower's own Limiter: they must move to shared storage before `WEB_WORKERS` is set above 1. A new item on
+  this list is safe by default; a new FOLLOWER_ROUTES entry must prove its handler touches none of them.
 
 ## Journal 2.0 — Table & Analytics polish (2026-06-24)
 

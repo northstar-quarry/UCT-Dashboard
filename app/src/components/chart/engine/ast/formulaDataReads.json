@@ -109,6 +109,48 @@
       ]
     },
     {
+      "ticker": "EV-FDH-D0",
+      "family": "financial",
+      "field": "UCT_DARK_POOL_ZONE_HIGH",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current dark-pool zone high (the high edge of UCT's strongest dark-pool zone; the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
+      "ticker": "EV-FDK-D0",
+      "family": "financial",
+      "field": "UCT_DARK_POOL_LEVEL",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current dark-pool zone price (the price of UCT's strongest dark-pool zone (confirmed off-exchange prints of the last 20 sessions, by notional); the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
+      "ticker": "EV-FDZ-D0",
+      "family": "financial",
+      "field": "UCT_DARK_POOL_ZONE_LOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current dark-pool zone low (the low edge of UCT's strongest dark-pool zone; the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
       "ticker": "EV-FED-Q0",
       "family": "financial",
       "field": "EARNINGS_PER_SHARE_DILUTED",
@@ -187,6 +229,19 @@
       ]
     },
     {
+      "ticker": "EV-FEN-D0",
+      "family": "financial",
+      "field": "UCT_EPS_ESTIMATE_NEXT_Q",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily consensus EPS estimate for the next fiscal quarter (UCT's own evening snapshot of the consensus EPS estimate for the next fiscal quarter, each known from the session after it was taken; history begins with UCT's first snapshot of the symbol, never back-filled)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FEQ-Q0",
       "family": "financial",
       "field": "TOTAL_EQUITY",
@@ -226,6 +281,19 @@
       ]
     },
     {
+      "ticker": "EV-FER-D0",
+      "family": "financial",
+      "field": "UCT_EPS_REVISION_30D",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily EPS estimate revision over 30 days (percent) (the percent change of the next fiscal quarter's consensus EPS estimate over 30 days, from UCT's own evening snapshots, each known from the session after it was taken; history begins 30 days after UCT's first snapshot)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FFC-T0",
       "family": "financial",
       "field": "FREE_CASH_FLOW",
@@ -258,6 +326,61 @@
       "period": "TTM",
       "venue": "@event",
       "words": "the trailing twelve months free cash flow a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FGC-D0",
+      "family": "financial",
+      "field": "UCT_GEX_CALL_WALL",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current GEX call wall (UCT's GEX call wall (the strike of the largest call gamma within 15 percent of the price); the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
+      "ticker": "EV-FGP-D0",
+      "family": "financial",
+      "field": "UCT_GEX_PUT_WALL",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current GEX put wall (UCT's GEX put wall (the strike of the largest put gamma within 15 percent of the price); the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
+      "ticker": "EV-FGZ-D0",
+      "family": "financial",
+      "field": "UCT_GEX_ZERO_GAMMA",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current GEX zero gamma level (UCT's GEX zero gamma level; the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
+      "ticker": "EV-FIN-D0",
+      "family": "financial",
+      "field": "UCT_INSIDER_NET",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily net insider buying (dollars filed, purchases less sales) (net dollars of open-market insider purchases less sales filed with the SEC on Form 4, each session counting the filings of the day before it (0 when none were filed), over the last 180 days of filings)",
       "charts": [
         "D",
         "W",
@@ -310,6 +433,46 @@
       "period": "D",
       "venue": "@event",
       "words": "the latest daily market tide's net options premium (calls less puts) (UCT's market tide: the whole market's options flow premium of one session, computed and stored after that session's close, known from the next session)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FMX-D0",
+      "family": "financial",
+      "field": "UCT_MAX_PAIN",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current max pain strike (the max pain strike of the nearest monthly expiration in UCT's positioning read; the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
+      "ticker": "EV-FNC-D0",
+      "family": "financial",
+      "field": "UCT_NEWS_COUNT",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily company news count (items that session) (how many company news items UCT holds as directly about the symbol became public that session (after the previous close and by its own), from licensed sources only; a session UCT's news store holds nothing for is not counted)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRR-D0",
+      "family": "financial",
+      "field": "UCT_RS_RATING",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily UCT RS Rating (UCT's IBD-style RS Rating (1 to 99) as UCT's nightly job recorded it, each session's from the session after; history begins with the first night UCT recorded it (recording began 2026-11-29), never backfilled or restated)",
       "charts": [
         "D",
         "W",
@@ -466,6 +629,32 @@
       "period": "D",
       "venue": "@event",
       "words": "the latest daily short volume ratio (percent of the day's volume) (FINRA's daily off-exchange short sale volume as a percent of the day's volume, from the session after its date, for the last 60 sessions)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FUM-D0",
+      "family": "financial",
+      "field": "UCT_UCT20_MEMBER",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily UCT 20 membership (1 on the list, 0 off it) (1 on a session the symbol is on the UCT 20 list the Morning Wire published that morning, 0 when it is not; history begins with UCT's first recorded list)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FXP-D0",
+      "family": "financial",
+      "field": "UCT_EXPOSURE",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily UCT Exposure Rating (regime score) (UCT's Exposure Rating as the Morning Wire published it each session; history begins 2026-08-22, the first session the current formula was published (values rebuilt for earlier sessions are never read))",
       "charts": [
         "D",
         "W",
