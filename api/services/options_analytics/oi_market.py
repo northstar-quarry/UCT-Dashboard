@@ -26,6 +26,8 @@ dependency. This module adds no switch.
 from __future__ import annotations
 
 import heapq
+import json
+import os
 import sqlite3
 import threading
 import time
@@ -60,6 +62,65 @@ def reset() -> None:
 
 def _key(pair: dict) -> tuple:
     return (pair["session"], pair["prior_session"])
+
+
+# ── the built lists outlive a restart (2026-11-30: web restarted three times in one session, and each restart
+#    rescanned every contract of both files in pure Python on the leader, holding the GIL member requests wait on) ──
+#: Keep this many pairs' files (the newest by name; a pair's lists never change once built).
+PERSIST_KEEP = 2
+
+
+def _persist_dir() -> Optional[str]:
+    """Where built lists are kept: OI_MARKET_PERSIST_DIR, else <DATA_DIR>/oi_market. None (off) under pytest unless a
+    test names a directory, so no suite writes the shared volume."""
+    explicit = os.environ.get("OI_MARKET_PERSIST_DIR")
+    if explicit:
+        return explicit
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return None
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), "oi_market")
+
+
+def _persist_path(key: tuple) -> Optional[str]:
+    d = _persist_dir()
+    if d is None:
+        return None
+    safe = "_".join("".join(ch for ch in str(k) if ch.isalnum() or ch == "-") for k in key)
+    return os.path.join(d, f"{safe}.json")
+
+
+def _save(out: dict) -> None:
+    """The built lists, written atomically (temp file + os.replace); older pairs pruned. Never raises."""
+    try:
+        path = _persist_path((out["session"], out["prior_session"]))
+        if path is None:
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.tmp-{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(out, f)
+        os.replace(tmp, path)
+        kept = sorted(n for n in os.listdir(os.path.dirname(path)) if n.endswith(".json"))
+        for name in kept[:-PERSIST_KEEP]:
+            try:
+                os.remove(os.path.join(os.path.dirname(path), name))
+            except OSError:
+                pass
+    except Exception:  # noqa: BLE001 - a lost copy only costs the next restart a rescan
+        pass
+
+
+def _load(key: tuple) -> Optional[dict]:
+    """The lists built for this pair by an earlier process, or None. Never raises."""
+    try:
+        path = _persist_path(key)
+        if path is None or not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as f:
+            out = json.load(f)
+        return out if (out.get("session"), out.get("prior_session")) == tuple(key) else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 #: The scan yields the GIL every this many contracts, for this long (member requests share the process).
@@ -166,6 +227,7 @@ def _build_bg(pair: dict) -> None:
     key = _key(pair)
     try:
         out = build(pair)
+        _save(out)
         with _lock:
             _held, _failed = out, None
     except Exception as e:  # noqa: BLE001 -- held by name for ERROR_HOLD_S, then tried again
@@ -210,7 +272,7 @@ def normalize(view: Optional[str], side: Optional[str]) -> tuple:
 def market_change(view: Optional[str] = None, side: Optional[str] = None, *, store=None) -> dict:
     """REQUEST PATH: the held lists at once, never a scan. `status`: ok | computing | unavailable |
     no_sessions | one_session (the last two from the per-stock pair, said the same way)."""
-    global _inflight, builds_started
+    global _held, _inflight, builds_started
     v, sd = normalize(view, side)
     base = {"view": v, "side": sd, "source": oic.SOURCE, "coverage": "Every underlying in the options log's "
             "screen files: " + oic.COVERAGE, "max_rows": MAX_ROWS}
@@ -219,6 +281,12 @@ def market_change(view: Optional[str] = None, side: Optional[str] = None, *, sto
         return {**base, **{k: val for k, val in pair.items() if k in ("status", "session", "error")}}
     key = _key(pair)
     now = time.monotonic()
+    if _held is None or (_held["session"], _held["prior_session"]) != key:
+        loaded = _load(key)                      # an earlier process built these lists: no rescan
+        if loaded is not None:
+            with _lock:
+                if _held is None or (_held["session"], _held["prior_session"]) != key:
+                    _held = loaded
     with _lock:
         held = _held if _held is not None and (_held["session"], _held["prior_session"]) == key else None
         failed = _failed if (_failed and _failed[0] == key and now - _failed[1] < ERROR_HOLD_S) else None
