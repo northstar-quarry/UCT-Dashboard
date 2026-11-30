@@ -1,0 +1,42 @@
+// ⭐ (2026-11-30, close wave run 46506762396: on a ZOOMED-OUT SPY 1m chart every live tick cost receive->paint p50 85-94 /
+// p100 277-311 ms, against 16 ms at the default zoom) THE LIBRARY'S DATA CONFLATION, BEHIND A SWITCH.
+// The model side of a tick does not grow with the bars on screen (chartLibraryPatch.liveIndices.test.js measured it); the
+// DRAW does: each tick repaints every visible candle and line point. lightweight-charts 5.2 can conflate bars that are
+// narrower than a pixel at draw time (`timeScale.enableConflation`): a candle column's high and low are the max / min of
+// the bars it merges, a line keeps the larger of its high / low move (no spike hidden). It acts ONLY while bars are
+// narrower than the threshold (zoomed out); at a normal zoom nothing changes.
+//
+// The threshold is one CSS pixel (`conflationThresholdFactor` = devicePixelRatio): on whenever more than one bar shares a
+// CSS pixel column.
+//
+// ⚠️ Under conflation the library refuses a historical update (update(p, true)): the append path (renderPlan.appendSeriesOps)
+// then falls back to a full setData of that series on a roll that restates an older row. Ticks on the newest bar stay plain
+// update() calls.
+//
+// THE SWITCH. Build time: VITE_CHART_CONFLATION=1. Per browser: localStorage 'uct.conflation' = '1' / '0' wins over the
+// build. Read once, at module load.
+export const CONFLATION_STORAGE_KEY = 'uct.conflation'
+
+/** Pure: the switch from a build constant and a storage reader. */
+export function resolveConflationSwitch({ buildConst, read } = {}) {
+  let v = null
+  try { v = read ? read(CONFLATION_STORAGE_KEY) : null } catch { v = null }
+  if (v === '1') return true
+  if (v === '0') return false
+  return buildConst === '1' || buildConst === 1 || buildConst === true
+}
+
+let _build
+try { _build = import.meta.env.VITE_CHART_CONFLATION } catch { _build = undefined }
+
+/** The switch, read once. */
+export const CHART_CONFLATION = resolveConflationSwitch({
+  buildConst: _build,
+  read: (k) => { try { return globalThis.localStorage?.getItem(k) ?? null } catch { return null } },
+})
+
+/** The library's time-scale options for the switch: nothing at all when off (the library's defaults stand). */
+export function conflationTimeScaleOptions(on = CHART_CONFLATION, dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1) {
+  if (!on) return {}
+  return { enableConflation: true, conflationThresholdFactor: dpr > 0 ? dpr : 1 }
+}
