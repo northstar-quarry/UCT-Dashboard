@@ -66,7 +66,10 @@ const _stats = {
   // …and a SWITCH (the symbol changed): were its bars prepared? `switches` names the last few
   // (`SYM:tf:P|U:h<hits>:m<misses>:<ms>`), the newest last.
   switchPrepared: 0, switchUnprepared: 0, switches: [],
+  skips: [],
 }
+/** diag: why a row was not prepared (`SYM:tf:reason`, newest last). */
+export function nfLogSkip(e) { _stats.skips.push(`${Math.round(typeof performance !== 'undefined' ? performance.now() : 0)}:${e}`); if (_stats.skips.length > 400) _stats.skips.splice(0, _stats.skips.length - 400) }
 /** Counters (a live object; read it, never write it). */
 export function neighborFramesStats() { return _stats }
 /** Bump one counter by `n`. */

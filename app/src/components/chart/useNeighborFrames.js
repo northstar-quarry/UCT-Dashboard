@@ -23,6 +23,7 @@
 // ⛔ Off unless `neighborFramesOn()`, the chart reads the bar store (`BARSTORE`) and the browser has a real idle
 // signal (`idleSupported`); otherwise the hook returns before touching anything (the store is never created).
 
+import { nfLogSkip } from './neighborFrames'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getBarStore } from '../../data/barStore/index'
 import { BARSTORE } from './barStoreSwitch'
@@ -147,18 +148,18 @@ export function neighborPlainOf({
 export function* prepareRow(sym, rank, c, tfAt = null) {
   const r = c.recipes()
   const v = c.view()
-  if (!r || !v || !r.plain || !BARSTORE) return
+  if (!r || !v || !r.plain || !BARSTORE) { nfLogSkip(`${sym}:${tfAt || v?.tf}:${!r ? 'norecipes' : !v ? 'noview' : !r.plain ? 'notplain' : 'nostore'}`); return }
   const tf = tfAt || v.tf
   const store = getBarStore()
   // (review of #2947, H2) at a date the member went to an intraday chart reads the window ending there (`viewWindow`);
   // (lane C) a habitual timeframe's window at that date is another question: not prepared from here
-  if (tfAt && v.viewWindow) { nfCount('barsSkipped'); return }
+  if (tfAt && v.viewWindow) { nfCount('barsSkipped'); nfLogSkip(`${sym}:${tf}:habitWindow`); return }
   const key = chartKeyFor({ sym, resolvedTf: tf, showExtended: v.showExtended, replayCutoff: null, hasOverride: false, viewWindow: tfAt ? null : (v.viewWindow || null) })
-  if (!key || !store.registry.has(key)) { nfCount('barsSkipped'); return }
+  if (!key || !store.registry.has(key)) { nfCount('barsSkipped'); nfLogSkip(`${sym}:${tf}:${tfAt ? 'h:' : ''}${!key ? 'nokey' : 'notInRegistry'}`); return }
   const snap = store.getBaseSnapshot(key)
-  if (!snap || !PAINTS.has(snap.status)) { nfCount('barsSkipped'); return }
+  if (!snap || !PAINTS.has(snap.status)) { nfCount('barsSkipped'); nfLogSkip(`${sym}:${tf}:${tfAt ? 'h:' : ''}status=${snap?.status}`); return }
   const all = legacyBars(snap)
-  if (!all || !all.length) { nfCount('barsSkipped'); return }
+  if (!all || !all.length) { nfCount('barsSkipped'); nfLogSkip(`${sym}:${tf}:${tfAt ? 'h:' : ''}empty`); return }
   // the row the next press lands on: its derived values stay until then, whatever the budget (neighborFrames.holdRow)
   if (rank === 0 && !tfAt && c.owner) holdRow(c.owner, 'next', all)
   yield
@@ -188,6 +189,7 @@ export function* prepareRow(sym, rank, c, tfAt = null) {
   if (r.vol.on) { deriveVol(filtered, hvc, deriveVolExtremes(filtered, r), r); yield }
   if (r.volMa.on) { deriveVolMa(filtered, r); yield }
   nfCount('barsPrepared')
+  nfLogSkip(`${sym}:${tf}:PREPARED`)
   const binder = c.engineRef.current ? c.engineRef.current.binder : null
   if (binder && typeof binder.prepare === 'function') {
     yield* binder.prepare({ bars: filtered, sym, newestBarIsForming: newestBarIsFormingOf(snap), points: rank < POINTS_RANKS })
