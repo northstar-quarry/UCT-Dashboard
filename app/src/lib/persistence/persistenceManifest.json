@@ -2281,6 +2281,17 @@
       ]
     },
     {
+      "key": "uct.dayGainShape.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Chart header: the day change's remembered width (no layout jump when a quote lands)",
+      "files": [
+        "app/src/pages/charts/widgets/fixedFiguresShape.js"
+      ]
+    },
+    {
       "key": "uct.desk.article.progress",
       "store": "localStorage",
       "scope": "device-local",
