@@ -350,6 +350,19 @@ ROUTES = {
     ("GET", "/api/user-definitions/{def_id}/list"): "own",
     ("GET", "/api/user-definitions/shared/{token}"): "cross",
     ("POST", "/api/user-definitions/shared/{token}/install"): "cross",
+    # 2026-11-29 (G11, master drift classified here): the indicator columns a table may add, named from the
+    # CALLER's own outputs and UCT's house list, and each column's cell values. Neither returns a stored definition.
+    ("GET", "/api/user-definitions/columns/catalog"): "none",
+    ("POST", "/api/user-definitions/columns"): "none",
+    # 2026-11-29 (H4, master drift classified here): a NEW indicator built on, and a re-pin of, the CALLER's own
+    # saved indicators (`definition_uses`, keyed by the session's id): the caller's own namespace only.
+    ("POST", "/api/user-definitions/compose"): "own",
+    ("POST", "/api/user-definitions/{def_id}/uses/update"): "own",
+    # 2026-11-29 (H13): comments on bars of the caller's OWN definition id (the thread is resolved by the server from
+    # the caller's own copy, `definition_bar_comments.thread_for`); each answers comments, never a definition.
+    ("GET", "/api/user-definitions/{def_id}/comments"): "own",
+    ("POST", "/api/user-definitions/{def_id}/comments"): "own",
+    ("DELETE", "/api/user-definitions/{def_id}/comments/{comment_id}"): "own",
 }
 
 
