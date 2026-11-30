@@ -199,7 +199,7 @@ ACT_PASSES = [
     # latency instruments on (--live-lat: sent_ms / ingest_ms per frame); a run that starts after the window takes 10 s
     # (--live-end-at), so each pass's artifact lands minutes after the close
     *[(f"livec-{s}-{z}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=1290000", f"--live-sym={s}", "--live-start-at=20:44:30",
-                          "--live-end-at=21:06:00", "--live-lat=1", *(["--zoom-out-max=1"] if z == "zo" else [])], 13, 0, True)
+                          "--live-end-at=21:06:00", "--live-lat=1", "--one-run=1", "--run-timeout-s=3000", *(["--zoom-out-max=1"] if z == "zo" else [])], 13, 0, True)
       for s, z in (("SPY", "def"), ("SPY", "zo"), ("NVDA", "def"), ("AEHR", "def"))],
 ]
 
