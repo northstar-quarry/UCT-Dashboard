@@ -30,6 +30,7 @@ Kill-switch: TRADE_CONDITION_FILTER_ENABLED=0 disables all filtering.
 from __future__ import annotations
 
 import logging
+import json
 import os
 import threading
 
@@ -122,38 +123,25 @@ def _parse_provider_rules3(results) -> tuple[set[int], set[int], set[int]]:
     vol -= session_ids
     return hl, last, vol
 
-# Fallback sets (Massive/Polygon numeric condition IDs — see the Stock Trade
-# Conditions reference). A condition here means a print carrying it must NOT move
-# that metric. Derived from the SIP consolidated-tape update_rules; the runtime
-# provider fetch below replaces these with the authoritative live values.
-#
-#   updates_high_low = FALSE (don't extend the developing bar's high/low). Form-T
-#   (12/13) are EXCLUDED via _SESSION_CODES — extended hours is a client decision:
-#     2  Average Price Trade      7  Cash Sale            10 Derivatively Priced
-#     15 MC Official Close        16 MC Official Open      20 Next Day
-#     21 Price Variation          22 Prior Reference Price 29 Seller
-#     32 Sold (Out of Seq)        33 Sold (Out of Seq)     37 Odd Lot Trade
-#     38 Corrected Consol Close   46 Contingent Trade      52 Contingent Trade
-#     53 Qualified Contingent
-_HL_INELIGIBLE_FALLBACK = frozenset(
-    {2, 7, 10, 15, 16, 20, 21, 22, 29, 32, 33, 37, 38, 46, 52, 53}
-)
-#   updates_open_close = FALSE (don't move the last price / candle close):
-#     same as above minus the official open/close prints (15/16 DO set last) plus
-#     30 Sold Last (a late print that can mark a high/low but is not the "last").
-_LAST_INELIGIBLE_FALLBACK = frozenset(
-    {2, 7, 10, 16, 20, 21, 22, 29, 30, 32, 33, 37, 46, 52, 53}
-)
-#   ⭐ (2026-11-30, the 09:30 candle) 16 MC Official Open is NOT a last/open print: the vendor's table says
-#   updates_open_close FALSE, and its AM open for AEHR 2026-11-30 09:30 was the opening CROSS (45.00, codes 9/17),
-#   while a 4-share "official open" report (45.15, code 16) printed 0.4 s before it and became our forming open.
-#   15 MC Official Close keeps its old fallback row until the closing minute is checked against the vendor's AM.
-#   updates_volume = FALSE (the print's size is not part of the bar's volume): reports that are not a
-#   trade of their own size in the minute they are stamped (SIP consolidated rules, the codes
-#   Massive/Polygon publish with updates_volume false; the runtime provider load is the authority):
-#     15 MC Official Close        16 MC Official Open      38 Corrected Consol Close
-#   An odd lot (37), an out-of-sequence or an average-price print DOES add its size (true trades).
-_VOL_INELIGIBLE_FALLBACK = frozenset({15, 16, 38})
+# ⭐ THE FALLBACK IS THE VENDOR'S OWN TABLE, RECORDED (2026-11-30, fix 4). The hand-written sets it replaces disagreed
+# with the live /v3/reference/conditions on three open/close codes: 15 MC Official Close (the table: updates_open_close
+# FALSE; the old fallback let it set the last price), 30 Sold Last (the table: TRUE; the old fallback refused it) and
+# 5 Bunched Sold (the table: FALSE; missing), and it named a 46 the table does not have. That mattered: bars-api and
+# stream-ingest never loaded the live table (the load imported httpx, which their images do not carry) and stream-edge
+# has no vendor key, so they classified every print with it while web used the live table.
+# `api/data/massive_trade_conditions.json` is the table as the vendor published it (id, name, consolidated rules),
+# parsed by the SAME `_parse_provider_rules3` the live load uses; refresh it by re-recording, never by hand.
+RECORDED_TABLE_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data",
+                                   "massive_trade_conditions.json")
+
+
+def _recorded_results() -> list:
+    with open(RECORDED_TABLE_PATH, encoding="utf-8") as f:
+        return json.load(f)["results"]
+
+
+_HL_INELIGIBLE_FALLBACK, _LAST_INELIGIBLE_FALLBACK, _VOL_INELIGIBLE_FALLBACK = (
+    frozenset(x) for x in _parse_provider_rules3(_recorded_results()))
 
 #: ⭐ PINNED OUT OF HIGH/LOW, WHATEVER THE VENDOR'S TABLE SAYS (2026-11-26, the spike probe). The vendor counts these
 #: toward a bar's high/low (its aggregates carried the SPY 2025-12-22 15:00 low from one derivatively priced TRF print,
@@ -170,6 +158,8 @@ _hl_ineligible: set[int] = (set(_HL_INELIGIBLE_FALLBACK) | _HL_PINNED) - _SESSIO
 _last_ineligible: set[int] = (set(_LAST_INELIGIBLE_FALLBACK) | _HL_PINNED) - _SESSION_CODES
 _vol_ineligible: set[int] = set(_VOL_INELIGIBLE_FALLBACK) - _SESSION_CODES
 _loaded_from_provider = False
+#: Where the rules in force came from: "provider" (the live table, loaded this process) or "fallback" (the recorded one).
+_load_error: "str | None" = None
 #: The extended-session codes (Form T / extended hours): by id, plus any code the provider NAMES so once loaded.
 _session_ids: set[int] = set(_SESSION_CODES)
 
@@ -286,22 +276,24 @@ def load_from_provider() -> None:
     `update_rules`. One-shot, blocking (call off the request path — e.g. a startup
     daemon thread). Any failure keeps the safe fallback in place.
     """
-    global _hl_ineligible, _last_ineligible, _vol_ineligible, _loaded_from_provider, _session_ids
+    global _hl_ineligible, _last_ineligible, _vol_ineligible, _loaded_from_provider, _session_ids, _load_error
     if _loaded_from_provider or not FILTER_ENABLED:
         return
     key = os.environ.get("MASSIVE_API_KEY", "")
     if not key:
+        _load_error = "no MASSIVE_API_KEY in this service (the recorded table is in force)"
         return
     try:
-        import httpx
+        # ⛔ STDLIB ONLY (2026-11-30, fix 4): this module runs in bars-api and stream-ingest, whose images have no
+        # httpx; importing it failed the load there, warning-only, and every print was classified by the fallback.
+        import urllib.request
 
         url = (
             "https://api.massive.com/v3/reference/conditions"
             f"?asset_class=stocks&data_type=trade&limit=1000&apiKey={key}"
         )
-        r = httpx.get(url, timeout=10.0)
-        r.raise_for_status()
-        results = r.json().get("results", []) or []
+        with urllib.request.urlopen(url, timeout=10.0) as r:
+            results = json.loads(r.read()).get("results", []) or []
         # The provider's rules are RTH-consolidated, so they mark Form-T /
         # extended-hours ineligible. _parse_provider_rules strips those (by id AND
         # by name) — extended hours is a client decision, never dropped here.
@@ -321,7 +313,8 @@ def load_from_provider() -> None:
                 len(vol),
             )
     except Exception as e:  # noqa: BLE001 — never let this break startup
-        log.warning("[trade_conditions] provider load failed, using fallback: %s", e)
+        _load_error = f"{type(e).__name__}: {str(e)[:120]}".replace(key, "<key>") if key else type(e).__name__
+        log.warning("[trade_conditions] provider load failed, using the recorded table: %s", _load_error)
 
 
 def start_background_load() -> None:
@@ -331,10 +324,17 @@ def start_background_load() -> None:
     threading.Thread(target=load_from_provider, name="trade-cond-load", daemon=True).start()
 
 
+def rules_source() -> str:
+    """"provider" when this process loaded the live table, else "fallback" (the recorded table)."""
+    return "provider" if _loaded_from_provider else "fallback"
+
+
 def status() -> dict:
     """Diagnostics for the startup fingerprint / an admin probe."""
     return {
         "enabled": FILTER_ENABLED,
+        "rules_source": rules_source(),
+        "load_error": _load_error,
         "loaded_from_provider": _loaded_from_provider,
         "hl_ineligible_count": len(_hl_ineligible),
         "hl_pinned": sorted(_HL_PINNED),
