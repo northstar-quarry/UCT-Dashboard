@@ -13,6 +13,7 @@ import { verifiedLine } from '../../../pages/formulas/libraryCredit'
 import ProofBadges from './ProofBadges'
 import { LazySignalBacktest } from './signalBacktestDoor'
 import TeachMe from './TeachMePanel'
+import { barsUrlOf } from '../../../data/barStore/barsUrl'
 
 /** The history the library's backtest is read on. */
 export const REFERENCE = Object.freeze({ sym: 'SPY', tf: 'D', bars: 1500, words: 'SPY daily history' })
@@ -26,7 +27,7 @@ const S = {
 /** The reference bars, or `[]` (the backtest then says it has nothing to read). Never throws. */
 export async function fetchReferenceBars(fetcher = fetch) {
   try {
-    const r = await fetcher(`/api/bars/${REFERENCE.sym}?tf=${REFERENCE.tf}&bars=${REFERENCE.bars}`, { credentials: 'include' })
+    const r = await fetcher(barsUrlOf({ sym: REFERENCE.sym, tf: REFERENCE.tf, intraday: false, bars: REFERENCE.bars }), { credentials: 'include' })
     const body = r && r.ok ? await r.json() : null
     return body && Array.isArray(body.bars) ? body.bars : []
   } catch { return [] }
