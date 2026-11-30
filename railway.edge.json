@@ -25,6 +25,8 @@
       "api/services/bars_hot_tier.py",
       "api/services/bars_liveness.py",
       "api/services/bars_sqlite.py",
+      "api/services/bar_volume.py",
+      "api/services/rth_write_budget.py",
       "api/services/bg_lane.py",
       "api/services/cache.py",
       "api/services/cache_policy.py",

@@ -20,6 +20,7 @@ Request deduplication: if N concurrent requests arrive for the same
 share the result of a single API call instead of stampeding.
 """
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
+from api.services import bar_volume as _bv
 import json as _json
 import os as _os
 import threading as _threading
@@ -153,7 +154,7 @@ def _safe_volume(value) -> int:
         return 0
     if f != f or f < 0 or f == float("inf"):
         return 0
-    return int(f)
+    return _bv.exact(f)                    # fix 3: the vendor's fractional volume, exactly (an int when whole)
 
 
 def _massive_bar_row(bar) -> dict | None:
@@ -1220,7 +1221,7 @@ def _same_row(b: dict, r) -> bool:
     if r is None:
         return False
     try:
-        return (int(b.get("v") or 0) == int(r[5] or 0)
+        return (_bv.same(b.get("v"), r[5])
                 and all(abs(float(b[k]) - float(x)) <= 1e-9
                         for k, x in (("o", r[1]), ("h", r[2]), ("l", r[3]), ("c", r[4]))))
     except Exception:                      # noqa: BLE001 — unreadable: rewrite it
@@ -1265,7 +1266,7 @@ def _local_derived_tail(ticker_up: str, tf: str, last_ts: int, base: str | None 
     stored = {int(r[0]): r for r in _sqlite.get_bars_since(ticker_up, tf, b0 - 1)}
     keep = [b for b in derived
             if b["t"] > int(last_ts)
-            or (b["t"] in stored and int(b.get("v") or 0) >= int(stored[b["t"]][5] or 0))]
+            or (b["t"] in stored and _bv.at_least(b.get("v"), stored[b["t"]][5]))]
     if live:
         keep = [b for b in keep if not _same_row(b, stored.get(b["t"]))]
         if not keep:
@@ -1541,8 +1542,9 @@ def _wm_derived_periods(ticker_up: str, tf: str, wm_last: int):
 
 
 def _wm_differs(held, p) -> bool:
-    return held is None or (float(held[1]), float(held[2]), float(held[3]), float(held[4]), int(held[5] or 0)) != (
-        float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]), int(p["v"] or 0))
+    return held is None or not _bv.same(held[5], p["v"]) or (
+        float(held[1]), float(held[2]), float(held[3]), float(held[4])) != (
+        float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]))
 
 
 def _wm_derived_tail(ticker_up: str, tf: str, wm_last: int):
@@ -1558,7 +1560,7 @@ def _wm_derived_tail(ticker_up: str, tf: str, wm_last: int):
 def _wm_ahead_of_daily(held, p) -> bool:
     """The stored W/M row of the derived period `p` holds trading the stored daily does not: more volume, a higher high
     or a lower low than the daily derives (`_delta_weekly`/`_delta_monthly` brought it further: they write W/M, never D)."""
-    return held is not None and (int(held[5] or 0) > int(p["v"] or 0) or float(held[2]) > float(p["h"])
+    return held is not None and (not _bv.at_least(p["v"], held[5]) or float(held[2]) > float(p["h"])
                                  or float(held[3]) < float(p["l"]))
 
 
@@ -1593,7 +1595,7 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
         todo = [p for p in periods if _wm_differs(by.get(int(p["t"].replace("-", ""))), p)]
         for p in periods:
             k = int(p["t"].replace("-", ""))
-            by[k] = (k, p["o"], p["h"], p["l"], p["c"], int(p["v"] or 0))
+            by[k] = (k, p["o"], p["h"], p["l"], p["c"], _bv.exact(p["v"]))
         # ⭐ (2026-11-30, stale completed weeks) the COMPLETED periods behind the tail are served from the daily too, and
         # (review F1 of #3425) WRITTEN on the same deduped background job as the tail (history_rev moves, so held
         # clients re-read), each overwritten row's pre-image logged first (`wm_rewrite_undo`): a period's first-arriving
@@ -1659,7 +1661,7 @@ def _wm_back_periods(ticker_up: str, tf: str, d_last: int, wm_last: int, held: d
             continue
         if not _wm_same_basis(p["o"], h[1], ticker_up, _wm_period_start(tf, k)):
             continue
-        out[k] = ((k, p["o"], p["h"], p["l"], p["c"], int(p["v"] or 0)), p)
+        out[k] = ((k, p["o"], p["h"], p["l"], p["c"], _bv.exact(p["v"])), p)
     return out
 
 
@@ -1708,7 +1710,7 @@ def _wm_write(ticker_up: str, tf: str, todo: list, back_pre: list) -> int:
             for p in back:
                 k = int(p["t"].replace("-", ""))
                 r = pre[k]
-                post = (float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]), int(p["v"] or 0))
+                post = (float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]), _bv.exact(p["v"]))
                 cur = c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? AND o IS ? "
                                 "AND h IS ? AND l IS ? AND c IS ? AND v IS ?", (*post, ticker_up, tf, k, *r[1:6]))
                 if cur.rowcount:
@@ -3191,7 +3193,7 @@ def _fetch_intraday_massive(ticker: str, tf: str, max_bars: int) -> list[dict]:
                 "h": _px(bar["h"]),
                 "l": _px(bar["l"]),
                 "c": _px(bar["c"]),
-                "v": int(_bar_volume(bar)),
+                "v": _bv.exact(_bar_volume(bar)),
             })
         # Return ALL paginated bars (the entire lookback window), not just
         # max_bars. The caller stores them in SQLite — limiting here means a
@@ -3287,7 +3289,7 @@ def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
             return []
         return [
             {"t": int(bar["t"] / 1000), "o": _px(bar["o"]), "h": _px(bar["h"]),
-             "l": _px(bar["l"]), "c": _px(bar["c"]), "v": int(_bar_volume(bar))}
+             "l": _px(bar["l"]), "c": _px(bar["c"]), "v": _bv.exact(_bar_volume(bar))}
             for bar in all_results
         ]
     except Exception as _e:
@@ -3846,7 +3848,7 @@ def _massive_raw_to_iso(raw, ticker: str | None = None) -> list[dict]:
             "t": dt.strftime("%Y-%m-%d"),
             "o": _px(bar["o"]), "h": _px(bar["h"]),
             "l": _px(bar["l"]), "c": _px(bar["c"]),
-            "v": int(_bar_volume(bar)),
+            "v": _bv.exact(_bar_volume(bar)),
         })
     return session_daily(out, ticker)
 
@@ -4009,7 +4011,7 @@ def _aggregate_buckets(bars_src: list[dict], bucket) -> list[dict]:
             "h": max(b["h"] for b in grp),
             "l": min(b["l"] for b in grp),
             "c": grp[-1]["c"],
-            "v": sum(int(b.get("v") or 0) for b in grp),
+            "v": _bv.exact(sum(_bv.exact(b.get("v")) for b in grp)),
         })
     return result
 

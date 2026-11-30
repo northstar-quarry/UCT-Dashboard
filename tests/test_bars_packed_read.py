@@ -127,8 +127,21 @@ def test_null_prices_and_null_volume_come_back_as_none_like_the_row_reader(store
     assert same_bits(packed, plain)
 
 
+def test_a_fractional_volume_is_read_exactly_in_one_step(store):
+    """Fix 3 (2026-11-30): volume is split into three integers like the prices, so the vendor's fractional volume
+    comes back bit for bit (and a whole one as the same int)."""
+    rows = [(20260101, 1.0, 2.0, 0.5, 1.5, 10), (20260102, 1.0, 2.0, 0.5, 1.5, 519587.436787),
+            (20260105, 1.0, 2.0, 0.5, 1.5, 0.1 + 0.2)]
+    store("FRAC", "D", rows)
+    plain = bars_sqlite.get_bars("FRAC", "D", 10)
+    packed = bars_sqlite.get_bars_packed("FRAC", "D", 10)
+    assert packed == plain and [type(r[5]) for r in packed] == [type(r[5]) for r in plain] == [int, float, float]
+    assert same_bits(packed, plain)
+
+
 @pytest.mark.parametrize("bad_row, why", [
-    ((20260102, 1.0, 2.0, 0.5, 1.5, 10.5), "a fractional volume is a REAL: its text form is not exact"),
+    ((20260102, 1.0, 2.0, 0.5, 1.5, float("inf")), "an infinite volume"),
+    ((20260102, 1.0, 2.0, 0.5, 1.5, 2.0 ** 53), "a volume at 2^53: past the proven range"),
     ((20260102, float("inf"), 2.0, 0.5, 1.5, 10), "an infinite price"),
     ((20260102, 1.0, 2.0 ** 53, 0.5, 1.5, 10), "a price at 2^53: past the proven range"),
     ((20260102, 1.0, 2.0, 0.5, 1e-40, 10), "a value with bits below 2^-104"),

@@ -2490,10 +2490,12 @@ const VOLUME_TIERS = Object.freeze([
   Object.freeze({ at: 1e6, suffix: 'M', decimals: 1 }),
   Object.freeze({ at: 1e3, suffix: 'K', decimals: 0 }),
 ])
-function formatVolume(v) {
+// ⛔ A volume under 1,000 prints as a WHOLE number (2026-11-30, fix 3): bar volume can be fractional now (the vendor's
+// fractional-share volume, 6 decimals), and `toLocaleString()` would show "512.436".
+export function formatVolume(v) {
   if (!v) return '0'
   if (v >= 1e3) return formatCompact(v, { tiers: VOLUME_TIERS })
-  return v.toLocaleString()
+  return Math.round(v).toLocaleString()
 }
 
 // Volume PRICE-SCALE label formatter — the abbreviated axis/last-value tag

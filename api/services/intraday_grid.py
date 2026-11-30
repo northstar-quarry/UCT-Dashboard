@@ -47,6 +47,8 @@ separate `is_old_grid_60m_ts` migration's business, not this one's. Snap target 
 Kill switch: `BARS_OFFGRID_GUARD=0` (escape hatch, not a mode).
 """
 from __future__ import annotations
+
+from api.services import bar_volume as _bv
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import json
@@ -166,9 +168,9 @@ def _fold_into(acc: dict, b: dict, b_is_later: bool, cumulative: bool = False) -
         pass
     if cumulative:
         if b_is_later:
-            acc["v"] = int(b.get("v") or 0)
+            acc["v"] = _bv.exact(b.get("v"))
     else:
-        acc["v"] = int(acc.get("v") or 0) + int(b.get("v") or 0)
+        acc["v"] = _bv.exact(_bv.exact(acc.get("v")) + _bv.exact(b.get("v")))
 
 
 def fold(tf, bars: list[dict], window_start: Optional[int] = None, twin: str = "drop",
@@ -351,7 +353,7 @@ def repair_pair(ticker: str, tf, lo: int = 0) -> dict:
             continue
         grp = sorted(by_bucket[start], key=lambda r: r[0])
         acc = {"t": start, "o": grp[0][1], "h": grp[0][2], "l": grp[0][3],
-               "c": grp[0][4], "v": int(grp[0][5] or 0)}
+               "c": grp[0][4], "v": _bv.exact(grp[0][5])}
         for r in grp[1:]:
             _fold_into(acc, {"o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]}, True,
                        cumulative=True)

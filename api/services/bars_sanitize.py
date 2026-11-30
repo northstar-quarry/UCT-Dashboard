@@ -35,6 +35,8 @@ Design constraints (honors the bars-pipeline invariants):
 Kill switch: BARS_SANITIZE_ENABLED=0.
 """
 from __future__ import annotations
+
+from api.services import bar_volume as _bv
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import math
@@ -635,7 +637,7 @@ def scale_bar(bar: dict, f: float) -> dict:
             bar[k] = round(v / f, 4)
     v = bar.get("v")
     if v:
-        bar["v"] = round(v * f)
+        bar["v"] = _bv.exact(v * f)
     return bar
 
 

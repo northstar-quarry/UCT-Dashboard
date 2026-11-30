@@ -24,6 +24,7 @@
       "api/services/massive.py",
       "api/services/massive_adapter.py",
       "api/services/bars_live_store.py",
+      "api/services/bar_volume.py",
       "api/services/nyse_calendar.py",
       "api/services/session_calendar.py",
       "api/services/snapshot_hl.py",

@@ -31,7 +31,7 @@ function _fmtVol(v) {
   if (v == null || !Number.isFinite(+v)) return '—';
   const n = Math.abs(+v);
   if (n >= 1e3) return formatCompact(+v, { tiers: VOL_TIERS });
-  return `${+v}`;
+  return `${Math.round(+v)}`;   // a fractional bar volume (or its average) prints whole (fix 3)
 }
 /* ⚰️ `_fmtNotional` STOOD HERE and had exactly one caller — the `$ Vol` chip this
    file drew onto the volume pane of every branded screenshot. That reading was
@@ -359,3 +359,4 @@ export async function copyBlobToClipboard(blob) {
     return false;
   }
 }
+export { _fmtVol as fmtScreenshotVolume };

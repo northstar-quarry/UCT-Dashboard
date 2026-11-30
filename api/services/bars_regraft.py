@@ -20,6 +20,8 @@ Safety:
 Rails: tests/test_bars_regraft.py."""
 from __future__ import annotations
 
+from api.services import bar_volume as _bv
+
 import logging
 import threading
 import time
@@ -71,7 +73,7 @@ def diff(ticker: str, tf: str, bars: list) -> dict:
     for b in bars:
         try:
             k = int(str(b["t"]).replace("-", ""))
-            new = (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b.get("v") or 0))
+            new = (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), _bv.exact(b.get("v")))
         except (KeyError, TypeError, ValueError):
             continue
         old = held.get(k)
@@ -79,7 +81,7 @@ def diff(ticker: str, tf: str, bars: list) -> dict:
             out["add"] += 1
             continue
         differs = (any(abs(float(a) - c) > 1e-9 * max(1.0, abs(c)) for a, c in zip(old[:4], new[:4]))
-                   or int(old[4] or 0) != new[4])
+                   or not _bv.same(old[4], new[4]))
         if not differs:
             out["unchanged"] += 1
         elif isinstance(b, S.AddOnlyBar):

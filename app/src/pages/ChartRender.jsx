@@ -110,6 +110,8 @@ const SIZE_TIERS = Object.freeze([
   Object.freeze({ at: 1e6, suffix: 'M', decimals: 1 }),
   Object.freeze({ at: 1e3, suffix: 'K', decimals: 0 }),
 ])
+/** Volume in WHOLE shares (2026-11-30, fix 3: bar volume can be fractional; the app never shows its decimals). */
+export const fmtShares = (v) => (v == null || !Number.isFinite(Number(v)) ? '—' : fmtNum(Math.round(Number(v))).replace(/\.00$/, ''))
 const fmtNum = (v) => {
   if (v == null || !Number.isFinite(Number(v))) return '—'
   const x = Number(v); const a = Math.abs(x)
@@ -166,8 +168,8 @@ function StatsStrip({ stats, bg, text }) {
       <Cell label="Gap" value={fmtPct(stats.gap_pct)} color={dirColor(stats.gap_pct, text)} />
       <Cell label="52w H" value={`${fmtPrice(stats.hi_52w)} (${fmtPct(stats.from_52w_high_pct)})`} />
       <Cell label="52w L" value={fmtPrice(stats.lo_52w)} />
-      <Cell label="Vol" value={fmtNum(stats.volume)} />
-      <Cell label={`Avg${avgBars}${weekly ? 'w' : ''}`} value={fmtNum(avgVol)} />
+      <Cell label="Vol" value={fmtShares(stats.volume)} />
+      <Cell label={`Avg${avgBars}${weekly ? 'w' : ''}`} value={fmtShares(avgVol)} />
       <Cell label="RVOL" value={rvol == null ? '—' : `${Number(rvol).toFixed(2)}x`} color={rvol != null && Number(rvol) >= 1.5 ? '#c9a84c' : undefined} />
       <Cell label="$Vol" value={fmtNum(stats.dollar_vol)} />
       <Cell label="ADR" value={stats.adr_pct == null ? '—' : `${Number(stats.adr_pct).toFixed(1)}%`} />

@@ -9,6 +9,7 @@ processed immediately, only resampled bars are accumulated).
 
 Requires: MASSIVE_ACCESS_KEY, MASSIVE_SECRET_KEY in environment or .env
 """
+from api.services import bar_volume as _bv
 import argparse
 import csv
 import gzip
@@ -83,7 +84,7 @@ def download_and_resample(client, s3_key, timeframes, tickers_filter):
                     'h': float(parts[4]),  # high
                     'l': float(parts[5]),  # low
                     'c': float(parts[3]),  # close
-                    'v': int(float(parts[1])),  # volume
+                    'v': _bv.exact(parts[1]),  # volume, exactly (fix 3)
                 })
             except (ValueError, IndexError):
                 continue

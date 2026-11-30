@@ -16,6 +16,8 @@ symbol at a time, background.
 """
 from __future__ import annotations
 
+from api.services import bar_volume as _bv
+
 import hashlib
 import json
 import logging
@@ -53,7 +55,7 @@ def plan_symbol(sym: str) -> dict:
         rows = []
         for k, (_row, p) in sorted(bars_fetch._wm_back_periods(sym, tf, int(d_last), int(stored[-1][0]), held).items()):
             if bars_fetch._wm_differs(held.get(k), p):
-                rows.append([k, list(held[k][1:6]), [p["o"], p["h"], p["l"], p["c"], int(p["v"] or 0)]])
+                rows.append([k, list(held[k][1:6]), [p["o"], p["h"], p["l"], p["c"], _bv.exact(p["v"])]])
         if rows:
             out["tfs"][tf] = rows
     if out["tfs"]:

@@ -25,6 +25,8 @@ repeats one.
 """
 from __future__ import annotations
 
+from api.services import bar_volume as _bv
+
 import logging
 import time
 import urllib.parse
@@ -101,7 +103,7 @@ def _fold_page(trades, mins: dict, classify3) -> None:
     for t in trades:
         try:
             ts_ns = int(t.get("sip_timestamp") or t.get("participant_timestamp"))
-            p, s = float(t["price"]), int(t.get("size") or 0)
+            p, s = float(t["price"]), _bv.exact(t.get("size"))
         except (TypeError, ValueError, KeyError):
             continue
         hl_ok, last_ok, vol_ok = classify3(t.get("conditions"), ts_ms=ts_ns // 1_000_000)
