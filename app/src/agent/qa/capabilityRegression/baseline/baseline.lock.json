@@ -7578,6 +7578,26 @@
      "modes": {}
     }
    }
+  },
+  "chartSetup.copyLook.all": {
+   "digest": "a008acfcd0b5d0e1",
+   "phrasings": {
+    "make all my charts look like the NVDA chart": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "make every other chart look like the NVDA one": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "make the rest of my charts look like this NVDA chart": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
   }
  },
  "refusals": {
@@ -7713,6 +7733,11 @@
   },
   "refuse.layout.create.dismissed": {
    "digest": "0adbc4a8159aa5ac",
+   "gap": false,
+   "mode": null
+  },
+  "refuse.chartSetup.copyLook-all.dismissed": {
+   "digest": "4f37cb7181c4cb16",
    "gap": false,
    "mode": null
   },
@@ -7955,6 +7980,11 @@
   },
   "GW-35.drawing-add-arrow": {
    "digest": "936b8274f624215f",
+   "gap": false,
+   "mode": null
+  },
+  "GW-37.copy-look-all-undo": {
+   "digest": "8a60443f3697c8a1",
    "gap": false,
    "mode": null
   }

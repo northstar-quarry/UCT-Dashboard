@@ -7,46 +7,46 @@
  },
  "totals": {
   "capabilities": 299,
-  "withAnyRegressionCase": 248,
+  "withAnyRegressionCase": 249,
   "perProtection": {
    "nl": {
-    "covered": 245,
+    "covered": 246,
     "applicable": 299
    },
    "routing": {
-    "covered": 242,
+    "covered": 243,
     "applicable": 299
    },
    "args": {
-    "covered": 248,
+    "covered": 249,
     "applicable": 299
    },
    "execution": {
-    "covered": 245,
+    "covered": 246,
     "applicable": 299
    },
    "receipt": {
-    "covered": 214,
+    "covered": 215,
     "applicable": 299
    },
    "refusal": {
-    "covered": 35,
+    "covered": 36,
     "applicable": 299
    },
    "permission": {
-    "covered": 291,
+    "covered": 292,
     "applicable": 299
    },
    "undo": {
-    "covered": 86,
+    "covered": 87,
     "applicable": 146
    },
    "multiStep": {
-    "covered": 43,
+    "covered": 44,
     "applicable": 299
    },
    "phrasings": {
-    "covered": 238,
+    "covered": 239,
     "applicable": 299
    }
   }
@@ -2700,28 +2700,56 @@
    ],
    "fast": false,
    "protections": {
-    "nl": false,
-    "routing": false,
-    "args": false,
-    "execution": false,
-    "receipt": false,
-    "refusal": false,
-    "permission": false,
-    "undo": false,
-    "multiStep": false,
-    "phrasings": false
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": true,
+    "permission": true,
+    "undo": true,
+    "multiStep": true,
+    "phrasings": true
    },
-   "phrasings": 0,
+   "phrasings": 3,
    "evidence": {
-    "nl": [],
-    "routing": [],
-    "args": [],
-    "execution": [],
-    "receipt": [],
-    "refusal": [],
-    "permission": [],
-    "undo": [],
-    "multiStep": [],
+    "nl": [
+     "chartSetup.copyLook.all: \"make all my charts look like the NVDA chart\"",
+     "chartSetup.copyLook.all: \"make every other chart look like the NVDA one\"",
+     "chartSetup.copyLook.all: \"make the rest of my charts look like this NVDA chart\"",
+     "GW-37.copy-look-all-undo"
+    ],
+    "routing": [
+     "chartSetup.copyLook.all: \"make all my charts look like the NVDA chart\"",
+     "chartSetup.copyLook.all: \"make every other chart look like the NVDA one\"",
+     "chartSetup.copyLook.all: \"make the rest of my charts look like this NVDA chart\""
+    ],
+    "args": [
+     "corpus chartSetup.copyLook.all",
+     "GW-37.copy-look-all-undo",
+     "refuse.chartSetup.copyLook-all.dismissed"
+    ],
+    "execution": [
+     "chartSetup.copyLook.all (c)",
+     "GW-37.copy-look-all-undo"
+    ],
+    "receipt": [
+     "chartSetup.copyLook.all (c)",
+     "GW-37.copy-look-all-undo"
+    ],
+    "refusal": [
+     "refuse.chartSetup.copyLook-all.dismissed"
+    ],
+    "permission": [
+     "chartSetup.copyLook.all: waits for Apply",
+     "GW-37.copy-look-all-undo: waits for Apply"
+    ],
+    "undo": [
+     "GW-37.copy-look-all-undo"
+    ],
+    "multiStep": [
+     "GW-37.copy-look-all-undo"
+    ],
     "phrasings": []
    }
   },

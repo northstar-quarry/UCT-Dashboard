@@ -1789,6 +1789,53 @@
           }
         }
       ]
+    },
+    {
+      "id": "GW-37.copy-look-all-undo",
+      "source": "AUDIT option 3 (11-29): chartSetup.copyLook to:'all' = Chart Settings → \"Apply to all charts\" — one chart's look onto every other chart, always a card naming each; Undo restores each byte for byte",
+      "capabilities": [
+        "chartSetup.copyLook",
+        "agent.undo"
+      ],
+      "board": "LOOKS",
+      "steps": [
+        {
+          "say": "make all my charts look like the NVDA chart",
+          "model": {
+            "ops": [
+              {
+                "action": "chartSetup.copyLook",
+                "target": "c1",
+                "args": {
+                  "from": "c1",
+                  "to": "all"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "proposal": true,
+            "unchanged": true
+          },
+          "approve": true,
+          "afterApprove": {
+            "setting": {
+              "chart": 1,
+              "key": "chartType",
+              "value": "line"
+            },
+            "receipt": true,
+            "undoable": true
+          }
+        },
+        {
+          "say": "undo",
+          "expect": {
+            "restored": true,
+            "modelTurns": 0
+          }
+        }
+      ]
     }
   ]
 }

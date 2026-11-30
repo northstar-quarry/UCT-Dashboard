@@ -175,23 +175,44 @@ export function registerChartSetupCapabilities() {
     ...chartCommon,
     name: 'chartSetup.copyLook',
     risk: 'confirm',
-    summary: 'Make ONE chart look like another chart on the board: it takes the other chart\'s colors, theme, chart type, scale and display settings. Its own indicators, comparisons and timeframe menu stay exactly as they are. Shown as a proposal first; Undo puts the old look back.',
-    hints: 'target = the chart that CHANGES; from = the ref of the chart to copy the look FROM. "Make the left chart look like the right one" → target = left, from = right.',
+    summary: 'Make ONE chart look like another chart on the board (its colors, theme, chart type, scale and display settings; its own indicators, comparisons and timeframe menu stay). to = "all": that look onto EVERY other chart in the layout, as Chart Settings → "Apply to all charts". Shown as a proposal first, naming each chart; Undo puts the old look back.',
+    hints: 'target = the chart that CHANGES; from = the ref of the chart to copy the look FROM. "Make the left chart look like the right one" → target = left, from = right. to = null. '
+      + 'to = "all" ONLY when the member asks for every / all (other) charts ("make all my charts look like this one"): then target = from = the chart whose look is copied.',
     argRefs: { from: 'chart' },
-    args: { type: 'object', properties: { from: { type: 'string' } }, required: ['from'], additionalProperties: false },
-    check(st, { from }, env) {
+    args: { type: 'object', properties: { from: { type: 'string' }, to: { type: ['string', 'null'], enum: ['all', null] } }, required: ['from', 'to'], additionalProperties: false },
+    // `to` joined later: a plan from before it (no `to`) is the one-chart copy it always was
+    absentAsNull: ['to'],
+    check(st, { from, to }, env) {
       const src = env?.peer?.(from)
       if (!src) return 'Which chart should it look like? Name a chart on this board.'
+      if (to === 'all') {
+        // "Apply to all charts" from the chart that is copied: it is never one of the charts written
+        if (src.ref !== env?.target?.ref) return 'To copy one chart\'s look to all the others, name that chart once — the chart it copies from is never changed.'
+        const all = env?.target?.othersLook?.(src.cs)
+        if (!all) return 'Apply to all charts works on the Charts board only.'
+        if (!all.count) return 'Every other chart in this layout already looks like that one (or there is no other chart).'
+        return null
+      }
       if (src.ref === env?.target?.ref) return 'That is the same chart — name the chart to copy the look from.'
       return null
     },
-    apply(st, { from }, env) {
+    apply(st, { from, to }, env) {
       const src = env.peer(from)
+      if (to === 'all') {
+        const all = env.target.othersLook?.(src.cs)
+        return all?.count ? { ...st, lookAll: { cs: src.cs, set: all.set, names: all.names } } : st
+      }
       const next = lookOnto(src.cs, st.cs)
       return sameJson(next, st.cs) ? st : { ...st, cs: next }
     },
-    describe: (b, a, { from }, env) => (sameJson(b.cs, a.cs) ? null
-      : `Copied the look of ${env?.peer?.(from)?.label || 'the other chart'} — colors, theme, chart type, scale and display settings; this chart's indicators, comparisons and timeframes are unchanged`),
+    describe: (b, a, { from }, env) => {
+      if (a.lookAll) {
+        const n = a.lookAll.names.length
+        return `Copied the look of ${env?.peer?.(from)?.label || 'this chart'} to ${n === 1 ? '1 other chart' : `all ${n} other charts`} (Apply to all charts): ${a.lookAll.names.join(', ')}`
+      }
+      return sameJson(b.cs, a.cs) ? null
+        : `Copied the look of ${env?.peer?.(from)?.label || 'the other chart'} — colors, theme, chart type, scale and display settings; this chart's indicators, comparisons and timeframes are unchanged`
+    },
     noop: () => 'It already looks exactly like that chart',
   })
 

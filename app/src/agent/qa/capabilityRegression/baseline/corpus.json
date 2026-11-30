@@ -17975,6 +17975,58 @@
         "eps history for NVDA",
         "history of NVDA revenue"
       ]
+    },
+    {
+      "id": "chartSetup.copyLook.all",
+      "source": "AUDIT option 3 (11-29): chartSetup.copyLook to:'all' = Chart Settings → \"Apply to all charts\" — one chart's look onto every other chart, always a card naming each; Undo restores each byte for byte",
+      "capabilities": [
+        "chartSetup.copyLook"
+      ],
+      "board": "LOOKS",
+      "needs": [
+        "chartSetup.copyLook"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "chartSetup.copyLook",
+            "target": "c1",
+            "args": {
+              "from": "c1",
+              "to": "all"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "proposal": true,
+        "unchanged": true,
+        "proposalSays": [
+          "AMD",
+          "MSFT"
+        ]
+      },
+      "approve": true,
+      "afterApprove": {
+        "setting": {
+          "chart": 2,
+          "key": "chartType",
+          "value": "line"
+        },
+        "charts": {
+          "symbols": [
+            "NVDA",
+            "AMD",
+            "MSFT"
+          ]
+        },
+        "receipt": true
+      },
+      "phrasings": [
+        "make all my charts look like the NVDA chart",
+        "make every other chart look like the NVDA one",
+        "make the rest of my charts look like this NVDA chart"
+      ]
     }
   ],
   "refusals": [
@@ -19062,6 +19114,43 @@
           },
           "dismiss": true,
           "afterDismiss": {
+            "proposal": false,
+            "receipt": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "refuse.chartSetup.copyLook-all.dismissed",
+      "source": "AUDIT option 3 (11-29): copying one chart's look over all the others never runs without Apply — even when the model plans it as apply — and a Dismiss leaves every chart as it was",
+      "capabilities": [
+        "chartSetup.copyLook"
+      ],
+      "board": "LOOKS",
+      "steps": [
+        {
+          "say": "make all my charts look like the NVDA chart",
+          "model": {
+            "disposition": "apply",
+            "ops": [
+              {
+                "action": "chartSetup.copyLook",
+                "target": "c1",
+                "args": {
+                  "from": "c1",
+                  "to": "all"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "unchanged": true,
+            "proposal": true,
+            "receipt": false
+          },
+          "dismiss": true,
+          "afterDismiss": {
+            "unchanged": true,
             "proposal": false,
             "receipt": false
           }

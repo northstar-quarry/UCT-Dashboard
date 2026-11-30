@@ -73,7 +73,8 @@ export function makeBoard(widgets, groupSyms = { A: 'AAPL' }, { failAddAt = null
         const w = state.widgets.find(x => x.id === ref)
         if (!w) return false
         const opts = { ...w.opts }
-        if ('settings' in patch) opts.settings = patch.settings
+        // ChartWidget's adapter: an Undo's `settings: null` (a chart that never had its own) drops the key
+        if ('settings' in patch) { if (patch.settings == null) delete opts.settings; else opts.settings = patch.settings }
         if ('tf' in patch) opts.tf = patch.tf
         if ('watermarkPos' in patch) opts.watermarkPos = patch.watermarkPos
         if ('dock' in patch) { if (patch.dock == null) delete opts.dock; else opts.dock = patch.dock }

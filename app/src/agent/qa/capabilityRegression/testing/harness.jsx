@@ -52,6 +52,8 @@ export const BOARDS = {
   ONE_SPY: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'SPY' }],
   HALF: () => [[chart('c1', 0, 0, 12, 20)], { 'N:c1': 'NVDA' }],
   TWO: () => [[chart('c1', 0, 0, 12, 20), chart('c2', 12, 0, 12, 20)], { 'N:c1': 'NVDA', 'N:c2': 'AMD' }],
+  // chartSetup.copyLook to:'all' (Apply to all charts, 11-29): the left chart has its own look (a line chart), the two on the right the default
+  LOOKS: () => [[{ ...chart('c1', 0, 0, 12, 20), opts: { settings: { ...bareSettings(), chartType: 'line' } } }, chart('c2', 12, 0, 12, 10), chart('c3', 12, 10, 12, 10)], { 'N:c1': 'NVDA', 'N:c2': 'AMD', 'N:c3': 'MSFT' }],
   // a saved-layout library (the Layout Dock's semantics: __fixtures__/board.js) — Swing open, Momentum a 2-chart board
   LAYOUTS: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA', 'N:m1': 'SPY', 'N:m2': 'QQQ' }, { layouts: { entries: [{ id: 1, name: 'Swing' }, { id: 2, name: 'Momentum' }],
     boards: { 1: [chart('c1', 0, 0, 24, 20)], 2: [chart('m1', 0, 0, 12, 20), chart('m2', 12, 0, 12, 20)] }, active: 1 } }],

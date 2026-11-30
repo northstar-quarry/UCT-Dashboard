@@ -57,6 +57,7 @@ import { whenVisible } from '../frames'
 const ASK_AI_DELAY_MS = 900
 import { readFavoriteTools, writeFavoriteTools } from '../../components/chart/drawToolFavorites'
 import { normalizeDock } from '../../pages/charts/widgets/chartDock'
+import { applyAppearanceToOtherCharts } from '../../pages/charts/chartAppearanceAll'
 import { replayDone, replaySig, replayContext, bareExitFast, exitGuard, isCutoffExit, replayStopped } from './chartReplay'
 import { prefWriteFailed, readsBack } from '../prefFailure'
 
@@ -361,7 +362,49 @@ function withMemberState(host, snap) {
   const raw = prefs?.[VOL_PANE_PREF]
   return { ...snap, volPanePref: raw == null || raw === '' ? null : String(raw), volPanePct: paneVolumePct(prefs), prefsWritable: typeof host?.prefs?.write === 'function',
     // C1-165: the member's favourite drawing tools (the toolbar's ★, per browser — drawToolFavorites), as volPanePref is a member pref
-    favoriteTools: readFavoriteTools() }
+    favoriteTools: readFavoriteTools(),
+    // chartSetup.copyLook `to: 'all'`: THIS chart's look onto every other chart of the layout, read from the board AS IT IS NOW
+    // (absent off the Charts board: then `to: 'all'` is refused)
+    ...(typeof host?.widgets?.applyBoard === 'function' && typeof host?.widgets?.snapshot === 'function'
+      ? { othersLook: (cs) => othersLook(host, snap.ref, cs), boardSig: (ids) => boardSig(host, ids) } : {}) }
+}
+
+// ── chartSetup.copyLook `to: 'all'` = Chart Settings → "Apply to all charts" ──
+// The product's own pure pages/charts/chartAppearanceAll.applyAppearanceToOtherCharts (what ChartsWorkspace.applyAppearanceAll
+// runs on the button): every OTHER chart surface of the layout (chart widgets, their chart tabs, charts in widget tabs) wears
+// the source's look; an unedited one is seeded from the member's chart_settings exactly as the workspace seeds it. The SOURCE is
+// never written. The result is the widgets it changes (`set`: their new opts / wtabs) and what they were (`back`), written
+// through the board's own writer (host.widgets.applyBoard) — so an Undo puts each widget's opts back byte for byte.
+const LOOK_FIELDS = ['opts', 'wtabs']
+const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)))
+const boardRaw = (host) => { try { return host.widgets.snapshot()?.raw || null } catch { return null } }
+function boardSig(host, ids) {
+  const raw = boardRaw(host) || []
+  return ids.map(id => { const w = raw.find(x => String(x.id) === String(id)); return w ? [id, ...LOOK_FIELDS.map(f => JSON.stringify(w[f] ?? null))] : [id, 'gone'] })
+}
+function othersLook(host, ref, cs) {
+  const raw = boardRaw(host)
+  if (!raw || !cs) return null
+  const [chartId, tabId = null] = String(ref).split('~')
+  let seed = null
+  try { seed = mergeChartSettings(host?.prefs?.read?.()?.chart_settings ?? null) } catch { seed = null }
+  const r = applyAppearanceToOtherCharts(raw, { chartId, tabId }, cs, seed)
+  const set = {}, back = {}, names = []
+  let charts = []
+  try { charts = host?.charts?.list?.() || [] } catch { charts = [] }
+  for (const w of r.widgets) {
+    const o = raw.find(x => x.id === w.id)
+    if (!o) continue
+    const d = {}, b = {}
+    for (const f of LOOK_FIELDS) if (JSON.stringify(w[f] ?? null) !== JSON.stringify(o[f] ?? null)) { d[f] = clone(w[f] ?? null); b[f] = o[f] === undefined ? null : clone(o[f]) }
+    if (!Object.keys(d).length) continue
+    set[w.id] = d
+    back[w.id] = b
+    // BY NAME: the label the chart has on the board (its position and ticker), else the widget's own place
+    const c = charts.find(x => String(x.ref).split('~')[0] === String(w.id))
+    names.push(c?.label || (w.type === 'chart' ? 'a chart' : 'a chart in a widget tab'))
+  }
+  return { set, back, names, count: Object.keys(set).length }
 }
 
 // ── target kind ─────────────────────────────────────────────────────────────
@@ -384,6 +427,25 @@ function scopedFp(snap, item) {
     'settings' in p ? settingsKeysOf(item).map(k => [k, snap.stored?.[k] ?? null]) : '·',
   ]
 }
+// The write of chartSetup.copyLook `to: 'all'` (and of its Undo). The charts it changes are RE-READ from the live board at the
+// moment of writing (the member's Apply): when that is not exactly what the card listed and the member approved, nothing is
+// written. Undo writes back each widget's opts / widget tabs as they were stored.
+async function commitLookAll(host, ref, patch) {
+  if (typeof host?.widgets?.applyBoard !== 'function') throw new Error('the charts board is not on this page')
+  if (patch.lookAll) {
+    const now = chartKind.read(host, ref)?.othersLook?.(patch.lookAll.cs)
+    if (!now || !sameJson(now.set, patch.lookAll.set)) {
+      const e = new Error('the charts on this layout changed since you approved it, so nothing was changed — ask again to see the charts it would change now')
+      e.complete = true
+      throw e
+    }
+    host.widgets.applyBoard({ set: clone(patch.lookAll.set) })
+    return { undoData: { back: clone(now.back) } }
+  }
+  host.widgets.applyBoard({ set: clone(patch.lookBack) })
+  return true
+}
+
 export const chartKind = {
   name: 'chart',
   source: 'charts',             // fix-nothing-on-workspace: the host source this kind reads (capabilities.noTargetSentence)
@@ -401,7 +463,7 @@ export const chartKind = {
     canAskAi: snap.canAskAi === true, askAi: null,
     // chartFeatures.*: the widget's Company Info panel / Earnings Strip as ChartWidget's normalizeDock reads them (null = this
     // chart has no dock here: a Multi Chart cell, a pop-out); `dockTabs` = the chart tabs that share it (it is per WIDGET)
-    canDock: snap.canDock === true, dock: snap.canDock === true ? normalizeDock(snap.dock) : null, dockTabs: snap.dockTabs || 1 }),
+    canDock: snap.canDock === true, dock: snap.canDock === true ? normalizeDock(snap.dock) : null, dockTabs: snap.dockTabs || 1, lookAll: null }),
   patch(before, after) {
     const p = {}
     if (after.cs !== before.cs) p.settings = after.cs
@@ -417,12 +479,16 @@ export const chartKind = {
     if (after.askAi === true) p.askAi = true
     // chartFeatures.*: a dock the product's transforms changed (they hand back the SAME object when nothing changes)
     if (after.dock !== before.dock) p.dock = after.dock
+    // chartSetup.copyLook `to: 'all'`: the OTHER charts' new look (this chart is never written)
+    if (after.lookAll) p.lookAll = after.lookAll
     return Object.keys(p).length ? p : null
   },
   // Settings / timeframe / ticker in ONE write through the widget; a date jump (a VIEW) through
   // the Time Navigator's own goToDate, then wait for the view to arrive (a jump past the loaded
   // history loads it first) — the receipt only claims what the chart then shows.
   async commit(host, ref, patch) {
+    // chartSetup.copyLook `to: 'all'` (and its Undo): the other charts, through the board's own writer, alone
+    if (patch.lookAll || patch.lookBack) return commitLookAll(host, ref, patch)
     const { goto, replay, volPanePref, viewDo, openSettings, askAi, favoriteTools, ...rest } = patch
     let ok = true
     const volBefore = 'volPanePref' in patch ? (chartKind.read(host, ref)?.volPanePref ?? null) : null
@@ -483,6 +549,13 @@ export const chartKind = {
   },
   landed(snap, patch) {
     if (!snap) return false
+    if (patch.lookAll || patch.lookBack) {
+      const set = patch.lookAll ? patch.lookAll.set : patch.lookBack
+      const ids = Object.keys(set)
+      if (typeof snap.boardSig !== 'function') return false
+      const rows = snap.boardSig(ids)
+      return ids.every((id, i) => rows[i][1] !== 'gone' && LOOK_FIELDS.every((f, j) => !(f in set[id]) || rows[i][1 + j] === JSON.stringify(set[id][f] ?? null)))
+    }
     if ('settings' in patch && !sameJson(snap.stored, patch.settings)) return false
     if ('tf' in patch && snap.tf !== patch.tf) return false
     if ('symbol' in patch && snap.symbol !== patch.symbol) return false
@@ -504,6 +577,9 @@ export const chartKind = {
     if ('openSettings' in item.patch && Object.keys(item.patch).length === 1) return null
     // C1-178: Ask AI opens a page; nothing on the chart changed, and leaving the page has no Undo (as app.open)
     if ('askAi' in item.patch && Object.keys(item.patch).length === 1) return null
+    // chartSetup.copyLook `to: 'all'`: every chart it changed back to exactly what it was (its opts / widget tabs as stored)
+    if (item.patch.lookAll) return item.undoData?.back ? { lookBack: item.undoData.back } : null
+    if (item.patch.lookBack) return null
     const p = {}
     if ('settings' in item.patch) p.settings = item.before.stored ?? null
     if ('tf' in item.patch) p.tf = item.before.tf
@@ -550,7 +626,10 @@ export const chartKind = {
   fingerprint: (snap) => JSON.stringify([snap.stored ?? null, snap.tf, snap.symbol]),
   // ⛔ F6: a date jump's Undo is stale once the member has moved the view since — scrolling back
   // would overwrite where they are now. Every other chart change ignores the view.
-  fingerprintFor: (host, snap, item) => JSON.stringify([
+  fingerprintFor: (host, snap, item) => (item?.patch?.lookAll
+    // `to: 'all'`: its Undo is stale once any chart it changed was changed since (its stored opts / widget tabs)
+    ? JSON.stringify(typeof snap.boardSig === 'function' ? snap.boardSig(Object.keys(item.patch.lookAll.set)) : null)
+    : JSON.stringify([
     ...(item?.patch ? scopedFp(snap, item) : [snap.stored ?? null, snap.tf, snap.symbol]),
     ...('goto' in (item?.patch || {}) ? [snap.view?.rightMs ?? null] : []),
     // a replay's Undo is stale once the member changed the cutoff themselves (the Replay dialog)
@@ -564,7 +643,7 @@ export const chartKind = {
     ...('dock' in (item?.patch || {}) ? [snap.dock ?? null] : []),
     // a range's Undo is stale once the member panned or zoomed off it
     // a step's Undo is stale once the member moved the window themselves (pan, zoom, another step)
-    ...('viewDo' in (item?.patch || {}) ? [viewFp(snap, item.patch.viewDo.op, item.patch.viewDo)] : [])]),
+    ...('viewDo' in (item?.patch || {}) ? [viewFp(snap, item.patch.viewDo.op, item.patch.viewDo)] : [])])),
   // ⛔ APPROVAL BINDING: before an approved chart change re-plans, the server's copy of this chart must
   // equal this tab's (another tab may have changed its settings — boardInSync does not see settings).
   // Unreadable, or no way to check → the approval fails closed.
