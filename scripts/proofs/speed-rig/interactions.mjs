@@ -1065,7 +1065,7 @@ export async function runActs(ctx) {
       await sleep(5000)
       if (Date.now() - cStart >= CHUNK && Date.now() - t0 < msEff - 5000) await flushChunk(false)
       // the chart's developing close against the 1m API's forming bar, every 5 s
-      checks.push(await run(`(async()=>{const o={t:Math.round(performance.now()),wall:Math.round(Date.now()/1000)};for(const id of ${JSON.stringify(ids)}){const r0=window.__act.read(id);if(!r0)continue;try{const r=await fetch('/api/bars/'+encodeURIComponent(r0.hs)+'?tf=1&bars=2&session=rth',{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[a.length-1];o[id]={sym:r0.hs,chart:r0.nb,api:x?[window.__act.tnum(x.t!=null?x.t:x.time),x.c!=null?x.c:x.close]:null}}catch(e){o[id]={error:String(e).slice(0,60)}}}return o})()`))
+      checks.push(await run(`(async()=>{const o={t:Math.round(performance.now()),wall:Math.round(Date.now()/1000)};for(const id of ${JSON.stringify(ids)}){const r0=window.__act.read(id);if(!r0)continue;try{const r=await fetch('/api/bars/'+encodeURIComponent(r0.hs)+'?tf=1&bars=2&session=rth',{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=(j&&!Array.isArray(j)&&j.developing)||a[a.length-1];o[id]={sym:r0.hs,chart:r0.nb,api:x?[window.__act.tnum(x.t!=null?x.t:x.time),x.c!=null?x.c:x.close]:null,dev:!!(j&&!Array.isArray(j)&&j.developing)}}catch(e){o[id]={error:String(e).slice(0,60)}}}return o})()`))
     }
     await flushChunk(true)
     // (2026-11-30) OUR SETTLED BARS for the window, after the last minute has settled (--live-settle-ms, 65 s): the stored 1m and
