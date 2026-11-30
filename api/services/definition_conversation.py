@@ -574,8 +574,10 @@ REFUSALS: Mapping[str, str] = {
     "unsupported:symbol-ambiguous": (
         "those letters also name a market index or commodity outside UCT's bar store, "
         "so which instrument they mean can't be settled"),
+    # ⭐⭐ (2026-11-30, gap #1) the number is the bounds file's (12, the fetch budget), never restated here
     "unsupported:symbol-count": (
-        "an indicator made here may read at most two other symbols"),
+        "an indicator made here may read at most %d other symbols"
+        % int(json.loads(CROSS_CONTEXT_PATH.read_text(encoding="utf-8"))["maxOtherSymbols"])),
     "unsupported:timeframe": (
         "a formula can read the weekly or monthly timeframe inside it, and no other"),
     "unsupported:symbol-unasked": (
@@ -931,6 +933,12 @@ DAY_LENGTH_CHOICE_RULE = (
     "A ticker ending `B1` is the figure for the quarter before the latest one and `B4` the same quarter a year earlier, "
     "each as UCT knew it on that bar, so growth versus a year ago is sym(\"EV-FRV-Q0\", close) / sym(\"EV-FRV-QB4\", close) - 1; "
     "never reach back to an earlier period with a bar offset (a bar offset counts chart bars, not quarters). "
+    # ⭐ fundamentals depth (2026-11-30) -- deeper offsets, fiscal years, and the measures a member names
+    "`B1` to `B8` reach one to eight quarters back (`QB2` two quarters before the latest, `QB8` two years); a ticker "
+    "ending `Y0` is the latest FISCAL YEAR as its 10-K reported it and `YB1` to `YB3` the fiscal years before it, never "
+    "a quarter. If `uct_language_notes.data_recipes` lists a measure the member named (CANSLIM C or A, EPS growth "
+    "accelerating, margin expansion, return on equity), build it as that recipe's `formula` and say in `reply` what it "
+    "means (its `means`), never another definition of it. "
     # ⭐⭐ E106 Units 5-7 (2026-11-29) -- current levels, and the data a formula cannot read, by name
     "A read whose `means` says it is the CURRENT level only is compared with this bar's values; never read its past "
     "values (no bar offset, window or cross over it). If `uct_language_notes.data_reads_refused` lists UCT data, a "
@@ -1963,6 +1971,13 @@ _DATA_SYNONYMS = {
     "breadth": frozenset({"breadth", "advancing", "declining"}), "sentiment": frozenset({"survey", "sentiment"}),
     "dividend": frozenset({"dividend"}), "dividends": frozenset({"dividend"}), "split": frozenset({"split"}),
     "splits": frozenset({"split"}), "fcf": frozenset({"free", "cash", "flow"}), "equity": frozenset({"equity"}),
+    # ⭐ fundamentals depth (2026-11-30)
+    "roe": frozenset({"return", "equity"}), "canslim": frozenset({"earnings", "per", "share", "fiscal"}),
+    "profit": frozenset({"net", "income"}), "income": frozenset({"income"}), "margins": frozenset({"margin"}),
+    "annual": frozenset({"fiscal", "year"}), "yearly": frozenset({"fiscal", "year"}),
+    "accelerating": frozenset({"earnings", "per", "share", "quarters"}),
+    "acceleration": frozenset({"earnings", "per", "share", "quarters"}),
+    "debt": frozenset({"liabilities"}), "assets": frozenset({"assets"}), "liabilities": frozenset({"liabilities"}),
 }
 
 
@@ -1988,7 +2003,9 @@ def data_refused_notes(message: Any) -> List[Dict[str, str]]:
     out: List[Dict[str, str]] = []
     refused = (cat.families().get("financial") or {}).get("fieldsRefused") or {}
     for name, spec in sorted(refused.items()):
-        if not isinstance(spec, Mapping) or not spec.get("formulaOnly"):
+        # ⭐ fundamentals depth (2026-11-30): any refused id that names the words that ask for it (`asked`), a Pine id
+        # included (DEBT_TO_EQUITY), not only a formula's own
+        if not isinstance(spec, Mapping) or not (spec.get("formulaOnly") or spec.get("asked")):
             continue
         if any(re.search(rf"\b{re.escape(p)}\b", text) for p in spec.get("asked") or []):
             out.append({"what": name, "why": str(spec.get("why")), "unblock": str(spec.get("unblock"))})
@@ -2153,6 +2170,12 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
              if code in (formula_data_reads().get(r["ticker"]) or {}).get("charts", ())]
     if macro:
         out["data_reads_macro"] = macro
+    # ⭐ fundamentals depth (2026-11-30): a measure the member names (CANSLIM C / A, EPS acceleration, margin
+    # expansion, ROE), as its formula over these reads; derived, handed only when every read it names is served here
+    from api.services import formula_data_recipes
+    recipes = formula_data_recipes.recipes_for(message, formula_data_reads(), code)
+    if recipes:
+        out["data_recipes"] = recipes
     return out
 
 
@@ -6672,6 +6695,83 @@ def _as_it_stood(live: Any) -> Any:
     return [] if isinstance(live, list) else {}
 
 
+# ⭐ 2026-11-30 (live check) -- A QUESTION ABOUT A SAVED INDICATOR'S VALUE ON A TICKER IS ANSWERED, NOT REFUSED.
+#
+# "What does my saved indicator ATR Extension say on NVDA" typed into Create Indicator reached the assistant, which can
+# only build and explain the indicator in front of it, and the member read an honest "I can't open your saved
+# indicator". The answer exists: the H15 capability `definition.valueOn` (`app/src/agent/capabilities/definitionValue.js`)
+# reads G11's server cells for that indicator on that ticker, with its refusals and its proof line. This door only
+# RECOGNISES the question and hands its two words (the indicator, the ticker) to the browser, which answers with that
+# capability's own answer path. ⛔ Nothing is computed, resolved or said about the value here: one answer path.
+#
+# ⛔ A CLOSED-FORM READER, AS `vwap_bands_ask` IS: the whole message must be the question ("what does / what's / what is
+# my [saved] [indicator] <name> say / read / show / reading on|for <TICKER>"), with "my" in it. Anything else goes on
+# to the assistant exactly as before, so the reader can be wrong one way only: by not answering. No model call, and it
+# is NOT a Compass routing phrase (the phrase freeze, 2026-11-28, is the planner's; this is the Create Indicator door).
+# ⛔ ONLY FOR A BROWSER THAT SAYS IT ANSWERS ONE (`ACCEPTS_SAVED_VALUE` in `accepts`): any other gets what it always got.
+ACCEPTS_SAVED_VALUE = "saved_value"
+SAVED_VALUE_MAX_CHARS = 160
+SAVED_VALUE_NAME_MAX = 80
+_SAVED_VALUE_ASK = re.compile(
+    r"^\s*(?:what|what's|whats|what’s|how)\s+(?:(?:does|do|is|are)\s+)?my\s+"
+    r"(?:saved\s+)?(?:(?:indicator|script|formula)\s+)?(?:called\s+|named\s+)?"
+    r"[\"'“‘]?(?P<name>[^\"”’?\n]+?)[\"'”’]?\s+"
+    r"(?:(?:say|says|saying|read|reads|reading|show|shows|showing|value|at|give|giving|look|looks|looking)"
+    r"(?:\s+like)?\s+)?(?:on|for)\s+"
+    r"\$?(?P<ticker>[A-Za-z][A-Za-z0-9.\-]{0,9})\s*(?:today|now|right\s+now)?\s*[?.!]*\s*$",
+    re.I)
+#: Words a "ticker" slot catches that name no ticker ("on it", "on this chart"): the reader stands aside for them.
+_SAVED_VALUE_NOT_TICKERS = frozenset(
+    "it this that these them here there chart today now me us the a an my your daily weekly".split())
+#: A "name" made only of these words names no saved indicator ("my indicator", "my formula look like"): it is about
+#: the indicator being built, the assistant's to answer.
+_SAVED_VALUE_NOT_NAMES = frozenset(
+    "indicator indicators script formula study one it this that current new working line plot look looks like say "
+    "says show shows read reads value saved custom own".split())
+
+
+def saved_value_ask(message: Any) -> Optional[Dict[str, str]]:
+    """``{indicator, ticker}`` when the WHOLE message asks what one of the member's saved indicators reads on one
+    ticker; else None (the turn goes on to the assistant as before). The words are the member's, unresolved."""
+    if not isinstance(message, str) or not message.strip() or len(message) > SAVED_VALUE_MAX_CHARS:
+        return None
+    m = _SAVED_VALUE_ASK.match(message)
+    if not m:
+        return None
+    name = " ".join(m.group("name").split()).strip(" \"'“”‘’")
+    ticker = m.group("ticker").strip(".-")
+    if not name or len(name) > SAVED_VALUE_NAME_MAX or not ticker or ticker.lower() in _SAVED_VALUE_NOT_TICKERS:
+        return None
+    if all(w in _SAVED_VALUE_NOT_NAMES for w in name.lower().split()):
+        return None
+    return {"indicator": name, "ticker": ticker.upper()}
+
+
+def accepts_saved_value(accepts: Any) -> bool:
+    """Did the browser say it answers a saved indicator's value (`definition.valueOn`)? A list holding that word."""
+    return isinstance(accepts, list) and ACCEPTS_SAVED_VALUE in accepts
+
+
+def saved_value_turn(asked: Mapping[str, str], view: Any) -> Optional[Dict[str, Any]]:
+    """The door's answer to a saved-value question: an ``answer`` that changes nothing, carrying ``saved_value`` for
+    the browser to answer with the capability's own path. Its ``reply`` only says what is being read (the browser
+    shows the capability's answer in its place). None when the view cannot carry an answer (the turn goes on)."""
+    revision = view.get("revision") if isinstance(view, Mapping) else None
+    if type(revision) is not int or revision < 0:
+        return None
+    said = f"Reading your saved indicator “{asked['indicator']}” on {asked['ticker']}."
+    answer = {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "answer", "reply": said}
+    try:
+        answer = check_envelope(answer, revision, view)
+    except _Refused:
+        logger.exception("[converse] the door's own saved-value answer did not pass the door")
+        return None
+    return {"ok": True, "disposition": "answer", "reply": said, "turn": "saved_value", "envelope": answer,
+            "answered_by": "door", "saved_value": {"indicator": asked["indicator"], "ticker": asked["ticker"]},
+            "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
 def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
              snippets: Any = None, chart: Any = None, admin: bool = False,
              conversation_id: Any = None, examples: Any = False,
@@ -6721,10 +6821,18 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     trace: Dict[str, Any] = {}
     cap_usd = conversation_cap_usd(admin=admin)
     started = time.monotonic()
+    # ⭐ 2026-11-30 -- "what does my <saved indicator> say on <TICKER>": the door hands it to the browser's
+    # `definition.valueOn` answer (`saved_value_turn`), with no model call; any other turn goes on as before.
+    asked_value = saved_value_ask(message) if accepts_saved_value(accepts) and image is None else None
+    door_value = saved_value_turn(asked_value, view) if asked_value is not None else None
+    if door_value is not None:
+        trace["saved_value"] = True
     # ⭐ One interactive AI call in flight per member, shared with /propose
     # (`dc.interactive_slot`): a concurrent turn is refused and spends nothing.
     with dc.interactive_slot(user_id) as free:
-        if free:
+        if door_value is not None:
+            result = door_value
+        elif free:
             cancelled = threading.Event()
             def formula_turn():
                 return _converse_turn(message, user_id=user_id, view=view, authoring=authoring,
@@ -6749,9 +6857,10 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 result = _refusal(TIMEOUT_GATE)
         else:
             result = {"ok": False, "gate": "rate:busy", "reason": dc.REFUSALS["rate:busy"]}
-    if asks_for_strategy(message):
-        result = with_strategy_sentence(result)                        # the door's sentence, never "no strategy tester"
-    result = with_data_gap(result, message)                            # ⭐⭐ H3: data a formula cannot read, by name
+    if door_value is None:                                             # (a value question builds nothing)
+        if asks_for_strategy(message):
+            result = with_strategy_sentence(result)                    # the door's sentence, never "no strategy tester"
+        result = with_data_gap(result, message)                        # ⭐⭐ H3: data a formula cannot read, by name
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
     latency_ms = int((time.monotonic() - started) * 1000)

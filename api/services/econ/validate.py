@@ -9,6 +9,7 @@ secret, never a raw payload, never a request URL.
 Reason prefixes (the part before ':') are stable machine codes:
   identity  schema  numeric  duplicate  ordering  scale  mutation  partial
   plausibility (a QUARANTINE: the payload is held, not declared corrupt)
+  rebase    (a declared index rebase is pending: only the full history may be written)
 """
 from __future__ import annotations
 
@@ -271,6 +272,38 @@ def check_partial(obs: list[RawObs], stored: dict, start: Optional[str], end: Op
     return []
 
 
+def rebase_of(spec) -> Optional[dict]:
+    """The registry's declared index rebase (`units.rebase` = {from, to, since, evidence}), or None."""
+    rb = _g(_g(spec, "units", {}), "rebase")
+    return rb if isinstance(rb, dict) and rb.get("since") else None
+
+
+def rebase_pending(spec, stored: dict) -> bool:
+    """True while the series' stored history is still (partly) in the OLD base of a declared rebase.
+
+    A rebase re-expresses EVERY period (a different series of numbers), so the full-history re-acquisition
+    in the new base revises the OLDEST stored period too: until that period's current vintage is at/after
+    `since` (the first publication in the new base), the history has not been re-acquired. Nothing stored
+    = nothing to mix (a first backfill arrives in the new base whole)."""
+    rb = rebase_of(spec)
+    if rb is None or not stored:
+        return False
+    oldest = stored[min(stored)]
+    return int(oldest.available_at) < timeutil.et_to_utc(str(rb["since"]), "00:00")
+
+
+def check_rebase(spec, stored: dict, mode: str, start: Optional[str], end: Optional[str]) -> list[str]:
+    """While a declared rebase is pending, only a FULL-history payload may be written: any narrower one
+    (the latest-mode poll, a bounded reconcile) would put new-base values next to old-base history."""
+    if not rebase_pending(spec, stored):
+        return []
+    if mode == "history" and start is None and end is None:
+        return []
+    rb = rebase_of(spec) or {}
+    return [f"rebase: {rb.get('from')!s:.40} -> {rb.get('to')!s:.40} since {rb.get('since')}: a payload that is not "
+            f"the full history would mix the two bases; the series waits for its full-history re-acquisition"]
+
+
 def check_plausibility(obs: list[RawObs], stored: dict, exempt: Optional[set] = None) -> list[str]:
     """|period-over-period change| of a NEW or CHANGED value vs the series' own
     history of changes: beyond 12 sigma -> quarantine."""
@@ -345,8 +378,16 @@ def validate_fetch(spec, fetch_result, store, *, now: Optional[float] = None, mo
         uniq.setdefault(o.period_start, o)
     obs = [uniq[p] for p in sorted(uniq)]
     stored = _stored(store, sid)
+    reasons += check_rebase(spec, stored, mode, start, end)
+    if reasons:
+        return [], _dedupe(reasons)
     reasons += check_scale(spec, obs, stored)
-    reasons += check_mutation(spec, obs, stored)
+    pending = rebase_pending(spec, stored)
+    if not pending:
+        # ⭐ a declared rebase re-expresses EVERY period by design: the revision window cannot bound it. The
+        # payload reaching here is the full history (check_rebase) and check_partial below still refuses one
+        # that omits a stored period, so no old-base value survives next to the new base.
+        reasons += check_mutation(spec, obs, stored)
     if mode == "history":
         reasons += check_partial(obs, stored, start, end, spec, covered_periods=covered_periods)
     # A registry-declared, evidenced exemption for ONE real historical period (e.g. the Sep-1945

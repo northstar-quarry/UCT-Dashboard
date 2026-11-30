@@ -40,11 +40,14 @@ describe('lagFinancialField', () => {
     const holed = { ...FIELD, points: FIELD.points.filter((p) => p.periodEnd !== '2024-09-30') }
     expect(lagFinancialField(holed, 4).points.find((p) => p.publicAt === 5).v).toBe(null)
   })
-  it('the lag form parses only as B1 / B4 of a quarterly or trailing period, and is in the vocabulary in its words', () => {
+  it('the lag form parses only as B1..B8 of a quarterly or trailing period, or YB1..YB3 of a fiscal year, and is in the vocabulary in its words', () => {
     expect(financialReadOf('EV-FRV-QB4')).toMatchObject({ field: 'TOTAL_REVENUE', period: 'FQ', lag: 4, gaps: false })
     expect(financialReadOf('EV-FRV-Q0').lag).toBe(null)
     expect(financialReadOf('EV-FRV-YB4')).toBe(null)
-    expect(financialReadOf('EV-FRV-QB2')).toBe(null)
+    // ⭐ fundamentals depth (2026-11-30): B1..B8 for a quarter, YB1..YB3 for a fiscal year (fundamentalsDepth.test.js)
+    expect(financialReadOf('EV-FRV-QB2')).toMatchObject({ field: 'TOTAL_REVENUE', period: 'FQ', lag: 2, lagMonths: 3 })
+    expect(financialReadOf('EV-FRV-QB9')).toBe(null)
+    expect(financialReadOf('EV-FRV-YB3')).toMatchObject({ field: 'TOTAL_REVENUE', period: 'FY', lag: 3, lagMonths: 12 })
     expect(FORMULA_DATA_READS['EV-FRV-QB4'].words).toContain('a year earlier')
   })
 })

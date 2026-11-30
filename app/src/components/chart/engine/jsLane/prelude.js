@@ -12,14 +12,30 @@
 // gets a different number; UCT's runtime refuses that form as `runtime:conditional-history`; here it is simply right).
 // ⛔ A value that cannot be computed is `null` (never 0, never carried): a window not yet full, a missing input, a
 // division by zero. The host draws nothing there.
+// ⭐⭐ (2026-11-30, gap #1) OTHER SYMBOLS AND HIGHER TIMEFRAMES: `bar.symbol(key, src, tf?)` and `bar.tf(code, src)`, each
+// declared up front (`symbols: [...]`, `timeframes: [...]`). Their values are the FORMULA LANE'S (`scriptReads.js`):
+// the host computes one read when the script first asks for it (`__uctHostRead`, captured here and removed from the
+// global scope before the member's code runs) and hands back its whole column; a refusal comes back by name and stops
+// the run. A run with no host reader (the builder's check) reads `null` for every one.
 export const PRELUDE = String.raw`
 "use strict";
 var __def = null;
+var __hostRead = typeof __uctHostRead === "function" ? __uctHostRead : null;
+try { delete globalThis.__uctHostRead; } catch (e) { /* a host that defined it unconfigurable keeps it; it counts its calls */ }
+function __declList(v, what) {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || !v.every(function (x) { return typeof x === "string" && x.trim(); })) throw new Error("indicator()'s " + what + " must be a list of names");
+  var out = [];
+  for (var q = 0; q < v.length; q++) { var u = v[q].trim().toUpperCase(); if (out.indexOf(u) < 0) out.push(u); }
+  return out;
+}
+var __syms = [], __tfs = [];
 function indicator(def) {
   if (__def) throw new Error("indicator() was called twice");
   if (!def || typeof def !== "object") throw new Error("indicator() takes one object");
   if (typeof def.compute !== "function") throw new Error("indicator() needs a compute(bar) function");
   if (!def.outputs || typeof def.outputs !== "object") throw new Error("indicator() needs outputs");
+  __syms = __declList(def.symbols, "symbols"); __tfs = __declList(def.timeframes, "timeframes");
   __def = def;
 }
 var __S = Object.create(null);      // series name -> array of values (the chart's own, and the member's from bar.set)
@@ -149,9 +165,46 @@ function __sessionOf(ms, daily) {
   return { day: d.getUTCFullYear() + "-" + __pad2(d.getUTCMonth() + 1) + "-" + __pad2(d.getUTCDate()), minute: minute,
            weekday: wd, regular: daily ? true : (wd >= 1 && wd <= 5 && minute >= 570 && minute < 960) };
 }
+// ⭐⭐ (2026-11-30, gap #1) one read's column, asked of the host once and kept: "<SYMBOL>|<TF>|<field>"
+var __readCols = Object.create(null);
+var __readsSupplied = null;   // {symbols, timeframes} the host supplies this run, or null (a check run: every read is null)
+function __readCol(sym, tf, field) {
+  var key = sym + "|" + tf + "|" + field;
+  if (key in __readCols) return __readCols[key];
+  var r = JSON.parse(__hostRead(key));
+  if (!r || !Array.isArray(r.v)) throw new Error("UCT-READ-REFUSED: " + (sym || "the chart") + (tf ? " at " + tf : "") + " was not computed");
+  __readCols[key] = r.v;
+  return r.v;
+}
+var __READ_FIELDS = ["open", "high", "low", "close", "volume"];
+function __readAt(sym, tf, src) {
+  if (__readsSupplied === null) return null;
+  src = src === undefined ? "close" : src;
+  if (__READ_FIELDS.indexOf(src) >= 0) return __num(__readCol(sym, tf, src)[__i]);
+  if (src !== "hl2" && src !== "hlc3" && src !== "ohlc4") throw new Error("bar.symbol / bar.tf read open, high, low, close, volume, hl2, hlc3 or ohlc4, not '" + src + "'");
+  var hi = __num(__readCol(sym, tf, "high")[__i]), lo = __num(__readCol(sym, tf, "low")[__i]), cl = __num(__readCol(sym, tf, "close")[__i]);
+  if (hi === null || lo === null || cl === null) return null;
+  if (src === "hl2") return (hi + lo) / 2;
+  if (src === "hlc3") return (hi + lo + cl) / 3;
+  var op = __num(__readCol(sym, tf, "open")[__i]);
+  return op === null ? null : (op + hi + lo + cl) / 4;
+}
+function __tfOf(tf, who) {
+  if (tf === undefined || tf === null || tf === "") return "";
+  var f = String(tf).trim().toUpperCase();
+  if (__tfs.indexOf(f) < 0) throw new Error(who + " reads the timeframe '" + f + "', which is not declared in the indicator's timeframes list");
+  return f;
+}
 var __state = Object.create(null);
 function __run(IN) {
   if (!__def) throw new Error("the script never called indicator({...})");
+  // ⛔ the declaration in the source is what the host supplied (the stored document's), or the run stops by name
+  __readsSupplied = IN.reads && __hostRead ? IN.reads : null;
+  if (__readsSupplied) {
+    var miss = __syms.filter(function (x) { return (__readsSupplied.symbols || []).indexOf(x) < 0; })
+      .concat(__tfs.filter(function (x) { return (__readsSupplied.timeframes || []).indexOf(x) < 0; }));
+    if (miss.length) throw new Error("UCT-READS-UNDECLARED: the script declares " + miss.join(", ") + ", which this indicator was not saved with");
+  }
   var bars = IN.bars, n = bars.length; __n = n;
   var o = [], h = [], l = [], c = [], v = [], t = [], hl2 = [], hlc3 = [], ohlc4 = [];
   for (var j = 0; j < n; j++) { var b = bars[j]; o[j] = b[0]; h[j] = b[1]; l[j] = b[2]; c[j] = b[3]; v[j] = b[4]; t[j] = b[5]; hl2[j] = (b[1] + b[2]) / 2; hlc3[j] = (b[1] + b[2] + b[3]) / 3; ohlc4[j] = (b[0] + b[1] + b[2] + b[3]) / 4; }
@@ -193,6 +246,16 @@ function __run(IN) {
     data: function (id) {
       if (declaredData.indexOf(id) < 0) throw new Error("bar.data('" + id + "') is not declared in the indicator's data list");
       var col = data[id]; return col ? __num(col[__i]) : null;
+    },
+    symbol: function (key, src, tf) {
+      var k = String(key).trim().toUpperCase();
+      if (__syms.indexOf(k) < 0) throw new Error("bar.symbol('" + k + "') is not declared in the indicator's symbols list");
+      return __readAt(k, __tfOf(tf, "bar.symbol('" + k + "')"), src);
+    },
+    tf: function (code, src) {
+      var f = __tfOf(code, "bar.tf");
+      if (!f) throw new Error("bar.tf needs a timeframe from the indicator's timeframes list");
+      return __readAt("", f, src);
     }
   };
   for (__i = 0; __i < n; __i++) {
@@ -203,7 +266,8 @@ function __run(IN) {
       out[keys[k2]][__i] = typeof val === "boolean" ? (val ? 1 : 0) : __num(val);
     }
   }
-  var meta = { name: String(__def.name || "Indicator"), pane: __def.pane === "price" ? "price" : "own", outputs: {}, inputs: decl, data: declaredData };
+  var meta = { name: String(__def.name || "Indicator"), pane: __def.pane === "price" ? "price" : "own", outputs: {}, inputs: decl, data: declaredData,
+    symbols: __syms, timeframes: __tfs };
   for (var k3 = 0; k3 < keys.length; k3++) { var od = __def.outputs[keys[k3]] || {}; meta.outputs[keys[k3]] = { type: String(od.type || "line"), label: od.label === undefined ? keys[k3] : String(od.label), color: od.color === undefined ? null : String(od.color), position: od.position === undefined ? null : String(od.position), text: od.text === undefined ? null : String(od.text) }; }
   return JSON.stringify({ meta: meta, columns: out });
 }

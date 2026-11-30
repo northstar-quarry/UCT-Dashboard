@@ -10,10 +10,19 @@
 //     computed by `computeFor` as an ordinary formula document reading `sym(<id>, close)`, so the vouch, the
 //     point-in-time placement and every withheld bar are exactly the formula lane's. Those columns are part of the memo
 //     key: a supply that lands later is a new key and the script runs again on the landed values.
+//   * ⭐⭐ (2026-11-30, gap #1) ITS OTHER SYMBOLS AND HIGHER TIMEFRAMES ARE THE FORMULA LANE'S TOO (`readSupply`). The
+//     declaration (`compute.symbols` / `compute.timeframes`, `jsLane/scriptReads.js`) is decided BEFORE the run: refused
+//     as a whole by name (over the fetch budget, a spelling the store cannot hold, a timeframe it does not read), each
+//     symbol's bars decided by `resolveFormulaSymbols` (still loading: the script is computing, never run on a hole; a
+//     settled refusal: every output, by its name). Each read the script then asks for is one ordinary formula document
+//     (`sym('SPY', close)`, `tf(close, 'W')`, `sym('XLK', tf(close, 'W'))`) computed by `computeFor` on these bars, so
+//     its values ARE the formula lane's (alignment by session, the last CLOSED period, never forward-filled).
 //   * ⛔ A FAILED RUN IS NAMED ON EVERY OUTPUT (`withColumnErrors`: `script:syntax`, `script:runtime`, `script:deadline`,
 //     ...), with the sandbox's own message; nothing is drawn from it.
-import { withColumnErrors } from './astColumns.js'
+import { withColumnErrors, columnErrors } from './astColumns.js'
 import { notifyColumnsLanded } from './serverCompute.js'
+import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition } from './jsLane/scriptReads.js'
+import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature } from './otherSymbols.js'
 
 export const SCRIPT_COMPUTING_SENTENCE = 'UCT is running this script on this chart; it is drawn when that finishes'
 export const SCRIPT_SANDBOX_FAILED_GUARD = 'script:sandbox-unavailable'
@@ -66,6 +75,40 @@ function dataColumns(def, bars, ctx, computeFor) {
   return out
 }
 
+/**
+ * ⭐⭐ (2026-11-30, gap #1) The other symbols and higher timeframes a script declared, as the run is handed them:
+ * `{sig: ''}` (it declares none), `{refused: {guard, message}}`, `{pending: true}` (a symbol's bars are not in hand
+ * yet), or `{sig, supply: {symbols, timeframes, read}}` where `read(key)` computes ONE read through the formula lane.
+ */
+export function readSupply(def, bars, ctx, computeFor) {
+  if (!scriptHasReads(def)) return { sig: '' }
+  const whole = scriptReadRefusal(def)
+  if (whole) return { refused: whole }
+  const { symbols, timeframes } = scriptReadsOf(def)
+  const secondary = ctx && ctx.secondary
+  if (symbols.length) {
+    const decision = resolveFormulaSymbols(def, { secondary, framed: !!(ctx && ctx.framed) })
+    const settled = decision.refused.find((r) => !otherSymbolPending(r))
+    if (settled) {
+      const reason = String(settled.reason || '')
+      return { refused: { guard: settled.code,
+        message: /^This indicator/.test(reason) ? reason : `This indicator reads \`${settled.ticker}\`: ${reason}` } }
+    }
+    if (decision.refused.length) return { pending: true }
+  }
+  const sig = `${otherSymbolsSignature(def, secondary, ctx && ctx.tf)}|tf:${(ctx && ctx.tf) || ''}|ext:${ctx && ctx.extended === true ? 1 : 0}`
+  const read = (key) => {
+    const [sym, tf, field] = String(key).split('|')
+    const cols = computeFor(readDefinition(def, sym, tf, field), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
+    const err = columnErrors(cols).v
+    if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${key} could not be computed` }
+    const c = cols.v
+    if (!c || c.length !== bars.length) return { guard: 'script:runtime', message: `the read ${key} could not be computed on this chart` }
+    return { v: Array.from(c, (v) => (Number.isFinite(v) ? v : null)) }
+  }
+  return { sig, supply: { symbols, timeframes, read } }
+}
+
 function errorColumns(def, code, message) {
   const errs = {}
   for (const o of def.outputs || []) if (o && o.key) errs[o.key] = { guard: code, message }
@@ -80,7 +123,11 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
   const source = def && def.compute && typeof def.compute.source === 'string' ? def.compute.source : ''
   const list = Array.isArray(bars) ? bars : []
   const data = dataColumns(def, list, ctx, computeFor)
-  const key = `${def.id}|${hashText(source)}|${barsKey(list)}|${JSON.stringify(inputs || {})}|${columnKey(data)}`
+  // ⭐⭐ (2026-11-30, gap #1) its declared reads: refused or still loading decide the answer before any run
+  const reads = readSupply(def, list, ctx, computeFor)
+  if (reads.refused) return errorColumns(def, reads.refused.guard, reads.refused.message)
+  if (reads.pending) return {}
+  const key = `${def.id}|${hashText(source)}|${barsKey(list)}|${JSON.stringify(inputs || {})}|${columnKey(data)}|${reads.sig}`
   const hit = memo.get(key)
   if (hit && hit.state === 'done') return hit.error ? errorColumns(def, hit.error.code, hit.error.message) : hit.columns
   if (hit) return {}
@@ -94,7 +141,7 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
   }
   const finish = (S) => {
     try {
-      const r = S.run(S.Q, source, { bars: list, inputs: inputs || {}, data })
+      const r = S.run(S.Q, source, { bars: list, inputs: inputs || {}, data, ...(reads.supply ? { reads: reads.supply } : {}) })
       const columns = {}
       for (const o of def.outputs || []) if (o && o.key && r.columns[o.key]) columns[o.key] = r.columns[o.key]
       const missing = (def.outputs || []).filter((o) => o && o.key && !r.columns[o.key])

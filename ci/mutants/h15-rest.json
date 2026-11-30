@@ -6,7 +6,7 @@
    "id": "H15-1",
    "mutant": "two saved indicators the words could mean: the first is picked instead of refused",
    "file": "app/src/agent/capabilities/definitionValue.js",
-   "from": "  if (pick.length > 1) return { ok: false, reason: 'ambiguous', names: pick.map((r) => r.name) }",
+   "from": "  if (pick.length > 1) return { ok: false, reason: 'ambiguous', names: pick.map((r) => r.shown || r.name) }",
    "to": "  if (pick.length > 1) return { ok: true, row: pick[0] }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/agent/agentDefinitionValue.test.js"
   },

@@ -540,6 +540,33 @@ def _ingest(payload: dict) -> dict:
     ffb = payload.get("first_full_bucket_ms")
     seq = int(payload.get("seq") or 1)
     rows = payload.get("rows") or []
+    # ⭐ PR B (2026-11-30 open): (epoch, seq) is applied ONCE. The forwarder re-sends an unacknowledged push byte for
+    # byte; one this process already applied (its answer lost to a timeout) is answered as a duplicate, and one it is
+    # still applying as `in_progress`, so a slow push is never applied twice.
+    key = (epoch, seq)
+    with _lock:
+        # Only a forwarder that re-sends as is (`resend_as_is`): an older one sends NEW rows under an unacknowledged
+        # seq after a failure, and answering those as a duplicate would drop them (a mixed deploy stays safe).
+        if epoch is not None and payload.get("resend_as_is"):
+            done = _state.get("applied")
+            if done is not None and done[0] == epoch and seq <= done[1]:
+                _state["duplicate_pushes"] = _state.get("duplicate_pushes", 0) + 1
+                return {"accepted": 0, "duplicate": True, "epoch_ms": _state["epoch_ms"]}
+            if key in _applying:
+                return {"accepted": 0, "in_progress": True, "epoch_ms": _state["epoch_ms"]}
+        _applying.add(key)
+    try:
+        return _ingest_once(payload, epoch, ffb, seq, rows)
+    finally:
+        with _lock:
+            _applying.discard(key)
+
+
+#: (epoch, seq) pushes being applied right now (a resend of one of them is answered `in_progress`).
+_applying: set = set()
+
+
+def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
     # 1m: validated before the lock (the bulk of its work), applied inside it.
     parsed1 = _parse_m1(payload.get("m1")) if enabled1() else None
     global _restored
@@ -551,7 +578,11 @@ def _ingest(payload: dict) -> dict:
             else:
                 if r is not None:
                     _gaps_from_restored_locked(r)
-                if seq > 1:
+                # A missed start: pushes of this epoch were ACKNOWLEDGED by a process before this one (`acked`; an
+                # older forwarder has none, and its seq was the acknowledged count + 1). A seq gap alone is harmless:
+                # a seq names one payload, and an unacknowledged one never reached a store.
+                missed = int(payload.get("acked") or 0) > 0 if "acked" in payload else seq > 1
+                if missed:
                     _state["resyncs_requested"] += 1
                     return {"accepted": 0, "resync": True, "epoch_ms": _state["epoch_ms"]}
                 _begin_epoch_locked(epoch, ffb)
@@ -615,6 +646,10 @@ def _ingest(payload: dict) -> dict:
                 # Only now (the push's minutes are on disk) may the proof cover them.
                 if payload.get("watermark_ms"):
                     _s1["m1_watermark_ms"] = payload["watermark_ms"]
+    with _lock:
+        if epoch is not None and _state["epoch_ms"] == w_epoch == epoch:
+            done = _state.get("applied")
+            _state["applied"] = (epoch, max(seq, done[1] if done and done[0] == epoch else 0))
     save_checkpoint()
     out = {"accepted": n, "epoch_ms": _state["epoch_ms"]}
     if n1 is not None:

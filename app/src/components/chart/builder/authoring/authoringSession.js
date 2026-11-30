@@ -399,6 +399,15 @@ export function nameFromAssistant(state, envelope, words, gateCtx, keep, keepLab
   return withCreateLabels(named, words, (label, key) => derivedLabels.has(key) && keepLabel(label, { derivedLabel: derivedLabels.get(key) }))
 }
 
+/** The H15 capability's answer to "what does my saved <indicator> say on <TICKER>" (`definition.valueOn`), loaded
+ *  when first asked (the Compass's module: ONE answer path for both doors). */
+async function defaultAnswerSavedValue({ indicator, ticker }) {
+  const { answerValue } = await import('../../../../agent/capabilities/definitionValue')
+  return answerValue({ indicator, ticker })
+}
+/** Said when that answer could not be produced at all (its own refusals are said by it, by name). */
+export const SAVED_VALUE_UNREAD = 'I couldn’t read your saved indicator’s value just now, so no value is stated. Try again in a moment.'
+
 /**
  * THE MODEL HALF OF A TURN — one `/converse` call; the server declares what the turn is
  * (`classifyTurn`). ANSWER / UNSUPPORTED / REFUSED are the assistant's words and nothing
@@ -409,7 +418,7 @@ export function nameFromAssistant(state, envelope, words, gateCtx, keep, keepLab
  * @returns `{ok, entries, state: next|null, changed}` — `changed`: a new revision of the
  *          definition (the preview acknowledgement resets, the "updated" cue fires).
  */
-export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined } = {}) {
+export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null } = {}) {
   const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...(browserRefusal ? { browserRefusal } : {}) })
   // ⭐ STOP (2026-11-16) — the member stopped waiting. Whatever came back (or did not) is
   // NOT read: no reply, no patch, no refusal. Checked on the signal as well as the gate,
@@ -440,6 +449,25 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
         entries: [{ role: 'uct', kind: 'stopped', lines: [STOPPED_LINE, NOTHING_CHANGED] }] }
     }
     return said(settled.verdict.runs, { ...settled.entry, lines: [...settled.entry.lines, ...gaps] }, { script: true, rounds: settled.rounds })
+  }
+  if (turn.outcome === OUTCOMES.ANSWER && res && res.savedValue) {
+    // ⭐ 2026-11-30 — "what does my saved indicator ATR Extension say on NVDA": the door recognised the question and
+    // handed back its two words. The answer is the H15 capability's own (`definitionValue.answerValue`: G11's server
+    // cells for that indicator on that ticker, its refusals by name, its proof line), never a second computation and
+    // never the door's placeholder sentence. Nothing about the working indicator changes.
+    let text
+    try {
+      const out = await (answerSavedValue || defaultAnswerSavedValue)(res.savedValue)
+      text = typeof out === 'string' ? out : String((out && out.text) || '')
+    } catch {
+      text = ''
+    }
+    if (signal && signal.aborted) {
+      return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,
+        entries: [{ role: 'uct', kind: 'stopped', lines: [STOPPED_LINE, NOTHING_CHANGED] }] }
+    }
+    const lines = text.trim() ? text.split('\n').filter((l) => l.trim()) : [SAVED_VALUE_UNREAD]
+    return said(true, { role: 'uct', kind: 'answer', reply: lines.join('\n'), lines: [...lines, ...gaps], savedValue: true })
   }
   if (turn.outcome === OUTCOMES.ANSWER) {
     // ⭐ an answer may OFFER one action (add one of UCT's own built-in indicators): kept on the
