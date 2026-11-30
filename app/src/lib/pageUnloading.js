@@ -13,7 +13,9 @@
 //   - a route change inside the app (pushState / popstate) fires no pagehide and never sets it;
 //   - a genuine network error while the page is shown is not a pagehide either: handled as before;
 //   - (review of #3400) the belt: a pageshow (any) or the page becoming visible clears it.
-// The listener is added when this module first loads (each stream manager imports it), in the capture phase.
+// ⛔ (review of #3400) NO LOAD-TIME EFFECT: importing this module does nothing (a worker graph that imports a stream
+// module must not gain listeners). The capture-phase listeners are added on first use: every stream installs them when
+// it opens its connection (before any pagehide can matter), and isPageUnloading / notifySoon install them too.
 
 let _unloading = false
 let _installed = false
@@ -37,7 +39,7 @@ export function installPageUnloading(target = typeof window !== 'undefined' ? wi
 }
 
 /** True once a non-persisted pagehide was seen: this document is being replaced or closed. */
-export function isPageUnloading() { return _unloading }
+export function isPageUnloading() { installPageUnloading(); return _unloading }
 
 // ─── ⚡ A STREAM'S ERROR TELLS ITS SUBSCRIBERS IN A TASK OF THEIR OWN (2026-11-30, #3400's A/B 46355100045) ──────────────────
 // Chrome aborts a replaced document's streams inside its frame detach BEFORE that document's pagehide (trace: onerror at
@@ -54,6 +56,7 @@ function _flushSoon() {
 }
 /** Run `fn` in a task of its own (a 0 ms timer shared by every caller; the latest `fn` per `key` runs once). */
 export function notifySoon(key, fn) {
+  installPageUnloading()
   _soon.set(key, fn)
   if (_soonTimer == null) _soonTimer = setTimeout(_flushSoon, 0)
 }
@@ -70,4 +73,3 @@ export function __resetPageUnloadingForTests() {
   _soon.clear()
 }
 
-installPageUnloading()

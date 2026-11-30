@@ -31,7 +31,7 @@ import { registerRecoveryStream } from './recoveryRegistry'
 import { serverNow } from './serverClock'
 import { rebuildLeft } from './streamRebuildDelay'
 import { STREAM_RECONNECT_CAP_MS, LIVE_CANDLE_CADENCE_MS, liveCandleCadenceMs } from '../utils/streamStatus'
-import { isPageUnloading, notifySoon } from './pageUnloading'
+import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 
 export const MAX_BARS_PAIRS = 50   // mirror of api/routers/stream.py MAX_BARS_PAIRS
 // ⭐ THE ROWS AHEAD (2026-11-25). A watchlist puts the next 1-2 rows the member is moving towards on this stream
@@ -453,6 +453,7 @@ function _connectBucket(bucket) {
   const wire = [...bucket.pairs].filter(k => !aheadSet.has(k)).map(_wirePair).join(',')
   const aheadParam = aheadSet.size ? `&ahead=${[...aheadSet].map(_wirePair).join(',')}` : ''
   const sessionParam = bucket.session === 'eth' ? '&session=eth' : ''
+  installPageUnloading()   // (review of #3400) the unloading listeners, before this stream can be aborted
   const es = new EventSource(`/api/stream/bars?bars=${wire}${aheadParam}&v=${BARS_STREAM_PROTOCOL}${sessionParam}${resumeParam}`)
   bucket.es = es
   bucket.lastMsg = Date.now()

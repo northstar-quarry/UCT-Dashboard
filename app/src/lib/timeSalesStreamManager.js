@@ -22,7 +22,7 @@
 //   The last unsubscribe closes the stream and forgets the entry.
 
 import { TAS_CAP, fromSnapshot, mergePrints } from '../pages/terminal/panels/timeSalesModel'
-import { isPageUnloading, notifySoon } from './pageUnloading'
+import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 
 export const tasStreamUrl = (sym) => `/api/stream/time-and-sales/${encodeURIComponent(sym)}`
 
@@ -75,6 +75,7 @@ function open(entry) {
   publish(entry, (s) => (s.sym === sym && s.prints.length
     ? { ...s, status: 'reconnecting', reason: null }
     : { status: 'connecting', prints: [], session: null, reason: null, lastAt: null, sym }))
+  installPageUnloading()   // (review of #3400) the unloading listeners, before this stream can be aborted
   const es = new EventSource(tasStreamUrl(sym))
   const conn = { es, heard: false, closed: false }
   entry.conn = conn

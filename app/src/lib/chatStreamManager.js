@@ -12,7 +12,7 @@
 //    (including deleted tombstones), merge by id — laptop-wake loss self-heals.
 //  • chat-tuned reconnect (~1s → 10s) + a reconnecting flag for a subtle pill.
 
-import { isPageUnloading, notifySoon } from './pageUnloading'
+import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 
 const TYPING_TTL = 5000
 const RETRY_MIN = 1000
@@ -220,6 +220,7 @@ function armWatchdog() {
 function open() {
   if (typeof window === 'undefined' || typeof EventSource === 'undefined') return
   const url = `/api/community/chat/stream?channels=${encodeURIComponent(channels.join(','))}`
+  installPageUnloading()   // (review of #3400) the unloading listeners, before this stream can be aborted
   try { es = new EventSource(url, { withCredentials: true }) } catch (_) { return }
   const names = ['connected', 'message', 'message_edited', 'message_deleted', 'reaction',
     'presence', 'typing', 'message_pinned', 'poll_vote', 'idea_in', 'board_activity', 'heartbeat']

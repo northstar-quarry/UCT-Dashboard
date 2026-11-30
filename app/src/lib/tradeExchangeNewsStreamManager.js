@@ -33,7 +33,7 @@
 //   (release_links.py) — patched onto the item with that seq, nothing else moves.
 
 import { applyLinkEvent } from './tradeExchangeNewsReleaseLink'
-import { isPageUnloading, notifySoon } from './pageUnloading'
+import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 
 export const RECENT_URL = '/api/trade-exchange-news/recent'
 export const STREAM_URL = '/api/trade-exchange-news/stream'
@@ -248,6 +248,7 @@ function openStream() {
   }
   const { lastSeq, epoch } = _state
   const qs = epoch ? `?after=${lastSeq}&epoch=${encodeURIComponent(epoch)}` : ''
+  installPageUnloading()   // (review of #3400) the unloading listeners, before this stream can be aborted
   const es = new EventSource(`${STREAM_URL}${qs}`, { withCredentials: true })
   const conn = { es, heard: false, closed: false }
   _conn = conn

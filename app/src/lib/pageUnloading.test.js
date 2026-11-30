@@ -166,3 +166,23 @@ function handlerBodies(src) {
   }
   return out
 }
+
+// (review of #3400) importing lib/pageUnloading.js has no load-time effect (a worker graph importing a stream module
+// gains no listener); the listeners install on first use, and a pagehide after a LATE install still flags
+describe('U8 the install is lazy', () => {
+  it('no listener at import; installed on first use; a later non-persisted pagehide flags, a persisted one does not', async () => {
+    vi.resetModules()
+    const add = vi.spyOn(window, 'addEventListener')
+    const fresh = await import('./pageUnloading')
+    expect(add.mock.calls.filter(([t]) => t === 'pagehide' || t === 'pageshow'), 'a listener at import').toEqual([])
+    expect(fresh.isPageUnloading()).toBe(false)   // the first use installs
+    expect(add.mock.calls.some(([t]) => t === 'pagehide'), 'NON-VACUITY: installed on first use').toBe(true)
+    hide(true)
+    expect(fresh.isPageUnloading(), 'a persisted pagehide after a late install').toBe(false)
+    hide(false)
+    expect(fresh.isPageUnloading(), 'a non-persisted pagehide after a late install').toBe(true)
+    show(true)
+    expect(fresh.isPageUnloading()).toBe(false)
+    add.mockRestore()
+  })
+})

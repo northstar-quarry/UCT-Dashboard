@@ -5,7 +5,7 @@ import { boardHiddenNow, forwardWhileShown, keptCurrentNow, useLayerBoard, while
 import * as realtimeCandle from '../lib/realtimeCandle'
 import * as priceStreamManager from '../lib/priceStreamManager'
 import { STREAM_WATCHDOG_MS, STREAM_WATCHDOG_TICK_MS, STREAM_RECONNECT_CAP_MS } from '../utils/streamStatus'
-import { isPageUnloading, notifySoon } from '../lib/pageUnloading'
+import { installPageUnloading, isPageUnloading, notifySoon } from '../lib/pageUnloading'
 
 /**
  * Real-time price streaming via Server-Sent Events.
@@ -118,6 +118,7 @@ function useLegacyRealtimePrices(tickers = []) {
   const connect = useCallback(() => {
     if (!sorted || esRef.current) return
 
+    installPageUnloading()   // (review of #3400) the unloading listeners, before this stream can be aborted
     const es = new EventSource(`/api/stream/prices?tickers=${sorted}`)
     esRef.current = es
     lastMsgRef.current = Date.now()

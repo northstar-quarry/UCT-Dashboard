@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { isPageUnloading, notifySoon } from "./lib/pageUnloading";
+import { installPageUnloading, isPageUnloading, notifySoon } from "./lib/pageUnloading";
 
 /**
  * useFlowWebSocket — connects to backend /ws/live-flow
@@ -35,6 +35,7 @@ export function useFlowWebSocket() {
       const url = `${proto}//${host}/ws/live-flow`;
 
       setWsStatus("connecting");
+      installPageUnloading();   // (review of #3400) the unloading listeners, before this stream can be aborted
       const ws = new WebSocket(url);
       wsRef.current = ws;
 

@@ -34,7 +34,7 @@ import { getQuotePush, whenQuotePush } from './quotePushGate'
 import {
   STREAM_WATCHDOG_MS, STREAM_WATCHDOG_TICK_MS, STREAM_RECONNECT_CAP_MS, LIVE_UI_CADENCE_MS,
 } from '../utils/streamStatus'
-import { isPageUnloading, notifySoon } from './pageUnloading'
+import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 
 export const MAX_SSE_TICKERS = 50   // mirror of api/routers/stream.py MAX_SSE_TICKERS
 export const REBUILD_DEBOUNCE_MS = 400
@@ -181,6 +181,7 @@ function _connectBucket(bucket) {
   if (typeof EventSource === 'undefined') return  // SSR / non-browser safety
   const resumeParam = bucket.lastEventId
     ? `&last_event_id=${encodeURIComponent(bucket.lastEventId)}` : ''
+  installPageUnloading()   // (review of #3400) the unloading listeners, before this stream can be aborted
   const es = new EventSource(`/api/stream/prices?tickers=${bucket.key}${resumeParam}`)
   bucket.es = es
   bucket.lastMsg = Date.now()
@@ -402,6 +403,7 @@ export function clearPushedQuotes() {
  *  entry point (lib/panelContract.rail.test.js: transports belong to the pools). */
 export function openQuotesEventSource(url) {
   if (typeof EventSource === 'undefined') return null
+  installPageUnloading()   // (review of #3400) the unloading listeners, before this stream can be aborted
   return new EventSource(url)
 }
 
