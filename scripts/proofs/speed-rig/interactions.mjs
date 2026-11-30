@@ -941,17 +941,57 @@ export async function runActs(ctx) {
       const ch=new MessageChannel();ch.port1.onmessage=()=>{const S=window.__sg;if(!S.on)return;if(S.frames.length<600)S.frames.push({t:performance.now(),c:snap()})};
       const loop=()=>{if(window.__sg.on)ch.port2.postMessage(0);requestAnimationFrame(loop)};requestAnimationFrame(loop);return true})()`
     await run(SG_JS)
+    // --scangrid-net=1 (2026-11-30, the lead: which answer lands when a card's rows fall or it goes blank) every bars / hist
+    // request of each press: asked / answered in ms from the press (browser clock), status, and for a JSON answer its rows
+    // (count, first / last time) and history fields
+    const SG_NET = arg('scangrid-net', '') === '1'
+    const sgReq = new Map()
+    let sgOn = false
+    if (SG_NET) {
+      await c.send('Network.enable')
+      c.on((m) => {
+        if (!sgOn) return
+        const p = m.params || {}
+        if (m.method === 'Network.requestWillBeSent' && /\/api\/(bars|hist|bars-history)/.test((p.request || {}).url || '')) sgReq.set(p.requestId, { url: String(p.request.url).replace(/^https?:\/\/[^/]+/, '').slice(0, 200), asked: Date.now() })
+        else if (m.method === 'Network.responseReceived' && sgReq.has(p.requestId)) Object.assign(sgReq.get(p.requestId), { status: p.response.status, mime: p.response.mimeType })
+        else if (m.method === 'Network.loadingFinished' && sgReq.has(p.requestId)) Object.assign(sgReq.get(p.requestId), { done: Date.now(), bytes: p.encodedDataLength })
+      })
+    }
+    const sgTake = async (keyPerf) => {
+      sgOn = false
+      const keyWall = keyPerf == null ? null : await run(`Math.round(performance.timeOrigin+${keyPerf})`)
+      const reqs = []
+      for (const [id, r] of sgReq) {
+        const rel = (t) => (t && keyWall) ? t - keyWall : null
+        const e = { url: r.url, status: r.status ?? null, asked: rel(r.asked), done: rel(r.done), bytes: r.bytes ?? null }
+        if (r.done && /json/.test(r.mime || '')) {
+          try {
+            const b = await c.send('Network.getResponseBody', { requestId: id })
+            const j = JSON.parse(b.base64Encoded ? Buffer.from(b.body, 'base64').toString('utf8') : b.body)
+            const bars = Array.isArray(j.bars) ? j.bars : null
+            const tOf = (x) => (x && typeof x === 'object') ? (x.t ?? x.time ?? null) : null
+            e.body = { rows: bars ? bars.length : null, first: bars && bars.length ? tOf(bars[0]) : null, last: bars && bars.length ? tOf(bars[bars.length - 1]) : null,
+              delta: !!j.delta, history_rev: j.history_rev ?? null, history_changed_from: j.history_changed_from ?? null, complete_through: j.complete_through ?? null }
+          } catch { e.body = null }
+        }
+        reqs.push(e)
+      }
+      sgReq.clear()
+      return reqs.sort((a, b) => (a.asked ?? 0) - (b.asked ?? 0))
+    }
     const presses = N || 8
     for (let p = 0; p < presses; p++) {
       const label = p % 2 === 0 ? 'Weekly' : 'Daily'
       const btn = await elAt('button[aria-pressed]', null, `^${label}$`)
       if (!btn) throw new Error(`scangrid: no ${label} button on the grid's toolbar`)
       await run(`(()=>{const S=window.__sg;S.frames.length=0;S.key=null;S.on=true;return true})()`)
+      if (SG_NET) { sgReq.clear(); sgOn = true }
       await sleep(120)   // frames before the press: each card's pre-press width and view
       await clickAt(btn.x, btn.y)
       await sleep(DW || 3000)
       const got = await run(`(()=>{const S=window.__sg;S.on=false;return {key:S.key,frames:S.frames.slice()}})()`)
-      acts.push({ i: ai++, kind, sub: label === 'Weekly' ? 'D->W' : 'W->D', from: 0, key: got.key, frames: got.frames })
+      const net = SG_NET ? await sgTake(got.key) : undefined
+      acts.push({ i: ai++, kind, sub: label === 'Weekly' ? 'D->W' : 'W->D', from: 0, key: got.key, frames: got.frames, ...(net ? { net } : {}) })
       flush()
       await sleep(800)
     }

@@ -56,7 +56,7 @@ FILL_TOL_S = 4 * 86400   # the view's first bar within 4 days of the deep earlie
 RANGE_DAYS = {'3M': 91, '6M': 182, '1Y': 365, '5Y': 1826}
 FLAGS = ['INVALID', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'WRONG_DIRECTION', 'BLANK', 'GAP', 'PILL', 'JUMP', 'VISIBLE_CHANGE',
          'LEGEND_WRONG', 'NO_PAINT', 'IND_MISSING', 'IND_PARTIAL', 'WRONG_SESSION', 'RANGE_WRONG', 'SUGGEST_MISSING',
-         'SUGGEST_STALE', 'CANVAS_MISFIT', 'ROWS_EMPTY', 'ROWS_WRONG', 'STALE_ON_RETURN', 'CLOSE_MISMATCH', 'MISSED', 'OVER_1S', 'OVER_300MS', 'ALLOC_OVER', 'OVER_40MS']
+         'SUGGEST_STALE', 'CANVAS_MISFIT', 'ROWS_EMPTY', 'ROWS_WRONG', 'STALE_ON_RETURN', 'CLOSE_MISMATCH', 'HISTORY_LOSS', 'MISSED', 'OVER_1S', 'OVER_300MS', 'ALLOC_OVER', 'OVER_40MS']
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -831,7 +831,12 @@ def g_scangrid(a: dict) -> dict:
     for sym, p0 in pre.items():
         if p0.get('ni') is None:
             continue
-        seq = [(f['t'] - key, f['c'][sym]) for f in post_f if sym in f['c'] and f['c'][sym].get('ni') is not None]
+        allseq = [(f['t'] - key, f['c'][sym]) for f in post_f if sym in f['c'] and f['c'][sym].get('ni') is not None]
+        # (2026-11-30, the first A/A) a card whose series is EMPTY (newestIndex -1: the old timeframe's rows gone, the new
+        # one's not yet set) is not painted: it is BLANK for that span, and its first PAINTED frame is the first with rows
+        blank = [t for t, x in allseq if x['ni'] < 0]
+        blank_ms = round(max(blank) - min(blank)) if blank else 0
+        seq = [(t, x) for t, x in allseq if x['ni'] >= 0]
         k0 = next((i for i, (_, x) in enumerate(seq) if x['ni'] != p0['ni']), None)
         if k0 is None:
             cards[sym] = {'case': None, 'painted': False}
@@ -856,7 +861,20 @@ def g_scangrid(a: dict) -> dict:
             prev = x
         if moved_at is not None:
             flags.add('VISIBLE_CHANGE')
-        cards[sym] = {'case': case, 'w0': w0, 'w1': w1, 'first': round(first_t, 1), 'moved': moved_at is not None, 'movedAt': moved_at, 'dl': dl}
+        if blank:
+            flags.add('BLANK')
+        # rows that FALL after the card's first painted frame (a history shrink, even one that comes back: a flicker)
+        lost = None
+        peak = first['ni']
+        for t, x in seq[k0 + 1:]:
+            if x['ni'] < peak - 1 and lost is None:
+                lost = {'at': round(t), 'from': peak + 1, 'to': x['ni'] + 1}
+            peak = max(peak, x['ni'])
+        if lost is not None:
+            lost['recovered'] = seq[-1][1]['ni'] >= peak
+            flags.add('HISTORY_LOSS')
+        cards[sym] = {'case': case, 'w0': w0, 'w1': w1, 'first': round(first_t, 1), 'moved': moved_at is not None, 'movedAt': moved_at, 'dl': dl,
+                      **({'blankMs': round(first_t - min(blank)) if min(blank) < first_t else blank_ms, 'blankFrom': round(min(blank))} if blank else {}), **({'lost': lost} if lost else {})}
     complete = round(max(firsts), 1) if firsts else None
     if not cards:
         flags.add('NO_MOVE')
@@ -1251,6 +1269,20 @@ def self_check() -> None:
     assert 'VISIBLE_CHANGE' in g['flags'] and 'NO_PAINT' in g['flags'] and g['complete'] == 30.0, g
     calm = g_scangrid({**sg, 'frames': [sg['frames'][0], sg['frames'][1], sgf(1060, {'AAA': {'w': 300, 'lr': [0, 20], 'ni': 19}, 'BBB': {'w': 300, 'lr': [0, 20], 'ni': 19}, 'CCC': {'w': 300, 'lr': [0, 20], 'ni': 19}})]})
     assert 'VISIBLE_CHANGE' not in calm['flags'] and 'NO_PAINT' not in calm['flags'] and calm['complete'] == 60.0, calm
+    # (2026-11-30) an EMPTY series after the press is BLANK, never the first painted frame; rows that fall and come back
+    # are HISTORY_LOSS (recovered)
+    bl = g_scangrid({'i': 1, 'kind': 'scangrid', 'sub': 'D->W', 'key': 1000.0, 'frames': [
+        sgf(990, {'AAA': {'w': 300, 'lr': [400, 540], 'ni': 533}}),
+        sgf(1185, {'AAA': {'w': 300, 'lr': [400, 540], 'ni': -1}}),
+        sgf(1800, {'AAA': {'w': 300, 'lr': [-11, 124], 'ni': 112}})]})
+    assert bl['cards']['AAA']['first'] == 800 and not bl['cards']['AAA']['moved'] and bl['cards']['AAA']['blankMs'] == 615, bl['cards']['AAA']
+    assert 'BLANK' in bl['flags'] and 'VISIBLE_CHANGE' not in bl['flags'], bl['flags']
+    fl = g_scangrid({'i': 2, 'kind': 'scangrid', 'sub': 'D->W', 'key': 1000.0, 'frames': [
+        sgf(990, {'AAA': {'w': 300, 'lr': [2750, 2890], 'ni': 2879}}),
+        sgf(1368, {'AAA': {'w': 300, 'lr': [475, 611], 'ni': 598}}),
+        sgf(1693, {'AAA': {'w': 300, 'lr': [176, 312], 'ni': 299}}),
+        sgf(1943, {'AAA': {'w': 300, 'lr': [475, 611], 'ni': 598}})]})
+    assert 'HISTORY_LOSS' in fl['flags'] and fl['cards']['AAA']['lost'] == {'at': 693, 'from': 599, 'to': 300, 'recovered': True}, fl['cards']['AAA']
     print('grade_acts self-check: ok (pan gap/jump, wheel direction/limit, range, legend, indicators, session, search, list switch, layout, resize, background return, first open, popup, live ticks)')
 
 
