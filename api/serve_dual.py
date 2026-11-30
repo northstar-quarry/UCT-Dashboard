@@ -197,6 +197,83 @@ def run_supervised(server, socks, n: int, signalled: list) -> None:
     sup.run()
 
 
+# ── the jobs process (stage 1 of the jobs move-out, api/services/jobs_split.py): dark unless WEB_JOBS_PROCESS=1 ─────
+#: Seconds the jobs child gets between its SIGTERM and a kill. It is sent at the FIRST shutdown signal, so this runs
+#: INSIDE the workers' graceful drain (web_roles.GRACEFUL_SHUTDOWN_S) and adds nothing to the serial shutdown budget
+#: tests/test_web_drain_503.py sums against drainingSeconds.
+JOBS_STOP_S = 10.0
+#: Restart backoff after a jobs child exits on its own, and how many quick exits in a row before it stops trying (the
+#: moved tasks then stay off until the next deploy, loudly; WEB_JOBS_MOVED unset returns them to the leader).
+JOBS_BACKOFF_S = (5.0, 15.0, 60.0)
+JOBS_MAX_QUICK_EXITS = 5
+JOBS_QUICK_S = 60.0
+
+
+def _jobs_entry() -> None:
+    from api import jobs_main
+    sys.exit(jobs_main.run())
+
+
+class JobsSupervisor:
+    """One jobs child: started, restarted with backoff, and stopped at the first shutdown signal (never after)."""
+
+    def __init__(self, signalled: list, ctx=None):
+        import multiprocessing
+        self.signalled = signalled
+        self.ctx = ctx or multiprocessing.get_context("spawn")
+        self.proc = None
+        self.starts = 0
+        self.gave_up = False
+        self._done = threading.Event()
+        self._thread = threading.Thread(target=self._loop, name="web-jobs-supervisor", daemon=True)
+
+    def start(self) -> "JobsSupervisor":
+        self._thread.start()
+        return self
+
+    def _loop(self) -> None:
+        quick = 0
+        while not self.signalled and not self._done.is_set():
+            self.proc = self.ctx.Process(target=_jobs_entry, name="web-jobs")
+            t0 = time.monotonic()
+            self.proc.start()
+            self.starts += 1
+            while self.proc.is_alive() and not self.signalled and not self._done.is_set():
+                self.proc.join(0.5)
+            if self.signalled or self._done.is_set():
+                break
+            quick = quick + 1 if time.monotonic() - t0 < JOBS_QUICK_S else 0
+            if quick >= JOBS_MAX_QUICK_EXITS:
+                self.gave_up = True
+                print(f"[serve-dual] the jobs process exited {quick} times in a row: not restarting it; its tasks are "
+                      "OFF until the next deploy (unset WEB_JOBS_MOVED to return them to the leader)",
+                      file=sys.stderr, flush=True)
+                return
+            wait = JOBS_BACKOFF_S[min(quick, len(JOBS_BACKOFF_S)) - 1] if quick else JOBS_BACKOFF_S[0]
+            self._done.wait(wait)
+        self.stop(JOBS_STOP_S)
+
+    def stop(self, timeout: float) -> None:
+        self._done.set()
+        p = self.proc
+        if p is None or not p.is_alive():
+            return
+        p.terminate()
+        p.join(timeout)
+        if p.is_alive():
+            p.kill()
+            p.join(1.0)
+
+
+def start_jobs_supervisor(signalled: list):
+    """The jobs process's supervisor, or None (and nothing started) unless WEB_JOBS_PROCESS=1 names movable tasks."""
+    from api.services import jobs_split
+    if not jobs_split.moved():
+        return None
+    print(f"[serve-dual] jobs process ON for {jobs_split.moved()}", file=sys.stderr, flush=True)
+    return JobsSupervisor(signalled).start()
+
+
 def main() -> None:
     import uvicorn
 
@@ -208,11 +285,14 @@ def main() -> None:
     families = "+".join("ipv6" if s.family == socket.AF_INET6 else "ipv4" for s in socks)
     print(f"[serve-dual] listening on port {port} ({families})", file=sys.stderr, flush=True)
     signalled: list = []
+    jobs = start_jobs_supervisor(signalled)     # None unless WEB_JOBS_PROCESS=1 (stage 1: dark)
     n = workers()
     if n > 1:
         # ⛔ A FRESH Server, never the instance wrapped below: the supervisor pickles its target into each spawned
         # child, and a nested function on the instance cannot be pickled.
         run_supervised(uvicorn.Server(build_config()), socks, n, signalled)
+        if jobs is not None:
+            jobs.stop(0.0)                        # already signalled at the first shutdown signal; never waits here
         exit_after_shutdown(0, signalled_at=signalled[0] if signalled else None)
         return
     server = uvicorn.Server(build_config())
@@ -228,6 +308,8 @@ def main() -> None:
 
     server.handle_exit = _timed_handle_exit
     server.run(sockets=socks)
+    if jobs is not None:
+        jobs.stop(0.0)
     # run() has returned, so the lifespan shutdown is over (snapshot saved, scheduler
     # stopped). If run() raised instead, the exception propagates as before: no hard exit
     # from a shutdown that may not have finished.
