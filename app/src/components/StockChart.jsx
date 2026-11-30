@@ -1979,7 +1979,7 @@ import {
 } from './chart/engine/displayTarget'
 import { parsePaneOfTarget, parseSource, sourceInputsOf, symbolsNeeded } from './chart/engine/sourceRef'
 import { readsVendorPrefix, setIndexHistoryNote } from './chart/engine/indexHistoryNotice'
-import { chromePlan, capturedPriceRange, viewLockFractions, joinedAutoscaleExtent, lookbackPlacementSettled, LOOKBACK_REVEAL_MAX_MS } from './chart/chromeGeometry'
+import { chromePlan, capturedPriceRange, viewLockFractions, joinedAutoscaleExtent, lookbackPlacementSettled, volumeLegendPlaced, LOOKBACK_REVEAL_MAX_MS } from './chart/chromeGeometry'
 import { healViewLocksOnce, healViewLocksV2Once, axisDoubleClickLock } from './chart/viewLockHeal'
 import { LIBRARY_HIDDEN_IDS } from './chart/discoveryCatalog'
 import { useSecondarySources, useOtherSymbolExchanges, useLowerTfSources } from './chart/engine/useSecondarySources'
@@ -18902,6 +18902,7 @@ function StockChartBody({
     // will keep -- see `lookbackPlacementSettled`. `rbSeen*` times each bar NODE, so a remount (a
     // symbol flip) waits again, and the time limit can never leave it hidden.
     let rbSeenNode = null, rbSeenAt = 0
+    let vlSeenNode = null, vlSeenAt = 0
     const revealRangeBar = (rb) => { if (!rb.hasAttribute('data-placed')) rb.setAttribute('data-placed', '') }
     // ⭐ ADAPTIVE, NOT EVERY FRAME FOREVER (2026-11-10, measured). This loop used to re-arm
     // requestAnimationFrame unconditionally: ~44 runs a second per chart, each forcing style and
@@ -19024,6 +19025,12 @@ function StockChartBody({
             // pane immediately under Price, which is the shipped default shape.
             const top = plan.volumeLegendTop
             if (top !== lastTop || vl !== lastVl) { lastTop = top; lastVl = vl; vl.style.top = `${top}px` }
+            // ⭐ (2026-11-29, zero shifts: rig 46308953737 saw it paint at its CSS fallback and jump 92 px up) shown only
+            // once it sits at the volume pane's top, i.e. the volume pane exists WITH a height (the lookback bar's rule,
+            // `.volLegend:not([data-placed])`), or once `LOOKBACK_REVEAL_MAX_MS` has passed for this node
+            if (vl !== vlSeenNode) { vlSeenNode = vl; vlSeenAt = performance.now() }
+            if (!vl.hasAttribute('data-placed') && (volumeLegendPlaced(paneHeights, indexOfSeries(volumeSeriesRef))
+              || performance.now() - vlSeenAt > LOOKBACK_REVEAL_MAX_MS)) vl.setAttribute('data-placed', '')
           }
           // …and every oscillator pane's own readout, by the same rule and in the
           // same frame, so the whole stack of labels slides with one divider drag.
