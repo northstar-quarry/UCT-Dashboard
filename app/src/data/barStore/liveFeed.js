@@ -418,6 +418,14 @@ export function createLiveFeed({
       }
     },
     isStreamLive,
+    /** ⭐ (2026-11-29, the early-paint rule: earlyPaint.js) Will the push feed apply `key`'s forming bar in `session`: the
+     *  feed is on in this build and carries the key (an intraday key, no window; an extended 1h+ view is not judged here,
+     *  as prefetch edgeSettled does not judge it). Says nothing about whether it is delivering yet. */
+    pushes(key, session) {
+      const p = parseKey(key)
+      if (!p || p.window || !isIntradayTf(p.tf) || !stream?.subscribe || !pushEnabled()) return false
+      return !(streamSession(p, session) === 'eth' && Number(p.tf) >= 60)
+    },
     /** Since when (ms) the push stream has delivered `key` without a break (lib/barsStreamManager `liveSince`), or null:
      *  not delivering, push off, or not an intraday key. prefetch._bucketsBehind: a copy the stream kept current through a
      *  bucket roll is as current as the chart on screen. */
