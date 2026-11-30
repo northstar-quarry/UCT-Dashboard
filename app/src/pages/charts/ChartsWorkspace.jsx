@@ -209,6 +209,8 @@ const DEFAULT_LAYOUT = {
 // off for now. The feature itself stays (handleFloatWidget, FloatingWidget, the header's
 // button): flip this back to true to offer it again.
 const FLOAT_BUTTON_ON = false
+// A widget's tab keys (./widgetTabs.js): absent on a tab-less widget, never stored as null (the Agent board writer drops a null)
+const WIDGET_TAB_KEYS = ['wtabs', 'activeWtab', 'wtabOrder', 'mainTabName']
 
 const STARTER_LAYOUT = {
   widgets: [
@@ -4470,7 +4472,15 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       if (p.remove?.length) userRemovedRef.current = true
       setLayout(prev => {
         const widgets = prev.widgets.filter(w => !(p.remove || []).includes(w.id))
-          .map(w => (p.set?.[w.id] ? { ...w, ...p.set[w.id] } : w))
+          .map(w => {
+            const d = p.set?.[w.id]
+            if (!d) return w
+            const n = { ...w, ...d }
+            // a widget-tab key set to null (an Agent Undo putting back tabs the widget never had) is dropped, not stored
+            // as null — as closeWidgetTab / renameWidgetTab leave a tab-less widget — so the widget is byte-for-byte what it was
+            for (const k of WIDGET_TAB_KEYS) if (k in d && d[k] == null) delete n[k]
+            return n
+          })
         for (const r of p.restore || []) if (!widgets.some(w => w.id === r.id)) widgets.push(r)
         const next = { ...prev, widgets: clampWidgetsToRows(widgets) }
         if ('layoutTheme' in p) { if (p.layoutTheme == null) delete next.layoutTheme; else next.layoutTheme = p.layoutTheme }
