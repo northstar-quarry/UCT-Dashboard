@@ -548,3 +548,32 @@ def test_F5_a_symbol_is_reseeded_for_the_next_session():
     h.now = et_ms(2026, 11, 11, 9, 35)
     assert h.bb.ensure_seeded("X") is True
     assert calls == ["X", "X"]
+
+
+# ── (2026-11-29, early paint on #3364) every frame says whether its symbol is SEEDED ─────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_frames_say_seeded_only_after_a_seed_is_applied():
+    b0 = et_ms(*DAY, 10, 30)
+    seed = [{"t": b0 + i * MIN, "o": 30.0, "h": 30.5, "l": 29.5, "c": 30.2, "v": 1000} for i in range(3)]
+    h = Harness(seed_fetcher=lambda sym: list(seed))
+    q = h.sub("X", "60")
+    h.bb.push_aggregate("X", {"t": b0 + 3 * MIN + 2000, "p": 31.0, "s": 10, "c": [0]}, "T")
+    before = (await drain(q))[-1]
+    assert before["seeded"] is False          # "since subscribe" only
+    h.now = b0 + 3 * MIN + 5000
+    assert h.bb.ensure_seeded("X") is True
+    after = (await drain(q))[-1]
+    assert after["seeded"] is True and after["bar"]["o"] == 30.0
+
+
+@pytest.mark.asyncio
+async def test_a_failed_seed_leaves_frames_unseeded():
+    def boom(sym):
+        raise RuntimeError("vendor down")
+    h = Harness(seed_fetcher=boom)
+    q = h.sub("X", "5")
+    assert h.bb.ensure_seeded("X") is False   # the fetch failed: an empty seed, the retry gate armed
+    h.bb.push_aggregate("X", {"t": et_ms(*DAY, 11, 2, 5), "p": 5.0, "s": 1, "c": [0]}, "T")
+    msgs = await drain(q)
+    assert msgs and all(m["seeded"] is False for m in msgs)

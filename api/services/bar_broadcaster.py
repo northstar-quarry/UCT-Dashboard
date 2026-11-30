@@ -257,6 +257,10 @@ class BarBroadcaster:
         # subscribed overnight is re-seeded for the next session (F5).
         self._seeded: dict[str, int] = {}
         self._seed_failed_at: dict[str, int] = {}   # sym -> clock ms of the last empty/failed seed
+        # sym -> ET session day a seed was APPLIED for (bars folded in, or coverage closed). (2026-11-29, early paint
+        # on #3364) every frame says whether its symbol is seeded (`seeded`): an unseeded or failed-seed symbol outside
+        # coverage mode emits buckets built only "since subscribe", and a client must not take them as the bucket.
+        self._seed_ok: dict[str, int] = {}
         self._seed_retry_ms: int = 60_000
         # ⭐ COVERAGE (owner 2026-11-23: "the current candle should be completely accurate as if
         # they were already watching it. It should not change."). sym -> clock ms from which the
@@ -297,7 +301,9 @@ class BarBroadcaster:
             if snap is not None:
                 # Put under the lock (we are on the queue's own loop): anything the
                 # WS thread derives later is queued behind it, never ahead of it.
-                self._safe_put(q, self._msg(sym, k, snap))
+                msg = self._msg(sym, k, snap)
+                msg["seeded"] = self._seeded_now(sym)
+                self._safe_put(q, msg)
         if not had_any:
             try:
                 self._on_first_subscribe(sym)
@@ -389,6 +395,7 @@ class BarBroadcaster:
         self._hwm.pop(sym, None)
         self._pruned_at.pop(sym, None)
         self._seeded.pop(sym, None)
+        self._seed_ok.pop(sym, None)
         self._cover_from.pop(sym, None)
         self._gap.pop(sym, None)
         self._t_floor.pop(sym, None)
@@ -597,6 +604,7 @@ class BarBroadcaster:
         su = sym.upper()
         with self._lock:
             self._seeded.pop(su, None)
+            self._seed_ok.pop(su, None)
             if forget_failure:
                 self._seed_failed_at.pop(su, None)
 
@@ -654,6 +662,7 @@ class BarBroadcaster:
         _seed_fail_total += 1
         with self._lock:
             self._seeded.pop(su, None)
+            self._seed_ok.pop(su, None)
             self._seed_failed_at[su] = self._clock_ms()
 
     def trades_flowing(self, sym: str) -> bool:
@@ -772,6 +781,7 @@ class BarBroadcaster:
                     st.seeded = True
                 self._cover_from.pop(su, None)
                 self._gap.pop(su, None)
+                self._seed_ok[su] = self._session_day()
                 touched.append(m0)
                 work = self._mark_dirty(su, touched, prev_hwm, force=True)
                 closed = True
@@ -787,6 +797,7 @@ class BarBroadcaster:
             _seed_fail_total += 1
             with self._lock:
                 self._seeded.pop(su, None)   # allow a retry (after _seed_retry_ms)
+                self._seed_ok.pop(su, None)  # a failed seed: frames are "since subscribe" only
                 self._seed_failed_at[su] = self._clock_ms()
             return False
         fetched_at = self._clock_ms()
@@ -809,6 +820,7 @@ class BarBroadcaster:
             # F2: emit only each key's CURRENT bucket. The seeded history is
             # already on the client (REST); replaying ~3h of buckets into a
             # 64-slot queue only overflowed it.
+            self._seed_ok[su] = self._session_day()
             work = self._mark_dirty(su, [self._hwm[su]], prev_hwm, force=True)
         _seed_total += 1
         self._run_flushes(su, work)
@@ -1048,12 +1060,25 @@ class BarBroadcaster:
             msg["session"] = sess
         return msg
 
+    def is_seeded(self, sym: str) -> bool:
+        """Public (takes the lock): the `seeded` a frame of `sym` would carry now (stream-ingest stamps it on the bars it
+        sends the edge, which relays it on the frame)."""
+        with self._lock:
+            return self._seeded_now(sym.upper())
+
+    def _seeded_now(self, sym: str) -> bool:
+        """(caller holds _lock) Is every bucket this symbol emits whole: a seed was applied for this session, or the
+        symbol is in coverage mode (whose _derive never emits a bucket it cannot vouch for)?"""
+        return sym in self._cover_from or self._seed_ok.get(sym) == self._session_day()
+
     def _dispatch(self, sym: str, k: str, bars: list, pairs: list) -> None:
         global _bars_emitted_total, _last_emit_at, _final_emits_total
         if not bars or not pairs:
             return
+        seeded = self._seeded_now(sym)
         for bar in bars:
             msg = self._msg(sym, k, dict(bar))
+            msg["seeded"] = seeded
             # ⭐ BAR CONTRACT `rev` (docs/architecture/bar-contract.md): a hybrid-logical-
             # clock MILLISECOND revision per (sym, key) — max(prev + 1, now_ms), assigned
             # here under the lock in dispatch order, so it strictly increases for every

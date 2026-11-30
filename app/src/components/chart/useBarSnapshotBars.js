@@ -32,7 +32,7 @@ import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
 import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf, devWrittenStale, edgeSettled } from '../../data/barStore/prefetch'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
-import { earlyPaintArmed, earlyPaintRefusal } from '../../data/barStore/earlyPaint'
+import { earlyPaintArmed, earlyPaintRefusal, liveTailDelivered } from '../../data/barStore/earlyPaint'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix } from '../../data/barStore/types'
 import { isNativeTf, fetchTf, resampleSpec } from './timeframes'
@@ -290,12 +290,17 @@ export function useBarSnapshotBars({
   const _earlyPaintedRef = useRef(null)
   const _earlyCandidate = _earlyArmed && !!snap && !snap.restSeen && !!all?.length && _intradayLike && !_hasOverride
     && !replayCutoff && !!key && !_onScreenSrcRef.current && !_shownTfRef?.current && _earlyPaintedRef.current !== _earlyView
+  // eslint-disable-next-line react-hooks/purity
+  const _earlyNow = _earlyCandidate ? serverNow() : 0
   const _earlyRefusal = _earlyCandidate ? earlyPaintRefusal(snap, {
     extended: !!showExtended,
-    // eslint-disable-next-line react-hooks/purity
-    nowMs: serverNow(),
+    nowMs: _earlyNow,
     pushes: !!store.live?.pushes?.(key, _session),
-    delivered: store.live?.pushState?.(key, _session) != null,
+    delivered: liveTailDelivered(snap, {
+      delivering: store.live?.pushState?.(key, _session) != null,
+      frame: store.live?.mergedFrame?.(key) ?? null,
+      nowMs: _earlyNow,
+    }),
     formingStampMs: _formingStampMs(store, key),
     custom: _isCustomTf,
     deviceThrough: store.persist?.deviceThroughOf?.(key) ?? null,

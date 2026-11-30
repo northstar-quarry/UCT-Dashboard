@@ -388,7 +388,7 @@ def _opaque_obj(x, what: str) -> dict:
 
 def _bar(x, final: bool, what: str = "bar") -> dict:
     b = _dict(x, what)
-    _exact_fields(b, ("t", "o", "h", "l", "c", "v"), ("final", "trade_ts"), what)
+    _exact_fields(b, ("t", "o", "h", "l", "c", "v"), ("final", "trade_ts", "seeded"), what)
     _int(b["t"], f"{what}.t")
     for f in ("o", "h", "l", "c"):
         _num(b[f], f"{what}.{f}")
@@ -400,6 +400,12 @@ def _bar(x, final: bool, what: str = "bar") -> dict:
     out = {k: b[k] for k in ("t", "o", "h", "l", "c", "v")}
     if b.get("trade_ts") is not None:
         out["trade_ts"] = b["trade_ts"]
+    # (2026-11-29, early paint on #3364) whether the bar's symbol was SEEDED when it was derived (BarBroadcaster
+    # `seeded`): rides the bar on the wire, and frame_for lifts it to the frame
+    if "seeded" in b:
+        if not isinstance(b["seeded"], bool):
+            _bad(f"{what}.seeded must be a bool")
+        out["seeded"] = b["seeded"]
     return out
 
 
@@ -1286,11 +1292,15 @@ def frame_for(sym: str, key: str, bar: Mapping, final: bool, rev: int) -> dict:
     consumer may depend on JSON key order."""
     tf, sess = KEY_SPEC[key]
     full = {**bar, "final": bool(final)}
+    # (early paint, #3364) `seeded` is the frame's, not the bar's: an older ingest that sends none is UNKNOWN, read as
+    # not seeded (a client then never takes the frame for the whole bucket)
+    seeded = full.pop("seeded", False) is True
     out_bar = {k: full[k] for k in _BAR_KEY_ORDER if k in full}
     out_bar.update({k: v for k, v in full.items() if k not in out_bar})
     msg = {"sym": sym, "tf": tf, "bar": out_bar}
     if tf == "60":
         msg["session"] = sess
+    msg["seeded"] = seeded
     msg["rev"] = rev
     return msg
 

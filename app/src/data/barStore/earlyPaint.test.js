@@ -16,7 +16,7 @@
 //      not delivering it yet: refused; control: delivered, or a forming row taken within TAIL_LAG_WINDOW_MS: allowed
 //   F3 a custom timeframe view: left out (refused)
 import { describe, it, expect } from 'vitest'
-import { earlyPaintRefusal, EARLY_PAINT_REFUSAL as R } from './earlyPaint'
+import { earlyPaintRefusal, liveTailDelivered, EARLY_PAINT_REFUSAL as R } from './earlyPaint'
 import { reduce, initialState } from './reducer'
 import { ACTION, keyOf } from './types'
 
@@ -150,5 +150,24 @@ describe('review of #3364', () => {
     const s = saved([...DAY(17), ...DAY(WED)], { completeThrough: et(WED, 16, 0) })
     expect(earlyPaintRefusal(s, { nowMs: ms(et(WED, 18, 0)) })).toBeNull()
     expect(earlyPaintRefusal(s, { nowMs: ms(et(WED, 18, 0)), custom: true })).toBe(R.CUSTOM_TF)
+  })
+})
+
+describe('review of #3364, F2(i): the live tail DELIVERED the forming bar', () => {
+  const now = ms(et(WED, 10, 30, 20))
+  const s = saved([...DAY(17), ...rows5(et(WED, 9, 30), et(WED, 10, 30))], { completeThrough: et(WED, 10, 30) })
+  it('a merged SEEDED frame of the forming bucket, the feed delivering: delivered', () => {
+    expect(liveTailDelivered(s, { delivering: true, frame: { t: et(WED, 10, 30), seeded: true }, nowMs: now })).toBe(true)
+  })
+  it('the same frame NOT seeded (its seed failed): not delivered, and the copy is refused', () => {
+    const frame = { t: et(WED, 10, 30), seeded: false }
+    expect(liveTailDelivered(s, { delivering: true, frame, nowMs: now })).toBe(false)
+    const delivered = liveTailDelivered(s, { delivering: true, frame, nowMs: now })
+    expect(earlyPaintRefusal(s, { nowMs: now, pushes: true, delivered })).toBe(R.UNPROVEN_BUCKET)
+  })
+  it('no frame merged yet, a frame of an earlier bucket, or the feed not delivering: not delivered', () => {
+    expect(liveTailDelivered(s, { delivering: true, frame: null, nowMs: now })).toBe(false)
+    expect(liveTailDelivered(s, { delivering: true, frame: { t: et(WED, 10, 25), seeded: true }, nowMs: now })).toBe(false)
+    expect(liveTailDelivered(s, { delivering: false, frame: { t: et(WED, 10, 30), seeded: true }, nowMs: now })).toBe(false)
   })
 })

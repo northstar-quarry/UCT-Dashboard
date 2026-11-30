@@ -108,6 +108,15 @@ export function earlyPaintRefusal(s, {
   return freshForming ? null : EARLY_PAINT_REFUSAL.UNPROVEN_BUCKET
 }
 
+/** (b)(i), review of #3364: has the live tail DELIVERED the forming bar? The feed is delivering this key without a break
+ *  (`delivering`: store.live.pushState != null), AND a developing frame of the FORMING bucket has been merged into the
+ *  key's developing bar (`frame`: store.live.mergedFrame), AND the server said that frame's symbol was SEEDED (a failed
+ *  or missing seed leaves frames built only "since subscribe": bar_broadcaster `seeded`). Pure. */
+export function liveTailDelivered(s, { delivering = false, frame = null, nowMs } = {}) {
+  if (!delivering || !frame || frame.seeded !== true || !s) return false
+  return frame.t === bucketOf(Math.floor(nowMs / 1000), s)
+}
+
 /** Is the rule armed (with the board snapshot)? */
 export function earlyPaintArmed() {
   try { return boardSnapshotEnabled() } catch { return false }

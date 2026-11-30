@@ -250,9 +250,21 @@ export function createLiveFeed({
     try { return !!stream.getStatus(p.sym, streamTf(p), streamSession(p, session))?.delivering } catch { return false }
   }
 
+  // ⭐ (2026-11-29, early paint on #3364) key -> { t (unix s), seeded } of the newest DEVELOPING frame that was actually
+  // MERGED into the key's developing bar (read back from the store after the dispatch, never assumed from arrival:
+  // barsStreamManager sets `liveSince` on a frame's ARRIVAL, before its coalesced dispatch). `seeded`: the server's word
+  // that the frame is the whole bucket to date (BarBroadcaster `seeded`; absent: not).
+  const merged = new Map()
   function _dispatchFrame(key, data) {
     const final = data?.final === true || data?.bar?.final === true
     registry.dispatch(key, { type: final ? ACTION.PUSH_FINAL : ACTION.PUSH_BAR, key, event: data })
+    if (final) return
+    try {
+      const b = data?.bar
+      const t = finite(data?.t_s) ? data.t_s : (b && finite(Number(b.t)) ? Math.floor(Number(b.t) / 1000) : null)
+      const dev = registry.getSnapshot(key)?.developing
+      if (t != null && dev && dev.t === t) merged.set(key, { t, seeded: data.seeded === true })
+    } catch { /* bookkeeping only */ }
   }
 
   /** The live-price feed's cumulative day volume for `sym` (or null). */
@@ -415,9 +427,12 @@ export function createLiveFeed({
         if (--a.refs > 0) return
         for (const f of a.off) { try { f?.() } catch { /* ignore */ } }
         attached.delete(key)
+        if (!pushOnly.has(key)) merged.delete(key)
       }
     },
     isStreamLive,
+    /** (early paint, #3364) The newest developing frame MERGED into `key`'s developing bar: { t, seeded }, or null. */
+    mergedFrame(key) { return merged.get(key) ?? null },
     /** ⭐ (2026-11-29, the early-paint rule: earlyPaint.js) Will the push feed apply `key`'s forming bar in `session`: the
      *  feed is on in this build and carries the key (an intraday key, no window; an extended 1h+ view is not judged here,
      *  as prefetch edgeSettled does not judge it). Says nothing about whether it is delivering yet. */

@@ -113,6 +113,19 @@ const FRESH_5 = () => {
   return { rows: [...yday(5), ...rows(5, et(9, 30), et(10, 0)), { t: et(10, 0), ...d }], through: et(10, 4), formingT: et(10, 0) }
 }
 
+/** The live tail has DELIVERED the forming bucket `t` before the chart mounts (a row the member had ahead on the push
+ *  stream: store.watchLive): the feed is delivering the pair, and a developing frame of `t` (seeded or not) is merged. */
+async function deliverBefore(w, stream, t, seeded) {
+  await joinDevice(w, 5)                                                  // the row's saved copy is in the store (its warm)
+  w.store.watchLive(K(5))
+  stream.st.live.set(`${SYM}:5`, et(9, 30) * 1000)
+  const d = px(t)
+  await act(async () => {
+    stream.emit(SYM, '5', { sym: SYM, tf: '5', t_s: t, bar: { t: t * 1000, ...d, final: false }, rev: 1, seeded })
+    await vi.advanceTimersByTimeAsync(5)
+  })
+}
+
 describe('step 2: a saved copy is a first frame only when provably complete', () => {
   it('EH1 session, push off: not painted before the answer; the answer paints once', async () => {
     vi.setSystemTime(et(10, 4, 30) * 1000)
@@ -137,8 +150,8 @@ describe('step 2: a saved copy is a first frame only when provably complete', ()
   it('EH2 session, push on: painted before the answer, and the forming bar is applied by the live tail', async () => {
     vi.setSystemTime(et(10, 4, 30) * 1000)
     const stream = fakeStream()
-    stream.st.live.set(`${SYM}:5`, et(9, 30) * 1000)                    // the feed has delivered this key since the open
     const w = world({ 5: FRESH_5() }, { stream, pushEnabled: () => true })
+    await deliverBefore(w, stream, et(10, 0), true)                      // a SEEDED frame of the forming bucket, merged
     const paint = vi.fn()
     const p = params({ _storeDevPaintRef: { current: paint } })
     const h = await mount(p)
@@ -148,7 +161,7 @@ describe('step 2: a saved copy is a first frame only when provably complete', ()
     vi.setSystemTime(et(10, 4, 50) * 1000)
     paint.mockClear()
     await act(async () => {
-      stream.emit(SYM, '5', { sym: SYM, tf: '5', t_s: et(10, 0), bar: { t: et(10, 0) * 1000, o: d.o, h: d.h + 0.1, l: d.l, c: d.c + 0.05, v: d.v + 200, final: false }, rev: 1 })
+      stream.emit(SYM, '5', { sym: SYM, tf: '5', t_s: et(10, 0), bar: { t: et(10, 0) * 1000, o: d.o, h: d.h + 0.1, l: d.l, c: d.c + 0.05, v: d.v + 200, final: false }, rev: 2, seeded: true })
       await vi.advanceTimersByTimeAsync(50)
     })
     // the channel itself painted it (no re-render of the chart: a developing-only change)
@@ -161,8 +174,8 @@ describe('step 2: a saved copy is a first frame only when provably complete', ()
   it('EH5 a first frame proven and shown keeps its last candle when the bucket rolls before the answer', async () => {
     vi.setSystemTime(et(10, 4, 30) * 1000)
     const stream = fakeStream()
-    stream.st.live.set(`${SYM}:5`, et(9, 30) * 1000)
     const w = world({ 5: FRESH_5() }, { stream, pushEnabled: () => true })
+    await deliverBefore(w, stream, et(10, 0), true)
     const p = params()
     const h = await mount(p)
     const shown = h.result.current.bars
@@ -184,17 +197,30 @@ describe('step 2: a saved copy is a first frame only when provably complete', ()
     expect(h.result.current.bars?.length).toBeGreaterThan(0)
   })
 
-  it('EH-N13 (b) proven while PROVISIONAL (a thin name: rows end 09:55, the device stamped through the roll): painted with its last candle, and a re-render after the first paint still paints whole', async () => {
-    vi.setSystemTime(et(10, 30, 20) * 1000)
+  it('EH-SEED (review of #3364, F2(i)) delivered, but the server said the frame is NOT seeded (its seed failed): not painted before the answer', async () => {
+    vi.setSystemTime(et(10, 4, 30) * 1000)
     const stream = fakeStream()
-    stream.st.live.set(`${SYM}:5`, et(9, 30) * 1000)
-    const all = [...yday(5), ...rows(5, et(9, 30), et(10, 0))]
-    const w = world({ 5: { rows: all, through: et(10, 30, 15) } }, { stream, pushEnabled: () => true })
+    const w = world({ 5: FRESH_5() }, { stream, pushEnabled: () => true })
+    await deliverBefore(w, stream, et(10, 0), false)
+    expect(w.store.live.mergedFrame(K(5))).toEqual({ t: et(10, 0), seeded: false })   // merged, and unseeded
+    const p = params()
+    const h = await mount(p)
+    expect(h.result.current.bars).toBeNull()
+    await answered(w, h, p)
+    expect(h.result.current.bars?.length).toBeGreaterThan(0)
+  })
+
+  it('EH-N13 proven while PROVISIONAL (a thin name, closed: rows end 15:00, the device stamped through the 16:00 close): painted with its last candle, and a re-render after the first paint still paints whole', async () => {
+    // (in session, a proven first frame now always holds a current forming bar (F2: a merged seeded frame, or a fresh
+    // forming row), so its status reads context; the PROVISIONAL proven frame is the thin name's, judged by its rows)
+    vi.setSystemTime(et(18, 0) * 1000)
+    const all = [...yday(5), ...rows(5, et(9, 30), et(15, 0))]
+    const w = world({ 5: { rows: all, through: et(16, 0) } })
     const p = params()
     const h = await mount(p)
     expect(w.store.peek(K(5)).status).toBe('provisional')
     expect(h.result.current.bars?.length).toBe(all.length)                 // never the stale context minus its last candle
-    expect(h.result.current.bars.at(-1).t).toBe(et(9, 55))
+    expect(h.result.current.bars.at(-1).t).toBe(et(14, 55))
     // the chart now has a frame on screen (StockChart writes these refs after painting): the sticky disjunct paints it
     p._shownTfRef = { current: { sym: SYM, tf: '5' } }
     p._onScreenSrcRef.current = { sym: SYM, tf: '5', ext: false, bars: h.result.current.bars }

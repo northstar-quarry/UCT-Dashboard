@@ -309,9 +309,11 @@ class IngestRuntime:
         for sym, key in added:
             tf, sess = fp.KEY_SPEC[key]
             held = sym in self._seed_hold and self._holding(sym)
+            seeded = self.bc.is_seeded(sym)
             for bar in self.bc.snapshot_bars(sym, tf, sess, lookback_ms=self.lookback_ms):
                 if held and not bar.get("final"):
                     continue                  # partial: the seed's _reoffer sends it
+                bar = {**bar, "seeded": seeded}   # (early paint, #3364) the frame's seed state rides the bar
                 if buf.offer_bar(sym, key, bar, bool(bar.get("final"))) is fp.Offer.STALLED:
                     return
                 self.counters["snapshot_bars"] += 1
@@ -367,7 +369,7 @@ class IngestRuntime:
         tf = msg["tf"]
         key = "60e" if (tf == "60" and msg.get("session") == "eth") else tf
         sym = msg["sym"]
-        bar = msg["bar"]
+        bar = {**msg["bar"], "seeded": msg.get("seeded") is True}   # (early paint, #3364) relayed: feed_protocol.frame_for
         targets = self._key_routes.get((sym, key))
         if not targets:
             self.counters["bars_unrouted"] += 1
@@ -641,7 +643,8 @@ class IngestRuntime:
             if not targets:
                 continue
             tf, sess = fp.KEY_SPEC[key]
-            bars = self.bc.snapshot_bars(s, tf, sess, lookback_ms=self.lookback_ms)
+            seeded = self.bc.is_seeded(s)
+            bars = [{**b, "seeded": seeded} for b in self.bc.snapshot_bars(s, tf, sess, lookback_ms=self.lookback_ms)]
             for client in targets:
                 for bar in bars:
                     if client.buffer.offer_bar(s, key, bar, bool(bar.get("final"))) is fp.Offer.STALLED:

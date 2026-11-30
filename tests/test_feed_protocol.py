@@ -868,7 +868,9 @@ def test_relay_frames_semantically_equal_to_bar_broadcaster_dispatch():
         bar = _bar(r, r.randint(0, 5) * 60_000)
         final = r.random() < 0.4
         b._dispatch(sym, key, [_derive_order(bar, final)], pairs)
-        for f in fp.relay_bars([fp.BarUpdate(sym, key, bar, final)], lf, rc, clock[0]):
+        # (early paint, #3364) the frame's seed state rides the bar on the wire (stream-ingest stamps it)
+        wire = {**bar, "seeded": b.is_seeded(sym)}
+        for f in fp.relay_bars([fp.BarUpdate(sym, key, wire, final)], lf, rc, clock[0]):
             for name, v2 in (("legacy", False), ("v2", True)):
                 if fp.LegacyFilter.deliver(f.legacy_ok, v2):
                     mine[name].append(orjson.loads(orjson.dumps(f.msg)))
@@ -986,3 +988,18 @@ def test_no_runtime_module_imports_feed_protocol():
             if "feed_protocol" in text and rel not in FEED_PROTOCOL_IMPORTERS:
                 offenders.append(rel)
     assert offenders == []
+
+
+
+def test_relay_lifts_seeded_to_the_frame_and_an_unstamped_bar_reads_unseeded():
+    """(2026-11-29, early paint on #3364) `seeded` rides the bar on the wire and is the FRAME's on the way out; a bar
+    from an ingest that stamps none is unknown, read as not seeded."""
+    bar = {"t": 0, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}
+    f = fp.frame_for("AAPL", "5", {**bar, "seeded": True}, False, 9)
+    assert f["seeded"] is True and "seeded" not in f["bar"]
+    assert fp.frame_for("AAPL", "5", bar, False, 9)["seeded"] is False
+    with pytest.raises(fp.ProtocolError):
+        fp._bar({**bar, "seeded": "yes"}, False)
+    # the wire keeps it: what stream-ingest offers is what the edge relays
+    assert fp._bar({**bar, "seeded": True}, False)["seeded"] is True
+    assert "seeded" not in fp._bar(bar, False)
