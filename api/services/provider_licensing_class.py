@@ -334,6 +334,33 @@ _TABLE: dict[tuple[str, str], LicensingClassEntry] = {
         "A", "SEC EDGAR filings processed by AI inside the product: public domain (US Government work; register T-83, "
              "class A for every use). " + AI_SCOPE, "T-83",
     ),
+    # ⭐⭐ E106 Part I2 (2026-11-30): the macro series a formula reads (`pine_financial_econ`), each the register's own
+    # row. Scope: member display (a formula on the member's own chart); AI use and external publication stay their own
+    # rows. FRED / ALFRED have NO row on purpose (RED, never a source: `econ/licensing.py`), nor does ICE BofA (the
+    # high-yield spread: proprietary, unlicensed); both fall to `_DEFAULT` and the catalogue refuses them by name.
+    ("us_treasury", "par_yields"): LicensingClassEntry(
+        "A", "Daily Treasury Par Yield Curve Rates from the Treasury's own XML feed (api/services/treasury_yields.py): US "
+             "Government work (17 U.S.C. 105), the data.gov record gives CC0 (register T-95). Scope: member display; "
+             "AI use and external publication are their own rows.", "T-95",
+    ),
+    ("bls", "economic"): LicensingClassEntry(
+        "A", "BLS series through UCT's economic data service (api/services/econ, CPI and the Employment Situation): US "
+             "Government work, public domain (17 U.S.C. 105; the econ registry's Phase 0 clearance GREEN / cleared, "
+             "source line 'Source: U.S. Bureau of Labor Statistics') (register T-106). Scope: member display; AI use and "
+             "external publication are their own rows.", "T-106",
+    ),
+    ("dol", "economic"): LicensingClassEntry(
+        "A", "DOL weekly unemployment insurance claims through UCT's economic data service (api/services/econ): US "
+             "Government work, public domain (17 U.S.C. 105; the econ registry's Phase 0 clearance GREEN / cleared) "
+             "(register T-106). Scope: member display; AI use and external publication are their own rows.", "T-106",
+    ),
+    ("nyfed", "reference_rates"): LicensingClassEntry(
+        "LA", "The New York Fed's reference rates (the effective federal funds rate) through UCT's economic data service "
+              "(api/services/econ): not a federal work; the New York Fed's Terms of Use license business use including "
+              "storing, copying and distributing, with its reference-rate notice required (the econ registry's Phase 0 "
+              "clearance GREEN / cleared, notice_required) (register T-106). Scope: member display; AI use and external "
+              "publication are their own rows.", "T-106",
+    ),
 }
 
 _DEFAULT = LicensingClassEntry(

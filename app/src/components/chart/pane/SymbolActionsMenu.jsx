@@ -9,8 +9,21 @@ import { createPortal } from 'react-dom'
 // positioned `fixed`, because the header is overflow-hidden. Its CONTENT stays mounted while
 // closed (just hidden): the View Holdings control owns the holdings panel it opens (and the
 // UCT Agent's holdings door), so unmounting it on close would close that panel too.
-export default function SymbolActionsMenu({ children, styles, themeVars = null, label = 'More for this symbol' }) {
-  const [open, setOpen] = useState(false)
+//
+// ⭐ (2026-11-30, zero shifts: the cold tfBar +26 px) THE SLOT IS ALWAYS THERE. The caret used to mount only once the
+// symbol was known to have actions (its leveraged family and the ETF list are fetched), 1.3-2.6 s after the first paint
+// on a cold profile, pushing the timeframe strip 26 px right on every cold open (diag 46357584759). `inert`: the caret
+// keeps its exact box but is invisible, disabled, out of the tab order and hidden from assistive tech, with no menu.
+export default function SymbolActionsMenu({ children, styles, themeVars = null, label = 'More for this symbol', inert = false }) {
+  const [openState, setOpen] = useState(false)
+  // an inert slot can hold no open menu (actions gone, or never known), and (review of #3413, N1) going inert CLOSES it:
+  // the menu does not reopen when actions come back (state adjusted in render, React's pattern for a prop change)
+  const [wasInert, setWasInert] = useState(inert)
+  if (wasInert !== inert) {
+    setWasInert(inert)
+    if (inert && openState) setOpen(false)
+  }
+  const open = openState && !inert
   const [pos, setPos] = useState(null)
   const [target, setTarget] = useState(null)
   const btnRef = useRef(null)
@@ -58,18 +71,23 @@ export default function SymbolActionsMenu({ children, styles, themeVars = null, 
         ref={setBtn}
         type="button"
         className={`${styles.symbolActionsCaret} charts-no-drag`}
-        aria-haspopup="true"
-        aria-expanded={open}
-        aria-label={label}
-        title={label}
-        data-guide="chart.symbolActions"
-        onClick={() => setOpen((o) => !o)}
+        aria-haspopup={inert ? undefined : 'true'}
+        aria-expanded={inert ? undefined : open}
+        aria-label={inert ? undefined : label}
+        aria-hidden={inert ? 'true' : undefined}
+        title={inert ? undefined : label}
+        disabled={inert}
+        tabIndex={inert ? -1 : undefined}
+        data-inert={inert ? '' : undefined}
+        style={inert ? { visibility: 'hidden' } : undefined}
+        data-guide={inert ? undefined : 'chart.symbolActions'}
+        onClick={inert ? undefined : () => setOpen((o) => !o)}
       >
         <svg width="10" height="7" viewBox="0 0 10 6" aria-hidden="true">
           <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
-      {target && createPortal(
+      {target && !inert && createPortal(
         <div
           data-symbol-actions-menu=""
           className={styles.symbolActionsMenu}

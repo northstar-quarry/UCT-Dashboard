@@ -1,6 +1,6 @@
 """The OUTERMOST middleware of web in several processes (`api/services/web_roles.py`).
 
-  * role "solo" (WEB_WORKERS unset / 1): `await self.app(...)`, nothing else. No header, no lookup.
+  * role "solo" (WEB_WORKERS unset / 1): `await self.app(...)` inside `guard_drain` only. No header, no lookup.
   * role "leader": the request is served here; the answer carries `X-Web-Served-By: leader-<pid>`.
   * role "follower": a GET/HEAD whose ROUTE TEMPLATE is in `FOLLOWER_ROUTES` is served here (`follower-<pid>`).
     ⚠️ GET is not read-only: a few listed handlers write SQLite (the prefs heal CAS), safe under WAL.
@@ -8,6 +8,12 @@
     header but the hop-by-hop ones, the body as it arrives) and the leader's answer is streamed back, SSE included.
     Nothing inside this process sees it: not the rate-limit policy, not auth, not a handler. FAIL CLOSED: a route
     nobody proved safe on a follower is the leader's, so it is answered exactly as the single process answers it.
+
+⭐ A DEPLOY DRAIN ANSWERS 503, NEVER 500 (2026-11-30: a member's POST /api/auth/login and sign-out got 500 in the
+07:02Z swap). uvicorn CANCELS what is still running when its graceful-shutdown timeout ends, and answers a cancelled
+request that had not started its response with a 500. `guard_drain` (every request served in this process, every
+role) and `proxy_to_leader` (a hand-off cancelled before the leader's answer started) answer the same retryable 503
+instead, shielded, then let the cancellation go on. A response already started is never started twice.
 
 The leader unreachable = 503 + Retry-After: 2, WITHOUT `X-UCT-App` (`api/app_response_stamp.py`), so the SPA and the
 site Worker treat it as the gateway failure it is and ride through it, never as the app's own answer.
@@ -171,7 +177,7 @@ class WebRoleMiddleware:
             return
         role = web_roles.role()
         if role == "solo":
-            await self.app(scope, receive, send)
+            await guard_drain(self.app, scope, receive, send)
             return
         if role == "follower" and not follower_serves(self.route_app or scope.get("app"), scope.get("method", ""),
                                                       scope.get("path", "")):
@@ -185,7 +191,7 @@ class WebRoleMiddleware:
                 message["headers"] = [*message.get("headers", ()), (SERVED_BY, tag)]
             await send(message)
 
-        await self.app(scope, receive, send_tagged)
+        await guard_drain(self.app, scope, receive, send_tagged)
 
 
 async def _shed(send, why: str) -> None:
@@ -196,8 +202,58 @@ async def _shed(send, why: str) -> None:
     await send({"type": "http.response.body", "body": body, "more_body": False})
 
 
+async def _shed_shielded(send, why: str) -> None:
+    """The 503, sent from a task that is being cancelled: shielded, so a second cancel cannot cut it in half; a
+    client that has gone away (or a send that fails) ends it quietly."""
+    try:
+        await asyncio.shield(_shed(send, why))
+    except BaseException:                                   # noqa: BLE001 - nothing more can be told to this client
+        pass
+
+
+async def guard_drain(app, scope, receive, send, why: str = "draining") -> None:
+    """Run `app`; when the server CANCELS it (uvicorn's graceful-shutdown timeout) before it started its response,
+    answer 503 + Retry-After: 2 + no-store instead of uvicorn's 500, then re-raise the cancellation."""
+    started = False
+
+    async def tracked(message):
+        nonlocal started
+        if message.get("type") == "http.response.start":
+            started = True
+        await send(message)
+
+    try:
+        await app(scope, receive, tracked)
+    except asyncio.CancelledError:
+        if not started:
+            _log.warning("[web-roles] %s %s cancelled before its answer started (shutdown drain): 503",
+                         scope.get("method", ""), scope.get("path", ""))
+            await _shed_shielded(send, why)
+        raise
+
+
 async def proxy_to_leader(scope, receive, send, port: int | None = None) -> None:
-    """Stream this request to the leader's loopback port and its answer back. Never raises to the server."""
+    """Stream this request to the leader's loopback port and its answer back. Never raises to the server, except
+    the server's own cancellation, which first answers a retryable 503 when the answer had not started."""
+    disconnected = asyncio.Event()
+    started = False
+
+    async def tracked(message):
+        nonlocal started
+        if message.get("type") == "http.response.start":
+            started = True
+        await send(message)
+
+    try:
+        await _hand_off(scope, receive, tracked, port, disconnected)
+    except asyncio.CancelledError:
+        if not started and not disconnected.is_set():
+            _log.warning("[web-follower] hand-off cancelled before the leader's answer started (shutdown drain): 503")
+            await _shed_shielded(send, "draining")
+        raise
+
+
+async def _hand_off(scope, receive, send, port, disconnected: asyncio.Event) -> None:
     import httpx
     port = web_roles.LEADER_PORT if port is None else port
     raw_path = scope.get("raw_path") or scope.get("path", "/").encode()
@@ -211,7 +267,6 @@ async def proxy_to_leader(scope, receive, send, port: int | None = None) -> None
     has_body = any(k.lower() == b"content-length" and v.strip() not in (b"", b"0") for k, v in headers)
     has_body = has_body or any(k.lower() == b"transfer-encoding" for k, _ in scope.get("headers", ()))
     body_done = asyncio.Event()
-    disconnected = asyncio.Event()
 
     async def body():
         while True:

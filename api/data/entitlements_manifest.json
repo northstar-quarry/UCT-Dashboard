@@ -135,6 +135,7 @@
         "api/routers/patterns.py",
         "api/routers/perf_beacon.py",
         "api/routers/pine_runtime_telemetry.py",
+        "api/routers/pine_tv_verdict.py",
         "api/routers/rare_preview.py",
         "api/routers/request_timing.py",
         "api/routers/research.py",

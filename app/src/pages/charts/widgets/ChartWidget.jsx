@@ -1164,6 +1164,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                 )}
               </>
             ) : null,
+            // (2026-11-30, zero shifts) the ▾'s place is the chart widget's whether this symbol has actions or not
+            symbolActionsSlot: !!widgetChrome,
             identityDragClass: widgetChrome?.dragHandleClass ?? null,
             /* Chart tab strip — renders only once ≥1 extra tab exists, so a
                single-chart widget is visually unchanged. Each tab is an

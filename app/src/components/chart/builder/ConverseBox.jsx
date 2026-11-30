@@ -33,7 +33,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   newAuthoringState, openAuthoringState, applyTurn, undo, readback, isDirty, PATCH_CONTRACT,
 } from './authoring'
-import { converseTurn, transcriptSnippets, distinctNotUnderstood } from './authoring/converseClient'
+import { converseTurn, transcriptSnippets, distinctNotUnderstood, dataGapLines } from './authoring/converseClient'
 import MessageLength from './authoring/MessageLength'
 import { classifyTurn, OUTCOMES } from './authoring/turnOutcome'
 import { settleScript, checkScript, scriptNeedsFixing } from './authoring/scriptAnswer'
@@ -410,6 +410,9 @@ export default function ConverseBox({
       const gaps = [
         ...distinctNotUnderstood(res).map((n) => `Not understood: "${n.clause || n.text || ''}" — ${n.reason || ''}`),
         ...((res && res.unavailable) || []).map((n) => `Not available: ${n.column || n.name || ''} — ${n.reason || ''}`),
+        // ⭐⭐ H3 — data a formula cannot read, named by the door, with the public series UCT already reads and the
+        // data request it filed (`definition_conversation.with_data_gap`)
+        ...dataGapLines(res),
       ]
       if (turn.outcome === OUTCOMES.ANSWER) {
         say({ role: 'uct', kind: 'answer', reply: turn.reply, lines: [turn.reply, ...gaps] })
