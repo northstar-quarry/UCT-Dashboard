@@ -1,0 +1,195 @@
+"""The intraday split heal's ROW planner and universe driver (2026-11-29). Synthetic stores; invented prices.
+
+  E3  compounded splits, three eras (x20, x4, adjusted: SSG's shape) all end on the vendor's basis;
+  M   a 60/40 mixed day with stream-only rows on BOTH bases: each row scaled by its own factor, an adjusted
+      stream-only row never double-scaled;
+  I   a raw island between two junctions (SNDK 15m's shape) is scaled, the rows on either side untouched;
+  S   a spike-repaired row keeps its own values, scaled (never replaced by the vendor's);
+  A   a small factor beside 1 that the daily band cannot separate refuses the series ("ambiguous", small_factor);
+  D   derived tiers (5m and 15m judged independently) agree after the heal;
+  W   the write is the heal's: history_rev moves, adj_basis stamped, the undo restores; the driver writes only an
+      approved digest and skips a plan that changed.
+"""
+from __future__ import annotations
+
+import random
+from datetime import datetime
+
+import pytest
+
+from api.services import bars_sqlite as bs
+from api.services import split_heal_driver as drv
+from api.services import split_heal_rows as shr
+from tests.test_intraday_split_heal_basis import (  # noqa: F401 -- `store` is a fixture used by name
+    ET, _grid, _rows, _sessions, _truth, store)
+
+
+def _day(t):
+    return datetime.fromtimestamp(t, ET).date().isoformat()
+
+
+def _scaled(b, f):
+    return {"t": b["t"], "o": b["o"] * f, "h": b["h"] * f, "l": b["l"] * f, "c": b["c"] * f, "v": int(round(b["v"] / f))}
+
+
+def _daily_band(truth):
+    out = {}
+    for b in truth:
+        d = _day(b["t"])
+        h, l = out.get(d, (0.0, 1e18))
+        out[d] = (max(h, b["h"]), min(l, b["l"]))
+    return out
+
+
+def _vendor(truth, drop=()):
+    by = {b["t"]: b["c"] for b in truth if b["t"] not in drop}
+    return lambda frm, to: {t: c for t, c in by.items() if frm <= _day(t) <= to}
+
+
+def _plan(tk, tf, events, truth, drop=()):
+    return shr.plan_rows(tk, tf, events, vendor=_vendor(truth, drop), daily=_daily_band(truth), take=lambda: None)
+
+
+def _apply(tk, tf, p):
+    return bs.apply_split_basis(tk, {tf: {"rev": p["rev"], "adj_events": p["adj_events"], "rescale": p["rescale"]}})
+
+
+def _closes(tk, tf):
+    return {r[0]: r[4] for r in _rows(tk, tf)}
+
+
+def _on_truth(tk, tf, truth, tol=1e-9):
+    got = _closes(tk, tf)
+    return all(abs(got[b["t"]] / b["c"] - 1) <= tol for b in truth)
+
+
+def test_E3_three_eras_compounded_all_end_on_the_vendors_basis(store):
+    days = _sessions(30)
+    truth = _truth(random.Random(7), _grid("5", days))
+    ex1, ex2 = days[10].isoformat(), days[20].isoformat()
+    events = [(ex1, 0.2), (ex2, 0.25)]
+    era = lambda d: 0.05 if d < days[5].isoformat() else (0.25 if d < days[15].isoformat() else 1.0)
+    bs.put_bars("SSG", "5", [_scaled(b, era(_day(b["t"]))) for b in truth])
+    p = _plan("SSG", "5", events, truth)
+    assert p["status"] == "ok" and p["ambiguous"] == 0 and p["unjudged"] == 0
+    assert set(p["by_factor"]) == {"0.05", "0.25", "1"}
+    assert len(p["rescale"]) == 2                                    # one span per raw era
+    _apply("SSG", "5", p)
+    assert _on_truth("SSG", "5", truth)
+    assert bs.series_meta("SSG", "5")["adj_basis"] == p["adj_basis"] is not None
+
+
+def test_M_a_mixed_day_with_stream_only_rows_on_both_bases(store):
+    days = _sessions(12)
+    truth = _truth(random.Random(11), _grid("5", days))
+    ex = days[8].isoformat()
+    mixed = [b for b in truth if _day(b["t"]) == days[6].isoformat()]
+    raw_t = {b["t"] for i, b in enumerate(mixed) if i % 5 < 3}      # 60% of the day raw, 40% already adjusted
+    stream_only = {b["t"] for i, b in enumerate(mixed) if i % 2}     # half the day's keys the vendor does not hold
+    assert raw_t & stream_only and (stream_only - raw_t)              # stream-only rows on BOTH bases
+    stored = [_scaled(b, 2.0) if (_day(b["t"]) < days[6].isoformat() or b["t"] in raw_t) else b for b in truth]
+    bs.put_bars("MIX", "5", stored)
+    p = _plan("MIX", "5", [(ex, 2.0)], truth, drop=stream_only)
+    assert p["status"] == "ok" and p["by_judge"]["band"] == len(stream_only)
+    _apply("MIX", "5", p)
+    assert _on_truth("MIX", "5", truth)                               # nothing double-scaled, nothing left raw
+
+
+def test_I_a_raw_island_between_two_junctions(store):
+    days = _sessions(30)
+    truth = _truth(random.Random(5), _grid("15", days))
+    lo, hi = days[6].isoformat(), days[18].isoformat()
+    stored = [_scaled(b, 8.0) if lo <= _day(b["t"]) < hi else b for b in truth]
+    bs.put_bars("ISL", "15", stored)
+    p = _plan("ISL", "15", [(days[25].isoformat(), 8.0)], truth)
+    assert p["status"] == "ok" and len(p["rescale"]) == 1
+    span = p["rescale"][0]
+    assert _day(span[0]) == lo and _day(span[1] - 1) < hi and span[2] == 8.0
+    _apply("ISL", "15", p)
+    assert _on_truth("ISL", "15", truth)
+
+
+def test_S_a_spike_repaired_row_is_scaled_not_replaced(store):
+    days = _sessions(12)
+    truth = _truth(random.Random(3), _grid("5", days))
+    k = truth[100]["t"]
+    stored = [_scaled(b, 2.0) for b in truth if _day(b["t"]) < days[8].isoformat()] + \
+             [b for b in truth if _day(b["t"]) >= days[8].isoformat()]
+    stored = [dict(b, h=b["h"] * 1.003) if b["t"] == k else b for b in stored]     # its own repaired high
+    bs.put_bars("SPK", "5", stored)
+    before = {r[0]: r for r in _rows("SPK", "5")}[k]
+    p = _plan("SPK", "5", [(days[8].isoformat(), 2.0)], truth)
+    _apply("SPK", "5", p)
+    after = {r[0]: r for r in _rows("SPK", "5")}[k]
+    assert after[2] == pytest.approx(before[2] / 2.0, rel=1e-12)    # its own high, scaled
+    assert after[2] != pytest.approx(truth[100]["h"], rel=1e-6)     # not the vendor's value
+
+
+def test_A_a_small_factor_the_band_cannot_separate_refuses_and_is_listed(store):
+    days = _sessions(12)
+    truth = _truth(random.Random(9), _grid("5", days))
+    bs.put_bars("DIV", "5", [_scaled(b, 1.05) if _day(b["t"]) < days[8].isoformat() else b for b in truth])
+    p = _plan("DIV", "5", [(days[8].isoformat(), 1.05)], truth, drop={b["t"] for b in truth})   # all stream-only
+    assert p["status"] == "ambiguous" and p["small_factor"] and p["rescale"] == [] and "digest" not in p
+
+
+def test_D_derived_tiers_agree_after_the_heal(store):
+    days = _sessions(20)
+    t5 = _truth(random.Random(21), _grid("5", days))
+    t15 = [dict(t5[i], h=max(b["h"] for b in t5[i:i + 3]), l=min(b["l"] for b in t5[i:i + 3]), c=t5[i + 2]["c"])
+           for i in range(0, len(t5) - 2, 3)]
+    lo = days[4].isoformat()
+    for tf, tr in (("5", t5), ("15", t15)):
+        bs.put_bars("DRV", tf, [_scaled(b, 4.0) if _day(b["t"]) >= lo and _day(b["t"]) < days[15].isoformat() else b
+                                for b in tr])
+        _apply("DRV", tf, _plan("DRV", tf, [(days[15].isoformat(), 4.0)], tr))
+    c5, c15 = _closes("DRV", "5"), _closes("DRV", "15")
+    for b in t15:
+        assert c15[b["t"]] == pytest.approx(c5[b["t"] + 600], rel=1e-9)   # the 15m close is its last 5m close
+
+
+def test_W_the_write_is_the_heals_and_the_driver_writes_only_an_approved_digest(store, monkeypatch):
+    days = _sessions(12)
+    truth = _truth(random.Random(13), _grid("5", days))
+    ex = days[8].isoformat()
+    raw = [_scaled(b, 2.0) if _day(b["t"]) < days[3].isoformat() else b for b in truth]
+    bs.put_bars("DRW", "5", raw)
+    monkeypatch.setattr(drv, "_held_tfs", lambda s: ["5"])
+    monkeypatch.setattr(drv.bars_api_roles if hasattr(drv, "bars_api_roles") else __import__(
+        "api.services.bars_api_roles", fromlist=["x"]), "leader_only", lambda *a, **k: None)
+    rows_planner = lambda s, tf, ev, max_rows: _plan(s, tf, ev, truth)
+    one = lambda s: drv.plan_symbol(s, events=[(ex, 2.0)], rows_planner=rows_planner)
+    planned = drv.plan(symbols=["DRW"], plan_one=one)
+    ent = planned["symbols"][0]["tfs"]["5"]
+    assert ent["planner"] == "rows" and ent["status"] == "ok" and ent["digest"]
+    assert _closes("DRW", "5") == {r[0]: r[4] for r in _rows("DRW", "5")}            # the plan wrote nothing
+    h0 = bs.series_meta("DRW", "5")["history_rev"]
+    out = drv.run(["DRW"], ["0000000000000000"], plan_one=one)                        # not approved
+    assert out["written"] == [] and _closes("DRW", "5")[truth[0]["t"]] == pytest.approx(truth[0]["c"] * 2.0)
+    out = drv.run(["DRW"], [ent["digest"]], plan_one=one)
+    assert len(out["written"]) == 1 and _on_truth("DRW", "5", truth)
+    meta = bs.series_meta("DRW", "5")
+    assert meta["history_rev"] != h0 and meta["adj_basis"] == ent["adj_basis"] is not None
+    undo = bs.undo_split_basis("DRW", "5")
+    assert undo["status"] == "reverted"
+    assert _closes("DRW", "5")[truth[0]["t"]] == pytest.approx(truth[0]["c"] * 2.0, rel=1e-12)
+
+
+def test_A2_a_factor_inside_the_vendor_tolerance_of_1_is_ambiguous_even_with_the_vendors_rows(store):
+    days = _sessions(12)
+    truth = _truth(random.Random(17), _grid("5", days))
+    bs.put_bars("TNY", "5", [_scaled(b, 1.008) if _day(b["t"]) < days[8].isoformat() else b for b in truth])
+    p = _plan("TNY", "5", [(days[8].isoformat(), 1.008)], truth)
+    assert p["status"] == "ambiguous" and p["by_judge"]["band"] == 0 and p["rescale"] == []
+
+
+def test_U_rows_no_judge_can_place_refuse_the_series_unjudged(store):
+    """Stream-only rows outside every band (a bad print stretch): never guessed, the series is refused."""
+    days = _sessions(12)
+    truth = _truth(random.Random(19), _grid("5", days))
+    odd = {b["t"] for b in truth[:40]}
+    stored = [_scaled(b, 5.0) if b["t"] in odd else _scaled(b, 2.0) if _day(b["t"]) < days[8].isoformat() else b
+              for b in truth]
+    bs.put_bars("UNJ", "5", stored)
+    p = _plan("UNJ", "5", [(days[8].isoformat(), 2.0)], truth, drop=odd)
+    assert p["status"] == "unjudged" and p["unjudged"] == 40 and p["rescale"] == []
