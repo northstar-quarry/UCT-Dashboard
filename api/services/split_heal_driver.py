@@ -70,7 +70,7 @@ def _events(sym: str) -> list:
     return _ab.adjudicable_events(list(meta.get("splits") or []))
 
 
-def plan_symbol(sym: str, *, events=None, rows_planner=None) -> dict:
+def plan_symbol(sym: str, *, events=None, rows_planner=None, today: Optional[date] = None) -> dict:
     """READ-ONLY: per held tf, the plan and its status."""
     from api.services import intraday_split_heal as ish
     from api.services import split_heal_rows as shr
@@ -78,6 +78,13 @@ def plan_symbol(sym: str, *, events=None, rows_planner=None) -> dict:
     sym = sym.upper()
     events = events if events is not None else _events(sym)
     out = {"sym": sym, "events": events, "tfs": {}}
+    today = (today or datetime.now(_ET).date()).isoformat()
+    if any(str(d) > today for d, _r in events):
+        # ⛔ A split not yet executed (the heal's declared pad admits it): the vendor's adjusted rows are not on that
+        # basis yet, so a factor matched against it would stamp a basis that does not exist. Planned after its date.
+        for tf in _held_tfs(sym):
+            out["tfs"][tf] = {"status": "split-pending", "planner": None, "rows_scaled": 0}
+        return out
     for tf in _held_tfs(sym):
         p = ish.plan_series(sym, tf, events)
         if p.get("empty"):

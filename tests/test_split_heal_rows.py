@@ -265,3 +265,12 @@ def test_W2_a_raced_series_is_replanned_and_retried_once(store, monkeypatch):
         return bs.apply_split_basis(sym, plans)
     out = drv.run(["RCE"], [dig], plan_one=one, apply=racing)
     assert len(calls) == 2 and len(out["written"]) == 1 and _on_truth("RCE", "5", truth[:-1])
+
+
+def test_P_a_symbol_with_a_split_not_yet_executed_is_split_pending_never_planned(store, monkeypatch):
+    days = _sessions(12)
+    truth = _truth(random.Random(37), _grid("5", days))
+    bs.put_bars("PND", "5", truth)
+    monkeypatch.setattr(drv, "_held_tfs", lambda s: ["5"])
+    p = drv.plan_symbol("PND", events=[(days[4].isoformat(), 2.0), (days[11].isoformat(), 2.0)], today=days[10])
+    assert p["tfs"]["5"]["status"] == "split-pending" and "digest" not in p["tfs"]["5"]
