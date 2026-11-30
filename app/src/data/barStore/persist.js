@@ -128,6 +128,8 @@ export function encodeMeta(s) {
   return {
     v: META_VERSION, key: s.key, cacheKey: s.cacheKey, grid: s.grid,
     historyRev: s.historyRev, seriesRev: s.seriesRev, adjBasis: s.adjBasis ?? null,
+    // (review of #3438, E2) optional: the epoch of historyRev, so a restored copy keeps its riseClaim (older copies: null)
+    historyEpoch: s.historyEpoch ?? null,
     completeThrough: s.completeThrough, verifiedThrough: s.verifiedThrough,
     spans: (s.sealedSpans || []).map(([a, c]) => [a, c]), gen: s.gen,
     sealed: { t: sealedT, h: sealedH, hk: ROW_HASH_KIND },
@@ -136,13 +138,15 @@ export function encodeMeta(s) {
 
 /** The `@hist` segment's stamp: the identity of the rows it holds (never seals). */
 export function histStamp(s) {
-  return { v: META_VERSION, key: s.key, cacheKey: s.cacheKey ?? null, historyRev: s.historyRev ?? null, adjBasis: s.adjBasis ?? null }
+  return { v: META_VERSION, key: s.key, cacheKey: s.cacheKey ?? null, historyRev: s.historyRev ?? null, adjBasis: s.adjBasis ?? null,
+    historyEpoch: s.historyEpoch ?? null }
 }
 
 /** A `@hist` record's stamp → the identity fields of its reducer payload ({} when absent). */
 export function decodeHistStamp(key, m) {
   if (!m || m.v !== META_VERSION || m.key !== key) return {}
-  return { cache_key: m.cacheKey ?? null, history_rev: m.historyRev ?? null, adj_basis: m.adjBasis ?? null }
+  return { cache_key: m.cacheKey ?? null, history_rev: m.historyRev ?? null, adj_basis: m.adjBasis ?? null,
+    history_epoch: m.historyEpoch ?? null }
 }
 
 /**
@@ -157,7 +161,7 @@ export function decodeEntry(key, entry) {
   const p = parseKey(key)
   if (!p || !m || m.v !== META_VERSION || m.key !== key) return { bars }
   const out = { bars, cache_key: m.cacheKey ?? null, history_rev: m.historyRev ?? null, series_rev: m.seriesRev ?? null,
-    adj_basis: m.adjBasis ?? null }
+    adj_basis: m.adjBasis ?? null, history_epoch: m.historyEpoch ?? null }
   if (m.grid != null) out.grid = m.grid
   if (m.verifiedThrough != null) out.verified_through = m.verifiedThrough
   if (m.cacheKey == null || m.historyRev == null || !Array.isArray(m.spans) || !m.spans.length) return out

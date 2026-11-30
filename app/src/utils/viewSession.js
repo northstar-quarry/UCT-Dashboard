@@ -16,5 +16,11 @@ export function resolveShowExtended(cs, forceExtendedHours) {
   if (forceExtendedHours !== null && forceExtendedHours !== undefined) return !!forceExtendedHours
   return cs?.extendedHoursShading ?? true
 }
+/** ⭐ WHAT THE INTRADAY SESSION TOGGLE WRITES (ChartPane setExtHours): the blob the canvas shows (`canvasCs`) with the
+ *  session set. ONE derivation: the double buffer's session layer (E1, useDoubleBuffer `stores`) is drawn with exactly
+ *  the blob the toggle would write, so a press can show it. */
+export function sessionToggleWrite(canvasCs, on) {
+  return { ...(canvasCs || {}), extendedHoursShading: !!on, preset: 'custom' }
+}
 /** The mem/IDB key a chart in the current view reads for `tf` ('60e' = 60m, EXT on). */
 export function viewCacheTf(tf) { return seriesCacheTf(tf, _ext) }

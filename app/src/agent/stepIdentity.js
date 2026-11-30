@@ -18,6 +18,7 @@
 //
 // Kinds that opt in: indicatorEdits (`instance` → instanceId).
 import { getCapability, getTargetKind } from './capabilities'
+import { inheritStep } from './ledger/inherit'   // M1 PR2a: a built op keeps its step (identity when off)
 
 const kindOf = (op) => { try { return getTargetKind(getCapability(op?.action)?.target) } catch { return null } }
 
@@ -27,7 +28,7 @@ export function pinStep(op, host) {
   if (typeof k?.pinIdentity !== 'function') return op
   let pin = null
   try { pin = k.pinIdentity(host, op) } catch { pin = null }
-  return pin ? { ...op, pin } : op
+  return pin ? inheritStep({ ...op, pin }, [op]) : op
 }
 
 /** A pinned op, read again on the live state → { op } (run it, aimed at the identity) | { say } (do not run; why). */

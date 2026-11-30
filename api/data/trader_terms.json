@@ -1,5 +1,5 @@
 {
-  "_": "TRADER WORDS (G4). The words traders use for a setup or a market day, each mapped to the definition UCT builds and the member reads. Every `defined` term cites a firm artifact that already exists (a house indicator in houseIndicators.json, an entry of the checked library in checkedLibrary.json) and its `definition` restates THAT artifact's numbers; tests/test_trader_terms.py resolves each citation and fails on a number the artifact does not hold. A term with an `ask` has no published definition (or no published number for one of its parts: the setup is in setupGroups.js, the number is nobody's), so the door ASKS before anything is built and never guesses. A word that is in neither list reaches the assistant, whose instructions say to ask what an unknown trader term means. `definition` is the member's sentence: it is said in the read-back of what was built, with the way to change it. `{n}` in a definition is the member's own number, read from their request or their answer.",
+  "_": "TRADER WORDS (G4). The words traders use for a setup or a market day, each mapped to the definition UCT builds and the member reads. Every `defined` term cites a firm artifact that already exists (a house indicator in houseIndicators.json, an entry of the checked library in checkedLibrary.json) and its `definition` restates THAT artifact's numbers; tests/test_trader_terms.py resolves each citation and fails on a number the artifact does not hold. A term with an `ask` has no published definition (or no published number for one of its parts: the setup is in setupGroups.js, the number is nobody's), so the door ASKS before anything is built and never guesses. A word that is in neither list reaches the assistant, whose instructions say to ask what an unknown trader term means. `definition` is the member's sentence: it is said in the read-back of what was built, with the way to change it. `{n}` in a definition is the member's own number, read from their request or their answer. ⭐ G6 (house definitions): a `chart_twin` source is a Screener column whose per-bar chart formula is `api/services/chart_twins.py` (the twin is the authority; this file restates its numbers and the test holds them equal). An `override` names the ONE number of a term a member may set as theirs (Settings, `house_terms.py`): `words` is how the door writes their number into the request, `said` the definition read with it; only a number is ever stored.",
   "contract": "uct.trader-terms/1",
   "terms": [
     {
@@ -40,7 +40,8 @@
       "ask": {
         "text": "Which prior low should the undercut break? UCT has no published lookback for an undercut and rally.",
         "choices": ["The lowest low of the last 10 bars", "The lowest low of the last 20 bars", "The lowest low of the last 50 bars"]
-      }
+      },
+      "override": {"title": "Undercut and rally", "what": "lookback", "range": [2, 260], "words": "The lowest low of the last {n} bars"}
     },
     {
       "id": "wedge_pop",
@@ -95,6 +96,25 @@
       "phrases": ["shakeout", "shakeouts", "shake out", "shake-out"],
       "source": {"kind": "unpublished"},
       "ask": {"text": "UCT has no published rule for a shakeout. What should it mark? Say the rule in your own words, for example how far below which low it trades and where it closes."}
+    },
+    {
+      "id": "adr_percent",
+      "phrases": ["adr %", "adr%", "adr pct", "adr percent", "adr", "average daily range %", "average daily range percent", "average daily range"],
+      "source": {"kind": "chart_twin", "column": "adr_pct"},
+      "definition": "the average of (high - low) / close over the last 21 bars, as a percent (21 sessions on a daily chart, the Screener's ADR %)",
+      "override": {"title": "ADR %", "what": "length", "range": [2, 260], "words": "ADR % over the last {n} bars", "said": "the average of (high - low) / close over the last {n} bars, as a percent"}
+    },
+    {
+      "id": "vcp",
+      "phrases": ["vcp", "vcps", "volatility contraction pattern", "volatility contraction patterns", "volatility contraction"],
+      "source": {"kind": "setup", "name": "VCP"},
+      "ask": {"text": "UCT has no published rule for a VCP yet. What should it mark? Say the rule in your own words, for example how many contractions, how deep each one is, and what the last one must be."}
+    },
+    {
+      "id": "stage_2",
+      "phrases": ["stage 2", "stage two", "stage-2", "stage 2 uptrend", "stage two uptrend"],
+      "source": {"kind": "unpublished"},
+      "ask": {"text": "UCT has no published rule for Stage 2 yet. What should it mark? Say the rule in your own words, for example the close above a rising 30-week average."}
     }
   ]
 }

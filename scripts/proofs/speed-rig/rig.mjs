@@ -199,7 +199,10 @@ const UPDOWN = arg('pattern', 'down') // down | downup (down N then back up N: r
 // board's header favourites are set to the sequence), key = the click, frames sampled by the jump probe; each flip
 // records its tf, the tf it left, the view after the dwell and whether its key was fetched before the click
 const TF_SEQ = arg('tf-seq', '1,5,15,30,45,60,120,240,D,W,M').split(',').map((s) => s.trim()).filter(Boolean)
-const TF_SYMS = Number(arg('tf-syms', '3'))
+// --tf-syms=all (2026-11-30, COV-tf-axis): walk EVERY row of the list (a fixed list from --tickers, or the axis scan's
+// wide draw), stopping at the last row instead of refusing
+const TF_SYMS_ALL = arg('tf-syms', '3') === 'all'
+const TF_SYMS = TF_SYMS_ALL ? Math.max(1, FRESH_LIST.length) : Number(arg('tf-syms', '3'))
 const TF_NOLIST = arg('tf-nolist', '') === '1'   // the list on group B (unlinked), each ticker typed into the chart
 const tfButtonLabel = (c) => { if (c === 'D' || c === 'W' || c === 'M') return '1' + c; const m = Number(c); return m >= 60 && m % 60 === 0 ? `${m / 60}h` : `${m}m` }
 // --pattern=typed --typed=AAA,BBB,...: with the chart focused, TYPE each ticker (one key-down per
@@ -1635,6 +1638,7 @@ try {
       if (si > 0 && TF_NOLIST) { if (!listSyms[si]) throw new Error('no row ' + si + ' to type'); await typeInto(listSyms[si]) } else
       if (si > 0) {
         const next = await run(`(()=>{const W=document.querySelector('[data-widget-id="flip-wl"]')||document;const rows=[...W.querySelectorAll('[data-watch-sym]')];const sel=W.querySelector('[data-watch-sym][aria-selected="true"],[data-watch-sym][data-selected="true"],[data-watch-sym][class*="listRowSelected"]');const k=sel?rows.indexOf(sel):-1;const r=rows[k+1];if(!r)return null;r.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));r.click();return r.getAttribute('data-watch-sym')})()`)
+        if (!next && TF_SYMS_ALL) break
         if (!next) throw new Error('no next row for the tf pass')
         await sleep(DWELL + 1500)
       }

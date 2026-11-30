@@ -49,6 +49,24 @@ from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import grade_acts  # noqa: E402  (the interaction passes' grader)
 
+#: the chrome boxes the probe reads after each frame and the edge each one is laid out from (rb = the range bar, lg = the
+#: volume legend: both grow to the right from a fixed left edge). A right-anchored box is judged by its right edge.
+CHROME_ANCHOR = {'rb': 'left', 'lg': 'left'}
+
+
+def chrome_moved(first: dict, settled: dict, anchors: dict = None) -> bool:
+    """True when a chrome box's ANCHOR (x/y, or the right edge and y for a right-anchored box) differs by more than 1 px
+    between the first frame and the settled one. A width change alone is the box's text re-laying out, not a jump."""
+    for bk, side in (anchors or CHROME_ANCHOR).items():
+        a, b = first.get(bk), settled.get(bk)
+        if not a or not b:
+            continue
+        ax, bx = (a[0] + a[2], b[0] + b[2]) if side == 'right' else (a[0], b[0])
+        if abs(ax - bx) > 1 or abs(a[1] - b[1]) > 1:
+            return True
+    return False
+
+
 ORDER = ['INVALID', 'DATE_NOT_MOVED', 'EARLIEST_BARS', 'NO_DATA', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'BLANK', 'SHORT_PAINT', 'VISIBLE_CHANGE', 'CHROME_JUMP', 'HISTORY_LOSS', 'LONE_CHART', 'STALE', 'CLOSE_MISMATCH', 'OVER_30MS']
 #: (2026-11-28) NO_MOVE: an arrow press whose selected row is the previous press's: the board never moved (A/B 46185601354:
 #: a click on a hidden board's list left 12 presses on one symbol, graded fast). A failure: nothing was switched.
@@ -393,10 +411,12 @@ def grade_switch(p: dict, rec: dict, tfs: dict, exp: dict) -> dict:
         # (2026-11-29, #3339: a flipped chart is placed while hidden) THE CHROME IS PLACED IN THE FIRST FRAME: the range bar
         # (`rb`) and the volume legend (`lg`) boxes the probe reads after each frame must already be where they settle
         # (the box 3 frames later, or the last one), within 1 px. A first frame showing them elsewhere is CHROME_JUMP.
-        for bk in ('rb', 'lg'):
-            seen = [f['c'][cid].get(bk) for f in post[k0:k0 + 4]]
-            if seen and seen[0] and seen[-1] and any(abs(a - b) > 1 for a, b in zip(seen[0], seen[-1])):
-                flags.add('CHROME_JUMP')
+        # (2026-11-30, the lead: ZKH's volume legend 74 -> 87 px wide at a fixed x/y read as a jump) a box is judged by its
+        # ANCHOR, never its width: x/y for a left-anchored box, the right edge and y for a right-anchored one. A width change
+        # that pushes a SIBLING still fails, because the sibling's own anchor moves.
+        if chrome_moved({bk: post[k0]['c'][cid].get(bk) for bk in CHROME_ANCHOR},
+                        {bk: f['c'][cid].get(bk) for f in post[k0 + 3:k0 + 4] or post[-1:] for bk in CHROME_ANCHOR}):
+            flags.add('CHROME_JUMP')
         # ⛔ (2026-11-28, cloud A/B 46211526393: EVGN D -> 1m rep 1, rows 14,743 -> 267 -> 4,309 -> 14,743 inside 280 ms) A
         # SHRINKING HISTORY IS A FAIL, not a note: the member saw their history vanish and come back
         # ⭐ (2026-11-29, run 46252538603) JUDGED ON THE HISTORY ITSELF when the probe sampled it: `hx` = {oldest, count}, the
@@ -1075,6 +1095,16 @@ def self_check() -> None:
     gj, gp = (grade_switch(x, {'flips': []}, tfs, exp) for x in (jumped, placed))
     assert 'CHROME_JUMP' in gj['flags'], gj
     assert 'CHROME_JUMP' not in gp['flags'] and gp['flags'] == [], gp
+    # (2026-11-30) judged by the ANCHOR: a width-only change (ZKH's legend 74 -> 87 px at a fixed left edge) is text, not a
+    # jump; a moved box, and a width change that PUSHES a sibling, are still caught; a right-anchored box by its right edge
+    widened = with_boxes(clean, [10, 520, 160, 20], [10, 520, 200, 20])
+    assert 'CHROME_JUMP' not in grade_switch(widened, {'flips': []}, tfs, exp)['flags'], "a width-only change read as a jump"
+    lg0, lg1 = [10, 560, 74, 14], [10, 560, 87, 14]
+    assert not chrome_moved({'rb': [100, 520, 200, 20], 'lg': lg0}, {'rb': [100, 520, 200, 20], 'lg': lg1})
+    assert chrome_moved({'rb': [100, 520, 200, 20], 'lg': lg0}, {'rb': [113, 520, 200, 20], 'lg': lg1}), "a pushed sibling passed"
+    assert chrome_moved({'lg': lg0}, {'lg': [10, 590, 74, 14]}), "a box moved down passed"
+    assert not chrome_moved({'p': [300, 5, 60, 10]}, {'p': [280, 5, 80, 10]}, {'p': 'right'}), "a right-anchored widening read as a jump"
+    assert chrome_moved({'p': [300, 5, 60, 10]}, {'p': [300, 5, 80, 10]}, {'p': 'right'}), "a right-anchored box whose right edge moved passed"
     # (F6/F8) timeframe presses: the old 1m chart (and a tick on it) is not the 5m paint; a frame back at 1m after the 5m paint
     # is a wrong chart; a press that never paints its timeframe is one too
     def tfr(t, close, sp, ni=999):

@@ -269,6 +269,8 @@ import ProofBadges from './chart/proof/ProofBadges'
 import { LazySignalBacktest } from './chart/proof/signalBacktestDoor'
 // ⭐⭐ G8 — other values of one setting side by side, each beside its proofs and backtest (lazy: `variantsDoor`).
 import { LazyVariants } from './chart/proof/variantsDoor'
+// ⭐⭐ G13 — the formula as a Pine v6 script, checked against UCT's Pine engine first (lazy: `pineExportDoor`).
+import { LazyPineExport } from './chart/pineExport/pineExportDoor'
 import { servedHistoryOf } from './chart/engine/proofBadges'
 import ContextPopover from './mobile/ContextPopover'
 import popStyles from './mobile/ContextPopover.module.css'
@@ -5915,10 +5917,17 @@ function StockChartBody({
   // that mounts later takes the last width from its ref callback, inside the commit, as it inherited it before.
   // Rail: StockChart.lookbackPlacement.test.jsx.
   const priceAxisWRef = useRef('')          // the last published width ('' until the chart reports one)
+  // (review of #3428, N1) the width is REAL: above 0, or the right scale really is off (an axis-less chart still shows the
+  // toggle). A first 0-width report (the axis not laid out yet) must not mark the toggle at right:0 to jump ~30 px later
+  const priceAxisRealRef = useRef(false)
   const scaleToggleRef = useRef(null)
   const applyPriceAxisW = useCallback((el) => {
     const want = priceAxisWRef.current
     if (el && want && el.style.getPropertyValue('--price-axis-w') !== want) el.style.setProperty('--price-axis-w', want)
+    // (2026-11-30, zero shifts: the repeat document's scale toggle moved 4 px left, diag 46385090099) the element is
+    // drawn only once it carries the chart's own width: before it, its CSS fallback (56 px) placed it ~4 px off and the
+    // first published width moved it. `data-axis-w` says it has one (StockChart.module.css hides it until then)
+    if (el && want && priceAxisRealRef.current && !el.hasAttribute('data-axis-w')) el.setAttribute('data-axis-w', '')
   }, [])
   const scaleToggleRefCb = useCallback((el) => { scaleToggleRef.current = el; applyPriceAxisW(el) }, [applyPriceAxisW])
 
@@ -5940,6 +5949,9 @@ function StockChartBody({
       // scale (the hub's scrolling lookback bar, the scale toggle), so they read the chart's own answer instead of
       // guessing it. On those two, not on the wrapper: see `priceAxisWRef` above.
       priceAxisWRef.current = `${Math.round(aw)}px`
+      let axisOff = false
+      try { axisOff = chart.priceScale('right').options?.().visible === false } catch { /* no right axis */ }
+      priceAxisRealRef.current = aw > 0 || axisOff
       applyPriceAxisW(rangeBarRef.current)
       applyPriceAxisW(scaleToggleRef.current)
     }
@@ -6537,7 +6549,18 @@ function StockChartBody({
   const showExtended = resolveShowExtended(cs, forceExtendedHours)
   // (2026-11-10) The list warmers size intraday warms with the SAME session the chart
   // requests in (`firstPaintBarsFor(tf, showExtended)`), so a warm fills this chart's key.
-  useEffect(() => { setPrefetchShowExtended(showExtended) }, [showExtended])
+  // ⛔ (E1 review of #3295, F1) THE PAGE-GLOBAL SESSION IS THE SHOWN CHART'S. The double buffer's session layer draws the
+  // session the member is NOT viewing; were a hidden layer to publish, the warmers' keys (prefetchBars `_ck` /
+  // `_sessQ`), viewSession and every 60 vs 60e read would follow it. A chart on a hidden LAYER publishes nothing; it
+  // publishes in the task its layer is shown (a flip: the new front's), and whenever its session changes while shown.
+  // A chart with no layer handle (or an <Activity> board's) publishes as before.
+  useEffect(() => {
+    const vis = boardVisibility
+    const publish = () => { if (!boardHiddenNow(vis)) setPrefetchShowExtended(showExtended) }
+    publish()
+    if (!vis || !vis.layer || typeof vis.subscribe !== 'function') return undefined
+    return vis.subscribe(publish)
+  }, [showExtended, boardVisibility])
   // Latest showExtended, read by the live-tick writers (which are callbacks and
   // would otherwise close over a stale value). When false (RTH), the live path
   // must not paint pre/post-market intraday bars — mirroring the sessionBars fetch
@@ -21368,6 +21391,7 @@ function StockChartBody({
               {/* ⛔ the bars through the ref, never `filteredBars`: a render closure that names it keeps old symbols alive (StockChart.closureChains.test.jsx) */}
               <LazySignalBacktest def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
               <LazyVariants def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
+              <LazyPineExport def={def} />
               {notices.map((n) => (
                 <div
                   key={n.plotKey}

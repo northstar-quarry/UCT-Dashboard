@@ -1150,6 +1150,10 @@
 .wrapper:hover .scaleToggle {
   opacity: 1;
 }
+/* (2026-11-30, zero shifts) hidden until it carries the chart's own price-axis width (`data-axis-w`, StockChart
+   applyPriceAxisW): drawn at the 56 px fallback first, it moved ~4 px when the width was published (diag 46385090099).
+   `visibility`, not `display`: its box exists, so nothing around it is measured differently. */
+.scaleToggle:not([data-axis-w]) { visibility: hidden; }
 
 /* Notebook visual audit issue 19: the A/L/% chips measured 17x11 px with 9 px
    type at 3.16-3.26:1 -- under WCAG 2.5.8's 24x24 target. Each chip is now at
