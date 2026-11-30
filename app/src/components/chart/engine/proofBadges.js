@@ -63,6 +63,9 @@ export const MEMBER_DATA_LABEL = 'Computed from your data'
 export const PIT = Object.freeze({ YES: 'yes', NO: 'no', NOT_CHECKED: 'not-checked' })
 export { NOT_CHECKED }
 
+/** The point-in-time badge's own words, one per state (the chip `ProofBadges.jsx` draws, and the Compass's answer). */
+export const PIT_TEXT = Object.freeze({ [PIT.YES]: 'Point-in-time', [PIT.NO]: 'Not point-in-time', [PIT.NOT_CHECKED]: 'Point-in-time: not checked' })
+
 /** The badge's own sentence, as pillar 5 writes it. */
 export const PIT_SENTENCE = 'No value on this chart uses information that was not public on that bar.'
 

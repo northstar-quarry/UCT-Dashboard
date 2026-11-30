@@ -31,6 +31,7 @@ export const OUTCOME_MAP = Object.freeze({
   'clarify-every-except': o('asked', 'question'),
   'clarify-excluded': o('asked', 'question'),
   'clarify-multichart': o('asked', 'question'),
+  'clarify-step-target': o('asked', 'question'),   // M1 T1: "Apply as I read it" / Cancel
   'clarify-referent': o('asked', 'question'),
   'clarify-save-target': o('asked', 'question'),
   'clarify-spatial': o('asked', 'question'),

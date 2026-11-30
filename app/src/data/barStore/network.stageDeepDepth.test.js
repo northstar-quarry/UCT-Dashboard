@@ -6,7 +6,7 @@
 // rows) while the entry held 14-18k rows older than the answer: the chart kept the answer plus 2,000 rows.
 //   D1  the staged server window asks as deep as the entry held: after landing, depth = held, no frame under the new rev
 //       below that, never the lake; D1b a SHALLOWER server and no claim: staged on the held frame, retried after the
-//       backoff, then ENDS with exactly the server's rows (2026-11-30, review of #3438 N1 / B1);
+//       backoff, then ENDS with every held row (2026-11-30, hl4: the rows older than the server's start stay);
 //   D2  a window that misses STAGE_DEEP_MAX_MS keeps the held frame (historyStaging) and lands the full depth when it
 //       arrives: never the shallow answer alone;
 //   D3  a window that never answers: past STAGE_DEEP_HOLD_MS the answer lands ON the held frame, the rise staged under the
@@ -75,8 +75,6 @@ function rig(request) {
   const net = createNetwork({ registry, isHidden: () => false, onVisible: () => () => {}, request, history: { olderBars } })
   return { registry, net, held, seen, olderBars }
 }
-/** The rows the server holds under the new rev, as the entry must show them (time and close, newest last). */
-const serverTail = (serverDepth) => ALL.slice(-serverDepth)
 
 describe('a corrected history (history_rev rose) lands as deep as the entry held', () => {
   it('D1 (the server holds every row): depth = held, never a shallow frame, never the lake', async () => {
@@ -103,7 +101,7 @@ describe('a corrected history (history_rev rose) lands as deep as the entry held
   // window are never kept as the new history (a delete at the head must not survive). The rise is STAGED on the held
   // frame (old rev, nothing vanishes), retried after the backoff, and ENDS after the last retry: the server-proven span
   // lands (the one accepted shrink, of rows the server does not hold)
-  it("D1b (the server holds 15,000): staged on the held frame, retried, then ENDS with exactly the server's rows", async () => {
+  it('D1b (the server holds 15,000): staged on the held frame, retried, then ENDS keeping every held row', async () => {
     const calls = []
     const { registry, net, held, seen } = rig(server({ serverDepth: 15_000, calls }))
     net.fetchOnce(K, { full: true })
@@ -117,7 +115,8 @@ describe('a corrected history (history_rev rose) lands as deep as the entry held
     }
     const s = registry.getSnapshot(K)
     expect(s.historyRev, 'ended: the new history adopted').toBe(6)
-    expect(s.bars.map((b) => b.t)).toEqual(serverTail(15_000).map((b) => b.t))
+    // (2026-11-30, hl4) the server's rows where it reaches, the held rows older than its start kept (was: dropped)
+    expect(s.bars.map((b) => b.t)).toEqual(held.bars.map((b) => b.t))
     const before = seen.filter((x) => x.h === 5)
     expect(Math.min(...before.map((x) => x.n)), 'never below the held depth before the end').toBeGreaterThanOrEqual(held.bars.length)
   })

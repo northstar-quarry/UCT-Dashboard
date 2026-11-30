@@ -73,8 +73,12 @@ const rsColor = n =>
   // ⭐ SAME exception (d), not a new one. These two files were already in scope for the
   // hub's `scrollToIndex` seam; spreading the cursor's own props onto the row it already
   // scrolls to is that seam finishing its sentence, not a second reach into the page.
-const VirtualResults = forwardRef(function VirtualResults({ rows, columns, sort, onSort, livePrices,
-  density = 'compact', hasMore, onLoadMore, isLoading, virtualOpts, itemProps }, ref) {
+const VirtualResults = forwardRef(function VirtualResults({ rows, columns: serverColumns, sort, onSort, livePrices,
+  density = 'compact', hasMore, onLoadMore, isLoading, virtualOpts, itemProps, extraColumns = null }, ref) {
+  // H15 - a saved indicator as a column (G11's cells, `pages/watchlist/indicatorColumns.toScanColumns`): drawn after
+  // the server's columns, never sent to the server's query and never a sort key (the screener sorts server-side).
+  const extra = extraColumns && typeof extraColumns === 'object' ? extraColumns : {}
+  const columns = [...serverColumns, ...Object.keys(extra).filter((k) => !serverColumns.includes(k))]
   const ta = useTickerActions()
   const { toggle: toggleFlag, isFlagged } = useFlagged()
   const scrollRef = useRef(null)
@@ -173,7 +177,12 @@ const VirtualResults = forwardRef(function VirtualResults({ rows, columns, sort,
               that join rather than trusting these numbers. Until a described
               column lands in the default view, the filter rail (all groups
               default-open) is the only first-paint honesty surface. */}
-          {columns.map(c => (
+          {columns.map(c => extra[c] ? (
+            <div role="columnheader" key={c} className={styles.hcell} data-indicator-column={c}
+              title="Your saved indicator on the newest closed daily bar. A cell it cannot compute says why.">
+              <span className={styles.hbtn} style={{ flex: '1 1 auto', minWidth: 0 }}>{extra[c].label}</span>
+            </div>
+          ) : (
             <div role="columnheader" aria-sort={ariaSort(c)} key={c}
               title={COLUMN_DEFS[c]?.desc || undefined}
               style={{ display: 'flex', alignItems: 'center' }}
@@ -219,6 +228,15 @@ const VirtualResults = forwardRef(function VirtualResults({ rows, columns, sort,
                           onClick={(e) => { e.stopPropagation(); e.preventDefault(); toggleFlag(row.ticker) }}>
                           <UIcon name="flag" size={12} />
                         </button>
+                      </div>
+                    )
+                  }
+                  if (extra[c]) {
+                    const cell = (extra[c].cells && extra[c].cells[row.ticker]) || { t: '-', title: 'Not computed yet' }
+                    return (
+                      <div role="cell" key={c} className={`${styles.cell} ${styles.numCell}`} title={cell.title}
+                        data-indicator-cell={c}>
+                        {cell.t}
                       </div>
                     )
                   }

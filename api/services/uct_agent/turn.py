@@ -1384,6 +1384,9 @@ DATA_READ_ACTIONS = frozenset({
     "cot.positioning",
     # Terminal data wave 1: the sector card is UCT's deterministic read of the sector ranking (sectors.performance)
     "stock.sectorPerformance",
+    # H15 (2026-11-30): a member's saved indicator on one ticker is G11's server cell on the newest closed bar, read
+    # AFTER the plan; any value the model's reply wrote first would be invented
+    "definition.valueOn",
 })
 #: Brain response handling (owner, 2026-11-03, before activation). Planner v1 writes `reply` BEFORE any knowledge is
 #: read, so a plan holding ANY knowledge read (playbook.*, decided by action name: knowledge.frame) never serves it,
@@ -1670,6 +1673,10 @@ ACTIONLESS_OUTCOME_KINDS = frozenset({
     # fixed sentence ("Your board changed since I asked, so I didn't change anything …"), no data, nothing applied;
     # the same class as "refused-stale", so it is replayable and names no action
     "refused-stale-pick",
+    # M1 ON-0 (T1-choice): the step-target QUESTION ("I read each part of your request as being about these charts …",
+    # "Apply as I read it" / Cancel), asked under ledger `on` only. Nothing is applied when it is asked, so this row names
+    # no action. It's the same class as "clarify-multichart" (replayable, and the model never reads it as an applied change).
+    "clarify-step-target",
 })
 
 

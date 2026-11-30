@@ -53,7 +53,8 @@ function MaintenancePage() {
 }
 
 // ⛔ THE MAINTENANCE ANSWER LIVES OUT HERE BECAUSE THIS COMPONENT DOES NOT SURVIVE A CLICK.
-// RouteErrorBoundary is keyed by pathname above <Routes>, so every sidebar click remounts AuthGuard.
+// (Until 2026-11-30 RouteErrorBoundary was keyed by pathname above <Routes>, so every sidebar click remounted AuthGuard; the
+// check below now re-runs per pathname instead, with the same semantics.)
 // When this was component state, every remount began unanswered and held the page at the splash until
 // /api/maintenance came back: 72-418 ms of splash on 6 of 6 measured clicks.
 //
@@ -107,7 +108,9 @@ export default function AuthGuard() {
       if (isOn !== (known?.value === true)) setMaintenance(isOn)
       if (!known) setMaintenanceChecked(true)
     })
-  }, [])
+    // (2026-11-30) per NAVIGATION, as a remount did: the shell is no longer remounted by a route change
+    // (RouteErrorBoundary carries no key; lib/routePageKey.js), so the check that rode every remount rides the pathname
+  }, [location.pathname])
 
   // R2 (2026-08-22 stress repro): when the initial /api/auth/me failed
   // TRANSIENTLY (5xx / network throw — authTransient, set in AuthContext),

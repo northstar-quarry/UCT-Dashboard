@@ -1,41 +1,41 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 299,
-  "withProductionKinds": 265,
+  "all": 300,
+  "withProductionKinds": 266,
   "darkGated": 34
  },
  "totals": {
-  "capabilities": 299,
-  "withAnyRegressionCase": 248,
+  "capabilities": 300,
+  "withAnyRegressionCase": 249,
   "perProtection": {
    "nl": {
-    "covered": 245,
-    "applicable": 299
+    "covered": 246,
+    "applicable": 300
    },
    "routing": {
-    "covered": 242,
-    "applicable": 299
+    "covered": 243,
+    "applicable": 300
    },
    "args": {
-    "covered": 248,
-    "applicable": 299
+    "covered": 249,
+    "applicable": 300
    },
    "execution": {
-    "covered": 245,
-    "applicable": 299
+    "covered": 246,
+    "applicable": 300
    },
    "receipt": {
-    "covered": 214,
-    "applicable": 299
+    "covered": 215,
+    "applicable": 300
    },
    "refusal": {
     "covered": 35,
-    "applicable": 299
+    "applicable": 300
    },
    "permission": {
-    "covered": 291,
-    "applicable": 299
+    "covered": 292,
+    "applicable": 300
    },
    "undo": {
     "covered": 86,
@@ -43,11 +43,11 @@
    },
    "multiStep": {
     "covered": 43,
-    "applicable": 299
+    "applicable": 300
    },
    "phrasings": {
     "covered": 238,
-    "applicable": 299
+    "applicable": 300
    }
   }
  },
@@ -3670,6 +3670,56 @@
      "definition.search (c)"
     ],
     "receipt": [],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "definition.valueOn": {
+   "domain": "definition",
+   "group": "definitions",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": false
+   },
+   "phrasings": 2,
+   "evidence": {
+    "nl": [
+     "definition.valueOn: \"what does my saved indicator Tight Pullback say on NVDA\"",
+     "definition.valueOn: \"what is my custom indicator Tight Pullback reading on AMD\""
+    ],
+    "routing": [
+     "definition.valueOn: \"what does my saved indicator Tight Pullback say on NVDA\"",
+     "definition.valueOn: \"what is my custom indicator Tight Pullback reading on AMD\""
+    ],
+    "args": [
+     "corpus definition.valueOn"
+    ],
+    "execution": [
+     "definition.valueOn (c)"
+    ],
+    "receipt": [
+     "definition.valueOn (c)"
+    ],
     "refusal": [],
     "permission": [],
     "undo": [],

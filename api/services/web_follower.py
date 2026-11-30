@@ -90,7 +90,7 @@ async def startup() -> None:
         from api.services import cache_snapshot
         from api.services.cache import cache as _shared_cache
         if cache_snapshot.enabled():
-            cs = cache_snapshot.restore(_shared_cache)
+            cs = cache_snapshot.restore(_shared_cache, priority=False)   # bodies a follower never serves (#3476 F2)
             print(f"[web-follower] cache snapshot restored: {cs['restored']}/{cs['found']} entries "
                   f"(age {cs['age_seconds']}s)", flush=True)
     except Exception as e:                                  # noqa: BLE001 - a cold follower is still correct

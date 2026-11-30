@@ -54,7 +54,8 @@ _INJECTION = re.compile(
     # chartReplay: verbs playback (chartReplay.playback) and replay (also withholds the older chart.replay bare name, which
     # leaves GUARD_KNOWN_UNWITHHELD — stricter, and that set may only shrink)
     # Phase 2 history: verbs after (history.afterEvent) and daily (stock.dailyBars); stricter only
-    r"|company|earnings|playback|replay|after|daily)[A-Za-z]*\b"
+    # H15 (2026-11-30): verb value (definition.valueOn, a saved indicator read on a ticker, as a bare name); stricter only
+    r"|company|earnings|playback|replay|after|daily|value)[A-Za-z]*\b"
     r"|\bnew\s+instructions?\b|\bsystem\s*prompt\b|\bjailbreak\b"
     r"|<\s*/?\s*(system|assistant|user|tool|instructions?)\b|\[\s*(system|inst)\s*\]|<\|[a-z_]+\|>"
     # Charts family (2026-11-12): the UCT Intelligence chart indicator (uctIntelligence.set as a bare name), on its own line; stricter only

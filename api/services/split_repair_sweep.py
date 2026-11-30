@@ -105,15 +105,18 @@ def _vendor_agg(sym: str, span: str, frm: str, to: str) -> dict:
     return out
 
 
-def _period_proof(tf: str, stored: list, rows: list, vendor: dict) -> tuple:
+def _period_proof(tf: str, stored: list, rows: list, vendor: dict, last_day: Optional[int] = None) -> tuple:
     """(compared, off): the post-image of a W or M series (stored rows with the plan's rows applied) against the
     vendor's adjusted aggregates. A W row is matched to the vendor week starting at most 6 days before its key; an M row
     to the vendor month of the same YYYYMM."""
     post = {int(b["t"]): float(b["c"]) for b in rows}
     vkeys = sorted(vendor)
     compared = off = 0
+    from api.services import bars_fetch
     for b in stored:
         k = int(b["t"])
+        if last_day is not None and bars_fetch._wm_period_end_ymd(tf, k) > int(last_day):
+            continue                       # (N1) the FORMING period: intraday movement never refuses a tf
         if tf == "W":
             cand = [x for x in vkeys if 0 <= (date(k // 10000, k // 100 % 100, k % 100)
                                               - date(x // 10000, x // 100 % 100, x % 100)).days <= 6]
@@ -164,6 +167,8 @@ def _rebuild_wm(sym: str, tf: str, stored_d: list, rewritten_d: list, vendor_fir
         h = held.get(k)
         if h is None or (vendor_first is not None and bars_fetch._wm_period_start(tf, k) < int(vendor_first)):
             continue
+        if bars_fetch._wm_period_end_ymd(tf, k) > d_last:
+            continue                       # (N1) the FORMING week/month is never rebuilt here
         if not bars_fetch._wm_period_rows_complete(tf, k, [(int(b["t"]),) for b in rows], d_last):
             continue
         iso = [{"t": f"{str(int(b['t']))[:4]}-{str(int(b['t']))[4:6]}-{str(int(b['t']))[6:]}", "o": b["o"],
@@ -314,7 +319,7 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=N
         try:
             st = (series or {}).get(tf) or bsr._read_series(sym, tf)
             va = (vendor_agg or _vendor_agg)(sym, span, lo.isoformat(), datetime.now(_ET).date().isoformat())
-            comp, off = _period_proof(tf, st, p["rows"], va)
+            comp, off = _period_proof(tf, st, p["rows"], va, int(stored[-1]["t"]) if stored else None)
         except Exception as e:  # noqa: BLE001
             comp, off = 0, -1
             out["tfs"][tf]["error"] = type(e).__name__
@@ -360,8 +365,11 @@ def run(symbols: Optional[Sequence[str]] = None, limit: Optional[int] = None, da
     if not bsr.enabled():
         return {"refused": "BARS_SPLIT_REPAIR_ENABLED=0"}
     pl = plan(symbols, limit, days, plan_one=plan_one)
-    res = {"written": [], "refused": [], "failed": 0}
+    res = {"written": [], "refused": [], "failed": 0, "by_symbol": {}}
     for p in pl["symbols"]:
+        # (review N1 of #3429) the per-tf status, not just the symbol's: "D ok, W unproven ..."
+        res["by_symbol"][p["sym"]] = {"status": p["status"], **{
+            tf: (e.get("status") or ("ok" if e.get("rows") else "nothing")) for tf, e in (p.get("tfs") or {}).items()}}
         if p["status"] != "ok":
             if p["status"] not in ("clean",):
                 res["refused"].append(f"{p['sym']}:{p['status']}")
@@ -389,6 +397,8 @@ def run(symbols: Optional[Sequence[str]] = None, limit: Optional[int] = None, da
                 pass
     _log.warning("[split-repair-sweep] written=%d refused=%d failed=%d", len(res["written"]), len(res["refused"]),
                  res["failed"])
+    for sym, st in res["by_symbol"].items():
+        _log.warning("[split-repair-sweep] %s %s", sym, " ".join(f"{k}={v}" for k, v in st.items()))
     # (review of #3411) the refusals are kept for follow-up: one durable row each in `split_repair_refusals`, and in the
     # run log. ⚠️ A repaired D/W/M series is visible to every member BY THE NEXT SEALED DAY: /api/bars-history URLs are
     # immutable and keyed on the last sealed date, so the edge and browsers keep the raw copy until the seal moves.

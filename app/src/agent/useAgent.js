@@ -95,6 +95,7 @@ import { isCoachMessage } from './capabilities/coach'
 // ⭐ INDICATORS ⇄ AGENT (2026-10-12): the chart's Create Indicator / Modify doors open the Agent; the
 // member's answer to its question runs the existing `indicator.draft` for that chart. See indicatorEntry.js.
 import { beginAuthoringIntent, takeAuthoringIntent, peekAuthoringIntent, clearAuthoringIntent, authoringPrompt, authoringOp, isCancelWords, INDICATOR_DOORS, openIndicatorDoor } from './indicatorEntry'
+import { studyRefsOf } from './studyRefs'
 
 registerBuiltins()
 // (H-RDR-1) F5's "all charts" check reads "every chart less the exclusions" as the set the words name (indicatorAuthoring)
@@ -805,6 +806,31 @@ const chartsWrittenOn = (host, ops) => {
   return out
 }
 
+// (M1 T1) what "Apply as I read it" is bound to, taken when it is asked: the open layout, the rest of the board (every chart the
+// reading does NOT write), and each chart it writes with the ticker it shows. stepChoiceStale: has any of it changed since?
+const upSym = (s) => String(s || '').trim().toUpperCase()
+const readChart = (host, ref) => { try { return host?.charts?.read?.(ref) || null } catch { return null } }
+const otherCharts = (host, written) => { try { return (host?.charts?.list?.() || []).map(c => String(c.ref)).filter(r => !written.has(r)).sort().join('|') } catch { return null } }
+// (fail closed, by target KIND) the reading's ops aimed at a chart: each must be bound to a chart it resolves to (other kinds —
+// a watchlist, a widget — need none, and still meet the rails on Apply)
+const chartKindOps = (ops) => (ops || []).filter(o => { const cap = getCapability(o?.action); return !!cap && !cap.query && cap.target === 'chart' })
+const unboundChartOp = (host, ops) => chartKindOps(ops).some(o => chartsWrittenOn(host, [o]).size === 0)
+export function stepChoiceSnapshot(host, ops) {
+  const written = chartsWrittenOn(host, ops)
+  return { layout: epochOf(host), rest: otherCharts(host, written), charts: [...written].map(chartRef => ({ chartRef, fp: upSym(readChart(host, chartRef)?.symbol) })) }
+}
+export function stepChoiceStale(sc, host) {
+  const charts = sc?.charts || []
+  if ((sc?.ops?.length || 0) > 0 && !charts.length) return true                                // fail closed: a reading bound to no chart
+  if (chartKindOps(sc?.ops).some(o => !charts.some(c => String(c.chartRef) === String(o.target)))) return true   // … or a chart op to none
+  if (sc?.layout !== epochOf(host)) return true                                                // another layout open
+  // the rest of the board: a list that could not be read — when asked (rest null) or now — is never "unchanged" (fail closed)
+  const restNow = otherCharts(host, new Set(charts.map(c => c.chartRef)))
+  if (sc?.rest == null || restNow == null) return true                                         // unreadable then or now
+  if (sc.rest !== restNow) return true                                                         // a chart added (or another removed)
+  if (charts.some(c => !readChart(host, c.chartRef))) return true                              // a chart the reading writes is gone
+  return charts.some(c => { const now = readChart(host, c.chartRef); return !!now && upSym(now.symbol) !== c.fp })   // … or shows another ticker
+}
 
 export default function useAgent({ host: workspaceHost, gridMode = false, surface = 'charts' }) {
   // ⭐ M1: this panel's ledger — the rows of the requests THIS useAgent runs (an owner: a second panel, or a panel that unmounted
@@ -1447,7 +1473,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // ONLY (and what was asked — args, never values), so the server never replays it to a model.
       // The server also decides by the action name (turn.LOCAL_ONLY_ACTIONS); this is the second signal.
       const local = queries.filter(o => getCapability(o.action)?.localOnly)
-      const localData = local.length ? { local: true, requests: local.map(o => o.args || {}) } : {}
+      // S4-2: a LOCAL answer's study result refs (value-free; never a non-local answer's) ride on the row, so the
+      // server's study.forward can give the model what its door allows (design: C:/w/RESEARCH-S4-BROWSER-DESIGN.md)
+      const studyRefs = studyRefsOf(queries.flatMap((o, i) => (getCapability(o.action)?.localOnly ? (answers[i]?.studyRefs || []) : [])))
+      const localData = local.length ? { local: true, requests: local.map(o => o.args || {}), ...(studyRefs.length ? { study_refs: studyRefs } : {}) } : {}
       record({ member, outcome: text || 'Answered.', outcomeData: { kind: 'answered', actions: queries.map(o => o.action), ...localData, ...(knowledgeLed ? { knowledge: true } : {}), ...(saved.length ? { views: saved } : {}) }, telemetry: { path, disposition: 'answer', actions: queries.map(o => o.action), voice } })
     }
     const ops = allOps.filter(o => !getCapability(o?.action)?.query)
@@ -2379,6 +2408,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     if (!p || p.kind !== 'target') return
     pendingRef.current = null
     push({ role: 'member', text: label })
+    // ⛔ (M1 T1) "Apply as I read it" is bound to the board as it was when asked (stepChoiceStale: the layout, the rest of the
+    // board, and each chart the reading writes — still there, still showing its ticker): anything changed → refused, recorded
+    // as a stale pick (as a rail pick is), nothing written. The layout check below stays the backstop.
+    if (p.stepChoice && ref === p.stepChoice.ref && stepChoiceStale(p.stepChoice, host)) {
+      const text = 'Your board changed since I asked, so I didn’t change anything — ask again and pick from the charts as they are now.'
+      push({ role: 'refusal', text })
+      record({ member: label, outcome: text, outcomeData: { kind: 'refused-stale-pick' }, telemetry: { path: p.path, refused: true } })
+      return
+    }
     if (!p.draft && p.epoch !== epochOf(host)) {
       push({ role: 'refusal', text: "A different layout is open now, so I didn't change anything. Ask again." })
       return
@@ -2415,6 +2453,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const copies = ref === 'copy:second' ? (p.copyChoice.symbols || []).map(S0 => `another ${S0} chart`).join(', ') : null
       railWordsRef.current = [railWordsRef.current, label, copies].filter(Boolean).join(' . ')
       return await execute(p.ops, { path: p.path, mode: p.mode === 'propose' ? 'propose' : 'apply', member: `${p.member || ''} → ${label}`, voice: p.voice, onTarget: p.copyChoice.onTarget || null, copyResolved: true })
+    }
+    if (p.stepChoice) {
+      // (M1 T1) "Apply as I read it": exactly the re-aimed ops of the one reading that fits every step — nothing else
+      if (ref !== p.stepChoice.ref) return
+      lastActionsRef.current = p.stepChoice.ops.map(o => o.action)
+      return await execute(p.stepChoice.ops, { path: p.path, mode: 'apply', member: `${p.member || ''} → ${label}`, voice: p.voice })
     }
     if (p.gridChoice) {
       // live train 4: the member's pick — replace the charts (a card: it removes charts) or add these beside them
@@ -3931,8 +3975,23 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // M1 PR2a: the model seam — each step's ops on its own step's chart (T1–T3); shadow: counted, nothing asked or carded
       // (read: each clause's own action + args, as the instant reader reads it — never its aiming: the target is what T1 judges)
       const stepVerdict = rails.steps(ops, { disposition, path: 'model', read: (t) => { try { return fastParse(t, { host })?.ops || [] } catch { return [] } } })
-      // (AUDIT F2) under `on` (the only mode the ledger returns a verdict in — off / shadow: null, nothing changes) a step-target
-      // card or ask puts the plan on its approval CARD — never a silent apply of a plan whose steps write the wrong / unplaceable charts
+      // (M1 T1, design §1.3) under `on` (the only mode the ledger returns a verdict in — off / shadow: null, nothing changes) a
+      // CROSSED plan with exactly one reading that fits every step is ASKED: "Apply as I read it" (each step's words → its chart)
+      // runs exactly the re-aimed ops; Cancel writes nothing. A card button, never words (no reader). Propose: the card, as before.
+      const stepApply0 = disposition === 'apply' ? stepVerdict?.ask?.choices?.find(c => c.ref === 'steps:apply' && c.ops?.length) : null
+      // (fail closed) a reading whose charts cannot be resolved — none at all, or any op aimed at a chart — cannot be bound to what
+      // they show: never offered — its card instead
+      const stepApply = stepApply0 && chartsWrittenOn(host, stepApply0.ops).size > 0 && !unboundChartOp(host, stepApply0.ops) ? stepApply0 : null
+      if (stepApply) {
+        pendingRef.current = { kind: 'target', ops: [], path: 'model', member: text, voice, epoch: epochOf(host), stepChoice: { ref: stepApply.ref, ops: stepApply.ops, ...stepChoiceSnapshot(host, stepApply.ops) } }
+        const lines = (stepVerdict.ask.lines || []).map(l => l.label).filter(Boolean)
+        const q = lines.length ? `${stepVerdict.ask.text} ${lines.join(' · ')}` : stepVerdict.ask.text
+        push({ role: 'question', text: q, choices: [{ ref: stepApply.ref, label: stepApply.label }, { label: 'Cancel', cancel: true }], local: true })
+        record({ member: null, outcome: q, outcomeData: { kind: 'clarify-step-target' }, telemetry: { path: 'model', disposition: 'clarify', voice } })
+        return
+      }
+      // (AUDIT F2) any other step-target card or ask puts the plan on its approval CARD — never a silent apply of a plan whose steps
+      // write the wrong / unplaceable charts
       if ((stepVerdict?.card || stepVerdict?.ask) && disposition === 'apply') disposition = 'propose'
       // ⭐ NL-1 CORRECTION ("no, I meant 15"): the Agent's previous change is reversed FIRST, through the
       // existing Undo — which refuses when the change is protected, on another board, or was modified since

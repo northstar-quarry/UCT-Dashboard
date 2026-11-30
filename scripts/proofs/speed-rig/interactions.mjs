@@ -291,26 +291,27 @@ function extraModal() {
  *   - belongs to a list whose children were RE-ORDERED (the same nodes removed and added: nothing added or removed) in the
  *     150 ms before, and that list has NOT moved since (its top equals the top recorded at the reorder, 1 px): a block
  *     growing above the list moves the list itself, and that is a shift, never a sort;
- * and, per list, the tagged moves are a PERMUTATION: their up and down moves sum to about 0 (2 px a source);
+ * and the list's MEMBERSHIP is unchanged: the row keys it holds now are the ones it held at the reorder (same set).
+ * (2026-11-30, diag 46432518190) NOT "the moves sum to 0": a layout-shift entry reports a SUBSET of the moved rows (the
+ * browser caps its sources at 5, the largest movers first), so a real re-sort's sources can all move up (NIO -27,
+ * VMET -137 while the rows they passed moved down unreported). The reorder record (same nodes moved), the unmoved list top
+ * and the unchanged membership are what a push or a growing block cannot produce.
  * and a row's quote text changed in the 5 s before.
  *   srcs:  [{ list, dx, dy, dw, dh, rowH }]   (list: any key naming the row's list; null = not a row)
- *   lists: Map(list -> { at, top0, top })     (at: the reorder's time, top0: the list's top then, top: its top now)
+ *   lists: Map(list -> { at, top0, top, same }) (at: the reorder's time, top0: the list's top then, top: its top now,
+ *                                              same: its row keys now are the set it held at the reorder)
  */
 export function sortVerdict(srcs, lists, startTime, lastRowText) {
   if (!Array.isArray(srcs) || !srcs.length || lastRowText == null || lastRowText < startTime - 5000) return false
-  const sums = new Map()
   for (const s of srcs) {
     if (s.list == null || !(s.rowH > 4)) return false
     if (Math.abs(s.dx) > 1 || Math.abs(s.dw) > 1 || Math.abs(s.dh) > 1 || Math.abs(s.dy) < 2) return false
-    if (Math.abs(s.dy / s.rowH - Math.round(s.dy / s.rowH)) * s.rowH > 2) return false
+    if (Math.abs(s.dy / s.rowH - Math.round(s.dy / s.rowH)) * s.rowH > 3) return false   // 3 px: fractional row heights (diag 46432518190: -137 for 5 rows of 27)
     const L = lists.get(s.list)
     if (!L || L.at == null || L.at < startTime - 150 || L.at > startTime + 1) return false
     if (!Number.isFinite(L.top0) || !Number.isFinite(L.top) || Math.abs(L.top - L.top0) > 1) return false
-    const g = sums.get(s.list) || { sum: 0, n: 0 }
-    g.sum += s.dy; g.n += 1
-    sums.set(s.list, g)
+    if (L.same !== true) return false
   }
-  for (const g of sums.values()) if (Math.abs(g.sum) > 2 * g.n) return false
   return true
 }
 
@@ -365,6 +366,7 @@ function openProbe() {
         // size, no sideways move), its list's children were re-ordered (not added or removed) just now, and a row's quote
         // text changed in the 5 s before: the live sort settling, intended motion, counted apart (grade_acts: never failed)
         let sort = false
+        let sortWhy
         if (O.lastReorder && e.sources && e.sources.length) {
           const lists = new Map()
           const srcs = e.sources.map((src) => {
@@ -374,14 +376,25 @@ function openProbe() {
             const list = row ? row.parentElement : null
             if (list && !lists.has(list)) {
               const rec = O.lastReorder.get(list)
-              lists.set(list, { at: rec ? rec.t : null, top0: rec ? rec.top : null, top: list.getBoundingClientRect().top })
+              const keys = [...list.children].map((c) => c.getAttribute('data-watch-sym') || c.textContent.slice(0, 24)).sort().join('|')
+              lists.set(list, { at: rec ? rec.t : null, top0: rec ? rec.top : null, top: list.getBoundingClientRect().top, same: !!rec && rec.keys === keys })
             }
             return { list, dx: p && q ? q.x - p.x : 99, dy: p && q ? q.y - p.y : 0, dw: p && q ? q.width - p.width : 99, dh: p && q ? q.height - p.height : 99,
               rowH: row ? row.getBoundingClientRect().height : 0 }
           })
           sort = sortVerdict(srcs, lists, e.startTime, O.lastRowText)
+          // (diagnostic) when every source is a row but the verdict says no, say which condition failed (`sortWhy`)
+          if (!sort && srcs.every((x) => x.list)) {
+            const L = lists.get(srcs[0].list) || {}
+            sortWhy = L.at == null ? `noReorder(seen ${O.reorders || 0})`
+              : (L.at < e.startTime - 150 || L.at > e.startTime + 1) ? `reorderAt${Math.round(L.at - e.startTime)}`
+              : Math.abs((L.top ?? 0) - (L.top0 ?? 0)) > 1 ? `listMoved${Math.round((L.top ?? 0) - (L.top0 ?? 0))}`
+              : L.same !== true ? 'membership'
+              : (O.lastRowText == null || O.lastRowText < e.startTime - 5000) ? 'noQuote'
+              : 'geometry'
+          }
         }
-        O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, area, areas, who, ownText, ...(sort ? { sort } : {}), ...(cause ? { cause } : {}) })
+        O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, area, areas, who, ownText, ...(sort ? { sort } : {}), ...(sortWhy ? { sortWhy } : {}), ...(cause ? { cause } : {}) })
       }
     }).observe({ type: 'layout-shift', buffered: true })
   } catch (e) { /* no layout-shift entries */ }
@@ -413,7 +426,11 @@ function openProbe() {
             }
           }
           for (const [listEl, g] of moved) {
-            if (g.add.size && g.add.size === g.rem.size && [...g.add].every((x) => g.rem.has(x))) O.lastReorder.set(listEl, { t, top: listEl.getBoundingClientRect().top })
+            if (g.add.size && g.add.size === g.rem.size && [...g.add].every((x) => g.rem.has(x))) {
+              const keys = [...listEl.children].map((c) => c.getAttribute('data-watch-sym') || c.textContent.slice(0, 24)).sort().join('|')
+              O.lastReorder.set(listEl, { t, top: listEl.getBoundingClientRect().top, keys })
+              O.reorders = (O.reorders || 0) + 1
+            }
           }
           for (const m of list) {
             const el = m.target.nodeType === 1 ? m.target : m.target.parentElement

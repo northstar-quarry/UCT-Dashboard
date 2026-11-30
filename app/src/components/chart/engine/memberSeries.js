@@ -9,9 +9,9 @@
 //
 // This module owns only the words and the member's catalog (the list `GET /api/member-series` answers), which the
 // proof badge reads to state where each series' history begins by name. It decides no placement: the server does.
-import { MEMBER_SERIES_TICKER } from './ast/parse.js'
+import { MEMBER_SERIES_TICKER, OWN_DATA_READ_TICKER } from './ast/parse.js'
 
-export { MEMBER_SERIES_TICKER }
+export { MEMBER_SERIES_TICKER, OWN_DATA_READ_TICKER }
 export const MEMBER_SERIES_FAMILY = 'member-series'
 export const MEMBER_SERIES_PATH = '/api/member-series'
 
@@ -27,6 +27,11 @@ export function isMemberSeriesTicker(ticker) {
 // formula's own ticker (`useSecondarySources.js::chartBarsWindows`). Mirrors the server's `CHART_SCOPED`
 // (`tests/test_member_own_data.py` reads this line and pins them equal).
 export const OWN_DATA_CHART_SCOPED = Object.freeze(['MY:OWN_ENTRIES', 'MY:OWN_EXITS', 'MY:OWN_SHARES', 'MY:OWN_ALERTS'])
+
+/** Is `ticker` an own-data read a formula may name (`parse.js::OWN_DATA_READ_TICKER`)? */
+export function isOwnDataReadTicker(ticker) {
+  return typeof ticker === 'string' && OWN_DATA_READ_TICKER.test(ticker)
+}
 
 /** Is `ticker` one of the member's own-data series read on the chart's symbol? */
 export function isChartScopedOwnData(ticker) {

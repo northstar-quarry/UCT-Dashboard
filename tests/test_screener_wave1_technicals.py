@@ -46,7 +46,7 @@ def test_change_from_open_and_prev_day_levels():
 def test_adr_1w_and_20d_extremes():
     bars = flat(30)  # every bar h=c+0.5, l=c-0.5 → range 1.0 on close 100
     out = technicals.compute_technicals(bars)
-    assert out["adr_pct_1w"] == 1.0
+    assert out["adr_pct_1w"] == 1.01   # the classic ADR (2026-11-30): 100.5 / 99.5 - 1 = 1.005%
     assert out["dist_20d_high_pct"] == -0.5  # 100 vs high 100.5
     assert out["dist_20d_low_pct"] == 0.5
 

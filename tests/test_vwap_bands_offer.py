@@ -53,7 +53,7 @@ def test_the_entry_is_one_setting_of_session_vwap():
     # no phrase in the door's lexicon leads to it: it is never refused by name
     assert not [spelling for spelling, entry_id in ni.phrases() if entry_id == BANDS["id"]]
     assert ni.built_in_answer(BANDS) == (
-        "Session VWAP, one of UCT's own indicators, draws VWAP standard deviation bands itself when its Std dev bands "
+        "Session VWAP, an indicator built into UCT's charts, draws VWAP standard deviation bands itself when its Std dev bands "
         "setting is on: bands one, two or three volume-weighted standard deviations either side of the session's VWAP, "
         "on intraday charts. It is not a formula to build here.")
     assert ni.way_forward(BANDS).endswith("Look for Session VWAP in the Indicators list and turn on its Std dev bands setting.")

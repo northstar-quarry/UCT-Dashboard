@@ -109,9 +109,20 @@ describe('T1 — every write on its own step’s chart', () => {
     const s2 = two(m, A, B); s2[0].ops = [tf('c1', 'W')]; s2[1].ops = [tf('c0', 'M')]
     expect(run(s2, { message: m }, TWO, { recheck: () => 'protected' }).hits.T1).toBe('card')
   })
+  it('exactly ONE reading, else a card: a crossed step whose words ground to TWO charts has two re-aims — no "Apply as I read it"', () => {
+    const m2 = 'make the SPY and QQQ charts weekly and switch the NVDA chart to monthly'
+    const steps = two(m2, 'make the SPY and QQQ charts weekly', 'switch the NVDA chart to monthly')
+    steps[0].ops = [tf('c2', 'W')]; steps[1].ops = [tf('c0', 'M')]          // crossed: each op on a chart the OTHER step names
+    const r = run(steps, { message: m2 }, FOUR)
+    expect(r.grounded.get('s1').map(t => t.ref)).toEqual(['c0', 'c1'])     // s1's weekly could go to SPY or to QQQ: two readings
+    expect(r.hits.T1).toBe('card')
+    expect(r.verdict.ask).toBeUndefined()
+    expect(r.verdict.card).toBeTruthy()
+  })
   it('propose: the ask becomes the card with per-step lines; an instant path declines (never a new question)', () => {
     const steps = two(m, A, B); steps[0].ops = [tf('c1', 'W')]; steps[1].ops = [tf('c0', 'M')]
     const p = run(steps, { message: m, disposition: 'propose' })
+    expect(p.verdict.ask).toBeUndefined()                         // a propose verdict never offers steps:apply
     expect(p.verdict.card.note).toContain('“make the NVDA chart weekly” → Chart (NVDA)')
     expect(run(steps, { message: m, instant: true }).verdict).toEqual({ decline: 'step-target' })
   })

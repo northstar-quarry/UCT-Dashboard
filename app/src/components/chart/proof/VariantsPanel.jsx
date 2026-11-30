@@ -17,9 +17,10 @@ import ProofBadges from './ProofBadges'
 import { rateText, MIN_SIGNALS, TRUST, STATUS } from './backtestBaseRate'
 import { parseTryValues, branchVariants, measureVariants, variantChart, VARIANT } from './variants'
 import WalkForwardPanel from './WalkForwardPanel'
+import { FIT_BOX } from './phoneFit'
 
 const S = {
-  box: { marginTop: 8, padding: '6px 8px', borderRadius: 6, background: 'rgba(255,255,255,0.03)', fontSize: 11.5, lineHeight: 1.5 },
+  box: { marginTop: 8, padding: '6px 8px', borderRadius: 6, background: 'rgba(255,255,255,0.03)', fontSize: 11.5, lineHeight: 1.5, ...FIT_BOX },
   summary: { cursor: 'pointer', fontWeight: 600, color: 'var(--chart-panel-text-strong-low, #e2dfd6)' },
   note: { margin: '4px 0', opacity: 0.85 },
   warn: { margin: '4px 0', padding: '4px 6px', borderLeft: '2px solid var(--color-warning, #f0b429)', background: 'rgba(240, 180, 41, 0.10)' },

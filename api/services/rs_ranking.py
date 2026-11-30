@@ -57,6 +57,11 @@ _CACHE_TTL = 3600  # 1 hour
 # is what put two full rebuilds on request threads at 08:08 ET that morning.
 # Two slots: the list is ONE key; nothing else lives here.
 _rs_cache = TTLCache(max_size=2)
+try:    # the RS rankings outlive a deploy (cache_snapshot, 2026-11-30: cold after every deploy, 16.8 s)
+    from api.services import cache_snapshot as _cache_snapshot
+    _cache_snapshot.register_extra("rs_ranking", _rs_cache)
+except Exception:  # noqa: BLE001 - a snapshot that cannot carry it only costs a cold read
+    pass
 
 #: The last computed ranking, on disk, so a freshly booted web process can answer
 #: /api/rs-rankings while its own ~67 s recompute runs (measured 2026-10-09: 503
