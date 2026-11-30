@@ -1846,7 +1846,7 @@
   },
   {
    "id": "average_daily_range",
-   "request": "Average daily range percent over 20 days, where each day's range is its high divided by its low minus one, shown as a number in a small table in the top right together with today's range as a percent of that average.",
+   "request": "Average daily range percent over 21 days, where each day's range is its high minus its low divided by its close (UCT's house ADR %, the Screener's), shown as a number in a small table in the top right together with today's range as a percent of that average.",
    "ops": [
     {
      "op": "create",
@@ -1856,7 +1856,7 @@
      "outputs": [
       {
        "key": "adr",
-       "label": "ADR % (20)",
+       "label": "ADR % (21)",
        "hidden": true,
        "tree": {
         "type": "op",
@@ -1868,11 +1868,11 @@
           "args": [
            {
             "type": "op",
-            "name": "-",
+            "name": "/",
             "args": [
              {
               "type": "op",
-              "name": "/",
+              "name": "-",
               "args": [
                {
                 "type": "series",
@@ -1885,14 +1885,14 @@
               ]
              },
              {
-              "type": "num",
-              "value": 1
+              "type": "series",
+              "name": "close"
              }
             ]
            },
            {
             "type": "num",
-            "value": 20
+            "value": 21
            }
           ]
          },
@@ -1917,11 +1917,11 @@
           "args": [
            {
             "type": "op",
-            "name": "-",
+            "name": "/",
             "args": [
              {
               "type": "op",
-              "name": "/",
+              "name": "-",
               "args": [
                {
                 "type": "series",
@@ -1934,8 +1934,8 @@
               ]
              },
              {
-              "type": "num",
-              "value": 1
+              "type": "series",
+              "name": "close"
              }
             ]
            },
@@ -1945,11 +1945,11 @@
             "args": [
              {
               "type": "op",
-              "name": "-",
+              "name": "/",
               "args": [
                {
                 "type": "op",
-                "name": "/",
+                "name": "-",
                 "args": [
                  {
                   "type": "series",
@@ -1962,14 +1962,14 @@
                 ]
                },
                {
-                "type": "num",
-                "value": 1
+                "type": "series",
+                "name": "close"
                }
               ]
              },
              {
               "type": "num",
-              "value": 20
+              "value": 21
              }
             ]
            }
@@ -1991,7 +1991,7 @@
       {
        "row": 0,
        "col": 0,
-       "text": "ADR % (20)",
+       "text": "ADR % (21)",
        "size": "small"
       },
       {

@@ -3267,11 +3267,11 @@
    "slug": "average_daily_range",
    "starter": "L17",
    "name": "Average Daily Range %",
-   "summary": "The 20-day average daily range in percent, and today's range as a share of it, in a small table.",
+   "summary": "UCT's ADR %: the 21-day average of (high - low) / close in percent, and today's range as a share of it, in a small table.",
    "definition": {
     "schemaVersion": 1,
     "id": "house_average_daily_range",
-    "version": 1,
+    "version": 2,
     "objects": {
      "programVersion": 1,
      "regs": [
@@ -3325,7 +3325,7 @@
          "v": "text",
          "node": {
           "t": "lit",
-          "s": "ADR % (20)"
+          "s": "ADR % (21)"
          }
         },
         "text_color": {
@@ -3368,7 +3368,7 @@
           },
           "then": {
            "t": "lit",
-           "s": "\u2014"
+           "s": "\u00e2\u20ac\u201d"
           },
           "else": {
            "t": "cat",
@@ -3463,7 +3463,7 @@
           },
           "then": {
            "t": "lit",
-           "s": "\u2014"
+           "s": "\u00e2\u20ac\u201d"
           },
           "else": {
            "t": "cat",
@@ -3506,11 +3506,11 @@
          "args": [
           {
            "type": "op",
-           "name": "-",
+           "name": "/",
            "args": [
             {
              "type": "op",
-             "name": "/",
+             "name": "-",
              "args": [
               {
                "type": "series",
@@ -3523,14 +3523,14 @@
              ]
             },
             {
-             "type": "num",
-             "value": 1
+             "type": "series",
+             "name": "close"
             }
            ]
           },
           {
            "type": "num",
-           "value": 20
+           "value": 21
           }
          ]
         },
@@ -3554,11 +3554,11 @@
            "args": [
             {
              "type": "op",
-             "name": "-",
+             "name": "/",
              "args": [
               {
                "type": "op",
-               "name": "/",
+               "name": "-",
                "args": [
                 {
                  "type": "series",
@@ -3571,14 +3571,14 @@
                ]
               },
               {
-               "type": "num",
-               "value": 1
+               "type": "series",
+               "name": "close"
               }
              ]
             },
             {
              "type": "num",
-             "value": 20
+             "value": 21
             }
            ]
           },
@@ -3600,11 +3600,11 @@
          "args": [
           {
            "type": "op",
-           "name": "-",
+           "name": "/",
            "args": [
             {
              "type": "op",
-             "name": "/",
+             "name": "-",
              "args": [
               {
                "type": "series",
@@ -3617,8 +3617,8 @@
              ]
             },
             {
-             "type": "num",
-             "value": 1
+             "type": "series",
+             "name": "close"
             }
            ]
           },
@@ -3628,11 +3628,11 @@
            "args": [
             {
              "type": "op",
-             "name": "-",
+             "name": "/",
              "args": [
               {
                "type": "op",
-               "name": "/",
+               "name": "-",
                "args": [
                 {
                  "type": "series",
@@ -3645,14 +3645,14 @@
                ]
               },
               {
-               "type": "num",
-               "value": 1
+               "type": "series",
+               "name": "close"
               }
              ]
             },
             {
              "type": "num",
-             "value": 20
+             "value": 21
             }
            ]
           }
@@ -3678,11 +3678,11 @@
            "args": [
             {
              "type": "op",
-             "name": "-",
+             "name": "/",
              "args": [
               {
                "type": "op",
-               "name": "/",
+               "name": "-",
                "args": [
                 {
                  "type": "series",
@@ -3695,8 +3695,8 @@
                ]
               },
               {
-               "type": "num",
-               "value": 1
+               "type": "series",
+               "name": "close"
               }
              ]
             },
@@ -3706,11 +3706,11 @@
              "args": [
               {
                "type": "op",
-               "name": "-",
+               "name": "/",
                "args": [
                 {
                  "type": "op",
-                 "name": "/",
+                 "name": "-",
                  "args": [
                   {
                    "type": "series",
@@ -3723,14 +3723,14 @@
                  ]
                 },
                 {
-                 "type": "num",
-                 "value": 1
+                 "type": "series",
+                 "name": "close"
                 }
                ]
               },
               {
                "type": "num",
-               "value": 20
+               "value": 21
               }
              ]
             }
@@ -3748,7 +3748,7 @@
     },
     "compute": {
      "kind": "ast",
-     "fn": "sha256:22a32d4d3d319ae17922777d65255c845dfa196a90d6d52288b9e9b57a1ba164",
+     "fn": "sha256:338d070041f161bc7603cc4bab0a9eaec93b06e3954797aed0b228bee66442c7",
      "rev": 1,
      "ast": {
       "type": "op",
@@ -3760,11 +3760,11 @@
         "args": [
          {
           "type": "op",
-          "name": "-",
+          "name": "/",
           "args": [
            {
             "type": "op",
-            "name": "/",
+            "name": "-",
             "args": [
              {
               "type": "series",
@@ -3777,14 +3777,14 @@
             ]
            },
            {
-            "type": "num",
-            "value": 1
+            "type": "series",
+            "name": "close"
            }
           ]
          },
          {
           "type": "num",
-          "value": 20
+          "value": 21
          }
         ]
        },
@@ -3794,7 +3794,7 @@
        }
       ]
      },
-     "source": "sma(high / low - 1, 20) * 100",
+     "source": "sma((high - low) / close, 21) * 100",
      "trees": {
       "adr": {
        "type": "op",
@@ -3806,11 +3806,11 @@
          "args": [
           {
            "type": "op",
-           "name": "-",
+           "name": "/",
            "args": [
             {
              "type": "op",
-             "name": "/",
+             "name": "-",
              "args": [
               {
                "type": "series",
@@ -3823,14 +3823,14 @@
              ]
             },
             {
-             "type": "num",
-             "value": 1
+             "type": "series",
+             "name": "close"
             }
            ]
           },
           {
            "type": "num",
-           "value": 20
+           "value": 21
           }
          ]
         },
@@ -3850,11 +3850,11 @@
          "args": [
           {
            "type": "op",
-           "name": "-",
+           "name": "/",
            "args": [
             {
              "type": "op",
-             "name": "/",
+             "name": "-",
              "args": [
               {
                "type": "series",
@@ -3867,8 +3867,8 @@
              ]
             },
             {
-             "type": "num",
-             "value": 1
+             "type": "series",
+             "name": "close"
             }
            ]
           },
@@ -3878,11 +3878,11 @@
            "args": [
             {
              "type": "op",
-             "name": "-",
+             "name": "/",
              "args": [
               {
                "type": "op",
-               "name": "/",
+               "name": "-",
                "args": [
                 {
                  "type": "series",
@@ -3895,14 +3895,14 @@
                ]
               },
               {
-               "type": "num",
-               "value": 1
+               "type": "series",
+               "name": "close"
               }
              ]
             },
             {
              "type": "num",
-             "value": 20
+             "value": 21
             }
            ]
           }
@@ -3915,18 +3915,18 @@
        ]
       }
      },
-     "treesHash": "sha256:5c18e6759ca6c4a96d73400d02c8acab24ca66056532c3492e1932d3be002004",
+     "treesHash": "sha256:7a2d4ed9c681b6c206262e74397eec886bc4d6eb3da1aaa408c2038a44875549",
      "scanPlot": "adr",
      "sources": {
-      "adr": "sma(high / low - 1, 20) * 100",
-      "todayPct": "(high / low - 1) / sma(high / low - 1, 20) * 100"
+      "adr": "sma((high - low) / close, 21) * 100",
+      "todayPct": "(high - low) / close / sma((high - low) / close, 21) * 100"
      }
     },
     "meta": {
      "name": "Average Daily Range %",
      "shortName": "Average",
      "category": "Custom",
-     "description": "(the 20-bar average of ((high divided by low) minus 1)) times 100",
+     "description": "(the 21-bar average of ((high minus low) divided by close)) times 100",
      "tags": [
       "custom"
      ],
@@ -3975,7 +3975,7 @@
     "plots": [
      {
       "key": "adr",
-      "label": "ADR % (20)",
+      "label": "ADR % (21)",
       "style": "line",
       "color": "$color",
       "width": "$lineWidth",
@@ -8852,7 +8852,7 @@
    {
     "id": "L17",
     "theme": "ranges",
-    "ask": "Average daily range percent over 20 days, where each day's range is its high divided by its low minus one, shown as a number in a small table in the top right together with today's range as a percent of that average."
+    "ask": "Average daily range percent over 21 days, where each day's range is its high minus its low divided by its close (UCT's house ADR %, the Screener's), shown as a number in a small table in the top right together with today's range as a percent of that average."
    },
    {
     "id": "L18",
