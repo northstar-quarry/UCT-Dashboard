@@ -651,9 +651,10 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
             # axis tag and the Regular-Hours view depend on it. Consumers that
             # want the live pre/post number read ext_price, gated on ext_session.
 
-        # Extended hours: swap in the chart-matching aggregate total. day.v is 0
-        # pre-market and RTH-only post-market, and min.av over-counts, so pre/post
-        # we use the summed intraday aggregate (per-ticker, cached + async-warmed).
+        # Extended hours: pre-market, day.v has not started and min.av over-counts, so the summed intraday aggregate
+        # (per-ticker, cached + async-warmed) is the volume. POST-market, day.v is NOT regular-hours-only: it grows with
+        # every post-market print and holds what the minute bars never carry (the closing cross, the official reports),
+        # so the larger of day.v and the aggregate is served (below; 2026-11-30, measured).
         # Only ACTIVE names reach here — degraded/weekend rows already `continue`d
         # to the last-session path above, so they never trigger a warm.
         if session != "regular":
