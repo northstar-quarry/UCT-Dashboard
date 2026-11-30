@@ -90,6 +90,7 @@ def _fresh(rs, monkeypatch, tmp_path, age_s):
     monkeypatch.setattr(rs, "_SNAPSHOT_PATH", str(path))
     rs._rs_cache.invalidate(rs._CACHE_KEY)
     monkeypatch.setattr(rs, "_get_universe", lambda: (_ for _ in ()).throw(AssertionError("computed")))
+    monkeypatch.setattr(rs, "_session_open_ts", lambda now: None)     # outside the session unless a test says so
     return path
 
 
@@ -199,5 +200,62 @@ def test_a_snapshot_after_the_last_close_but_past_the_6h_cap_is_not_seeded(monke
     now = time.time()
     _fresh(rs, monkeypatch, tmp_path, age_s=rs._SNAPSHOT_MAX_AGE_S + 600)
     monkeypatch.setattr(rs, "_last_close_ts", lambda t: now - rs._SNAPSHOT_MAX_AGE_S - 3600)
+    with pytest.raises(AssertionError, match="computed"):
+        rs.compute_rs_scores()
+
+
+# ── review of #3496: IN the session only today's session, <= 60 min; else the newest, briefly, labelled ───────────
+def test_in_session_a_snapshot_from_today_s_session_under_an_hour_is_seeded(monkeypatch, tmp_path):
+    from api.services import rs_ranking as rs
+    now = time.time()
+    _fresh(rs, monkeypatch, tmp_path, age_s=rs._CACHE_TTL - 30)          # too old for the fresh seed
+    monkeypatch.setattr(rs, "_session_open_ts", lambda t: now - 3 * 3600)
+    rows = rs.compute_rs_scores()
+    assert rows and rs.last_seed_remaining_s == rs.STALE_SEED_TTL_S
+
+
+def test_in_session_an_overnight_snapshot_is_only_a_brief_labelled_fallback(monkeypatch, tmp_path):
+    from api.services import rs_ranking as rs
+    now = time.time()
+    _fresh(rs, monkeypatch, tmp_path, age_s=40 * 60)                     # 40 min old, but taken before the open
+    monkeypatch.setattr(rs, "_session_open_ts", lambda t: now - 20 * 60)
+    monkeypatch.setattr(rs, "_last_close_ts", lambda t: now - 18 * 3600)
+    rows = rs.compute_rs_scores()                                         # never computes in the boot window
+    assert rows and rs.last_seed_remaining_s == rs.SESSION_FALLBACK_TTL_S
+    assert abs(rs.as_of() - (now - 40 * 60)) < 5                         # labelled with its own time
+    assert not rs.seed_acceptable(now - 40 * 60, now)
+
+
+def test_in_session_a_today_snapshot_over_an_hour_is_only_the_fallback(monkeypatch, tmp_path):
+    from api.services import rs_ranking as rs
+    now = time.time()
+    _fresh(rs, monkeypatch, tmp_path, age_s=90 * 60)
+    monkeypatch.setattr(rs, "_session_open_ts", lambda t: now - 4 * 3600)
+    rs.compute_rs_scores()
+    assert rs.last_seed_remaining_s == rs.SESSION_FALLBACK_TTL_S
+
+
+def test_in_session_the_fresh_seed_refuses_a_pre_open_snapshot(monkeypatch, tmp_path):
+    from api.services import rs_ranking as rs
+    now = time.time()
+    _fresh(rs, monkeypatch, tmp_path, age_s=20 * 60)                     # fresh by the TTL, but from before the open
+    monkeypatch.setattr(rs, "_session_open_ts", lambda t: now - 10 * 60)
+    assert rs._seed_from_snapshot() is None
+
+
+def test_outside_the_session_the_fallback_never_applies(monkeypatch, tmp_path):
+    from api.services import rs_ranking as rs
+    now = time.time()
+    _fresh(rs, monkeypatch, tmp_path, age_s=2 * 3600)
+    monkeypatch.setattr(rs, "_last_close_ts", lambda t: now - 3600)       # taken before the last close
+    with pytest.raises(AssertionError, match="computed"):
+        rs.compute_rs_scores()
+
+
+def test_in_session_a_fallback_past_the_6h_cap_is_never_served(monkeypatch, tmp_path):
+    from api.services import rs_ranking as rs
+    now = time.time()
+    _fresh(rs, monkeypatch, tmp_path, age_s=rs._SNAPSHOT_MAX_AGE_S + 600)
+    monkeypatch.setattr(rs, "_session_open_ts", lambda t: now - 600)
     with pytest.raises(AssertionError, match="computed"):
         rs.compute_rs_scores()
