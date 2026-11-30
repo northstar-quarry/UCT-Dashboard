@@ -52,8 +52,9 @@ SMALL_FACTOR = 1.25
 CONTEXT_REACH = 8
 #: context: adjusted prices of a row and its neighbour agree to this much (a bar-to-bar move, not a basis step)
 CONTINUITY_TOL = 0.12
-#: a lone band verdict (no vendor neighbour in reach) must fit WITHOUT slack only when two candidates are closer than this
-LONE_STRICT_BELOW = 1.5
+#: a lone band verdict (no vendor neighbour in reach) must fit WITHOUT slack when two candidates are closer than this
+#: (2:1, 1:2, 3:1 and 1:3 keep the strict rule: a 15% slack spans half of a 2x gap)
+LONE_STRICT_BELOW = 3.0
 #: more spans than this (rows flipping basis bar by bar for months) is not a basis question: refused
 MAX_SPANS = 5000
 #: calendar days of one vendor read per tf (about one 50k-row page at full ETH density)
@@ -249,12 +250,13 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
         lo, hi = (a, b) if a < b else (b, a)
         return all(_eth(v_ts[i]) for i in range(lo + 1, hi))
 
-    def nbrs(k):
-        # (follow-up of #3403, 1) an ETH-only stretch (the vendor rarely holds its keys) reaches the nearest vendor row
-        # of the SAME session across any number of ETH rows; otherwise at most CONTEXT_REACH rows.
+    def nbrs(k, long=False):
+        # (follow-up of #3403, 1; review) the nearest vendor row on each side in the SAME session, at most
+        # CONTEXT_REACH rows away; `long` (VERIFYING a band verdict only, never resolving an unjudged row) also reaches
+        # across any run of ETH rows (the vendor rarely holds ETH keys).
         return [j for j in (prev_i[k], next_i[k])
                 if j >= 0 and v_s[j] == v_s[k]
-                and (abs(j - k) <= CONTEXT_REACH or (_eth(v_ts[k]) and _eth_run(j, k)))]
+                and (abs(j - k) <= CONTEXT_REACH or (long and _eth(v_ts[k]) and _eth_run(j, k)))]
 
     def _lone_needs_strict(k):
         # (follow-up of #3403, 2) the no-slack rule only where candidates are close enough for the slack to confuse
@@ -271,7 +273,7 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
     # only when it fits its band WITHOUT slack.
     for k in range(n):
         if v_how[k] == 66:
-            ns = nbrs(k)
+            ns = nbrs(k, long=True)
             if (ns and not any(continuous(k, v_f[k], j) for j in ns)) or (not ns and not v_strict[k] and _lone_needs_strict(k)):
                 v_how[k], v_f[k] = 88, 0.0
                 out["band_downgraded" if ns else "band_lone_loose"] =                     out.get("band_downgraded" if ns else "band_lone_loose", 0) + 1

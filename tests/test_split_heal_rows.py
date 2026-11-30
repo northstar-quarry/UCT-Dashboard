@@ -260,36 +260,72 @@ def _lone(tk, mult, r=2.0):
     return _plan(tk, "5", [(days[8].isoformat(), r)], truth, drop=sess)
 
 
-def test_LoneB_a_lone_band_verdict_must_fit_without_slack_only_where_candidates_are_close(store):
+def test_LoneB_a_lone_band_verdict_must_fit_without_slack_where_candidates_are_under_3x_apart(store):
     assert _lone("LON", 1.0)["status"] == "ok"                             # strictly inside its band: accepted
-    assert _lone("LOW", 1.12)["status"] == "ok"                            # 2x apart: the slack cannot confuse them
-    p = _lone("LOO", 1.12, r=1.25)                                         # 1.25 apart: inside only with slack: refused
+    p = _lone("LOO", 1.12)                                                 # 2x apart, inside only with slack: refused
     assert p["status"] == "unjudged" and p["band_lone_loose"] >= 1 and p["rescale"] == []
+    assert _lone("LOX", 1.12, r=4.0)["status"] == "ok"                     # 4x apart: the slack cannot confuse them
 
 
-def test_ETH_an_eth_only_stretch_reaches_the_sessions_vendor_rows(store):
-    """A premarket run of 66 stream-only 5m rows (04:00-09:25) with no daily band, before RTH vendor rows: placed by
-    the nearest vendor row across the ETH run (not refused at 8 rows)."""
+def test_LoneB_a_lone_eth_print_at_0_55_h_on_a_1_0_5_series_is_refused_not_doubled(store):
+    """A reverse 1:2 (factor 0.5): a lone stream-only print at 0.55 x the day's high fits f=0.5 only with the slack."""
+    days = _sessions(12)
+    truth = _truth(random.Random(71), _grid("5", days))
+    d6 = days[6].isoformat()
+    sess = {b["t"] for b in truth if _day(b["t"]) == d6}
+    k = min(sess)
+    h = _daily_band(truth)[d6][0]
+    stored = [dict(b, o=h * 0.55, h=h * 0.55, l=h * 0.55, c=h * 0.55) if b["t"] == k else b for b in truth]
+    bs.put_bars("HLF", "5", stored)
+    p = _plan("HLF", "5", [(days[8].isoformat(), 0.5)], truth, drop=sess)
+    assert p["status"] == "unjudged" and p["rescale"] == []
+    assert _closes("HLF", "5")[k] == pytest.approx(h * 0.55)
+
+
+def _eth_series(seed, lift):
     from tests.test_intraday_split_heal_basis import _ts
     days = _sessions(12)
-    rng = random.Random(67)
     eth = []
     for d in days:
         t = _ts(d, 4, 0)
         while t < _ts(d, 9, 30):
             eth.append(t)
             t += 300
-    truth = _truth(rng, sorted(eth + _grid("5", days)), step=0.0005)
+    truth = _truth(random.Random(seed), sorted(eth + _grid("5", days)), step=0.0005)
     d6 = days[6].isoformat()
-    pre6 = {b["t"] for b in truth if _day(b["t"]) == d6 and datetime.fromtimestamp(b["t"], ET).hour < 9
-            or (_day(b["t"]) == d6 and datetime.fromtimestamp(b["t"], ET).hour == 9 and
-                datetime.fromtimestamp(b["t"], ET).minute < 30)}
-    bs.put_bars("ETH", "5", [_scaled(b, 2.0) if _day(b["t"]) < days[8].isoformat() else b for b in truth])
-    band = {d: v for d, v in _daily_band(truth).items() if d != d6}
+
+    def is_pre(b):
+        t = datetime.fromtimestamp(b["t"], ET)
+        return _day(b["t"]) == d6 and t.hour * 60 + t.minute < 570
+    pre6 = {b["t"] for b in truth if is_pre(b)}
+    rth6 = [b for b in truth if _day(b["t"]) == d6 and b["t"] not in pre6]
+    stored = [_scaled(b, 2.0 * (lift if b["t"] in pre6 else 1.0)) if _day(b["t"]) < days[8].isoformat() else b
+              for b in truth]
+    return days, truth, d6, pre6, rth6, stored
+
+
+def test_ETH_band_verdicts_of_a_premarket_run_are_verified_across_it(store):
+    """66 stream-only premarket rows, 3% above the RTH-only daily band (loose): verified by price continuity with the
+    session's RTH vendor rows across the ETH run, accepted and halved."""
+    days, truth, d6, pre6, rth6, stored = _eth_series(67, 1.03)
+    bs.put_bars("ETH", "5", stored)
+    band = _daily_band(truth)
+    band[d6] = (max(b["h"] for b in rth6), min(b["l"] for b in rth6))
+    before = _closes("ETH", "5")
     p = _plan("ETH", "5", [(days[8].isoformat(), 2.0)], truth, drop=pre6, daily=band)
-    assert len(pre6) == 66 and p["status"] == "ok" and p["by_context"] == 66
+    assert len(pre6) == 66 and p["status"] == "ok" and not p.get("band_lone_loose")
     _apply("ETH", "5", p)
-    assert _on_truth("ETH", "5", truth)
+    got = _closes("ETH", "5")
+    assert all(got[t] == pytest.approx(before[t] / 2.0, rel=1e-9) for t in pre6)
+
+
+def test_ETH_an_unjudged_premarket_run_is_never_resolved_past_8_rows(store):
+    """The same run with NO daily band: unjudged rows resolve only within 8 rows; the rest refuse the series."""
+    days, truth, d6, pre6, rth6, stored = _eth_series(73, 1.0)
+    bs.put_bars("EUN", "5", stored)
+    band = {d: v for d, v in _daily_band(truth).items() if d != d6}
+    p = _plan("EUN", "5", [(days[8].isoformat(), 2.0)], truth, drop=pre6, daily=band)
+    assert p["status"] == "unjudged" and p["by_context"] == 8 and p["unjudged"] == 58
 
 
 def test_C1_interleaved_stream_only_old_basis_rows_between_new_basis_vendor_rows_are_scaled(store):
