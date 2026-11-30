@@ -1246,8 +1246,11 @@ export async function runActs(ctx) {
           const from = await run(`window.__sc.drawn('flip-chart').tf`)
           const more = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));const e=W?[...W.querySelectorAll('[data-guide="chart.timeframeMore"]')].find((x)=>x.getBoundingClientRect().width>0&&!__inHidden(x)):null;if(!e)return null;const b=e.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
           if (!more) break
+          // (run 46520504449: '15m', '1W' and '1M' never reached the timeframe: the first match in the page was another control
+          // with that label, the range bar's) only an element that APPEARED with the menu is the menu's item
+          await run(`(()=>{for(const x of document.querySelectorAll('button,[role="menuitem"],[role="option"],li'))x.__scPre=1;return true})()`)
           await clickAt(more.x, more.y); await sleep(500)
-          const item = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));const bar=W?W.querySelector('[data-guide="chart.timeframe"]'):null;const c=[...document.querySelectorAll('button,[role="menuitem"],[role="option"],li')].filter((x)=>{if(bar&&bar.contains(x))return false;const b=x.getBoundingClientRect();return b.width>0&&b.height>0&&!__inHidden(x)&&(x.textContent||'').trim()===${JSON.stringify(lab)}});if(!c.length)return null;const e=c[0];const b=e.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
+          const item = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));const bar=W?W.querySelector('[data-guide="chart.timeframe"]'):null;const c=[...document.querySelectorAll('button,[role="menuitem"],[role="option"],li')].filter((x)=>{if(x.__scPre)return false;if(bar&&bar.contains(x))return false;const b=x.getBoundingClientRect();return b.width>0&&b.height>0&&!__inHidden(x)&&(x.textContent||'').trim()===${JSON.stringify(lab)}});if(!c.length)return null;const e=c[0];const b=e.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
           if (!item) { await key('Escape', 'Escape', 27); await sleep(300); continue }
           if (from != null && (lab === from || lab === from + 'm')) { await key('Escape', 'Escape', 27); await sleep(300); continue }
           await one(`tf: ${lab}`, { kind: 'tf', from }, () => clickAt(item.x, item.y), 5000); await sleep(400)
