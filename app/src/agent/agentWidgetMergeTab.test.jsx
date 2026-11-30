@@ -156,33 +156,71 @@ describe('widget.mergeAsTab — refusals', () => {
   })
 })
 
-describe('the rails read a move into tabs as a move, never a removal (structural, no words)', () => {
-  it('a merge has no destroying effect for either rail; a real removal still has one', async () => {
+describe('the rails: a move into tabs is a move ONLY for the plan’s own widget.mergeAsTab (AUDIT-1 11-30: action identity + structure)', () => {
+  const kinds = (plan, host) => ({ state: stateEffects(plan).map(e => e.type), chart: chartEffects(plan, host).map(e => e.type) })
+  it('(c) a legitimate merge has no effect on either rail (a widget, and a chart)', async () => {
     const b = board()
-    const merged = (await plan(b.host, merge('wl1-x', 'news-1'))).p
-    expect(merged.ok).toBe(false)                                                   // (an unknown widget: nothing planned)
     const p1 = (await plan(b.host, merge('wl-1', 'news-1'))).p
-    expect(stateEffects(p1)).toEqual([])
-    expect(chartEffects(p1, b.host)).toEqual([])
-    const p2 = (await plan(b.host, merge('c1', 'wl-1'))).p                          // a CHART moved into a widget's tabs
-    expect(chartEffects(p2, b.host)).toEqual([])
-    expect(stateEffects(p2)).toEqual([])
-    const rm = (await plan(b.host, [{ action: 'widget.remove', target: 'board', args: { widget: 'wl-1' } }])).p
-    expect(stateEffects(rm).map(e => e.type)).toEqual(['remove'])
-    const rmc = (await plan(b.host, [{ action: 'widget.remove', target: 'board', args: { widget: 'c1' } }])).p
-    expect(chartEffects(rmc, b.host).map(e => e.type)).toEqual(['remove'])
+    expect(p1.ok).toBe(true)
+    expect(kinds(p1, b.host)).toEqual({ state: [], chart: [] })
+    const p2 = (await plan(b.host, merge('c1', 'wl-1'))).p
+    expect(p2.ok).toBe(true)
+    expect(kinds(p2, b.host)).toEqual({ state: [], chart: [] })
   })
-  it('movedIntoTabs: only an exact match in a NEW tab of a widget that stays; one tab accounts for one widget', () => {
+  it('(a) widget.remove X + widget.addTab of an IDENTICAL tab to Y, with no mergeAsTab: both rails still report the removal', async () => {
+    // X matches the tab widget.addTab makes exactly: the slot's colour (B) and empty settings
+    const ws = [
+      { id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 20, color: 'B', opts: {} },
+      { id: 'news-1', type: 'news', x: 12, y: 0, w: 12, h: 10, color: 'B', opts: {} },
+      { id: 'wl-1', type: 'watchlist', x: 12, y: 10, w: 12, h: 10, color: 'B', opts: {} },
+    ]
+    const b = board(ws)
+    const widget = (await plan(b.host, [
+      { action: 'widget.remove', target: 'board', args: { widget: 'wl-1' } },
+      { action: 'widget.addTab', target: 'board', args: { widget: 'news-1', type: 'watchlist' } },
+    ])).p
+    expect(widget.ok, JSON.stringify(widget.refusals)).toBe(true)
+    const tab = widget.plans[0].after.board.find(w => w.id === 'news-1').wtabs[0]
+    expect({ type: tab.type, color: tab.color, opts: tab.opts }).toEqual({ type: 'watchlist', color: 'B', opts: {} })   // identical to the removed widget
+    expect(kinds(widget, b.host).state).toEqual(['remove'])
+    const chart = (await plan(b.host, [
+      { action: 'widget.remove', target: 'board', args: { widget: 'c1' } },
+      { action: 'widget.addTab', target: 'board', args: { widget: 'news-1', type: 'chart' } },
+    ])).p
+    expect(chart.ok, JSON.stringify(chart.refusals)).toBe(true)
+    expect(kinds(chart, b.host).chart).toEqual(['remove'])
+  })
+  it('(b) a mergeAsTab naming X → Y whose tab lands on Z: the removal is reported by both rails', () => {
+    const before = [
+      { id: 'c1', type: 'chart', x: 0, y: 0, w: 8, h: 20, color: 'A', opts: {} },
+      { id: 'wl-1', type: 'watchlist', x: 8, y: 0, w: 8, h: 20, color: 'A', opts: { watchKey: 'abc' } },
+      { id: 'Y', type: 'news', x: 16, y: 0, w: 8, h: 10, color: 'A', opts: {} },
+      { id: 'Z', type: 'news', x: 16, y: 10, w: 8, h: 10, color: 'A', opts: {} },
+    ]
+    for (const src of ['wl-1', 'c1']) {
+      const w = before.find(x => x.id === src)
+      const after = before.filter(x => x.id !== src).map(x => (x.id === 'Z' ? { ...x, wtabs: [{ id: 'wta1', type: w.type, color: w.color, opts: { ...w.opts } }], activeWtab: 1 } : x))
+      const items = [{ op: { action: 'widget.mergeAsTab', target: 'board', args: { widget: src, into: 'Y' } }, index: 0 }]
+      const pl = { ok: true, plans: [{ ref: 'board', kind: 'board', snap: { charts: new Map() }, before: { board: before }, after: { board: after }, items,
+        patch: { remove: [src], set: { Z: { wtabs: after.find(x => x.id === 'Z').wtabs, activeWtab: 1 } } } }] }
+      expect(movedIntoTabs(before, after, items).size).toBe(0)
+      if (src === 'wl-1') expect(stateEffects(pl).map(e => e.type)).toEqual(['remove'])
+      else expect(chartEffects(pl, { charts: { list: () => [] } }).map(e => e.type)).toEqual(['remove'])
+      // the SAME change with the op naming Z is a move
+      const ok = [{ ...items[0], op: { ...items[0].op, args: { widget: src, into: 'Z' } } }]
+      expect([...movedIntoTabs(before, after, ok)]).toEqual([src])
+    }
+  })
+  it('movedIntoTabs: exact match only; one tab per widget; no op, no move', () => {
     const before = WIDGETS()
     const after = mergeWidgetIntoTab(before, 'wl-1', 'news-1')
-    expect([...movedIntoTabs(before, after)]).toEqual(['wl-1'])
-    // the settings differ: no move
+    const op = [{ op: { action: 'widget.mergeAsTab', args: { widget: 'wl-1', into: 'news-1' } } }]
+    expect([...movedIntoTabs(before, after, op)]).toEqual(['wl-1'])
+    expect([...movedIntoTabs(before, after, [])]).toEqual([])                        // the same change with no merge op
     const forged = after.map(w => (w.id === 'news-1' ? { ...w, wtabs: [{ ...w.wtabs[0], opts: { watchKey: 'other' } }] } : w))
-    expect([...movedIntoTabs(before, forged)]).toEqual([])
-    // two identical widgets gone, one new tab: only one is a move
-    const twins = [...before, { ...before[2], id: 'wl-2', y: 0, x: 0 }]
-    expect(movedIntoTabs(twins, after.filter(w => w.id !== 'wl-2')).size).toBe(1)
-    // a tab that was already there accounts for nothing
-    expect([...movedIntoTabs(before, before.filter(w => w.id !== 'wl-1'))]).toEqual([])
+    expect([...movedIntoTabs(before, forged, op)]).toEqual([])                       // the settings differ
+    const twins = [...before, { ...before[2], id: 'wl-2' }]
+    const twinOps = [...op, { op: { action: 'widget.mergeAsTab', args: { widget: 'wl-2', into: 'news-1' } } }]
+    expect(movedIntoTabs(twins, after, twinOps).size).toBe(1)                       // one new tab accounts for one widget
   })
 })

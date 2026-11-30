@@ -124,7 +124,7 @@ function census() {
           try { after = cap.apply(before, args, { ...ENV, target: snap, peer: () => null }) } catch { continue }
           if (!after) continue
           applied++
-          for (const e of chartEffects({ ok: true, plans: [{ ref, kind: cap.target, snap, before, after, items: [], virtual: false }] }, host)) seen.add(e.type)
+          for (const e of chartEffects({ ok: true, plans: [{ ref, kind: cap.target, snap, before, after, items: [{ op: { action: name, target: ref, args }, index: 0 }], virtual: false }] }, host)) seen.add(e.type)   // (the op it ran, as a real plan carries it)
         }
       }
     }

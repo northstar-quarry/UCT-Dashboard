@@ -36,25 +36,26 @@ import { sanitizeChartTabs } from '../pages/charts/chartTabs'
 
 export const RAIL_MARK = 'chart-rail'
 
-/** Widgets MOVED into another widget's tabs by a change (widget.mergeAsTab, owner 2026-11-30): gone from the board, and the
- *  same widget (its type, link colour and settings, with no tabs of its own) is a NEW tab of a widget that stays. Nothing the
- *  member had is lost and its Undo is exact, so neither this rail nor the state rail reads it as a removal. Structural only (no
- *  words): each new tab accounts for one widget, and a tab that does not match the widget exactly is no move. Ids as strings. */
-export function movedIntoTabs(before, after) {
+/** Widgets MOVED into another widget's tabs by a change (owner 2026-11-30): only a widget that one of the PLAN'S OWN
+ *  widget.mergeAsTab ops names as its source (`items`: the plan's { op } list), gone from the board, with no tabs of its own,
+ *  whose exact type, link colour and settings are a NEW tab of the widget that SAME op names as its target. Nothing the member
+ *  had is lost and its Undo is exact, so neither this rail nor the state rail reads it as a removal. Any other plan that
+ *  removes a widget and adds an identical tab elsewhere is still a removal (AUDIT-1, 11-30: action identity AND structure).
+ *  No words: each new tab accounts for one widget. Ids as strings. */
+export function movedIntoTabs(before, after, items) {
   const was = new Map((before || []).map(w => [String(w.id), w]))
-  const fresh = []
-  for (const w of after || []) {
-    const old = was.get(String(w.id))
-    if (!old) continue
-    const had = new Set((Array.isArray(old.wtabs) ? old.wtabs : []).map(t => t?.id))
-    for (const t of Array.isArray(w.wtabs) ? w.wtabs : []) if (t && !had.has(t.id)) fresh.push(t)
-  }
-  const stays = new Set((after || []).map(w => String(w.id)))
+  const now = new Map((after || []).map(w => [String(w.id), w]))
+  const tabs = (w) => (Array.isArray(w?.wtabs) ? w.wtabs : [])
   const out = new Set()
-  for (const [id, w] of was) {
-    if (stays.has(id) || (Array.isArray(w.wtabs) && w.wtabs.length)) continue
-    const i = fresh.findIndex(t => t.type === w.type && t.color === w.color && JSON.stringify(t.opts ?? {}) === JSON.stringify(w.opts ?? {}))
-    if (i >= 0) { out.add(id); fresh.splice(i, 1) }
+  const used = new Set()
+  for (const { op } of items || []) {
+    if (op?.action !== 'widget.mergeAsTab') continue
+    const id = String(op.args?.widget), into = String(op.args?.into)
+    const w = was.get(id), t0 = was.get(into), t1 = now.get(into)
+    if (!w || !t0 || !t1 || id === into || now.has(id) || out.has(id) || tabs(w).length) continue
+    const had = new Set(tabs(t0).map(t => t?.id))
+    const hit = tabs(t1).find(t => t && !had.has(t.id) && !used.has(t) && t.type === w.type && t.color === w.color && JSON.stringify(t.opts ?? {}) === JSON.stringify(w.opts ?? {}))
+    if (hit) { out.add(id); used.add(hit) }
   }
   return out
 }
@@ -81,7 +82,7 @@ const EFFECTS = {
     const all = liveCharts(host)
     const chartOf = (id) => { const c = info.get?.(String(id)); const ref = c?.ref ?? String(id); return { ref, symbol: up(c?.symbol), position: all.find(x => x.ref === ref)?.position || null } }
     const was = (p.before?.board || []).filter(w => w.type === 'chart')
-    const moved = movedIntoTabs(p.before?.board, p.after?.board)          // a chart moved into a widget's tabs is not removed
+    const moved = movedIntoTabs(p.before?.board, p.after?.board, p.items)  // a chart this plan's mergeAsTab moved into tabs is not removed
     const gone = was.filter(w => !(p.after?.board || []).some(x => String(x.id) === String(w.id)) && !moved.has(String(w.id)))
     for (const w of gone) out.push({ type: 'remove', ...chartOf(w.id) })
     for (const r of p.after?.grid?.reuse || []) {

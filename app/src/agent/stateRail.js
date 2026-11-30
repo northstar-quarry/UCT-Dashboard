@@ -159,11 +159,11 @@ const READERS = {
     const pt = p.patch
     if (!pt || pt.grid || pt.add) return []                       // chartGrid.set / a new widget: the chart rail reads the grid
     const was = new Map((p.before?.board || []).map(w => [String(w.id), w]))
-    const out = []
+    // a widget this plan's own widget.mergeAsTab moved into another widget's tabs is not removed: it lives on as that tab
+    const out = [], moved = movedIntoTabs(p.before?.board, p.after?.board, p.items)
     for (const id of pt.remove || []) {
       const w = was.get(String(id))
-      // a widget moved into another widget's tabs (widget.mergeAsTab) is not removed: the same widget lives on as that tab
-      if (w && w.type !== 'chart' && !movedIntoTabs(p.before?.board, p.after?.board).has(String(id))) out.push({ state: 'widget', type: 'remove', name: `the ${nm(w.type)} widget` })
+      if (w && w.type !== 'chart' && !moved.has(String(id))) out.push({ state: 'widget', type: 'remove', name: `the ${nm(w.type)} widget` })
     }
     for (const [id, d] of Object.entries(pt.set || {})) {
       const w = was.get(String(id))

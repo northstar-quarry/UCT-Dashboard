@@ -139,7 +139,7 @@ async function census() {
           try { after = cap.apply(before, args, { ...env, target: snap, peer: () => null }); patch = after ? kind.patch(before, after) : null } catch { continue }
           if (!after) continue
           applied++
-          keep({ ok: true, plans: [{ ref, kind: cap.target, snap, before, after, patch, items: [], virtual: false }] }, args)
+          keep({ ok: true, plans: [{ ref, kind: cap.target, snap, before, after, patch, items: [{ op: { action: name, target: ref, args }, index: 0 }], virtual: false }] }, args)   // (the op it ran, as a real plan carries it)
         }
       }
     }
