@@ -32,6 +32,9 @@ async function run(mode, items, { text = TEXT, plan = null } = {}) {
     if (items === 'honest') env.items = [
       { id: 's1', quote: 'switch NVDA to weekly', kind: 'new', ops: [0], targets: [{ quote: 'NVDA', ref: ref('Chart (NVDA)') }], depends_on: [] },
       { id: 's2', quote: 'AMD to monthly', kind: 'new', ops: [1], targets: [{ quote: 'AMD', ref: ref('Chart (AMD)') }], depends_on: [] }]
+    if (items === 'honest-ideal') env.items = [
+      { id: 's1', quote: 'switch NVDA to weekly', kind: 'new', ops: [0], targets: [{ quote: 'NVDA', ref: ref('Chart (NVDA)') }], depends_on: [] },
+      { id: 's2', quote: 'AMD to monthly', kind: 'new', ops: [1], targets: [{ quote: 'AMD', ref: ref('Chart (AMD)') }], depends_on: [] }]
     if (items === 'rejected') env.items = [
       { id: 's1', quote: 'switch TSLA to weekly', kind: 'new', ops: [0], targets: [{ quote: 'NVDA', ref: ref('Chart (NVDA)') }], depends_on: [] },
       { id: 's2', quote: 'AMD to monthly', kind: 'new', ops: [1], targets: [{ quote: 'AMD', ref: ref('Chart (AMD)') }], depends_on: [] }]
@@ -87,5 +90,33 @@ describe('AUDIT F2: T3 is enforced under `on` — an unplaceable multi-chart pla
     expect(o.board).toEqual(['M', 'W'])
     expect(o.cards).toBe(0)
     expect(o.tc.calls).toBe(0)
+  }, 60000)
+})
+
+// (re-T2, AUDIT-2 condition 2) a crossed LEGACY plan (no items, two clauses) on the MODEL path, through its DERIVED clause steps.
+// Measured: on the model path the panel's step reader places every op of a legacy plan only rarely (a message whose clauses it
+// can read is taken by the INSTANT reader and never reaches the model) — so T3 (enforced under `on`) is the backstop, and
+// ignoring the derived steps cannot make a crossed plan silent. What the derived steps add is T1: here (corpus deixis#51) they
+// place the clause that names "the left chart", T1 judges the crossing — and under `on` the plan is on its card, nothing written.
+describe('under `on`, a crossed legacy plan: T1 through its derived clause steps, the card, nothing written', () => {
+  const DERIVED = 'hey can you switch the left chart to the 1 hour and change AMD to M'
+  it('crossed: T1 from the derived steps, the card, the board unchanged', async () => {
+    const o = await run('on', 'none', { text: DERIVED, plan: (ref, tf) => [tf(ref('Chart (NVDA)'), 'M'), tf(ref('Chart (AMD)'), '60')] })
+    expect(Object.keys(o.tc.T1).length).toBe(1)
+    expect(o.cards).toBe(1)
+    expect(o.board).toEqual(['D', 'D'])
+  }, 60000)
+  it('ideal legacy plan whose second clause the reader cannot place: T3 (enforced) cards it — the known cost of T3 without items', async () => {
+    const o = await run('on', 'none', { text: DERIVED, plan: (ref, tf) => [tf(ref('Chart (NVDA)'), '60'), tf(ref('Chart (AMD)'), 'M')] })
+    expect(o.tc.T1).toEqual({})
+    expect(o.tc.T3).toEqual({ card: 1 })
+    expect(o.cards).toBe(1)
+  }, 60000)
+  it('HONEST items with the IDEAL plan under `on`: written at once, no card, no hit (items let T1 judge; nothing for T3)', async () => {
+    const o = await run('on', 'honest-ideal', { plan: (ref, tf) => [tf(ref('Chart (NVDA)'), 'W'), tf(ref('Chart (AMD)'), 'M')] })
+    expect([o.tc.T1, o.tc.T2, o.tc.T3]).toEqual([{}, {}, {}])
+    expect(o.tc.items).toBe(1)
+    expect(o.cards).toBe(0)
+    expect(o.board).toEqual(['W', 'M'])
   }, 60000)
 })
