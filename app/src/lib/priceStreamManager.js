@@ -34,7 +34,7 @@ import { getQuotePush, whenQuotePush } from './quotePushGate'
 import {
   STREAM_WATCHDOG_MS, STREAM_WATCHDOG_TICK_MS, STREAM_RECONNECT_CAP_MS, LIVE_UI_CADENCE_MS,
 } from '../utils/streamStatus'
-import { isPageUnloading } from './pageUnloading'
+import { isPageUnloading, notifySoon } from './pageUnloading'
 
 export const MAX_SSE_TICKERS = 50   // mirror of api/routers/stream.py MAX_SSE_TICKERS
 export const REBUILD_DEBOUNCE_MS = 400
@@ -317,14 +317,8 @@ function _connectBucket(bucket) {
     // synchronously inside the next document's commit (15-120 ms). The snapshot changes now (getSnapshot reads it at once);
     // the notify runs in a timer, which a detached document never runs. A network error while shown is told one task later.
     _refreshSnapshot()
-    _publishSoon()
+    notifySoon('prices', _publish)
   }
-}
-
-let _publishSoonTimer = null
-function _publishSoon() {
-  if (_publishSoonTimer != null) return
-  _publishSoonTimer = setTimeout(() => { _publishSoonTimer = null; _publish() }, 0)
 }
 
 function _watchdogSweep() {
@@ -456,7 +450,6 @@ export function _resetForTests() {
   if (_watchdogTimer) { clearInterval(_watchdogTimer); _watchdogTimer = null }
   if (_throttleTimer) { clearTimeout(_throttleTimer); _throttleTimer = null }
   _pendingPublish = false
-  if (_publishSoonTimer) { clearTimeout(_publishSoonTimer); _publishSoonTimer = null }
   for (const b of _buckets) _teardownBucket(b)
   _buckets = []
   _subscribers.clear()

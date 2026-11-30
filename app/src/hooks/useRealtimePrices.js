@@ -5,7 +5,7 @@ import { boardHiddenNow, forwardWhileShown, keptCurrentNow, useLayerBoard, while
 import * as realtimeCandle from '../lib/realtimeCandle'
 import * as priceStreamManager from '../lib/priceStreamManager'
 import { STREAM_WATCHDOG_MS, STREAM_WATCHDOG_TICK_MS, STREAM_RECONNECT_CAP_MS } from '../utils/streamStatus'
-import { isPageUnloading } from '../lib/pageUnloading'
+import { isPageUnloading, notifySoon } from '../lib/pageUnloading'
 
 /**
  * Real-time price streaming via Server-Sent Events.
@@ -201,7 +201,8 @@ function useLegacyRealtimePrices(tickers = []) {
     es.onerror = () => {
       // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
       if (isPageUnloading()) return
-      setConnected(false)
+      // (2026-11-30) told in a task of its own (lib/pageUnloading.js notifySoon: a detach's abort comes before pagehide)
+      notifySoon(es, () => setConnected(false))
       // Don't clear streamPrices — show last known prices rather than blanking
       // the UI on a transient network hiccup or brief server restart.
       es.close()

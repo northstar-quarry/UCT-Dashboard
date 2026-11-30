@@ -31,7 +31,7 @@ import { registerRecoveryStream } from './recoveryRegistry'
 import { serverNow } from './serverClock'
 import { rebuildLeft } from './streamRebuildDelay'
 import { STREAM_RECONNECT_CAP_MS, LIVE_CANDLE_CADENCE_MS, liveCandleCadenceMs } from '../utils/streamStatus'
-import { isPageUnloading } from './pageUnloading'
+import { isPageUnloading, notifySoon } from './pageUnloading'
 
 export const MAX_BARS_PAIRS = 50   // mirror of api/routers/stream.py MAX_BARS_PAIRS
 // ⭐ THE ROWS AHEAD (2026-11-25). A watchlist puts the next 1-2 rows the member is moving towards on this stream
@@ -591,8 +591,8 @@ function _connectBucket(bucket) {
       bucket.reconnectTimer = null
       if (_buckets.includes(bucket)) _connectBucket(bucket)
     }, delay)
-    // Connection dropped → keys in this bucket are no longer healthy.
-    for (const sub of _subscribers.values()) if (bucket.pairs.has(sub.key)) _notifyStatus(sub)
+    // Connection dropped → keys in this bucket are no longer healthy (told in a task of their own: lib/pageUnloading.js)
+    notifySoon(bucket, () => { for (const sub of _subscribers.values()) if (bucket.pairs.has(sub.key)) _notifyStatus(sub) })
   }
 }
 

@@ -22,7 +22,7 @@
 //   The last unsubscribe closes the stream and forgets the entry.
 
 import { TAS_CAP, fromSnapshot, mergePrints } from '../pages/terminal/panels/timeSalesModel'
-import { isPageUnloading } from './pageUnloading'
+import { isPageUnloading, notifySoon } from './pageUnloading'
 
 export const tasStreamUrl = (sym) => `/api/stream/time-and-sales/${encodeURIComponent(sym)}`
 
@@ -41,6 +41,11 @@ function pageHidden() {
 function publish(entry, next) {
   entry.state = typeof next === 'function' ? next(entry.state) : next
   for (const fn of [...entry.listeners]) fn(entry.state)
+}
+/** publish's state change now, its listeners in a task of their own (a stream error: lib/pageUnloading.js notifySoon). */
+function publishSoon(entry, next) {
+  entry.state = typeof next === 'function' ? next(entry.state) : next
+  notifySoon(entry, () => { for (const fn of [...entry.listeners]) fn(entry.state) })
 }
 
 /** Close this entry's open stream (if any). Its handlers go inert: they check `entry.conn`. */
@@ -107,9 +112,9 @@ function open(entry) {
     if (!live()) return
     if (es.readyState === 2) {
       conn.closed = true   // the browser will not retry; Retry or a tab return reopens
-      publish(entry, (s) => ({ ...s, status: conn.heard ? 'dropped' : 'failed' }))
+      publishSoon(entry, (s) => ({ ...s, status: conn.heard ? 'dropped' : 'failed' }))
     } else {
-      publish(entry, (s) => ({ ...s, status: 'reconnecting' }))
+      publishSoon(entry, (s) => ({ ...s, status: 'reconnecting' }))
     }
   }
 }

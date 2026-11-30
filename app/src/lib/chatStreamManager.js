@@ -12,7 +12,7 @@
 //    (including deleted tombstones), merge by id — laptop-wake loss self-heals.
 //  • chat-tuned reconnect (~1s → 10s) + a reconnecting flag for a subtle pill.
 
-import { isPageUnloading } from './pageUnloading'
+import { isPageUnloading, notifySoon } from './pageUnloading'
 
 const TYPING_TTL = 5000
 const RETRY_MIN = 1000
@@ -64,6 +64,11 @@ function bump(slug) {
 function bumpMeta() {
   meta._snap = { connected: meta.connected, reconnecting: meta.reconnecting, capacity: meta.capacity }
   metaSubs.forEach((cb) => cb())
+}
+/** bumpMeta's snapshot now, its subscribers in a task of their own (a stream error: lib/pageUnloading.js notifySoon). */
+function bumpMetaSoon() {
+  meta._snap = { connected: meta.connected, reconnecting: meta.reconnecting, capacity: meta.capacity }
+  notifySoon('chatMeta', () => metaSubs.forEach((cb) => cb()))
 }
 
 // ── message merge (id-keyed; reconciles optimistic pending) ─────────────────
@@ -236,7 +241,7 @@ function open() {
   es.onerror = async () => {
     // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
     if (isPageUnloading()) return
-    meta.connected = false; meta.reconnecting = true; bumpMeta()
+    meta.connected = false; meta.reconnecting = true; bumpMetaSoon()
     try { es && es.close() } catch (_) {}
     // detect capacity: a 503 closes immediately; probe once.
     reconnect()

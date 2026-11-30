@@ -33,7 +33,7 @@
 //   (release_links.py) — patched onto the item with that seq, nothing else moves.
 
 import { applyLinkEvent } from './tradeExchangeNewsReleaseLink'
-import { isPageUnloading } from './pageUnloading'
+import { isPageUnloading, notifySoon } from './pageUnloading'
 
 export const RECENT_URL = '/api/trade-exchange-news/recent'
 export const STREAM_URL = '/api/trade-exchange-news/stream'
@@ -67,6 +67,11 @@ const _sounded = new Set()   // seqs already announced (sound dedupe across widg
 function publish(next) {
   _state = Object.freeze(typeof next === 'function' ? next(_state) : next)
   for (const fn of [..._listeners]) fn(_state)
+}
+/** publish's state change now, its listeners in a task of their own (a stream error: lib/pageUnloading.js notifySoon). */
+function publishSoon(next) {
+  _state = Object.freeze(typeof next === 'function' ? next(_state) : next)
+  notifySoon('tradeExchangeNews', () => { for (const fn of [..._listeners]) fn(_state) })
 }
 
 const readData = (e) => { try { return JSON.parse(e.data) } catch { return null } }
@@ -312,10 +317,10 @@ function openStream() {
       // The server refused (401/403/404/503) or the browser gave up: decide
       // from a fresh history read whether to retry or stop.
       shut()
-      publish((st) => ({ ...st, status: conn.heard ? 'dropped' : 'reconnecting' }))
+      publishSoon((st) => ({ ...st, status: conn.heard ? 'dropped' : 'reconnecting' }))
       scheduleReopenStart()
     } else {
-      publish((st) => ({ ...st, status: 'reconnecting' }))
+      publishSoon((st) => ({ ...st, status: 'reconnecting' }))
     }
   }
 }

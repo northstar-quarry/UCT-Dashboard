@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { isPageUnloading } from "./lib/pageUnloading";
+import { isPageUnloading, notifySoon } from "./lib/pageUnloading";
 
 /**
  * useFlowWebSocket — connects to backend /ws/live-flow
@@ -75,7 +75,8 @@ export function useFlowWebSocket() {
         if (isPageUnloading()) return
         if (unmounted) return;
         cleanup();
-        setWsStatus("disconnected");
+        // (2026-11-30) told in a task of its own (lib/pageUnloading.js notifySoon: a detach's close comes before pagehide)
+        notifySoon(ws, () => { if (!unmounted) setWsStatus("disconnected"); });
         scheduleReconnect();
       };
 

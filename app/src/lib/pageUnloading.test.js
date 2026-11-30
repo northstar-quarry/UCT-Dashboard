@@ -140,6 +140,29 @@ describe('the streams are quiet while the document is replaced', () => {
       const handlers = src.match(/(es\.onerror|ws\.onclose)\s*=\s*(async\s*)?\(\)\s*=>\s*\{[^\n]*\n(\s*\/\/[^\n]*\n)*\s*[^\n]+/g) || []
       expect(handlers.length, `${f}: NON-VACUITY, an es.onerror / ws.onclose`).toBeGreaterThan(0)
       for (const h of handlers) expect(h, `${f}: the first statement is the unloading check`).toMatch(/if \(isPageUnloading\(\)\) return$/)
+      // (review of #3400) ...and no handler TELLS anyone itself: every notify / setState it makes goes through notifySoon
+      // (or a *Soon wrapper of it), since Chrome's detach abort comes before pagehide and the flag cannot see it
+      for (const body of handlerBodies(src)) {
+        expect(body, `${f}: NON-VACUITY, the handler tells someone (in its own task)`).toMatch(/\bnotifySoon\(|\bpublishSoon\(|\bbumpMetaSoon\(|_updateHealth\(\{ soon: true \}\)/)
+        expect(body, `${f}: a direct notify inside the handler`).not.toMatch(/\b_publish\(\)|(^|[^.\w])publish\(|\bbumpMeta\(\)|_updateHealth\(\)/)
+        for (const line of body.split('\n')) {
+          if (/\b(setConnected|setWsStatus|_notifyStatus)\(/.test(line)) expect(line, `${f}: a setState / notify outside notifySoon`).toMatch(/notifySoon\(/)
+        }
+      }
     }
   })
 })
+
+// the bodies of every `es.onerror = () => {...}` / `ws.onclose = () => {...}` in `src` (brace-matched)
+function handlerBodies(src) {
+  const out = []
+  const re = /(es\.onerror|ws\.onclose)\s*=\s*(async\s*)?\(\)\s*=>\s*\{/g
+  let m
+  while ((m = re.exec(src))) {
+    let depth = 1
+    let i = m.index + m[0].length
+    while (i < src.length && depth > 0) { if (src[i] === '{') depth++; else if (src[i] === '}') depth--; i++ }
+    out.push(src.slice(m.index + m[0].length, i - 1))
+  }
+  return out
+}
