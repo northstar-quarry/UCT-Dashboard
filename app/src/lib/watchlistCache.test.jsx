@@ -89,3 +89,26 @@ test('a write never throws, even when SWR\'s global mutate is not there', async 
   expect(threw).toBeNull()
   vi.doUnmock('swr')
 })
+
+// (2026-11-29) The Terminal MON panel stores `{ body, receivedAt }` under the app shell's key (USER_LISTS_URL), which
+// the /charts widget reads too: a write lands in the envelope's `body`, the envelope's other fields kept.
+const SHELL = '/api/watchlists?include_prebuilt=0'
+function EnvelopeRead() {
+  const { data } = useSWR(SHELL, async () => ({ body: [{ id: 'a', name: 'A', items: [{ id: 'x1', sym: 'AAPL' }] }], receivedAt: 7 }),
+    { revalidateOnFocus: false })
+  const rows = (data && data.body) || []
+  return <div><span data-testid="env">{rows.map((w) => `${w.id}:${(w.items || []).map((i) => i.sym).join(',')}`).join(' ')}</span>
+    <span data-testid="at">{String(data && data.receivedAt)}</span></div>
+}
+
+test('the MON envelope under the shared key: a created list, an added item and a removed one land in its body', async () => {
+  render(<EnvelopeRead />)
+  await screen.findByText('a:AAPL')
+  await act(async () => { await writeListIntoCaches({ id: 'b', name: 'B', items: [{ id: 'y1', sym: 'KO' }] }) })
+  expect(screen.getByTestId('env').textContent).toBe('b:KO a:AAPL')
+  await act(async () => { await addItemInCaches('a', { id: 'x2', sym: 'MSFT' }) })
+  expect(screen.getByTestId('env').textContent).toBe('a:AAPL,MSFT b:KO')
+  await act(async () => { await removeItemInCaches('b', 'y1') })
+  expect(screen.getByTestId('env').textContent).toBe('a:AAPL,MSFT b:')
+  expect(screen.getByTestId('at').textContent).toBe('7')
+})

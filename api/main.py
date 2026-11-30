@@ -4246,6 +4246,20 @@ def register_agent_ledger_prune_job(scheduler):
     return True
 
 
+def register_indicator_recheck_job(scheduler):
+    """H8: the nightly re-check of every saved indicator (`definition_recheck.run_scheduled`), 02:40 ET daily,
+    after the evening bar fills and before the 03:00 maintenance block. Registered unconditionally; the switch
+    (`INDICATOR_RECHECK_ENABLED`, default ON) is read per run. Bounded inside the job: a nightly cap, batches with
+    a pause, and a wall-clock budget. Returns True."""
+    from apscheduler.triggers.cron import CronTrigger
+    from api.services import definition_recheck
+
+    scheduler.add_job(definition_recheck.run_scheduled, trigger=CronTrigger(hour=2, minute=40, timezone=_ET),
+                      id="indicator_recheck", max_instances=1, replace_existing=True, coalesce=True,
+                      misfire_grace_time=3600)
+    return True
+
+
 def register_logo_miss_retry_job(scheduler):
     """Register the daily ticker-logo miss-retry pass (03:25 ET).
 
@@ -9051,6 +9065,12 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[scheduler] agent ledger prune registration error: {e}")
 
+        # -- H8: the nightly re-check of every saved indicator (02:40 ET) --
+        try:
+            register_indicator_recheck_job(_scheduler)
+        except Exception as e:
+            print(f"[scheduler] indicator recheck registration error: {e}")
+
         # -- Ticker logo miss-retry (2026-08-05 cache-poison sweep) ----------
         try:
             register_logo_miss_retry_job(_scheduler)
@@ -12648,6 +12668,11 @@ if os.environ.get("SCREEN_BACKTEST_ENABLED", "0") == "1":
 # unset = off = nobody), before the plan gate and before any read. No flag of its own.
 from api.routers import pine_strategy_backtest as pine_strategy_backtest_router
 app.include_router(pine_strategy_backtest_router.router)
+# G10 (pillar 5) -- the stored TradingView capture verdict for one Pine script, by its source sha256:
+# a signed-in read of the committed evidence ledger (`tv_capture_verdict`), so the proof badges say
+# "matches TradingView" only with a fresh capture for that exact script and engine path.
+from api.routers import pine_tv_verdict as pine_tv_verdict_router
+app.include_router(pine_tv_verdict_router.router)
 # W9-T11-F1 -- the chart lane's strategy window (design 3.4 "The chart", section 9 item 6): a
 # signed-in read of `bars_window.HISTORY_WINDOW_BARS`. Asked only by a build with the broker gate on.
 from api.routers import pine_history_window as pine_history_window_router

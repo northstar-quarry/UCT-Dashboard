@@ -17,7 +17,10 @@
  * rather than leaving a reader to guess whether it is signed.
  */
 import { useMemo } from 'react'
-import { ReactionBars, reactionStats } from '../../../components/research-kit'
+// (2026-11-29, the cold first open) from the module, NOT the research-kit barrel: the barrel re-exports echartsCore, and
+// this file sits on the chart's static path (ChartWidget -> ChartDetailDock -> DockEarnings), which put echarts + zrender
+// into the /charts first-open graph. ReactionBars draws SVG. Rail: chartsGraphNoEcharts.test.js
+import ReactionBars, { reactionStats } from '../../../components/research-kit/charts/ReactionBars'
 import styles from './dockPanels.module.css'
 
 /**

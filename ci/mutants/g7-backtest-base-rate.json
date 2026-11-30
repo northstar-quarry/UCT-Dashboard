@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "G7 backtest with base rates (pillar 4): a signal's forward statistics are read from the bars AFTER the signal bar's close only, always beside the same statistic entering on every bar the indicator answers on; fewer than the floor of signals is 'too few' by name, never a number; a definition G10 measures as repainting or not point-in-time is withheld, nothing computed.",
+ "mutants": [
+  {
+   "id": "G7-1",
+   "mutant": "a flat outcome counts as a rise",
+   "file": "app/src/components/chart/proof/backtestBaseRate.js",
+   "from": "    if (fwd > 0) hits += 1",
+   "to": "    if (fwd >= 0) hits += 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/backtestBaseRate.test.js",
+   "expectRed": "a flat outcome is not a rise"
+  },
+  {
+   "id": "G7-2",
+   "mutant": "the drawdown window reads one bar past the horizon (look-ahead)",
+   "file": "app/src/components/chart/proof/backtestBaseRate.js",
+   "from": "    for (let j = i + 1; j <= i + h; j++) {",
+   "to": "    for (let j = i + 1; j <= i + h + 1; j++) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/backtestBaseRate.test.js",
+   "expectRed": "moves no statistic"
+  },
+  {
+   "id": "G7-3",
+   "mutant": "too few signals still gives a number",
+   "file": "app/src/components/chart/proof/backtestBaseRate.js",
+   "from": "      if (signal.count < minSignals) {",
+   "to": "      if (signal.count < 0) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/backtestBaseRate.test.js",
+   "expectRed": "every horizon refuses"
+  },
+  {
+   "id": "G7-4",
+   "mutant": "the base rate counts warm-up bars the indicator gives no answer on",
+   "file": "app/src/components/chart/proof/backtestBaseRate.js",
+   "from": "  fired.forEach((f, i) => { if (f !== null) everyBar.push(i) })",
+   "to": "  fired.forEach((f, i) => { everyBar.push(i) })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/backtestBaseRate.test.js",
+   "expectRed": "warm-up excluded"
+  },
+  {
+   "id": "G7-5",
+   "mutant": "every fired bar of a run is its own signal (not its onset)",
+   "file": "app/src/components/chart/proof/backtestBaseRate.js",
+   "from": "    if (fired[i] === true && (i === 0 || fired[i - 1] !== true)) out.push(i)",
+   "to": "    if (fired[i] === true) out.push(i)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/backtestBaseRate.test.js",
+   "expectRed": "ONE signal"
+  },
+  {
+   "id": "G7-6",
+   "mutant": "the repaint label no longer withholds (a repainting signal is computed)",
+   "file": "app/src/components/chart/proof/backtestBaseRate.js",
+   "from": "  if (REPAINTING.has(r.mode)) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/backtestBaseRate.test.js",
+   "expectRed": "FORMING-bar repaint"
+  },
+  {
+   "id": "G7-7",
+   "mutant": "a snapshot read (not point in time) is no longer withheld",
+   "file": "app/src/components/chart/proof/backtestBaseRate.js",
+   "from": "  if (pit.state === PIT.NO) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/backtestBaseRate.test.js",
+   "expectRed": "snapshot read"
+  },
+  {
+   "id": "G7-8",
+   "mutant": "a withheld result still carries the statistics",
+   "file": "app/src/components/chart/proof/backtestBaseRate.js",
+   "from": "  if (t.trust === TRUST.WITHHELD) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/backtestBaseRate.test.js",
+   "expectRed": "FORMING-bar repaint"
+  },
+  {
+   "id": "G7-9",
+   "mutant": "the hit rate is printed without its base rate",
+   "file": "app/src/components/chart/proof/backtestBaseRate.js",
+   "from": "    case 'rose': return `${pct(signal.hitRate)} rose (every bar: ${pct(base.hitRate)})`",
+   "to": "    case 'rose': return `${pct(signal.hitRate)} rose`",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/backtestBaseRate.test.js",
+   "expectRed": "rateText prints both"
+  },
+  {
+   "id": "G7-10",
+   "mutant": "every output is treated as a signal (a moving average is backtested)",
+   "file": "app/src/components/chart/proof/backtestBaseRate.js",
+   "from": "markedKeys.has(o.key) || isYesNo(o.values)))",
+   "to": "markedKeys.has(o.key) || true))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/backtestBaseRate.test.js",
+   "expectRed": "only signal outputs are tested"
+  },
+  {
+   "id": "G7-11",
+   "mutant": "the panel computes before the member opens it",
+   "file": "app/src/components/chart/proof/SignalBacktest.jsx",
+   "from": "    if (!open || !def) return undefined",
+   "to": "    if (!def) return undefined",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/SignalBacktest.test.jsx",
+   "expectRed": "computes nothing before"
+  }
+ ]
+}

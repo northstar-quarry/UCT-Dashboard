@@ -627,12 +627,13 @@ def _build_app() -> FastAPI:
 
     @app.post("/internal/reseal-cleanup/plan")
     def reseal_cleanup_plan(request: Request, limit: int = Query(default=0, ge=0),
+                            all: int = Query(default=0, ge=0, le=1),  # noqa: A002 - the query name; 1 = verify ALL
                             _svc: dict = Depends(require_bars_service)):
-        fwd = _reseal(request, "POST", f"/internal/reseal-cleanup/plan?limit={int(limit)}")
+        fwd = _reseal(request, "POST", f"/internal/reseal-cleanup/plan?limit={int(limit)}&all={int(all)}")
         if fwd is not None:
             return fwd
         from api.services import reseal_cleanup
-        return reseal_cleanup.start_plan(limit=limit or None)
+        return reseal_cleanup.start_plan(limit=limit or None, all_series=bool(all))
 
     @app.post("/internal/reseal-cleanup/start")
     def reseal_cleanup_start(request: Request, limit: int = Query(default=0, ge=0),
