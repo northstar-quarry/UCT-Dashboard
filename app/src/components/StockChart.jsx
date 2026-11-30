@@ -4030,6 +4030,46 @@ function settleOnMetaLanded(s, inp) {
 }
 
 /**
+ * ⭐ (2026-11-29, after #3348) THE SETTLING FRAME ON THE AXIS THE CHART IS ABOUT TO HAVE. A switch's pass pins right after
+ * setData, on the plot width the chart has THEN; when the new rows bring another price-axis width (other labels), the
+ * library lays the axis out in its next paint, keeping the bar spacing and the right edge, and the settling guard re-pins
+ * on the new width at the next commit: the frame moved after it was painted (about w x (1 - new / old) bars across).
+ * This runs INSIDE that layout: lightweight-charts fires the time scale's size change (ChartWidget._adjustSizeImpl ->
+ * TimeAxisWidget.setSizes) BEFORE it gives the model the new width and before it paints, so the frame set here is the one
+ * painted first. It is the settling frame on the NEW width (`settlingFrameOf`, the one derivation), written for the width
+ * the model still holds: the library then keeps its bar spacing and right edge across the new width, which leaves exactly
+ * that frame (its visible range is `width / barSpacing` bars). Only while a switch settles on this timeframe, the member
+ * has not moved the view, no anchor or entry frame owns it, these bars are the painted ones, and the candle's newest bar
+ * sits at its own logical index (a compare or overlay series shifting it: left to the settling commit).
+ */
+function settleOnAxisLaidOut(s, inp, newWidth) {
+  if (!s || !inp || !(newWidth > 0)) return
+  const pt = s.pendingRef.current
+  if (!pt || pt.tf !== inp.resolvedTf || s.entryDate || s.exactDateRange) return
+  const bars = inp.filteredBars
+  if (s.paintedRef && !settleBoardReady(s.paintedRef.current, bars)) return
+  const chart = s.chartRef.current
+  if (!chart || !bars || bars.length < 2 || !(s.countRef.current > 0)) return
+  if (s.movedRef.current) return
+  if (s.anchorRef.current && s.anchorRef.current.anchorIdx >= 0) return
+  try {
+    const ts = chart.timeScale()
+    const oldWidth = ts.width()
+    if (!(oldWidth > 0) || oldWidth === newWidth) return
+    const d = s.candleRef.current?.data?.() || []
+    let a = d.length - 1
+    while (a >= 0 && isWhitespacePoint(d[a])) a--
+    const la = a >= 0 ? ts.timeToIndex?.(d[a].time, false) : null
+    if (typeof la !== 'number' || la !== a) return
+    const r = settlingFrameOf(pt, { bars, tf: inp.resolvedTf, plotWidthPx: newWidth,
+      dailyDefaultBars: s.dailyDefaultBars, leftBarPad: s.leftBarPad, rightPadBars: s.rightPadBars, visibleBarsOverride: s.visibleBarsOverride })
+    const span = r.to - r.from
+    if (!(span > 0)) return
+    ts.setVisibleLogicalRange({ from: r.to - (oldWidth * (span + 1) / newWidth - 1), to: r.to })
+  } catch { /* mid-load: the settling commit re-pins */ }
+}
+
+/**
  * The chart body's metadata listener (`_onMetaLanded`): an answer landed between renders. Built HERE, out of the
  * render, on purpose: the store keeps it for the chart's whole life, and a closure written inside a render would pin
  * that render's whole scope (its bars) for as long. It holds the refs it reads, nothing else.
@@ -10461,6 +10501,16 @@ function StockChartBody({
     metaStore, factsRef: _metaFactsRef, inputsRef: _metaInputsRef, nowRef: _metaNowRef,
     drawRef: _drawMetaRef, futureWsRef: _applyFutureWsRef, settleRef: _metaSettleRef, rerender: _setMetaFactsRev,
   })), [metaStore])
+  // ⭐ (after #3348) a switch settles on the axis it is about to have, inside the library's layout (settleOnAxisLaidOut)
+  useLayoutEffect(() => {
+    if (!chartReady) return undefined
+    let ts
+    try { ts = chartRef.current?.timeScale() } catch { ts = null }
+    if (!ts || typeof ts.subscribeSizeChange !== 'function') return undefined
+    const onSize = (width) => settleOnAxisLaidOut(_metaSettleRef.current, _metaInputsRef.current, width)
+    try { ts.subscribeSizeChange(onSize) } catch { return undefined }
+    return () => { try { ts.unsubscribeSizeChange(onSize) } catch { /* disposed */ } }
+  }, [chartReady])
   // ⭐⭐ W9-T11-F1 — the window a strategy run takes (design 3.4, "The chart"), from the server's
   // `bars_window` (`strategyWindow.js`). null with the broker gate off: nothing is fetched and the
   // binder hands no document a window. Fixed for the tab once it lands.
