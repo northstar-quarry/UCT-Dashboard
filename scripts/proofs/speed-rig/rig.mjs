@@ -518,6 +518,36 @@ try {
       c.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/javascript; charset=utf-8' }, { name: 'Access-Control-Allow-Origin', value: '*' }], body }).catch(() => {})
     })
   }
+  // --force-full=SYM:TF,... (2026-11-30, the lead: an unproven FULL answer over held lake rows) the chart's own bars request
+  // for that symbol and timeframe is sent WITHOUT `since=`, so the server answers in full where the page asked for a delta
+  // (what a missing or stale device copy gets). Only that request; recorded in out.forceFull.
+  const FORCE_FULL = String(arg('force-full', '')).split(',').filter(Boolean).map((x) => { const [sym, tf] = x.split(':'); return { sym: String(sym || '').toUpperCase(), tf: String(tf || '') } })
+  const forceOwns = (url) => {
+    if (!FORCE_FULL.length) return false
+    try {
+      const u = new URL(url)
+      if (!u.pathname.startsWith('/api/bars/') || !u.searchParams.has('since')) return false
+      const sym = decodeURIComponent(u.pathname.slice('/api/bars/'.length)).toUpperCase()
+      return FORCE_FULL.some((f) => f.sym === sym && f.tf === u.searchParams.get('tf'))
+    } catch { return false }
+  }
+  if (FORCE_FULL.length) {
+    out.forceFull = []
+    c.on((m) => {
+      if (m.method !== 'Fetch.requestPaused' || m.params.responseStatusCode !== undefined || !forceOwns(m.params.request.url)) return
+      const u = new URL(m.params.request.url)
+      u.searchParams.delete('since')
+      if (out.forceFull.length < 200) out.forceFull.push({ path: u.pathname, tf: u.searchParams.get('tf'), at: Date.now() })
+      c.send('Fetch.continueRequest', { requestId: m.params.requestId, url: u.toString() }).catch(() => {})
+    })
+  }
+  // --log-basis=1 (2026-11-30, the lead: the reducer's verdict on real flows) every JS chunk served from --dist that holds the
+  // bar store's local-copy judgement (`{unproven, verdict, proven} = judge(localRows, rows, adj)`: its property names survive
+  // minification) is patched to log each verdict to globalThis.__uctBasisLog (time, verdict, proven, the local rows' and the
+  // answer's count / oldest / newest / spacing, the answer's adj basis). A build where the pattern is not found STOPS the run.
+  const LOG_BASIS = arg('log-basis', '') === '1'
+  const BASIS_RE = /\{unproven:([\w$]+),verdict:([\w$]+),proven:([\w$]+)\}=([\w$]+)\(([\w$]+),([\w$]+),([\w$]+)\)/g
+  const BASIS_LOGGER = '(globalThis.__uctBL||(globalThis.__uctBL=function(r,l,a,j){try{var L=globalThis.__uctBasisLog||(globalThis.__uctBasisLog=[]);var s=function(x){return x&&x.length?{n:x.length,oldest:x[0].t,newest:x[x.length-1].t,step:x.length>1?x[1].t-x[0].t:null}:{n:x?x.length:null}};if(L.length<4000)L.push({t:performance.now(),verdict:r&&r.verdict,proven:r&&r.proven,unproven:r&&r.unproven?r.unproven.length:null,local:s(l),rows:s(a),adj:j==null?null:String(j).slice(0,40)})}catch(e){}return r}))'
   // --dist=<dir>: THIS RUN'S BROWSER ONLY runs the frontend built in <dir> (a local `vite build`)
   // against the site's real API. The page document and every /assets/ file that exists in <dir>
   // are answered from disk; everything else (the API, other static files) goes to the site. A
@@ -555,11 +585,19 @@ try {
         const f = join(dir, ent.name)
         if (ent.isDirectory()) { walk(f); continue }
         if (!inBuild(f)) throw new Error('--dist: the build holds a symlink, hardlink or special file')
-        ASSETS.set('/' + f.slice(DIST.length).replace(/^[\\/]+/, '').split(sep).join('/'), { type: TYPES[extname(f).toLowerCase()] || 'application/octet-stream', b64: readFileSync(f).toString('base64') })
+        let raw = readFileSync(f)
+        if (LOG_BASIS && extname(f).toLowerCase() === '.js') {
+          const src = raw.toString('utf8')
+          let hits = 0
+          const patched = src.replace(BASIS_RE, (m0, un, ve, pr, fn, a1, a2, a3) => { hits += 1; return `{unproven:${un},verdict:${ve},proven:${pr}}=${BASIS_LOGGER}(${fn}(${a1},${a2},${a3}),${a1},${a2},${a3})` })
+          if (hits) { raw = Buffer.from(patched, 'utf8'); (out.logBasis = out.logBasis || { files: [], sites: 0 }).files.push(ent.name); out.logBasis.sites += hits }
+        }
+        ASSETS.set('/' + f.slice(DIST.length).replace(/^[\\/]+/, '').split(sep).join('/'), { type: TYPES[extname(f).toLowerCase()] || 'application/octet-stream', b64: raw.toString('base64') })
       }
     }
     walk(join(DIST, 'assets'))
     out.dist.files = ASSETS.size
+    if (LOG_BASIS && !(out.logBasis && out.logBasis.sites)) throw new Error('--log-basis: no chunk of this build holds the local-copy judgement ({unproven, verdict, proven} = ...): nothing would be logged')
     const INDEX_B64 = Buffer.from(indexHtml).toString('base64')
     const IMMUTABLE = 'public, max-age=31536000, immutable'
     const origin = new URL(BASE).origin
@@ -570,7 +608,7 @@ try {
     distOwns = ({ request, resourceType }) => {
       try { const u = new URL(request.url); return u.origin === origin && (u.pathname.startsWith('/assets/') || (resourceType === 'Document' && !u.pathname.startsWith('/api/'))) } catch { return false }
     }
-    await c.send('Fetch.enable', { patterns: [...distPatterns, ...(DELAY_BARS > 0 ? [{ urlPattern: '*/api/bars/*' }] : []), ...(replay ? replay.patterns : [])] })
+    await c.send('Fetch.enable', { patterns: [...distPatterns, ...(DELAY_BARS > 0 || FORCE_FULL.length ? [{ urlPattern: '*/api/bars/*' }] : []), ...(replay ? replay.patterns : [])] })
     const answer = (requestId, type, b64, cacheControl) => c.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: type }, { name: 'Cache-Control', value: cacheControl }, { name: 'Access-Control-Allow-Origin', value: '*' }], body: b64 }).catch(() => {})
     c.on((m) => {
       if (m.method !== 'Fetch.requestPaused') return
@@ -578,6 +616,7 @@ try {
       if (replay && replay.owns(m.params)) return    // the replay answers these (bars answers, the live feeds)
       const u = new URL(request.url)
       if (DELAY_BARS > 0 && u.pathname.startsWith('/api/bars/')) return    // the --delay-bars handler owns these
+      if (forceOwns(request.url)) return    // the --force-full handler owns these
       if (isoOwns(u.pathname) && !distOwns(m.params)) return    // the --isolate=browser handler owns these
       if (u.pathname.startsWith('/assets/')) {
         const a = ASSETS.get(decodeURIComponent(u.pathname))
@@ -816,12 +855,14 @@ try {
       { urlPattern: `${origin}/api/auth/preferences*`, requestStage: 'Request' },
       { urlPattern: `${origin}/api/auth/preferences*`, requestStage: 'Response' },
       { urlPattern: `${origin}/api/workspace/doc*`, requestStage: 'Request' },
+      ...(FORCE_FULL.length ? [{ urlPattern: `${origin}/api/bars/*`, requestStage: 'Request' }] : []),   // (--force-full) the forced bars requests
     ] })
     c.on(async (m) => {
       if (m.method !== 'Fetch.requestPaused') return
       const { requestId, request, responseStatusCode, responseHeaders } = m.params
       const atResponse = responseStatusCode !== undefined
       if (distOwns(m.params)) return   // the --dist handler answers the candidate's documents and assets
+      if (!atResponse && forceOwns(request.url)) return   // the --force-full handler sends these on, without since=
       try {
         const u = new URL(request.url)
         const path = u.pathname
@@ -1581,7 +1622,9 @@ try {
         }
         reqs.push(e)
       }
-    return { keyWall, reqs: reqs.sort((a, b) => (a.asked ?? 0) - (b.asked ?? 0)) }
+    // (--log-basis) the reducer's verdicts since the last capture, in ms from this press's key
+    const basis = LOG_BASIS ? await run(`(()=>{const L=globalThis.__uctBasisLog||[];const k=window.__flip&&window.__flip.keys[0];const x=L.splice(0,L.length);return x.map((e)=>({...e,t:k!=null?Math.round(e.t-k):null}))})()`).catch(() => null) : undefined
+    return { keyWall, reqs: reqs.sort((a, b) => (a.asked ?? 0) - (b.asked ?? 0)), ...(basis !== undefined ? { basis } : {}) }
   }
   if (UPDOWN === 'typed' || UPDOWN === 'jump') {
     if (UPDOWN === 'typed' && !TYPED.length) throw new Error('--pattern=typed needs --typed=AAA,BBB,...')
