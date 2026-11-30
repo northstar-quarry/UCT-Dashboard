@@ -77,6 +77,44 @@ def _vendor_daily(sym: str, frm: str, to: str) -> dict:
     return out
 
 
+def _vendor_agg(sym: str, span: str, frm: str, to: str) -> dict:
+    """{YYYYMMDD of the period's first day: adjusted close} from the vendor's week or month aggregates."""
+    from api.services import bars_fetch, reseal_backfill
+    reseal_backfill._take()
+    cli = bars_fetch._get_client()
+    url = (f"{bars_fetch._REST_BASE}/v2/aggs/ticker/{bars_fetch.to_polygon_symbol(sym)}/range/1/{span}/{frm}/{to}"
+           f"?adjusted=true&sort=asc&limit=50000&apiKey={cli._api_key}")
+    out = {}
+    for b in cli._get(url).get("results") or []:
+        if b.get("c"):
+            out[int(datetime.fromtimestamp(int(b["t"]) / 1000 + 43200, _ET).strftime("%Y%m%d"))] = float(b["c"])
+    return out
+
+
+def _period_proof(tf: str, stored: list, rows: list, vendor: dict) -> tuple:
+    """(compared, off): the post-image of a W or M series (stored rows with the plan's rows applied) against the
+    vendor's adjusted aggregates. A W row is matched to the vendor week starting at most 6 days before its key; an M row
+    to the vendor month of the same YYYYMM."""
+    post = {int(b["t"]): float(b["c"]) for b in rows}
+    vkeys = sorted(vendor)
+    compared = off = 0
+    for b in stored:
+        k = int(b["t"])
+        if tf == "W":
+            cand = [x for x in vkeys if 0 <= (date(k // 10000, k // 100 % 100, k % 100)
+                                              - date(x // 10000, x // 100 % 100, x % 100)).days <= 6]
+            vc = vendor[cand[-1]] if cand else None
+        else:
+            cand = [x for x in vkeys if x // 100 == k // 100]
+            vc = vendor[cand[0]] if cand else None
+        if not vc or not b.get("c"):
+            continue
+        compared += 1
+        if abs(post.get(k, float(b["c"])) / vc - 1.0) > PROOF_TOL:
+            off += 1
+    return compared, off
+
+
 def _factors(splits) -> list:
     out, f = {1.0}, 1.0
     for _d, r in sorted(splits, reverse=True):
@@ -85,7 +123,7 @@ def _factors(splits) -> list:
     return sorted(out)
 
 
-def plan_symbol(sym: str, *, splits=None, vendor=None, series=None) -> dict:
+def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=None) -> dict:
     """READ-ONLY: per tf the detector's boundaries and rows, plus the vendor proof on D."""
     from api.services import bars_sanitize as _san
     from api.services import bars_split_repair as bsr
@@ -101,6 +139,7 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None) -> dict:
     if not splits:
         return out
     plans = {tf: bsr.plan_repair(sym, tf, splits=splits, bars=(series or {}).get(tf)) for tf in bsr.REPAIR_TFS}
+    out["plans"] = plans                      # (F2) the proven rows themselves, handed to the writer
     for tf, p in plans.items():
         out["tfs"][tf] = {"boundaries": p["boundaries"], "rows": len(p["rows"]), "scanned": p["scanned"]}
     d = plans["D"]
@@ -137,6 +176,24 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None) -> dict:
         out["status"] = "unproven"
     else:
         out["status"] = "ok"
+    # (review of #3411, F1) W and M are written only when THEIR post-image matches the vendor's adjusted week/month
+    # aggregates too; a W/M plan the vendor contradicts is dropped (its tf "unproven"), never written.
+    for tf, span in (("W", "week"), ("M", "month")):
+        p = plans[tf]
+        if not p["rows"]:
+            continue
+        try:
+            st = (series or {}).get(tf) or bsr._read_series(sym, tf)
+            va = (vendor_agg or _vendor_agg)(sym, span, lo.isoformat(), datetime.now(_ET).date().isoformat())
+            comp, off = _period_proof(tf, st, p["rows"], va)
+        except Exception as e:  # noqa: BLE001
+            comp, off = 0, -1
+            out["tfs"][tf]["error"] = type(e).__name__
+        out["tfs"][tf]["proof"] = {"compared": comp, "off_after": off}
+        if off != 0 or comp == 0:
+            out["tfs"][tf]["status"] = "unproven"
+            plans[tf] = {**p, "rows": []}
+            out["tfs"][tf]["rows"] = 0
     return out
 
 
@@ -180,15 +237,27 @@ def run(symbols: Optional[Sequence[str]] = None, limit: Optional[int] = None, da
             if p["status"] not in ("clean",):
                 res["refused"].append(f"{p['sym']}:{p['status']}")
             continue
+        done = []
         for tf, e in p["tfs"].items():
             if not e["rows"]:
+                if e.get("status") == "unproven":
+                    res["refused"].append(f"{p['sym']}:{tf}:unproven")
                 continue
             try:
-                s = repair(p["sym"], tf, splits=p["splits"], apply=True)
+                s = repair(p["sym"], tf, splits=p["splits"], apply=True, plan=p["plans"][tf])
                 res["written"].append(f"{p['sym']}:{tf}:{s.get('written', 0)}:{s.get('undo_at_ms')}")
+                if s.get("written"):
+                    done.append(tf)
             except Exception as e2:  # noqa: BLE001
                 res["failed"] += 1
                 _log.warning("[split-repair-sweep] %s tf=%s failed: %s", p["sym"], tf, type(e2).__name__)
+        if done:
+            # the served payloads of a rewritten series (disk JSON, this process' memory) are on the old basis
+            try:
+                from api.services import intraday_split_heal as _ish
+                _ish._invalidate_served_caches(p["sym"], done)
+            except Exception:  # noqa: BLE001
+                pass
     _log.warning("[split-repair-sweep] written=%d refused=%d failed=%d", len(res["written"]), len(res["refused"]),
                  res["failed"])
     return {"plan_totals": pl["totals"], **res}

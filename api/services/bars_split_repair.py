@@ -149,7 +149,7 @@ def plan_repair(ticker: str, tf: str,
 
 def repair_ticker(ticker: str, tf: str = "D", *,
                   splits: Optional[Sequence[tuple[str, float]]] = None,
-                  apply: bool = False) -> dict:
+                  apply: bool = False, plan: Optional[dict] = None) -> dict:
     """Detect and (when ``apply``) rewrite one (ticker, tf)'s stale pre-split rows.
 
     ``apply=False`` is a genuine dry run: it reads, computes and reports, and
@@ -166,7 +166,8 @@ def repair_ticker(ticker: str, tf: str = "D", *,
         summary["skipped"] = "tf-not-repairable"
         return summary
 
-    plan = plan_repair(ticker, tf, splits=splits)
+    # (review of #3411, F2) a caller that PROVED a plan passes it: exactly what was proven is what is written.
+    plan = plan if plan is not None else plan_repair(ticker, tf, splits=splits)
     summary["scanned"] = plan["scanned"]
     summary["boundaries"] = plan["boundaries"]
     summary["changed"] = len(plan["rows"])

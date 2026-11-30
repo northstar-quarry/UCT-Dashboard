@@ -130,3 +130,56 @@ def test_the_kill_switch_refuses_the_run(store, leader, monkeypatch):
 def test_the_nightly_loop_is_off_by_default(monkeypatch):
     monkeypatch.delenv("BARS_SPLIT_REPAIR_NIGHTLY", raising=False)
     assert srs.nightly_enabled() is False
+
+
+def _weeks(truth, mult_before=None, split=None):
+    """Stored W rows keyed on each week's last session, close = that day's close (x4 before `split` if asked)."""
+    out = {}
+    for b in truth:
+        d = date.fromisoformat(b["t"])
+        wk = d - timedelta(days=d.weekday())
+        f = mult_before if (mult_before and b["t"] < split) else 1.0
+        out[wk] = dict(b, o=b["o"] * f, h=b["h"] * f, l=b["l"] * f, c=b["c"] * f)
+    return [dict(v, t=v["t"]) for _k, v in sorted(out.items())]
+
+
+def test_F1_a_W_plan_the_vendor_contradicts_is_not_written_while_D_is(store, leader):
+    days = _days(120)
+    truth = _truth(days)
+    split = days[90].isoformat()
+    _store("WKS", _raw(truth, split, 4.0))
+    bs.put_bars("WKS", "W", _weeks(truth, 4.0, split), date_tf=True)
+    w_before = {r[0]: r[4] for r in bs.get_bars("WKS", "W", 10 ** 6)}
+    raw_weeks = {_ymd(b["t"]) - 4: b["c"] for b in _weeks(truth, 4.0, split)}        # the vendor says: raw (no split)
+    one = lambda s: srs.plan_symbol(s, splits=[(split, 4.0)], vendor=_vendor(truth),
+                                    vendor_agg=lambda sym, span, f, t: raw_weeks if span == "week" else {})
+    p = one("WKS")
+    assert p["status"] == "ok" and p["tfs"]["W"].get("status") == "unproven"
+    out = srs.run(["WKS"], plan_one=one)
+    assert any(w.startswith("WKS:D:") for w in out["written"]) and "WKS:W:unproven" in out["refused"]
+    assert {r[0]: r[4] for r in bs.get_bars("WKS", "W", 10 ** 6)} == w_before
+
+
+def test_F2_the_writer_is_handed_the_proven_plan_and_never_re_plans(store, leader, monkeypatch):
+    days = _days(120)
+    truth = _truth(days)
+    split = days[90].isoformat()
+    _store("PRV", _raw(truth, split, 4.0))
+    one = lambda s: srs.plan_symbol(s, splits=[(split, 4.0)], vendor=_vendor(truth))
+    p = one("PRV")
+    monkeypatch.setattr(bsr, "plan_repair", lambda *a, **k: (_ for _ in ()).throw(AssertionError("re-planned")))
+    out = srs.run(["PRV"], plan_one=lambda s: p)
+    assert out["written"] and out["failed"] == 0
+
+
+def test_undo_after_apply_restores_every_written_row_exactly(store, leader):
+    days = _days(120)
+    truth = _truth(days)
+    split = days[90].isoformat()
+    _store("UND", _raw(truth, split, 4.0))
+    before = bs.get_bars("UND", "D", 10 ** 6)
+    srs.run(["UND"], plan_one=lambda s: srs.plan_symbol(s, splits=[(split, 4.0)], vendor=_vendor(truth)))
+    assert bs.get_bars("UND", "D", 10 ** 6) != before
+    u = bsr.undo_repair("UND", "D")
+    assert u["skipped"] == 0 and u["restored"] > 80
+    assert bs.get_bars("UND", "D", 10 ** 6) == before
