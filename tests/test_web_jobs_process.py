@@ -560,3 +560,138 @@ def test_the_memory_ceiling_counts_the_jobs_process(movable, monkeypatch):
     _on(monkeypatch)
     assert web_roles.jobs_budget_mb() == 1024
     assert web_roles.memory_ceiling() == 3                  # 1 + (32768 - 26624 - 1024) // 2048
+
+
+# ══ review of #3484: G2 (one board, several writers), G1 (the OIC list never stays `computing`), followers ══════════
+def test_each_board_writer_has_its_own_temp_name(board, monkeypatch):
+    fs, _ = board
+    seen = []
+    real_replace = os.replace
+
+    def _spy(src, dst):
+        seen.append(src)
+        return real_replace(src, dst)
+    monkeypatch.setattr(fs.os, "replace", _spy)
+    fs._persist_board((time.time(), "2026-11-30", [{"ticker": "A"}]))
+    assert seen == [f"{fs._BOARD_FILE}.tmp-{os.getpid()}"]
+    assert fs._load_board_from_disk()[2] == [{"ticker": "A"}]
+
+
+def test_a_failed_board_write_leaves_no_temp_file_and_the_old_board(board, monkeypatch):
+    fs, _ = board
+    _write_board(fs, 123.0, "OLD")
+    monkeypatch.setattr(fs.json, "dump", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    fs._persist_board((time.time(), "2026-11-30", [{"ticker": "NEW"}]))
+    assert not os.path.exists(f"{fs._BOARD_FILE}.tmp-{os.getpid()}")
+    assert fs._load_board_from_disk()[2] == [{"ticker": "OLD"}]
+
+
+def test_a_torn_board_file_reads_as_none_never_raises(board):
+    fs, computed = board
+    with open(fs._BOARD_FILE, "w") as f:
+        f.write('{"at": 1700000000, "date": "2026-11-30", "items": [{"tick')
+    assert fs._load_board_from_disk() is None
+    assert fs._disk_board_if_newer(None) is None
+
+
+def test_moved_a_follower_serves_its_stale_board_and_never_computes(board, monkeypatch):
+    fs, computed = board
+    _on(monkeypatch, "flow_conviction_refresh")
+    monkeypatch.setattr(fs, "_is_follower", lambda: True)
+    _write_board(fs, time.time() - fs.PRODUCER_STALE_S - 5, "DEAD")
+    assert fs.get_top_conviction(5)["items"] == [{"ticker": "DEAD"}]
+    assert computed == []                                     # only the leader falls back
+
+
+def _oi_moved_leader(monkeypatch):
+    from api.services.options_analytics import oi_market as oim
+    _on(monkeypatch, "options_oi_market")
+    monkeypatch.setattr(js, "in_jobs_process", False)
+    return oim
+
+
+def _pair_ready():
+    from api.services.options_analytics import oi_change as oic
+    oic.oi_change("AAA", wait_s=10)                           # the per-stock pair, held
+
+
+def _wait_built(oim):
+    for _ in range(200):
+        out = oim.market_change()
+        if out["status"] != "computing":
+            return out
+        time.sleep(0.02)
+    raise AssertionError("never built")
+
+
+def test_g1_a_producer_that_never_persists_is_taken_over_after_the_grace(oi_seed, monkeypatch):
+    from tests.test_options_oi_market import two_days
+    two_days(oi_seed)
+    _pair_ready()
+    oim = _oi_moved_leader(monkeypatch)
+    clock = [1000.0]
+    monkeypatch.setattr(oim.time, "monotonic", lambda: clock[0])
+    assert oim.market_change()["status"] == "computing" and oim.builds_started == 0     # the pair appears
+    clock[0] += oim.PRODUCER_GRACE_S - 1
+    assert oim.market_change()["status"] == "computing" and oim.builds_started == 0     # still within the grace
+    clock[0] += 1
+    oim.market_change()
+    assert oim.builds_started == 1                                                      # the leader builds it
+    assert _wait_built(oim)["status"] == "ok"
+    oim.market_change()
+    assert oim.builds_started == 1                                                      # single-flight, once
+
+
+def test_g1_a_jobs_side_failure_marker_ends_the_wait_at_once(oi_seed, monkeypatch):
+    from tests.test_options_oi_market import two_days
+    two_days(oi_seed)
+    _pair_ready()
+    oim = _oi_moved_leader(monkeypatch)
+    from api.services.options_analytics import oi_change as oic
+    pair = oic._pair(None, 0.0)
+    oim._mark_jobs_failure(oim._key(pair), "RuntimeError")
+    oim.market_change()
+    assert oim.builds_started == 1
+    assert _wait_built(oim)["status"] == "ok"
+
+
+def test_g1_a_marker_for_another_pair_changes_nothing(oi_seed, monkeypatch):
+    from tests.test_options_oi_market import two_days
+    two_days(oi_seed)
+    _pair_ready()
+    oim = _oi_moved_leader(monkeypatch)
+    oim._mark_jobs_failure(("1999-01-04", "1998-12-31"), "RuntimeError")
+    assert oim.market_change()["status"] == "computing" and oim.builds_started == 0
+
+
+def test_g1_the_jobs_process_marks_a_failed_build_and_clears_it_on_success(oi_seed, monkeypatch):
+    from tests.test_options_oi_market import two_days
+    from api.services.options_analytics import oi_change as oic
+    from api.services.options_analytics import oi_market as oim
+    two_days(oi_seed)
+    _pair_ready()
+    _on(monkeypatch, "options_oi_market")
+    monkeypatch.setattr(js, "in_jobs_process", True)
+    pair = oic._pair(None, 0.0)
+    real_build = oim.build
+    monkeypatch.setattr(oim, "build", lambda p: (_ for _ in ()).throw(RuntimeError("scan failed")))
+    oim._build_bg(pair)
+    assert oim._jobs_failed(oim._key(pair))
+    monkeypatch.setattr(oim, "build", real_build)
+    oim._build_bg(pair)
+    assert not oim._jobs_failed(oim._key(pair)) and not os.path.exists(oim._failure_marker())
+
+
+def test_g1_a_torn_failure_marker_is_not_a_failure(oi_seed, monkeypatch):
+    from api.services.options_analytics import oi_market as oim
+    p = oim._failure_marker()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f:
+        f.write('{"session": "2026-11-3')
+    assert oim._jobs_failed(("2026-11-30", "2026-11-27")) is False
+
+
+def test_g1_the_grace_outlasts_the_producer_s_own_cadence():
+    from api.services.options_analytics import oi_change as oic
+    from api.services.options_analytics import oi_market as oim
+    assert oim.PRODUCER_GRACE_S > max(oim.JOBS_FIRST_S + oim.JOBS_LOOP_S, oic.RECHECK_S)
