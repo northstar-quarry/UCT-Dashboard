@@ -1483,7 +1483,9 @@ def _start_dashboard_warm_background(delay_seconds: int = 20) -> None:
 
         def _warm(label, fn):
             try:
-                fn()
+                from api.services import boot_pace
+                with boot_pace.pace(f"dashboard-warm {label}"):   # one at a time in the boot window (2026-11-30)
+                    fn()
                 log.info("[dashboard-warm] %s ok", label)
             except Exception:
                 log.exception("[dashboard-warm] %s failed", label)
@@ -5206,6 +5208,8 @@ async def lifespan(app: FastAPI):
     try:
         from api.services import bg_lane
         bg_lane.activate(_BOOT_T0)
+        from api.services import boot_pace as _boot_pace
+        _boot_pace.activate(_BOOT_T0)   # boot warmers one at a time in the first minutes (2026-11-30)
         print(f"[startup] background lane: {'ON' if bg_lane.enabled() else 'OFF'} "
               f"(settle {bg_lane.settle_s():.0f}s, duty {bg_lane.duty():.2f})")
     except Exception as e:

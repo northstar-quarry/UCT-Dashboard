@@ -85,9 +85,10 @@ def registered_names() -> tuple[str, ...]:
         return tuple(_loaders)
 
 
-def _ensure_submitted(name: str) -> "concurrent.futures.Future | None":
+def _ensure_submitted(name: str, boot: bool = False) -> "concurrent.futures.Future | None":
     """Start `name`'s load on the executor if it has not started yet. Returns the future, or
-    None if `name` was never registered (the caller decides what that means)."""
+    None if `name` was never registered (the caller decides what that means). `boot` (the boot
+    preload, never a request): the load runs inside `boot_pace.pace`, one at a time in the boot window."""
     with _lock:
         fut = _futures.get(name)
         if fut is not None:
@@ -95,6 +96,9 @@ def _ensure_submitted(name: str) -> "concurrent.futures.Future | None":
         loader = _loaders.get(name)
         if loader is None:
             return None
+        if boot:
+            from api.services import boot_pace
+            loader = boot_pace.paced(f"cold-preload {name}", loader)
         fut = _executor.submit(_run_one, name, loader)
         _futures[name] = fut
         return fut
@@ -130,7 +134,7 @@ def start_boot_preload() -> int:
         names = tuple(_loaders)
     started = 0
     for name in names:
-        if _ensure_submitted(name) is not None:
+        if _ensure_submitted(name, boot=True) is not None:
             started += 1
     return started
 
