@@ -51,7 +51,7 @@ import { barsCountOf, barsUrlOf } from './barsUrl'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix } from './types'
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
-import { lakeCopyAddsNothing, answerReplacesHistory, answerOldestT } from './reducer'
+import { lakeCopyAddsNothing, answerReplacesHistory, answerOldestT, riseKeepFloor } from './reducer'
 import { notePressure } from './serverPressure'
 import { _closeMismatch } from '../../utils/barsMerge'
 
@@ -558,9 +558,15 @@ export function createNetwork({
       try { beforeAnswer?.(r.key, json) } catch { /* a device copy is optional */ }
       const landed = staged && !staged.failed ? staged : null
       const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
-        ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars } : { json: landed.server } } : {}) })
+        ...(delta ? {} : { neverShrink: true }),
+        ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars } : { json: landed.server, asked: landed.asked } } : {}) })
+      // ⛔⛔ (2026-11-30) A RISE THE REDUCER STAGED (reducer `_riseNeverShrinks`: the re-read did not cover the held span) keeps
+      // the held frame under the OLD history_rev: nothing is deepened here (a window at the new rev would only ask another
+      // full read); the next poll's delta names the risen rev, asks the full read, and stages the re-read again
+      const riseHeld = finite(after?.historyRev) && finite(Number(json.history_rev)) && after.historyRev < Number(json.history_rev)
+      if (riseHeld) { /* staged: the held frame stays */ }
       // (c) the deeper window never came: what the server proved has landed; the held depth is asked again now
-      if (staged && staged.failed) _deepenAfterStage(r, staged)
+      else if (staged && staged.failed) _deepenAfterStage(r, staged)
       // ⛔ (review of #3227) THE STAGED ROWS CAME BUT WERE REFUSED (the reducer's seam check, `_joinDeeper` / prependOlder: a
       // window served at another rev, a hole at the join): the answer landed shallow, so the held depth is asked again
       // now, at the answer's own identity (the entry holds it now), exactly as a failed window is
@@ -1123,8 +1129,13 @@ export function createNetwork({
     // (HISTORY_WINDOW_BARS, 2,000 rows) while the entry held 14-18k rows older than the answer: a risen history_rev landed
     // as the answer plus 2,000 rows, and every older row vanished (DAR 15m 23,292 -> 10,976). `want` (the held rows older
     // than the answer) is now what every staged window asks, the server's and the lake's alike.
+    // ⭐ (2026-11-30, a deep history_changed_from) a REWRITE rise whose claim speaks for this copy (riseKeepFloor) left the
+    // held rows below its floor unchanged: the reducer keeps them, so only the rows from the floor on are re-read (padded:
+    // a rewrite may have inserted keys the copy never held, and a window short of the floor would stage again)
+    const floor = why === 'history_rev' ? riseKeepFloor(held, json) : -Infinity
     let want = 0
-    for (const b of held.bars) { if (b.t < oldest) want++; else break }
+    for (const b of held.bars) { if (b.t < oldest) { if (b.t >= floor) want++ } else break }
+    if (finite(floor)) want += Math.max(64, Math.ceil(want / 10))
     // the window ends WITH the answer's oldest ET day (it carries the SERVER's rows of that day, the seam): asked for as many
     // more rows as that day holds, so the rows older than the answer come back in full.
     // ⛔ (lane C, follow-up of #3227) THE SERVER'S DAY, NOT THE HELD COPY'S. Counted from the held entry, a copy holding only
@@ -1139,9 +1150,10 @@ export function createNetwork({
     const devT = json?.developing?.t ?? json?.developing?.time
     if (typeof devT === 'number' && etDateOf(devT) === seamDay) answerSeam++
     want += Math.max(heldSeam, answerSeam)
-    const url = historyUrl(r.key, oldest, { session: _session(r), bars: Math.min(STAGE_DEEP_MAX_BARS, Math.max(HISTORY_WINDOW_BARS, want)) })
+    const asked = Math.min(STAGE_DEEP_MAX_BARS, Math.max(HISTORY_WINDOW_BARS, want))
+    const url = historyUrl(r.key, oldest, { session: _session(r), bars: asked })
     if (!url) return null
-    return _fetchStaged(r, why, url, held, oldest, want)
+    return _fetchStaged(r, why, url, held, oldest, want).then((x) => (x && x.server ? { ...x, asked } : x))
   }
 
   async function _fetchStaged(r, why, url, held, oldest, want) {
