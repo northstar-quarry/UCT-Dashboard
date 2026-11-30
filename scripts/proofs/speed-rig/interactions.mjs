@@ -1170,7 +1170,8 @@ export async function runActs(ctx) {
     })
     const { profile } = await c.send('Profiler.stop')
     writeFileSync(OUT.replace(/\.json$/, '') + '.smooth.cpuprofile', JSON.stringify(profile))
-    const got = await run(`(()=>{const S=window.__sm;return {ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames}})()`)
+    // (2026-11-30) the neighbor preparer's counters and its switch log (`SYM:tf:P|U:h:m:ms`), for the flip breakdown
+    const got = await run(`(()=>{const S=window.__sm;const nf=window.__uctNeighborFrames;return {ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames,nf:nf?JSON.parse(JSON.stringify(nf)):null}})()`)
     acts.push({ i: ai++, kind, sub: 'smooth sweep', from: 0, phases, idleBusy, ...got })
     flush()
   } else if (kind === 'live') {
