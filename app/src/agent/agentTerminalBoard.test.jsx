@@ -16,8 +16,8 @@ import { buildTerminalPageHost, useTerminalAgentHost } from '../pages/terminal/t
 registerBuiltins()
 const NAMES = ['terminal.board', 'terminal.runCommand', 'terminal.buildBoard', 'terminal.setPanelView']
 
-function world() {
-  const st = { layout: normalizeLayout(setCount(defaultLayout(), 4)), groups: { A: 'SPY', B: 'QQQ' }, writable: true, saves: [] }
+function world(count = 4) {
+  const st = { layout: normalizeLayout(setCount(defaultLayout(), count)), groups: { A: 'SPY', B: 'QQQ' }, writable: true, saves: [] }
   const host = buildTerminalPageHost({
     read: () => ({ layout: st.layout, syms: channelSyms(st.layout, st.groups), writable: st.writable, auth: {} }),
     save: (l) => { st.saves.push(serializeLayout(l)); st.layout = normalizeLayout(l); return true },
@@ -129,6 +129,39 @@ describe('writes: through the host\'s one door, receipted, and undone byte for b
   })
 })
 
+describe('AUDIT #3108 (a): a write that names no panel is asked back on a board of several, never put in the focused one', () => {
+  it('two panels + "show AMD dark pool" (runCommand, panel null) → asks which, listing the panels; 0 changes', async () => {
+    const { st, host } = world(2)
+    const before = serializeLayout(st.layout)
+    const groups = { ...st.groups }
+    const { plan, res } = await run(host, [{ action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'AMD DP', panel: null } }])
+    expect(plan.ok).toBe(false)
+    expect(res).toBeUndefined()
+    expect(plan.refusals[0].reason).toMatch(/^Which panel should AMD DP go in\? This board shows 2 panels \(1 \S.*, 2 \S.*\)/)
+    expect(plan.refusals[0].reason).toMatch(/nothing was changed/)
+    expect(st.saves).toEqual([])
+    expect(serializeLayout(st.layout)).toBe(before)
+    expect(st.groups).toEqual(groups)
+  })
+  it('setPanelView with no panel on a board of several asks too; 0 changes', async () => {
+    const { st, host } = world(2)
+    const { plan } = await run(host, [{ action: 'terminal.setPanelView', target: 'terminalBoard', args: { panel: null, sort: null, direction: null, hide: null, show: null, reset: true } }])
+    expect(plan.ok).toBe(false)
+    expect(plan.refusals[0].reason).toMatch(/^Which panel should change\?/)
+    expect(st.saves).toEqual([])
+  })
+  it('a board of exactly ONE panel has one place to put it: it runs there, with a receipt and Undo', async () => {
+    const { st, host } = world(1)
+    const before = serializeLayout(st.layout)
+    const { plan, res } = await run(host, [{ action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'AMD DP', panel: null } }])
+    expect(plan.ok).toBe(true)
+    expect(res.ok).toBe(true)
+    expect(st.layout.panels[0].code).toBe('DP')
+    await undoEntry(host, res.undo)
+    expect(serializeLayout(st.layout)).toBe(before)
+  })
+})
+
 describe('the query and routing', () => {
   it('terminal.board says each panel\'s command', async () => {
     const { host } = world()
@@ -164,5 +197,49 @@ describe('the hook registers the host with the provider only while the Agent may
     expect(regs.length).toBe(1)
     const { result } = renderHook(() => useTerminalAgentHost(values))
     expect(result.current).toBe(null)
+  })
+})
+
+describe('AUDIT #3108 (c): the board is saved FIRST; the /charts groups move only when the save took', () => {
+  // the same host over the same board, with fault injection: `failSave` = the layout hook refuses the save (useTerminalLayout's
+  // `save` returns false while loading or guarded); `failGroup` = that group's setter throws
+  function faulty() {
+    const st = { layout: normalizeLayout(setCount(defaultLayout(), 4)), groups: { A: 'SPY', B: 'QQQ' }, writable: true, saves: [], failSave: false, failGroup: null }
+    const host = buildTerminalPageHost({
+      read: () => ({ layout: st.layout, syms: channelSyms(st.layout, st.groups), writable: st.writable, auth: {} }),
+      save: (l) => { if (st.failSave) return false; st.saves.push(serializeLayout(l)); st.layout = normalizeLayout(l); return true },
+      setGroupSym: (c, s) => { if (st.failGroup === c && s !== st.groups[c]) throw new Error('group refused'); st.groups = { ...st.groups, [c]: s || undefined } },
+    })
+    return { st, host }
+  }
+  it('fault injection: save → false leaves the groups AND the board unchanged (host apply)', () => {
+    const { st, host } = faulty()
+    const before = serializeLayout(st.layout)
+    const groups = { ...st.groups }
+    const r = host.terminalBoard.planner.command(null, {}, 'NVDA GEX', 2)
+    expect(r.groups).toEqual({ A: 'NVDA' })                 // this write WOULD move group A
+    st.failSave = true
+    expect(host.terminalBoard.apply(r.serial, r.groups)).toBe(false)
+    expect(st.groups).toEqual(groups)
+    expect(serializeLayout(st.layout)).toBe(before)
+  })
+  it('fault injection through the runtime: the commit fails, nothing moved', async () => {
+    const { st, host } = faulty()
+    const before = serializeLayout(st.layout)
+    st.failSave = true
+    const { plan, res } = await run(host, [{ action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'NVDA GEX', panel: 2 } }])
+    expect(plan.ok).toBe(true)
+    expect(res.ok).toBe(false)
+    expect(st.groups.A).toBe('SPY')
+    expect(serializeLayout(st.layout)).toBe(before)
+  })
+  it('a group that will not move after the save puts back the board and the groups already moved', () => {
+    const { st, host } = faulty()
+    const before = serializeLayout(st.layout)
+    st.failGroup = 'B'
+    // B is moved second: A moves, B throws → A goes back, and the board is saved back as it was
+    expect(host.terminalBoard.apply(host.terminalBoard.planner.command(null, {}, 'NVDA GEX', 2).serial, { A: 'NVDA', B: 'AMD' })).toBe(false)
+    expect(st.groups).toMatchObject({ A: 'SPY', B: 'QQQ' })
+    expect(serializeLayout(st.layout)).toBe(before)
   })
 })
