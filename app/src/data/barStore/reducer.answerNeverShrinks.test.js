@@ -171,8 +171,8 @@ describe('a full answer of the same series never makes history vanish', () => {
   }
 
   // each condition of the proof, alone (1m; the answer's 57 shared minutes differ from the lake in h/l only)
-  const proofCase = (edit, lake = lakeRows()) => {
-    const ans = answerRows()
+  const proofCase = (edit, lake = lakeRows(), editAns = null) => {
+    const ans = editAns ? answerRows().map((b, i) => editAns(b, i)) : answerRows()
     const shared = ans.filter((b) => b.t < T(TODAY, 0))
     const at = new Map(shared.map((b, i) => [b.t, i]))
     const rows = lake.map((b) => (at.has(b.t) ? edit(b, at.get(b.t), shared[at.get(b.t)]) : b))
@@ -190,6 +190,14 @@ describe('a full answer of the same series never makes history vanish', () => {
   })
   it('P8 ten of 57 shared closes off by 1% -> not glued', () => {
     expect(proofCase((b, i) => (i >= 20 && i < 30 ? { ...b, c: b.c * 1.01 } : b))).toBe(false)
+  })
+  it('P10 ONE single-print bucket (o=h=l=c) one tick (1%, a penny name) off on both copies, the other 56 agreeing -> still merged', () => {
+    expect(proofCase((b, i, a) => (i === 10 ? { ...b, o: a.c * 1.01, h: a.c * 1.01, l: a.c * 1.01, c: a.c * 1.01 } : b),
+      undefined, (b, i) => (i === 10 ? { ...b, o: b.c, h: b.c, l: b.c } : b))).toBe(true)
+  })
+  it('P11 a real x0.99 re-basing of single-print buckets is still refused', () => {
+    expect(proofCase((b, i, a) => ({ ...b, o: a.c / 0.99, h: a.c / 0.99, l: a.c / 0.99, c: a.c / 0.99 }),
+      undefined, (b) => ({ ...b, o: b.c, h: b.c, l: b.c }))).toBe(false)
   })
   it('P9 TWO shared rows agreeing is not proof; THREE is', () => {
     const ans = answerRows()
