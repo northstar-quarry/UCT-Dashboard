@@ -182,6 +182,9 @@ export function registerChartSetupCapabilities() {
     args: { type: 'object', properties: { from: { type: 'string' }, to: { type: ['string', 'null'], enum: ['all', null] } }, required: ['from', 'to'], additionalProperties: false },
     // `to` joined later: a plan from before it (no `to`) is the one-chart copy it always was
     absentAsNull: ['to'],
+    // (M1 ON-1) `to: 'all'` DECLARES the charts it is about — every chart of the layout: the per-step target check
+    // (ledger/stepTargets) grounds it as a set step over the whole board, never by the words
+    targetsAll: (args) => args?.to === 'all',
     check(st, { from, to }, env) {
       const src = env?.peer?.(from)
       if (!src) return 'Which chart should it look like? Name a chart on this board.'

@@ -169,6 +169,20 @@ const CHART_SCOPED_ARGS = ['instance', 'instanceId', 'drawing', 'drawingId', 'id
 const chartScoped = (op) => !!op && (/^[a-z]+:/i.test(String(op.target || '')) || CHART_SCOPED_ARGS.some(k => op.args && op.args[k] != null))
 const refsOf = (targets) => new Set((targets || []).filter(t => t.ref && t.method !== 'unresolved').map(t => t.ref))
 const unresolvedOnly = (targets) => !(targets || []).some(t => t.ref && t.method !== 'unresolved')
+// (M1 ON-1) an op whose OWN args declare the charts it is about — its capability's targetsAll(args), e.g. chartSetup.copyLook
+// `to: 'all'` ("Apply to all charts") — is never placed by words: it is a SET step over every chart of the board (method 'set',
+// `declared`). T1 never finds it crossed or outside (it writes inside its own set), and T3 never counts it as an op the steps
+// cannot place, nor its charts among the ones such ops write (it cannot be crossed with another step's chart). Data, not words.
+const declaresAll = (op) => { try { return getCapability(op?.action)?.targetsAll?.(op?.args || {}) === true } catch { return false } }
+function splitDeclared(steps) {
+  return (steps || []).flatMap((s) => {
+    const d = (s.ops || []).filter(declaresAll)
+    if (!d.length) return [s]
+    const rest = (s.ops || []).filter(o => !declaresAll(o))
+    const set = { span: s.span, spanSource: 'declared', ops: d, declared: true }
+    return rest.length ? [{ ...s, ops: rest }, { id: `${s.id}~set`, ...set }] : [{ ...s, ...set, unmapped: false }]
+  })
+}
 
 /**
  * T1–T3 over a plan split into steps.
@@ -183,14 +197,23 @@ const unresolvedOnly = (targets) => !(targets || []).some(t => t.ref && t.method
 const WHOLE_SPAN = new Set(['whole', 'rewrite', 'stepPlan'])
 
 // `enforceT3` (AUDIT S5): T3 is SHADOW-ONLY until PR2b — recorded in `hits`, never part of the verdict (no card, no decline)
-export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegments = null, enforceT3 = false } = {}) {
+export function checkSteps(planSteps, ctx, { writtenOf, recheck = null, messageSegments = null, enforceT3 = false } = {}) {
   const grounded = new Map()
+  let steps = planSteps
   const befores = new Map()       // each step's grounding context (the steps before it): T2 grounds its claims in the same one
   const hits = { T1: null, T2: null, T3: null }
   try {
+    const planOps = (steps || []).flatMap(s => s.ops || [])          // the plan's own op order (a remap keeps it)
+    steps = splitDeclared(steps)
+    const isDeclared = (s) => s.declared === true
     for (const st of steps || []) {
       const before = new Map(grounded)
       befores.set(st.id, before)
+      if (isDeclared(st)) {
+        const members = (Array.isArray(ctx.live) ? ctx.live : []).map(c => c.ref)
+        grounded.set(st.id, members.map(r => ref('chart', r, 'set', { set: { members, excluded: [], declared: true } })))
+        continue
+      }
       const g0 = groundSpan(st.span, { ...ctx, before })
       // a step that CREATES a chart (its op's alias, `creates`) is about that new chart: its placeholder ref (method 'created')
       grounded.set(st.id, st.creates && unresolvedOnly(g0) ? [ref('chart', String(st.creates), 'created')] : g0)
@@ -200,11 +223,13 @@ export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegme
     const asCard = (rule, note) => ({ card: { note }, rule })
     const decline = () => ({ decline: 'step-target' })
     // ── T3: a plan writing ≥ 2 charts with an op the steps cannot place (shadow-only until PR2b, S5) ──
-    const allOps = (steps || []).flatMap(s => s.ops || [])
+    const allOps = planOps
     const written = writtenOf ? writtenOf(allOps) : new Set()
+    // T3 counts the charts written by the ops a step must place; a declared set op places itself
+    const placedWritten = writtenOf ? writtenOf(allOps.filter(o => !declaresAll(o))) : new Set()
     const segments = messageSegments ?? segmentSpans(ctx.message, { live: ctx.live, sel: ctx.sel }).length
     const untagged = (steps || []).some(s => s.ops?.length && (WHOLE_SPAN.has(s.spanSource) || s.unmapped)) && segments >= 2
-    if (written.size >= 2 && untagged) hits.T3 = 'card'
+    if (placedWritten.size >= 2 && untagged) hits.T3 = 'card'
     // ── T1: every write on its own step's grounded charts; S8 (iii): every step unresolved → master's behaviour ──
     const judged = (steps || []).filter(s => !unresolvedOnly(grounded.get(s.id)) && !(segments >= 2 && (WHOLE_SPAN.has(s.spanSource) || s.unmapped)))
     let crossed = false
@@ -216,7 +241,7 @@ export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegme
         for (const op of s.ops || []) {
           for (const c of writtenOf ? writtenOf([op]) : []) {
             if (mine.has(c)) continue
-            const other = (steps || []).some(t => t.id !== s.id && refsOf(grounded.get(t.id)).has(c))
+            const other = (steps || []).some(t => t.id !== s.id && !isDeclared(t) && refsOf(grounded.get(t.id)).has(c))
             if (other) crossed = true; else outside = true              // S8 (i): outside every step → at least a card
             wrong.push({ step: s.id, op, chart: c })
           }
@@ -227,12 +252,13 @@ export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegme
     else if (crossed) {
       // the ONE assignment that satisfies T1: each crossed step grounds to exactly one chart, and its ops are re-aimed there (S4:
       // only plain chart refs; a chart-scoped id → a card). Every T0 rail is re-run on the remapped ops; an objection → a card.
-      const single = judged.every(s => refsOf(grounded.get(s.id)).size === 1)
+      const single = judged.every(s => isDeclared(s) || refsOf(grounded.get(s.id)).size === 1)
       const plain = wrong.every(w => !chartScoped(w.op))
       if (single && plain) {
-        const remap = (steps || []).flatMap(s => {
-          const g = [...refsOf(grounded.get(s.id))][0]
-          return (s.ops || []).map(op => (wrong.some(w => w.op === op) && g ? { ...op, target: g } : op))
+        const remap = planOps.map((op) => {
+          const s = (steps || []).find(t => (t.ops || []).includes(op))
+          const g = s ? [...refsOf(grounded.get(s.id))][0] : null
+          return wrong.some(w => w.op === op) && g ? { ...op, target: g } : op
         })
         const objection = recheck ? (() => { try { return recheck(remap) } catch { return 'failed' } })() : null
         hits.T1 = objection ? 'card' : 'ask'
