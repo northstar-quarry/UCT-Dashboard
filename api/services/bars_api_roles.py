@@ -1007,7 +1007,8 @@ def follower_hop_ok(value: Optional[str]) -> bool:
 
 
 def forward_to_follower(method: str, path: str, authorization: str, *, port: Optional[int] = None,
-                        attempts: Optional[int] = None, opener: Callable = None) -> tuple[int, bytes]:
+                        attempts: Optional[int] = None, opener: Callable = None,
+                        timeout_s: Optional[float] = None) -> tuple[int, bytes]:
     """(status, body) of the same request answered by a FOLLOWER: the leader's GIL never runs it.
 
     Followers have no port of their own: every process accepts on the ONE public socket, and the kernel picks
@@ -1022,7 +1023,7 @@ def forward_to_follower(method: str, path: str, authorization: str, *, port: Opt
         req = urllib.request.Request("http://127.0.0.1:%d%s" % (port, path), method=method, headers={
             "Authorization": authorization or "", FOLLOWER_HOP_HEADER: leader_token(), "Connection": "close"})
         try:
-            with opener(req, timeout=FOLLOWER_FORWARD_TIMEOUT_S) as r:
+            with opener(req, timeout=timeout_s or FOLLOWER_FORWARD_TIMEOUT_S) as r:
                 return r.status, r.read()
         except urllib.error.HTTPError as e:
             if e.code == FOLLOWER_MISS_STATUS:

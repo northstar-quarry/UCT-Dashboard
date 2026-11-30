@@ -81,7 +81,7 @@ def test_at_1600_the_formula_is_todays_rth_total_over_the_average_rth_total(db, 
             out.extend(_bars_for(d, [v * scale[d] for v in U_SHAPE]))
         return [b for b in out if b[0] > since]
 
-    r = vc.build_nightly(DAY, tickers=["AAA"], get_bars_since=get_bars_since)
+    r = vc.build_nightly(DAY, tickers=["AAA"], get_bars_since=get_bars_since, get_rth_levels=lambda days: {})
     assert r["stored"] is True and r["rth_avgs"] == 1
     want_avg = sum(sum(U_SHAPE) * scale[d] for d in sessions) / 30
     avg = vc.ticker_rth_avgs()["AAA"]
@@ -406,3 +406,155 @@ def test_the_web_never_sums_minutes_itself():
         tree = ast.parse(inspect.getsource(mod))
         names = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
         assert not names & {"get_bars_since", "get_bars", "_conn"}, mod.__name__
+
+
+# --------------------------------------------------------------------------- #
+# the LEVEL for every covered name, not just the nightly's liquid TOP_N
+# --------------------------------------------------------------------------- #
+
+def _level_store(path, plan):
+    """``plan[ticker] = (n_complete, n_gappy)``: the newest sessions carry all 78 bars (volume 50 each), then
+    ``n_gappy`` sessions that miss one bucket (a hole: never counted)."""
+    c = sqlite3.connect(path)
+    c.execute("CREATE TABLE ohlcv (ticker TEXT, tf TEXT, ts INTEGER, o REAL, h REAL, l REAL, c REAL, v REAL,"
+              " PRIMARY KEY (ticker, tf, ts)) WITHOUT ROWID")
+    sessions = vc.full_sessions_before(DAY, 30)
+    rows = []
+    for t, (full, gappy) in plan.items():
+        for i, d in enumerate(reversed(sessions)):
+            if i >= full + gappy:
+                break
+            for k in range(N):
+                if i >= full and k == 40:
+                    continue
+                rows.append((t, "5", _ts(d, 9, 30) + k * 300, 1, 1, 1, 1, 50 * (1 + i % 3)))
+    c.executemany("INSERT INTO ohlcv VALUES (?,?,?,?,?,?,?,?)", rows)
+    c.commit()
+    c.close()
+    return sessions
+
+
+def test_bars_api_answers_a_level_for_every_covered_name_in_one_sql(tmp_path):
+    p = str(tmp_path / "bars.db")
+    sessions = _level_store(p, {"MIDC": (30, 0), "GAPPY": (10, 20), "SHORT": (14, 0)})
+    out = rth_volume.levels(sessions, tickers={"MIDC", "GAPPY", "SHORT", "NONE"},
+                            connect=lambda: rth_volume._ro_connect(p))
+    assert rth_volume.STATS["sql"] == 1
+    assert out["sessions"] == 30 and out["tickers"] == 4
+    want = sum(50 * (1 + i % 3) * N for i in range(30)) / 30
+    assert out["levels"]["MIDC"] == [30, round(want, 1)]
+    # a thin name's missing bucket is zero volume (the numerator's convention), so its quiet sessions still
+    # count: GAPPY has 30. SHORT has 14 < 15 sessions; NONE has no bars at all.
+    assert set(out["levels"]) == {"MIDC", "GAPPY"}
+    gappy = sum(50 * (1 + i % 3) * (N if i < 10 else N - 1) for i in range(30)) / 30
+    assert out["levels"]["GAPPY"] == [30, round(gappy, 1)]
+    # the SAME definition as the nightly's own per-name level, for both shapes
+    for t, w in (("MIDC", want), ("GAPPY", gappy)):
+        bars = [(r, 1, 1, 1, 1, v) for r, v in sqlite3.connect(p).execute(
+            "SELECT ts, v FROM ohlcv WHERE ticker=? ORDER BY ts", (t,))]
+        assert vc.rth_avg_from_totals(vc.rth_totals_from_bars(bars, sessions)) == (30, pytest.approx(w))
+
+
+def test_the_levels_sql_seeks_the_key_and_never_scans_the_table(tmp_path):
+    p = str(tmp_path / "bars.db")
+    sessions = _level_store(p, {"MIDC": (30, 0)})
+    c = rth_volume._ro_connect(p)
+    bounds = [rth_volume.session_bounds(d) for d in sessions]
+    sql = rth_volume.LEVELS_SQL.format(vals=",".join("(?, ?)" for _ in bounds))
+    plan = " | ".join(r[-1] for r in c.execute("EXPLAIN QUERY PLAN " + sql,
+                                                [x for b in bounds for x in b] + [json.dumps(["MIDC"])]))
+    c.close()
+    assert "SEARCH b USING PRIMARY KEY" in plan, plan
+    assert "SCAN b" not in plan, plan
+
+
+def test_a_covered_mid_cap_outside_the_top_300_gets_the_EXACT_formula(db, monkeypatch):
+    """The nightly's own loop reads only the liquid TOP_N ("AAA" here); MIDC is covered live but not in it. Its
+    level comes from bars-api, so the live tier divides it exactly and the client payload carries the level."""
+    monkeypatch.setattr(vc, "MIN_SAMPLES", 20)
+    sessions = vc.full_sessions_before(DAY, vc.RTH_AVG_SESSIONS)
+    asked = []
+
+    def get_bars_since(ticker, tf, since):
+        assert ticker == "AAA", "the nightly read a name outside its liquid set"
+        out = []
+        for d in sessions:
+            out.extend(_bars_for(d, U_SHAPE))
+        return [b for b in out if b[0] > since]
+    r = vc.build_nightly(DAY, tickers=["AAA"], get_bars_since=get_bars_since,
+                         get_rth_levels=lambda days: asked.append(list(days)) or {"MIDC": (30, 80_000.0),
+                                                                                    "THIN": (9, 10.0)})
+    assert asked == [sessions]                          # ONE read, for the 30 full sessions
+    assert r["stored"] and r["rth_avgs_from_bars_api"] == 1 and r["rth_avgs"] == 2
+    lv = vc.ticker_rth_avgs()
+    assert lv["MIDC"] == 80_000.0 and "THIN" not in lv and lv["AAA"] == pytest.approx(sum(U_SHAPE))
+    rth = {"through_ts": _ts(DAY, 12, 0), "vol": {"MIDC": 24_000}, "market": 0.4, "own": {}, "avg": lv}
+    assert live_tier.rth_args(rth, "MIDC") == (24_000, 80_000.0, 0.4)          # exact, not the fallback
+    assert vc.rvol_rth(*live_tier.rth_args(rth, "MIDC")) == 0.75
+    assert vc.client_payload(tickers=["MIDC"])["ticker_rth_avg"] == {"MIDC": 80_000}
+
+
+def test_a_bars_api_outage_keeps_the_liquid_names_exact(db, monkeypatch):
+    monkeypatch.setattr(vc, "MIN_SAMPLES", 20)
+    sessions = vc.full_sessions_before(DAY, vc.RTH_AVG_SESSIONS)
+
+    def get_bars_since(ticker, tf, since):
+        return [b for d in sessions for b in _bars_for(d, U_SHAPE) if b[0] > since]
+
+    def down(days):
+        raise RuntimeError("bars-api down")
+    r = vc.build_nightly(DAY, tickers=["AAA"], get_bars_since=get_bars_since, get_rth_levels=down)
+    assert r["stored"] and r["rth_avgs_from_bars_api"] == 0 and set(vc.ticker_rth_avgs()) == {"AAA"}
+
+
+def test_the_levels_route_runs_on_a_follower_too(monkeypatch):
+    from api import bars_api_main
+    app = bars_api_main._build_app()
+    ep = next(r.endpoint for r in app.routes if getattr(r, "path", None) == "/internal/rth-avg")
+    monkeypatch.setattr(bars_api_roles, "_role", "leader")
+    monkeypatch.setattr(bars_api_roles, "leader_token", lambda: "tok")
+    monkeypatch.setattr(rth_volume, "levels_cached", lambda days: pytest.fail("the LEADER computed it"))
+    sent = []
+    monkeypatch.setattr(bars_api_roles, "forward_to_follower",
+                        lambda m, p, a, timeout_s=None: sent.append((p, timeout_s)) or (200, b'{"levels": {}}'))
+    assert ep(_req(), days="20261125,20261124", part=3, parts=8, _svc={}).status_code == 200
+    assert sent == [("/internal/rth-avg?days=20261125,20261124&part=3&parts=8", 120.0)]   # not the 10 s default
+    monkeypatch.setattr(bars_api_roles, "_role", "follower")
+    monkeypatch.setattr(bars_api_roles, "follower_read_scope", lambda own_fd=False: _Null())
+    monkeypatch.setattr(rth_volume, "levels_cached",
+                        lambda days, part, parts: {"levels": {"X": [20, 1.0]}, "n": len(days), "p": (part, parts)})
+    got = ep(_req(), days="20261125,20261124", part=1, parts=4, _svc={})
+    assert got["n"] == 2 and got["p"] == (1, 4)
+
+
+def test_the_parts_partition_the_universe_and_a_failed_part_keeps_the_rest(tmp_path, monkeypatch):
+    p = str(tmp_path / "bars.db")
+    names = {f"N{i:02d}": (30, 0) for i in range(13)}
+    sessions = _level_store(p, names)
+    seen = []
+    for part in range(4):
+        lv = rth_volume.levels(sessions, tickers=set(names), part=part, parts=4,
+                               connect=lambda: rth_volume._ro_connect(p))["levels"]
+        seen.append(set(lv))
+    assert set().union(*seen) == set(names) and sum(len(x) for x in seen) == len(names)   # disjoint, complete
+    # the web side: one request per part; a failed part costs only its own names
+    import httpx
+
+    class R:
+        def __init__(self, code, body):
+            self.status_code, self._b = code, body
+
+        def json(self):
+            return self._b
+    calls = []
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        calls.append(params["part"])
+        if params["part"] == 1:
+            return R(503, {})
+        return R(200, {"levels": {f"P{params['part']}": [20, 5.0]}})
+    monkeypatch.setenv("BARS_ORIGIN_URL", "http://bars.invalid")
+    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setattr(rth_volume_feed, "LEVELS_PARTS", 3)
+    assert rth_volume_feed.fetch_levels(sessions) == {"P0": (20, 5.0), "P2": (20, 5.0)}
+    assert calls == [0, 1, 2]

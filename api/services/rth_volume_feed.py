@@ -56,6 +56,43 @@ def _default_fetch() -> Optional[dict]:
 #: Swappable in tests (never a network call there).
 fetch: Callable[[], Optional[dict]] = _default_fetch
 
+#: The nightly's one read of every covered name's level can take a while on a follower (one SQL, ~3,700 names
+#: x 30 sessions); it runs at night, off any request.
+LEVELS_TIMEOUT_S = 150.0
+#: Slices of the universe the nightly asks for, one request each (~12 s cold apiece on production).
+LEVELS_PARTS = int(os.environ.get("RTH_LEVELS_PARTS", "8") or 8)
+
+
+def fetch_levels(days) -> dict:
+    """``{SYM: (sessions, avg_rth_total)}`` from bars-api ``/internal/rth-avg`` for the full sessions ``days``
+    (dates), or ``{}`` (no bars-api configured, an error: the nightly then keeps the levels it computed from
+    its own bars). Called once a night by ``volume_curve.build_nightly``."""
+    import httpx
+    from api.bars_auth import bars_service_headers
+    origin = os.environ.get("BARS_ORIGIN_URL", "").rstrip("/")
+    if not origin or not days:
+        return {}
+    qs = ",".join(d.strftime("%Y%m%d") for d in days)
+    lv = {}
+    for part in range(LEVELS_PARTS):
+        try:
+            r = httpx.get(f"{origin}/internal/rth-avg", params={"days": qs, "part": part, "parts": LEVELS_PARTS},
+                          headers=bars_service_headers(), timeout=LEVELS_TIMEOUT_S)
+            if r.status_code != 200:
+                raise RuntimeError(f"rth-avg part {part} answered {r.status_code}")
+            lv.update((r.json() or {}).get("levels") or {})
+        except Exception as e:              # noqa: BLE001 - a missing part's names keep the nightly's own levels
+            log.warning("[rth-volume] bars-api levels part %d failed: %s: %s", part, type(e).__name__, e)
+    out = {}
+    for t, pair in lv.items():
+        try:
+            n, avg = int(pair[0]), float(pair[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if n > 0 and avg > 0:
+            out[str(t).upper()] = (n, avg)
+    return out
+
 
 def _usable(body, got_at, now_s) -> bool:
     if not isinstance(body, dict) or got_at is None or now_s - got_at > STALE_S:

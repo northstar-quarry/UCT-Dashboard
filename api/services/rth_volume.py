@@ -141,7 +141,98 @@ def cached(now_s: Optional[float] = None, **kw) -> dict:
         return body
 
 
+# ── the LEVEL: each covered name's usual full regular-hours total (the nightly's `screener_volume_rth_avg`) ──
+
+#: Sessions a name needs (complete, all 78 bars) for a level; the same floor the nightly's per-ticker curves use
+#: (`volume_curve.PER_TICKER_MIN_SESSIONS`), restated here only because bars-api does not import the screener.
+LEVEL_MIN_SESSIONS = 15
+#: One answer per set of days per process (the nightly asks once a night; a retry inside it costs no SQL).
+LEVEL_CACHE_S = 6 * 3600.0
+
+#: ONE statement for the whole universe: tickers (json_each) x sessions (a VALUES list) x a seek on the clustered
+#: key, forced in that order by CROSS JOIN (SQLite never reorders a CROSS JOIN), so it is one range read per
+#: (ticker, session) and never a scan of the table.
+LEVELS_SQL = ("WITH s(o, c) AS (VALUES {vals}) "
+              "SELECT b.ticker, s.o, SUM(b.v), COUNT(*) FROM json_each(?) AS j CROSS JOIN s CROSS JOIN ohlcv AS b "
+              "WHERE b.ticker = j.value AND b.tf = '5' AND b.ts >= s.o AND b.ts < s.c GROUP BY b.ticker, s.o")
+
+_level_cache: dict = {}
+
+
+def level_universe(conn: sqlite3.Connection) -> frozenset:
+    """Who gets a level: the live store's ``covered5`` (whether or not the stream is alive at night), else every
+    ticker the store holds a 5m series for."""
+    from api.services import bars_live_store
+    v = bars_live_store._view.view() if bars_live_store._view is not None else None
+    cov = frozenset(v.get("covered5", ())) if v is not None else frozenset(bars_live_store._covered5)
+    if cov:
+        return cov
+    try:
+        return frozenset(r[0] for r in conn.execute("SELECT ticker FROM series_meta WHERE tf = '5'"))
+    except sqlite3.Error:
+        return frozenset()
+
+
+def levels(days, *, tickers=None, connect: Optional[Callable[[], sqlite3.Connection]] = None,
+           min_sessions: int = LEVEL_MIN_SESSIONS, part: int = 0, parts: int = 1) -> dict:
+    """``{"sessions": n, "tickers": m, "levels": {SYM: [sessions, avg_rth_total]}}`` over the full sessions
+    ``days`` (dates). A session counts for a name when it holds at least one regular-hours 5m bar, and a missing
+    bucket is zero volume: the numerator's own convention (:func:`query` sums the rows present), and the same
+    rule as the nightly's ``rth_totals_from_bars``. A name below ``min_sessions`` such sessions (or with a zero
+    mean) gets no level and reads the approximate formula."""
+    bounds = [b for b in (session_bounds(d) for d in days) if b is not None]
+    out = {"sessions": len(bounds), "tickers": 0, "levels": {}}
+    if not bounds:
+        return out
+    if connect is None:
+        from api.services import bars_sqlite
+        conn = _ro_connect(bars_sqlite._DB_PATH)
+    else:
+        conn = connect()
+    try:
+        syms = sorted({str(t).upper() for t in (tickers if tickers is not None else level_universe(conn)) if t})
+        # ⭐ IN PARTS: the whole universe measured 99 s cold on production (2026-11-30, 3,643 names x 30 sessions,
+        # 10 s CPU, IO-bound; 8 s warm), longer than a proxied request should hold. The nightly asks for
+        # `parts` slices of the sorted universe, one request (and ONE SQL) each.
+        parts = max(1, int(parts))
+        syms = syms[int(part) % parts::parts]
+        out["tickers"] = len(syms)
+        if not syms:
+            return out
+        sql = LEVELS_SQL.format(vals=",".join("(?, ?)" for _ in bounds))
+        args = [x for b in bounds for x in b] + [json.dumps(syms)]
+        STATS["sql"] += 1
+        totals: dict = {}
+        for t, o, v, n in conn.execute(sql, args):
+            if n:
+                totals.setdefault(str(t), []).append(float(v or 0))
+    finally:
+        conn.close()
+    for t, vs in totals.items():
+        if len(vs) >= min_sessions:
+            mean = sum(vs) / len(vs)
+            if mean > 0:
+                out["levels"][t] = [len(vs), round(mean, 1)]
+    return out
+
+
+def levels_cached(days, **kw) -> dict:
+    key = (tuple(sorted(str(d) for d in days)), kw.get("part", 0), kw.get("parts", 1))
+    now = time.time()
+    with _cache_lock:
+        hit = _level_cache.get(key)
+        if hit is not None and 0 <= now - hit[0] < LEVEL_CACHE_S:
+            STATS["hits"] += 1
+            return hit[1]
+        body = levels(days, **kw)
+        for k in [k for k in _level_cache if k[0] != key[0]]:
+            del _level_cache[k]                         # another night's days: never kept
+        _level_cache[key] = (now, body)
+        return body
+
+
 def reset_for_tests() -> None:
     with _cache_lock:
         _cache.update(at=None, key=None, body=None)
+        _level_cache.clear()
     STATS.update(sql=0, hits=0)

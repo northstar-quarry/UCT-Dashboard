@@ -260,9 +260,28 @@ def _session_volumes(bars, sessions: list) -> list:
 
 
 def rth_totals_from_bars(bars, sessions: list) -> list:
-    """The full regular-hours total (sum of the 78 5m bars) of each COMPLETE session in ``sessions``. A
-    partial session is dropped, never padded, exactly as :func:`samples_from_bars` drops it."""
-    return [float(sum(v)) for v in _session_volumes(bars, sessions) if v is not None]
+    """The full regular-hours total of each session in ``sessions`` that holds at least one regular-hours 5m
+    bar: the sum of the bars present on the 78-bucket grid.
+
+    ⭐ A MISSING BUCKET IS ZERO VOLUME, exactly as it is in the numerator (bars-api's ``/internal/rth-volume``
+    sums the rows present; the live stream writes a bucket only when it traded). Requiring all 78 bars, as the
+    SHARE curves rightly do, dropped every thin name's quiet sessions and left 39% of the live universe with no
+    level (measured 2026-11-30 on bars-api: 2,235 of 3,643 covered names; 3,587 with this rule). A session with
+    no bar at all is not counted (a halt or a store hole is not a zero-volume day). The same rule as
+    ``rth_volume.levels``."""
+    by_ts = {}
+    for b in bars or ():
+        try:
+            by_ts[int(b[0])] = float(b[5] or 0)
+        except (TypeError, ValueError, IndexError):
+            continue
+    out = []
+    for d in sessions:
+        t0 = _rth_open_epoch(d)
+        got = [by_ts[t] for t in range(t0, t0 + BARS_PER_SESSION * BAR_MIN * 60, BAR_MIN * 60) if t in by_ts]
+        if got:
+            out.append(float(sum(got)))
+    return out
 
 
 def rth_avg_from_totals(totals: list, min_sessions: int | None = None):
@@ -630,7 +649,7 @@ def liquid_tickers(limit: int = TOP_N) -> list:
 
 
 def build_nightly(today: date | None = None, tickers: list | None = None,
-                  get_bars_since=None) -> dict:
+                  get_bars_since=None, get_rth_levels=None) -> dict:
     """Build and store tonight's curve. Returns a receipt; never raises for a data
     condition. ⛔ Too few samples ⇒ ``stored=False`` and the previous curve stands."""
     t0 = time.time()
@@ -672,6 +691,8 @@ def build_nightly(today: date | None = None, tickers: list | None = None,
     receipt["tickers_sampled"] = sampled
     receipt["ticker_curves"] = 0
     receipt["rth_avgs"] = 0
+    receipt["rth_avgs_from_bars_api"] = 0
+    receipt["rth_levels_ms"] = 0.0
     receipt["samples"] = len(samples)
     if len(samples) < MIN_SAMPLES:
         receipt["reason"] = f"too_few_samples<{MIN_SAMPLES}"
@@ -679,6 +700,27 @@ def build_nightly(today: date | None = None, tickers: list | None = None,
         market_knots = build_knots(samples)
         curve = knots_to_curve(market_knots)
         rows = ticker_curves_from_samples(per_ticker, market_knots)
+        # ⭐ EVERY COVERED NAME GETS A LEVEL (2026-11-30, review of #3520). The loop above reads the liquid
+        # TOP_N only; bars-api holds the 5m bars of the whole live universe (`covered5`, ~3,700 names) and
+        # answers the same mean-of-complete-78-bar-sessions for all of them in ONE read-only SQL on a follower
+        # (`/internal/rth-avg`). Its levels win; this night's own fill a name it did not answer, so a bars-api
+        # outage leaves the liquid names exact and the rest approximate, never a blank.
+        t_lv = time.time()
+        fetch_levels = get_rth_levels
+        if fetch_levels is None:
+            from api.services import rth_volume_feed
+            fetch_levels = rth_volume_feed.fetch_levels
+        try:
+            remote = fetch_levels(sessions_avg) or {}
+        except Exception as e:                              # noqa: BLE001
+            log.warning("[screener] rth levels from bars-api failed: %s: %s", type(e).__name__, e)
+            remote = {}
+        merged = {t: (int(n), float(a)) for t, (n, a) in remote.items() if n >= PER_TICKER_MIN_SESSIONS}
+        receipt["rth_avgs_from_bars_api"] = len(merged)
+        for t, n, a in rth_avgs:
+            merged.setdefault(t, (n, a))
+        receipt["rth_levels_ms"] = round((time.time() - t_lv) * 1000, 1)
+        rth_avgs = [(t, n, a) for t, (n, a) in sorted(merged.items())]
         receipt["build_id"] = store(
             curve, first_session=receipt["first_session"],
             last_session=receipt["last_session"], sessions=len(sessions),
