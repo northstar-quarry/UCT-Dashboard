@@ -5008,9 +5008,9 @@ def publish(user_id: Any, def_id: str, *, role: Any = None, credit: Any = None) 
 CREDIT_MAX = 40
 #: How many remix steps back a listing names.
 REMIX_DEPTH_MAX = 4
-_CREDIT_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._'-]*$")
-CREDIT_REFUSAL = ("A credit line is up to 40 letters, digits, spaces and . _ ' -, and is not an "
-                  "email address or a link. Leave it empty to publish unnamed.")
+_CREDIT_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 '_.-]*$")
+CREDIT_REFUSAL = ("A credit line is up to 40 letters, digits, spaces, dots, underscores, apostrophes "
+                  "and hyphens, and is not an email address or a link. Leave it empty to publish unnamed.")
 
 
 def credit_line(text: Any) -> str:
