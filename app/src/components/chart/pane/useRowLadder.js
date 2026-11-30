@@ -90,7 +90,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   const act = (clipped, apply) => {
     const { max: mx, onSettled: settled, setLevel: set } = live.current
     const l = levelRef.current
-    trace({ k: 'act', l, clipped, descent: descentRef.current !== null, w: widthRef.current, c: String(contentRef.current).slice(0, 120) })
+    trace({ k: 'act', l, clipped, descent: descentRef.current !== null, via: inFrameRef.current ? 'frame' : 'commit', w: widthRef.current, c: String(contentRef.current).slice(0, 120) })
     if (descentRef.current !== null) {
       if (clipped) { descentRef.current = null; apply(() => set((x) => Math.min(mx, x + 1))); return }
       if (l > 0) { apply(() => set((x) => Math.max(0, x - 1))); return }
@@ -150,6 +150,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (deferMeasure && !inFrameRef.current && measuredRef.current !== null && measuredRef.current !== deferKey &&
         typeof requestAnimationFrame === 'function') {
       if (rafRef.current == null) rafRef.current = requestAnimationFrame(inFrame)
+      trace({ k: 'defer', l: level, m: measuredRef.current, d: deferKey })
       return
     }
     if (rafRef.current != null && !inFrameRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = null }
