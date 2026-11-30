@@ -953,3 +953,15 @@
 .recheckList { margin: 0 0 8px; padding-left: 18px; color: #ededed; }
 .recheckList li + li { margin-top: 4px; }
 .recheckQuiet { margin: 0; font-size: 12px; line-height: 1.45; color: #93939a; }
+
+/* H9: an engine upgrade's before / after on the recent bars (grey; a moved row is the only white one). */
+.recheckTable { width: 100%; margin: 4px 0 8px; border-collapse: collapse; font-size: 11.5px; color: #93939a; }
+.recheckTable th { text-align: left; font-weight: 600; padding: 2px 6px 2px 0; }
+.recheckTable td { padding: 2px 6px 2px 0; font-variant-numeric: tabular-nums; }
+.recheckTable tr[data-moved='yes'] td { color: #f8f7f3; }
+/* H4: an indicator built on another one, and the offer to update its pinned copy. */
+.usesList { margin: 0 0 6px; padding-left: 18px; color: #ededed; }
+.usesList li + li { margin-top: 4px; }
+.buildOn { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; font-size: 12px; color: #93939a; }
+.buildOn select, .buildOn input { min-height: 28px; }
+.buildOn input { width: 64px; }

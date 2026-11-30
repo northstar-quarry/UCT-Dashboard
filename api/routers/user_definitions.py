@@ -545,7 +545,20 @@ def _list_definitions(user: dict, graph: bool, engine: Optional[int]):
     notices = recheck.notices_for(user["id"])
     stamped = [dict(r, recheck=recheck.notice_for_row(notices, r))
                if recheck.notice_for_row(notices, r) is not None else r for r in stamped]
+    stamped = [_with_uses(user["id"], r) for r in stamped]
     return {"definitions": _maybe_compact(stamped, graph)}
+
+
+def _with_uses(user_id, row):
+    """H4: a row built on other indicators carries each pin's state (`definition_uses.status_for`); others are
+    served as they are."""
+    from api.services import definition_uses
+    if not isinstance(row, dict) or not definition_uses.uses_of(row.get("definition") or {}):
+        return row
+    try:
+        return dict(row, uses=definition_uses.status_for(user_id, row))
+    except Exception:  # noqa: BLE001 -- a list must never fail over a pin's state
+        return row
 
 
 @router.post("")
@@ -818,6 +831,49 @@ def public_library(limit: int = 24, after: Optional[int] = None,
     return svc.public_library(limit=limit, after=after)
 
 
+class _ColumnsBody(BaseModel):
+    keys: list[str] = Field(default_factory=list, max_length=64)
+    syms: list[str] = Field(default_factory=list, max_length=2000)
+
+
+@router.get("/columns/catalog")
+def indicator_column_catalog(user: dict = Depends(require_paid)):
+    """G11: the indicator columns a watchlist or screener table may add (the member's own outputs, UCT's house
+    indicators). Declared before `/{def_id}` for the reason `/library` is."""
+    from api.services import indicator_columns
+    return {"columns": indicator_columns.catalog_for(user["id"])}
+
+
+@router.post("/columns")
+def indicator_columns_values(body: _ColumnsBody, user: dict = Depends(require_paid)):
+    """G11: each asked column's cell per symbol: the value (or yes/no) on the newest closed daily bar, or the
+    refusal by name (`indicator_columns.REASONS`). Computed on the server lane, never a second engine."""
+    from api.services import indicator_columns
+    return {"columns": indicator_columns.columns_for(user["id"], body.keys, body.syms)}
+
+
+class _ComposeBody(BaseModel):
+    source: str = Field(..., description="the source output, `u_<12 hex>.<plotKey>`")
+    wrap: str = "none"
+    length: Optional[int] = None
+
+
+@router.post("/compose")
+def compose_definition(body: _ComposeBody, user: dict = Depends(require_paid),
+                       limits: Limits = Depends(limits_dependency)):
+    """H4: a NEW indicator built on one of the member's saved indicators' outputs, pinned to its newest version
+    (`definition_uses`). 400 with the reason by name when the source cannot be used."""
+    from api.services import definition_uses
+    def_id, _, output = str(body.source).partition(".")
+    try:
+        svc._check_def_id(def_id)
+        return definition_uses.compose(user["id"], def_id, output, body.wrap, body.length,
+                                       save=lambda u, d, doc, **kw: svc.save(u, d, doc, limits,
+                                                                             role=user.get("role"), **kw))
+    except ValueError as exc:     # UseRefused is a ValueError; so is every save gate's refusal
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 class _TakedownBody(BaseModel):
     reason: str
 
@@ -939,6 +995,7 @@ def get_definition(def_id: str,
     notice = recheck.notice_for_row(recheck.notices_for(user["id"]), row)
     if notice is not None:
         row = dict(row, recheck=notice)
+    row = _with_uses(user["id"], row)
     row = _served_lines(user["id"], row)
     return svc.compact_row(row) if graph else row
 
@@ -952,6 +1009,28 @@ def dismiss_recheck(def_id: str, user: dict = Depends(require_paid)):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"seen": recheck.mark_seen(user["id"], def_id)}
+
+
+class _UsesUpdateBody(BaseModel):
+    source: Optional[str] = None
+
+
+@router.post("/{def_id}/uses/update")
+def update_uses(def_id: str, body: _UsesUpdateBody = Body(default_factory=_UsesUpdateBody),
+                user: dict = Depends(require_paid), limits: Limits = Depends(limits_dependency)):
+    """H4: the MEMBER asked to move this indicator's pinned copies to their sources' newest versions (every changed
+    one, or `source`'s). Saves a new version; never applied without this request."""
+    from api.services import definition_uses
+    try:
+        svc._check_def_id(def_id)
+        row = definition_uses.update(user["id"], def_id, body.source,
+                                     save=lambda u, d, doc, **kw: svc.save(u, d, doc, limits,
+                                                                           role=user.get("role"), **kw))
+    except svc.SaveConflict as exc:
+        return JSONResponse(status_code=409, content={"detail": str(exc), "conflict": exc.as_dict()})
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return dict(row, uses=definition_uses.status_for(user["id"], row))
 
 
 @router.put("/{def_id}")

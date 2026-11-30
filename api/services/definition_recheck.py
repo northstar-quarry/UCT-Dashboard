@@ -548,8 +548,8 @@ def notices_for(user_id: Any) -> dict:
     out: dict = {}
     try:
         with contextlib.closing(_conn()) as c:
-            prints = c.execute("SELECT def_id, version, status, reason, checked_at FROM definition_recheck_prints"
-                               " WHERE user_id=?", (key,)).fetchall()
+            prints = c.execute("SELECT def_id, version, status, reason, checked_at, print_json FROM"
+                               " definition_recheck_prints WHERE user_id=?", (key,)).fetchall()
             changes = c.execute("SELECT id, def_id, version, reason, detail_json, found_at FROM"
                                 " definition_recheck_changes WHERE user_id=? AND seen_at IS NULL ORDER BY id DESC",
                                 (key,)).fetchall()
@@ -558,6 +558,13 @@ def notices_for(user_id: Any) -> dict:
     for p in prints:
         out[p["def_id"]] = {"status": p["status"], "reason": p["reason"], "checked_at": p["checked_at"],
                             "version": p["version"], "changes": []}
+        try:
+            ep = engine_pin_of(json.loads(p["print_json"]) if p["print_json"] else None)
+        except (TypeError, ValueError):
+            ep = None
+        if ep is not None:          # ⭐ H9: the engine this version was proved on, and each upgrade's before/after
+            ep["upgrades"] = [dict(u, sentence=upgrade_sentence(u)) for u in ep["upgrades"]]
+            out[p["def_id"]]["engine_pin"] = ep
     for ch in changes:
         entry = out.get(ch["def_id"])
         if entry is None or entry["version"] != ch["version"] or len(entry["changes"]) >= 3:
@@ -588,6 +595,90 @@ def _tell(row: Mapping[str, Any], change_id: int, detail: dict) -> None:
                          user_id=str(row.get("user_id")))
     except Exception as exc:  # noqa: BLE001 -- the change row is the record; the bell is a courtesy
         print(f"[recheck] bell failed for {row.get('def_id')}: {type(exc).__name__}")
+
+
+# ─── H9: the engine a version was proved on, and every upgrade's before/after ──
+#
+# ⭐ H9 (2026-11-29) READS THIS JOB, IT ADDS NONE. The first fingerprint a version gets names the engine stamp it was
+# PROVED ON (``proved_on``), and every later night carries it. A night that finds the stamp moved has just computed
+# the old window again on the new engine (``again``, in ``recheck_one``), so the before/after of the recent bars is
+# already in hand: the old print's kept tail (before) against tonight's (after), per output, on the bars both hold.
+# That is the upgrade record (``upgrades``, newest last, at most ``MAX_UPGRADES``).
+#   * ``moved`` / ``unchanged``: the bars are the same bars, so a moved value IS the engine's change (H8's
+#     ``engine`` reason class);
+#   * ``not-attributable``: the bars were revised too, so a moved value cannot be read as the engine's (H8's
+#     ``data-revised`` / ``data-late``), and no before/after is offered as if it were;
+#   * ``not-compared``: last night's window is no longer on this server, so nothing was compared.
+
+MAX_UPGRADES = 5
+#: Recent bars per output an upgrade record quotes before and after.
+UPGRADE_BARS = 5
+
+UPGRADE_MOVED = "moved"
+UPGRADE_UNCHANGED = "unchanged"
+UPGRADE_NOT_ATTRIBUTABLE = "not-attributable"
+UPGRADE_NOT_COMPARED = "not-compared"
+
+
+def upgrade_record(old: Mapping[str, Any], again: Optional[Mapping[str, Any]], engine: str, now: float) -> dict:
+    """What one engine upgrade did to this version's recent values (see the block above)."""
+    rec: dict = {"from": old.get("engine"), "to": engine, "at": now, "rows": []}
+    if again is None:
+        return dict(rec, state=UPGRADE_NOT_COMPARED,
+                    why="the bars it was last computed on are no longer on this server, so nothing was compared")
+    if old.get("times_hash") != again.get("times_hash") or old.get("bars_hash") != again.get("bars_hash"):
+        reason, _ = classify(old, again)
+        return dict(rec, state=UPGRADE_NOT_ATTRIBUTABLE, reason=reason,
+                    why="the price bars were also revised since the last check, so a moved value cannot be read "
+                        "as the engine's change")
+    moved = False
+    for name, o in sorted((old.get("outputs") or {}).items()):
+        n = (again.get("outputs") or {}).get(name)
+        if n is None:
+            continue
+        after = {t: v for t, v in n.get("tail") or []}
+        for t, v in (o.get("tail") or [])[-UPGRADE_BARS:]:
+            if t not in after:
+                continue
+            same = same_value(v, after[t])
+            moved = moved or not same
+            rec["rows"].append({"output": name, "t": t, "before": v, "after": after[t], "moved": not same})
+    return dict(rec, state=UPGRADE_MOVED if moved else UPGRADE_UNCHANGED, reason=REASON_ENGINE if moved else None)
+
+
+def pin(fp: dict, old: Optional[Mapping[str, Any]], again: Optional[Mapping[str, Any]], engine: str,
+        now: float) -> dict:
+    """Stamp ``fp`` (tonight's baseline) with the engine its version was proved on and its upgrade records."""
+    prior = old or {}
+    fp["proved_on"] = prior.get("proved_on") or prior.get("engine") or engine
+    upgrades = list(prior.get("upgrades") or [])
+    if old and old.get("engine") and old.get("engine") != engine:
+        upgrades.append(upgrade_record(old, again, engine, now))
+    fp["upgrades"] = upgrades[-MAX_UPGRADES:]
+    return fp
+
+
+def engine_pin_of(fp: Optional[Mapping[str, Any]]) -> Optional[dict]:
+    """What a served row carries about its engine: ``{proved_on, checked_on, upgrades}``."""
+    if not isinstance(fp, Mapping) or not fp.get("engine"):
+        return None
+    return {"proved_on": fp.get("proved_on") or fp.get("engine"), "checked_on": fp.get("engine"),
+            "upgrades": list(fp.get("upgrades") or [])}
+
+
+def upgrade_sentence(rec: Mapping[str, Any]) -> str:
+    """One upgrade in a member's words."""
+    head = f"Engine upgrade {rec.get('from')} to {rec.get('to')}"
+    state = rec.get("state")
+    if state == UPGRADE_UNCHANGED:
+        return f"{head}: re-proved on the same bars, and no recent value moved."
+    if state == UPGRADE_MOVED:
+        moved = [r for r in rec.get("rows") or [] if r.get("moved")]
+        parts = [f"{r['output']} on {_fmt_t(r['t'])} was {_fmt_v(r['before'])}, now {_fmt_v(r['after'])}"
+                 for r in moved[:3]]
+        more = f" (and {len(moved) - 3} more)" if len(moved) > 3 else ""
+        return f"{head}: on the same bars, " + "; ".join(parts) + more + "."
+    return f"{head}: {rec.get('why')}."
 
 
 # ─── one definition, one night ───────────────────────────────────────────────
@@ -660,6 +751,7 @@ def recheck_one(row: Mapping[str, Any], *, now: Optional[float] = None, reader: 
             fp = fingerprint(cols, latest, sym=sym, tf=tf, engine=engine, late=late,
                              marks=check_marks(definition, cols, [b.get("t") for b in latest], sym, tf),
                              skipped=skipped)
+        pin(fp, old, again, engine, now)
         note = "; ".join(f"{k}: {v}" for k, v in (fp.get("skipped") or {}).items()) or None
         save_print(user_id, def_id, version, status=STATUS_CHECKED,
                    reason=(f"not re-checked on the server: {note}" if note else None), fp=fp, now=now)
