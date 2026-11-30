@@ -670,6 +670,13 @@ const AWAITING_A_DECISION = {
     'NOT AN ORPHAN — run by hand (`node src/agent/ledger/__census__/revertAlone.mjs`): the PR1 revert-alone table.',
   'app/src/agent/ledger/__gen__/shapes.js':
     'NOT AN ORPHAN — the generated row shapes the ledger generatedRows test runs (design §5). Tooling.',
+  // M1 PR4 (execution verification): census- and test-only modules (the verifier itself, verify.js / verifyReaders.js, is
+  // reached through runtime.js)
+  'app/src/agent/ledger/verifyShadow.setup.js':
+    'NOT AN ORPHAN — a vitest setup file of census.config.mjs only (UCT_TEST_VERIFY_OUT: the PR4 verification census); a no-op otherwise. Tooling.',
+  'app/src/agent/ledger/verifyData.js':
+    'NOT AN ORPHAN — the data-step verification metadata (design §1.5 DataVerification checks), DEFINITION ONLY in M1 (D11): '
+    + 'its consumer is the DataProvider of the data worker, not built yet; covered by ledger/verify.test.jsx.',
   // M1 PR3 (task accounting): its test- and census-only modules (accounting.js / accountingView.js / accountingRun.js /
   // fillerWords.js ARE reached from App.jsx through useAgent)
   'app/src/agent/ledger/__census__/accountingShadowSetup.js':

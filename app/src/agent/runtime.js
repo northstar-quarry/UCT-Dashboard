@@ -20,6 +20,8 @@ import { getTargetKind } from './capabilities'
 import { planOps, summarize } from './executor'
 import { mark } from './trace'
 import { afterRender } from './frames'
+// M1 PR4: the verifier registers itself with the ledger (inert while the ledger is off: commitHooks() passes nothing)
+import './ledger/verify'
 
 // Wait for React to commit (never for a paint: a hidden tab never paints) — see agent/frames.js.
 const nextFrame = afterRender
@@ -69,7 +71,9 @@ async function compensate(host, landed) {
 const NOT_REVERSED_TAIL = ' — and some changes could not be reversed'
 const NOT_REVERSED_SAY = ' Some earlier changes could not be reversed.'
 
-export async function commitPlan(host, plan, { env = {}, ctx = null } = {}) {
+// (M1 PR4) `onPlan` / `onLanded`: the ledger's verification hooks (ledger/verify.js) — passed ONLY while the ledger is
+// not off (useAgent: `...L().commitHooks()`); they observe, never change, what is written. Off: both null, master's path.
+export async function commitPlan(host, plan, { env = {}, ctx = null, onPlan = null, onLanded = null } = {}) {
   const real = plan.plans.filter(p => p.changed && !p.virtual)
   const virt = plan.plans.filter(p => p.virtual)
   if (!real.length && !virt.length) return { ok: true, lines: [], failed: [], undo: null }
@@ -85,6 +89,8 @@ export async function commitPlan(host, plan, { env = {}, ctx = null } = {}) {
     }
   }
 
+  if (onPlan) { try { onPlan(host, plan) } catch { /* verification never breaks a commit */ } }
+  const land = (p, extra) => { if (onLanded) { try { onLanded({ kind: p.kind, ref: p.ref, patch: p.patch ?? null, virtual: !!p.virtual, before: p.virtual ? null : p.snap, ops: (p.items || []).map(i => i.op), at: Date.now(), ...extra }) } catch { /* never breaks a commit */ } } }
   const landed = []
   const aliases = {}
   const born = {}                 // alias → what a creator set at birth (verified without mounting)
@@ -132,6 +138,7 @@ export async function commitPlan(host, plan, { env = {}, ctx = null } = {}) {
       }
       return fail(p.snap.label, 'did not take effect')
     }
+    land(p)
     // A kind whose commit reports what ACTUALLY happened (`res.lines` — e.g. the Create Indicator
     // opener: prefilled, or a draft restored instead) is receipted from that, not from the plan.
     landed.push({ ref: p.ref, kind: p.kind, label: p.snap.label, siblings: p.siblings, lines: Array.isArray(res?.lines) && res.lines.length ? res.lines : p.lines, before: p.snap, after: snap, patch: p.patch, created: res?.created || null, ...(res && res.undoData ? { undoData: res.undoData } : {}), ...(res && Array.isArray(res.followUps) ? { followUps: res.followUps } : {}) })
@@ -148,6 +155,7 @@ export async function commitPlan(host, plan, { env = {}, ctx = null } = {}) {
     if (born[p.ref] && kind.verifyBorn) {
       if (!kind.verifyBorn(host, realRef, born[p.ref])) return fail(p.snap.label, 'did not take effect')
       mark('target:born', p.ref)
+      land(p, { realRef, patch: null, born: born[p.ref] })
       vlanded.push(p)
       continue
     }
@@ -165,6 +173,7 @@ export async function commitPlan(host, plan, { env = {}, ctx = null } = {}) {
       mark(`target:committed`, p.ref)
       if (!kind.landed(kind.read(host, realRef), rp.patch)) return fail(p.snap.label, 'did not take effect')
     }
+    land(p, { realRef, patch: rp.patch || null })
     // The target did not exist before this request, so its receipt is what was
     // PLANNED for it — every chart op is "set to X", so after the re-planned
     // commit landed, the real target is in exactly that state.

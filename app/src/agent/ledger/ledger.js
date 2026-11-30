@@ -395,7 +395,7 @@ const live = {
     finalize(row)
     // PR4: the verifier hears the late event (event undefined = a chart fault), synchronously; what it returns is recorded on
     // that closed row (annotate's rules) — never a tick, never a receipt patch here
-    const vs = ext.verifier?.late ? ext.verifier.late(exportRow(row), event) : null
+    const vs = ext.verifier?.late ? ext.verifier.late(exportRow(row), event, selfView()) : null
     if (Array.isArray(vs)) { for (const v of vs) live.annotate(v?.step, { verify: v }); finalize(row) }
   },
   clear() {
@@ -545,14 +545,14 @@ const live = {
   },
   // ── PR2–PR4: stubs (frozen names; each later PR implements its own, AUDIT-signed) ──
   checkTargets() { return null },
-  canRun(step) { return ext.accounting?.canRun ? ext.accounting.canRun(peekRow(), step) ?? null : null },
-  accounting() { return state.depth === 1 && ext.accounting?.accounting ? ext.accounting.accounting(peekRow()) ?? null : null },
-  remainder(ctx) { return ext.accounting?.remainder ? ext.accounting.remainder(peekRow(), ctx, _wordsOf(state.open?.id)) ?? null : null },
-  onLanded(item) { return ext.verifier?.onLanded ? ext.verifier.onLanded(peekRow(), item) : undefined },
-  commitHooks() { return ext.verifier?.commitHooks ? ext.verifier.commitHooks(peekRow()) ?? undefined : undefined },
+  canRun(step) { return ext.accounting?.canRun ? ext.accounting.canRun(peekRow(), step, selfView()) ?? null : null },
+  accounting() { return state.depth === 1 && ext.accounting?.accounting ? ext.accounting.accounting(peekRow(), selfView()) ?? null : null },
+  remainder(ctx) { return ext.accounting?.remainder ? ext.accounting.remainder(peekRow(), ctx, _wordsOf(state.open?.id), selfView()) ?? null : null },
+  onLanded(item) { return ext.verifier?.onLanded ? ext.verifier.onLanded(peekRow(), item, selfView()) : undefined },
+  commitHooks() { return ext.verifier?.commitHooks ? ext.verifier.commitHooks(peekRow(), selfView()) ?? undefined : undefined },
   verify(host) {
     if (!(state.depth === 1 && ext.verifier?.verify)) return null
-    const got = ext.verifier.verify(peekRow(), host)
+    const got = ext.verifier.verify(peekRow(), host, selfView())
     if (!got) return null
     const apply = (vs) => { for (const v of Array.isArray(vs) ? vs : []) live.annotate(v?.step, { verify: v }); return vs }
     // a plain answer (shadow) is recorded NOW and nothing is returned: no tick before the lock opens (P1 in shadow too)
@@ -567,6 +567,9 @@ const live = {
 // ── extension points for PR3 / PR4 (no edit of this file needed): registered implementations get the open row as
 // peekRow() exports it — settled first (finalize), content-free, a copy — and decide with their own logic; an outcome
 // they decide goes back through assign(step, kind). Nothing is registered in PR1: every one of these stays a stub.
+// Every callback also gets, LAST, `self`: the caller's own ledger view (selfView) —
+//   registerAccounting: canRun(row, step, self) · accounting(row, self) · remainder(row, ctx, words, self)
+//   registerVerifier:   onLanded(row, item, self) · commitHooks(row, self) · verify(row, host, self) · late(row, event, self)
 const ext = { accounting: null, verifier: null }
 export function registerAccounting(impl) { ext.accounting = impl || null }
 export function registerVerifier(impl) { ext.verifier = impl || null }
@@ -619,6 +622,14 @@ function withSlot(sl, fn) {
     if (sl) { sl.open = state.open; sl.depth = state.depth }
     ;[state.open, state.depth, state.slot] = saved
   }
+}
+// (PR4, carried for PR1: "ledger: pass owner view to ext verifier callbacks") the CALLER's view — the view of the owner whose
+// slot this call runs on — handed to every registered ext callback as its LAST argument (`self`), so a closure the callback
+// keeps (commitPlan's hooks run later, outside any view) still reads and writes ITS owner's row: self.current(), self.assign().
+// A callback that ignores the extra argument behaves exactly as before.
+function selfView() {
+  for (const [owner, sl] of slots) if (sl === state.slot) return view(owner)
+  return LIVE
 }
 const anyOpen = () => { for (const sl of slots.values()) if (sl.open) return true; return false }
 
