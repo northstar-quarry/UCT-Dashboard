@@ -48,7 +48,7 @@ const NOOP = () => {}
 const SWR_LISTS = { data: [WL], mutate: NOOP }
 const SWR_NONE = { data: [], mutate: NOOP }
 vi.mock('swr', () => ({
-  default: (key) => (key === '/api/watchlists' ? SWR_LISTS : SWR_NONE),
+  default: (key) => (key === '/api/watchlists?include_prebuilt=0' ? SWR_LISTS : SWR_NONE),
 }))
 const AUTH = { user: { id: 'u1', role: 'user', display_name: 'Pat' } }
 vi.mock('../context/AuthContext', () => ({ useAuth: () => AUTH }))

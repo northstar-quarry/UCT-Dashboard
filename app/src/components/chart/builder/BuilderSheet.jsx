@@ -80,6 +80,7 @@ import { useCreateIndicatorAccess } from './studio/createIndicatorFlag'
 import Sheet from '../../mobile/Sheet'
 import ChoiceMenu from '../ChoiceMenu'
 import UIcon from '../../ui/UIcon'
+import { RecheckBadge, RecheckNotice } from './RecheckNotice'
 import { PORTAL_POPUP_ATTR } from '../ColorPicker'
 import { MARKER_SHAPES, MARKER_POSITIONS } from '../engine/defSchema'
 import { lexPine } from '../engine/ast/pine'
@@ -105,7 +106,7 @@ import * as engineRegistry from '../engine/nativeRegistry'
 import { validateUserDefinitions, installUserDefinitions } from '../engine/nativeRegistry'
 import { addInstance } from '../engine/instanceControls'
 import {
-  useUserDefinitions, saveUserDefinition, deleteUserDefinition, recordStatusHeadline,
+  useUserDefinitions, saveUserDefinition, deleteUserDefinition, recordStatusHeadline, dismissRecheck,
 } from '../../../hooks/useUserDefinitions'
 import FormulaField, { evaluateFormula, canSaveFormula, SHEET } from './FormulaField'
 import { manifestFromPlacements } from './pineParamManifest'
@@ -150,6 +151,9 @@ import { stampSemantics, withStoredSemantics, semanticIdentity, semanticsOf } fr
 import ImageBox from './ImageBox'
 import { logIndicatorTelemetry, newImportId } from '../../../lib/indicatorTelemetry'
 import EvidenceTab from './EvidenceTab'
+// ⭐⭐ G10 (pillar 5) — the draft's three proofs (verdict, point in time, repaint), the one renderer.
+import ProofBadges from '../proof/ProofBadges'
+import { LazySignalBacktest } from '../proof/signalBacktestDoor'
 import SharePanel from './SharePanel'
 import RunsOnLine from './RunsOnLine'
 import {
@@ -2671,6 +2675,8 @@ export default function BuilderSheet({
                         <span className={styles.listBar} aria-hidden="true"
                           style={typeof bar === 'string' ? { background: bar } : undefined} />
                         <span className={styles.listName}>{rowName}</span>
+                        {/* H8 — the nightly re-check found values that moved (`RecheckNotice.jsx`) */}
+                        <RecheckBadge recheck={row.recheck} />
                         {/* ⭐ P1 HARDENING — a runtime document's source is a whole script, not a formula line */}
                         <span className={styles.listSource}>{row.definition?.compute?.kind === 'runtime'
                           ? 'Script drawn bar by bar' : row.definition?.compute?.source}</span>
@@ -2730,6 +2736,15 @@ export default function BuilderSheet({
             ) : null
           })()}
 
+          {/* H8 — the nightly re-check's answer for the open definition: values that moved (bars, old vs new,
+              why) with a dismiss, or why the server could not re-check it. */}
+          {editing && (() => {
+            const openRow = (Array.isArray(rows) ? rows : []).find((r) => r && r.def_id === editing.defId)
+            return openRow ? (
+              <RecheckNotice recheck={openRow.recheck} onDismiss={() => { dismissRecheck(openRow.def_id) }} />
+            ) : null
+          })()}
+
           {/* W5-T18 - the server's per-lane answer for the open definition (runtime rows
               only; an ast row carries no `server_lanes`, so nothing renders). */}
           {editing && (() => {
@@ -2786,6 +2801,12 @@ export default function BuilderSheet({
               <span className={styles.badgeWhy}>{(worstVerdict?.reasons || []).join('; ')}</span>
             </p>
           )}
+          {/* ⭐⭐ G10 — the draft's proofs, read off the very document the preview draws */}
+          {previewDefinition ? <ProofBadges def={previewDefinition} /> : null}
+          {/* ⭐⭐ G7 — how the draft's signal did on this chart's history, against its base rate (closed until opened) */}
+          {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
+            <LazySignalBacktest def={previewDefinition} bars={bars} tf={tf} sym={sym} />
+          ) : null}
           {/* ⭐⭐ H6 — WHY DID IT FIRE HERE: the draft's clauses on a bar of this chart. Closed until opened. */}
           {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
             <Suspense fallback={null}>

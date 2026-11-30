@@ -365,3 +365,31 @@ def test_off_grid_vendor_bars_are_never_written(rbenv, monkeypatch):
     assert out["failed"] == 1 and out["rows_replaced"] == 0 and _sealed(sq) == STALE
     offgrid = sq._conn().execute("SELECT COUNT(*) FROM ohlcv WHERE ticker='SPY' AND tf='5' AND ts % 300 != 0").fetchone()
     assert offgrid[0] == 0
+
+
+def test_a_stream_only_row_recorded_BEFORE_the_cutoff_is_a_candidate_again(rbenv, monkeypatch):
+    """The bad (pre-#3277) run's outcomes do not count: its `stream-only` rows (sealed_to NULL) would otherwise keep
+    the series out of candidates() forever. A row recorded before RESEAL_STATE_VALID_FROM is a candidate; one recorded
+    at or after it is skipped."""
+    sq, vendor = rbenv
+    rows = _two_days(sq, vendor)
+    k = _ts(15, 0, day=D1)
+    vendor["rows"][("SPY", "5")] = [dict(b) for b in rows if b["t"] != k]
+    _seal(sq, "SPY", "5", STALE)
+    assert rb.run(NOW)["stream_only"] == 1
+    at = float(sq._conn().execute("SELECT at FROM reseal_backfill_state WHERE sym='SPY' AND tf='5'").fetchone()[0])
+    monkeypatch.setattr(rb, "RESEAL_STATE_VALID_FROM", at + 1)           # the row predates the aligned read
+    assert [x[:2] for x in rb.candidates(NOW)] == [("SPY", "5")]
+    monkeypatch.setattr(rb, "RESEAL_STATE_VALID_FROM", at)               # recorded at the cutoff: an outcome
+    assert rb.candidates(NOW) == []
+
+
+def test_the_cutoff_default_is_the_aligned_read_deploy_and_env_overridable(monkeypatch):
+    import importlib
+    assert rb.RESEAL_STATE_VALID_FROM == 1795975564.0 or "RESEAL_STATE_VALID_FROM" in __import__("os").environ
+    monkeypatch.setenv("RESEAL_STATE_VALID_FROM", "123.5")
+    try:
+        assert importlib.reload(rb).RESEAL_STATE_VALID_FROM == 123.5
+    finally:
+        monkeypatch.delenv("RESEAL_STATE_VALID_FROM")
+        importlib.reload(rb)

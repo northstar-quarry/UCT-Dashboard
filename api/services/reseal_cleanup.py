@@ -152,23 +152,51 @@ def analyze(sym: str, sealed_from: float, take=None) -> dict:
             "delete": sum(1 for v in artifacts.values() if v[2] is None)}
 
 
-def plan(limit: Optional[int] = None) -> dict:
-    """READ-ONLY: totals, per-series counts, a before/after sample, provider calls and the duration."""
+def _derived_check(sym: str, lo: int, hi: int) -> dict:
+    """READ-ONLY, no vendor read: {tf: buckets in [lo, hi) where the STORED derived row is not what a fresh derivation
+    from the stored tf below produces (material difference, missing, or a stored row the base no longer produces)},
+    15m from 5m, 30m and 60m from 15m. A tier the series does not hold is not counted."""
+    from api.services import bars_fetch
+    from api.services import bars_live_store as bls
+    out = {}
+    for tf, base in (("15", "5"), ("30", "15"), ("60", "15")):
+        b0 = bars_fetch._derived_bucket_start(tf, lo)
+        stored = bls._stored_rows(sym, tf, b0, hi)
+        if not stored:
+            continue
+        fresh = {int(b["t"]): b for b in bars_fetch._derive_from_stored_base(sym, tf, b0, base) if int(b["t"]) < hi}
+        bad = sum(1 for t, b in fresh.items() if bls._material(b, stored.get(t)))
+        bad += sum(1 for t in stored if t not in fresh)
+        out[tf] = bad
+    return out
+
+
+def plan(limit: Optional[int] = None, all_series: bool = False) -> dict:
+    """READ-ONLY: totals, per-series counts, a before/after sample, provider calls and the duration.
+    `all_series` is the VERIFICATION: every target, the done ones included (the default skips them, so a plan after the
+    run reads nothing). Every planned series also gets the derived check (stored 15/30/60 vs a fresh derivation)."""
     from api.services import reseal_backfill as rb
-    work = [x for x in targets() if x[0] not in _done()][: limit or None]
-    per, sample, totals = [], [], {"series": len(work), "with_artifacts": 0, "replace": 0, "delete": 0, "failed": 0}
+    done = set() if all_series else _done()
+    work = [x for x in targets() if x[0] not in done][: limit or None]
+    per, sample = [], []
+    totals = {"series": len(work), "with_artifacts": 0, "replace": 0, "delete": 0, "failed": 0,
+              "derived_mismatch": 0, "with_derived_mismatch": 0}
     for sym, sf in work:
         try:
             a = analyze(sym, sf, take=rb._take)
+            d = _derived_check(sym, a["lo"], a["hi"])
         except Exception as e:  # noqa: BLE001
             totals["failed"] += 1
             per.append({"sym": sym, "error": type(e).__name__})
             continue
         n = len(a["artifacts"])
+        nd = sum(d.values())
         totals["with_artifacts"] += 1 if n else 0
         totals["replace"] += a["replace"]
         totals["delete"] += a["delete"]
-        per.append({"sym": sym, "replace": a["replace"], "delete": a["delete"]})
+        totals["derived_mismatch"] += nd
+        totals["with_derived_mismatch"] += 1 if nd else 0
+        per.append({"sym": sym, "replace": a["replace"], "delete": a["delete"], "derived": d})
         if n and len(sample) < SAMPLE:
             sample.append({"sym": sym, "rows": [{"t": k, "stored": v[0], "after": v[2] or "DELETE"}
                                                 for k, v in sorted(a["artifacts"].items())[:6]]})
@@ -262,6 +290,8 @@ def run(limit: Optional[int] = None) -> dict:
             return dict(_status, refused="the settle is running")
         if rb.running():
             return dict(_status, refused="a reseal run is in progress")
+        if _fresh_backfill():
+            return dict(_status, refused="the backfill has recorded rows after the aligned read: the cleanup is over")
         done, pend = _done(), _pending()
         work = [x for x in targets() if x[0] not in done][: limit or None]
         _stop.clear()
@@ -297,7 +327,7 @@ def run(limit: Optional[int] = None) -> dict:
 _last_plan: dict = {"plan": None, "running": False, "started_at": None, "finished_at": None}
 
 
-def start_plan(limit: Optional[int] = None) -> dict:
+def start_plan(limit: Optional[int] = None, all_series: bool = False) -> dict:
     """The READ-ONLY plan in the background (it reads the vendor twice per series: minutes, not a request's length);
     `GET /internal/reseal-cleanup` returns the last one."""
     from api.services import bars_api_roles
@@ -309,7 +339,7 @@ def start_plan(limit: Optional[int] = None) -> dict:
     def _go():
         _last_plan.update(running=True, started_at=time.time(), finished_at=None)
         try:
-            _last_plan["plan"] = plan(limit=limit)
+            _last_plan["plan"] = plan(limit=limit, all_series=all_series)
         except Exception as e:  # noqa: BLE001
             _last_plan["plan"] = {"error": type(e).__name__}
         finally:
@@ -322,12 +352,31 @@ def last_plan() -> dict:
     return dict(_last_plan)
 
 
+def _fresh_backfill() -> int:
+    """Backfill rows recorded AT OR AFTER `reseal_backfill.RESEAL_STATE_VALID_FROM` (the aligned read): once one exists,
+    targets() may carry a FRESH sealed_from, and a cleanup would revert a good seal to it. READ-ONLY."""
+    from api.services import bars_sqlite
+    from api.services import reseal_backfill as rb
+    try:
+        return int(bars_sqlite._conn().execute("SELECT COUNT(*) FROM reseal_backfill_state WHERE at >= ?",
+                                               (float(rb.RESEAL_STATE_VALID_FROM),)).fetchone()[0])
+    except Exception:                        # noqa: BLE001 - no table: nothing ran
+        return 0
+
+
 def start(limit: Optional[int] = None) -> dict:
+    """Refuses once a post-cutoff backfill row exists, or once every target is done (the cleanup is complete): it can
+    never revert fresh backfill seals. The read-only plan (`?all=1` included) stays allowed."""
     from api.services import bars_api_roles
     from api.services import bars_cpu_pin as _cpu_pin
     bars_api_roles.leader_only("reseal cleanup")
     if _status.get("running"):
         return dict(_status, refused="already running")
+    if _fresh_backfill():
+        return dict(_status, refused="the backfill has recorded rows after the aligned read: the cleanup is over")
+    done = _done()
+    if not [x for x in targets() if x[0] not in done]:
+        return dict(_status, refused="every target is done: the cleanup is complete")
     threading.Thread(target=_cpu_pin.bg(lambda: run(limit=limit)), daemon=True, name="reseal-cleanup").start()
     return {"started": True}
 

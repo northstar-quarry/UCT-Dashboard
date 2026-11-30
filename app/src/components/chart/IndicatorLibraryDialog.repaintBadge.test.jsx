@@ -139,6 +139,17 @@ describe('🔴 the library row badges the LINTER\'S measurement, per plot', () =
     }
   })
 
+  it('⭐⭐ G10 — every row carries the proofs; a hand-written native reads "Not checked", ichimoku preview-repaints', () => {
+    open()
+    const rsi = rowFor('rsi').querySelector('[data-proof]')
+    expect(rsi, 'the library row no longer renders the G10 proofs').toBeTruthy()
+    expect(rsi.getAttribute('data-repaint-label')).toBe('not-checked')
+    expect(rsi.textContent).toContain('Not checked')
+    expect(rowFor('ichimoku').querySelector('[data-proof]').getAttribute('data-repaint-label')).toBe('preview-repaints')
+    // the carved-out section has no definition, so it carries no proof either
+    expect(rowFor('volumeProfile').querySelector('[data-proof]')).toBeNull()
+  })
+
   it('⛔ CONTROL — every definition the linter did NOT measure as dirty shows NO badge', () => {
     // The direction a happy-path suite always misses: without it, "the badge
     // renders" is satisfiable by a surface that badges everything — the uniform
