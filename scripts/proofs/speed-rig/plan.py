@@ -188,8 +188,13 @@ ACT_PASSES = [
     # (2026-11-30, the owner: today's live open, end to end) one symbol per pass on the rig's own 1m + 5m board, the fixed list
     # holding them all (the workflow's `tickers`), each pass clicking its own row; the window opens at --live-start-at (UTC)
     # and runs 15 min in 5-min chunks. Four browsers at once (2 accounts): the passes run in waves of four, in this order
-    *[(f"live-{s}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=900000", f"--live-sym={s}", "--live-start-at=14:29:30"], 13, 0, True)
-      for s in ("SPY", "NVDA", "TSLA", "AEHR", "QQQ", "AAPL", "AMD", "CRSR", "META", "PLTR", "SMCI", "BAND")],
+    # each WAVE its own window (dispatched apart: a lane job holds one pass, so its artifact lands minutes after its window):
+    # the open (9:30-9:45 ET), ~10:30 and ~12:00 ET; --live-end-at makes the pass's later sequential runs (ABBA) 10 s each
+    *[(f"live-{s}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=960000", f"--live-sym={s}", f"--live-start-at={st}", f"--live-end-at={en}"], 13, 0, True)
+      for wave, (st, en) in (((("SPY", "NVDA", "TSLA", "AEHR")), ("14:29:30", "14:45:00")),
+                             ((("QQQ", "AAPL", "AMD", "CRSR")), ("15:29:30", "15:45:00")),
+                             ((("META", "PLTR", "SMCI", "BAND")), ("16:59:30", "17:15:00")))
+      for s in wave],
     # (2026-11-30, the lead) THE CLOSE: 15:45-16:05 ET (20:44:30-21:06Z), the board default and fully zoomed out, the server's
     # latency instruments on (--live-lat: sent_ms / ingest_ms per frame); a run that starts after the window takes 10 s
     # (--live-end-at), so each pass's artifact lands minutes after the close
