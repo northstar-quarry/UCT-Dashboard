@@ -104,7 +104,9 @@ def field_map(catalog: Optional[dict] = None) -> dict[str, dict]:
         for period, series in (spec.get("periods") or {}).items():
             out[f"{fid}:{period}"] = {"id": fid, "period": period, "series": series, "unit": spec.get("unit"),
                                       # ⭐⭐ E106 Unit 3: a field another UCT store serves (the options log)
-                                      "store": spec.get("store")}
+                                      "store": spec.get("store"),
+                                      # ⭐⭐ E106 Units 5-7: the field's own vendor and data class (``field_licence_refusal``)
+                                      "licence": spec.get("licence")}
     return out
 
 
@@ -364,6 +366,22 @@ def _read_short(sym: str) -> Optional[dict]:
     return d if isinstance(d, dict) and d.get("status") == "ok" else None
 
 
+def _uct():
+    from api.services import pine_financial_uct
+    return pine_financial_uct
+
+
+def _read_uct(sym: str) -> dict:
+    """⭐⭐ E106 Units 5-6 -- UCT's own stores beside the filings (``pine_financial_uct.read_all``: one failing read is
+    None and takes nothing else down)."""
+    return _uct().read_all(sym)
+
+
+def _current_fields(sym: str) -> dict:
+    """⭐⭐ E106 Unit 7 -- the current levels as the server holds them now (in-memory caches; nothing is computed)."""
+    return _uct().current_fields(sym)
+
+
 def _read_iv(sym: str) -> Optional[dict]:
     """The options log's history for ``sym`` (``research.iv_history``), or None when it cannot be read."""
     from api.services.research import iv_history
@@ -399,6 +417,14 @@ def build_fields(store: dict, catalog: Optional[dict] = None) -> dict:
         if spec.get("store") == "short_data":
             # ⭐⭐ E106 Unit 4 -- FINRA short interest / short volume (``short_points_of``)
             out[key] = short_field(block, store.get("short"))
+            continue
+        if spec.get("store") in _uct().UCT_STORES:
+            # ⭐⭐ E106 Units 5-6 -- the RS Rating, UCT 20, the Exposure Rating, estimates, insiders, news
+            # (``pine_financial_uct``: each point in time, each history beginning at its first value, by name)
+            out[key] = _uct().field(block, spec, store, store.get("symbol") or "")
+            continue
+        if spec.get("store") == "current_levels":
+            # ⭐⭐ E106 Unit 7 -- a CURRENT level is never stored with the figures: ``read`` lays it over at request time
             continue
         if company is None:
             out[key] = {**block, "state": "none", "points": [], "knownFrom": None}
@@ -453,6 +479,12 @@ def refresh(sym: str, now: Optional[float] = None) -> dict:
             except Exception:  # noqa: BLE001 -- the short fields say so by name
                 log.exception("pine_financial short data read failed for %s", sym)
                 store["short"] = None
+            store["symbol"] = sym
+            try:
+                store["uct"] = _read_uct(sym)            # ⭐⭐ E106 Units 5-6
+            except Exception:  # noqa: BLE001 -- the fields say so by name
+                log.exception("pine_financial UCT stores read failed for %s", sym)
+                store["uct"] = {}
         except Exception as e:  # noqa: BLE001 - any store failure keeps the copy we have, by name
             log.warning("pine_financial refresh FAILED %s: %s", sym, type(e).__name__)
             if prev and prev.get("familyState") in ("ok", "none", "unavailable") and prev.get("fields"):
@@ -558,4 +590,15 @@ def read(sym: str, now: Optional[float] = None) -> dict:
     due = age > TTL_S or (doc.get("familyState") == "unavailable" and age > 60)
     if due:
         kick(sym)
-    return {**doc, "state": "ready", "ageS": int(age), "refreshing": due}
+    out = {**doc, "state": "ready", "ageS": int(age), "refreshing": due}
+    # ⭐⭐ E106 Unit 7 -- the CURRENT levels, laid over at request time from what the server holds now (never stored in
+    # the copy, never a vendor call): each one point in force for the session it was computed in
+    if doc.get("familyState") in ("ok", "none", "unavailable") and isinstance(doc.get("fields"), dict):
+        try:
+            cur = _current_fields(sym)
+        except Exception:  # noqa: BLE001 -- a current level never costs the figures
+            log.exception("pine_financial current levels failed for %s", sym)
+            cur = {}
+        if cur:
+            out["fields"] = {**doc["fields"], **cur}
+    return out
