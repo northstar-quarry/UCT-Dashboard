@@ -217,7 +217,11 @@ function rowAriaLabel(r) {
 const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
   const navigate = useNavigate()
   const location = useLocation()
+  // (review of #3467) the shell is no longer remounted by a navigation: the palette (transient) closes on a change of page
+  // (adjusted in render; a palette action that navigates closes it anyway)
+  const [palettePath, setPalettePath] = useState(location.pathname)
   const [open, setOpen] = useState(false)
+  if (palettePath !== location.pathname) { setPalettePath(location.pathname); if (open) setOpen(false) }
   const [query, setQuery] = useState('')
   const [results, setResults] = useState([])
   // The query `results` answers. Until it equals what is typed, the ticker
