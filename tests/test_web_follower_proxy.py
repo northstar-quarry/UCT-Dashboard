@@ -157,7 +157,8 @@ async def test_the_hand_off_is_verbatim(pair):
         r = await c.post(pair["base"] + "/api/echo/a%2Fb/c?x=1&y=%20z",
                          content=b"hello body",
                          headers={"cookie": "uct_session=abc", "x-forwarded-for": "203.0.113.9",
-                                  "x-web-hop": "spoofed", "te": "trailers", "x-custom": "kept"})
+                                  "x-web-hop": "spoofed", "te": "trailers", "x-custom": "kept",
+                                  "x-web-leader-token": "replayed-by-a-client"})
     got = r.json()
     hdrs = {k: v for k, v in got["headers"]}
     assert got["who"] == "leader" and got["method"] == "POST"
@@ -166,6 +167,8 @@ async def test_the_hand_off_is_verbatim(pair):
     assert hdrs["cookie"] == "uct_session=abc" and hdrs["x-custom"] == "kept"
     assert got["client"] == "203.0.113.9"          # the leader sees the member's address, not 127.0.0.1
     assert "te" not in hdrs and hdrs["x-web-hop"] == "follower-%d" % os.getpid()
+    # the leader's token travels, never a client's own copy of the header
+    assert [v for k, v in got["headers"] if k == "x-web-leader-token"] == [web_roles.leader_token()]
     assert r.headers["set-cookie"].startswith("uct_session=leaderset")
     assert len(wfp._client().cookies) == 0
 

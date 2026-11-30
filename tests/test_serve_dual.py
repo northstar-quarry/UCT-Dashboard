@@ -503,7 +503,7 @@ def test_without_a_signal_the_exit_line_still_names_the_join(tmp_path):
 #    11. run_supervised leaves uvicorn's 5 s healthcheck    -> test_the_supervisor_is_configured_from_web_workers RED
 #    12. main() routes on WEB_CONCURRENCY                     -> test_only_web_workers_starts_several_processes RED
 
-def _route_main(monkeypatch, env):
+def _route_main(monkeypatch, env, ready=True):
     import uvicorn
     from api.services import web_roles
     for k in ("WEB_WORKERS", "WEB_CONCURRENCY"):
@@ -511,6 +511,7 @@ def _route_main(monkeypatch, env):
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     monkeypatch.setattr(web_roles, "_read_container_memory_bytes", lambda: None)
+    monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", ready)
     web_roles._mem_limit_cache.clear()
     calls = []
     monkeypatch.setattr(serve_dual, "build_sockets", lambda port: [])
@@ -520,6 +521,13 @@ def _route_main(monkeypatch, env):
     serve_dual.main()
     web_roles._mem_limit_cache.clear()
     return calls
+
+
+def test_the_gate_keeps_one_process_however_web_workers_is_set(monkeypatch):
+    """On a build that is not MULTIPROCESS_READY, WEB_WORKERS=4 still starts the single server, never the supervisor."""
+    from api.services import web_roles
+    calls = _route_main(monkeypatch, {"WEB_WORKERS": "4"}, ready=False)
+    assert calls[0] == ("single", None)
 
 
 def test_only_web_workers_starts_several_processes(monkeypatch):
@@ -560,6 +568,7 @@ def test_the_supervised_target_can_be_pickled(monkeypatch):
     import uvicorn.supervisors
     from api.services import web_roles
     monkeypatch.setenv("WEB_WORKERS", "2")
+    monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", True)
     monkeypatch.setattr(web_roles, "_read_container_memory_bytes", lambda: None)
     web_roles._mem_limit_cache.clear()
     monkeypatch.setattr(uvicorn.supervisors, "Multiprocess", _FakeSupervisor)

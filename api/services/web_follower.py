@@ -1,9 +1,11 @@
 """The FOLLOWER's lifespan (web in several processes, `api/services/web_roles.py`).
 
-⛔ MINIMAL ON PURPOSE. A follower answers only the allowlisted reads (`web_follower_proxy.FOLLOWER_ROUTES`); everything
-else is the leader's. So it starts NOTHING the leader runs: no scheduler, no vendor socket, no loop, no warmer, no
+⛔ MINIMAL ON PURPOSE. A follower answers only the allowlisted GET routes (`web_follower_proxy.FOLLOWER_ROUTES`); everything
+else is the leader's. ⚠️ GET is not read-only: a few of those handlers write SQLite (the preferences heal's CAS, a
+last-login touch, an idempotent ALTER), which is safe across processes under WAL and busy_timeout. It starts NOTHING the leader runs: no scheduler, no vendor socket, no loop, no warmer, no
 seed, and it writes nothing at shutdown (the cache snapshot is the leader's to save). It starts two observers of its
-OWN process only: the `[mem]` line and the event-loop watchdog (dark unless armed). What it does:
+OWN process only: the `[mem]` line and the event-loop watchdog (dark unless armed), and the orphan watch
+(`orphan_watch`: no leader for ORPHAN_S = this process exits so the supervisor's replacement re-elects). What it does:
 
   1. the per-process interpreter settings the leader's lifespan applies first (`api/main.py` runs the SAME three
      before it branches: access-log redaction, the thread limiter, the GIL switch interval), so they are not here;
@@ -12,7 +14,7 @@ OWN process only: the `[mem]` line and the event-loop watchdog (dark unless arme
   4. WAITS for the leader's loopback port to answer `/api/health` before it takes traffic. Until it yields, uvicorn
      does not accept on this process, so the leader (or another follower) answers. That orders the leader's schema
      init and migrations BEFORE any follower read, and proves the hand-off path is up. Past `WAIT_S` it yields anyway:
-     the allowlisted reads work, hand-offs answer 503 + Retry-After until the leader is up.
+     the allowlisted GET routes work, hand-offs answer 503 + Retry-After until the leader is up.
 """
 from __future__ import annotations
 
@@ -22,6 +24,13 @@ import time
 
 WAIT_S = float(os.environ.get("WEB_FOLLOWER_WAIT_S", "300") or 300)
 POLL_S = 0.5
+#: ⛔ A follower never re-elects itself (review of #3344): if its leader stays unreachable this long (a crash-looping
+#: leader, a lock held by a process that is not serving), it EXITS, so uvicorn's supervisor starts a replacement that
+#: takes part in the election again. Otherwise a container with no leader would answer 503 to every hand-off forever.
+ORPHAN_S = float(os.environ.get("WEB_FOLLOWER_ORPHAN_S", "180") or 180)
+ORPHAN_CHECK_S = 10.0
+ORPHAN_EXIT_CODE = 3
+_exit = os._exit
 
 
 async def leader_answers(port: int, timeout: float = 2.0) -> bool:
@@ -31,7 +40,9 @@ async def leader_answers(port: int, timeout: float = 2.0) -> bool:
     except (OSError, asyncio.TimeoutError):
         return False
     try:
-        writer.write(b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        from api.services import web_roles
+        writer.write(b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n"
+                     + web_roles.TOKEN_HEADER + b": " + web_roles.leader_token().encode() + b"\r\n\r\n")
         await writer.drain()
         line = await asyncio.wait_for(reader.readline(), timeout)
         return line.split(b" ")[1:2] == [b"200"]
@@ -53,6 +64,24 @@ async def wait_for_leader(port: int, wait_s: float = WAIT_S, poll_s: float = POL
         if time.monotonic() - t0 >= wait_s:
             return None
         await asyncio.sleep(poll_s)
+
+
+async def orphan_watch(port: int, orphan_s: float = ORPHAN_S, check_s: float = ORPHAN_CHECK_S) -> None:
+    """Exit this follower when its leader has not answered for `orphan_s` (see ORPHAN_S)."""
+    last_ok = time.monotonic()
+    while True:
+        await asyncio.sleep(check_s)
+        if await leader_answers(port):
+            last_ok = time.monotonic()
+            continue
+        if time.monotonic() - last_ok >= orphan_s:
+            print(f"[web-follower] pid={os.getpid()} the leader on 127.0.0.1:{port} has not answered for "
+                  f"{orphan_s:.0f}s: exiting so the supervisor's replacement re-elects", flush=True)
+            _exit(ORPHAN_EXIT_CODE)
+            return
+
+
+_tasks: list = []
 
 
 async def startup() -> None:
@@ -80,9 +109,14 @@ async def startup() -> None:
               f"within {WAIT_S:.0f}s: serving the allowlist; hand-offs answer 503 until it does", flush=True)
     else:
         print(f"[web-follower] pid={os.getpid()} UP after the leader answered ({waited:.1f}s): "
-              f"allowlisted reads here, everything else to 127.0.0.1:{web_roles.LEADER_PORT}", flush=True)
+              f"allowlisted GET routes here, everything else to 127.0.0.1:{web_roles.LEADER_PORT}", flush=True)
+    _tasks.append(asyncio.get_running_loop().create_task(orphan_watch(web_roles.LEADER_PORT),
+                                                         name="web-follower-orphan-watch"))
 
 
 async def shutdown() -> None:
+    """A follower writes nothing at shutdown: it stops its own orphan watch and closes its hand-off client."""
+    while _tasks:
+        _tasks.pop().cancel()
     from api.services import web_follower_proxy
     await web_follower_proxy.aclose()

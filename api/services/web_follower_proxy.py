@@ -3,6 +3,7 @@
   * role "solo" (WEB_WORKERS unset / 1): `await self.app(...)`, nothing else. No header, no lookup.
   * role "leader": the request is served here; the answer carries `X-Web-Served-By: leader-<pid>`.
   * role "follower": a GET/HEAD whose ROUTE TEMPLATE is in `FOLLOWER_ROUTES` is served here (`follower-<pid>`).
+    ⚠️ GET is not read-only: a few listed handlers write SQLite (the prefs heal CAS), safe under WAL.
     ⛔ EVERY OTHER REQUEST IS STREAMED VERBATIM TO THE LEADER's loopback port (method, raw path and query, every
     header but the hop-by-hop ones, the body as it arrives) and the leader's answer is streamed back, SSE included.
     Nothing inside this process sees it: not the rate-limit policy, not auth, not a handler. FAIL CLOSED: a route
@@ -96,7 +97,8 @@ NOT_ON_FOLLOWER: dict[str, str] = {
 
 #: Hop-by-hop headers (RFC 9110 7.6.1) plus our own marker: never forwarded in either direction.
 HOP_BY_HOP = frozenset({b"connection", b"keep-alive", b"proxy-authenticate", b"proxy-authorization", b"proxy-connection",
-                        b"te", b"trailer", b"transfer-encoding", b"upgrade", b"x-web-hop"})
+                        b"te", b"trailer", b"transfer-encoding", b"upgrade", b"x-web-hop",
+                        web_roles.TOKEN_HEADER})
 SERVED_BY = b"x-web-served-by"
 #: Methods a follower may answer itself (still only for an allowlisted template).
 READ_METHODS = frozenset({"GET", "HEAD"})
@@ -203,6 +205,9 @@ async def proxy_to_leader(scope, receive, send, port: int | None = None) -> None
     url = httpx.URL(scheme="http", host="127.0.0.1", port=port, raw_path=raw_path + (b"?" + qs if qs else b""))
     headers = [(k, v) for k, v in scope.get("headers", ()) if k.lower() not in HOP_BY_HOP]
     headers.append((b"x-web-hop", ("follower-%d" % os.getpid()).encode()))
+    # ⛔ The leader's loopback port refuses a request without the current leader's token (web_roles.LoopbackTokenGate);
+    # a client's own x-web-leader-token was dropped above with the hop-by-hop headers, so it can never be replayed.
+    headers.append((web_roles.TOKEN_HEADER, web_roles.leader_token().encode()))
     has_body = any(k.lower() == b"content-length" and v.strip() not in (b"", b"0") for k, v in headers)
     has_body = has_body or any(k.lower() == b"transfer-encoding" for k, _ in scope.get("headers", ()))
     body_done = asyncio.Event()
