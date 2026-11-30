@@ -147,3 +147,33 @@ describe('a full answer of another row series is held until its deeper rows land
   })
 })
 
+describe('the seam day is counted as the SERVER holds it (lane C, follow-up of #3227)', () => {
+  it('S7: a held copy with only 60 rows of today, an answer carrying 210: every held row older than today comes back', async () => {
+    // 8 full sessions before today (3,120 rows: deeper than the 2,000-row floor, so the window size is what decides)
+    const OLDER_DAYS = ['2026-11-12', '2026-11-13', '2026-11-16', '2026-11-17', ...DAYS]
+    const older = OLDER_DAYS.flatMap((d) => mins(d, 570, 960))
+    const server = [...older, ...mins(TODAY, 570, 780)]                 // the server: those sessions + today 09:30-12:59
+    const etDate = (t) => new Date((t - 5 * 3600) * 1000).toISOString().slice(0, 10)
+    const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
+    registry.acquire(K)
+    // held under rev 5: the older sessions plus only 09:30-10:29 of today (60 rows)
+    registry.dispatch(K, { type: ACTION.REST_FULL, key: K, payload: ans([...older, ...mins(TODAY, 570, 630)]) })
+    expect(registry.getSnapshot(K).bars.length).toBe(older.length + 60)
+    const calls = []
+    const request = vi.fn(async (url) => {
+      calls.push(url)
+      const to = /[?&]to=([^&]+)/.exec(url)
+      if (!to) return ans(mins(TODAY, 570, 780), { history_rev: 6 })   // the answer: today 09:30-12:59 (210 rows)
+      const d = decodeURIComponent(to[1])
+      const n = Number(/[?&]bars=(\d+)/.exec(url)[1])
+      return ans(server.filter((b) => etDate(b.t) <= d).slice(-n), { history_rev: 6, complete_through: null })
+    })
+    const net = createNetwork({ registry, isHidden: () => false, onVisible: () => () => {}, request, history: { olderBars: vi.fn() } })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    const s = registry.getSnapshot(K)
+    expect(s.historyRev).toBe(6)
+    expect(s.bars.length, 'every held row before today, plus the answer').toBe(older.length + 210)
+    expect(s.bars[0].t, 'the oldest held row is still there').toBe(older[0].t)
+  })
+})

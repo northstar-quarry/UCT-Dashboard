@@ -34,7 +34,7 @@
 // disagrees >2% with the oldest held bar (a split / re-basis since) is refused whole.
 // Intraday only (#1116's scope); D/W/M depth comes from the full read.
 //
-// ⭐ THE ONE /api/bars URL BUILDER of the BarStore is `barsUrl` below (rails: one-url census
+// ⭐ THE ONE /api/bars URL BUILDER of the BarStore is `barsUrl` below over ./barsUrl.js (rails: one-url census
 // owner). No other barStore file spells the endpoint.
 
 import { barsLaneRequest, barsBeforeUrl, promoteLaneRequest } from '../../utils/prefetchBars'
@@ -44,8 +44,10 @@ import {
   tailRetriesExhausted,
 } from '../../utils/intradayTailPoll'
 import { classifyIntradayTail } from '../../utils/marketSession'
-import { firstPaintBarsFor, fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
+import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
 import { barsSessionQuery } from '../../components/chart/barTime'
+// THE /api/bars URL and count: the one builder, a leaf the page's boot imports too (./barsUrl.js)
+import { barsCountOf, barsUrlOf } from './barsUrl'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix } from './types'
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
@@ -156,9 +158,7 @@ export function barsCountFor(key, { depth = 0, session = 'rth', cover = 0 } = {}
   const p = parseKey(key)
   if (!p) return FIRST_PAINT_BARS
   const eth = p.session ? p.session === 'eth' : session === 'eth'
-  const base = isIntradayTf(p.tf) ? firstPaintBarsFor(p.tf, eth) : dateCoverFor(p.tf, cover)
-  const want = Math.max(base, Math.floor(Number(depth) || 0))
-  return Math.min(want, fullBarsFor(p.tf) || want)
+  return barsCountOf({ tf: p.tf, intraday: isIntradayTf(p.tf), eth, depth, cover })
 }
 
 /**
@@ -178,12 +178,8 @@ export function barsUrl(key, { bars, since = null, to = null, session = 'rth' } 
   const p = parseKey(key)
   if (!p) return null
   const eth = p.session ? p.session === 'eth' : session === 'eth'
-  const sess = isIntradayTf(p.tf) ? barsSessionQuery(p.tf, eth) : ''
   const toDate = to ?? (p.window ? etDateOf(p.window.to) : null)
-  let u = `/api/bars/${encodeURIComponent(p.sym)}?tf=${p.tf}&bars=${bars ?? barsCountFor(key, { session })}${sess}`
-  if (since != null) u += `&since=${since}`
-  if (toDate) u += `&to=${encodeURIComponent(toDate)}`
-  return u
+  return barsUrlOf({ sym: p.sym, tf: p.tf, intraday: isIntradayTf(p.tf), eth, bars: bars ?? barsCountFor(key, { session }), since, toDate })
 }
 
 /**
@@ -1114,12 +1110,20 @@ export function createNetwork({
     // than the answer) is now what every staged window asks, the server's and the lake's alike.
     let want = 0
     for (const b of held.bars) { if (b.t < oldest) want++; else break }
-    // the window ends WITH the answer's oldest ET day (it carries that day's rows the answer already has, the seam): asked
-    // for as many more rows as that day holds, so the rows older than the answer come back in full
+    // the window ends WITH the answer's oldest ET day (it carries the SERVER's rows of that day, the seam): asked for as many
+    // more rows as that day holds, so the rows older than the answer come back in full.
+    // ⛔ (lane C, follow-up of #3227) THE SERVER'S DAY, NOT THE HELD COPY'S. Counted from the held entry, a copy holding only
+    // 09:30-10:29 of a day the answer carries to 12:59 asked 150 rows too few, and the oldest 150 held rows were lost. The
+    // seam day counts the larger of the answer's rows and the held rows on it (the answer's developing bar too, when it
+    // falls on that day: a window may carry it as a row).
     const seamDay = etDateOf(oldest)
-    let seamRows = 0
-    for (let i = want; i < held.bars.length && etDateOf(held.bars[i].t) === seamDay; i++) seamRows++
-    want += seamRows
+    let heldSeam = 0
+    for (let i = want; i < held.bars.length && etDateOf(held.bars[i].t) === seamDay; i++) heldSeam++
+    let answerSeam = 0
+    for (const row of json?.bars || []) { const t = row?.t ?? row?.time; if (typeof t === 'number' && etDateOf(t) === seamDay) answerSeam++ }
+    const devT = json?.developing?.t ?? json?.developing?.time
+    if (typeof devT === 'number' && etDateOf(devT) === seamDay) answerSeam++
+    want += Math.max(heldSeam, answerSeam)
     const url = historyUrl(r.key, oldest, { session: _session(r), bars: Math.min(STAGE_DEEP_MAX_BARS, Math.max(HISTORY_WINDOW_BARS, want)) })
     if (!url) return null
     return _fetchStaged(r, why, url, held, oldest, want)

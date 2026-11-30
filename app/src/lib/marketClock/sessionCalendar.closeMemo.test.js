@@ -44,7 +44,12 @@ describe('sessionCalendar.closeTime memo', () => {
     const spy = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts')
     try {
       for (let i = 0; i < 24; i++) cal.closeTime('2026-03-09')
-      expect(spy.mock.calls.length, 'formatToParts calls for 24 asks of one date').toBeLessThanOrEqual(2)
+      // (2026-11-29, F7) the first date of a year pays that year's offset table once (lib/marketClock/etOffset.js, ~57
+      // calls); the 24 asks add nothing to it, and another date of the same year adds nothing either
+      const first = spy.mock.calls.length
+      expect(first, 'formatToParts calls for 24 asks of one date').toBeLessThanOrEqual(60)
+      for (let i = 0; i < 24; i++) cal.closeTime('2026-07-15')
+      expect(spy.mock.calls.length - first, 'another date of the same year').toBe(0)
     } finally {
       spy.mockRestore()
     }

@@ -65,3 +65,17 @@ def test_an_alert_arms_on_a_script_documents_plot_and_reads_its_newest_value(qjs
     (address, fn), = fns
     assert address == "u_a1a1a1a1a1a1.a" and fn(BARS, {}) == 16.5
     assert fn.column(BARS, {})[:2] == [None, 10.5]
+
+
+def test_the_server_reads_the_new_york_session_as_the_chart_does(qjs):
+    """⭐⭐ (2026-11-29, hidden set H13) ``bar.session`` is the New York day, never the UTC date (jsLaneSession.test.js)."""
+    from datetime import datetime, timezone
+    ms = lambda *a: datetime(*a, tzinfo=timezone.utc).timestamp() * 1000
+    bars = [{"t": ms(2026, 11, 27, 14, 30), "o": 1, "h": 1, "l": 1, "c": 1, "v": 1},
+            {"t": ms(2026, 11, 28, 0, 30), "o": 1, "h": 1, "l": 1, "c": 1, "v": 1},
+            {"t": ms(2026, 11, 30, 14, 30), "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}]
+    r = ssl.run("indicator({ outputs: { m: {}, n: {}, d: {} }, compute(bar) { var s = bar.session; "
+                "return { m: s.minute, n: s.isNew, d: Number(s.day.replace(/-/g, '')) } } })", bars)
+    assert r["columns"]["m"] == [570, 1170, 570]
+    assert r["columns"]["n"] == [1, 0, 1]
+    assert r["columns"]["d"] == [20261127, 20261127, 20261130]

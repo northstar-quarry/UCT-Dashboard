@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement } from 'react'
 import { WidgetDoorContext } from './widgetDoors'
+import { lazyDoor, DoorBoundary, DoorBody } from '../../components/lazyDoor'
 import { PanelSlotContext } from './panelSlot'
 import ChartWidget from './widgets/ChartWidget'
 import WatchlistWidget from './widgets/WatchlistWidget'
@@ -20,10 +21,19 @@ import CalendarWidget from './widgets/CalendarWidget'
 import OptionsFlowWidget from './widgets/OptionsFlowWidget'
 import PeriodSortWidget from './widgets/PeriodSortWidget'
 import NewHighsLowsWidget from './widgets/NewHighsLowsWidget'
-import NhnlPulseWidget from './widgets/NhnlPulseWidget'
 import VolumeScanWidget from './widgets/VolumeScanWidget'
-import ScatterWidget from './widgets/ScatterWidget'
 import TradeExchangeNewsWidget from './widgets/TradeExchangeNewsWidget'
+// ⭐ (2026-11-29, the cold first open) THE NH/NL PULSE AND THE SCATTER ARE THEIR OWN CHUNKS: they draw with echarts (echarts-for-react), and their
+// static imports put echarts + zrender into the /charts first-open graph of every board. `lazyDoor` (#3180): synchronous
+// once loaded, the neutral "Loading…" placeholder until then, a failed load is a retry (lazyDoor's DoorBoundary), never a
+// reload. Rail: chartsGraphNoEcharts.test.js.
+// (one declaration carries the import: the registry census reads WORKSPACE_WIDGETS' bindings by the import in the init)
+let nhnlPulseDoor = null
+const NhnlPulseWidget = (nhnlPulseDoor = lazyDoor(() => import('./widgets/NhnlPulseWidget'))).Component
+let scatterDoor = null
+const ScatterWidget = (scatterDoor = lazyDoor(() => import('./widgets/ScatterWidget'))).Component
+/** Tests only: the two widget doors (a load elsewhere is `door.preload()`). */
+export const __widgetDoorsForTests = { nhnlPulse: nhnlPulseDoor, scatter: scatterDoor }
 import WidgetHeader from './WidgetHeader'
 import { useBodySurface } from './uctSurface'
 import { UctHeaderSlotContext, UCT_ONE_ROW_MIN_W, UCT_ICON_ONLY_TITLE } from './uctHeaderSlot'
@@ -124,6 +134,19 @@ function WidgetErrorFallback({ type, onRemove, withHeader = false }) {
   )
 }
 
+// A lazy widget whose chunk failed to load (offline, a deploy in between) is not an error in the widget: lazyDoor's
+// DoorBoundary (#3180) draws this retry, renders the widget once the module has loaded (a retry, or a load elsewhere), and
+// re-throws any other error to the widget's ErrorBoundary. The widget itself is read at render time (DoorBody), so a retry
+// never re-renders the rejected lazy.
+function WidgetLoadRetry({ type, retry }) {
+  const label = TYPE_LABEL[type] || type || 'widget'
+  return (
+    <div className={styles.unknownWidget} role="alert" data-widget-load-failed={type || ''}>
+      This {label} could not load. <button type="button" onClick={retry}>Try again</button>
+    </div>
+  )
+}
+
 function WidgetBody({ groupId, type, color, opts, onOptsChange, slotReady }) {
   // Color 'N' = "not linked": give the surface a UNIQUE group key so it reads/writes
   // its own ticker instead of sharing a color group with anything else (every widget
@@ -136,6 +159,7 @@ function WidgetBody({ groupId, type, color, opts, onOptsChange, slotReady }) {
   const key = effectiveGroup(color, extraGroupsOn) === 'N' ? `N:${groupId}` : color
   const binding = WORKSPACE_WIDGETS[type]
   if (!binding) return <div className={styles.unknownWidget}>Unknown widget type: {type}</div>
+  const door = binding.component === NhnlPulseWidget ? nhnlPulseDoor : binding.component === ScatterWidget ? scatterDoor : null
   const Widget = binding.component
   // Suspense boundary for the lazy Notebook (a no-op passthrough for the eagerly
   // imported widgets, which never suspend). `key={groupId}` on the boundary itself
@@ -146,7 +170,11 @@ function WidgetBody({ groupId, type, color, opts, onOptsChange, slotReady }) {
       <Suspense fallback={<div style={{ padding: 14, fontSize: 12, color: 'var(--text-muted, #8b8674)' }}>Loading…</div>}>
         <WidgetDoorContext.Provider value={groupId}>
           <PanelSlotContext.Provider value={slotReady}>
-            <Widget {...binding.props({ colorKey: key, opts, onOptsChange, groupId })} />
+            {door ? (
+              <DoorBoundary door={door} fallback={(retry) => <WidgetLoadRetry type={type} retry={retry} />}>
+                <DoorBody door={door} {...binding.props({ colorKey: key, opts, onOptsChange, groupId })} />
+              </DoorBoundary>
+            ) : <Widget {...binding.props({ colorKey: key, opts, onOptsChange, groupId })} />}
           </PanelSlotContext.Provider>
         </WidgetDoorContext.Provider>
       </Suspense>
@@ -327,6 +355,10 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
       }
       setWideHeader(head.clientWidth >= need)
     }
+    // ⭐ (2026-11-29, zero shifts: rig 46313061437) the FIRST fit is read here, in the layout effect, so the row is in the
+    // title row at the widget's first paint: left to the observer (its callback's update renders after the paint), the
+    // row painted in the body and moved up into the header, and the body jumped 36 px (a watchlist on every open)
+    check()
     const ro = new view.ResizeObserver(check)
     ro.observe(head)
     ro.observe(slotEl)

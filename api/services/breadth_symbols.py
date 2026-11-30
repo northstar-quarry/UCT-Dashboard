@@ -1426,6 +1426,16 @@ def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400) -> dict:
     if bars and len(out) > bars:
         out = out[-bars:]
     res = {"ticker": req_sym, "tf": tf, "bars": out}
+    # ⭐⭐ H10 (2026-11-29) -- WHEN THIS SERIES LAST UPDATED AND WHERE ITS HISTORY BEGINS (`data_freshness`, a
+    # daily series: the collector's session snapshot, the live candle). Additive: the chart withholds and names a bar
+    # past `lateFrom` (`interpret.js::dataLateMask`); a client that reads no block draws as it did.
+    try:
+        from api.services import data_freshness as _df
+        _f = _df.block(_df.RULE_DAILY, body[-1]["t"], body[0]["t"]) if body else None
+    except Exception:
+        _f = None
+    if _f:
+        res["freshness"] = _f
     if live_state:
         # (2026-10-12) what happened to today's developing bar on a US / NYSE / Nasdaq series:
         # drawn, withheld (stale / carried / unstamped — `reason` says which) or none. Additive.

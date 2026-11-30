@@ -65,6 +65,37 @@
   },
   "observed": [
     {
+      "guard": "api/services/screener/asof_supervisor.py::_alert::<computed>::warning",
+      "in_population": true,
+      "audit_rows": [],
+      "what_the_guard_decides": "Whether the Scanner's past-date history supervisor (worker, 2026-11-29) raises an operator warning: once its count reaches its threshold (the newest archived session more than 4 sessions old, 3 backfill failures or 3 memory stops in a row, or an unreadable R2 index), and nothing below it. Owner 11-29: the history back to 2006 must keep running and keep every future session; a stalled archive must not go unnoticed.",
+      "predicate": {
+        "file": "api/services/screener/asof_supervisor.py",
+        "scope": "_alert",
+        "pinned": "if count < threshold:",
+        "mutation": "if count >= threshold:"
+      },
+      "observed_by": [
+        "tests/test_screener_history_durable.py::test_r7_repeated_failures_alert_on_the_third_only",
+        "tests/test_screener_history_durable.py::test_g1_history_behind_its_threshold_alerts",
+        "tests/test_screener_history_durable.py::test_g2_CONTROL_history_within_its_threshold_alerts_nobody"
+      ],
+      "proof": {
+        "commit": "194db28cc",
+        "quote": "mutating `if count < threshold:` -> `if count >= threshold:` in _alert turns 3 tests red"
+      },
+      "wire": {
+        "kind": "chain",
+        "hops": [
+          {
+            "file": "api/worker_main.py",
+            "call": "_hist.start_background"
+          }
+        ],
+        "note": "worker, a boot thread (asof_supervisor.start_background -> _loop -> tick); self-gates on WORKER_ENABLED=1 and the SCREENER_HISTORY_BACKFILL_ENABLED kill switch (default on). No flag state is asserted here."
+      }
+    },
+    {
       "guard": "api/services/bars_reconciliation.py::_run_detect_only::daily_drift_detected::warning",
       "in_population": true,
       "audit_rows": [

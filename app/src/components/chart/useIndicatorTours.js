@@ -26,6 +26,10 @@ import { useCallback, useMemo } from 'react'
 import usePreferences, { mergeIntoPreferenceCache, parsePref, PREFS_URL, beginPrefsOp } from '../../hooks/usePreferences'
 
 export const INDICATOR_TOURS_PREF = 'indicator_tours_seen'
+// (2026-11-29) KEYED: this hook runs inside every StockChart (and the indicator library). Unkeyed, every preference
+// write anywhere, such as the group symbol a /charts arrow scan saves 400 ms after it stops, re-rendered every chart
+// body: 33-77 ms save tasks in the cloud rig's profiles (run 46289712005, StockChartBody 9.4 ms of each).
+const TOURS_PREF_KEYS = [INDICATOR_TOURS_PREF]
 
 /** The whole map, parsed defensively: always a plain object of `defId -> string`.
  *  A row whose value is not a non-empty string is dropped (it carries no date). */
@@ -74,7 +78,7 @@ async function readServerCopy() {
  * @returns {{ seen: (defId: string) => boolean, markSeen: (defId: string, now?: Date) => Promise<boolean>, loading: boolean }}
  */
 export default function useIndicatorTours(enabled = true) {
-  const { prefs, setPrefMerged, loading } = usePreferences(enabled)
+  const { prefs, setPrefMerged, loading } = usePreferences(enabled, { keys: TOURS_PREF_KEYS })
   const raw = prefs[INDICATOR_TOURS_PREF]
   const map = useMemo(() => readToursSeen(raw), [raw])
 

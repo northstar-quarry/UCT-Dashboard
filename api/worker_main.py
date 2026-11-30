@@ -1246,6 +1246,11 @@ def main():
         _hpb.start_background()
     except Exception as e:
         log.warning(f"history proof backfill did not start (non-fatal): {e}")
+    try:   # Scanner "As of": keeps every session since 2006 archived, resumes after any restart (asof_supervisor)
+        from api.services.screener import asof_supervisor as _hist
+        _hist.start_background()
+    except Exception as e:
+        log.warning(f"screener history supervisor did not start (non-fatal): {e}")
     try:   # one boot line: can THIS process's environment import numpy/pandas/curl_cffi/yfinance (child process)
         from api.services import native_import_check
         native_import_check.start_once("worker")

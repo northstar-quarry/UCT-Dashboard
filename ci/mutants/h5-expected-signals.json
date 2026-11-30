@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "H5 expected-signal tests: the member's marks (meta.expectations) are re-run on every edit through computeHeadless; a failing mark names the bar and is held before apply (the formula editor's Save, the conversation's turn and settings change); a bar the chart does not hold is 'not checked here', never passed; a definition without marks is the same object.",
+ "mutants": [
+  {
+   "id": "H5-1",
+   "mutant": "every checked mark passes, whatever the edit gives",
+   "file": "app/src/components/chart/builder/inspect/expectations.js",
+   "from": "    if (got === mark.expect) return { ...base, status: MARK_STATUS.PASS, got, reason: null }",
+   "to": "    if (true) return { ...base, status: MARK_STATUS.PASS, got, reason: null }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/expectations.test.js",
+   "expectRed": "a mark that FAILS after an edit names the bar"
+  },
+  {
+   "id": "H5-2",
+   "mutant": "a mark on a bar the chart does not hold is passed instead of 'not checked here'",
+   "file": "app/src/components/chart/builder/inspect/expectations.js",
+   "from": "      return { ...base, status: MARK_STATUS.NOT_CHECKED, reason: `this chart does not hold the bar ${date}${span}` }",
+   "to": "      return { ...base, status: MARK_STATUS.PASS, reason: `this chart does not hold the bar ${date}${span}` }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/expectations.test.js",
+   "expectRed": "a bar the chart does not hold"
+  },
+  {
+   "id": "H5-3",
+   "mutant": "a definition without marks is rebuilt instead of handed back untouched",
+   "file": "app/src/components/chart/builder/inspect/expectations.js",
+   "from": "    if (!meta || !Object.prototype.hasOwnProperty.call(meta, 'expectations')) return doc",
+   "to": "    if (!meta) return doc",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/expectations.test.js",
+   "expectRed": "a definition without marks is unchanged"
+  },
+  {
+   "id": "H5-4",
+   "mutant": "the formula editor's Save no longer holds an edit that breaks a mark",
+   "file": "app/src/components/chart/builder/BuilderSheet.jsx",
+   "from": "      if (chk.failing.length) {",
+   "to": "      if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/BuilderSheet.marks.test.jsx",
+   "expectRed": "Save is held naming the bar"
+  },
+  {
+   "id": "H5-5",
+   "mutant": "the conversation applies a turn that breaks a mark without holding it",
+   "file": "app/src/components/chart/builder/ConverseBox.jsx",
+   "from": "    if (!broken.length) return false",
+   "to": "    return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ConverseBox.marks.test.jsx",
+   "expectRed": "held before apply"
+  },
+  {
+   "id": "H5-6",
+   "mutant": "the schema stops checking meta.expectations",
+   "file": "app/src/components/chart/engine/defSchema.js",
+   "from": "    validateMetaExpectations(meta.expectations, errors)",
+   "to": "    void errors",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/expectations.test.js",
+   "expectRed": "the schema refuses an empty list"
+  }
+ ]
+}

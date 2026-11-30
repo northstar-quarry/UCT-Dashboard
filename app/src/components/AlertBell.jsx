@@ -73,6 +73,8 @@ const TYPE_ICONS = {
   document_arrival: 'document',
   // Trade Exchange News alerts (S7 news-match, source="news_match"; dark).
   news_match: 'wire',
+  // H8: the nightly re-check of a saved indicator found values that moved (`definition_recheck.py`).
+  indicator_recheck: 'refresh',
 }
 
 const SEV_CLASS = {

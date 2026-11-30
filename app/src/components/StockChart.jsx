@@ -262,6 +262,12 @@ import { computeCustomStats } from './chart/engine/customStatCompute'
 // BADGE. See `engine/repaintVerdict.js`'s header for why it is computed rather
 // than stored and how it relates to the definition's own `meta.repaint`.
 import { plotRepaintNotice, repaintNotices } from './chart/engine/repaintVerdict'
+// ⭐⭐ G10 (pillar 5) — the indicator's three proofs (verdict, point in time, repaint) on its About page: ONE
+// renderer (`chart/proof/ProofBadges.jsx`) over ONE computation (`engine/proofBadges.js`).
+import ProofBadges from './chart/proof/ProofBadges'
+// ⭐⭐ G7 (pillar 4) — a signal indicator's history against its base rate, beside the proofs (lazy: `signalBacktestDoor`).
+import { LazySignalBacktest } from './chart/proof/signalBacktestDoor'
+import { servedHistoryOf } from './chart/engine/proofBadges'
 import ContextPopover from './mobile/ContextPopover'
 import popStyles from './mobile/ContextPopover.module.css'
 // ⭐ SUPPORT LOOP A3 (`docs/pine/support-loop/PHASE-A.md`) — the chip menu's
@@ -12498,6 +12504,32 @@ function StockChartBody({
     // (owner, 2026-11-27) and the replay cutoff it drew under: in change-date mode a hidden chart flips only under the front's
     // (review of #2936, INFO: the COMMITTED render's cutoff, as its bars are)
     // (owner, 2026-11-27) and the date box's anchor it framed under (`date|width`)
+    // (returns whether the series now holds `data`: false when there was nothing to apply or setData threw)
+    // (`queued`: a split hidden pass's series applied now, in its own task: never queued again. Every series write of this
+    // pass goes through here, the one setData site the writer censuses count.)
+    // (review of #3191) declared ABOVE the split block below: its step / flush closures call it, and a synchronous flush
+    // there would otherwise meet it in its temporal dead zone (a ReferenceError)
+    const _applyData = (series, data, queued = false) => {
+      if (!series || !data) return false
+      // Nothing changed since the last paint — don't touch the series (see _noop).
+      // A redundant setData here is what wiped the developing bar every tick in
+      // extended hours; leaving the series as-is preserves the live-writer bar.
+      if (_noop) return true
+      if (!queued && _splitQ && !_splitQ.closed && series !== candleSeriesRef.current && series !== volumeSeriesRef.current) {
+        _splitQ.items.push([series, data])
+        return true
+      }
+      // A trailing WHITESPACE point means this series has nothing ON the newest
+      // bar — Ichimoku's chikou is the real case: it plots each close 26 bars
+      // BACK, so its head value sits 26 bars from the right and `update()` with
+      // the newest (empty) point would leave that head frozen at the last full
+      // paint. Fall through to setData for those; every other series still takes
+      // the incremental path, which is the 30s-full-repaint fix.
+      if (_incr && data.length && !isWhitespacePoint(data[data.length - 1])) {
+        try { series.update(data[data.length - 1]); return true } catch { /* fall through to full setData */ }
+      }
+      try { series.setData(data); return true } catch { return false }
+    }
     const _reportLayer = !layerPaint ? null : (() => {
       const _ac = anchorCfgRef.current
       const report = { sym, tf: resolvedTf, ext: !!showExtended, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
@@ -12536,30 +12568,6 @@ function StockChartBody({
         '| bars:', __heavy.committed.filteredBars.length, 'firstT:', __heavy.committed.filteredBars[0]?.t, 'lastT:', __heavy.committed.filteredBars[__heavy.committed.filteredBars.length - 1]?.t,
         '| mode:', _incr ? 'incremental' : 'full')
       paintSymRef.current = `${sym}_${resolvedTf}`
-    }
-    // (returns whether the series now holds `data`: false when there was nothing to apply or setData threw)
-    // (`queued`: a split hidden pass's series applied now, in its own task: never queued again. Every series write of this
-    // pass goes through here, the one setData site the writer censuses count.)
-    const _applyData = (series, data, queued = false) => {
-      if (!series || !data) return false
-      // Nothing changed since the last paint — don't touch the series (see _noop).
-      // A redundant setData here is what wiped the developing bar every tick in
-      // extended hours; leaving the series as-is preserves the live-writer bar.
-      if (_noop) return true
-      if (!queued && _splitQ && !_splitQ.closed && series !== candleSeriesRef.current && series !== volumeSeriesRef.current) {
-        _splitQ.items.push([series, data])
-        return true
-      }
-      // A trailing WHITESPACE point means this series has nothing ON the newest
-      // bar — Ichimoku's chikou is the real case: it plots each close 26 bars
-      // BACK, so its head value sits 26 bars from the right and `update()` with
-      // the newest (empty) point would leave that head frozen at the last full
-      // paint. Fall through to setData for those; every other series still takes
-      // the incremental path, which is the 30s-full-repaint fix.
-      if (_incr && data.length && !isWhitespacePoint(data[data.length - 1])) {
-        try { series.update(data[data.length - 1]); return true } catch { /* fall through to full setData */ }
-      }
-      try { series.setData(data); return true } catch { return false }
     }
 
     let chart = chartRef.current
@@ -17154,6 +17162,7 @@ function StockChartBody({
       if (pointerOverRef.current) legendHoveringRef.current = true
       // The crosshair owns the readout again: a hold kept for the legend is settled.
       legendHoldRef.current.settle()
+      legendLive = true
       setCrosshairData({
         time: param.time,
         open: o, high: h, low: l, close: c,
@@ -17185,18 +17194,50 @@ function StockChartBody({
       processCrosshair(param)
     }
 
+    // ⛔ (2026-11-29, LoAF on every press of the cloud rig: a 292 ms `CANVAS.onmouseleave` inside an arrow press) A CHART
+    // ON A HIDDEN LAYER TAKES NO CROSSHAIR EVENT. A double-buffered flip swaps the layers under a still pointer, so the
+    // browser sends the OLD front's canvas a mouseleave: the empty-state branch below then re-rendered the whole hidden
+    // chart (and told the linked charts) inside the press. Instead the hidden chart notes that its legend may hold a
+    // crosshair readout (`legendLive`), clears it in idle time while hidden, and, if that has not run yet, clears it
+    // synchronously when its layer is shown, in the same task (StockChart.hiddenCrosshair.test.jsx).
+    let legendLive = false
+    let cancelIdle = null
+    const legendOff = () => {
+      legendLive = false
+      legendHoveringRef.current = false
+      setCrosshairData(offHoverCrosshair())
+      refreshOffHoverEndTags(alwaysShowLegend && !compactLegendRef.current)
+    }
+    const vis = boardVisibilityRef.current
+    const unVis = vis && vis.layer && typeof vis.subscribe === 'function' ? vis.subscribe(() => {
+      if (boardHiddenNow(vis)) {
+        if (crosshairRafRef.current != null) { cancelAnimationFrame(crosshairRafRef.current); crosshairRafRef.current = null }
+        crosshairParamRef.current = null
+        // the flip itself tells the linked charts ONCE that the local user left this chart (the hidden chart takes no
+        // leave of its own now), so none of them keeps a stale crosshair until the new front's first mousemove. Only a
+        // chart the pointer was hovering tells it: a chart showing a synced crosshair never clears another's.
+        if (legendHoveringRef.current && !applyingExternalRef.current && typeof onCrosshairMoveRef.current === 'function') {
+          try { onCrosshairMoveRef.current(null) } catch { /* a linked chart mid-unmount */ }
+        }
+        if (legendLive && !cancelIdle) {
+          const run = () => { cancelIdle = null; if (legendLive && boardHiddenNow(vis)) legendOff() }
+          if (typeof requestIdleCallback === 'function') { const id = requestIdleCallback(run, { timeout: 1000 }); cancelIdle = () => { try { cancelIdleCallback(id) } catch { /* gone */ } } }
+          else { const t = setTimeout(run, 200); cancelIdle = () => clearTimeout(t) }
+        }
+        return
+      }
+      if (cancelIdle) { cancelIdle(); cancelIdle = null }
+      if (legendLive) legendOff()
+    }) : null
     const handler = (param) => {
+      if (boardHiddenNow(boardVisibilityRef.current)) return
       // Empty-state events bypass the rAF queue so the legend clears immediately
       if (!param.point || !param.time) {
         if (crosshairRafRef.current != null) { cancelAnimationFrame(crosshairRafRef.current); crosshairRafRef.current = null }
         crosshairParamRef.current = null
         // ⭐ The pointer moved onto the hover-only legend: keep the readout it is reading
         // (`legendPointerHold`). The sync bus is still told the chart was left.
-        if (!legendHoldRef.current.keepsReadout()) {
-          legendHoveringRef.current = false
-          setCrosshairData(offHoverCrosshair())
-          refreshOffHoverEndTags(alwaysShowLegend && !compactLegendRef.current)
-        }
+        if (!legendHoldRef.current.keepsReadout()) legendOff()
         // Tell the sync bus the local user left the chart — but not when this
         // empty event was self-induced by applying an external crosshair.
         if (!applyingExternalRef.current && typeof onCrosshairMoveRef.current === 'function') {
@@ -17215,6 +17256,8 @@ function StockChartBody({
 
     return () => {
       try { chart.unsubscribeCrosshairMove(handler) } catch {}
+      if (unVis) unVis()
+      if (cancelIdle) { cancelIdle(); cancelIdle = null }
       if (crosshairRafRef.current != null) {
         cancelAnimationFrame(crosshairRafRef.current)
         crosshairRafRef.current = null
@@ -21303,6 +21346,9 @@ function StockChartBody({
                   <span>Glossary</span>
                 </LearnLink>
               ) : null}
+              <ProofBadges def={def} servedHistory={servedHistoryOf(chipAbout.chip.instanceId, binderNoticeScope)} />
+              {/* ⛔ the bars through the ref, never `filteredBars`: a render closure that names it keeps old symbols alive (StockChart.closureChains.test.jsx) */}
+              <LazySignalBacktest def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
               {notices.map((n) => (
                 <div
                   key={n.plotKey}

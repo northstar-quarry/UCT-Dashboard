@@ -340,6 +340,27 @@ function _pushTickers() {
   else whenQuotePush(_wirePush)
 }
 
+/** ⭐ (2026-11-29, 3C) THE BOOT'S FIRST QUOTES for the board's watchlists (lib/bootWatchQuotes.js): an `/api/live-prices`
+ *  answer merged into the store as a poll's would be, but ONLY where the store has no entry yet (a poll's or a push's
+ *  answer is never overwritten by this earlier one). Entries without a real price are skipped. Market data. */
+export function seedPrices(body) {
+  if (!body || typeof body !== 'object') return false
+  let merged = null
+  for (const sym in body) {
+    const nv = body[sym]
+    if (!nv || typeof nv !== 'object') continue
+    const price = Number(nv.price)
+    if (!Number.isFinite(price) || price <= 0) continue
+    if (_prices[sym]) continue
+    if (!merged) merged = { ..._prices }
+    merged[sym] = nv
+  }
+  if (!merged) return false
+  _prices = merged
+  _emit()
+  return true
+}
+
 export function subscribe(listener) {
   _listeners.add(listener)
   return () => _listeners.delete(listener)

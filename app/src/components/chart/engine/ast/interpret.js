@@ -9980,6 +9980,44 @@ export const beforeRecordCodeOf = (record) => (record && typeof record.code === 
  *  `otherSymbolBeforeHeldSentence`, on the strip (`nativeRegistry.externalReadNotices`). Holes after the first row
  *  keep their unnamed withholding (a later unit). */
 export const OTHER_SYMBOL_BEFORE_HELD_CODE = 'other-symbol:before-held'
+/** ⭐⭐ H10 (2026-11-29, data health) — set (not enumerable) on a supplied UCT data series whose feed's freshness is
+ *  known: `{ticker, family, words, lastUpdated, historyBegins, nextDue, lateFrom}` (ISO days; the server's
+ *  `freshness` block, `api/services/data_freshness.py`, read by `otherSymbols.js::markDataFreshness`). The MIRROR of
+ *  `SERIES_UNKNOWN_BEFORE_FIRST`: that names the bars before a series' history begins, this the bars after its feed
+ *  stopped. A chart bar dated on or after `lateFrom` would carry the feed's newest value past the day its next one was
+ *  due (plus slack): it is WITHHELD (`symAlignmentMasks`) and NAMED per bar under `DATA_LATE_CODE`
+ *  (`dataLateMask`, `withSymAlignment`), never drawn as if it were current. A feed on schedule has no chart bar on or
+ *  after `lateFrom`, so nothing it draws changes. */
+export const SERIES_FRESHNESS = '__freshness'
+/** ⭐⭐ H10 — the per-bar code for a bar withheld because the UCT data feed it reads is late (the member's words:
+ *  `dataLateSentence`, on the strip, `nativeRegistry.externalReadNotices`). */
+export const DATA_LATE_CODE = 'other-symbol:data-late'
+const _freshnessDay = (s) => (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null)
+/** Is chart bar time `t` on or after the record's `lateFrom`? */
+function _lateAt(record, t) {
+  const from = record ? _freshnessDay(record.lateFrom) : null
+  if (!from) return false
+  const day = isoDay(t)
+  return day !== null && day >= from
+}
+/** The member's sentence for `DATA_LATE_CODE`: which data, when it last updated, when the next update was due. */
+export function dataLateSentence(r) {
+  const what = r && r.words ? `${r.words} (\`${r.ticker}\`)` : `\`${(r && r.ticker) || 'this data'}\``
+  return `Not drawn from ${(r && r.lateFrom) || 'the day it fell late'}: ${what} last updated `
+    + `${(r && r.lastUpdated) || 'on a day UCT does not know'}, and its next update was due by `
+    + `${(r && r.nextDue) || 'an earlier day'}. UCT has not received it, so the values this indicator reads from it `
+    + 'there are withheld, never drawn from the last one as if it were current.'
+}
+/** Pillar 9 — the member's sentence for every UCT data read a plot is drawn from: when it last updated and where its
+ *  history begins (`nativeRegistry.externalReadNotices`, code `DATA_FRESHNESS_CODE`). */
+export const DATA_FRESHNESS_CODE = 'other-symbol:data-freshness'
+export function dataFreshnessSentence(r) {
+  const what = r && r.words ? `${r.words} (\`${r.ticker}\`)` : `\`${(r && r.ticker) || 'this data'}\``
+  return `${what}: last updated ${(r && r.lastUpdated) || 'on a day UCT does not know'}; its history here begins `
+    + `${(r && r.historyBegins) || 'on a day UCT does not know'}; the next update is due by `
+    + `${(r && r.nextDue) || 'a day UCT does not know'}.`
+}
+
 /** The member's sentence for `OTHER_SYMBOL_BEFORE_HELD_CODE`: `ticker` the series read, `from` its first row's time. */
 export function otherSymbolBeforeHeldSentence(ticker, from) {
   const day = isoDay(from)
@@ -10058,6 +10096,10 @@ export function symAlignmentMasks(tree, bars, opts) {
     // in `mask`; they are never ALSO named `other-symbol:before-held`, whose sentence ("UCT's intraday history of ...")
     // is not theirs.
     const namedByRecord = !!series[SERIES_EVENT_RECORD]
+    // ⭐⭐ H10 — a UCT data series whose feed is late from `lateFrom` (`SERIES_FRESHNESS`): a bar on or after it is
+    // UNKNOWN (withheld, and named `DATA_LATE_CODE` by `dataLateMask`), even where a row was handed for it (a carried
+    // value is the stale one)
+    const fresh = series[SERIES_FRESHNESS] || null
     let reach = Math.max(0, rootReach - maxLookback(a))
     if (!Number.isFinite(reach)) reach = n
     const held = new Set()
@@ -10076,7 +10118,8 @@ export function symAlignmentMasks(tree, bars, opts) {
       const unreadable = key === undefined || key === null || first === undefined || typeof key !== typeof first
       // before the first row of a series whose first row is our store's depth (named per bar, below)
       const before = !unreadable && unknownBefore && key < first
-      const missing = unreadable || (!held.has(key) && key > first) || before
+      const late = fresh !== null && _lateAt(fresh, key)
+      const missing = unreadable || (!held.has(key) && key > first) || before || late
       if (missing) last = i
       if (before && !namedByRecord) lastBefore = i
       if (i - last <= reach) { mask[i] = 1; any = true }
@@ -10084,6 +10127,42 @@ export function symAlignmentMasks(tree, bars, opts) {
     }
   }
   return { mask: any ? mask : null, beforeHeld }
+}
+
+/** ⭐⭐ H10 — THE BARS A TREE WITHHOLDS BECAUSE THE UCT DATA FEED IT READS IS LATE: the chart bars on or after a supplied
+ *  series' `lateFrom` (`SERIES_FRESHNESS`), and every bar within the tree's reach of one, as a 0/1 column, or null. The
+ *  same bars `symAlignmentMasks` withholds for that series, named (`DATA_LATE_CODE`). ⛔ A `sym` read nested in another
+ *  read is not aligned on these bars (the mask withholds it whole, unnamed). */
+export function dataLateMask(tree, bars, opts) {
+  const n = Array.isArray(bars) ? bars.length : 0
+  const supplied = (opts && opts.symbols) || {}
+  const nodes = []
+  const stack = [[tree, false]]
+  const seen = new Set()
+  while (stack.length) {
+    const [node, under] = stack.pop()
+    if (!node || typeof node !== 'object' || seen.has(node)) continue
+    seen.add(node)
+    if (node.type === 'sym' && !under) {
+      const series = supplied[String(node.value).trim().toUpperCase()]
+      if (Array.isArray(series) && series[SERIES_FRESHNESS]) nodes.push([node, series[SERIES_FRESHNESS]])
+    }
+    const into = under || node.type === 'sym' || node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE || node.type === LTF
+    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into])
+  }
+  if (!nodes.length || !n) return null
+  const rootReach = maxLookback(tree)
+  let mask = null
+  for (const [a, fresh] of nodes) {
+    let reach = Math.max(0, rootReach - maxLookback(a))
+    if (!Number.isFinite(reach)) reach = n
+    let last = -Infinity
+    for (let i = 0; i < n; i++) {
+      if (_lateAt(fresh, bars[i] && typeof bars[i] === 'object' ? bars[i].t : undefined)) last = i
+      if (i - last <= reach) (mask = mask || new Float64Array(n))[i] = 1
+    }
+  }
+  return mask
 }
 
 /** ⭐⭐ T4 E2 — THE BARS A TREE WITHHOLDS BECAUSE THEY LIE BEFORE UCT'S RECORD OF AN EVENT FAMILY: the chart bars before
@@ -10296,6 +10375,8 @@ function withSymAlignment(ast, bars, out, opts) {
   sinkPerBar(opts, FINANCIAL_UNKNOWN_CODE, eventBeforeRecordMask(ast, bars, opts, FINANCIAL_UNKNOWN_CODE))
   // ⭐⭐ T4 B2 — and the bars before UCT's breadth counts begin, by their own name
   sinkPerBar(opts, BREADTH_BEFORE_RECORD_CODE, eventBeforeRecordMask(ast, bars, opts, BREADTH_BEFORE_RECORD_CODE))
+  // ⭐⭐ H10 — and the bars a late UCT data feed leaves unknown, by their own name (every one is inside the mask below)
+  sinkPerBar(opts, DATA_LATE_CODE, dataLateMask(ast, bars, opts))
   const { mask, beforeHeld } = symAlignmentMasks(ast, bars, opts)
   // ⭐⭐ (engine 94, coordinator ruling 2026-11-22) — the bars a series withholds before its first row, BY NAME,
   // per bar (`OTHER_SYMBOL_BEFORE_HELD_CODE`): every one is inside `mask`, so the channel never names a drawn bar

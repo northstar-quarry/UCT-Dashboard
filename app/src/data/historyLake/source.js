@@ -15,7 +15,9 @@ import { PieceError, T_UNIT, encodeSymbol } from './piece'
 import { sharedLakeDecoder } from './decoder'
 import { adjustColumns, cleanSplitTable } from './adjust'
 
-export const HIST_BASE = '/api/hist'
+// (the lake's paths, index URL and switch: ./lakeIndex.js, a leaf the page's boot imports too; re-exported here)
+export { HIST_BASE, lakeSymbol } from './lakeIndex'
+import { HIST_BASE, lakeSymbol, lakeIndexUrl, takeBootLakeIndex } from './lakeIndex'
 export const HEADER_NAME = 'X-Ubh-Header'
 /** Pieces in flight at once for one load (the connection is shared: HTTP/2 or 3 to the edge).
  *  ⭐ 24, not 8 (2026-11-18): measured live, a cold 1h ticker with 9 yearly pieces fetched its NEWEST one
@@ -34,10 +36,6 @@ export function seriesFor(tf, { extended = false } = {}) {
   return Object.hasOwn(T_UNIT, s) && s !== '60e' ? s : null
 }
 
-/** The vendor's spelling of an app symbol: class shares use a dot (`BRK-B` -> `BRK.B`). */
-export function lakeSymbol(sym) {
-  return String(sym || '').trim().toUpperCase().replace(/-/g, '.')
-}
 
 /** The index's periods of one series that overlap [from, to] (epoch seconds, either may be null),
  *  oldest first: `[{ period, bars, bytes, crc, first, last }]`.
@@ -158,7 +156,12 @@ export function createHistorySource(o = {}) {
     if (!p) {
       try { decoder.warm?.() } catch { /* inline decodes */ }   // (an index is a round trip before any piece)
       p = (async () => {
-        const res = await get(`${base}/v1/index/${encodeSymbol(symbol)}.json`, signal)
+        encodeSymbol(symbol)   // (validates the symbol, as the URL's own spelling did)
+        const url = lakeIndexUrl(symbol, base)
+        // ⭐ (2026-11-29) the page boot's ask of this index (lakeIndex.js startBootLakeIndex), adopted once by exact URL;
+        // a failed one is no answer, and this read asks as it always did
+        const early = takeBootLakeIndex(url)
+        const res = (early && await early) || await get(url, signal)
         if (res.status === 404) return null
         if (!res.ok) throw new HistoryError(`index ${symbol}: HTTP ${res.status}`, { status: res.status })
         const doc = await res.json()
