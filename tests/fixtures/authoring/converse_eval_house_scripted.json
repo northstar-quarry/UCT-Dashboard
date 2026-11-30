@@ -1144,23 +1144,23 @@
       "outputs": [
        {
         "key": "adr",
-        "label": "ADR % (21)",
+        "label": "ADR % (20)",
         "hidden": true,
         "tree": {
          "type": "op",
          "name": "*",
          "args": [
           {
-           "type": "call",
-           "name": "sma",
+           "type": "op",
+           "name": "-",
            "args": [
             {
-             "type": "op",
-             "name": "/",
+             "type": "call",
+             "name": "sma",
              "args": [
               {
                "type": "op",
-               "name": "-",
+               "name": "/",
                "args": [
                 {
                  "type": "series",
@@ -1173,14 +1173,14 @@
                ]
               },
               {
-               "type": "series",
-               "name": "close"
+               "type": "num",
+               "value": 20
               }
              ]
             },
             {
              "type": "num",
-             "value": 21
+             "value": 1
             }
            ]
           },
@@ -1205,11 +1205,11 @@
            "args": [
             {
              "type": "op",
-             "name": "/",
+             "name": "-",
              "args": [
               {
                "type": "op",
-               "name": "-",
+               "name": "/",
                "args": [
                 {
                  "type": "series",
@@ -1222,22 +1222,22 @@
                ]
               },
               {
-               "type": "series",
-               "name": "close"
+               "type": "num",
+               "value": 1
               }
              ]
             },
             {
-             "type": "call",
-             "name": "sma",
+             "type": "op",
+             "name": "-",
              "args": [
               {
-               "type": "op",
-               "name": "/",
+               "type": "call",
+               "name": "sma",
                "args": [
                 {
                  "type": "op",
-                 "name": "-",
+                 "name": "/",
                  "args": [
                   {
                    "type": "series",
@@ -1250,14 +1250,14 @@
                  ]
                 },
                 {
-                 "type": "series",
-                 "name": "close"
+                 "type": "num",
+                 "value": 20
                 }
                ]
               },
               {
                "type": "num",
-               "value": 21
+               "value": 1
               }
              ]
             }
@@ -1279,7 +1279,7 @@
        {
         "row": 0,
         "col": 0,
-        "text": "ADR % (21)",
+        "text": "ADR % (20)",
         "size": "small"
        },
        {

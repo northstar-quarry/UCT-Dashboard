@@ -4,7 +4,9 @@ The Screener already defines a set of nightly columns ("ADR %", "ATR %", "RSI 14
 50-day"), each by one formula over the daily bars (`screener/technicals.py::compute_technicals`).
 On a chart a member asks for the same words, and until now the assistant improvised its own
 formula for them: measured on production 2026-11-15, "ADR %" came back as a 20-bar average where
-the Screener's is 21. One word, two numbers.
+the Screener's was 21. One word, two numbers. (Owner ruling 2026-11-30: the ONE ADR % is the classic
+100 * (sma(high / low, 20) - 1); the Screener moved to it, and `tests/test_adr_one_definition.py` holds every
+member-facing ADR producer to it.)
 
 A TWIN is the per-bar chart formula of one Screener column. Each twin here is PROVED EQUAL to its
 column by a value test on the same bars (`tests/test_chart_twins_parity.py`), so if either side
@@ -54,8 +56,9 @@ def _pct_from(avg: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _adr(period: int) -> Dict[str, Any]:
-    """The mean of (high - low) / close over `period` bars, in percent."""
-    return _op("*", _call("sma", _op("/", _op("-", _s("high"), _s("low")), _s("close")), _n(period)), _n(100))
+    """The CLASSIC ADR %: 100 * (sma(high / low, `period`) - 1), the mean of (high / low - 1), in percent.
+    Owner ruling 2026-11-30: UCT's one ADR % is the classic trader definition over 20 bars, everywhere."""
+    return _op("*", _op("-", _call("sma", _op("/", _s("high"), _s("low")), _n(period)), _n(1)), _n(100))
 
 
 #: Screener column -> its per-bar chart formula. Every entry is held equal to the column by
@@ -63,8 +66,8 @@ def _adr(period: int) -> Dict[str, Any]:
 TWINS: Dict[str, Dict[str, Any]] = {
     # Wilder's 14-period RSI of the daily close.
     "rsi14": _call("rsi", _s("close"), _n(14)),
-    # ADR %: the mean of (high - low) / close over 21 sessions, x100 (not high/low - 1).
-    "adr_pct": _adr(21),
+    # ADR %: the classic 100 * (sma(high / low, 20) - 1) (owner ruling 2026-11-30; not (high - low) / close).
+    "adr_pct": _adr(20),
     # ADR % over the last 5 sessions.
     "adr_pct_1w": _adr(5),
     # ATR %: Wilder's 14-bar average TRUE range as a percent of the close (it includes gaps).
