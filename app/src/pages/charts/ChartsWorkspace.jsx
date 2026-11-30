@@ -1364,8 +1364,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     // [diagnostic, #3332] who set a group's symbol, when (window.__uctGroupSymLog, set to an array by the rig's --ladder-trace)
     try {
       const L = typeof window !== 'undefined' ? window.__uctGroupSymLog : null
-      if (Array.isArray(L) && L.length < 200) L.push({ t: Math.round(performance.now()), color, sym, fromEffect, stack: String(new Error().stack || '').split('
-').slice(2, 9).map((x) => x.trim().slice(0, 140)) })
+      if (Array.isArray(L) && L.length < 200) L.push({ t: Math.round(performance.now()), color, sym, fromEffect, stack: String(new Error().stack || '').split('\n').slice(2, 9).map((x) => x.trim().slice(0, 140)) })
     } catch { /* diagnostics only */ }
     const repeat = groupsLastSetRef.current[color] === sym
     groupsLastSetRef.current[color] = sym
