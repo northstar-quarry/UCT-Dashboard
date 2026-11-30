@@ -52,6 +52,9 @@ export function preview(v) {
   return `=${t}`
 }
 
+/** Props whose changed keys are named one level down (fiberWhy). */
+export const NESTED_PROPS = new Set(['stockChartProps', 'slots', 'overlay', 'chartProps'])
+
 const isEffect = (s) => s && typeof s === 'object' && 'tag' in s && 'create' in s && 'deps' in s
 
 /** Why `f` (rendered this commit) ran, from its committed alternate. */
@@ -62,9 +65,20 @@ export function fiberWhy(f) {
   const p = f.memoizedProps, q = a.memoizedProps
   if (p !== q && p && q && typeof p === 'object') {
     const keys = []
-    for (const k of Object.keys(p)) if (k !== 'children' ? !Object.is(p[k], q[k]) : p[k] !== q[k]) keys.push(k)
+    for (const k of Object.keys(p)) {
+      if (k !== 'children' ? Object.is(p[k], q[k]) : p[k] === q[k]) continue
+      // (2026-11-30) one level into the bag props a pane passes on whole (ChartPane stockChartProps / slots): WHICH of
+      // their keys moved, `stockChartProps{onX,y}`; `{=}` = a new bag with shallow-equal contents
+      const pv = p[k], qv = q[k]
+      if (NESTED_PROPS.has(k) && pv && qv && typeof pv === 'object' && typeof qv === 'object' && !Array.isArray(pv)) {
+        const sub = []
+        for (const j of Object.keys(pv)) if (!Object.is(pv[j], qv[j])) sub.push(j)
+        for (const j of Object.keys(qv)) if (!(j in pv)) sub.push(j)
+        keys.push(`${k}{${sub.length ? sub.slice(0, 8).join(',') : '='}}`)
+      } else keys.push(k)
+    }
     for (const k of Object.keys(q)) if (!(k in p)) keys.push(k)
-    out.push(keys.length ? 'props:' + keys.slice(0, 6).join(',') : 'props=')
+    out.push(keys.length ? 'props:' + keys.slice(0, 8).join(',') : 'props=')
   }
   if (f.tag === 1) {
     if (f.memoizedState !== a.memoizedState) out.push('state')
