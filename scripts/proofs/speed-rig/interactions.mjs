@@ -1398,6 +1398,16 @@ export async function runActs(ctx) {
       const long = await run('(window.__liveLong||[]).splice(0)')
       const ohlc = await run('(window.__liveOhlc||[]).splice(0)').catch(() => null)
       const scroll = await run('window.__liveScroll?window.__liveScroll.splice(0):null').catch(() => null)
+      // --live-shot=1 (2026-11-30, the lead: a conflated chart must show the same highs and lows) the first chart's plot as a
+      // PNG at each chunk's end (<out>.live<part>.png), with the series' own high / low over the visible bars beside it
+      if (arg('live-shot', '') === '1') {
+        try {
+          const p = await plot('flip-chart')
+          const hl = await run(`(()=>{const h=(window.__uctChartDebug||{})['flip-chart'];try{const v=h.visibleRange();const n=h.newestIndex();const k=Math.max(2,Math.ceil(n-v.from)+1);const tl=h.renderedTail(Math.min(k,5000))||[];const vis=tl.slice(Math.max(0,tl.length-Math.ceil(n-v.from)-1));let hi=-Infinity,lo=Infinity;for(const b of vis){if(b.high!=null){hi=Math.max(hi,b.high);lo=Math.min(lo,b.low)}}return {bars:vis.length,hi,lo,lr:[v.from,v.to]}}catch(e){return null}})()`)
+          if (p) { const { data } = await c.send('Page.captureScreenshot', { format: 'png', clip: { x: p.x, y: p.y, width: p.w, height: p.h, scale: 1 } }); writeFileSync(OUT.replace(/\.json$/, '') + `.live${part}.png`, Buffer.from(data, 'base64')) }
+          checks.push({ kind: 'shot', part, visibleHiLo: hl })
+        } catch (e) { checks.push({ kind: 'shot', part, error: String(e).slice(0, 80) }) }
+      }
       acts.push({ i: ai++, kind, sub: `live part ${part} ${Math.round((Date.now() - cStart) / 1000)} s`, from: cFrom, wallStart: cStart, ...got, msgs, checks: checks.splice(0), long, ohlc, ...(scroll ? { scroll } : {}), hooked: msgs != null })
       flush()
       part += 1

@@ -243,6 +243,10 @@ ACT_PASSES = [
     *[(f"l97-{z}-{side}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=600000", "--live-sym=SPY", "--live-lat=1", f"--one-run={'1' if side == 'A' else 'B'}",
                           "--run-timeout-s=1500", *(["--zoom-out-max=1"] if z == "zo" else [])], 13, 0, True)
       for z in ("def", "zo") for side in ("A", "B")],
+    # (the lead) lightweight-charts CONFLATION A/B on the zoomed-out 1m (the flag through the workflow's build_env on B): the
+    # draw cost (receive -> paint, long tasks) and a PNG of the plot at each chunk's end with the series' visible high / low
+    *[(f"l97c-zo-{side}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=600000", "--live-sym=SPY", "--live-lat=1", f"--one-run={'1' if side == 'A' else 'B'}",
+                           "--run-timeout-s=1500", "--zoom-out-max=1", "--live-shot=1", "--live-chunk-ms=120000"], 13, 0, True) for side in ("A", "B")],
     *[(f"l97-scroll-{m}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=600000", "--live-sym=SPY", "--live-lat=1", "--one-run=B",
                            f"--live-scroll={m}", "--run-timeout-s=1500"], 13, 0, True) for m in ("back", "edge")],
 ]
