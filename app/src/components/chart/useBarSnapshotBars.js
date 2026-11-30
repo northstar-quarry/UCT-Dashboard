@@ -31,6 +31,7 @@ import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
 import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf, devWrittenStale, edgeSettled } from '../../data/barStore/prefetch'
+import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix } from '../../data/barStore/types'
@@ -610,6 +611,28 @@ export function useBarSnapshotBars({
   }, [_firstDueKey, _firstNoteKey])
   const _historyPartial = _partialNow === 'first' ? (_firstNoteKey === key ? 'first' : false) : _partialNow
   const _historyUnavailable = _shortShown && _deepState === 'unavailable' ? bars.length : 0
+  // ⛔⛔ (lead, on #3381's Unsure 1) A SHORT CHART WHOSE DEEP HISTORY NOBODY ASKS FOR STAYS SHORT FOREVER. A host with no warm
+  // (backgroundWarm off) and no symbol hand-off never asked a plain switch's deep history: deepPending read "due" for good,
+  // and the chart stayed short under its loading note. So a paint (a first paint, or a press) short of its view while the
+  // depth is DUE asks it itself, once per key, as the hand-off's daily hold does (prefetch.prepareDailyForDisplay) minus its
+  // cache read: for D/W/M the deep prime (store.deepPrime, deduped per URL) beside a full-depth tail ask (network.fetchOnce,
+  // which queues the join), for intraday the lake load (store.lakeSeed, joins one in flight). The depth then resolves to
+  // 'done' or 'unavailable', and the note with it. ⛔ NEVER THE CACHE (dailyFirstPaintAcceptance AFTER THE BELL): the
+  // prepare's hydrate promoted a mid-session cache the chart defers to the sealed close, and it painted first.
+  const _askDeepKey = !!key && _shortPressRef.current?.key === key && _deepDue ? key : null
+  const _askCover = _askDeepKey ? _shortPressRef.current.need : 0
+  const _askedDeepRef = useRef(null)
+  useEffect(() => {
+    if (!_askDeepKey || _askedDeepRef.current === _askDeepKey) return
+    _askedDeepRef.current = _askDeepKey
+    try {
+      if (isDateTf(resolvedTf) && !_isCustomTf) {
+        store.deepPrime?.(_askDeepKey, { priority: 'visible', want: true })?.catch?.(() => {})
+        store.network?.fetchOnce?.(_askDeepKey, { priority: 'visible', depth: fullBarsFor(resolvedTf) || 0, cover: _askCover })?.catch?.(() => {})
+      } else store.lakeSeed?.(_askDeepKey)?.catch?.(() => {})
+    } catch { /* an ask never breaks the chart */ }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per key shown short while due
+  }, [_askDeepKey])
   // (what this chart has painted of a D/W/M key: its first paint is past; written after the commit, never in the render)
   const _paintedKey = bars?.length && key ? key : null
   useLayoutEffect(() => { if (_paintedKey) _paintedKeyRef.current = _paintedKey }, [_paintedKey])
