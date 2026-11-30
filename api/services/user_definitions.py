@@ -5391,6 +5391,12 @@ def public_library(limit: int = 24, after: Optional[int] = None) -> dict:
         pinned = get(row["user_id"], row["def_id"], version=live["version"], with_source=True)
         if pinned is None:
             continue
+        try:
+            _refuse_own_data(pinned)
+        except ShareRefused:
+            # ⛔ G14 (audit 2026-11-30): a listing made before the share door refused own data is never offered (its
+            # link would be refused at open: `resolve_share`), and its name and words never reach the library page
+            continue
         definition = pinned["definition"]
         meta = definition.get("meta") or {}
         entries.append({
