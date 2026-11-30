@@ -59,7 +59,8 @@ LEADER_PORT = int(os.environ.get("WEB_LEADER_PORT", "18998") or 18998)
 #: default RAILWAY_DEPLOYMENT_DRAINING_SECONDS is 0) after SIGTERM. The leader's worst case is this grace, the
 #: follower hold below (to GRACEFUL_SHUTDOWN_S + DRAIN_MARGIN_S from the signal), LOOPBACK_TAIL_S, the rest of the
 #: lifespan shutdown (measured 2.2-4.9 s on 2026-11-30 INCLUDING the old 5 s loopback wait) and serve_dual's thread
-#: join (THREAD_JOIN_SECONDS, 5): about 16 + 2 + 2 + 5 = 25 s. Raise this only with drainingSeconds.
+#: join (THREAD_JOIN_SECONDS, 3): about 16 + 2 + 3 + 3 = 24 s. Raise this only with drainingSeconds. SSE streams end
+#: at the signal (`watch_shutdown_signals`), so a deploy with no slow request finishes its drain in well under this.
 GRACEFUL_SHUTDOWN_S = 15
 #: The leader keeps its hand-off port serving until the followers' own drain is over (they cancel at
 #: GRACEFUL_SHUTDOWN_S), plus this margin, so an in-flight hand-off never meets a closed leader.
@@ -401,7 +402,7 @@ async def start_leader_loopback(app, port: Optional[int] = None) -> bool:
     server = uvicorn.Server(config)
     task = asyncio.get_running_loop().create_task(server._serve(sockets=[sock]), name="web-leader-loopback")
     _loopback.update(server=server, task=task, sock=sock)
-    _note_shutdown_signals()
+    watch_shutdown_signals()
     _log.info("[web-roles] LEADER pid=%d (of %d processes): lifespan + hand-off port 127.0.0.1:%d",
               os.getpid(), workers(), sock.getsockname()[1])
     return True
@@ -409,6 +410,48 @@ async def start_leader_loopback(app, port: Optional[int] = None) -> bool:
 
 _signalled: list = []
 _wrapped_signals: dict = {}
+_shutdown: dict = {}
+
+
+def watch_shutdown_signals() -> None:
+    """Called first thing in the lifespan, EVERY role (uvicorn has installed its signal handlers by then). From the
+    first SIGTERM/SIGINT on, `shutdown_event()` is set: `web_follower_proxy.guard_drain` ends every open SSE stream at
+    that moment, so the graceful drain waits only for real request work (before 2026-11-30 the never-ending streams
+    held every drain to its full grace, then were cancelled). Idempotent."""
+    import asyncio
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    if loop is not None and _shutdown.get("loop") is not loop:
+        ev = asyncio.Event()
+        if _signalled:
+            ev.set()
+        _shutdown.update(loop=loop, event=ev)
+    _note_shutdown_signals()
+
+
+def begin_shutdown() -> None:
+    """The shutdown signal arrived: note its instant (the first one) and set `shutdown_event()`. Safe from a signal
+    handler (the set is handed to the loop)."""
+    if not _signalled:
+        _signalled.append(time.monotonic())
+    loop, ev = _shutdown.get("loop"), _shutdown.get("event")
+    if loop is not None and ev is not None:
+        try:
+            loop.call_soon_threadsafe(ev.set)
+        except RuntimeError:                               # the loop is closed: nothing left to end
+            pass
+
+
+def shutdown_event():
+    """The asyncio.Event set at the shutdown signal, for the running loop; None when nothing watches the signal."""
+    import asyncio
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return None
+    return _shutdown.get("event") if _shutdown.get("loop") is loop else None
 
 
 def _note_shutdown_signals() -> None:
@@ -426,8 +469,7 @@ def _note_shutdown_signals() -> None:
                 continue
 
             def _noted(signum, frame, _prev=prev):
-                if not _signalled:
-                    _signalled.append(time.monotonic())
+                begin_shutdown()
                 _prev(signum, frame)
 
             signal.signal(sig, _noted)

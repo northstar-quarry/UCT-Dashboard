@@ -106,6 +106,8 @@ HOP_BY_HOP = frozenset({b"connection", b"keep-alive", b"proxy-authenticate", b"p
                         b"te", b"trailer", b"transfer-encoding", b"upgrade", b"x-web-hop",
                         web_roles.TOKEN_HEADER})
 SERVED_BY = b"x-web-served-by"
+#: The shed's detail (`_shed`). Equal to the SPA's RESTARTING_MESSAGE (app/src/lib/retryAfter503.js; railed).
+SHED_DETAIL = "Server restarting, try again in a moment"
 #: Methods a follower may answer itself (still only for an allowlisted template).
 READ_METHODS = frozenset({"GET", "HEAD"})
 
@@ -195,7 +197,9 @@ class WebRoleMiddleware:
 
 
 async def _shed(send, why: str) -> None:
-    body = json.dumps({"detail": "Busy for a moment. Retrying.", "reason": why}).encode()
+    # ⭐ The detail is what a client that does not retry shows the member (AuthContext shows it on sign-in): say what
+    # is true. The SPA's sign-in / sign-out ride it first (app/src/lib/retryAfter503.js).
+    body = json.dumps({"detail": SHED_DETAIL, "reason": why}).encode()
     await send({"type": "http.response.start", "status": 503,
                 "headers": [(b"content-type", b"application/json"), (b"retry-after", b"2"),
                             (b"content-length", str(len(body)).encode()), (b"cache-control", b"no-store")]})
@@ -211,25 +215,60 @@ async def _shed_shielded(send, why: str) -> None:
         pass
 
 
+def _is_event_stream(message) -> bool:
+    for k, v in message.get("headers", ()) or ():
+        if k.lower() == b"content-type" and v.lower().startswith(b"text/event-stream"):
+            return True
+    return False
+
+
 async def guard_drain(app, scope, receive, send, why: str = "draining") -> None:
     """Run `app`; when the server CANCELS it (uvicorn's graceful-shutdown timeout) before it started its response,
-    answer 503 + Retry-After: 2 + no-store instead of uvicorn's 500, then re-raise the cancellation."""
+    answer 503 + Retry-After: 2 + no-store instead of uvicorn's 500, then re-raise the cancellation.
+
+    ⭐ AN SSE STREAM ENDS AT THE SHUTDOWN SIGNAL (`web_roles.shutdown_event`): its handler is cancelled (its generator's
+    `finally` runs) and the response is closed cleanly, so uvicorn's drain waits only for real request work instead
+    of its full grace. The EventSource reconnects with its own backoff, onto whichever container answers next."""
     started = False
+    ending = False
+    watcher = None
+    me = asyncio.current_task()
+
+    async def end_at_shutdown(ev):
+        nonlocal ending
+        await ev.wait()
+        ending = True
+        me.cancel()
 
     async def tracked(message):
-        nonlocal started
+        nonlocal started, watcher
         if message.get("type") == "http.response.start":
             started = True
+            ev = web_roles.shutdown_event()
+            if ev is not None and me is not None and watcher is None and _is_event_stream(message):
+                watcher = asyncio.ensure_future(end_at_shutdown(ev))
         await send(message)
 
     try:
         await app(scope, receive, tracked)
     except asyncio.CancelledError:
+        if ending:
+            # Our own cancel: this stream ended at the shutdown signal. Close it as a complete answer.
+            if hasattr(me, "uncancel") and me.cancelling():
+                me.uncancel()
+            try:
+                await send({"type": "http.response.body", "body": b"", "more_body": False})
+            except Exception:                               # noqa: BLE001 - the client already went away
+                pass
+            return
         if not started:
             _log.warning("[web-roles] %s %s cancelled before its answer started (shutdown drain): 503",
                          scope.get("method", ""), scope.get("path", ""))
             await _shed_shielded(send, why)
         raise
+    finally:
+        if watcher is not None and not watcher.done():
+            watcher.cancel()
 
 
 async def proxy_to_leader(scope, receive, send, port: int | None = None) -> None:
@@ -302,9 +341,22 @@ async def _hand_off(scope, receive, send, port, disconnected: asyncio.Event) -> 
                 disconnected.set()
                 return
 
+    stream_started = asyncio.Event()
+
+    async def end_at_shutdown():
+        # ⭐ A relayed SSE stream ends at THIS process's shutdown signal too (see guard_drain); any other answer runs on.
+        ev = web_roles.shutdown_event()
+        if ev is None:
+            await asyncio.Event().wait()
+        await ev.wait()
+        await stream_started.wait()
+
     async def relay():
-        await send({"type": "http.response.start", "status": resp.status_code,
-                    "headers": [(k, v) for k, v in resp.headers.raw if k.lower() not in HOP_BY_HOP]})
+        start = {"type": "http.response.start", "status": resp.status_code,
+                 "headers": [(k, v) for k, v in resp.headers.raw if k.lower() not in HOP_BY_HOP]}
+        await send(start)
+        if _is_event_stream(start):
+            stream_started.set()
         try:
             async for chunk in resp.aiter_raw():
                 if chunk:
@@ -315,17 +367,25 @@ async def _hand_off(scope, receive, send, port, disconnected: asyncio.Event) -> 
 
     relay_task = asyncio.ensure_future(relay())
     watch_task = asyncio.ensure_future(watch_disconnect())
+    end_task = asyncio.ensure_future(end_at_shutdown())
+    ended_at_shutdown = False
     try:
         # ⛔ A member who closes an SSE tab must close the leader's stream too: uvicorn drops a send to a closed
         # client silently, so without the watch the relay would read the leader's stream forever.
-        await asyncio.wait({relay_task, watch_task}, return_when=asyncio.FIRST_COMPLETED)
+        await asyncio.wait({relay_task, watch_task, end_task}, return_when=asyncio.FIRST_COMPLETED)
+        ended_at_shutdown = end_task.done() and not relay_task.done() and not disconnected.is_set()
     finally:
-        for t in (relay_task, watch_task):
+        for t in (relay_task, watch_task, end_task):
             if not t.done():
                 t.cancel()
-        for t in (relay_task, watch_task):
+        for t in (relay_task, watch_task, end_task):
             try:
                 await t
             except BaseException:                           # noqa: BLE001 - cancelled / already reported
                 pass
         await resp.aclose()
+    if ended_at_shutdown:
+        try:
+            await send({"type": "http.response.body", "body": b"", "more_body": False})
+        except Exception:                                   # noqa: BLE001 - the client already went away
+            pass
