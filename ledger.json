@@ -21364,6 +21364,76 @@
     "TMO",
     "GSHD"
    ]
+  },
+  {
+   "id": "cloud/46332266956-1/ACT-diag-reopen-ladder-m1",
+   "at": "2026-11-30T01:04:57+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HIW",
+    "NUE",
+    "ACTG",
+    "ECX",
+    "SNY",
+    "PNW",
+    "FRSH",
+    "SWIM",
+    "BMRC",
+    "FRO",
+    "BRAI",
+    "AJG",
+    "STTK"
+   ],
+   "reused": [
+    "HIW",
+    "NUE",
+    "ACTG",
+    "ECX",
+    "SNY",
+    "PNW",
+    "FRSH",
+    "SWIM",
+    "BMRC",
+    "FRO",
+    "BRAI",
+    "AJG",
+    "STTK"
+   ]
+  },
+  {
+   "id": "cloud/46332266956-1/ACT-diag-arrows-ladder-m1",
+   "at": "2026-11-30T01:04:57+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ARW",
+    "GLP",
+    "PHAR",
+    "SVM",
+    "ELVN",
+    "IR",
+    "SHOP",
+    "AIZ",
+    "GILD",
+    "LEN",
+    "NXDR",
+    "IBKR",
+    "DGX"
+   ],
+   "reused": [
+    "ARW",
+    "GLP",
+    "PHAR",
+    "SVM",
+    "ELVN",
+    "IR",
+    "SHOP",
+    "AIZ",
+    "GILD",
+    "LEN",
+    "NXDR",
+    "IBKR",
+    "DGX"
+   ]
   }
  ]
 }
