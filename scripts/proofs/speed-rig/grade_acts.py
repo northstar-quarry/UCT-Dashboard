@@ -1103,6 +1103,13 @@ def self_check() -> None:
     srt = g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.007, 'area': 'board', 'areas': ['board'], 'sort': True}]})
     assert 'CHART_SHIFT' not in srt['flags'] and srt['shiftAreas']['sort'] == 1 and srt['shiftAreas']['board'] == 0, srt
     assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.007, 'area': 'board', 'areas': ['board']}]})['flags']
+    # (review of #3441) the probe's own verdict, on hand-made entries (sort_check.mjs): a re-sort while the LIST moved, or rows
+    # that all moved one way, is never tagged (so it is a CHART_SHIFT above); run where node exists
+    import shutil, subprocess
+    if shutil.which('node'):
+        here = os.path.dirname(os.path.abspath(__file__))
+        res = subprocess.run(['node', os.path.join(here, 'sort_check.mjs')], capture_output=True, text=True)
+        assert res.returncode == 0, res.stdout + res.stderr
     # a document asked to be watched 30 s and watched less (or never painted) cannot pass
     assert 'SHORT_WATCH' in g_reopen({**ro, 'watchMs': 30000, 'watched': 12000})['flags']
     assert 'SHORT_WATCH' in g_reopen({**ro, 'watchMs': 30000, 'watched': None})['flags']

@@ -284,6 +284,36 @@ function extraModal() {
 
 // document-start: the first open of the page. Per animation frame for 45 s (or until 6 s after every chart is stable),
 // every chart handle's state, from the navigation's start (performance.now() 0)
+/**
+ * (2026-11-30, the lead's ruling; review of #3441) THE SORT VERDICT, pure (checked by sort_check.mjs, pasted into the page
+ * probe by OPEN_PROBE_JS). An entry is a live-sort reorder only when EVERY source:
+ *   - is a list row moved straight up or down (no sideways move, same size) by a whole multiple of its height (2 px slack);
+ *   - belongs to a list whose children were RE-ORDERED (the same nodes removed and added: nothing added or removed) in the
+ *     150 ms before, and that list has NOT moved since (its top equals the top recorded at the reorder, 1 px): a block
+ *     growing above the list moves the list itself, and that is a shift, never a sort;
+ * and, per list, the tagged moves are a PERMUTATION: their up and down moves sum to about 0 (2 px a source);
+ * and a row's quote text changed in the 5 s before.
+ *   srcs:  [{ list, dx, dy, dw, dh, rowH }]   (list: any key naming the row's list; null = not a row)
+ *   lists: Map(list -> { at, top0, top })     (at: the reorder's time, top0: the list's top then, top: its top now)
+ */
+export function sortVerdict(srcs, lists, startTime, lastRowText) {
+  if (!Array.isArray(srcs) || !srcs.length || lastRowText == null || lastRowText < startTime - 5000) return false
+  const sums = new Map()
+  for (const s of srcs) {
+    if (s.list == null || !(s.rowH > 4)) return false
+    if (Math.abs(s.dx) > 1 || Math.abs(s.dw) > 1 || Math.abs(s.dh) > 1 || Math.abs(s.dy) < 2) return false
+    if (Math.abs(s.dy / s.rowH - Math.round(s.dy / s.rowH)) * s.rowH > 2) return false
+    const L = lists.get(s.list)
+    if (!L || L.at == null || L.at < startTime - 150 || L.at > startTime + 1) return false
+    if (!Number.isFinite(L.top0) || !Number.isFinite(L.top) || Math.abs(L.top - L.top0) > 1) return false
+    const g = sums.get(s.list) || { sum: 0, n: 0 }
+    g.sum += s.dy; g.n += 1
+    sums.set(s.list, g)
+  }
+  for (const g of sums.values()) if (Math.abs(g.sum) > 2 * g.n) return false
+  return true
+}
+
 function openProbe() {
   if (window.top !== window || window.__openProbe) return
   const O = (window.__openProbe = { frames: [], done: false, painted: {} })
@@ -334,19 +364,23 @@ function openProbe() {
         // (2026-11-30, the lead's ruling) SORT: every source is a list row moved straight up or down by whole rows (same
         // size, no sideways move), its list's children were re-ordered (not added or removed) just now, and a row's quote
         // text changed in the 5 s before: the live sort settling, intended motion, counted apart (grade_acts: never failed)
-        const sortOf = (src) => {
-          const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement)
-          const row = el && el.closest && el.closest('[data-watch-sym],[class*="listRow"]')
-          const p = src.previousRect; const q = src.currentRect
-          if (!row || !p || !q || !O.lastReorder) return false
-          const dy = q.y - p.y
-          if (Math.abs(q.x - p.x) > 1 || Math.abs(q.width - p.width) > 1 || Math.abs(q.height - p.height) > 1 || Math.abs(dy) < 2) return false
-          const h = row.getBoundingClientRect().height
-          if (!(h > 4) || Math.abs(dy / h - Math.round(dy / h)) * h > 2) return false
-          const at = row.parentElement ? O.lastReorder.get(row.parentElement) : null
-          return at != null && at >= e.startTime - 150 && at <= e.startTime + 1 && O.lastRowText != null && O.lastRowText >= e.startTime - 5000
+        let sort = false
+        if (O.lastReorder && e.sources && e.sources.length) {
+          const lists = new Map()
+          const srcs = e.sources.map((src) => {
+            const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement)
+            const row = el && el.closest && el.closest('[data-watch-sym],[class*="listRow"]')
+            const p = src.previousRect; const q = src.currentRect
+            const list = row ? row.parentElement : null
+            if (list && !lists.has(list)) {
+              const rec = O.lastReorder.get(list)
+              lists.set(list, { at: rec ? rec.t : null, top0: rec ? rec.top : null, top: list.getBoundingClientRect().top })
+            }
+            return { list, dx: p && q ? q.x - p.x : 99, dy: p && q ? q.y - p.y : 0, dw: p && q ? q.width - p.width : 99, dh: p && q ? q.height - p.height : 99,
+              rowH: row ? row.getBoundingClientRect().height : 0 }
+          })
+          sort = sortVerdict(srcs, lists, e.startTime, O.lastRowText)
         }
-        const sort = !!(e.sources && e.sources.length && e.sources.every(sortOf))
         O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, area, areas, who, ownText, ...(sort ? { sort } : {}), ...(cause ? { cause } : {}) })
       }
     }).observe({ type: 'layout-shift', buffered: true })
@@ -358,7 +392,7 @@ function openProbe() {
     O.lastText = new WeakMap()   // element -> when its own text last changed
     // (2026-11-30, the lead's ruling) a LIVE-SORT reorder: a list whose children were MOVED (the same nodes removed and added
     // in one batch: React re-ordering keyed rows), and when a row's text (a quote) last changed
-    O.lastReorder = new WeakMap()   // list element -> when its children were last re-ordered
+    O.lastReorder = new WeakMap()   // list element -> { t: when its children were last re-ordered, top: its top then }
     O.lastRowText = null
     const nm = (el) => (el && el.tagName ? `${el.tagName.toLowerCase()}.${String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '').split(' ')[0].slice(0, 40)}` : null)
     const mask = (t) => String(t || '').slice(0, 16).replace(/[A-Za-z]/g, 'a').replace(/[0-9]/g, '9')
@@ -379,7 +413,7 @@ function openProbe() {
             }
           }
           for (const [listEl, g] of moved) {
-            if (g.add.size && g.add.size === g.rem.size && [...g.add].every((x) => g.rem.has(x))) O.lastReorder.set(listEl, t)
+            if (g.add.size && g.add.size === g.rem.size && [...g.add].every((x) => g.rem.has(x))) O.lastReorder.set(listEl, { t, top: listEl.getBoundingClientRect().top })
           }
           for (const m of list) {
             const el = m.target.nodeType === 1 ? m.target : m.target.parentElement
@@ -439,7 +473,8 @@ function openProbe() {
   }
   requestAnimationFrame(tick)
 }
-export const OPEN_PROBE_JS = `(${openProbe.toString()})()`
+// the probe and the pure verdict it calls (sortVerdict), in one page-side scope
+export const OPEN_PROBE_JS = `(() => { const sortVerdict = ${sortVerdict.toString()}; (${openProbe.toString()})() })()`
 /** The ACT probe's page library, as source (paint_read_check.mjs loads it into a sandbox to rail A.read). */
 export const ACT_LIB_SRC = actLib.toString()
 
