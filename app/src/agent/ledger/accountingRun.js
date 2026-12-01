@@ -22,7 +22,6 @@ import { registerAccounting, ledgerFor, _wordsOf } from './ledger.js'
 import { currentTurnId } from '../trace'
 import { canRun as canRunRow, accountingBlock } from './accounting.js'
 import { accountingView } from './accountingView.js'
-import { segmentSpans } from './stepTargets.js'
 
 // ── this module's side table: row id → { labels, reasons, remainder, shadow } (the last few rows only) ──
 const SIDE = new Map()
@@ -221,8 +220,14 @@ export function undoTarget(owner, undoStep, target) {
  *  a reading taken back and handed to the planner says none. */
 export const heldNotesSaid = ({ ranToEnd, changed, fellBack }) => !fellBack && (!ranToEnd || !changed)
 
-/** (criterion F) the member's typed words are ONE clause (stepTargets.segmentSpans: compound.js's cuts where a clause starts). */
-export const oneClauseWords = (w) => (typeof w === 'string' && w.trim() ? (() => { try { return segmentSpans(w).length <= 1 } catch { return false } })() : false)
+// (criterion F) the member's typed words are ONE clause: stepTargets.segmentSpans (compound.js's cuts where a clause starts),
+// REGISTERED by targetCheck.js (which useAgent imports) — never imported here. ⛔ This module stays light: the shadow census
+// setup (__census__/accountingShadowSetup.js) imports it BEFORE each test file's vi.mock()s, and a static import of
+// stepTargets pulled deixis / capabilities / chart components (useAuth …) in unmocked (17 census failures, 12-01).
+// Not registered → false (no collapse, no hold: master's behaviour).
+let clauseCount = null
+export const registerClauseCount = (fn) => { clauseCount = typeof fn === 'function' ? fn : null }
+export const oneClauseWords = (w) => (clauseCount && typeof w === 'string' && w.trim() ? (() => { try { return clauseCount(w) <= 1 } catch { return false } })() : false)
 
 /** Under `on`, the accounting block replaces the loops' aggregate sentences; off and shadow, they are said as on master. */
 export const aggregateSaid = (owner) => { try { const L = ledgerOf(owner); return !(L.rowId() && L.mode === 'on') } catch { return true } }
