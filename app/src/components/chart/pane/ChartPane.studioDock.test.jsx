@@ -1,5 +1,5 @@
 // ⭐ P2 Track B — Create Indicator as a RIGHT WORKSPACE DOCK (owner review 2026-10-06).
-// The REAL ChartPane and the REAL CreateIndicatorPanel; StockChart is stood in by
+// The REAL ChartPane and the REAL Create Indicator studio (IndicatorStudio, the one the toolbar mounts); StockChart is stood in by
 // a component that mounts the panel exactly as the primary toolbar does (the
 // pane's `studioDockHost` + `onStudioDockChange`). ASKED / CLAIMED / DID per case.
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react'
@@ -88,7 +88,7 @@ import ChartPane from './ChartPane'
 import { studioDockWidth } from './studioDock'
 import paneStyles from '../../../pages/charts/ChartsWorkspace.module.css'
 import * as registry from '../engine/nativeRegistry'
-import CreateIndicatorPanel from '../builder/studio/CreateIndicatorPanel'
+import CreateIndicatorPanel from '../builder/studio/IndicatorStudio'
 import { mergeChartSettings } from '../chartDefaults'
 import { scriptedConverse } from '../../../testing/createIndicator/scriptedConverse'
 

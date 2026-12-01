@@ -191,6 +191,37 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     }
   }, [busy, converseTracked, gateCtx, sym, tf, say, take, chartOf])
 
+  /**
+   * ⭐⭐ G5 IN THE DOCK (2026-12-01, ruling C) — A CHOICE THE TOOL MADE, CHANGED BY ONE TAP. The flip's request
+   * re-issues the turn that made the choice against the indicator as it was BEFORE that turn (`undoTurn` is pure:
+   * nothing is committed by it), through the same `modelTurn` every turn takes, so the engine still decides what is
+   * applied and the read-back still says what was built. Applied as one step: Undo goes back to before that build.
+   * ⛔ Only for the newest build: a flip of an earlier version says so and changes nothing.
+   */
+  const flipTo = useCallback(async (entry, flip, choice) => {
+    const cur = stateRef.current
+    if (busy || saving || !entry || !flip || !choice || typeof choice.message !== 'string') return false
+    if (cur.revision !== entry.revision || !cur.history.length) {
+      say({ role: 'uct', kind: 'flip', lines: ['That choice was for an earlier version, so nothing changed.'] })
+      return false
+    }
+    const base = undoTurn(cur, gateCtx).state
+    const snippets = transcriptSnippets(transcriptRef.current)
+    say({ role: 'member', text: choice.label, flip: true })
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null
+    abortRef.current = ctl
+    setBusy(true)
+    try {
+      return take(await modelTurn(base, () => (stateRef.current === cur ? base : stateRef.current), choice.message,
+        { snippets, gateCtx, converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName,
+          keepCreateLabel: keepAssistantLabel, ...(choice.readings ? { readings: choice.readings } : {}),
+          ...(typeof chartOf === 'function' ? { chartOf } : {}) }))
+    } finally {
+      if (abortRef.current === ctl) abortRef.current = null
+      setBusy(false)
+    }
+  }, [busy, saving, gateCtx, say, take, converseTracked, chartOf])
+
   /** ⭐ STOP — give up waiting for the turn in flight. The answer, if one still comes, is
    *  not read (`modelTurn`); the working indicator and the preview are untouched. */
   const stop = useCallback(() => {
@@ -352,7 +383,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
 
   return {
     state, transcript, rb, busy, saving, acked, setAcked, needsAck, questions, changeSeq,
-    previewDefinition, send, stop, undo, goBackTo, steps, save, discard, dirty, restored, recovered, dropped, editing,
+    previewDefinition, send, flipTo, stop, undo, goBackTo, steps, save, discard, dirty, restored, recovered, dropped, editing,
     settleOffer,
     allowanceLeft, settings, setNumber, keepVariant, savedVersions, savedVersionsError, loadVersions, restoreVersion,
     canUndo: state.history.length > 0 && !busy && !saving,
