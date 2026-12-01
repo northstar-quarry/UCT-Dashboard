@@ -1232,7 +1232,7 @@ export async function runActs(ctx) {
       S.drawn=(id)=>{try{const h=H()[id];const s=h&&h.drawnSeries?h.drawnSeries():null;const nb=h&&h.newestBar?h.newestBar():null;return {sym:s&&s.sym?String(s.sym).toUpperCase():null,tf:s&&s.tf!=null?String(s.tf):null,nb:!!nb}}catch(e){return {sym:null,tf:null,nb:false}}};
       S.popups=()=>[...document.querySelectorAll('[role="menu"],[role="dialog"],[role="listbox"],[data-radix-popper-content-wrapper]')].filter(vis).length;
       S.page=()=>{const m=document.querySelector('main')||document.body;const busy=[...m.querySelectorAll('[aria-busy="true"],[class*="skeleton" i],[class*="spinner" i],[class*="loading" i]')].filter(vis).length;return {p:location.pathname,txt:(m.innerText||'').length,busy,cv:[...m.querySelectorAll('canvas')].filter(vis).length}};
-      S.ok=(C)=>{const a=C.want||{};if(a.kind==='sym'){const ids=S.chartIds();if(!ids.length)return false;for(const id of ids){const d=S.drawn(id);if(!d.nb||!d.sym)return false;if(a.sym?d.sym!==a.sym:d.sym===a.from)return false;if(S.label(id)!==d.sym)return false}return true}
+      S.ok=(C)=>{const a=C.want||{};if(a.kind==='sym'){const ids=C.ids||S.chartIds();if(!ids.length)return false;const ds=[];for(const id of ids){const d=S.drawn(id);if(!d.nb||!d.sym)return false;if(a.sym?d.sym!==a.sym:d.sym===a.from)return false;ds.push(d)}for(let i=0;i<ids.length;i++){if(S.label(ids[i])!==ds[i].sym)return false}return true}
         if(a.kind==='tf'){const d=S.drawn('flip-chart');return d.nb&&(a.tf?d.tf===a.tf:d.tf!==a.from)&&!!d.sym&&S.label('flip-chart')===d.sym}
         if(a.kind==='popup')return S.popups()>a.before;
         if(a.kind==='popclose')return S.popups()<=a.before;
@@ -1241,7 +1241,7 @@ export async function runActs(ctx) {
         return false};
       const ch=new MessageChannel();ch.port1.onmessage=()=>{const C=S.cur;if(!C||C.hit!=null||C.t0==null||!C.want)return;let ok=false;try{ok=S.ok(C)}catch(e){}if(ok)C.hit=Math.round(performance.now()*10)/10};
       let last=0;const loop=(t)=>{if(S.frames.length<120000&&last)S.frames.push([Math.round(t*10)/10,Math.round((t-last)*10)/10]);last=t;const C=S.cur;if(C&&C.hit==null&&C.t0!=null&&C.want)ch.port2.postMessage(0);requestAnimationFrame(loop)};requestAnimationFrame(loop);
-      S.arm=(k,cls,want,cont)=>{S.cur={k,cls,want:want||null,cont:!!cont,t0:null,hit:null,armed:Math.round(performance.now()*10)/10};return true};
+      S.arm=(k,cls,want,cont)=>{S.cur={k,cls,want:want||null,cont:!!cont,t0:null,hit:null,armed:Math.round(performance.now()*10)/10};if(want&&want.kind==='sym')S.cur.ids=S.chartIds();return true};
       S.close=()=>{const C=S.cur;if(C){C.end=Math.round(performance.now()*10)/10;S.rec.push(C)}S.cur=null;return C};
       return true})()`
     await run(SC_JS)

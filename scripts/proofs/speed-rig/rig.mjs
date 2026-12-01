@@ -1948,6 +1948,10 @@ try {
   }
   // ---- (2026-11-28) THE NEW CATEGORIES: pan, wheel, hover, ind, ext, range, search, wlswitch, layout, resize, bg, open, popup, live
   if (ACT_KINDS.has(UPDOWN)) {
+    // (2026-12-01, the lighter grader) THE SCORE SWEEP GRADES FROM ITS OWN PROBE (interactions.mjs SC_JS): the flip sampler's
+    // per-frame reads (each chart's newest bar, its bar COUNT, a copy of every row, when the newest bar moves; the selected
+    // row's scroller walk) would only add their cost to the windows the score measures, so it is stopped for that sweep
+    if (UPDOWN === 'score') await run('(()=>{if(window.__flip)window.__flip.on=false;return true})()')
     await runActs({ kind: UPDOWN, c, run, sleep, arg, out, save, OUT, writeFileSync, tf: TF, tf2: TF2 || null, typed: TYPED, base: BASE,
       listName: pick && pick.name, listSyms: listPicks, chartCount: layout.widgets.filter((w) => w.type === 'chart').length,
       deepEarliestJs, dailySource, deepEarliest, addCleanup: (fn) => actCleanups.push(fn) })
