@@ -2481,11 +2481,11 @@ async def get_bars_history(
         # ⛔ BREADTH TOO, for the same reason: a breadth pseudo-ticker's sealed history is
         # composed on the web pod (collector rows + the OHLC store + the breadth authority
         # seam), none of which the worker has. `/api/bars` already keeps breadth local.
-        resp = await _history_via_proxy(ticker, tf, bars, v, d, origin)
-        if resp is None:
+        out = await _proxied_history_answer(ticker, tf, bars, v, d, origin, request, _access)
+        if out is None:
             fell_back = True  # breaker open / worker failed: the web's own history at once, marked partial, never cached
         else:
-            return await _history_thread(gzip_with_length, resp, request.headers.get("accept-encoding", ""))
+            return out
     # ⛔ (2026-10-10) OFF THE EVENT LOOP. This handler is `async`, and `serve_bars_history` is
     # synchronous: a breadth / market-indicator build here (seconds, cold) froze every request
     # on the single web pod for its whole duration. Same threadpool `/api/bars` uses.
@@ -2509,10 +2509,46 @@ async def _bars_history_on_follower(ticker, request, _access, tf, bars, v, d):
              and not _crypto.serves(ticker, _access) and not _is_market_indicator(ticker)
              and not _is_breadth_symbol(ticker) and not _is_pine_seed(ticker))
     if plain:
-        resp = await _history_via_proxy(ticker, tf, bars, v, d, origin)
-        if resp is not None:
-            return await _history_thread(gzip_with_length, resp, request.headers.get("accept-encoding", ""))
+        out = await _proxied_history_answer(ticker, tf, bars, v, d, origin, request, _access)
+        if out is not None:
+            return out
     return web_follower_proxy.hand_off_response()
+
+
+async def _proxied_history_answer(ticker, tf, bars, v, d, origin, request, access):
+    """The worker's history, gzipped with its length on this route's limiter, or None (the breaker / a failure).
+
+    ⭐ (2026-12-01) IT SAYS WHERE ITS TIME WENT. Production's /api/bars-history p95 at web sat in the 1-2.5 s bucket
+    with ~88 origin reads a minute, and nothing on the answer could split the web queue from the worker from the
+    compression: the worker's `bars;desc="history-read";dur=` is a BAR COUNT, not a time. Server-Timing now adds
+    `hist-upstream` (the worker round trip, ms), `hist-wait` (waiting for this route's limiter), `hist-gzip` (the
+    compression on the thread), and `hist-caller;desc=member|service` (a PUSH_SECRET caller, e.g. the pre-warm sweep).
+    ⚠️ Cloudflare keeps these headers with the body: a cache HIT replays the FILL's numbers."""
+    import time as _t
+    t0 = _t.perf_counter()
+    resp = await _history_via_proxy(ticker, tf, bars, v, d, origin)
+    upstream_ms = (_t.perf_counter() - t0) * 1000.0
+    if resp is None:
+        return None
+    accept = request.headers.get("accept-encoding", "")
+    marks: dict = {}
+
+    def pack():
+        marks["start"] = _t.perf_counter()
+        out = gzip_with_length(resp, accept)
+        marks["end"] = _t.perf_counter()
+        return out
+    queued = _t.perf_counter()
+    out = await _history_thread(pack)
+    caller = "service" if isinstance(access, dict) and access.get("via") else "member"
+    stages = (f'hist-upstream;dur={upstream_ms:.1f}, hist-wait;dur={(marks["start"] - queued) * 1000.0:.1f}, '
+              f'hist-gzip;dur={(marks["end"] - marks["start"]) * 1000.0:.1f}, hist-caller;desc="{caller}"')
+    try:
+        prior = out.headers.get("server-timing")
+        out.headers["Server-Timing"] = f"{prior}, {stages}" if prior else stages
+    except Exception:                                      # noqa: BLE001 - an instrument never costs the answer
+        pass
+    return out
 
 
 # ⭐⭐ A LENGTH, OR CACHE RESERVE NEVER KEEPS IT (2026-11-19). Cloudflare's Cache Reserve (the

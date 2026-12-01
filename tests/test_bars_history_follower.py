@@ -86,3 +86,36 @@ def test_with_the_proxy_off_every_read_is_the_leaders(proxied, monkeypatch):
 def test_the_route_is_a_follower_route():
     assert "PROXY-ONLY" in wfp.FOLLOWER_ROUTES["/api/bars-history/{ticker}"]
     assert "/api/bars-history/{ticker}" not in wfp.NOT_ON_FOLLOWER
+
+
+# ── 2026-12-01: the answer says where its time went ──────────────────────────────────────────────────────────────
+
+def _stages(resp):
+    st = resp.headers.get("server-timing", "")
+    return {part.strip().split(";")[0]: part.strip() for part in st.split(",") if part.strip()}
+
+
+@pytest.mark.parametrize("role", ["leader", "follower"])
+def test_the_proxied_answer_carries_upstream_wait_gzip_and_caller(proxied, monkeypatch, role):
+    import time as _t
+
+    async def slow_worker(ticker, tf, bars, v, d, origin):
+        await asyncio.sleep(0.12)
+        return Response(WORKER_BODY, status_code=200, media_type="application/json",
+                        headers={"cache-control": "public, max-age=31536000, immutable",
+                                 "server-timing": 'bars;desc="history-read";dur=11583'})
+    monkeypatch.setattr(bars_router, "_history_via_proxy", slow_worker)
+    monkeypatch.setattr(web_roles, "_role", role)
+    out = _call()
+    st = _stages(out)
+    assert {"bars", "hist-upstream", "hist-wait", "hist-gzip", "hist-caller"} <= set(st), st
+    up = float(st["hist-upstream"].split("dur=")[1])
+    assert up >= 110                                          # the worker's 120 ms, measured, not a bar count
+    assert 'desc="member"' in st["hist-caller"]
+
+
+def test_a_service_caller_is_named(proxied, monkeypatch):
+    monkeypatch.setattr(web_roles, "_role", "leader")
+    out = asyncio.run(bars_router.get_bars_history("MSFT", _req(), _access={"via": "push_secret"}, tf="D",
+                                                   bars=12500, v="", d="2026-11-27"))
+    assert 'hist-caller;desc="service"' in out.headers["server-timing"]
