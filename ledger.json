@@ -30275,6 +30275,41 @@
     "FOXA",
     "KNTK"
    ]
+  },
+  {
+   "id": "cloud/46738268763-1/ACT-score-owner-ab",
+   "at": "2026-12-01T21:10:07+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TUYA",
+    "DQ",
+    "OTIS",
+    "MFIC",
+    "MMSI",
+    "NPCE",
+    "TEO",
+    "BANR",
+    "MAC",
+    "GPC",
+    "IIIV",
+    "BLDP",
+    "AGO"
+   ],
+   "reused": [
+    "TUYA",
+    "DQ",
+    "OTIS",
+    "MFIC",
+    "MMSI",
+    "NPCE",
+    "TEO",
+    "BANR",
+    "MAC",
+    "GPC",
+    "IIIV",
+    "BLDP",
+    "AGO"
+   ]
   }
  ]
 }
