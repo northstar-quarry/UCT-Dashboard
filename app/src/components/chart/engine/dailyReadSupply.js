@@ -28,7 +28,7 @@ import { SOURCE_STATUS } from './secondaryBars'
 import { boundDocument } from './knobBind'
 import { bindConstsFor } from './ast/bind'
 // ⭐⭐ E107 — UCT data reads inside a daily read, placed on the daily bars (`dataReadsOnDailyBars`)
-import { FORMULA_DATA_READS } from './ast/parse.js'
+import { formulaDataReadOf } from './ast/parse.js'
 import { dataReadsOnDailyBars } from './otherSymbols'
 
 /** The document as the binding at `inputs` draws it (its knob arms pruned; a knob test reads inputs only), or the saved
@@ -68,7 +68,9 @@ export function dailyReadNeeds(def, sym, inputs) {
 /** ⭐⭐ E107 — a UCT data read placed from its own door (financial, corporate events, `USI:` breadth), never a bars fetch:
  *  on the daily frame it is placed by the daily chart's own decision (`otherSymbols.js::dataReadsOnDailyBars`). */
 function isPlacedDataRead(t) {
-  return Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t) && FORMULA_DATA_READS[t].venue !== 'bars'
+  // (⭐⭐ 2026-11-30: a read of another symbol too, `EV-FRA-D0@NVDA`: placed from that symbol's door, never a bars fetch)
+  const r = formulaDataReadOf(t)
+  return !!r && r.venue !== 'bars'
 }
 
 /** ⭐⭐ E107 — the data reads this document's daily reads name, as the binding at `inputs` draws it. */

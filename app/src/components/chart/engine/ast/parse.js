@@ -50,6 +50,29 @@ export const FORMULA_DATA_READS = Object.freeze(Object.fromEntries([...(FORMULA_
   ...(FORMULA_DATA_READS_UCT_DOC.reads || [])]
   .map((r) => [r.ticker, Object.freeze({ ...r, charts: Object.freeze([...(r.charts || [])]) })])))
 
+/** ⭐⭐ (2026-11-30) — A DATA READ OF ANOTHER SYMBOL: `<ticker>@<SYMBOL>` (`EV-FRA-D0@NVDA`, the shape of the chart-scoped
+ *  reads, `SECTOR:ETF@AAPL`), for a vocabulary entry marked `otherSymbol` (generated: `pineFinancial.js::
+ *  financialOtherSymbolServed`). The symbol is a US listing as the door spells one (`crossContext.json::tickerPattern`).
+ *  The server's twin is `api/services/formula_data_symbol.py`. */
+export const FORMULA_DATA_READ_OTHER_SYMBOL = /^(.+)@([A-Z]{1,5}(?:\.[A-Z])?)$/
+const _otherSymbolReads = new Map()
+/** The vocabulary entry a `sym` ticker reads (`FORMULA_DATA_READS`), or the base entry read for ANOTHER symbol (`ticker`,
+ *  `symbol`, its words said of that symbol; the same frozen object each call), or null. ONE reading of the spelling. */
+export function formulaDataReadOf(ticker) {
+  const t = typeof ticker === 'string' ? ticker : String(ticker == null ? '' : ticker)
+  if (Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t)) return FORMULA_DATA_READS[t]
+  const m = FORMULA_DATA_READ_OTHER_SYMBOL.exec(t)
+  if (!m || !Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, m[1])) return null
+  const base = FORMULA_DATA_READS[m[1]]
+  if (base.otherSymbol !== true) return null
+  if (!_otherSymbolReads.has(t)) {
+    _otherSymbolReads.set(t, Object.freeze({ ...base, ticker: t, symbol: m[2], words: `${m[2]}'s ${base.words}` }))
+  }
+  return _otherSymbolReads.get(t)
+}
+/** Is `ticker` a formula data read (the vocabulary's, or one of them read for another symbol)? */
+export const isFormulaDataRead = (ticker) => formulaDataReadOf(ticker) !== null
+
 export const INTRADAY_HTF_CODES = Object.freeze(['30', '60', '120', '240'])
 
 export { withoutGuardIds, GUARD_NAMESPACES, GUARD_ID_SOURCE } from './guardIdText.js'
@@ -1480,7 +1503,8 @@ function enterNode(node) {
         // member built, kept, and can never use. The shape check belongs at the
         // door they typed at.
         // ⭐⭐ E106 — or a ticker of the formula data vocabulary (`COT:ES:COMM`, `CBOE:VVIX`): generated, never typed
-        if (!TICKER_SHAPE.test(ticker.value) && !Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, ticker.value)
+        // ⭐⭐ (2026-11-30) and one of those read for another symbol (`EV-FRA-D0@NVDA`, `formulaDataReadOf`)
+        if (!TICKER_SHAPE.test(ticker.value) && !isFormulaDataRead(ticker.value)
           && !MEMBER_SERIES_TICKER.test(ticker.value)) {
           return refuse('canonicalise:symbol')
         }

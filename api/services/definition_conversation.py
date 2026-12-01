@@ -141,12 +141,48 @@ FORMULA_DATA_READS_PATH = (PATCH_SCHEMA_PATH.parent.parent.parent / "engine" / "
 
 @functools.lru_cache(maxsize=1)
 def formula_data_reads() -> Dict[str, Dict[str, Any]]:
-    """``{ticker: entry}`` of the formula data vocabulary, read once."""
-    out: Dict[str, Dict[str, Any]] = {}
+    """``{ticker: entry}`` of the formula data vocabulary, read once. ⭐⭐ (2026-11-30) It also answers a read of another
+    symbol (``EV-FRA-D0@NVDA``) for an entry marked ``otherSymbol`` (``formula_data_symbol.DataReads``)."""
+    from api.services.formula_data_symbol import DataReads
+    out: Dict[str, Dict[str, Any]] = DataReads()
     # ⭐ Unit 2: and UCT's own breadth / regime / sentiment series (``formula_data_reads_uct``), on the bars path
     for path in (FORMULA_DATA_READS_PATH, FORMULA_DATA_READS_PATH.with_name("formulaDataReadsUct.json")):
         out.update({r["ticker"]: r for r in json.loads(path.read_text(encoding="utf-8")).get("reads") or []})
     return out
+
+
+def other_symbol_read_refusal(value: Any) -> Optional[str]:
+    """⭐⭐ (2026-11-30) Why a ``<read>@<SYMBOL>`` spelling of a vocabulary read is NOT served for another symbol (a clause
+    the member reads), or None (not such a spelling, or one the vocabulary serves: ``otherSymbol``). The words follow
+    ``pineFinancial.js::financialStaticRefusal``'s, from the catalog's own field."""
+    from api.services.formula_data_symbol import split
+    parts = split(value) if isinstance(value, str) else None
+    data = formula_data_reads()
+    if parts is None or value in data:
+        return None
+    base = dict.get(data, parts[0])
+    if not isinstance(base, dict):
+        return None
+    from api.services import pine_data_catalog as cat
+    spec = (((cat.families().get("financial") or {}).get("fields") or {}).get(base.get("field")) or {}) \
+        if base.get("family") == "financial" else {}
+    if spec.get("derive") == "gap":
+        why = ("it is measured on the daily bars of the symbol it is about, and a formula on this chart holds only this "
+               "chart's bars")
+    elif spec.get("current"):
+        why = "it is a current level, served for the chart's own symbol only"
+    else:
+        why = ("UCT serves another symbol's earnings reports (the reported EPS, its estimate and the days since each "
+               "report), not its other data")
+    return f"{base.get('words', parts[0]).split(' (')[0]} of another symbol ({parts[1]}) is not served: {why}"
+
+
+def other_symbol_reads_pattern() -> str:
+    """⭐⭐ (2026-11-30) The spellings of a data read of ANOTHER symbol (``EV-FRA-D0@NVDA``): every vocabulary read marked
+    ``otherSymbol`` (generated), then ``@`` and a US listing. Derived, never listed."""
+    from api.services.formula_data_symbol import SYMBOL_RE
+    bases = sorted(t for t, r in dict.items(formula_data_reads()) if r.get("otherSymbol") is True)
+    return "^(?:" + "|".join(re.escape(t) for t in bases) + ")@" + SYMBOL_RE + "$" if bases else "^(?!)$"
 
 
 def macro_data_reads() -> List[Dict[str, Any]]:
@@ -219,6 +255,8 @@ def _scope_defs() -> Dict[str, Any]:
         # ⭐⭐ (2026-11-30) or one of the member's own journal series (G14, `member_own_data.door_reads`)
         "sym": wrapper("sym", {"anyOf": [{"type": "string", "pattern": cc["tickerPattern"]},
                                          {"type": "string", "enum": sorted(formula_data_reads())},
+                                         # ⭐⭐ (2026-11-30) or one of those read for another symbol (`otherSymbol`)
+                                         {"type": "string", "pattern": other_symbol_reads_pattern()},
                                          {"type": "string", "enum": member_own_data.door_tickers()},
                                          {"type": "string", "pattern": member_own_data.AVG_R_SETUP_TICKER_RE.pattern},
                                          {"type": "string", "pattern": member_own_data.WL_LIST_TICKER_RE.pattern}]}),
@@ -511,6 +549,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
         "the assistant read UCT data that is not served on this chart's timeframe, so nothing was offered to apply"),
     "envelope:data-field": (
         "the assistant read a UCT data series as something other than its value, so nothing was offered to apply"),
+    # ⭐⭐ (2026-11-30) a data read of another symbol UCT does not serve that way (`EV-FRG-D0@NVDA`)
+    "envelope:data-read-symbol": (
+        "the assistant read UCT data of another symbol that UCT serves for the chart's own symbol only, so nothing was "
+        "offered to apply"),
     "envelope:data-read-current": (
         "the assistant asked for the past values of a level UCT serves as the current level only, so nothing was "
         "offered to apply"),
@@ -2202,7 +2244,13 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
         if weight > 0:
             scored.append((-weight, r["ticker"], r))
     scored.sort(key=lambda x: (x[0], x[1]))
-    here = [{"ticker": r["ticker"], "means": r["means"]} for _, _, r in scored[:DATA_READS_PER_TURN]]
+    # ⭐⭐ (2026-11-30) a read the vocabulary serves for another symbol says how it is spelled for one (derived: its
+    # `otherSymbol`), so "NVDA's last reported EPS" on another chart is `sym('EV-FRA-D0@NVDA', close)`
+    data = formula_data_reads()
+    here = [{"ticker": r["ticker"], "means": r["means"],
+             **({"for_another_symbol": f"{r['ticker']}@<SYMBOL> reads that symbol's (e.g. {r['ticker']}@NVDA)"}
+                if (data.get(r["ticker"]) or {}).get("otherSymbol") is True else {})}
+            for _, _, r in scored[:DATA_READS_PER_TURN]]
     out: Dict[str, Any] = {"data_families": _data_families(every)}
     if where:
         out["data_reads_where"] = where
@@ -4715,9 +4763,20 @@ def _unscoped(tree: Any) -> Any:
 def scope_tickers(trees: List[Tuple[str, Any]]) -> List[str]:
     """Every distinct ticker the trees read through ``sym`` (uppercased, sorted)."""
     # ⭐⭐ E106 -- a data read (`formula_data_reads`) is no symbol: never counted, never an "unasked" ticker
+    # ⭐⭐ (2026-11-30) ...but a data read of ANOTHER symbol (`EV-FRA-D0@NVDA`) reads that symbol: it is counted as it, so
+    # the substitution backstop asks whether the member named NVDA
+    from api.services.formula_data_symbol import other_symbol_of
     data = formula_data_reads()
-    return sorted({str(n.get("value")).strip().upper() for _, t in trees for n in _walk(t)
-                   if n.get("type") == "sym" and isinstance(n.get("value"), str) and n.get("value") not in data})
+    out = set()
+    for _, t in trees:
+        for n in _walk(t):
+            if n.get("type") != "sym" or not isinstance(n.get("value"), str):
+                continue
+            if n["value"] not in data:
+                out.add(n["value"].strip().upper())
+            elif other_symbol_of(n["value"], data):
+                out.add(other_symbol_of(n["value"], data))
+    return sorted(out)
 
 
 _VIEW_SYM_TEXT = re.compile(r"""sym\(\s*['"]([A-Za-z0-9.\-]{1,12})['"]""")
@@ -4793,6 +4852,12 @@ def _check_scopes(where: str, tree: Any) -> None:
                 raise _Refused("envelope:data-field", f"{where}: sym {value} reads {child.get('name')!r}",
                                member=f"it reads {what} as something other than its value")
             continue
+        refused_other = other_symbol_read_refusal(value) if kind == "sym" else None
+        if refused_other:
+            # ⭐⭐ (2026-11-30) a read of another symbol (`<read>@<SYMBOL>`) of a read the vocabulary does not serve that
+            # way: refused BY NAME, with why, so the repair can drop it (the browser's twin: `pineFinancial.js::
+            # financialStaticRefusal`, `other-symbol:financial-symbol`)
+            raise _Refused("envelope:data-read-symbol", f"{where}: sym {value}: {refused_other}", member=refused_other)
         if kind == "sym":
             if not isinstance(value, str) or not _ticker_re().match(value):
                 raise _Refused("schema:name", f"{where}: {value!r} is not a ticker spelling")

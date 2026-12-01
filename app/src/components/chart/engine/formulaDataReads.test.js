@@ -15,7 +15,7 @@ import CATALOG from './pineDataCatalog.json'
 import COMMITTED from './ast/formulaDataReads.json'
 import COMMITTED_UCT from './ast/formulaDataReadsUct.json'
 import { EVENT_FIELDS } from './pineEvents.js'
-import { FINANCIAL_TIMEFRAMES, financialReadOf } from './pineFinancial.js'
+import { FINANCIAL_TIMEFRAMES, financialReadOf, financialOtherSymbolServed } from './pineFinancial.js'
 import { BREADTH_SPELLINGS, BREADTH_DAILY_WITNESS } from './pineBreadth.js'
 import { eventRowOf, eventRowServes } from './otherSymbols.js'
 import { FORMULA_DATA_READS } from './ast/parse.js'
@@ -93,13 +93,15 @@ export function deriveFormulaDataReads() {
       // on daily charts only), as the latest report and as each of `reportLag` reports before it
       const charts = Array.isArray(spec.charts) ? [...spec.charts] : [...FINANCIAL_TIMEFRAMES]
       if (spec.reportLag) {
+        // ⭐⭐ (2026-11-30) and readable for ANOTHER symbol (`EV-FRA-D0@NVDA`) where `financialOtherSymbolServed` says so
+        const other = financialOtherSymbolServed(spec) ? { otherSymbol: true } : {}
         reads.push({ ticker, family: 'financial', field: id, period, venue: '@event',
-          words: `${FIN_WORDS[id] || id}, for the latest earnings report (${said})`, charts })
+          words: `${FIN_WORDS[id] || id}, for the latest earnings report (${said})`, charts, ...other })
         for (let k = 1; k <= spec.reportLag; k += 1) {
           const back = `EV-F${spec.code}-DB${k}`
           if (!financialReadOf(back) || financialReadOf(back).refused) continue
           reads.push({ ticker: back, family: 'financial', field: id, period, venue: '@event',
-            words: `${FIN_WORDS[id] || id}, for ${REPORT_BACK(k)} (${said})`, charts })
+            words: `${FIN_WORDS[id] || id}, for ${REPORT_BACK(k)} (${said})`, charts, ...other })
         }
         continue
       }
