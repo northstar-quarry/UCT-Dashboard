@@ -30170,6 +30170,41 @@
    "reused": [
     "SPY"
    ]
+  },
+  {
+   "id": "cloud/46730459185-1/ACT-score-owner-ab",
+   "at": "2026-12-01T19:54:21+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LCII",
+    "ANET",
+    "PCRX",
+    "PEG",
+    "RGLD",
+    "ALX",
+    "NMRA",
+    "BRCB",
+    "CNXN",
+    "BCO",
+    "ULTA",
+    "TFC",
+    "NRIX"
+   ],
+   "reused": [
+    "LCII",
+    "ANET",
+    "PCRX",
+    "PEG",
+    "RGLD",
+    "ALX",
+    "NMRA",
+    "BRCB",
+    "CNXN",
+    "BCO",
+    "ULTA",
+    "TFC",
+    "NRIX"
+   ]
   }
  ]
 }
