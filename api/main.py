@@ -13,6 +13,9 @@ from zoneinfo import ZoneInfo
 # Redact at record creation, by parameter NAME, before any handler sees it.
 from api.services.log_redaction import install as _install_log_redaction
 _install_log_redaction()
+# The default JSON answer is encoded by orjson, not jsonable_encoder on the event loop (api/services/fast_json_response.py).
+from api.services import fast_json_response as _fast_json_response
+_fast_json_response.install()
 
 # ⛔ The front-door service runs this same image. If its own start command is ever not
 # applied, the default command would boot THIS module there: a second copy of the whole
