@@ -51,8 +51,7 @@ import { hasSomethingToSend } from './sendConversation'
 import SettingsFields from './SettingsFields'
 import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
 import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
-import { attachConversation } from '../conversationSave'
-import { saveUserDefinition } from '../../../../hooks/useUserDefinitions'
+import { attachConversation, storeScriptDefinition } from '../conversationSave'
 import { plainText, plainLines, plainSetting, flipWords, numberSwap, friendlyRefusal, consolidatedNotes, splitDoesNot, looksLikeScript } from './plainWords'
 import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
 import { ruleChips, formulaLines } from './ruleChips'
@@ -516,11 +515,10 @@ export default function IndicatorStudio({
   const addStandIn = useCallback(async (definition) => {
     if (!definition || saving) return
     setStandInProblem(null)
-    const res = await saveUserDefinition(definition, null)
+    // the one definition writer, through the conversation save door (never a write of its own here)
+    const res = await storeScriptDefinition(definition)
     if (!res || !res.ok) { setStandInProblem('It could not be saved just now, so nothing was added. Try again in a moment.'); return }
-    const row = res.row || {}
-    const storedDoc = { ...definition, id: row.def_id || definition.id, ...(Number.isInteger(row.version) ? { version: row.version } : {}),
-      compute: { ...definition.compute, ...(Number.isInteger(row.rev) ? { rev: row.rev } : {}) } }
+    const storedDoc = res.storedDoc
     clearPreview()
     let attached
     try {
