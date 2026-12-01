@@ -121,8 +121,9 @@ def _market_last_sealed(cli, tf: str) -> str:
 
 
 #: The history URL's revision, the same as the chart's (`app/src/data/barStore/network.js::HISTORY_URL_REV`): the sweep
-#: must warm the very URL members ask for (tests/test_history_url_rev_parity.py).
-URL_REV = "2"
+#: must warm the very URL members ask for (tests/test_history_url_rev_parity.py). "3" (2026-12-01): the worker's raw-row
+#: answers for rebuilt tickers (`bars_rebuild.WORKER_FIX_EPOCH`).
+URL_REV = "3"
 
 
 def prewarm_pass() -> dict:

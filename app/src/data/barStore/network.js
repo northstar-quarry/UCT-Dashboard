@@ -204,8 +204,10 @@ export function barsUrl(key, { bars, since = null, to = null, session = 'rth' } 
 /** ⭐ (2026-11-29) THE HISTORY URL'S REVISION: a sealed answer is `immutable` for a year under its URL, so a serve-time
  *  rule that changes old rows (`api/services/bars_fillers.py`: no-trade days dropped) reaches no browser or edge copy
  *  until the URL changes. Raise it with such a rule, in BOTH builders (`api/services/history_prewarm.py::URL_REV`;
- *  `tests/test_history_url_rev_parity.py` holds them equal). The server ignores the parameter. */
-export const HISTORY_URL_REV = '2'
+ *  `tests/test_history_url_rev_parity.py` holds them equal). The server ignores the parameter.
+ *  '3' (2026-12-01): the worker served the STORED rows of rebuilt tickers as immutable until it loaded the rebuilt
+ *  history (`api/services/bars_rebuild.py::WORKER_FIX_EPOCH`). */
+export const HISTORY_URL_REV = '3'
 export function barsHistoryUrl(sym, tf, sealedDate = '') {
   return `/api/bars-history/${encodeURIComponent(sym)}?tf=${tf}&bars=${fullBarsFor(tf)}${sealedDate ? `&d=${sealedDate}` : ''}&r=${HISTORY_URL_REV}`
 }

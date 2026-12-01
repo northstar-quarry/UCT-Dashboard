@@ -41,7 +41,7 @@ const state = {
   lateTarget: null,    // the closed row a late event is appending to (this tick only)
   seq: 0,
 }
-const freshTargetChecks = () => ({ calls: 0, judged: 0, ok: 0, decline: 0, failed: 0, uncoveredWrite: 0, T1: {}, T2: {}, T3: {}, byPath: {}, items: 0, itemsRejected: 0 })
+const freshTargetChecks = () => ({ calls: 0, judged: 0, ok: 0, decline: 0, failed: 0, uncoveredWrite: 0, T1: {}, T2: {}, T3: {}, byPath: {}, items: 0, itemsRejected: 0, readerItems: 0, readerItemsRejected: 0 })
 state.targetChecks = freshTargetChecks()
 const copyChecks = (t) => ({ ...t, T1: { ...t.T1 }, T2: { ...t.T2 }, T3: { ...t.T3 }, byPath: { ...t.byPath } })
 const priv = new WeakMap()      // row → { current, executing, auto, entered, stopped, evidence, sig, side, t0, us }
@@ -585,6 +585,8 @@ const live = {
     // drive T1 / T2 / T3 and the verdict, and are NEVER added to the row — its step set stays the one the request itself declared
     // (PR3's accounting reads those). A derived write clause no plan op landed on is counted, content-free.
     tc.uncoveredWrite += Number(res.uncoveredWrite) || 0
+    if (res.reader === 'used') tc.readerItems += 1                       // (fix A) the instant reader's own per-clause items
+    else if (res.reader === 'rejected') tc.readerItemsRejected += 1
     for (const [sid, targets] of res.targets || []) live.annotate(sid, { targets: Array.isArray(targets) ? targets.map(rowTarget) : targets })
     const h = res.hits || {}
     if (res.judged) tc.judged += 1

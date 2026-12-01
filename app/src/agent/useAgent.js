@@ -61,6 +61,7 @@ import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds }
 import './ledger/targetCheck'
 import './ledger/items'
 import { inheritStep } from './ledger/inherit'
+import { readerItems } from './ledger/stepTargets'   // fix A: the instant reader's own per-clause items (pre-execution)
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, withStepParents } from './ledger/accountingRun.js'
 import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
@@ -2607,7 +2608,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   const instantGateRef = useRef(null)
   // (`ticker: false`: one step of a whole reading at run time — the target-ticker check ran over EVERY part's ops before it began;
   // a single step never writes every ticker the message names)
-  instantGateRef.current = async (ops, typed, { landed = null, subjectAt, ticker = true, tickerOps = null } = {}) => {
+  instantGateRef.current = async (ops, typed, { landed = null, subjectAt, ticker = true, tickerOps = null, items = null, itemStep = null } = {}) => {
     try {
       // (`tickerOps`: the ops the target-ticker check reads — every part of a whole reading, a chart it creates included)
       const tops = tickerOps || ops
@@ -2658,7 +2659,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
       // M1 PR2a: the per-step check on an instant path would DECLINE (never ask); shadow: counted only
       // (AUDIT F2) under `on`, a step-target decline declines the instant reading (the message goes to the model, as v1 sends it)
-      if (rails.steps(ops, { instant: true, path: 'fast', disposition: 'apply' })?.decline) return 'step-target'
+      // (fix A) `items`: the reader's own per-clause items of this reading (readerItems, built before anything runs); `itemStep`:
+      // the one clause about to run (runCompound's gate) — never items made from what was written
+      if (rails.steps(ops, { instant: true, path: 'fast', disposition: 'apply', ...(items ? { readerItems: items, readerStep: itemStep } : {}) })?.decline) return 'step-target'
       return null
     } catch { return 'failed' }                                          // ⛔ fail closed: an unread gate never writes instantly
   }
@@ -2773,7 +2776,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (r.ops.length > MAX_STEP_OPS) { stop(i, `that step would make ${r.ops.length} changes, and UCT makes at most ${MAX_STEP_OPS} in one step`); return }
       if (whole && gate) {
         for (const c of chartsWrittenOn(host, r.ops)) wroteCharts.add(c)
-        const why = await gate(r.ops, wroteCharts)
+        const why = await gate(r.ops, wroteCharts, i)
         if (why) { mark('nlm1:target-gate', `step${i}:${why}`); return await fallBack() }
       }
       if (r.pick) memoryRef.current.notePick(r.pick)
@@ -2947,6 +2950,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           // ⛔ G1/G2: …and only when the gate takes it — every part of it read now (the same reader the run uses), their ops gated on
           // the TYPED words together; a reading of steps also never lands on a chart those words (or their click) do not name
           const subjectAt = chartSubjectOf(memoryRef.current, host)
+          let itemSpans = null                     // fix A: the reader's clause spans in the typed words (the run-time gate reuses them)
           if (rw) {
             const parts = rw.steps?.length > 1 ? rw.steps : [rw.text]
             // (AUDIT sweep 11-24) a LATER part is judged now only when it reads the same now as when it runs: it names its own chart
@@ -2957,8 +2961,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             const readsNow = (x, i) => i === 0 || !!sel0 || wordsNameASet(x) || chartsNamedBy(changeWordsOf(x), live0, sel0).size > 0
             const read = parts.map((x) => { try { return readStepRef.current({ kind: 'fast', text: x }, null)?.ops || [] } catch { return [] } })
             const ops = read.flatMap((o, i) => (readsNow(parts[i], i) ? o : []))
+            // ⭐ fix A (AUDIT-1 conditions, 11-30): the reader's OWN per-clause items — each clause's span in the typed words and the
+            // ops the reader decided for THAT clause (`read[i]`, above: nothing has run yet). The step check judges each clause's writes
+            // against its own grounded charts (a crossed reading is caught); a reading of 2+ clauses writing 2+ charts is no longer one
+            // unplaceable whole step (T3). Never made from what was written. A part judged at run time carries no ops here.
+            const items = parts.length > 1 ? readerItems(typedWords, parts, read.map((o, i) => (readsNow(parts[i], i) ? o : [])), { live: live0, sel: sel0 }) : null
+            itemSpans = items ? items.map(it => it.span) : null
             // (the target-ticker check reads EVERY part: a ticker the words name may be what a later part creates or sets)
-            const why = await instantGateRef.current(ops, typedWords, { landed: parts.length > 1 ? chartsWrittenOn(host, ops) : null, subjectAt, tickerOps: read.flat() })
+            const why = await instantGateRef.current(ops, typedWords, { landed: parts.length > 1 ? chartsWrittenOn(host, ops) : null, subjectAt, tickerOps: read.flat(), items })
             // (AUDIT R1) a reading the gate declines is declined WHOLE: no other NLM-1 reading of the same words runs instead (a
             // follow-up over a part of them would drop the rest silently) — the message goes on as v1 sends it
             if (why) { mark('nlm1:rewrite-declined', `${rw.rule}:gate:${why}`); rw = null; nlm1FellBack = true }
@@ -2971,7 +2981,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             referentsRef.current.noteState(memoryRef.current.currentTurn(), snapshotOf(host))
             referentsRef.current.note(memoryRef.current.currentTurn(), rw.steps[rw.steps.length - 1])
             const ran = await runCompoundRef.current?.(rw.steps.map(x => ({ kind: 'fast', text: x })), { member: text, voice, whole: true,
-              gate: (ops, landed) => instantGateRef.current(ops, typedWords, { landed, subjectAt, ticker: false }) })
+              // (fix A) step i's own item: its clause span + the ops the reader read for it right before it runs (its siblings: spans only)
+              gate: (ops, landed, i) => instantGateRef.current(ops, typedWords, { landed, subjectAt, ticker: false,
+                ...(itemSpans && Number.isInteger(i) && itemSpans.length === rw.steps.length ? { items: itemSpans.map((span, k) => ({ span, ops: k === i ? ops : [] })), itemStep: i } : {}) }) })
             if (!ran?.fallback) return ran
             // a step did not go through after all (anything run was taken back): the member's ORIGINAL message, as v1 sends
             // it — never through the NLM-1 mechanisms again (#806 LOW-2); the taken-back request is no referent

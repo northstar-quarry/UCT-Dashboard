@@ -47,6 +47,11 @@ MANIFEST_KEY = PREFIX + "manifest.json"
 #: Added to a rebuilt series' served history_rev, once per manifest version (a different scale from
 #: bars_identity's, so the two epochs never cancel or collide).
 EPOCH_STEP = 10_000_000
+#: ⭐ (2026-12-01) added ONCE to every rebuilt series' epoch: the worker (web's /api/bars-history origin) served the
+#: STORED rows of rebuilt tickers until it loaded the rebuild (DHR 2023-01-05 = 37.1524 against 226.236), and a
+#: browser keeps a history it holds until `history_rev` rises. Below EPOCH_STEP, so retiring a ticker (its rev rises
+#: by at least one) still raises its epoch. Never lower it. Rail: tests/test_rebuilt_history_refetch.py.
+WORKER_FIX_EPOCH = 5_000_000
 #: One manifest read per interval (a few hundred bytes); series are fetched only when new. A widened or
 #: narrowed rollout reaches every pod within this, with no deploy.
 SYNC_EVERY_S = 15 * 60
@@ -141,6 +146,10 @@ def sync(client=None, bucket: Optional[str] = None) -> dict:
         _write_atomic(local_dir() / "manifest.json", json.dumps(m).encode("utf-8"))
         _set_manifest(m)
         out.update(ok=True, version=version, symbols=len(syms))
+        # one line per successful sync (a success used to log nothing, so a boot that was still downloading read like
+        # one that never started: 2026-12-01 on the worker)
+        _log.info("[bars-rebuild] synced v%s: fetched=%d removed=%d symbols=%d", version, out["fetched"],
+                  out["removed"], len(syms))
     except Exception as e:  # noqa: BLE001 - a failed sync keeps serving what is on the volume
         out["reason"] = f"{type(e).__name__}: {e}"
         _log.warning("[bars-rebuild] sync failed: %s", out["reason"])
@@ -155,9 +164,13 @@ def start_background_sync() -> None:
     load_local()
 
     def _loop():
+        t0 = time.monotonic()
+        first = sync()
+        _log.info("[bars-rebuild] first sync done in %.1f s (%s)", time.monotonic() - t0,
+                  "ok" if first.get("ok") else first.get("reason"))
         while True:
-            sync()
             time.sleep(SYNC_EVERY_S)
+            sync()
 
     _thread = threading.Thread(target=_cpu_pin.bg(_loop), name="bars-rebuild-sync", daemon=True)
     _thread.start()
@@ -269,7 +282,7 @@ def history_epoch(ticker: str, tf: str) -> int:
     # must not label them with the newer history (a browser would keep them as the new history).
     if series(ticker) is None:
         return 0
-    return _rev(sym) * EPOCH_STEP
+    return _rev(sym) * EPOCH_STEP + WORKER_FIX_EPOCH
 
 
 def status() -> dict:
