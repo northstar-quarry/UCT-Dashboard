@@ -28510,6 +28510,41 @@
     "BNAI",
     "ERJ"
    ]
+  },
+  {
+   "id": "cloud/46613231501-1/ACT-score-m9",
+   "at": "2026-12-01T09:09:12+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EXE",
+    "MZTI",
+    "TDAY",
+    "TTAM",
+    "GIX",
+    "HTB",
+    "TMQ",
+    "FBK",
+    "VALN",
+    "ATI",
+    "CSAN",
+    "BNAI",
+    "TME"
+   ],
+   "reused": [
+    "EXE",
+    "MZTI",
+    "TDAY",
+    "TTAM",
+    "GIX",
+    "HTB",
+    "TMQ",
+    "FBK",
+    "VALN",
+    "ATI",
+    "CSAN",
+    "BNAI",
+    "TME"
+   ]
   }
  ]
 }
