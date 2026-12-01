@@ -110,6 +110,11 @@ def main():
         out.append(f"{n} requests over {round((t1 - t0) / 1000)} s ({round(n / max(1, (t1 - t0) / 1000), 1)} req/s); 5xx+errors {e5} ({round(100 * e5 / max(1, n), 2)}%), 429 {e429} ({round(100 * e429 / max(1, n), 2)}%)")
         isdata = lambda ep: bool(re.match(r'^(bars|hist|stream|poll:bars-tail)', str(ep or '')))  # noqa: E731 (loadgen's isData)
         out.append(f"data path (bars, hist, stream connects) p95 {q([r.get('ms') for r in rs if isdata(r.get('ep'))], .95)} ms; web p95 {q([r.get('ms') for r in rs if not isdata(r.get('ep'))], .95)} ms")
+        # the join burst (a member's first 30 s: j = 1) apart from steady state
+        for lab, jj in (('steady', 0), ('joining', 1)):
+            sub = [r for r in rs if (r.get('j') or 0) == jj]
+            if sub:
+                out.append(f"  {lab}: {len(sub)} requests; data p95 {q([r.get('ms') for r in sub if isdata(r.get('ep'))], .95)} ms; web p50 {q([r.get('ms') for r in sub if not isdata(r.get('ep'))], .5)} p95 {q([r.get('ms') for r in sub if not isdata(r.get('ep'))], .95)} ms")
         out.append('')
         out.append('| endpoint | n | p50 | p95 | p99 | server p95 | 5xx/err | 429 | statuses |')
         out.append('|---|---|---|---|---|---|---|---|---|')

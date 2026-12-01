@@ -21,6 +21,8 @@
 // (10 s windows), abort.json when it aborted.
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { dirname, join } from 'node:path'
 
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith(`--${k}=`)); return a ? a.slice(k.length + 3) : d }
 const BASE = arg('base', 'https://uctintelligence.com')
@@ -29,7 +31,24 @@ const STEPS = arg('steps', '50,150,300,500').split(',').map(Number)
 const STEP_MS = Number(arg('step-s', '300')) * 1000
 const SHARDS = Number(arg('shards', '1')), SHARD = Number(arg('shard', '0'))
 const OUT = arg('out', 'out'); mkdirSync(OUT, { recursive: true })
-const UNIVERSE = JSON.parse(readFileSync(arg('universe', 'cap_universe.json'), 'utf8')).filter((s) => /^[A-Z][A-Z.\-]{0,5}$/.test(s))
+const BROAD = JSON.parse(readFileSync(arg('universe', 'cap_universe.json'), 'utf8')).filter((s) => /^[A-Z][A-Z.\-]{0,5}$/.test(s))
+// --names=broad (each member's 30-name watchlist from the whole cap universe, 3,639 names: mostly cache misses) or popular
+// (the lead, 2026-12-01: real members cluster) the top ~200: the leader universe, then the prebuilt ETFs, then the prebuilt
+// lists, in order, deduplicated (api/data beside the universe file)
+const NAMES = arg('names', 'broad')
+function popularNames() {
+  const dir = dirname(arg('universe', 'cap_universe.json'))
+  const walk = (o, acc) => { if (typeof o === 'string') { if (/^[A-Z][A-Z.]{0,5}$/.test(o)) acc.push(o) } else if (Array.isArray(o)) o.forEach((v) => walk(v, acc)); else if (o && typeof o === 'object') Object.values(o).forEach((v) => walk(v, acc)); return acc }
+  const lead = JSON.parse(readFileSync(join(dir, 'leader_universe.json'), 'utf8')).tickers || []
+  const etf = walk(JSON.parse(readFileSync(join(dir, 'prebuilt_etfs.json'), 'utf8')), [])
+  const lists = walk(JSON.parse(readFileSync(join(dir, 'prebuilt_lists.json'), 'utf8')), [])
+  return [...new Set([...lead, ...etf, ...lists])].slice(0, 200)
+}
+const UNIVERSE = NAMES === 'popular' ? popularNames() : BROAD
+// --join-s (120): a step's new members join spread over its first N s (not all at once); every request carries `j` = 1 while
+// its member is in its first 30 s (the join burst: boot reads + the first flip), so the report splits join from steady state
+const JOIN_S = Number(arg('join-s', '120'))
+const als = new AsyncLocalStorage()
 const SEED = Number(arg('seed', '1')) * 7919 + SHARD * 104729
 const DRY = arg('dry', '') === '1'
 // --profile: 'member' (bursts of a flip every 3-6 s for 30-90 s, watching 60-180 s: ~1.5 req/s a member, dry run
@@ -83,7 +102,8 @@ const cfBlock = (status, ctype, text) => status === 403 || status === 1010 || st
 // one GET: the endpoint class (for the tables), timing to headers and to the end, the server's own timing and edge route
 async function get(acct, path, ep, { stream = false, signal } = {}) {
   const t0 = performance.now(), wall = Date.now()
-  const rec = { t: wall, step: curStep, ep, st: null, ttfb: null, ms: null, srv: null, edge: null, err: null }
+  const me = als.getStore()
+  const rec = { t: wall, step: curStep, ep, st: null, ttfb: null, ms: null, srv: null, edge: null, err: null, j: me && me.joined && wall - me.joined < 30000 ? 1 : 0 }
   try {
     const go = () => fetch(BASE + path, { headers: { 'user-agent': UA, accept: stream ? 'text/event-stream' : 'application/json, */*', cookie: cookieFor(acct.jar, path.split('?')[0]) }, signal, redirect: 'manual' })
     let res
@@ -212,6 +232,7 @@ function resubscribeBars(m) {
 }
 async function member(id, acct, startAt) {
   await sleep(Math.max(0, startAt - Date.now()))
+  const store = als.getStore(); if (store) store.joined = Date.now()
   if (aborting || Date.now() >= END) return
   const tfA = pick(['1', '1', '1', '1', '5', '5', '5', '15', '15', 'D', 'D']) // ~40/25/15/20 by weight with D x2 of 11
   const tfB = pick(['5', '15', '60'].filter((x) => x !== tfA))
@@ -269,7 +290,7 @@ function windowTick() {
 }
 
 async function main() {
-  console.log(`shard ${SHARD}/${SHARDS}: ${accounts.length} account(s), start ${new Date(START).toISOString()}, steps ${STEPS.join('>')} x ${STEP_MS / 1000}s, profile ${PROFILE}, base ${BASE}${DRY ? ' (dry)' : ''}`)
+  console.log(`shard ${SHARD}/${SHARDS}: ${accounts.length} account(s), start ${new Date(START).toISOString()}, steps ${STEPS.join('>')} x ${STEP_MS / 1000}s, profile ${PROFILE}, names ${NAMES} (${UNIVERSE.length}), join over ${JOIN_S}s, base ${BASE}${DRY ? ' (dry)' : ''}`)
   await sleep(Math.max(0, START - 60000 - Date.now()))
   for (const a of accounts) await login(a)
   console.log('signed in')
@@ -283,7 +304,7 @@ async function main() {
     if (aborting) break
     curStep = s
     const want = perShard(STEPS[s])
-    for (; made < want; made++) members.push(member(`${SHARD}.${made}`, accounts[made % accounts.length], at + between(0, 30000)))
+    for (; made < want; made++) { const id = `${SHARD}.${made}`, ac = accounts[made % accounts.length], at2 = at + between(0, JOIN_S * 1000); members.push(als.run({ id, joined: null }, () => member(id, ac, at2))) }
     console.log(`${new Date().toISOString()} step ${s}: ${want} members on this shard (${STEPS[s]} in all)`)
   }
   while (!aborting && Date.now() < END) await sleep(1000)
