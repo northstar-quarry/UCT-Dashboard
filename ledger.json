@@ -29754,6 +29754,41 @@
     "ENIC",
     "MAKO"
    ]
+  },
+  {
+   "id": "cloud/46682399029-1/ACT-score-owner-ab",
+   "at": "2026-12-01T16:10:05+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FNV",
+    "PHVS",
+    "BHF",
+    "RSI",
+    "EE",
+    "FRPH",
+    "CIG",
+    "MSIF",
+    "WFG",
+    "MU",
+    "MSM",
+    "FET",
+    "EPAM"
+   ],
+   "reused": [
+    "FNV",
+    "PHVS",
+    "BHF",
+    "RSI",
+    "EE",
+    "FRPH",
+    "CIG",
+    "MSIF",
+    "WFG",
+    "MU",
+    "MSM",
+    "FET",
+    "EPAM"
+   ]
   }
  ]
 }
