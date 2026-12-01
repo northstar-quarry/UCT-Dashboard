@@ -19,8 +19,8 @@ through the store's own derivation and the door's ``build_fields``: nothing re-i
      older quarter (the 16:42 ET 10-K lands the NEXT session).
   3. THE ALERT LANE IS THIS COLUMN: ``alert_user_series`` admits the read, evaluates the same column on the store's
      ``YYYYMMDD`` bars, and an alert on EPS growth fires from the bar the filing made it true (and not the bar before).
-  4. THE REFUSALS ARE THE CHART'S, BY NAME: a sweep (scans, screen backtests) still refuses a per-symbol document; a
-     weekly chart is refused here; a company with no filings, a withheld per-share figure, a document still gathering
+  4. THE REFUSALS ARE THE CHART'S, BY NAME: a sweep (scans, screen backtests) reads filings per symbol from the copy
+     UCT holds (tests/test_sweep_reads_everything.py); a weekly chart is refused here; a company with no filings, a withheld per-share figure, a document still gathering
      each answer nothing, never a number.
 """
 from __future__ import annotations
@@ -274,15 +274,19 @@ def test_an_alert_on_eps_growth_fires_from_the_filing_that_made_it_true(door, mo
 
 # ═══ 4. the refusals are the chart's, by name ═══════════════════════════════════════════════════════════════════════
 
-def test_a_sweep_and_another_timeframe_refuse_a_filing_read_by_name():
+def test_a_sweep_admits_a_filing_read_and_another_timeframe_refuses_it_by_name():
+    """⭐⭐ (2026-11-30) a sweep reads a company's filings per symbol (``SweepSupply``, tests/test_sweep_reads_everything.py);
+    a symbol's daily options document stays refused in a sweep, and a weekly chart refuses both."""
     for t in ("EV-FED-Q0", "EV-FED-QB4", "EV-FRV-QB7", "EV-FED-Y0", "EV-FED-YB1", "EV-FED-T0"):
         assert fds.is_server_read(t), t
         assert fds.lane_refusal(t, "D") is None, t
-        assert fds.lane_refusal(t, "D", sweep=True)[0] == fds.SWEEP, t
+        assert fds.lane_refusal(t, "D", sweep=True) is None, t
+        assert fds.per_symbol_sweep_kind(t) == "filings", t
         assert fds.lane_refusal(t, "W")[0] == fds.TIMEFRAME, t
     from api.services import scan_definition
-    why = scan_definition.formula_data_sweep_refusal(_sym("EV-FED-QB4"))
-    assert why and "EV-FED-QB4" in why
+    assert scan_definition.formula_data_sweep_refusal(_sym("EV-FED-QB4")) is None
+    why = scan_definition.formula_data_sweep_refusal(_sym("EV-FIV-D0"))
+    assert why and "EV-FIV-D0" in why
     # the gaps-on spelling, a refused id, a period the field is not served for: not reads the server supplies
     assert fds.financial_read_of("EV-FED-Q1") is None and fds.financial_read_of("EV-FEQ-YB1") is None
     assert fds.financial_read_of("EV-FED-QB4") == {"field": "EARNINGS_PER_SHARE_DILUTED", "period": "FQ", "gaps": False,
