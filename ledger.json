@@ -30415,6 +30415,41 @@
     "PSIX",
     "COLM"
    ]
+  },
+  {
+   "id": "cloud/46754062783-1/ACT-score-owner-ab",
+   "at": "2026-12-01T22:01:26+00:00",
+   "source": "cloud",
+   "tickers": [
+    "UGP",
+    "VYX",
+    "COF",
+    "TDAY",
+    "APC",
+    "ADNT",
+    "DDL",
+    "TLNC",
+    "FCNCA",
+    "ATMU",
+    "ANGX",
+    "ZIM",
+    "LWLG"
+   ],
+   "reused": [
+    "UGP",
+    "VYX",
+    "COF",
+    "TDAY",
+    "APC",
+    "ADNT",
+    "DDL",
+    "TLNC",
+    "FCNCA",
+    "ATMU",
+    "ANGX",
+    "ZIM",
+    "LWLG"
+   ]
   }
  ]
 }
