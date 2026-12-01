@@ -2349,6 +2349,57 @@ def spike_backfill_step(now: Optional[datetime] = None) -> Optional[dict]:
     return counts
 
 
+# ⭐ AUTO-RESUME A CUT PASS (2026-12-01): 11-30's settle was cut by three deploys (07:14, 07:35, 07:57Z) and each time a
+#    human re-POSTed the run route to resume it. A progress file for a PAST trading day means a pass for that day began
+#    and never finished (the file is removed once the day is settled), so the loop resumes it itself, through
+#    `settle_run_day`: every one of its refusals holds (the session window, a pass already running, the settle off).
+#    Oldest day first; one attempt per day every RESUME_RETRY_S, at most RESUME_MAX_ATTEMPTS per process (a day whose
+#    pass keeps failing is left for a human, never hammered). TODAY's file is the loop's own `_settle_due` business.
+RESUME_RETRY_S = float(os.environ.get("BARS_LIVE_SETTLE_RESUME_RETRY_S", "1800"))
+RESUME_MAX_ATTEMPTS = int(os.environ.get("BARS_LIVE_SETTLE_RESUME_MAX", "6"))
+_resume_attempts: dict = {}               # ymd -> [attempts, last attempt monotonic]
+
+
+def _pending_progress_days() -> list:
+    """The ymds of the progress files in DATA_DIR, oldest first."""
+    d = os.environ.get("DATA_DIR", "/data")
+    out = []
+    try:
+        for name in os.listdir(d):
+            if name.startswith("live_settle_progress_") and name.endswith(".txt"):
+                try:
+                    out.append(int(name[len("live_settle_progress_"):-4]))
+                except ValueError:
+                    continue
+    except OSError:
+        return []
+    return sorted(out)
+
+
+def resume_cut_pass(now: Optional[datetime] = None) -> Optional[dict]:
+    """Resume the oldest past day whose pass was cut (its progress file remains). None when there is nothing to do;
+    else the run route's answer {"code", ...}."""
+    cur = (now or datetime.now(_ET)).astimezone(_ET)
+    today = int(cur.strftime("%Y%m%d"))
+    done = int(_settle.get("done_ymd") or 0)
+    for ymd in _pending_progress_days():
+        if ymd >= today or ymd == done:
+            continue
+        n, last = _resume_attempts.get(ymd, (0, None))
+        if n >= RESUME_MAX_ATTEMPTS or (last is not None and time.monotonic() - last < RESUME_RETRY_S):
+            continue
+        s = str(ymd)
+        code, body = settle_run_day(f"{s[:4]}-{s[4:6]}-{s[6:]}", now=cur)
+        if code == 202:
+            _resume_attempts[ymd] = (n + 1, time.monotonic())
+            _log.warning("[bars-live] settle %s: a cut pass resumed on its own (attempt %d, %s series already settled)",
+                         ymd, n + 1, body.get("resumes_after"))
+        elif body.get("refused") not in ("in session", "running", "settle disabled"):
+            _resume_attempts[ymd] = (n + 1, time.monotonic())    # a refusal that waiting cannot clear counts
+        return {"code": code, **body}
+    return None
+
+
 def _settle_loop() -> None:
     while True:
         time.sleep(60)
@@ -2356,6 +2407,8 @@ def _settle_loop() -> None:
             now = datetime.now(_ET)
             if _settle_due(now):
                 settle_pass()
+            elif not _settle.get("running") and resume_cut_pass(now) is not None:
+                pass                                  # a cut past-day pass was (re)started, or is waiting its turn
             elif _halfday_backfill_due(now):
                 if halfday_backfill_step(now) is None:
                     spike_backfill_step(now)

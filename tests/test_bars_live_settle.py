@@ -632,3 +632,75 @@ def test_a_past_day_is_refused_while_the_session_window_is_open(env, monkeypatch
     pre = datetime(2026, 11, 13, 9, 0, tzinfo=_ET)                     # before the window: allowed
     assert bls.settle_run_day("2026-11-11", now=pre)[0] == 202
     _wait_gate()
+
+
+
+# ── 2026-12-01: a past day's CUT pass (its progress file remains) resumes on its own; no human re-POST ───────────────
+@pytest.fixture
+def resume_env(env, monkeypatch):
+    monkeypatch.setattr(bls, "_resume_attempts", {})
+    return env
+
+
+def test_a_cut_past_day_pass_resumes_on_its_own_from_its_progress_file(resume_env, monkeypatch):
+    seen = _windowed_settle(monkeypatch)
+    with bls._lock:
+        bls._covered5.update({"AAA", "BBB", "CCC"})
+    bls._progress_add(20261111, "AAA", "5")                    # a pass for 11-11 began, then a deploy cut it
+    out = bls.resume_cut_pass(_LATER)
+    assert out["code"] == 202 and out["day"] == 20261111 and out["resumes_after"] == 1
+    _wait_gate()
+    assert sorted(s_ for s_, *_ in seen) == ["BBB", "CCC"]       # resumed after the settled series
+    assert bls._settle["ended"] == "done" and bls._settle["done_ymd"] == 20261111
+    assert bls._pending_progress_days() == [] and bls.resume_cut_pass(_LATER) is None   # settled: nothing left
+
+
+def test_nothing_to_resume_without_a_progress_file_and_today_is_the_loops(resume_env, monkeypatch):
+    seen = _windowed_settle(monkeypatch)
+    assert bls.resume_cut_pass(_LATER) is None
+    bls._progress_add(20261113, "AAA", "5")                    # TODAY's own pass: `_settle_due`'s, never resumed here
+    assert bls.resume_cut_pass(_LATER) is None and seen == []
+
+
+def test_the_run_routes_refusals_hold_in_session_and_while_running(resume_env, monkeypatch):
+    from api.services import rth_write_budget
+    monkeypatch.setattr(rth_write_budget, "ENABLED", True)
+    _windowed_settle(monkeypatch)
+    bls._progress_add(20261111, "AAA", "5")
+    in_rth = datetime(2026, 11, 13, 10, 0, tzinfo=_ET)
+    assert bls.resume_cut_pass(in_rth)["refused"] == "in session"
+    assert bls._resume_attempts == {}                          # a refusal waiting clears never counts as an attempt
+    assert bls._settle_gate.acquire(blocking=False)
+    try:
+        assert bls.resume_cut_pass(_LATER)["refused"] == "running"
+    finally:
+        bls._settle_gate.release()
+    assert bls._resume_attempts == {}
+
+
+def test_a_failing_day_is_retried_at_most_every_retry_s_and_at_most_max_times(resume_env, monkeypatch):
+    calls = []
+    monkeypatch.setattr(bls, "settle_run_day", lambda day, now=None: (calls.append(day), (202, {"started": True}))[1])
+    monkeypatch.setattr(bls, "RESUME_MAX_ATTEMPTS", 2)
+    bls._progress_add(20261111, "AAA", "5")
+    assert bls.resume_cut_pass(_LATER)["code"] == 202
+    assert bls.resume_cut_pass(_LATER) is None                 # inside RESUME_RETRY_S: not again
+    monkeypatch.setattr(bls, "RESUME_RETRY_S", 0.0)
+    assert bls.resume_cut_pass(_LATER)["code"] == 202
+    assert bls.resume_cut_pass(_LATER) is None                 # the cap: left for a human
+    assert calls == ["2026-11-11", "2026-11-11"]
+
+
+def test_the_oldest_cut_day_goes_first(resume_env, monkeypatch):
+    calls = []
+    monkeypatch.setattr(bls, "settle_run_day", lambda day, now=None: (calls.append(day), (202, {"started": True}))[1])
+    bls._progress_add(20261112, "AAA", "5")
+    bls._progress_add(20261111, "AAA", "5")
+    bls.resume_cut_pass(_LATER)
+    assert calls == ["2026-11-11"]
+
+
+def test_the_loop_calls_the_resume():
+    import inspect
+    src = inspect.getsource(bls._settle_loop)
+    assert "resume_cut_pass(now)" in src
