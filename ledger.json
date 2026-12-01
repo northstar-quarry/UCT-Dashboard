@@ -30205,6 +30205,41 @@
     "TFC",
     "NRIX"
    ]
+  },
+  {
+   "id": "cloud/46731059661-1/ACT-score-owner-ab",
+   "at": "2026-12-01T20:09:05+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BY",
+    "ALGM",
+    "NMAX",
+    "DAL",
+    "MMI",
+    "CVEO",
+    "VIST",
+    "ALC",
+    "JJSF",
+    "ANNX",
+    "AEIS",
+    "PHI",
+    "PHM"
+   ],
+   "reused": [
+    "BY",
+    "ALGM",
+    "NMAX",
+    "DAL",
+    "MMI",
+    "CVEO",
+    "VIST",
+    "ALC",
+    "JJSF",
+    "ANNX",
+    "AEIS",
+    "PHI",
+    "PHM"
+   ]
   }
  ]
 }
