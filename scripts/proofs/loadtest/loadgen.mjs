@@ -278,7 +278,8 @@ async function main() {
   let made = 0
   for (let s = 0; s < STEPS.length; s++) {
     const at = START + s * STEP_MS
-    await sleep(Math.max(0, at - Date.now()))
+    // (ramp 46562319215: the shards aborted at 02:56:31 but slept on to the next step at 03:00) wake on an abort
+    while (!aborting && Date.now() < at) await sleep(Math.min(1000, Math.max(0, at - Date.now())))
     if (aborting) break
     curStep = s
     const want = perShard(STEPS[s])
