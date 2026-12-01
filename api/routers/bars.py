@@ -2263,10 +2263,20 @@ async def _proxy_bars_history_to_worker(ticker, tf, bars, v, d, origin):
     if r.status_code in (401, 403):
         raise RuntimeError(f"bars worker refused the service token ({r.status_code})")
     encoding = (r.headers.get("content-encoding") or "").strip().lower()
-    if encoding and encoding != "gzip":
-        import zlib as _zlib                      # an encoding we do not pass through: decode it to plain bytes
-        raw = _zlib.decompress(raw, -15) if encoding == "deflate" else raw
+    if encoding == "deflate":
+        import zlib as _zlib                      # decoded to plain bytes (zlib-wrapped or raw deflate)
+        try:
+            raw = _zlib.decompress(raw)
+        except _zlib.error:
+            raw = _zlib.decompress(raw, -15)
         encoding = ""
+    elif encoding and encoding != "gzip":
+        # ⛔ (review of #3564, N1) An encoding this proxy cannot pass through or decode (br, zstd, ...) must NEVER be
+        # served as plain bytes: an immutable URL would be poisoned in the zone's cache for a year. It is a failure:
+        # the caller falls back (the web's own history, marked partial, never cached).
+        raise RuntimeError(f"bars worker answered an unsupported Content-Encoding: {encoding!r}")
+    if encoding == "gzip" and r.status_code == 200:
+        _check_gzip(raw)
     resp = _Response(content=raw, status_code=r.status_code,
                      media_type=r.headers.get("content-type", "application/json"))
     if encoding == "gzip":
@@ -2277,6 +2287,18 @@ async def _proxy_bars_history_to_worker(ticker, tf, bars, v, d, origin):
         if _h in r.headers:
             resp.headers[_h] = r.headers[_h]
     return resp
+
+
+def _check_gzip(raw: bytes) -> None:
+    """(review of #3564) Belt and braces before an encoded body is passed through and cached: the gzip magic
+    (1f 8b, deflate method 08) and a plausible ISIZE trailer (the uncompressed length mod 2**32, the last four
+    bytes, little-endian: non-zero and no more than ~1,032x the compressed size, deflate's ceiling). Raises on a
+    mismatch, so the caller falls back rather than caching a truncated or mislabelled body."""
+    if len(raw) < 18 or raw[:3] != b"\x1f\x8b\x08":
+        raise RuntimeError("bars worker's gzip body does not start with the gzip magic")
+    isize = int.from_bytes(raw[-4:], "little")
+    if isize == 0 or isize > len(raw) * 1032 + 64:
+        raise RuntimeError(f"bars worker's gzip trailer is implausible (ISIZE {isize} for {len(raw)} bytes)")
 
 
 # ⛔ (2026-11-25 wide sweep) /api/bars-history NEVER WAITS BEHIND /api/bars. A pure SQLite read of 173 sealed rows took

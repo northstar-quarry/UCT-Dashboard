@@ -169,3 +169,55 @@ def test_a_client_without_gzip_still_gets_plain_bytes_from_a_gzipped_worker(monk
     assert r.status_code == 200 and r.headers.get("content-encoding") is None
     assert r.content == BIG and int(r.headers["content-length"]) == len(BIG)
     assert r.headers["cache-control"] == "public, max-age=31536000, immutable"
+
+
+# ── review of #3564: an encoded body is passed on only when it is gzip and looks like gzip ────────────────────────
+
+import asyncio as _asyncio
+import zlib as _zlib
+
+
+def _worker_with(body: bytes, encoding: str):
+    from tests._fake_history_worker import FakeWorker
+    w = FakeWorker(b"", "public, max-age=31536000, immutable")
+    w.resp._body = body
+    w.resp.headers["content-encoding"] = encoding
+    return w
+
+
+def _proxy(monkeypatch, worker):
+    monkeypatch.setattr(bars_mod, "_bars_history_proxy_client", worker)
+    return _asyncio.run(bars_mod._proxy_bars_history_to_worker("KO", "D", 12500, "", "2026-11-18", "http://w:8080"))
+
+
+@pytest.mark.parametrize("encoding", ["br", "zstd", "compress"])
+def test_N1_an_encoding_it_cannot_pass_or_decode_is_a_failure_never_plain(monkeypatch, encoding):
+    with pytest.raises(RuntimeError):
+        _proxy(monkeypatch, _worker_with(b"\x8b\x00opaque-bytes", encoding))
+
+
+def test_N1_the_route_falls_back_instead_of_caching_it(monkeypatch):
+    monkeypatch.setattr(bars_mod, "_bars_history_proxy_client", _worker_with(b"\x8b\x00opaque", "br"))
+    assert _asyncio.run(bars_mod._history_via_proxy("KO", "D", 12500, "", "2026-11-18", "http://w:8080")) is None
+
+
+def test_deflate_is_decoded_to_plain_bytes(monkeypatch):
+    for packed in (_zlib.compress(BIG), _zlib.compress(BIG)[2:-4]):       # zlib-wrapped and raw deflate
+        out = _proxy(monkeypatch, _worker_with(packed, "deflate"))
+        assert out.body == BIG and "content-encoding" not in out.headers
+
+
+@pytest.mark.parametrize("why, body", [
+    ("not gzip at all", b"{\"plain\": \"json labelled gzip\"}" * 10),
+    ("truncated (no trailer)", gzip.compress(BIG, mtime=0)[:-8]),
+    ("ISIZE zero", gzip.compress(BIG, mtime=0)[:-4] + b"\x00\x00\x00\x00"),
+    ("ISIZE beyond deflate's ceiling", gzip.compress(BIG, mtime=0)[:-4] + (2**31).to_bytes(4, "little")),
+], ids=["not-gzip", "truncated", "isize-zero", "isize-too-big"])
+def test_a_gzip_label_on_a_body_that_is_not_plausible_gzip_is_a_failure(monkeypatch, why, body):
+    with pytest.raises(RuntimeError):
+        _proxy(monkeypatch, _worker_with(body, "gzip"))
+
+
+def test_a_real_gzip_body_passes_the_check(monkeypatch):
+    out = _proxy(monkeypatch, _worker_with(gzip.compress(BIG, mtime=0), "gzip"))
+    assert out.headers["content-encoding"] == "gzip" and gzip.decompress(out.body) == BIG
