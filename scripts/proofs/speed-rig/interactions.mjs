@@ -1255,11 +1255,13 @@ export async function runActs(ctx) {
           const from = await run(`window.__sc.drawn('flip-chart').tf`)
           const more = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));const e=W?[...W.querySelectorAll('[data-guide="chart.timeframeMore"]')].find((x)=>x.getBoundingClientRect().width>0&&!__inHidden(x)):null;if(!e)return null;const b=e.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
           if (!more) break
-          // (run 46520504449: '15m', '1W' and '1M' never reached the timeframe: the first match in the page was another control
+          // (diag run 46569347758: 1W / 1M sit below the fold of the menu's own scroll list, under its 'Add custom interval'
+      // footer: the press landed on the footer, so the item is scrolled into view first, as a member scrolls to it)
+      // (run 46520504449: '15m', '1W' and '1M' never reached the timeframe: the first match in the page was another control
           // with that label, the range bar's) only an element that APPEARED with the menu is the menu's item
           await run(`(()=>{for(const x of document.querySelectorAll('button,[role="menuitem"],[role="option"],li'))x.__scPre=1;return true})()`)
           await clickAt(more.x, more.y); await sleep(500)
-          const item = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));const bar=W?W.querySelector('[data-guide="chart.timeframe"]'):null;const c=[...document.querySelectorAll('button,[role="menuitem"],[role="option"],li')].filter((x)=>{if(x.__scPre)return false;if(bar&&bar.contains(x))return false;const b=x.getBoundingClientRect();return b.width>0&&b.height>0&&!__inHidden(x)&&(x.textContent||'').trim()===${JSON.stringify(lab)}});if(!c.length)return null;const e=c[0];const b=e.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
+          const item = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));const bar=W?W.querySelector('[data-guide="chart.timeframe"]'):null;const c=[...document.querySelectorAll('button,[role="menuitem"],[role="option"],li')].filter((x)=>{if(x.__scPre)return false;if(bar&&bar.contains(x))return false;const b=x.getBoundingClientRect();return b.width>0&&b.height>0&&!__inHidden(x)&&(x.textContent||'').trim()===${JSON.stringify(lab)}});if(!c.length)return null;const e=c[0];e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
           if (!item) { await key('Escape', 'Escape', 27); await sleep(300); continue }
           if (from != null && (lab === from || lab === from + 'm')) { await key('Escape', 'Escape', 27); await sleep(300); continue }
           await one(`tf: ${lab}`, { kind: 'tf', from }, () => clickAt(item.x, item.y), 5000); await sleep(400)
@@ -1361,7 +1363,7 @@ export async function runActs(ctx) {
       await clickAt(more.x, more.y); await sleep(700)
       // every element that appeared with the menu and carries text: the menu as rendered
       const menu = await run(`(()=>{const out=[];for(const x of document.querySelectorAll('*')){if(x.__dgPre)continue;const b=x.getBoundingClientRect();if(!(b.width>0&&b.height>0))continue;const own=[...x.childNodes].filter((n)=>n.nodeType===3).map((n)=>n.textContent.trim()).join('');if(!own)continue;out.push({tag:x.tagName,text:own.slice(0,30),role:x.getAttribute('role'),cls:String(x.className).slice(0,60),click:!!(x.onclick||x.closest('button,[role="menuitem"],[role="option"]'))})}return out.slice(0,80)})()`)
-      const item = await run(`(()=>{const c=[...document.querySelectorAll('*')].filter((x)=>!x.__dgPre&&[...x.childNodes].some((n)=>n.nodeType===3&&n.textContent.trim()===${JSON.stringify(lab)})&&x.getBoundingClientRect().width>0);const e=c[0];if(!e)return null;const t=e.closest('button,[role="menuitem"],[role="option"],li')||e;const b=t.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2,tag:t.tagName,cls:String(t.className).slice(0,60),text:(t.textContent||'').trim().slice(0,40)}})()`)
+      const item = await run(`(()=>{const c=[...document.querySelectorAll('*')].filter((x)=>!x.__dgPre&&[...x.childNodes].some((n)=>n.nodeType===3&&n.textContent.trim()===${JSON.stringify(lab)})&&x.getBoundingClientRect().width>0);const e=c[0];if(!e)return null;const t=e.closest('button,[role="menuitem"],[role="option"],li')||e;t.scrollIntoView({block:'center'});const b=t.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2,tag:t.tagName,cls:String(t.className).slice(0,60),text:(t.textContent||'').trim().slice(0,40)}})()`)
       const before = await chartState()
       const t0 = Date.now()
       if (item) await clickAt(item.x, item.y)

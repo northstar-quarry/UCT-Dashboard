@@ -152,6 +152,12 @@ def score_sweep(a):
     return out
 
 
+def is_library(url):
+    """A third-party library's script (a built vendor chunk, or node_modules in a dev / source-mapped url)."""
+    u = (url or '').replace(chr(92), '/')
+    return u.rsplit('/', 1)[-1].startswith('vendor-') or '/node_modules/' in u
+
+
 def profile_causes(prof, prof_at, windows, maps, side, top=3):
     """Top `top` self-time locations of the CPU profile inside the windows (page clock)."""
     if not prof or not windows or not prof_at:
@@ -183,7 +189,10 @@ def profile_causes(prof, prof_at, windows, maps, side, top=3):
         # the measuring rig's own page scripts (sourceURL rig-probe.js): its cost, reported apart, never a product cause. ONLY
         # when the rig's code is the nearest script frame: the rig's rAF / fetch / canvas wrappers also sit BELOW product
         # callbacks, and that work is the product's
-        near = next((x for x in chain(sid) if x['callFrame'].get('url')), None)
+        # (2026-12-01, scoreboard v3: 'LWC bm 294 ms' in the arrow windows was ALL under rig-probe.js, the sampler's per-frame
+        # series.data() copy, charged to the product because the nearest script frame was the library's) a library frame
+        # (a vendor chunk, node_modules) is transparent: the nearest APP or RIG frame decides
+        near = next((x for x in chain(sid) if x['callFrame'].get('url') and not is_library(x['callFrame'].get('url'))), None)
         if near is not None and 'rig-probe' in (near['callFrame'].get('url') or ''):
             agg[('(the rig probe itself)', '')] += dt / 1000.0
             continue
@@ -324,7 +333,17 @@ def self_check():
             'samples': [1, 1, 1], 'timeDeltas': [1000, 1000, 50000]}
     c = profile_causes(prof, [99.0, 101.0], [(100.5, 103.0)], Maps(None), 'B')
     assert c and c[0][1] == 'hot' and c[0][0] == 2, c                  # the third sample (at +52 ms) is outside the window
-    print('scoreboard self-check: ok (content beats INP, interactionId siblings, < 16 default, never-correct scores its cap, gesture events, frame gap, profile windowing)')
+    # a library frame under the rig's probe is the rig's cost; the same library frame under an app frame is the product's
+    def lib_prof(caller_url):
+        return {'nodes': [{'id': 1, 'callFrame': {'functionName': '(root)', 'url': '', 'lineNumber': 0, 'columnNumber': 0}, 'children': [2]},
+                          {'id': 2, 'callFrame': {'functionName': 'caller', 'url': caller_url, 'lineNumber': 0, 'columnNumber': 0}, 'children': [3]},
+                          {'id': 3, 'callFrame': {'functionName': 'bm', 'url': 'https://x/assets/vendor-charts-abc.js', 'lineNumber': 0, 'columnNumber': 0}}],
+                'startTime': 0, 'samples': [3, 3], 'timeDeltas': [1000, 1000]}
+    c = profile_causes(lib_prof('rig-probe.js'), [99.0, 101.0], [(100.5, 103.0)], Maps(None), 'B')
+    assert c and c[0][1] == '(the rig probe itself)', c
+    c = profile_causes(lib_prof('https://x/assets/StockChart-abc.js'), [99.0, 101.0], [(100.5, 103.0)], Maps(None), 'B')
+    assert c and c[0][1] == 'bm', c
+    print('scoreboard self-check: ok (content beats INP, interactionId siblings, < 16 default, never-correct scores its cap, gesture events, frame gap, profile windowing, a library frame under the rig probe is the rig cost)')
 
 
 if __name__ == '__main__':
