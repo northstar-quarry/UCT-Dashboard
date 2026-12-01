@@ -29385,6 +29385,138 @@
     "AMD",
     "ASC"
    ]
+  },
+  {
+   "id": "cloud/46664410128-1/ACT-l97-def-A",
+   "at": "2026-12-01T14:15:53+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SPY",
+    "NVDA",
+    "TSLA",
+    "AEHR",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "CRSR",
+    "META",
+    "PLTR",
+    "SMCI",
+    "BAND"
+   ],
+   "reused": [
+    "SPY",
+    "NVDA",
+    "TSLA",
+    "AEHR",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "CRSR",
+    "META",
+    "PLTR",
+    "SMCI",
+    "BAND"
+   ]
+  },
+  {
+   "id": "cloud/46664410128-1/ACT-l97-def-B",
+   "at": "2026-12-01T14:15:53+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SPY",
+    "NVDA",
+    "TSLA",
+    "AEHR",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "CRSR",
+    "META",
+    "PLTR",
+    "SMCI",
+    "BAND"
+   ],
+   "reused": [
+    "SPY",
+    "NVDA",
+    "TSLA",
+    "AEHR",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "CRSR",
+    "META",
+    "PLTR",
+    "SMCI",
+    "BAND"
+   ]
+  },
+  {
+   "id": "cloud/46664410128-1/ACT-l97-zo-A",
+   "at": "2026-12-01T14:15:53+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SPY",
+    "NVDA",
+    "TSLA",
+    "AEHR",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "CRSR",
+    "META",
+    "PLTR",
+    "SMCI",
+    "BAND"
+   ],
+   "reused": [
+    "SPY",
+    "NVDA",
+    "TSLA",
+    "AEHR",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "CRSR",
+    "META",
+    "PLTR",
+    "SMCI",
+    "BAND"
+   ]
+  },
+  {
+   "id": "cloud/46664410128-1/ACT-l97-zo-B",
+   "at": "2026-12-01T14:15:53+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SPY",
+    "NVDA",
+    "TSLA",
+    "AEHR",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "CRSR",
+    "META",
+    "PLTR",
+    "SMCI",
+    "BAND"
+   ],
+   "reused": [
+    "SPY",
+    "NVDA",
+    "TSLA",
+    "AEHR",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "CRSR",
+    "META",
+    "PLTR",
+    "SMCI",
+    "BAND"
+   ]
   }
  ]
 }
