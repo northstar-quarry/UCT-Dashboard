@@ -1062,61 +1062,96 @@ def prune_versions(user_id: str, board_id: str, now: int, *, retain_days: Option
         raise ValueError("retention parameters must be non-negative")
     now = int(now)
     cutoff = now - days * _DAY
+    # ⭐ (2026-12-01, review of #3546 N1) THE SCAN HOLDS NO WRITE LOCK. The delete set is computed in a plain read
+    # (WAL: a reader never blocks a writer), then removed in batches of ``PRUNE_DELETE_BATCH`` under ``_WRITE_LOCK`` +
+    # ``BEGIN IMMEDIATE``, each batch re-checking, inside its own transaction, that no version it removes has become
+    # protected since the read. A member's save arriving mid-prune waits for at most one small batch, never the scan.
+    with contextlib.closing(_connect()) as c:
+        h = _head_row(c, user_id, board_id)
+        if h is None:
+            return {"armed": True, "pruned": [], "protected": []}
+        head_v = int(h["version"])
+        protected = _protected_versions(c, user_id, board_id, head_v)
+        if newest == 0:
+            count_floor = head_v + 1                  # the count rule keeps nothing
+        else:
+            r = c.execute(
+                "SELECT version FROM workspace_doc_versions WHERE user_id=? AND board_id=?"
+                " ORDER BY version DESC LIMIT 1 OFFSET ?", (user_id, board_id, newest - 1)).fetchone()
+            count_floor = int(r["version"]) if r else 0   # fewer than `newest`: it keeps them all
+        if ceiling == 0:
+            ceiling_floor = head_v + 1                # the window keeps nothing
+        else:
+            r = c.execute(
+                "SELECT version FROM workspace_doc_versions WHERE user_id=? AND board_id=?"
+                " ORDER BY version DESC LIMIT 1 OFFSET ?", (user_id, board_id, ceiling - 1)).fetchone()
+            ceiling_floor = int(r["version"]) if r else 0  # under the ceiling: no effect
+        rows = c.execute(
+            "SELECT version, created_at FROM workspace_doc_versions WHERE user_id=? AND board_id=?"
+            " ORDER BY version ASC LIMIT ?",
+            (user_id, board_id, PRUNE_SCAN_ROWS + len(protected))).fetchall()
+    candidates: list[int] = []
+    for r in rows:
+        if len(candidates) >= cap:
+            break
+        v = int(r["version"])
+        if v in protected or _survives(v, r["created_at"], count_floor=count_floor, cutoff=cutoff,
+                                       ceiling_floor=ceiling_floor):
+            continue
+        candidates.append(v)
     doomed: list[int] = []
+    step = max(1, int(PRUNE_DELETE_BATCH))
+    # The module's ONLY delete, named here (tests/test_workspace_doc_store.py holds every DELETE to this function).
+    delete_sql = "DELETE FROM workspace_doc_versions WHERE user_id=? AND board_id=? AND version=?"
+    for i in range(0, len(candidates), step):
+        doomed.extend(_prune_batch(user_id, board_id, candidates[i:i + step], head_v, cutoff, newest, now,
+                                   delete_sql))
+    if not doomed:
+        return {"armed": True, "pruned": [], "protected": sorted(protected)}
+    logger.info("[workspace_doc] pruned %d version(s) of %s/%s (v%s..v%s), head v%s",
+                len(doomed), user_id, board_id, doomed[0], doomed[-1], head_v)
+    return {"armed": True, "pruned": doomed, "protected": sorted(protected)}
+
+
+#: How many versions one prune transaction removes (``_prune_batch``): the longest a save can wait behind a prune.
+PRUNE_DELETE_BATCH = 25
+
+
+def _prune_batch(user_id: str, board_id: str, batch: list, read_head: int, cutoff: int, newest: int,
+                 now: int, delete_sql: str) -> list:
+    """Remove ``batch`` (versions the read found prunable at head ``read_head``) in ONE short write transaction,
+    dropping any that became protected since: a tombstone or a restore written after the read can protect only
+    versions it names, and a version that is gone is skipped. Returns what was removed."""
     with _WRITE_LOCK, contextlib.closing(_connect()) as c:
         c.execute("BEGIN IMMEDIATE")
         try:
             h = _head_row(c, user_id, board_id)
             if h is None:
                 c.execute("ROLLBACK")
-                return {"armed": True, "pruned": [], "protected": []}
-            head_v = int(h["version"])
-            protected = _protected_versions(c, user_id, board_id, head_v)
-            if newest == 0:
-                count_floor = head_v + 1                  # the count rule keeps nothing
-            else:
-                r = c.execute(
-                    "SELECT version FROM workspace_doc_versions WHERE user_id=? AND board_id=?"
-                    " ORDER BY version DESC LIMIT 1 OFFSET ?", (user_id, board_id, newest - 1)).fetchone()
-                count_floor = int(r["version"]) if r else 0   # fewer than `newest`: it keeps them all
-            if ceiling == 0:
-                ceiling_floor = head_v + 1                # the window keeps nothing
-            else:
-                r = c.execute(
-                    "SELECT version FROM workspace_doc_versions WHERE user_id=? AND board_id=?"
-                    " ORDER BY version DESC LIMIT 1 OFFSET ?", (user_id, board_id, ceiling - 1)).fetchone()
-                ceiling_floor = int(r["version"]) if r else 0  # under the ceiling: no effect
-            rows = c.execute(
-                "SELECT version, created_at FROM workspace_doc_versions WHERE user_id=? AND board_id=?"
-                " ORDER BY version ASC LIMIT ?",
-                (user_id, board_id, PRUNE_SCAN_ROWS + len(protected))).fetchall()
-            for r in rows:
-                if len(doomed) >= cap:
-                    break
-                v = int(r["version"])
-                if v in protected or _survives(v, r["created_at"], count_floor=count_floor, cutoff=cutoff,
-                                               ceiling_floor=ceiling_floor):
-                    continue
-                doomed.append(v)
-            if not doomed:
+                return []
+            newly = set()
+            if int(h["version"]) != int(read_head):
+                newly = _protected_versions(c, user_id, board_id, int(h["version"]))
+            marks = ",".join("?" * len(batch))
+            present = {int(r[0]) for r in c.execute(
+                "SELECT version FROM workspace_doc_versions WHERE user_id=? AND board_id=? AND version IN (%s)" % marks,
+                (user_id, board_id, *batch))}
+            gone = [v for v in batch if v in present and v not in newly]
+            if not gone:
                 c.execute("ROLLBACK")
-                return {"armed": True, "pruned": [], "protected": sorted(protected)}
-            c.executemany(
-                "DELETE FROM workspace_doc_versions WHERE user_id=? AND board_id=? AND version=?",
-                [(user_id, board_id, v) for v in doomed])
+                return []
+            c.executemany(delete_sql, [(user_id, board_id, v) for v in gone])
             c.execute(
                 "INSERT INTO workspace_doc_prune_log (user_id, board_id, versions_json, pruned_count,"
                 " head_version, cutoff, retain_newest, ran_at) VALUES (?,?,?,?,?,?,?,?)",
-                (user_id, board_id, json.dumps(doomed, separators=(",", ":")), len(doomed), head_v,
+                (user_id, board_id, json.dumps(gone, separators=(",", ":")), len(gone), int(h["version"]),
                  cutoff, newest, now))
             c.execute("COMMIT")
+            return gone
         except BaseException:
             if c.in_transaction:
                 c.execute("ROLLBACK")
             raise
-    logger.info("[workspace_doc] pruned %d version(s) of %s/%s (v%s..v%s), head v%s",
-                len(doomed), user_id, board_id, doomed[0], doomed[-1], head_v)
-    return {"armed": True, "pruned": doomed, "protected": sorted(protected)}
 
 
 # ── the two hooks on the preferences write path ──────────────────────────────
