@@ -27899,6 +27899,41 @@
     "HAYW",
     "DDOG"
    ]
+  },
+  {
+   "id": "cloud/46568061576-1/ACT-score-m1",
+   "at": "2026-12-01T03:25:25+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TEX",
+    "TLK",
+    "ATR",
+    "RNR",
+    "DSP",
+    "IMKTA",
+    "CGNX",
+    "ECVT",
+    "EIG",
+    "EMN",
+    "UNH",
+    "CFFN",
+    "AERO"
+   ],
+   "reused": [
+    "TEX",
+    "TLK",
+    "ATR",
+    "RNR",
+    "DSP",
+    "IMKTA",
+    "CGNX",
+    "ECVT",
+    "EIG",
+    "EMN",
+    "UNH",
+    "CFFN",
+    "AERO"
+   ]
   }
  ]
 }
