@@ -1249,6 +1249,7 @@ export async function runActs(ctx) {
     let scDb = null   // the double buffer's decisions, read before the reloads (below)
     let scDbDom = null   // (2026-12-01) the double buffer's slots in the DOM
     let scNf = null   // (2026-12-01) the neighbour frames' counters
+    let scMem = null   // (2026-12-01) the page's memory after the sweep
     const REP = Math.max(1, Number(arg('score-n', '1')))
     const HUMAN_CLICK = arg('human-click', '') === '1'
     const HUMAN_HOVER_MS = 150, HUMAN_HOLD_MS = 90
@@ -1332,6 +1333,15 @@ export async function runActs(ctx) {
       // (2026-12-01) the neighbour frames' counters: were the rows each press landed on prepared? (switchPrepared /
       // switchUnprepared, derivedHit / derivedPrepared, and the last switches' P|U log)
       try { scNf = await run(`(()=>{const s=window.__uctNeighborFrames;return s?JSON.parse(JSON.stringify(s)):null})()`) } catch (e) { scNf = null }
+      // (2026-12-01, the shadow budget) THE PAGE'S MEMORY after the sweep, before the reloads: the JS heap (after a GC), the DOM's
+      // counts, and every canvas's backing store (width x height x 4 bytes: what the GPU / raster holds for it), hidden layers apart
+      try {
+        await c.send('HeapProfiler.enable'); await c.send('HeapProfiler.collectGarbage')
+        const hu = await c.send('Runtime.getHeapUsage')
+        const dom = await c.send('Memory.getDOMCounters').catch(() => null)
+        const cv = await run(`(()=>{let n=0,b=0,hn=0,hb=0;for(const x of document.querySelectorAll('canvas')){const by=x.width*x.height*4;n++;b+=by;if(window.__inHidden&&__inHidden(x)){hn++;hb+=by}}return {n,mb:Math.round(b/1e5)/10,hidden:hn,hiddenMb:Math.round(hb/1e5)/10,dpr:devicePixelRatio,deviceMemory:navigator.deviceMemory??null}})()`)
+        scMem = { heapUsedMb: Math.round(hu.usedSize / 1e5) / 10, heapTotalMb: Math.round(hu.totalSize / 1e5) / 10, dom, canvas: cv }
+      } catch (e) { scMem = { error: String(e && e.message || e).slice(0, 120) } }
       // (2026-12-01) and how many widgets are double-buffered at all (a board where none is never flips a layer)
       try { scDbDom = await run(`(()=>({slots:document.querySelectorAll('[data-double-buffer]').length,layers:document.querySelectorAll('[data-db-layer]').length,shadows:document.querySelectorAll('[data-db-layer="shadow"]').length,charts:document.querySelectorAll('[data-widget-id]').length,keep:localStorage.getItem('uct.boardKeepAlive'),dm:navigator.deviceMemory,w:innerWidth}))()`) } catch (e) { scDbDom = { error: String(e).slice(0, 80) } }
       // 5) CROSSHAIR hover (every pointermove: input -> next paint), both charts
@@ -1389,7 +1399,7 @@ export async function runActs(ctx) {
     const { profile } = await c.send('Profiler.stop')
     writeFileSync(OUT.replace(/\.json$/, '') + '.score.cpuprofile', JSON.stringify(profile))
     const got = await run(`(()=>{const S=window.__sc;return {rec:S.rec,ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames,inp:S.inp}})()`)
-    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], profMark, why: scWhy, db: scDb, dbDom: scDbDom, nf: scNf, ...got })
+    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], profMark, why: scWhy, db: scDb, dbDom: scDbDom, nf: scNf, mem: scMem, ...got })
     flush()
     // 11) CHARTS OPEN: warm reload x3, then cold x3 (IndexedDB, Cache Storage, service workers and the HTTP cache cleared;
     // cookies kept: still signed in). Each document probed from its start: the first frame on which every chart draws a
