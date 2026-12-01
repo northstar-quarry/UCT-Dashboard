@@ -2120,13 +2120,13 @@ class ScriptBudget:
 
     def __init__(self, seconds: float, clock: Any = time.monotonic) -> None:
         self.seconds = float(seconds)
-        self._clock = clock
+        self._timer = clock
         self._ends = clock() + self.seconds
         #: symbols withheld under the budget across the run (the sweep's receipt counts them)
         self.withheld = 0
 
     def spent(self) -> bool:
-        return self._clock() >= self._ends
+        return self._timer() >= self._ends
 
 
 #: the script lane's per-symbol bars: the alert lane's and the chart's window (`bars_window.HISTORY_WINDOW_BARS`,
