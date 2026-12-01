@@ -29210,6 +29210,41 @@
     "NUTX",
     "RDVT"
    ]
+  },
+  {
+   "id": "cloud/46656883809-1/ACT-score-owner-ab",
+   "at": "2026-12-01T13:34:06+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PJT",
+    "OMC",
+    "NTSK",
+    "YSS",
+    "RDNT",
+    "BHC",
+    "GOOD",
+    "NTCT",
+    "CLVT",
+    "GAIN",
+    "BE",
+    "STOK",
+    "HBT"
+   ],
+   "reused": [
+    "PJT",
+    "OMC",
+    "NTSK",
+    "YSS",
+    "RDNT",
+    "BHC",
+    "GOOD",
+    "NTCT",
+    "CLVT",
+    "GAIN",
+    "BE",
+    "STOK",
+    "HBT"
+   ]
   }
  ]
 }
