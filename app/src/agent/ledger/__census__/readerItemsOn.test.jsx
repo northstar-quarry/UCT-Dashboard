@@ -19,20 +19,29 @@ import { ledgerCensus, _resetLedger } from '../ledger'
 // (ii) the crossing: the NLM-1 follow-up reader (what reads each clause of a 'clauses' reading on this board) is handed the OTHER
 // clause's chart for the same value — "switch SPY to bars" is read as bars on NVDA, "change NVDA to 1h" as 1h on SPY
 const CROSS = { current: null }
+// (AUDIT R2) a clause the reader reads as a LOOKUP (an op that writes no chart): the clause names a chart nothing writes
+const LOOKUP = { current: null }
 vi.mock('../../nlm1/followupOps', async (orig) => {
   const m = await orig()
-  return { ...m, resolveFollowUpOps: (t, o) => m.resolveFollowUpOps(CROSS.current?.[t] ?? t, o) }
+  return { ...m, resolveFollowUpOps: (t, o) => (LOOKUP.current?.[t] ? { ops: [{ action: 'agent.capabilities', target: 'self', args: { topic: 'overview' } }] }
+    : m.resolveFollowUpOps(CROSS.current?.[t] ?? t, o)) }
+})
+// (AUDIT R1) the reader's items MISSING one of the ops it read (its last clause's first op dropped from the items, still in the plan)
+const DROP = { current: false }
+vi.mock('../stepTargets', async (orig) => {
+  const m = await orig()
+  return { ...m, readerItems: (...a) => { const it = m.readerItems(...a); if (!it || !DROP.current) return it; const k = it.length - 1; return it.map((x, i) => (i === k ? { ...x, ops: x.ops.slice(1) } : x)) } }
 })
 vi.mock('../flag', async (orig) => {
   const m = await orig()
   let forced = null
   return { ...m, ledgerMode: () => forced ?? m.ledgerMode(), _setLedgerTestMode: (x) => { forced = x } }
 })
-afterEach(() => { cleanup(); CROSS.current = null; _setLedgerTestMode(null); _resetLedger() })
+afterEach(() => { cleanup(); CROSS.current = null; LOOKUP.current = null; DROP.current = false; _setLedgerTestMode(null); _resetLedger() })
 
 const SYMS = ['SPY', 'NVDA']
-async function run(mode, text, { cross = null, before = null } = {}) {
-  CROSS.current = cross
+async function run(mode, text, { cross = null, before = null, lookup = null, drop = false } = {}) {
+  CROSS.current = cross; LOOKUP.current = lookup; DROP.current = drop
   _resetLedger(); _setLedgerTestMode(mode === 'off' ? null : mode)
   const p = setupPanel()
   const inner = globalThis.fetch
@@ -88,6 +97,29 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('M1 fix A · the v2 instant reade
     expect(Object.keys(o.tc.T1)).toEqual(['ask'])
     expect(o.turns).toBe(0)
     expect(o.board).toEqual({ SPY: { tf: '60', bars: false, ema: false }, NVDA: { tf: 'D', bars: true, ema: false } })
+  }, 60000)
+
+  // (AUDIT R1) items that do not account for every op checked are REJECTED: an op outside every item is never left unjudged —
+  // the reading is checked whole, as before (a 2-chart reading of 2 clauses: T3 → declined under on, the model is asked)
+  it('(R1) on: the reader items MISSING one op → rejected (+1), the old whole check runs: T3, declined, nothing written instantly', async () => {
+    const ok = await run('on', 'change SPY to 1h and add a 20 EMA to both')
+    const o = await run('on', 'change SPY to 1h and add a 20 EMA to both', { drop: true })
+    expect(o.board).toEqual({ SPY: PLAIN, NVDA: PLAIN })            // nothing written instantly: the op outside every item never ran unjudged
+    expect(o.tc.readerItemsRejected - ok.tc.readerItemsRejected).toBe(1)
+    expect(o.tc.readerItemsRejected).toBe(1)
+    expect(o.tc.T3).toEqual({ card: 1 })
+    expect(o.tc.decline).toBe(1)
+    expect(o.turns).toBe(1)
+  }, 60000)
+  // (AUDIT R2) the instant COVERAGE check (every chart the words point at is written) still runs on a whole reading made of reader
+  // items: a clause that names NVDA, read as a lookup that writes no chart, leaves NVDA unserved → T1 'uncovered', declined
+  it('(R2) on: a reader clause that names a chart its ops never write → T1 uncovered, declined, nothing written instantly', async () => {
+    const o = await run('on', 'switch SPY to bars and change NVDA to 1h', { lookup: { 'change NVDA to 1h': true } })
+    expect(o.board).toEqual({ SPY: PLAIN, NVDA: PLAIN })            // nothing written instantly (never SPY bars alone)
+    expect(o.tc.T1).toEqual({ uncovered: 1 })
+    expect(o.tc.decline).toBe(1)
+    expect(o.turns).toBe(1)
+    expect(o.tc.readerItems).toBe(1)                                // the reading WAS checked as reader items
   }, 60000)
 
   for (const text of ['make SPY weekly', 'add a 20 EMA to NVDA']) {
