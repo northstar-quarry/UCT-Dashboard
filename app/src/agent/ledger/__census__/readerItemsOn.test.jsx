@@ -30,7 +30,7 @@ vi.mock('../../nlm1/followupOps', async (orig) => {
 const DROP = { current: false }
 vi.mock('../stepTargets', async (orig) => {
   const m = await orig()
-  return { ...m, readerItems: (...a) => { const it = m.readerItems(...a); if (!it || !DROP.current) return it; const k = it.length - 1; return it.map((x, i) => (i === k ? { ...x, ops: x.ops.slice(1) } : x)) } }
+  return { ...m, readerItems: (...a) => { const got = m.readerItems(...a); if (!got || !DROP.current) return got; const k = got.length - 1; return got.map((x, i) => (i === k ? { ...x, ops: x.ops.slice(1) } : x)) } }
 })
 vi.mock('../flag', async (orig) => {
   const m = await orig()
