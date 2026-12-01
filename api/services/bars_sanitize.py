@@ -718,10 +718,18 @@ def _schedule_store_repair(ticker: str, tf: str) -> None:
 
     def _run():
         try:
+            # ⛔ DETECT ONLY (2026-12-01): this hand-off never writes the store. It planned from the declared splits
+            # with no vendor proof and, re-run over a repaired series, compounded a factor (NVDA M, AUOTY M, HPE M on
+            # bars-api). Store writes are the vendor-proven sweep's (split_repair_sweep). The served copy above is
+            # already healed. Rail: tests/test_split_repair_proven_only.py.
             from api.services import bars_split_repair
-            bars_split_repair.repair_ticker(ticker, tf, apply=True)
+            s = bars_split_repair.repair_ticker(ticker, tf, apply=False)
+            if s.get("changed"):
+                _log.warning("[split-heal served-only] %s tf=%s boundaries=%s: %d stored rows still on the old basis "
+                             "(the store is repaired by the vendor-proven sweep, not here)",
+                             ticker, tf, s.get("boundaries"), s.get("changed"))
         except Exception as e:  # noqa: BLE001
-            _log.warning("split store repair failed for %s tf=%s: %s", ticker, tf, e)
+            _log.warning("split store repair check failed for %s tf=%s: %s", ticker, tf, e)
         finally:
             with _warm_lock:
                 _repair_inflight.discard(key)
