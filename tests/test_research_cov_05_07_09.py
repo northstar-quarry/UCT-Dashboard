@@ -91,7 +91,9 @@ def _fake_fmp(monkeypatch, execs=None, comp=None, execs_exc=None):
 def _form4_snapshot(state="ok"):
     docs = [("form4_aapl_0001140361-26-020298.xml", "0001140361-26-020298", "2026-05-08"),
             ("form4_aapl_0001140361-26-037584.xml", "0001140361-26-037584", "2026-09-10"),
-            ("form4_aapl_0001140361-26-035362.xml", "0001140361-26-035362", "2026-08-20")]
+            ("form4_aapl_0001140361-26-035362.xml", "0001140361-26-035362", "2026-08-20"),
+            # SYNTHETIC (hand-written) filing for the synthetic CEO, so the executive <- insider-role join is exercised
+            ("form4_synth_0000000000-26-000001.xml", "0000000000-26-000001", "2026-07-02")]
     roles = []
     for f, acc, d in docs:
         roles += eo.form4_owner_roles(eo.parse_form4((EO_FIX / f).read_bytes(), accession=acc, filing_date=d))
