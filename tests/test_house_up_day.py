@@ -25,6 +25,7 @@ separately, after a live before and after: `tests/test_converse_up_day_instructi
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import io
 import json
@@ -132,6 +133,10 @@ def test_the_rule_is_not_vacuous_and_the_two_indicators_are_the_ones_it_names():
 
 def _whole_maths(definition):
     compute = definition["compute"]
+    # ⭐ (2026-11-30, starter L14) a JavaScript document's maths IS its program: the sha256 of its source's bytes (its
+    # `fn` names the document, not the code), as a Pine entry's identity is its script's
+    if compute.get("kind") == "script":
+        return "sha256:" + hashlib.sha256(compute["source"].encode("utf-8")).hexdigest()
     return compute.get("treesHash") or compute["fn"]
 
 
@@ -157,7 +162,9 @@ def test_the_two_re_derived_indicators_are_version_2_and_the_rest_are_untouched(
     # the up-day ruling's own version 2s are still exactly these two, the only ones that name the previous close
     changed = {s: h for s, h in VERSIONS["indicators"].items() if any("PREVIOUS close" in x["why"] for x in h)}
     assert set(changed) == {"up_down_volume_ratio_50", "volume_with_50_average"}
-    assert {s for s, h in VERSIONS["indicators"].items() if len(h) > 1} == set(changed) | {"relative_strength_vs_spy", "gap_up_on_volume"}
+    # ⭐ (2026-11-30) the one house ADR % re-versioned the ADR starter (tests/test_adr_one_definition.py)
+    assert {s for s, h in VERSIONS["indicators"].items() if len(h) > 1} == set(changed) | {
+        "relative_strength_vs_spy", "gap_up_on_volume", "average_daily_range"}
     for history in changed.values():
         assert [h["version"] for h in history] == [1, 2] and "PREVIOUS close" in history[1]["why"]
 

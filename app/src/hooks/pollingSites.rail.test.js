@@ -219,6 +219,10 @@ const BARE_POLL_SITES = {
   'app/src/components/admin/CatalystRulesPanel.jsx': 1,
   'app/src/components/admin/CommunityReportsPanel.jsx': 1,
   'app/src/components/admin/TwitterAccountsPanel.jsx': 2,
+  // G11 (#3374) / H15 (2026-11-30): indicator cells on the newest CLOSED daily bar, re-read every 10 minutes. Bare
+  // useSWR on purpose: a closed bar changes once a session, so a phone gains nothing from a faster tick, and the app's
+  // revalidateOnFocus off is what it wants. Arrived with G11 unlisted; the Watchlist, Screener and Wire strip share it.
+  'app/src/hooks/useIndicatorColumns.js': 1,
   // ⭐ THE ONE ROW THAT IS NOT HERE FOR THE 2026-08-09 REASON. Everything above
   // predates the helper; this site was ADDED after the census and is here
   // because the decision went the other way, measured:

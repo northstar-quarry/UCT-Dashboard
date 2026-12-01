@@ -61,7 +61,7 @@ def test_an_alert_arms_on_a_script_documents_plot_and_reads_its_newest_value(qjs
     definition = {"compute": {"kind": "script", "source": "indicator({ outputs: { a: {} }, compute(bar) { return { a: bar.ta.sma('close', 2) } } })"},
                   "plots": [{"key": "a", "style": "line"}], "inputs": []}
     assert aus._gate_lane({"def_id": "u_a1a1a1a1a1a1", "definition": definition}) is definition
-    fns = aus._admit_script_definition({"def_id": "u_a1a1a1a1a1a1"}, "u_a1a1a1a1a1a1", definition, BARS, {})
+    fns, _note = aus._admit_script_definition({"def_id": "u_a1a1a1a1a1a1"}, "u_a1a1a1a1a1a1", definition, BARS, {})
     (address, fn), = fns
     assert address == "u_a1a1a1a1a1a1.a" and fn(BARS, {}) == 16.5
     assert fn.column(BARS, {})[:2] == [None, 10.5]

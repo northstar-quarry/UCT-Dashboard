@@ -29,7 +29,15 @@ import { withDeadline } from './withDeadline'
  * @throws {Error & {status: number}} on any non-ok response
  */
 export default async function jsonFetcher(url, init) {
-  const r = await withDeadline(fetch(url, init), url)
+  // `init.onHeaders(headers)` (optional, never sent to fetch): a caller that needs a response header (the RS
+  // ranking's X-RS-As-Of, 2026-11-30) reads it here without a second request. Every other call is unchanged.
+  const onHeaders = init && typeof init.onHeaders === 'function' ? init.onHeaders : null
+  let sent = init
+  if (onHeaders) {
+    const { onHeaders: _drop, ...rest } = init
+    sent = rest
+  }
+  const r = await withDeadline(fetch(url, sent), url)
   if (!r.ok) {
     const err = new Error(`${url} answered ${r.status}`)
     err.status = r.status
@@ -40,6 +48,9 @@ export default async function jsonFetcher(url, init) {
       try { err.body = await r.json() } catch { /* not JSON: an outage page, not a warming answer */ }
     }
     throw err
+  }
+  if (onHeaders) {
+    try { onHeaders(r.headers) } catch { /* a header reader never fails the read */ }
   }
   return r.json()
 }

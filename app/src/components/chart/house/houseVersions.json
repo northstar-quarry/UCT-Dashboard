@@ -1,5 +1,5 @@
 {
- "_": "THE HOUSE SET'S VERSIONS. One list per house indicator, oldest first; the last entry is what houseIndicators.json holds today. `maths` is the definition's whole-maths fingerprint (compute.treesHash, or compute.fn for an indicator of one formula). THE RULE: a house indicator's maths never changes under the same version. A change is a NEW entry here with the next version and the reason, and the definition's own `version` moves with it; an earlier entry is never rewritten. A member's copy is their own definition and is never rewritten by a new version (IndicatorHouseTab.jsx). Held by tests/test_house_up_day.py. `pine` lists the house set's Pine entries (house/housePineIndicators.json) by `script`, the sha256 of the script's bytes, which never change under the same version (a Pine entry's maths moves with the engine, so its identity is its script; held by IndicatorHouseTab.fredRs.test.jsx).",
+ "_": "THE HOUSE SET'S VERSIONS. One list per house indicator, oldest first; the last entry is what houseIndicators.json holds today. `maths` is the definition's whole-maths fingerprint (compute.treesHash, or compute.fn for an indicator of one formula, or for a JavaScript document the sha256 of its program's bytes, compute.source). THE RULE: a house indicator's maths never changes under the same version. A change is a NEW entry here with the next version and the reason, and the definition's own `version` moves with it; an earlier entry is never rewritten. A member's copy is their own definition and is never rewritten by a new version (IndicatorHouseTab.jsx). Held by tests/test_house_up_day.py. `pine` lists the house set's Pine entries (house/housePineIndicators.json) by `script`, the sha256 of the script's bytes, which never change under the same version (a Pine entry's maths moves with the engine, so its identity is its script; held by IndicatorHouseTab.fredRs.test.jsx).",
  "indicators": {
   "distribution_day_count": [
    {
@@ -97,6 +97,18 @@
     "maths": "sha256:5c18e6759ca6c4a96d73400d02c8acab24ca66056532c3492e1932d3be002004",
     "since": "2026-11-16",
     "why": "as first built and value-checked"
+   },
+   {
+    "version": 2,
+    "maths": "sha256:7a2d4ed9c681b6c206262e74397eec886bc4d6eb3da1aaa408c2038a44875549",
+    "since": "2026-11-30",
+    "why": "one house ADR %: the Screener's (chart twin adr_pct, the mean of (high - low) / close over 21 bars), where version 1 averaged high / low - 1 over 20; today's range is read the same way, against that ADR"
+   },
+   {
+    "version": 3,
+    "maths": "sha256:00b5b9ebff394b6151c4bfaaa36eb6375ecd0f2dbaf24d049fe2f75da0afacb3",
+    "since": "2026-11-30",
+    "why": "owner ruling 2026-11-30, classic ADR everywhere: UCT's one ADR % is 100 * (sma(high / low, 20) - 1) (chart twin adr_pct, and the Screener moved to it); today's range is high / low - 1 against that ADR; the ask is the owner-approved wording again"
    }
   ],
   "previous_week_high_low": [
@@ -175,6 +187,22 @@
     "maths": "sha256:7d291ff7ae4a166d47a6503701803a7ffdf4d6d59b37b5d7080a30d377170843",
     "since": "2026-11-29",
     "why": "as first built and value-checked (starter library A2)"
+   }
+  ],
+  "eps_sales_growth_4q": [
+   {
+    "version": 1,
+    "maths": "sha256:4fcf7dc0a48d33b6b7549be5fa18da87f6d4b58b8ac5d9046cef312df64bf171",
+    "since": "2026-11-30",
+    "why": "as first built (starter L20) and value-checked on NVIDIA's real SEC filings"
+   }
+  ],
+  "flat_base_box": [
+   {
+    "version": 1,
+    "maths": "sha256:6c7216003911a26455c8e9e09f921c26eeff26f3f94f834f3ae2043f7de1a844",
+    "since": "2026-11-30",
+    "why": "as first built (starter L14), a JavaScript document, value-checked against an independent flat-base finder on real bars"
    }
   ]
  },

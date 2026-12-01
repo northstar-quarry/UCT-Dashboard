@@ -51,19 +51,24 @@ def test_the_rail_can_fail_a_served_family_listed_as_a_gap_is_named(monkeypatch)
 
 
 @pytest.mark.parametrize("words,family", [
-    ("plot CPI under the chart", "economic_data"),
-    ("show the 10-year treasury yield", "economic_data"),
-    ("draw open interest", "open_interest"),
-    ("color bars by news sentiment from headlines", "news_text"),
-    ("mark analyst upgrades", "analyst_ratings"),
-    ("show institutional ownership", "institutional_ownership"),
+    ("plot GDP under the chart", "economic_data"),
+    ("show nonfarm payrolls", "economic_data"),
+    ("color bars by what the headlines say", "news_text"),
+    ("count the tweets about it", "news_text"),
 ])
 def test_each_family_is_read_off_the_words(words, family):
     assert family in [g["id"] for g in dc.data_gaps_asked(words)]
 
 
 @pytest.mark.parametrize("words", ["plot implied volatility", "put/call ratio", "net insider buying",
-                                   "company news count", "an RSI of 14"])
+                                   "company news count", "an RSI of 14",
+                                   # (2026-11-30) Part I2 serves these to a formula: never called missing
+                                   "plot CPI under the chart", "show the 10-year treasury yield",
+                                   "the fed funds rate", "unemployment rate", "initial jobless claims",
+                                   # (2026-11-30) E108 serves these to a formula: never called missing
+                                   "draw open interest", "mark analyst upgrades", "analyst downgrades",
+                                   "the analyst price target", "show institutional ownership", "13F holders",
+                                   "color bars by news sentiment"])
 def test_data_UCT_serves_is_never_called_missing(words):
     assert dc.data_gaps_asked(words) == []
 
@@ -82,8 +87,8 @@ def test_the_sources_offered_are_series_the_registry_holds():
 def test_a_request_naming_no_registry_series_is_offered_none(monkeypatch):
     from api.services.econ import registry
     monkeypatch.setattr(registry, "search_view", lambda: [])
-    assert dc.data_gap_sources("plot CPI") == []
-    out = dc.with_data_gap({"ok": True, "disposition": "unsupported", "reply": "no"}, "plot CPI")
+    assert dc.data_gap_sources("plot GDP") == []
+    out = dc.with_data_gap({"ok": True, "disposition": "unsupported", "reply": "no"}, "plot GDP")
     assert out["data_gap"]["sources"] == [] and "already reads" not in out["data_gap"]["said"]
 
 
@@ -91,7 +96,7 @@ def test_a_request_naming_no_registry_series_is_offered_none(monkeypatch):
 
 def test_a_declined_turn_names_the_gap_offers_a_source_and_files_the_request(conv, clean_env, model, demand):
     model([declined()])
-    r = conv.converse("plot CPI under the chart", user_id="u-a", view=empty_view(0), chart=CHART)
+    r = conv.converse("plot GDP under the chart", user_id="u-a", view=empty_view(0), chart=CHART)
     gap = r["data_gap"]
     assert [f["id"] for f in gap["families"]] == ["economic_data"]
     assert gap["filed"] is True
@@ -107,17 +112,17 @@ def test_a_declined_turn_names_the_gap_offers_a_source_and_files_the_request(con
 def test_the_request_is_ranked_by_distinct_members(conv, clean_env, model, demand):
     for uid in ("u-a", "u-a", "u-b"):
         model([declined()])
-        conv.converse("draw open interest", user_id=uid, view=empty_view(0), chart=CHART)
+        conv.converse("plot what the tweets say", user_id=uid, view=empty_view(0), chart=CHART)
     model([declined()])
-    conv.converse("plot CPI", user_id="u-c", view=empty_view(0), chart=CHART)
+    conv.converse("plot GDP", user_id="u-c", view=empty_view(0), chart=CHART)
     rows = demand.authoring_demand(7)["data_requests"]
     assert [(r["family"], r["members"], r["turns"]) for r in rows] == [
-        ("open_interest", 2, 3), ("economic_data", 1, 1)]
+        ("news_text", 2, 3), ("economic_data", 1, 1)]
 
 
 def test_the_store_holds_the_family_and_nothing_the_member_wrote(conv, clean_env, model, demand):
     model([declined()])
-    conv.converse("plot CPI ZQXWORD under the chart", user_id="u-a", view=empty_view(0), chart=CHART)
+    conv.converse("plot GDP ZQXWORD under the chart", user_id="u-a", view=empty_view(0), chart=CHART)
     conn = tel.get_connection()
     try:
         rows = [r[0] for r in conn.execute("SELECT props FROM landing_events WHERE event='converse_turn'")]
@@ -138,9 +143,9 @@ def test_a_family_id_outside_the_table_is_never_stored(demand):
 
 
 def test_a_turn_that_builds_or_asks_files_nothing(conv, clean_env, model, demand):
-    model([emits(env(0, questions=[{"id": "q1", "text": "Which CPI?", "options": []}],
+    model([emits(env(0, questions=[{"id": "q1", "text": "Which GDP?", "options": []}],
                      disposition="clarify"))])
-    r = conv.converse("plot CPI", user_id="u-a", view=empty_view(0), chart=CHART)
+    r = conv.converse("plot GDP", user_id="u-a", view=empty_view(0), chart=CHART)
     assert "data_gap" not in r
     assert demand.authoring_demand(7)["data_requests"] == []
 

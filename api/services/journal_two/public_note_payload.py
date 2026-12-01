@@ -1565,12 +1565,32 @@ def _fact_paragraph(fact: Mapping[str, Any]) -> dict | None:
     return {"type": "paragraph", "content": [{"type": "text", "text": text}]}
 
 
+#: ⛔ G14 (privacy audit 2026-11-30): a chart embed's archived picture is a picture of the AUTHOR'S chart, and its
+#: settings can draw the author's own indicators (``u_`` definitions) and their own series (``MY:``: the journal's
+#: entries, exits and R, a member's own data or vendor-keyed series). Those pixels and names are the member's, never a
+#: vendor question: such a chart is the neutral line in every public mode WHATEVER the vendor verdict says, so loosening
+#: Massive (one line, above) can never publish a member's journal as a picture.
+_MEMBER_DRAWN = re.compile(r'"defId"\s*:\s*"u_|"MY:|MY:[A-Z]', re.IGNORECASE)
+
+
+def _draws_member_data(attrs: Mapping[str, Any]) -> bool:
+    """Does this embed draw anything of the member's own (their indicators or their series)? Read off the whole
+    embed's text, so no shape of it can carry one past (fails closed)."""
+    try:
+        text = json.dumps({k: v for k, v in attrs.items() if k != "fallback"}, default=str)
+    except (TypeError, ValueError):
+        text = str(attrs)
+    return bool(_MEMBER_DRAWN.search(text))
+
+
 def _market_data(node: dict, ctx: _Ctx) -> list:
     t = node.get("type")
     attrs = node.get("attrs") if isinstance(node.get("attrs"), dict) else {}
     if t == "widgetEmbed":
         widget_id = attrs.get("widgetId")
         params = attrs.get("params") if isinstance(attrs.get("params"), dict) else {}
+        if widget_id == "chart" and _draws_member_data(attrs):
+            return [_neutral_for_embed(widget_id)]
         if _is_account_kind(widget_id):
             # The member's switch, read BEFORE the vendor verdict (which is NEUTRAL for this vendor).
             # Only a real boolean True shows: "true", 1 and everything else are the neutral line.

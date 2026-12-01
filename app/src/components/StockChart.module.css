@@ -1981,6 +1981,8 @@
 }
 /* The About page's copy of the lessons list sits under the description. */
 .legAboutLessons { margin-top: 8px; }
+/* H15: the About page's body never pushes the phone's bottom sheet wider than the screen (a long word breaks). */
+.legAboutBody { min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
 /* ⭐ 4-05 — the About page's Glossary link: a lesson-row look, under the lessons. */
 .legAboutGlossary {
   display: flex;

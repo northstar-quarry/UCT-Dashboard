@@ -5540,6 +5540,48 @@
    "shape": null
   },
   {
+   "name": "drawing.duplicateTo",
+   "domain": "drawing",
+   "target": "drawing",
+   "summary": "Paste ONE drawing onto ANOTHER chart (Ctrl+C on its chart, Ctrl+V on this one): the same drawing, same points, unlocked, on the target chart's symbol. The source drawing stays as it is. Undo removes the pasted one only.",
+   "hints": "target = the DESTINATION drawings entry (the chart the member named or clicked; never a guess: ask). from = the SOURCE drawings entry. drawing = the source drawing's id, or null with kind = its type (trendline, horizontal, …) when the member named the kind; several of that kind there → ask. On the SAME chart use drawing.duplicate.",
+   "args": {
+    "type": "object",
+    "properties": {
+     "from": {
+      "type": "string"
+     },
+     "drawing": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "kind": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "from",
+     "drawing",
+     "kind"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
+  },
+  {
    "name": "drawing.duplicate",
    "domain": "drawing",
    "target": "drawing",
@@ -7511,6 +7553,38 @@
    "reversible": true,
    "undo": "exact",
    "query": false,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
+  },
+  {
+   "name": "definition.valueOn",
+   "domain": "definition",
+   "target": "market",
+   "summary": "Answer what ONE of the member's OWN saved indicators reads on ONE ticker, on its newest closed daily bar (a value, or Yes / No for a signal), with its proof (verdict, point in time). Use this (disposition apply, research null) for \"what does my Tight Pullback say on <ticker>?\", \"what's my RS line reading for <ticker>?\".",
+   "hints": "target = the ref of the stockData entry; indicator = the member's name for their saved indicator, as they said it; ticker = the ticker, uppercase. Never for a built-in indicator's value or a chart's indicators.",
+   "args": {
+    "type": "object",
+    "properties": {
+     "indicator": {
+      "type": "string"
+     },
+     "ticker": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "indicator",
+     "ticker"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
    "argAliases": null,
    "coerce": null,
    "defaults": null,

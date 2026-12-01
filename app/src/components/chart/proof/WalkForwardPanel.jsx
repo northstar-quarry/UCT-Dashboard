@@ -12,9 +12,10 @@ import { proofOf } from '../engine/proofBadges'
 import { loadMarkCompute } from '../builder/inspect/markCompute'
 import { rateText, HORIZONS } from './backtestBaseRate'
 import { parseGridValues, runSearch, ordinal, MAX_COMBOS, FOLDS, HORIZON, SEARCH, VERDICT, FOLD_STATUS } from './walkForward'
+import { FIT_BOX, FIT_TABLE, FIT_CELL } from './phoneFit'
 
 const S = {
-  box: { marginTop: 8, padding: '6px 8px', borderRadius: 6, background: 'rgba(255,255,255,0.03)' },
+  box: { marginTop: 8, padding: '6px 8px', borderRadius: 6, background: 'rgba(255,255,255,0.03)', ...FIT_BOX },
   summary: { cursor: 'pointer', fontWeight: 600 },
   note: { margin: '4px 0', opacity: 0.85 },
   warn: { margin: '4px 0', padding: '4px 6px', borderLeft: '2px solid var(--color-warning, #f0b429)', background: 'rgba(240, 180, 41, 0.10)' },
@@ -22,9 +23,9 @@ const S = {
   form: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', margin: '6px 0' },
   input: { flex: '1 1 110px', minWidth: 0, padding: '3px 6px', fontSize: 11.5, background: 'rgba(0,0,0,0.25)', color: 'inherit', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 4 },
   button: { padding: '3px 10px', fontSize: 11.5, borderRadius: 4, border: '1px solid rgba(201,168,76,0.6)', background: 'transparent', color: 'inherit', cursor: 'pointer' },
-  table: { width: '100%', borderCollapse: 'collapse', marginTop: 6, fontSize: 11 },
-  th: { textAlign: 'left', fontWeight: 600, padding: '2px 4px', borderBottom: '1px solid rgba(255,255,255,0.1)' },
-  td: { padding: '2px 4px', verticalAlign: 'top', borderBottom: '1px solid rgba(255,255,255,0.05)' },
+  table: { width: '100%', borderCollapse: 'collapse', marginTop: 6, fontSize: 11, ...FIT_TABLE },
+  th: { textAlign: 'left', fontWeight: 600, padding: '2px 4px', borderBottom: '1px solid rgba(255,255,255,0.1)', ...FIT_CELL },
+  td: { padding: '2px 4px', verticalAlign: 'top', borderBottom: '1px solid rgba(255,255,255,0.05)', ...FIT_CELL },
 }
 
 function Cell({ cell, rank, of }) {

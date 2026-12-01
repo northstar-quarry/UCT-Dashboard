@@ -129,6 +129,7 @@
   "drawing.setProps": "drawings",
   "drawing.setFibLevels": "drawings",
   "drawing.setAlert": "alerts",
+  "drawing.duplicateTo": "drawings",
   "drawing.duplicate": "drawingOps",
   "drawing.setPositionAlerts": "drawingOps",
   "drawing.setActiveBoard": "drawingBoards",
@@ -186,6 +187,7 @@
   "definition.describe": "definitions",
   "definition.duplicate": "definitions",
   "definition.delete": "definitions",
+  "definition.valueOn": "definitions",
   "uctIntelligence.set": "uctIntelligence",
   "agent.capabilities": "agent",
   "agent.undo": "undo",
@@ -1122,7 +1124,8 @@
     "drawing.clear",
     "drawing.setAnchors",
     "drawing.setProps",
-    "drawing.setFibLevels"
+    "drawing.setFibLevels",
+    "drawing.duplicateTo"
    ],
    "routing": {
     "version": 1,
@@ -1680,6 +1683,7 @@
     "drawing.setProps",
     "drawing.setFibLevels",
     "drawing.setAlert",
+    "drawing.duplicateTo",
     "drawing.duplicate",
     "drawing.setPositionAlerts",
     "drawing.setActiveBoard",
@@ -1737,6 +1741,7 @@
     "definition.describe",
     "definition.duplicate",
     "definition.delete",
+    "definition.valueOn",
     "uctIntelligence.set",
     "agent.capabilities",
     "agent.undo",

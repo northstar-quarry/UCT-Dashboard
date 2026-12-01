@@ -507,7 +507,28 @@ def covered_cache_ttl(tf: str, default: int) -> int:
 
 # ── stream ingest (5m) ────────────────────────────────────────────────────────
 
+#: OBSERVATION ONLY (2026-11-30 open stall: the leader completed no push for ~60 s and nothing said why). A push whose
+#: apply took longer than this logs `[bars-live] slow push: Nms (write-lock wait Nms) rows=N m1=N minutes=N seq=N`.
+INGEST_SLOW_S = float(os.environ.get("BARS_LIVE_INGEST_SLOW_S", "1.0"))
+
+
 def ingest(payload: dict) -> dict:
+    """`_ingest` timed: a push slower than INGEST_SLOW_S logs its duration and the store write-lock wait inside it."""
+    from api.services import bars_sqlite
+    lock = bars_sqlite._WRITE_LOCK
+    w0 = lock.thread_wait_s()
+    t0 = time.perf_counter()
+    try:
+        return _ingest(payload)
+    finally:
+        dur = time.perf_counter() - t0
+        if dur > INGEST_SLOW_S:
+            _log.warning("[bars-live] slow push: %dms (write-lock wait %dms) rows=%d m1=%d minutes=%d seq=%s",
+                         dur * 1000.0, (lock.thread_wait_s() - w0) * 1000.0, len(payload.get("rows") or ()),
+                         len(payload.get("m1") or ()), len(payload.get("minutes") or ()), payload.get("seq"))
+
+
+def _ingest(payload: dict) -> dict:
     """Apply one push from the web pod. Payload:
     `{"epoch_ms", "seq", "first_full_bucket_ms", "watermark_ms", "rows": [[sym, ts, o, h, l, c, v], ...],
       "minutes": [[sym, minute_s, o, h, l, c, v], ...], "m1": [...] (1m flag only)}`
@@ -519,6 +540,33 @@ def ingest(payload: dict) -> dict:
     ffb = payload.get("first_full_bucket_ms")
     seq = int(payload.get("seq") or 1)
     rows = payload.get("rows") or []
+    # ⭐ PR B (2026-11-30 open): (epoch, seq) is applied ONCE. The forwarder re-sends an unacknowledged push byte for
+    # byte; one this process already applied (its answer lost to a timeout) is answered as a duplicate, and one it is
+    # still applying as `in_progress`, so a slow push is never applied twice.
+    key = (epoch, seq)
+    with _lock:
+        # Only a forwarder that re-sends as is (`resend_as_is`): an older one sends NEW rows under an unacknowledged
+        # seq after a failure, and answering those as a duplicate would drop them (a mixed deploy stays safe).
+        if epoch is not None and payload.get("resend_as_is"):
+            done = _state.get("applied")
+            if done is not None and done[0] == epoch and seq <= done[1]:
+                _state["duplicate_pushes"] = _state.get("duplicate_pushes", 0) + 1
+                return {"accepted": 0, "duplicate": True, "epoch_ms": _state["epoch_ms"]}
+            if key in _applying:
+                return {"accepted": 0, "in_progress": True, "epoch_ms": _state["epoch_ms"]}
+        _applying.add(key)
+    try:
+        return _ingest_once(payload, epoch, ffb, seq, rows)
+    finally:
+        with _lock:
+            _applying.discard(key)
+
+
+#: (epoch, seq) pushes being applied right now (a resend of one of them is answered `in_progress`).
+_applying: set = set()
+
+
+def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
     # 1m: validated before the lock (the bulk of its work), applied inside it.
     parsed1 = _parse_m1(payload.get("m1")) if enabled1() else None
     global _restored
@@ -530,7 +578,11 @@ def ingest(payload: dict) -> dict:
             else:
                 if r is not None:
                     _gaps_from_restored_locked(r)
-                if seq > 1:
+                # A missed start: pushes of this epoch were ACKNOWLEDGED by a process before this one (`acked`; an
+                # older forwarder has none, and its seq was the acknowledged count + 1). A seq gap alone is harmless:
+                # a seq names one payload, and an unacknowledged one never reached a store.
+                missed = int(payload.get("acked") or 0) > 0 if "acked" in payload else seq > 1
+                if missed:
                     _state["resyncs_requested"] += 1
                     return {"accepted": 0, "resync": True, "epoch_ms": _state["epoch_ms"]}
                 _begin_epoch_locked(epoch, ffb)
@@ -594,6 +646,10 @@ def ingest(payload: dict) -> dict:
                 # Only now (the push's minutes are on disk) may the proof cover them.
                 if payload.get("watermark_ms"):
                     _s1["m1_watermark_ms"] = payload["watermark_ms"]
+    with _lock:
+        if epoch is not None and _state["epoch_ms"] == w_epoch == epoch:
+            done = _state.get("applied")
+            _state["applied"] = (epoch, max(seq, done[1] if done and done[0] == epoch else 0))
     save_checkpoint()
     out = {"accepted": n, "epoch_ms": _state["epoch_ms"]}
     if n1 is not None:
@@ -1027,6 +1083,29 @@ def _universe() -> list[str]:
         return []
 
 
+def _put_budgeted(bars_sqlite, sym: str, tf: str, rows: list, t0: float) -> None:
+    """A repair's provider rows, written under the session's write budget (rth_write_budget, 2026-11-30): in the
+    regular session in ROW_CHUNK slices with a rest between, so a live push waits at most one slice; outside it, one
+    write. NEVER deferred: a repair runs because a member is looking (1m) or the ticker is uncovered until it lands,
+    and coverage flips only after every slice is in."""
+    from api.services import rth_write_budget as rth
+    parts = rth.chunks(rows)
+    acc = {} if len(parts) > 1 else None        # slices bump `rev` only; ONE history bump (review of #3461, F2)
+    if acc is not None:                         # before the first slice: a hard kill still owes its bump (N1)
+        rth.mark_pending_bump(acc, sym, tf, min(int(b["t"]) for b in rows))
+    try:
+        for part in parts:
+            with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(t0):
+                if acc is None:
+                    bars_sqlite.put_bars(sym, tf, part)
+                else:
+                    bars_sqlite.put_bars(sym, tf, part, history_acc=acc)
+            rth.rest()
+    finally:
+        if acc:
+            bars_sqlite.bump_history_once(acc)
+
+
 def _fetch(sym: str, mult: int, frm, to) -> list[dict]:
     """Provider aggregates, raising on failure (an error must never read as "no bars")."""
     from api.services import bars_fetch
@@ -1052,8 +1131,7 @@ def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
     mins = _fetch(sym, 1, b0 * 1000, (b0 + BUCKET_S) * 1000 - 1)
     closed = [b for b in bars if int(b["t"]) < b0]
     if closed:
-        with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(_t0):
-            bars_sqlite.put_bars(sym, "5", closed)
+        _put_budgeted(bars_sqlite, sym, "5", closed, _t0)
     provider = {int(m["t"]): (float(m["o"]), float(m["h"]), float(m["l"]), float(m["c"]),
                               int(m["v"] or 0))
                 for m in mins if b0 <= int(m["t"]) < b0 + BUCKET_S}
@@ -1206,8 +1284,7 @@ def _repair1_inner(sym: str, epoch) -> bool:
         bars = _fetch(sym, 1, min(frm, now_min - MINUTE_S) * 1000, end_ms)
     closed = [b for b in bars if int(b["t"]) < now_min]
     if closed:
-        with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(t0):
-            bars_sqlite.put_bars(sym, "1", closed)
+        _put_budgeted(bars_sqlite, sym, "1", closed, t0)
     # The stream's minutes over the provider's: the stream wins for the same minute.
     with _m1_write_lock:
         with _lock:

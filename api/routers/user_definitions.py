@@ -39,7 +39,7 @@ from typing import Any, Dict, Literal, Optional, Union
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from api.middleware.auth_middleware import get_current_user_with_plan, is_paid_user, require_admin
 
@@ -840,8 +840,13 @@ def public_library(limit: int = 24, after: Optional[int] = None,
 
 
 class _ColumnsBody(BaseModel):
-    keys: list[str] = Field(default_factory=list, max_length=64)
-    syms: list[str] = Field(default_factory=list, max_length=2000)
+    """G11's request. ⛔ A MALFORMED REQUEST IS REFUSED BY NAME (422 naming the field), never answered: with both fields
+    defaulted and unknown fields ignored, ``{"keys": [...], "symbols": [...]}`` was a 200 whose every column had EMPTY
+    cells, an answer that reads as "no data" (live check 2026-11-30). Both fields are required and non-empty; any
+    other field is refused."""
+    model_config = ConfigDict(extra="forbid")
+    keys: list[str] = Field(min_length=1, max_length=64)
+    syms: list[str] = Field(min_length=1, max_length=2000)
 
 
 @router.get("/columns/catalog")
@@ -1017,6 +1022,42 @@ def dismiss_recheck(def_id: str, user: dict = Depends(require_paid)):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"seen": recheck.mark_seen(user["id"], def_id)}
+
+
+class _FindMoreBody(BaseModel):
+    output: str = Field(..., min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
+    on: bool = True
+
+
+@router.get("/{def_id}/find-more")
+def find_more_panel(def_id: str, user: dict = Depends(require_paid)):
+    """G15: the indicator panel's "find more like this": which outputs may be marked (and are), and each marked
+    signal's newest nightly list (the symbols it fired on at the last closed session; the skipped ones by reason)."""
+    from api.services import definition_find_more as fm
+    try:
+        svc._check_def_id(def_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return fm.panel_for(user["id"], def_id)
+
+
+@router.post("/{def_id}/find-more")
+def find_more_mark(def_id: str, body: _FindMoreBody, user: dict = Depends(require_paid)):
+    """G15: the member marks (``on``) or unmarks one signal of their own indicator "find more like this". A mark the
+    server will not run is refused by name (409, ``{reason, why}``), never accepted and then silently skipped."""
+    from api.services import definition_find_more as fm
+    try:
+        svc._check_def_id(def_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not body.on:
+        fm.unmark(user["id"], def_id, body.output)
+        return fm.panel_for(user["id"], def_id)
+    try:
+        fm.mark(user["id"], def_id, body.output)
+    except fm.Refused as exc:
+        raise HTTPException(status_code=409, detail={"reason": exc.reason, "why": exc.sentence}) from exc
+    return fm.panel_for(user["id"], def_id)
 
 
 class _UsesUpdateBody(BaseModel):

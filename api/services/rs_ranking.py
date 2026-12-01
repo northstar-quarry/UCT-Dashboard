@@ -57,6 +57,11 @@ _CACHE_TTL = 3600  # 1 hour
 # is what put two full rebuilds on request threads at 08:08 ET that morning.
 # Two slots: the list is ONE key; nothing else lives here.
 _rs_cache = TTLCache(max_size=2)
+try:    # the RS rankings outlive a deploy (cache_snapshot, 2026-11-30: cold after every deploy, 16.8 s)
+    from api.services import cache_snapshot as _cache_snapshot
+    _cache_snapshot.register_extra("rs_ranking", _rs_cache)
+except Exception:  # noqa: BLE001 - a snapshot that cannot carry it only costs a cold read
+    pass
 
 #: The last computed ranking, on disk, so a freshly booted web process can answer
 #: /api/rs-rankings while its own ~67 s recompute runs (measured 2026-10-09: 503
@@ -65,6 +70,103 @@ _rs_cache = TTLCache(max_size=2)
 #: cache still starts the rebuild.
 _SNAPSHOT_PATH = os.environ.get("RS_RANKINGS_SNAPSHOT_PATH", "/data/rs_rankings_snapshot.json")
 _SNAPSHOT_MAX_AGE_S = 6 * 3600
+
+# ── ONE compute, and never inside the boot window (2026-11-30 20:25Z, deploy 62268eef) ───────────────────────────
+#: Measured: the boot warmer found no seedable snapshot and started the full compute (3,552 tickers, 12 threads); 86 s
+#: later a /api/rs-rankings request's `kick_background_warm` started a SECOND one beside it (kick's single-flight
+#: guarded only against other kicks). 24 fetch-and-parse threads held the leader's GIL from boot+130 s to boot+380 s:
+#: event-loop lag 0.6-3.7 s, research 7.5 s, live-prices app 5.0 s, /api/health 3.7 s.
+_compute_lock = threading.Lock()
+#: Fetch threads per compute (was 12): the same total CPU, half the GIL contenders beside the request path.
+COMPUTE_WORKERS = int(os.environ.get("RS_COMPUTE_WORKERS", "6") or 6)
+#: A boot that misses the fresh seed may seed a snapshot so the recompute runs after the boot window, not in it.
+#: ⛔ The compute's newest close is TODAY's developing day bar in the session (get_agg_bars ranges to today), so:
+#:   * IN the regular session: only a snapshot taken during TODAY's session and at most SESSION_SEED_MAX_AGE_S old
+#:     (the hourly re-warm's own staleness); an overnight one has none of today's move (review of #3496);
+#:   * outside it: one taken at or after the LAST DAILY CLOSE, inside _SNAPSHOT_MAX_AGE_S.
+#: Seeded for STALE_SEED_TTL_S.
+STALE_SEED_TTL_S = int(os.environ.get("RS_STALE_SEED_TTL_S", "900") or 900)
+SESSION_SEED_MAX_AGE_S = 3600
+#: In the session with no acceptable snapshot: the newest one (inside _SNAPSHOT_MAX_AGE_S) is served, labelled by
+#: X-RS-As-Of, only this long, so the boot warmer's compute (single-flight) starts after the boot window and lands;
+#: no request ever waits on it (the route answers from the snapshot while the cache is cold).
+SESSION_FALLBACK_TTL_S = int(os.environ.get("RS_SESSION_FALLBACK_TTL_S", "300") or 300)
+#: When the ranking being served was computed (unix s): the seeded snapshot's own time, or the compute's.
+_computed_at: "float | None" = None
+
+
+def as_of() -> "float | None":
+    """When the ranking being served was computed (unix seconds), or None before any."""
+    return _computed_at
+
+
+def _last_close_ts(now: float) -> "float | None":
+    """The most recent regular-session close at or before `now` (unix s; 13:00 on a half day), or None (no calendar)."""
+    try:
+        from api.services import session_calendar as sc
+        d = datetime.fromtimestamp(now, sc.ET).date()
+        for _ in range(12):
+            ct = sc.close_time(d)
+            if ct is not None and ct.timestamp() <= now:
+                return ct.timestamp()
+            d -= timedelta(days=1)
+    except Exception:  # noqa: BLE001 - no calendar: no stale seed (the compute runs, as before)
+        return None
+    return None
+
+
+def _session_open_ts(now: float) -> "float | None":
+    """Today's regular-session open (unix s) when `now` is INSIDE the regular session, else None."""
+    try:
+        from api.services import session_calendar as sc
+        et = datetime.fromtimestamp(now, sc.ET)
+        if sc.session_at(et) != "rth":
+            return None
+        m = sc.calendar().open_min
+        return datetime(et.year, et.month, et.day, m // 60, m % 60, tzinfo=sc.ET).timestamp()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def seed_acceptable(at: float, now: float) -> bool:
+    """A snapshot computed at `at` may stand in for a compute at `now` (see STALE_SEED_TTL_S)."""
+    if not (0 < at <= now):
+        return False
+    open_ts = _session_open_ts(now)
+    if open_ts is not None:
+        return at >= open_ts and now - at <= SESSION_SEED_MAX_AGE_S
+    close = _last_close_ts(now)
+    return close is not None and at >= close and now - at <= _SNAPSHOT_MAX_AGE_S
+
+
+def _seed_stale_for_boot(now: "float | None" = None) -> "list[dict] | None":
+    """Seed the newest snapshot when `seed_acceptable` (for STALE_SEED_TTL_S); in the session with none acceptable,
+    the newest one inside _SNAPSHOT_MAX_AGE_S for SESSION_FALLBACK_TTL_S, labelled by its own time. None otherwise
+    (the compute runs, as before)."""
+    global last_seed_remaining_s, _computed_at
+    now = time.time() if now is None else now
+    try:
+        with open(_SNAPSHOT_PATH, encoding="utf-8") as fh:
+            saved = json.load(fh)
+        at = float(saved.get("computed_at") or 0)
+        rows = saved.get("rankings")
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    if not (isinstance(rows, list) and rows) or not (0 < at <= now) or now - at > _SNAPSHOT_MAX_AGE_S:
+        return None
+    if seed_acceptable(at, now):
+        ttl, why = STALE_SEED_TTL_S, "acceptable"
+    elif _session_open_ts(now) is not None:
+        ttl, why = SESSION_FALLBACK_TTL_S, "in-session fallback until the compute lands"
+    else:
+        return None
+    _rs_cache.set(_CACHE_KEY, rows, ttl=ttl)
+    last_seed_remaining_s = ttl
+    _computed_at = at
+    logger.info("[rs_ranking] seeded %d rankings from a %.0f s old snapshot for %d s (%s); the recompute runs "
+                "after the boot window", len(rows), now - at, ttl, why)
+    _notify()
+    return rows
 
 
 def _disk_universe() -> list[str]:
@@ -208,9 +310,23 @@ def compute_rs_scores(force: bool = False) -> list[dict]:
         return cached
     if not force:
         seeded = _seed_from_snapshot()
+        if seeded is None:
+            seeded = _seed_stale_for_boot()
         if seeded is not None:
             return seeded
+    # ⛔ ONE compute at a time, whoever asks (the boot warmer, the hourly re-warm, a request's kick): a caller that
+    # finds one running gets what is held (memory, else the snapshot) and never starts a second.
+    if not _compute_lock.acquire(blocking=False):
+        logger.info("[rs_ranking] a compute is already running: not starting another")
+        return _rs_cache.get(_CACHE_KEY) or snapshot_rankings() or []
+    try:
+        return _compute_locked()
+    finally:
+        _compute_lock.release()
 
+
+def _compute_locked() -> list[dict]:
+    global _computed_at
     universe = _get_universe()
     if not universe:
         logger.warning("[rs_ranking] No universe available — wire_data may not be loaded")
@@ -220,7 +336,7 @@ def compute_rs_scores(force: bool = False) -> list[dict]:
 
     # Fetch bars and compute returns in parallel
     results = []
-    max_workers = min(len(universe), 12)  # Conservative for Railway
+    max_workers = min(len(universe), COMPUTE_WORKERS)
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {executor.submit(_compute_returns, t): t for t in universe}
@@ -257,6 +373,7 @@ def compute_rs_scores(force: bool = False) -> list[dict]:
     _rs_cache.set(_CACHE_KEY, ranked, ttl=_CACHE_TTL)
     global last_seed_remaining_s
     last_seed_remaining_s = None
+    _computed_at = time.time()
     _write_snapshot(ranked)
     logger.info(f"[rs_ranking] Cached {len(ranked)} RS rankings")
     _notify()
@@ -314,8 +431,15 @@ def _seed_from_snapshot(now: float | None = None) -> list[dict] | None:
     remaining = _CACHE_TTL - age
     if not (0 <= age and remaining > 60 and isinstance(rows, list) and rows):
         return None
+    # In the session, a snapshot from before today's open has none of today's move (review of #3496).
+    t_now = now if now is not None else time.time()
+    open_ts = _session_open_ts(t_now)
+    if open_ts is not None and float(saved.get("computed_at") or 0) < open_ts:
+        return None
     _rs_cache.set(_CACHE_KEY, rows, ttl=remaining)
     last_seed_remaining_s = remaining
+    global _computed_at
+    _computed_at = float(saved.get("computed_at") or 0) or None
     logger.info("[rs_ranking] seeded %d rankings from the snapshot (%.0f s old, %.0f s left)",
                 len(rows), age, remaining)
     _notify()

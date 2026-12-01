@@ -53,7 +53,8 @@ function MaintenancePage() {
 }
 
 // ⛔ THE MAINTENANCE ANSWER LIVES OUT HERE BECAUSE THIS COMPONENT DOES NOT SURVIVE A CLICK.
-// RouteErrorBoundary is keyed by pathname above <Routes>, so every sidebar click remounts AuthGuard.
+// (Until 2026-11-30 RouteErrorBoundary was keyed by pathname above <Routes>, so every sidebar click remounted AuthGuard; the
+// check below now re-runs per pathname instead, with the same semantics.)
 // When this was component state, every remount began unanswered and held the page at the splash until
 // /api/maintenance came back: 72-418 ms of splash on 6 of 6 measured clicks.
 //
@@ -87,7 +88,7 @@ function askMaintenance() {
 }
 
 export default function AuthGuard() {
-  const { user, isPaid, loading, authTransient, retryAuth } = useAuth()
+  const { user, isPaid, loading, authTransient, retryAuth, authProvisional } = useAuth()
   const location = useLocation()
   const [maintenance, setMaintenance] = useState(() => maintenanceAnswer?.value === true)
   const [maintenanceChecked, setMaintenanceChecked] = useState(() => maintenanceAnswer !== null)
@@ -107,7 +108,9 @@ export default function AuthGuard() {
       if (isOn !== (known?.value === true)) setMaintenance(isOn)
       if (!known) setMaintenanceChecked(true)
     })
-  }, [])
+    // (2026-11-30) per NAVIGATION, as a remount did: the shell is no longer remounted by a route change
+    // (RouteErrorBoundary carries no key; lib/routePageKey.js), so the check that rode every remount rides the pathname
+  }, [location.pathname])
 
   // R2 (2026-08-22 stress repro): when the initial /api/auth/me failed
   // TRANSIENTLY (5xx / network throw — authTransient, set in AuthContext),
@@ -126,12 +129,19 @@ export default function AuthGuard() {
     return () => { clearTimeout(t1); clearTimeout(t2) }
   }, [user, authTransient, retryAuth])
 
-  if (loading || !maintenanceChecked) {
+  // ⚡ (2026-11-30) a member seeded from the kept /me answer (AuthContext `authProvisional`, lib/authSnapshot.js) renders
+  // while the first maintenance check is still out: a deploy holds that check as long as /me, and its answer still lands
+  // (maintenance on: the page below is replaced by MaintenancePage for a non-admin, as for any later re-check)
+  // (once the seeded page is up it stays up when /me confirms the member: the check's answer replaces it if it must)
+  const [seeded, setSeeded] = useState(false)
+  if (authProvisional && !seeded) setSeeded(true)
+  if (loading || (!maintenanceChecked && !seeded && !authProvisional)) {
     return <BrandSplash label="Signing you in" />
   }
 
-  // Maintenance mode: block non-admins
-  if (maintenance && (!user || user.role !== 'admin')) {
+  // Maintenance mode: block non-admins. ⛔ (review of #3518, S1) a SEEDED admin is not an admin yet: the bypass waits for
+  // a confirmed /me
+  if (maintenance && (!user || user.role !== 'admin' || authProvisional)) {
     return <MaintenancePage />
   }
 
@@ -164,6 +174,10 @@ export default function AuthGuard() {
   // without this a paid non-admin could load a console whose every request 403s.
   const isAdminOnly = location.pathname.startsWith('/admin')
     || location.pathname === '/alert-tester'
+  // ⛔ (review of #3518, S1) an admin-only page never opens on a SEEDED member: it waits for a confirmed /me
+  if (isAdminOnly && authProvisional) {
+    return <BrandSplash label="Signing you in" />
+  }
   if (isAdminOnly && user.role !== 'admin') {
     // A PAID non-admin is not sent to the upgrade screen: they already paid.
     return <Navigate to={isPaid ? '/charts' : FREE_HOME} replace />

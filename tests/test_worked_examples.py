@@ -39,11 +39,24 @@ def _sent(client, call=0) -> str:
 #: close of the run, and the stop), which the house builds exactly but the assistant's running-value gate refuses
 #: (`_refuse_unsettled_running_values`). `test_an_excused_indicator_is_one_the_door_refuses` proves the excuse.
 EXCUSED = {"trailing_stop_21_ema"}
+#: ⭐ (2026-11-30, starter L14) A HOUSE INDICATOR WRITTEN IN JAVASCRIPT IS NOT AN EXAMPLE EITHER: an example is the patch
+#: the formula door builds (`ops`), and a JavaScript document has no ops, only its program (the script door's own
+#: contract carries its worked examples, `api/data/script_lane_contract.md`). Proved by
+#: `test_a_javascript_house_indicator_has_no_patch_to_show`.
+SCRIPTS = {i["slug"] for i in HOUSE["indicators"] if i["definition"]["compute"]["kind"] == "script"}
 
 
 def test_the_set_is_exactly_the_house_set():
-    assert [e["id"] for e in EXAMPLES] == [i["slug"] for i in HOUSE["indicators"] if i["slug"] not in EXCUSED]
+    assert [e["id"] for e in EXAMPLES] == [i["slug"] for i in HOUSE["indicators"]
+                                           if i["slug"] not in EXCUSED | SCRIPTS]
     assert len({e["request"] for e in EXAMPLES}) == len(EXAMPLES)
+
+
+def test_a_javascript_house_indicator_has_no_patch_to_show():
+    assert SCRIPTS == {"flat_base_box"}
+    for slug in SCRIPTS:
+        compute = next(i for i in HOUSE["indicators"] if i["slug"] == slug)["definition"]["compute"]
+        assert "trees" not in compute and "ast" not in compute and "indicator(" in compute["source"]
 
 
 @pytest.mark.parametrize("slug", sorted(EXCUSED))

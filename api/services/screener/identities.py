@@ -372,7 +372,7 @@ _NON_NEGATIVE = {
     "price": "a traded price",
     "avg_volume_30d": "a mean of share counts",
     "dollar_vol_30d": "price x volume, both non-negative",
-    "adr_pct": "a mean of (high - low)/close over 21 sessions; high >= low",
+    "adr_pct": "100 * (a mean of high/low over 20 sessions - 1); high >= low > 0",
     "adr_pct_1w": "the same mean over a 5-session window",
     "atr_pct": "Wilder true range as a percentage of price; true range >= 0",
     "close_cv_pct": "a standard deviation over a mean; both non-negative",

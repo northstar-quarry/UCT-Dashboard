@@ -4,9 +4,9 @@
 // wrapped by ledgerEntry: dismiss, a pending-task pick, the indicator doors) and closes in the same request's finally.
 // Every line pushed and every outcome recorded while it is open is attributed to it (census), and to one of its steps.
 //
-//   mode     decided ONCE, at open: ledgerMode() (flag.js) — min(browser key, server config); PR1 accepts off / shadow
+//   mode     decided ONCE, at open: ledgerMode() (flag.js) — min(browser key, server config); off / shadow / on (ON-2)
 //   off      ledgerFor() returns NOOP: frozen, every method returns undefined, nothing is read or written. No tag is set,
-//            no line is added, no field reaches a request or a record. (offIdentity.test.jsx pins that against master.)
+//            no line is added, no field reaches a request or a record. (on2Switch.test.js + the BASE_KWARGS_SHA pin test.)
 //   shadow   rows are kept in THIS browser's memory only (the last 200). Nothing the member sees changes. A content-free
 //            summary of each closed row (stats.js: counts, enums, timings — never words, values or ids) is POSTed only
 //            when the SERVER's config said `ledger` for this admin (S10).
@@ -445,7 +445,7 @@ const live = {
     addPath(row, path || 'model')
     const m = ENVELOPE_MAP[env?.disposition]
     if (m) addEvidence(row, { src: 'envelope', outcome: m.outcome, cause: m.cause })
-    // PR2b: the model's step items (only an `on` request is ever sent them — unreachable, S9): each becomes a step (source 1),
+    // PR2b: the model's step items (only an `on` request: the listed admin, env on — ON-2): each becomes a step (source 1),
     // its ops tagged to it, its claimed targets kept for T2. Items that fail the checks → none: the derived steps, as before.
     if (!Array.isArray(env?.items) || !ext.items?.steps) return
     let got = null
@@ -566,7 +566,7 @@ const live = {
   },
   // ── PR2–PR4: stubs (frozen names; each later PR implements its own, AUDIT-signed) ──
   // PR2a: the per-step target check (ledger/targetCheck.js registers it). It grounds each step's words, fills step.targets
-  // (content-free), counts T1 / T2 / T3 for the shadow report — and returns the verdict ONLY under `on` (unreachable, S9):
+  // (content-free), counts T1 / T2 / T3 for the shadow report — and returns the verdict ONLY under `on` (listed admin + env on):
   // in shadow it never changes what the member sees or what runs.
   checkTargets(ops, ctx) {
     const row = state.open
@@ -656,7 +656,7 @@ function view(owner) {
     }
   }
   Object.defineProperty(v, 'mode', { get: () => slotOf(owner).open?.mode || ledgerMode(), enumerable: true })
-  Object.defineProperty(v, 'on', { get: () => false, enumerable: true })        // S9: enforcement is unreachable in PR1
+  Object.defineProperty(v, 'on', { get: () => (slotOf(owner).open?.mode || ledgerMode()) === 'on', enumerable: true })   // ON-2: types.js `mode === 'on'`
   Object.freeze(v)
   views.set(owner, v)
   return v

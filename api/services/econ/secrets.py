@@ -39,6 +39,7 @@ KEY_ENV = {
     "bea": "BEA_API_KEY",
     "census": "CENSUS_API_KEY",
     "eia": "EIA_API_KEY",
+    "fred": "FRED_API_KEY",      # FRED / ALFRED (econ/fred.py, owner ruling 2026-11-30): query string ?api_key=<key>
 }
 
 # Env-var name suffixes whose values are treated as secrets for the VALUE scrub.

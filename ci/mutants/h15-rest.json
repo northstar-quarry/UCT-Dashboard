@@ -1,0 +1,70 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "H15 Everywhere, the in-app surfaces: the Compass answers what a member's saved indicator reads on a ticker (G11's server cell on the newest closed bar, G10's proof words, refusals by name), and the member's own indicator over the wire's names on their Morning Wire page (private, in-app only).",
+ "mutants": [
+  {
+   "id": "H15-1",
+   "mutant": "two saved indicators the words could mean: the first is picked instead of refused",
+   "file": "app/src/agent/capabilities/definitionValue.js",
+   "from": "  if (pick.length > 1) return { ok: false, reason: 'ambiguous', names: pick.map((r) => r.shown || r.name) }",
+   "to": "  if (pick.length > 1) return { ok: true, row: pick[0] }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/agent/agentDefinitionValue.test.js"
+  },
+  {
+   "id": "H15-2",
+   "mutant": "a refused cell is presented as a value (its word read as the indicator's reading)",
+   "file": "app/src/agent/capabilities/definitionValue.js",
+   "from": "    const refused = !cell || cell.state !== 'value' && cell.state !== 'signal'",
+   "to": "    const refused = !cell",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/agent/agentDefinitionValue.test.js"
+  },
+  {
+   "id": "H15-3",
+   "mutant": "the outputs asked are every catalog column, not this indicator's (house and other indicators computed too)",
+   "file": "app/src/agent/capabilities/definitionValue.js",
+   "from": "  const prefix = `ind:${row.def_id}.`",
+   "to": "  const prefix = 'ind:'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/agent/agentDefinitionValue.test.js"
+  },
+  {
+   "id": "H15-4",
+   "mutant": "the proof words are dropped from the answer",
+   "file": "app/src/agent/capabilities/definitionValue.js",
+   "from": "  if (proof) lines.push(`Proof: ${proof.verdict} · ${proof.pointInTime}.`)",
+   "to": "  if (proof) lines.push('')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/agent/agentDefinitionValue.test.js"
+  },
+  {
+   "id": "H15-5",
+   "mutant": "a lapsed plan (402) is reported as a server failure instead of by its own name",
+   "file": "app/src/agent/capabilities/definitionValue.js",
+   "from": "  if (!list || !list.ok) return list && list.status === 402 ? REFUSALS.paid() : REFUSALS.unreadable(list && list.status)",
+   "to": "  if (!list || !list.ok) return REFUSALS.unreadable(list && list.status)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/agent/agentDefinitionValue.test.js"
+  },
+  {
+   "id": "H15-6",
+   "mutant": "a word that is not a ticker is computed as one",
+   "file": "app/src/agent/capabilities/definitionValue.js",
+   "from": "  if (!TICKER.test(sym)) return REFUSALS.noSymbol(rawSym)",
+   "to": "  if (!sym) return REFUSALS.noSymbol(rawSym)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/agent/agentDefinitionValue.test.js"
+  },
+  {
+   "id": "H15-7",
+   "mutant": "the wire strip offers the house list as the member's indicators",
+   "file": "app/src/components/wire/WireIndicatorStrip.jsx",
+   "from": "  const mine = useMemo(() => catalog.filter((c) => MEMBER_KEY.test(c.key)), [catalog])",
+   "to": "  const mine = useMemo(() => catalog, [catalog])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/wire/WireIndicatorStrip.test.jsx"
+  },
+  {
+   "id": "H15-8",
+   "mutant": "the model's pre-read reply is served beside a saved indicator's value (an invented figure)",
+   "file": "api/services/uct_agent/turn.py",
+   "from": "    \"definition.valueOn\",",
+   "to": "    \"definition.valueOnX\",",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_uct_agent_data_reply.py -k covers_every_market_read"
+  }
+ ]
+}

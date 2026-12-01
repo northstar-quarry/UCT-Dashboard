@@ -70,6 +70,7 @@ import logging
 import os
 import pickle
 import secrets
+import sys
 import threading
 import time
 import urllib.error
@@ -186,29 +187,136 @@ def leader_only(what: str) -> None:
         raise LeaderOnly(what)
 
 
-class LeaderOnlyLock:
-    """`threading.Lock` whose acquisition is leader-only (the store's write lock)."""
+#: Frames in these files are the lock's own plumbing: a holder tag names the first frame OUTSIDE them.
+_LOCK_PLUMBING = ("/bars_api_roles.py", "/bars_sqlite.py")
 
-    def __init__(self, what: str):
+
+def _lock_caller_tag() -> str:
+    """module.func:line of the nearest frame outside the lock's plumbing (sys._getframe; no stack extraction).
+    Never raises: an observation must not break an acquisition ("?" on any failure)."""
+    try:
+        f = sys._getframe(2)
+        while f is not None and f.f_code.co_filename.replace("\\", "/").endswith(_LOCK_PLUMBING):
+            f = f.f_back
+        if f is None:
+            return "?"
+        mod = f.f_code.co_filename.replace("\\", "/").rsplit("/", 1)[-1]
+        return f"{mod[:-3] if mod.endswith('.py') else mod}.{f.f_code.co_name}:{f.f_lineno}"
+    except Exception:  # noqa: BLE001 - observation only
+        return "?"
+
+
+#: The clock the lock's log rate limit reads (a module attribute so a rail can drive it).
+_lock_log_clock = time.monotonic
+#: At most one `[bars-write-lock]` line of each kind per this many seconds; the next one counts what it stood for.
+LOCK_LOG_MIN_INTERVAL_S = 1.0
+
+
+class LeaderOnlyLock:
+    """`threading.Lock` whose acquisition is leader-only (the store's write lock).
+
+    `watch_ms` (OBSERVATION ONLY, 2026-11-30 open stall): when set, the lock remembers who holds it (the caller tag
+    of the first frame outside bars_api_roles/bars_sqlite) and logs
+        `[bars-write-lock] waited Nms for X (held by Y)`   an acquisition that waited longer than watch_ms
+        `[bars-write-lock] held Nms by X`                  a hold longer than watch_ms
+    and keeps each thread's cumulative wait (`thread_wait_s`) so a caller can report the wait inside its own span.
+    ⛔ NOTHING IS LOGGED WHILE THE LOCK IS HELD (review of #3453, L1): a log emit can block (a full stdout pipe), and
+    blocking every writer exactly when the lock is already slow would make the instrument the outage. A wait is
+    stashed on the acquiring thread and emitted after that thread's release; the hold is measured, the record cleared
+    and the lock released (in `finally`) BEFORE either line is written. Each kind is rate-limited to one line per
+    LOCK_LOG_MIN_INTERVAL_S, with the count of lines it stands for. Acquisition, release and blocking semantics are
+    unchanged; unset (the default), nothing is recorded."""
+
+    def __init__(self, what: str, watch_ms: Optional[float] = None):
         self._lk = threading.Lock()
         self._what = what
+        self._watch_s = (float(watch_ms) / 1000.0) if watch_ms else None
+        self._holder: Optional[str] = None
+        self._held_at: Optional[float] = None
+        self._tl = threading.local()
+        self._last_line: dict = {}            # kind -> [last emit (clock), suppressed since]
 
     def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
         leader_only(self._what)
-        return self._lk.acquire(blocking, timeout)
+        if self._watch_s is None:
+            return self._lk.acquire(blocking, timeout)
+        tag = _lock_caller_tag()
+        prior = self._holder
+        t0 = time.perf_counter()
+        ok = self._lk.acquire(blocking, timeout)
+        try:
+            now = time.perf_counter()
+            waited = now - t0
+            self._tl.wait_s = getattr(self._tl, "wait_s", 0.0) + waited
+            if ok:
+                self._holder, self._held_at = tag, now
+                if waited > self._watch_s:
+                    self._tl.pending_wait = (waited, tag, prior)      # emitted after this thread releases
+            elif waited > self._watch_s:
+                self._emit("waited", "[bars-write-lock] waited %dms for %s (held by %s) - gave up",
+                           waited * 1000.0, tag, prior or "?")          # not holding: safe to log now
+        except Exception:  # noqa: BLE001 - observation only; the acquisition stands
+            pass
+        return ok
+
+    def _take_release_record(self):
+        """(held seconds, holder tag, this thread's stashed wait) and clear both records. Called while held."""
+        if self._watch_s is None:
+            return None
+        held = None if self._held_at is None else (time.perf_counter() - self._held_at, self._holder)
+        self._holder = self._held_at = None
+        pending = getattr(self._tl, "pending_wait", None)
+        self._tl.pending_wait = None
+        return held, pending
+
+    def _emit(self, kind: str, fmt: str, *args) -> None:
+        try:
+            now = _lock_log_clock()
+            last = self._last_line.get(kind)
+            if last is not None and now - last[0] < LOCK_LOG_MIN_INTERVAL_S:
+                last[1] += 1
+                return
+            suppressed = last[1] if last is not None else 0
+            self._last_line[kind] = [now, 0]
+            _log.warning(fmt + ("" if not suppressed else " (+%d suppressed)"), *(args + ((suppressed,) if suppressed else ())))
+        except Exception:  # noqa: BLE001 - observation only
+            pass
 
     def release(self) -> None:
-        self._lk.release()
+        rec = None
+        try:
+            rec = self._take_release_record()
+        except Exception:  # noqa: BLE001 - observation only: the release below must happen
+            rec = None
+        finally:
+            self._lk.release()
+        if not rec:
+            return
+        held, pending = rec
+        if held is not None and held[0] > self._watch_s:
+            self._emit("held", "[bars-write-lock] held %dms by %s", held[0] * 1000.0, held[1])
+        if pending is not None:
+            self._emit("waited", "[bars-write-lock] waited %dms for %s (held by %s)",
+                       pending[0] * 1000.0, pending[1], pending[2] or "?")
 
     def locked(self) -> bool:
         return self._lk.locked()
+
+    def holder(self) -> Optional[tuple]:
+        """(caller tag, seconds held so far) of the current holder, or None (watched locks only)."""
+        tag, at = self._holder, self._held_at
+        return None if at is None else (tag, time.perf_counter() - at)
+
+    def thread_wait_s(self) -> float:
+        """This thread's cumulative wait on the lock (watched locks only; 0.0 otherwise)."""
+        return getattr(self._tl, "wait_s", 0.0)
 
     def __enter__(self):
         self.acquire()
         return self
 
     def __exit__(self, *exc):
-        self._lk.release()
+        self.release()
         return False
 
 
@@ -854,6 +962,12 @@ def start_leader_services() -> None:
         _log.warning("[bars-api] leader port %d not bound (followers cannot hand off): %s", LEADER_PORT, e)
     from api.services import bars_cpu_pin
     bars_cpu_pin.background_thread(_publisher_loop, "bars-api-view-publish").start()   # off the serving CPU
+    try:    # the session's deferred background writes (rth_write_budget): drain what an earlier leader queued
+        from api.services import rth_write_budget
+        rth_write_budget.apply_pending_bumps()      # a sliced write a killed leader cut short still bumps (N1)
+        rth_write_budget.start()
+    except Exception as e:  # noqa: BLE001 - never stops a leader from starting
+        _log.warning("[bars-api] deferred-write drain not started: %s", e)
     _log.info("[bars-api] LEADER pid=%d (of %d processes): background work + hand-off port 127.0.0.1:%d",
               os.getpid(), workers(), LEADER_PORT)
 

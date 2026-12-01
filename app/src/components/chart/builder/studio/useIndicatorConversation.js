@@ -107,7 +107,10 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   // ⭐ `showsScripts`: THIS window checks a script answer with its own engine and shows it and its
   // verdict (`authoringSession.modelTurn` -> `scriptAnswer.checkScript`, the script entry of the panel),
   // so it is the one sender that tells the door it accepts one (`converseClient.ACCEPTS_SCRIPT`).
-  const gateCtx = useMemo(() => ({ tf, symbol: sym, showsScripts: true, ...(builtInsKey ? { builtIns: builtInsKey.split(',') } : {}) }),
+  // ⭐ `answersSavedValues` (2026-11-30): "what does my saved <indicator> say on <TICKER>" typed here is answered with
+  // the H15 capability's own answer (`authoringSession.modelTurn` -> `definitionValue.answerValue`), so this window
+  // tells the door it accepts the hand-off (`converseClient.ACCEPTS_SAVED_VALUE`).
+  const gateCtx = useMemo(() => ({ tf, symbol: sym, showsScripts: true, answersSavedValues: true, ...(builtInsKey ? { builtIns: builtInsKey.split(',') } : {}) }),
     [tf, sym, builtInsKey])
 
   // Keep the session current. Nothing to keep (a fresh, untouched dock) is not

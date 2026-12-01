@@ -139,3 +139,30 @@ def test_the_worst_case_warm_up_fits_far_inside_the_healthcheck_window():
 def test_disabled_is_ready_at_once(monkeypatch):
     bw._reset_for_tests(enabled=False)
     assert bw.ready()
+
+
+# ── 2026-11-30: the page-cache pre-read is the LEADER's ───────────────────────────────────────────────────────────
+def test_a_followers_pass_serves_its_own_memory_cache_and_reads_no_rows(reads):
+    """Step 2 fills only the OS page cache, which every process on the volume shares: 13 followers repeating it were 13
+    more copies of a 906k-row read in the same boot second, against a 3,000-IOPS volume."""
+    bw.run(None, pre_read=False)
+    assert reads["serve"], "step 1 (the process's own memory cache) still runs"
+    assert reads["bars"] == [] and reads["meta"] == []
+    assert bw.STATE["done"] is True and "leader" in bw.STATE["skipped"]
+
+
+def test_the_leaders_pass_reads_the_whole_hot_set(reads):
+    bw.run(None)
+    assert reads["serve"] and reads["bars"] and reads["meta"]
+
+
+def test_the_follower_start_passes_no_pre_read(monkeypatch):
+    import inspect
+    src = inspect.getsource(bam)
+    assert "bars_boot_warm.start(None, pre_read=False)" in src
+    assert src.count("bars_boot_warm.start(") == 2           # the follower's and the leader's (the leader's reads)
+    started = []
+    monkeypatch.setattr(bw.threading, "Thread", lambda target, args, daemon, name: started.append(args) or
+                        type("T", (), {"start": lambda self: None})())
+    bw.start(None, pre_read=False)
+    assert started and started[0][2] is False

@@ -1098,7 +1098,9 @@ def _start_priority_audit_background(delay_seconds: int = 30) -> None:
     def _delayed():
         import time
         time.sleep(delay_seconds)
-        _run_priority_audit_now()
+        from api.services import boot_pace
+        with boot_pace.pace("priority-audit"):        # one boot warmer at a time (2026-11-30)
+            _run_priority_audit_now()
     threading.Thread(target=_delayed, daemon=True, name="startup-priority-audit").start()
 
 
@@ -1377,7 +1379,7 @@ def _start_hot_tier_warm_background(delay_seconds: int = 45) -> None:
         time.sleep(delay_seconds)
         # readiness gate: charts are cold until this finishes (see readiness.py)
         with readiness.gate("hot_tier"):
-            _warm_hot_tier_now()
+            _warm_hot_tier_now()   # NOT paced: the charts' readiness gate goes first (review of #3478)
     threading.Thread(target=_delayed, daemon=True, name="hot-tier-warmer").start()
 
 
@@ -1483,7 +1485,9 @@ def _start_dashboard_warm_background(delay_seconds: int = 20) -> None:
 
         def _warm(label, fn):
             try:
-                fn()
+                from api.services import boot_pace
+                with boot_pace.pace(f"dashboard-warm {label}"):   # one at a time in the boot window (2026-11-30)
+                    fn()
                 log.info("[dashboard-warm] %s ok", label)
             except Exception:
                 log.exception("[dashboard-warm] %s failed", label)
@@ -1865,6 +1869,7 @@ def _start_rs_rankings_warm_background(delay_seconds: int = 120) -> None:
             ok = False
             try:
                 from api.services import rs_ranking
+                # NOT paced: a multi-minute compute would hold the boot slot past the window (review of #3478)
                 rankings = rs_ranking.compute_rs_scores(force=not first)
                 logging.getLogger(__name__).info(
                     "[rs-rankings] warmed: %d entries", len(rankings)
@@ -1910,7 +1915,9 @@ def _start_industry_map_background(delay_seconds: int = 75) -> None:
         time.sleep(delay_seconds)
         try:
             from api.services import industry_map
-            industry_map.prewarm()
+            from api.services import boot_pace
+            with boot_pace.pace("industry-map"):      # one boot warmer at a time (2026-11-30)
+                industry_map.prewarm()
         except Exception:
             logging.getLogger(__name__).exception("[startup] industry-map prewarm failed")
     threading.Thread(target=_delayed, daemon=True, name="industry-map-warmer").start()
@@ -1932,7 +1939,9 @@ def _start_darkpool_prewarm_background(delay_seconds: int = 60) -> None:
         time.sleep(delay_seconds)
         try:
             from api.darkpool_aggregator import prewarm_if_cold
-            prewarm_if_cold()
+            from api.services import boot_pace
+            with boot_pace.pace("darkpool"):          # one boot warmer at a time (2026-11-30)
+                prewarm_if_cold()
         except Exception:
             logging.getLogger(__name__).exception("[startup] darkpool prewarm failed")
     threading.Thread(target=_delayed, daemon=True, name="darkpool-prewarm-warmer").start()
@@ -1991,7 +2000,9 @@ def _start_scanner_warm_background(delay_seconds: int = 30) -> None:
             building = 0
             for name, fn in scans:
                 try:
-                    out = fn()
+                    from api.services import boot_pace
+                    with boot_pace.pace(f"scanner {name}"):   # one boot warmer at a time (2026-11-30)
+                        out = fn()
                     if isinstance(out, dict) and out.get("status") == "computing":
                         building += 1
                 except Exception:
@@ -4260,6 +4271,20 @@ def register_indicator_recheck_job(scheduler):
     return True
 
 
+def register_indicator_find_more_job(scheduler):
+    """G15: "find more like this" (`definition_find_more.run_scheduled`), 02:15 ET daily: each marked signal run
+    over the scan universe for the last closed session, on this pod's scheduler beside the scan sweep and H8 (where
+    scans run today). After the evening bar fills, finished before H8 at 02:40 (a 900 s budget). Registered
+    unconditionally; the switch (`INDICATOR_FIND_MORE_ENABLED`, default ON) is read per run. Returns True."""
+    from apscheduler.triggers.cron import CronTrigger
+    from api.services import definition_find_more
+
+    scheduler.add_job(definition_find_more.run_scheduled, trigger=CronTrigger(hour=2, minute=15, timezone=_ET),
+                      id="indicator_find_more", max_instances=1, replace_existing=True, coalesce=True,
+                      misfire_grace_time=3600)
+    return True
+
+
 def register_logo_miss_retry_job(scheduler):
     """Register the daily ticker-logo miss-retry pass (03:25 ET).
 
@@ -5192,6 +5217,8 @@ async def lifespan(app: FastAPI):
     try:
         from api.services import bg_lane
         bg_lane.activate(_BOOT_T0)
+        from api.services import boot_pace as _boot_pace
+        _boot_pace.activate(_BOOT_T0)   # boot warmers one at a time in the first minutes (2026-11-30)
         print(f"[startup] background lane: {'ON' if bg_lane.enabled() else 'OFF'} "
               f"(settle {bg_lane.settle_s():.0f}s, duty {bg_lane.duty():.2f})")
     except Exception as e:
@@ -9103,6 +9130,12 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[scheduler] indicator recheck registration error: {e}")
 
+        # -- G15: "find more like this", each marked signal over the scan universe (02:15 ET) --
+        try:
+            register_indicator_find_more_job(_scheduler)
+        except Exception as e:
+            print(f"[scheduler] indicator find-more registration error: {e}")
+
         # -- Ticker logo miss-retry (2026-08-05 cache-poison sweep) ----------
         try:
             register_logo_miss_retry_job(_scheduler)
@@ -11536,6 +11569,12 @@ async def lifespan(app: FastAPI):
 
             def _oi_market_warm_job():
                 from api.services.options_analytics import oi_market as _oim_w
+                from api.services import jobs_split as _js_w
+                # The jobs move-out, stage 2: the jobs process builds the lists when WEB_JOBS_MOVED names
+                # them; the leader builds them again only after a hand-back (asked at run time, not at boot).
+                if not _js_w.leader_runs(_oim_w.JOB_NAME):
+                    print("[scheduler] OIC market list warm: in the jobs process")
+                    return
                 print(f"[scheduler] OIC market list warm: {_oim_w.warm()}")
 
             def _insider_market_warm_job():
@@ -11662,6 +11701,16 @@ async def lifespan(app: FastAPI):
                   "registered job(s) will not run")
         else:
             _scheduler.start()
+        # The jobs move-out, stage 2 (api/services/jobs_split.py): the leader watches for a jobs process that is
+        # gone and takes its tasks back. Nothing when WEB_JOBS_MOVED names no task.
+        try:
+            from api.services import jobs_split as _js
+            from api.services.options_analytics import oi_market as _js_oim
+            _js.on_handback(_js_oim.JOB_NAME, _js_oim.start_on_leader)
+            if _js.start_handback_watch():
+                print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
+        except Exception as e:  # noqa: BLE001
+            print(f"[startup] jobs hand-back watch failed (non-fatal): {e}")
         _boot_mark("S10266")
         print("[startup] COT scheduler running -- Fridays at 3:50 PM ET (retries 4:15, 4:45); daily catchup at 6 PM ET")
         _boot_mark("S10267")
@@ -12426,11 +12475,38 @@ def build_json():
     )
 
 
+_VOLUME_WIRE_DATE: dict = {"mtime": None, "date": None}
+
+
+def _volume_wire_date():
+    """The wire's date from the volume copy the push writes (`/data/wire_data.json`), memoised on its mtime: what a
+    web FOLLOWER answers in `/api/health` (its process cache never holds the wire; the leader's does). Never raises."""
+    try:
+        from api.services.engine import PERSISTENT_WIRE_DATA_FILE
+        mt = os.path.getmtime(PERSISTENT_WIRE_DATA_FILE)
+        if _VOLUME_WIRE_DATE["mtime"] != mt:
+            with open(PERSISTENT_WIRE_DATA_FILE, encoding="utf-8") as f:
+                _VOLUME_WIRE_DATE.update(mtime=mt, date=(json.load(f) or {}).get("date"))
+        return _VOLUME_WIRE_DATE["date"]
+    except Exception:  # noqa: BLE001 - a health answer never fails on its wire date
+        return None
+
+
 @app.get("/api/health")
 def health():
+    """⭐ (2026-11-30) A web FOLLOWER answers this itself (`web_follower_proxy.FOLLOWER_ROUTES`): measured, the leader's
+    answer waited up to 1-5 s for the GIL behind its ~200 background threads, so the banner and the monitors read a
+    busy leader as a slow site. Every field describes the PROCESS that answered (`web.role`/`web.pid` say which);
+    `wire_date` comes from the volume copy when this process's cache does not hold the wire."""
     from api.services.cache import cache
+    from api.services import web_roles as _wr
     wire = cache.get("wire_data")
     wire_date = wire.get("date") if wire else None
+    follower = _wr.role() == "follower"
+    if follower or not wire_date:
+        # N1 (review of #3466): on a follower the newer of its cached and the volume's date (the push rewrites both).
+        vol = _volume_wire_date()
+        wire_date = max((d for d in (wire_date, vol) if d), default=None)
     # ⛔ ONE dict literal: tests/test_desktop_contract.py reads this function's returned keys by AST.
     return {
         "status": "ok",
@@ -12450,7 +12526,17 @@ def health():
         "bg_lane": _bg_lane_stats(),
         # web in several processes: which process answered and how many there are (the single process: no key).
         **_web_process_health(),
+        # A follower answers this (review of #3466, F1/F2): what its BACKGROUND ping last saw of the leader, and the
+        # leader's own boot / bg_lane (they replace this process's, with their age).
+        **_follower_leader_health(follower),
     }
+
+
+def _follower_leader_health(follower: bool) -> dict:
+    if not follower:
+        return {}
+    from api.services import web_follower
+    return {"leader": web_follower.leader_view(), **web_follower.leader_values()}
 
 
 def _web_process_health() -> dict:
@@ -12627,6 +12713,7 @@ def health_cache(_admin: dict = Depends(require_admin)):
 
 from api import debug_dump_router as _debug_dump_router
 app.include_router(_debug_dump_router.router)
+app.include_router(_debug_dump_router.internal_router)   # GET /internal/leader-latency (PUSH_SECRET)
 app.include_router(terminal_next_reports.router)
 # TERM-007/017 + X-15: the Wednesday measurement window, read-only (require_admin).
 from api.routers import measurement_window as _measurement_window_router  # noqa: E402

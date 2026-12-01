@@ -1,53 +1,53 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 299,
-  "withProductionKinds": 265,
+  "all": 301,
+  "withProductionKinds": 267,
   "darkGated": 34
  },
  "totals": {
-  "capabilities": 299,
-  "withAnyRegressionCase": 248,
+  "capabilities": 301,
+  "withAnyRegressionCase": 250,
   "perProtection": {
    "nl": {
-    "covered": 245,
-    "applicable": 299
+    "covered": 247,
+    "applicable": 301
    },
    "routing": {
-    "covered": 242,
-    "applicable": 299
+    "covered": 244,
+    "applicable": 301
    },
    "args": {
-    "covered": 248,
-    "applicable": 299
+    "covered": 250,
+    "applicable": 301
    },
    "execution": {
-    "covered": 245,
-    "applicable": 299
+    "covered": 247,
+    "applicable": 301
    },
    "receipt": {
-    "covered": 214,
-    "applicable": 299
+    "covered": 216,
+    "applicable": 301
    },
    "refusal": {
     "covered": 35,
-    "applicable": 299
+    "applicable": 301
    },
    "permission": {
-    "covered": 291,
-    "applicable": 299
+    "covered": 293,
+    "applicable": 301
    },
    "undo": {
-    "covered": 86,
-    "applicable": 146
+    "covered": 87,
+    "applicable": 147
    },
    "multiStep": {
-    "covered": 43,
-    "applicable": 299
+    "covered": 44,
+    "applicable": 301
    },
    "phrasings": {
-    "covered": 238,
-    "applicable": 299
+    "covered": 239,
+    "applicable": 301
    }
   }
  },
@@ -3677,6 +3677,56 @@
     "phrasings": []
    }
   },
+  "definition.valueOn": {
+   "domain": "definition",
+   "group": "definitions",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": false
+   },
+   "phrasings": 2,
+   "evidence": {
+    "nl": [
+     "definition.valueOn: \"what does my saved indicator Tight Pullback say on NVDA\"",
+     "definition.valueOn: \"what is my custom indicator Tight Pullback reading on AMD\""
+    ],
+    "routing": [
+     "definition.valueOn: \"what does my saved indicator Tight Pullback say on NVDA\"",
+     "definition.valueOn: \"what is my custom indicator Tight Pullback reading on AMD\""
+    ],
+    "args": [
+     "corpus definition.valueOn"
+    ],
+    "execution": [
+     "definition.valueOn (c)"
+    ],
+    "receipt": [
+     "definition.valueOn (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
   "drawing.add": {
    "domain": "drawing",
    "group": "drawingTools",
@@ -4395,6 +4445,62 @@
     ],
     "multiStep": [
      "drawing.duplicate: after an earlier turn"
+    ],
+    "phrasings": []
+   }
+  },
+  "drawing.duplicateTo": {
+   "domain": "drawing",
+   "group": "drawings",
+   "target": "drawing",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "charts"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": true,
+    "multiStep": true,
+    "phrasings": true
+   },
+   "phrasings": 3,
+   "evidence": {
+    "nl": [
+     "drawing.duplicateTo: \"copy this trendline to the AMD chart\"",
+     "drawing.duplicateTo: \"copy the trendline onto the AMD chart too\"",
+     "drawing.duplicateTo: \"put a copy of this trendline on the AMD chart\""
+    ],
+    "routing": [
+     "drawing.duplicateTo: \"copy this trendline to the AMD chart\"",
+     "drawing.duplicateTo: \"copy the trendline onto the AMD chart too\"",
+     "drawing.duplicateTo: \"put a copy of this trendline on the AMD chart\""
+    ],
+    "args": [
+     "corpus drawing.duplicateTo"
+    ],
+    "execution": [
+     "drawing.duplicateTo (c)"
+    ],
+    "receipt": [
+     "drawing.duplicateTo (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [
+     "drawing.duplicateTo: undo restores"
+    ],
+    "multiStep": [
+     "drawing.duplicateTo: after an earlier turn"
     ],
     "phrasings": []
    }
