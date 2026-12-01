@@ -38,7 +38,8 @@ import { viewCacheTf } from '../utils/viewSession'
 import { isCurrentEnoughForPaint } from '../utils/marketSession'
 import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from '../components/chart/timeframes'
 import { columnsReadyFor, whenColumnsReady, warmColumnsFor } from '../components/chart/engine/serverCompute'
-import { framesReadyFor } from '../components/chart/deriveFrames'
+import { framesReadyFor, deriveFramesOn, deriveFramesStats } from '../components/chart/deriveFrames'
+import { nfLogSlow, SLOW_SWITCH_MS } from '../components/chart/neighborFrames'
 import { deviceStoreEnabled } from '../data/deviceStore/switch'
 import { deviceSource } from '../data/deviceStore/source'
 import { noteDeviceSwitch, exposeDeviceDiag, deviceDiagOn } from '../data/deviceStore/diag'
@@ -302,7 +303,9 @@ function decisionGateFor(sym, tf, sess, st, settle, need = COVER_ROWS, member = 
   if (!columnsReadyFor(sym, tf)) return 'columns'
   // (A1b, `uct.deriveWorker`) the row's per-bar frames are ready (always true with the switch off): one frame for the
   // whole group, from what is ready, or the round
-  return framesReadyFor(sym, tf) ? null : 'frames'
+  if (framesReadyFor(sym, tf)) return null
+  try { nfLogSlow(['F', sym, tf].join(':')) } catch { /* a log */ }
+  return 'frames'
 }
 
 /** ⭐ (2026-11-21, the cold switch) START THIS CHART'S DEVICE READ for `sym` now (the key press: handoffGroups
@@ -493,11 +496,25 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // (the hang guard's origin: the oldest request this chart has left unshown, see unshownSinceRef)
       if (unshownSinceRef.current == null) unshownSinceRef.current = Date.now()
       const startedAt = unshownSinceRef.current
+      const asked = Date.now()
+      let routeName = '?'
       const hangIn = () => Math.max(0, startedAt + HANDOFF_HANG_MS - Date.now())   // what is left of the hang guard
       const sess = sessOf(showExtended, member, tf)
       // the chart is ready: it is SHOWN with its group (groupReady), or alone when it has none
       let shown = false
-      const show = () => { if (genRef.current === gen) { shown = true; stopHold(); setDisplayedSym(requestedSym) } }
+      const show = () => {
+        if (genRef.current !== gen) return
+        shown = true; stopHold(); setDisplayedSym(requestedSym)
+        // (the slow-switch log, neighborFrames.nfLogSlow: what a long switch waited on, for the rig)
+        const ms = Date.now() - asked
+        if (ms >= SLOW_SWITCH_MS || lastOutcomeRef.current === 'hang') {
+          try {
+            const g = gateRef.current
+            const f = deriveFramesOn() ? (() => { const s = deriveFramesStats(); return `r${s.ready}/n${s.notReady}/h${s.client.nowHit}/b${s.client.nowBuilt}` })() : null
+            nfLogSlow(['H', requestedSym, tf, routeName, lastOutcomeRef.current || '-', g && g.sym === requestedSym ? String(g.gate || 'yes').replace(/:/g, '/') : '-', ms, ...(f ? [f] : [])].join(':'))
+          } catch { /* a log */ }
+        }
+      }
       // ⛔⛔ THE CHART'S OWN REFUSAL, ASKED AT THE MOMENT OF SHOWING (review of #2558, P4-M1). Every route below decides on
       // what the store holds NOW and shows the chart LATER: after its panes' columns (COLUMNS_WAIT_MS), after the intraday
       // prepare's lake join, after its group's last member. A bucket that ends in between makes the chart refuse the device
@@ -568,6 +585,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // /api/econ itself, so the request commits straight through.
       const need = viewNeed(member, tf)   // the rows the view this member shows will draw, back through a member date (D/W/M)
       const route = sameTaskRoute(requestedSym, tf, sess, need, member)
+      routeName = route
       const rv = routeView(tf, need)   // the key and rows the intraday prepare below waits on (a custom code: its base)
       if (scoped) noteSwitchRoute(group, requestedSym, route === 'prepare' ? ROUTE_PREPARE : route === 'daily-hold' ? ROUTE_DAILY_HOLD : ROUTE_NOW)
       if (route === 'econ') { commitNow(); return leaveHold }

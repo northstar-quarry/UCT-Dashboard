@@ -28,7 +28,7 @@ vi.mock('../data/barStore/prefetch', () => ({
 }))
 vi.mock('../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
 vi.mock('../utils/barsMemCache', () => ({ memPeek: () => null }))
-vi.mock('../components/chart/deriveFrames', () => ({ framesReadyFor: (sym, tf) => sym === 'AAA' || !!st.frames[tf] }))
+vi.mock('../components/chart/deriveFrames', () => ({ framesReadyFor: (sym, tf) => sym === 'AAA' || !!st.frames[tf], deriveFramesOn: () => false, deriveFramesStats: () => ({}) }))
 vi.mock('../components/chart/engine/serverCompute', () => ({
   columnsReadyFor: () => st.columns,
   whenColumnsReady: () => new Promise(() => {}),
@@ -36,6 +36,7 @@ vi.mock('../components/chart/engine/serverCompute', () => ({
 }))
 
 import useSymbolHandoff from './useSymbolHandoff'
+import { neighborFramesStats, __resetNeighborFramesStatsForTests } from '../components/chart/neighborFrames'
 import { decideGroupShow, decisionFor, __resetHandoffGroupsForTests, __resetScopeForTests } from './handoffGroups'
 
 const G = 'charts:A'
@@ -84,5 +85,32 @@ describe('the frames gate', () => {
     expect(decisionFor(scope, G)).toBe(null)
     expect(commits[0]).toBe('AAA/AAA')
     expect(mixed(commits)).toEqual([])
+  })
+})
+
+describe('the slow-switch log (what a long switch waited on, for the rig)', () => {
+  it('a frames refusal is logged F:<sym>:<tf>; a switch shown 900 ms after its request is logged H with its route and outcome', async () => {
+    __resetNeighborFramesStatsForTests()
+    st.frames['60'] = false
+    const first = twoCharts()
+    expect(press(first.h, 'BBB')).toBe(false)
+    expect(neighborFramesStats().slow).toContain('F:BBB:60')
+    first.h.unmount()
+    __resetHandoffGroupsForTests()
+    st.frames['60'] = true
+    st.ready['60'] = false
+    const { h } = twoCharts()
+    expect(press(h, 'BBB')).toBe(false)
+    await act(async () => { vi.advanceTimersByTime(900); st.ready['60'] = true; resolvers['60']('current'); await Promise.resolve() })
+    expect(h.result.current).toEqual(['BBB', 'BBB'])
+    const H = neighborFramesStats().slow.filter((e) => e.startsWith('H:BBB:'))
+    expect(H.length).toBeGreaterThan(0)
+    expect(H.some((e) => /^H:BBB:60:prepare:[^:]+:[^:]+:(9\d\d|\d{4,})$/.test(e)), JSON.stringify(H)).toBe(true)
+  })
+  it('a fast switch logs nothing', () => {
+    __resetNeighborFramesStatsForTests()
+    const { h } = twoCharts()
+    expect(press(h, 'BBB')).toBe(true)
+    expect(neighborFramesStats().slow).toEqual([])
   })
 })

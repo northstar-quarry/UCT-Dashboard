@@ -66,7 +66,7 @@ const _stats = {
   syncPrepared: 0, syncUnprepared: 0,
   // …and a SWITCH (the symbol changed): were its bars prepared? `switches` names the last few
   // (`SYM:tf:P|U:h<hits>:m<misses>:<ms>`), the newest last.
-  switchPrepared: 0, switchUnprepared: 0, switches: [],
+  switchPrepared: 0, switchUnprepared: 0, switches: [], slow: [],
 }
 /** Counters (a live object; read it, never write it). */
 export function neighborFramesStats() { return _stats }
@@ -77,6 +77,19 @@ export const SWITCH_LOG_MAX = 64
 export function nfLogSwitch(entry) {
   _stats.switches.push(entry)
   if (_stats.switches.length > SWITCH_LOG_MAX) _stats.switches.splice(0, _stats.switches.length - SWITCH_LOG_MAX)
+}
+/**
+ * ⭐ (2026-12-01, the 4 s switch stalls: owner-board ABBA 46730459185, ~4,200 ms on both sides, no request in flight) THE
+ * SLOW-SWITCH LOG: one entry per switch that took long or ran out a bound, naming what it waited on. Kept apart from
+ * `switches` (64 of every switch: a long sweep evicts the one that stalled). Read by the rig with the rest of these stats.
+ *   H:<sym>:<tf>:<route>:<outcome>:<gate>:<ms>[:<frames>]   a symbol hand-off shown >= SLOW_SWITCH_MS after its request
+ *   T:<key>:<why>:<ms>                                     a timeframe press whose hold ran to its bound
+ *   F:<sym>:<tf>                                           a member refused the group's same-task decision on its frames
+ */
+export const SLOW_SWITCH_MS = 800
+export function nfLogSlow(entry) {
+  _stats.slow.push(entry)
+  if (_stats.slow.length > SWITCH_LOG_MAX) _stats.slow.splice(0, _stats.slow.length - SWITCH_LOG_MAX)
 }
 export function __resetNeighborFramesStatsForTests() {
   for (const k of Object.keys(_stats)) { if (Array.isArray(_stats[k])) _stats[k].length = 0; else _stats[k] = 0 }
