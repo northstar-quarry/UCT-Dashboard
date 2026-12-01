@@ -82,6 +82,8 @@ vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ sess
 
 
 import ChartPane from './ChartPane'
+import { act } from '@testing-library/react'
+import { BoardVisibilityContext, createBoardVisibility } from '../boardVisibility'
 
 // count layout reads of the two properties the fit checks use
 const READS = { n: 0, on: false }
@@ -115,3 +117,37 @@ for (const [label, slots] of [['the one-row ladder (/charts integrated header)',
     } finally { raf.mockRestore() }
   })
 }
+
+// ⚡ (2026-12-01, the owner's session: the ladder's frame callback spent 3.9 s in forced layout on a board of many panes)
+// a pane on a HIDDEN layer (a double-buffer shadow, a kept board) reads no layout for a switch, in its commit or its frame;
+// it is fitted in idle time, or on the show before the paint
+test('(red first) a hidden layer pane: a switch reads no layout in the commit or the frame; the show fits it', async () => {
+  const slots = { identityDragClass: 'drag' }
+  const vis = createBoardVisibility({ layer: true })
+  vis.set('hidden')
+  const frames = []
+  const idles = []
+  const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frames.push(cb); return frames.length })
+  const savedIdle = window.requestIdleCallback
+  window.requestIdleCallback = (cb) => { idles.push(cb); return idles.length }
+  try {
+    const tree = (sym) => (
+      <BoardVisibilityContext.Provider value={vis}>
+        <ChartPane sym={sym} tf="D" onSymbolChange={noop} onTfChange={noop} slots={slots} />
+      </BoardVisibilityContext.Provider>
+    )
+    let view
+    readsOn(() => { view = render(tree('NVDA')) })
+    const switched = readsOn(() => {
+      view.rerender(tree('AMD'))
+      frames.splice(0).forEach((cb) => cb(0))
+    })
+    expect(switched, 'a hidden pane read layout for its header in a commit or a frame').toBe(0)
+    expect(idles.length, 'NON-VACUITY: the fit is owed to idle time').toBeGreaterThan(0)
+    // the show: the owed fit runs before the paint
+    READS.n = 0; READS.on = true
+    await act(async () => { vis.set('visible'); await Promise.resolve() })
+    READS.on = false
+    expect(READS.n, 'the show did not fit the pane it showed').toBeGreaterThan(0)
+  } finally { raf.mockRestore(); window.requestIdleCallback = savedIdle }
+})

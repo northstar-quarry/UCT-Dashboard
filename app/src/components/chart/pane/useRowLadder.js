@@ -36,6 +36,14 @@
 // frame callback (the live price store's per-frame flushSync, adaptiveFrameLoop) would push its read to the NEXT frame, so
 // a live value whose length changes (99.99 -> 100.01) could paint the row clipped for one frame: any other content change
 // (the info fields, the timeframe strip) reads at once, as before. A switch commits in an input or scheduler task.
+//
+// ⚡⚡ AND A PANE ON A HIDDEN LAYER READS NO LAYOUT IN A FRAME OR A COMMIT (2026-12-01, the owner's session on production:
+// 395 long frames in 162 s of flipping lists, scans and timeframes; ChartPane's frame callback spent 3.9 s in FORCED
+// style/layout and React's commits 7.4 s more, on a board of many panes). The double buffer's hidden panes and a kept
+// board's panes re-target and re-render while nobody sees them, and each of their header fits forced a layout of the whole
+// board, in the very frames and commits the member's presses wait for. With `hiddenNow` (the pane's layer is not shown),
+// every read the fit owes is taken in idle time instead (one pending per pane); a pane shown before that takes it on the
+// show, in a microtask of the flip's task: before the paint, so a shown header is never painted unfitted.
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 
@@ -43,6 +51,8 @@ import { flushSync } from 'react-dom'
 export const REFIT_REST_MS = 1500
 /** The cold fit climbs levels below this one per read and bisects only above it (ChartPane level 2 swaps the label). */
 export const BISECT_FROM = 2
+/** A hidden pane's fit is taken in idle time, at the latest this long after it was owed. */
+export const HIDDEN_FIT_TIMEOUT_MS = 2000
 
 /**
  * @param {object} o
@@ -64,8 +74,10 @@ export const BISECT_FROM = 2
  * @param {() => boolean} [o.skipRefit]  true: this content at this width already failed that step down (no read)
  * @param {boolean} [o.startOnKeyChange]  a switch (deferKey) starts from `startLevelFor(width)` when it remembers one (> 0)
  *                  and it differs from the level the row has: the level that key last fitted at, checked as a start is
+ * @param {() => boolean} [o.hiddenNow]  the pane's layer is not shown now: its reads wait for idle time (above)
+ * @param {(cb: () => void) => () => void} [o.subscribeVisibility]  told when the layer's visibility changes (its show)
  */
-export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null }) {
+export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null, hiddenNow = null, subscribeVisibility = null }) {
   const widthRef = useRef(null)
   const levelRef = useRef(level)
   levelRef.current = level
@@ -88,8 +100,22 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   // content change kept the level the previous content fitted at (it may fit lower)
   const provedRef = useRef(false)
   const settle = (l) => { try { live.current.onSettled?.(l, provedRef.current || l === 0) } catch { /* a memory only */ } }
-  live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit }
-  useEffect(() => () => { if (rafRef.current != null) cancelAnimationFrame(rafRef.current); rafRef.current = null }, [])
+  live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit, hiddenNow }
+  // (hidden layer) a fit owed while the layer is hidden; the idle callback pending; whether an owed fit is running now
+  const owedRef = useRef(false)
+  const idleRef = useRef(null)
+  const owedRunRef = useRef(false)
+  const cancelIdle = () => {
+    const h = idleRef.current
+    idleRef.current = null
+    if (h == null) return
+    try { if (typeof cancelIdleCallback === 'function') cancelIdleCallback(h); else clearTimeout(h) } catch { /* gone */ }
+  }
+  useEffect(() => () => {
+    if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
+    rafRef.current = null
+    cancelIdle()
+  }, [])
   const read = () => { measuredRef.current = deferKeyRef.current; return live.current.isClipped() }
   // one decision of the fit, given whether the row clips at the level it has (`apply` wraps the level change)
   const act = (clipped, apply) => {
@@ -143,6 +169,34 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     inFrameRef.current = true
     try { act(read(), (fn) => flushSync(fn)) } finally { inFrameRef.current = false }
   }
+  // (hidden layer) the owed fit: read and step now (idle time, or the show's microtask); its steps' own reads run in the
+  // renders flushSync commits inside it, as a frame's do
+  const runOwed = () => {
+    cancelIdle()
+    if (!owedRef.current) return
+    owedRef.current = false
+    if (!live.current.on) return
+    owedRunRef.current = true
+    inFrameRef.current = true
+    try { act(read(), (fn) => flushSync(fn)) } finally { inFrameRef.current = false; owedRunRef.current = false }
+  }
+  const owe = () => {
+    owedRef.current = true
+    if (rafRef.current != null) { cancelAnimationFrame(rafRef.current); rafRef.current = null }
+    if (idleRef.current != null) return
+    idleRef.current = typeof requestIdleCallback === 'function'
+      ? requestIdleCallback(() => { idleRef.current = null; runOwed() }, { timeout: HIDDEN_FIT_TIMEOUT_MS })
+      : setTimeout(() => { idleRef.current = null; runOwed() }, 50)
+  }
+  const isHidden = () => { if (owedRunRef.current) return false; try { return !!live.current.hiddenNow?.() } catch { return false } }
+  // the show: an owed fit runs before the paint (a microtask of the show's task: the flip commits inside React's work)
+  useEffect(() => {
+    if (typeof subscribeVisibility !== 'function') return undefined
+    return subscribeVisibility(() => {
+      if (!owedRef.current || isHidden()) return
+      queueMicrotask(() => { if (owedRef.current && !isHidden()) runOwed() })
+    })
+  }, [subscribeVisibility])   // eslint-disable-line react-hooks/exhaustive-deps
   const startFrom = () => {
     provedRef.current = true
     searchRef.current = null
@@ -220,6 +274,8 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     }
     if (descentRef.current !== null && descentRef.current !== content) descentRef.current = null
     if (descentRef.current === null && level >= max) { settle(level); return }
+    // (hidden layer) no read in a frame or a commit: idle time (or the show) takes it
+    if (isHidden()) { owe(); return }
     // a new content's read waits for the frame (one pending at a time; the frame reads the content it then has)
     if (deferMeasure && !inFrameRef.current && measuredRef.current !== null && measuredRef.current !== deferKey &&
         typeof requestAnimationFrame === 'function') {
