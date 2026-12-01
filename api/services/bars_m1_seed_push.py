@@ -82,7 +82,8 @@ def start_web_loop() -> bool:
     """Start the web tier's pusher (gated like the push itself). True if started."""
     if not enabled():
         return False
-    threading.Thread(target=_web_loop, daemon=True, name="m1-seed-push-web").start()
+    from api.services import bars_cpu_pin as _cpu_pin      # spawned threads leave the serving CPU (census)
+    threading.Thread(target=_cpu_pin.bg(_web_loop), daemon=True, name="m1-seed-push-web").start()
     return True
 
 
