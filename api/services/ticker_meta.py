@@ -13,8 +13,8 @@ import logging
 import os
 import threading
 import time
+import queue
 import zlib
-from concurrent.futures import ThreadPoolExecutor
 
 from api.services import yf_util
 from api.services.cache import TTLCache
@@ -82,23 +82,41 @@ def _disk_get_stale(ticker: str):
     return got[0]
 
 
-#: The background refreshes of stale rows: TWO workers for the whole process, deduped per ticker, and a cap on
-#: what may wait (a cold wave never queues thousands of vendor chains; a dropped one is asked again by the next
-#: read of the still-stale row).
+#: The background refreshes of stale rows: TWO DAEMON workers for the whole process over a BOUNDED queue, deduped
+#: per ticker. ⛔ Daemon on purpose (review of #3534, N1): a ThreadPoolExecutor's workers are joined at interpreter
+#: exit, so a deploy's shutdown could wait on up to the whole queue of vendor chains; a daemon worker dies with
+#: the process and the stale row is simply refreshed by the next pod. A full queue drops the kick: the next read
+#: of the still-stale row asks again.
 _REFRESH_WORKERS = 2
 _REFRESH_MAX_PENDING = 256
-_REFRESH_POOL = ThreadPoolExecutor(max_workers=_REFRESH_WORKERS, thread_name_prefix="ticker-meta-refresh")
+_refresh_q: "queue.Queue | None" = None
 _refresh_inflight: set = set()
 _refresh_lock = threading.Lock()
 
 
+def _refresh_worker() -> None:
+    while True:
+        fn = _refresh_q.get()
+        try:
+            fn()
+        except Exception:                                        # noqa: BLE001 -- a job logs its own failure
+            pass
+
+
 def _submit_refresh(fn) -> None:
-    """The one seam that leaves the request thread. Late-bound so a test can replace it."""
-    _REFRESH_POOL.submit(fn)
+    """The one seam that leaves the request thread (late-bound so a test can replace it). Raises queue.Full."""
+    global _refresh_q
+    with _refresh_lock:
+        if _refresh_q is None:
+            _refresh_q = queue.Queue(maxsize=_REFRESH_MAX_PENDING)
+            for i in range(_REFRESH_WORKERS):
+                threading.Thread(target=_refresh_worker, daemon=True, name=f"ticker-meta-refresh-{i}").start()
+    _refresh_q.put_nowait(fn)
 
 
-def _kick_refresh(ticker: str) -> bool:
-    """Start ONE background rebuild of `ticker`'s row; True if one was queued."""
+def _kick_refresh(ticker: str, keep: dict | None = None) -> bool:
+    """Queue ONE background rebuild of `ticker`'s row; True if one was queued. `keep` is the stale row being
+    served: the rebuild never answers WORSE than it (see `_fetch_meta`)."""
     with _refresh_lock:
         if ticker in _refresh_inflight or len(_refresh_inflight) >= _REFRESH_MAX_PENDING:
             return False
@@ -106,7 +124,7 @@ def _kick_refresh(ticker: str) -> bool:
 
     def _run():
         try:
-            _fetch_meta(ticker)
+            _fetch_meta(ticker, keep=keep)
         except Exception as e:                                   # noqa: BLE001
             _logger.info("ticker_meta background refresh failed for %s: %s", ticker, e)
         finally:
@@ -334,13 +352,17 @@ def _base_meta(ticker: str) -> dict:
     stale = _disk_get_stale(ticker)
     if stale is not None and "exchange" in stale:
         _mem.set(f"tmeta_{ticker}", stale, ttl=3600)
-        _kick_refresh(ticker)
+        _kick_refresh(ticker, keep=stale)
         return stale
     return _fetch_meta(ticker)
 
 
-def _fetch_meta(ticker: str) -> dict:
-    """The provider chain for one ticker; writes memory + disk when anything answered. Never raises."""
+def _fetch_meta(ticker: str, keep: dict | None = None) -> dict:
+    """The provider chain for one ticker; writes memory + disk when anything answered. Never raises.
+
+    `keep` (a background refresh of a stale row): a field the providers left EMPTY keeps the stale row's value,
+    so a partial vendor answer (a fallback that knows only the name) never overwrites a complete row with a
+    worse one (review of #3534, N2). A field a provider answered takes the new value."""
     key = f"tmeta_{ticker}"
     # ⭐ LICENSED FIRST (pass 2, 2026-11-28): FMP profile + Massive ticker details. Yahoo
     # (register T-73, class X) is read only when they leave a field empty, and fills only that
@@ -404,6 +426,11 @@ def _fetch_meta(ticker: str) -> dict:
         except Exception as e2:
             _logger.warning("ticker_meta Finnhub failed for %s: %s", ticker, e2)
 
+    if keep:
+        for k in ("name", "sector", "industry", "exchange"):
+            if not data.get(k) and keep.get(k):
+                data[k] = keep[k]
+                src[k] = "kept"
     if any(data.values()):
         _mem.set(key, data, ttl=_TTL)
         _disk_put(ticker, data, src)

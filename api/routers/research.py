@@ -594,7 +594,16 @@ def research_snapshot_batch(tickers: list[str] = Body(..., embed=True),
 
 
 @router.get("/api/research/snapshot/{sym}")
-def research_snapshot(sym: str = Depends(sym_path)):
+async def research_snapshot_route(sym: str = Depends(sym_path)):
+    """`research_snapshot` on the `reference` lane, single-flighted per symbol (api/services/route_lanes.py)."""
+    from api.services import route_lanes
+
+    def body(response=None, sym=sym):
+        return research_snapshot(sym)
+    return await route_lanes.serve("reference", ("research-snapshot", sym), body)
+
+
+def research_snapshot(sym: str):
     """Consolidated ratings + key fundamentals for the glanceable snapshot card."""
     try:
         snap = get_snapshot(sym)

@@ -245,7 +245,7 @@ def test_a_mark_that_passed_and_now_fails_is_a_change(store, monkeypatch):
 
 def test_a_definition_the_server_cannot_compute_is_named_never_unchanged(store):
     definition = {"schemaVersion": 1, "version": 1, "meta": {"name": "Reads breadth"},
-                  "compute": {"kind": "script", "source": "plot(close)", "data": ["breadth:nh"]},
+                  "compute": {"kind": "script", "source": "plot(close)", "data": ["MY:OWN_ENTRIES"]},
                   "plots": [{"key": "value", "style": "line"}], "inputs": []}
     row = {"user_id": USER, "def_id": "u_0123456789ab", "version": 1, "definition": definition,
            "requirements": "[]", "repaint": "{}"}

@@ -37,6 +37,18 @@ export const MAX_BARS = 5000
 /** The longest script accepted. */
 export const MAX_SOURCE_CHARS = 60000
 
+/**
+ * ⛔⛔ (2026-11-30) A bar's time as the prelude reads it (`bar.time`: ms since 1970, UTC, `script_lane_contract.md`).
+ * The chart's bars carry a D/W/M bar as its ISO date (-> UTC midnight of that date) and an intraday bar as unix SECONDS,
+ * which this handed over verbatim: every intraday `bar.time` was 1000x small and `bar.session` read January 1970. A
+ * number below 1e11 is seconds (1e11 ms is 1973). The server lane (`script_server_lane._ms`) is the twin of this rule.
+ */
+export function barTimeMs(t) {
+  if (typeof t === 'number') return Number.isFinite(t) ? (t < 1e11 ? t * 1000 : t) : null
+  if (typeof t === 'string') { const ms = Date.parse(t); return Number.isFinite(ms) ? ms : null }
+  return null
+}
+
 let modulePromise = null
 /** The QuickJS module, loaded once per page (or test process). */
 export function loadSandbox() {
@@ -133,7 +145,7 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
     step(PRELUDE, 'uct-prelude.js')
     step(source, 'indicator.js')
     const payload = {
-      bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, typeof b.t === 'number' ? b.t : Date.parse(b.t)]),
+      bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, barTimeMs(b.t)]),
       inputs, data, caps: DRAWING_CAPS,
       ...(reads && typeof reads.read === 'function' ? { reads: { symbols: reads.symbols || [], timeframes: reads.timeframes || [] } } : {}),
     }

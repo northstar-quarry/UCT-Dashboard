@@ -190,9 +190,11 @@ describe("the list's SWR cache stays in memory", () => {
   // 2026-11-27: the charts workspace's per-board slot config (the keep-alive's layer mode; `rec.swr`: isVisible and
   // a middleware) is the second, and passes no provider. 2026-11-27: the double-buffered chart widget's per-layer config
   // (ChartWidget LayerSwrConfig: isVisible only, a useMemo object) is the third, and passes no provider.
-  const PRODUCTION_MOUNTS = ['App.jsx', 'pages/charts/ChartsWorkspace.jsx', 'pages/charts/widgets/ChartWidget.jsx']
+  // 2026-11-30: the Charts route keep's config (ChartsDeskHost: isVisible only, a useMemo object, #3513) is the fourth, and
+  // passes no provider.
+  const PRODUCTION_MOUNTS = ['App.jsx', 'pages/charts/ChartsDeskHost.jsx', 'pages/charts/ChartsWorkspace.jsx', 'pages/charts/widgets/ChartWidget.jsx']
 
-  it('the production <SWRConfig> mounts are App.jsx (the root), the charts slot config and the chart layer config, no other', () => {
+  it('the production <SWRConfig> mounts are App.jsx (the root), the route keep config, the charts slot config and the chart layer config, no other', () => {
     expect(mounting.map((f) => relative(SRC_ROOT, f).replace(/\\/g, '/')).sort()).toEqual(PRODUCTION_MOUNTS)
   })
 

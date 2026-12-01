@@ -219,6 +219,14 @@ def own_data_turn_notes() -> Dict[str, Any]:
             "own_data_limits": member_own_data.LIMITS}
 
 
+def script_data_read_known(value: Any) -> bool:
+    """⭐⭐ (2026-12-01) Is ``value`` an id a JavaScript indicator may declare in ``data: [...]`` (read with
+    ``bar.data``)? A read of the formula vocabulary (another symbol's ``EV-FRA-D0@NVDA`` too), or one of the member's own
+    series (``MY:OWN_*``, ``member_own_data.is_door_ticker``): the chart's ``defSchema.js`` asks the same question. Each is
+    supplied as the formula lane's own ``sym(<id>, close)``, so where it is served and what it refuses are that lane's."""
+    return isinstance(value, str) and (value in formula_data_reads() or _own_ticker(value))
+
+
 def _own_ticker(value: Any) -> bool:
     from api.services import member_own_data
     return member_own_data.is_door_ticker(value)
@@ -2432,16 +2440,72 @@ _ADJUSTABLE_WORDS = re.compile(
 _CLAIMED_NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)(?!\.?\d)(?!\s*-?\s*(?:minute|min\b|hour|hr\b|h\b|m\b|week chart|day chart))")
 
 
+_GUARD_COMPARISONS = frozenset((">", ">=", "<", "<=", "==", "!="))
+_GUARD_LOGIC = frozenset(("&&", "||", "!"))
+
+
+def _is_zero(node: Any) -> bool:
+    v = node.get("value") if isinstance(node, Mapping) else None
+    return (isinstance(node, Mapping) and node.get("type") == "num" and isinstance(v, (int, float))
+            and not isinstance(v, bool) and v == 0)
+
+
+def _is_no_value(node: Any) -> bool:
+    args = node.get("args") if isinstance(node, Mapping) else None
+    return (isinstance(node, Mapping) and node.get("type") == "op" and node.get("name") == "/" and isinstance(args, list)
+            and len(args) == 2 and all(_is_zero(a) for a in args))
+
+
+def fixed_zero(tree: Any, segs: Sequence[Any]) -> Optional[str]:
+    """⭐ (2026-12-01) IS THE NUMBER AT `segs` A ZERO THAT SPELLS OR GUARDS "NO VALUE"? ``'no-value'``, ``'sign-guard'``,
+    or None. (`segs`: the `args` indices from the formula's root.)
+
+    * ``'no-value'``: either zero of ``0 / 0``, which is how ``na`` is written.
+    * ``'sign-guard'``: a zero compared (either side of ``> >= < <= == !=``) in the CONDITION of a choice one of whose
+      arms is "no value", directly or through ``&&`` / ``||`` / ``!``: ``sym('EV-FED-QB4', close) > 0 ? growth : na``.
+      A sign test, not a level a member tunes.
+
+    Neither is a setting the member sees (``derivedSettings.js``, ``fixedZero``), so a reply may not call one
+    adjustable. ⛔ ONLY A ZERO: a level such as the 50 of ``rsi(close, 14) > 50 ? close : na`` is a setting as ever.
+    ``tests/fixtures/authoring/fixed_zeros.json`` holds the two equal, case by case."""
+    chain = [tree]
+    node = tree
+    for seg in segs:
+        args = node.get("args") if isinstance(node, Mapping) else None
+        if not (isinstance(args, list) and isinstance(seg, int) and not isinstance(seg, bool) and 0 <= seg < len(args)):
+            return None
+        node = args[seg]
+        chain.append(node)
+    if not _is_zero(node) or len(chain) < 2:
+        return None
+    i = len(chain) - 2
+    if _is_no_value(chain[i]):
+        return "no-value"
+    if not (isinstance(chain[i], Mapping) and chain[i].get("type") == "op" and chain[i].get("name") in _GUARD_COMPARISONS):
+        return None
+    cond = chain[i]
+    i -= 1
+    while i >= 0 and isinstance(chain[i], Mapping) and chain[i].get("type") == "op" and chain[i].get("name") in _GUARD_LOGIC:
+        cond = chain[i]
+        i -= 1
+    choice = chain[i] if i >= 0 else None
+    args = choice.get("args") if isinstance(choice, Mapping) else None
+    if (isinstance(choice, Mapping) and choice.get("type") == "op" and choice.get("name") == "?:" and isinstance(args, list)
+            and args and args[0] is cond and any(_is_no_value(a) for a in args[1:])):
+        return "sign-guard"
+    return None
+
+
 def _settable_numbers(trees: List[Any]) -> List[float]:
     """Every literal a member sees as a setting: a number in a tree (a ``num`` node, or an offset's bars back) that no
-    running value owns (``running_value_owns``)."""
+    running value owns (``running_value_owns``) and that is not a zero spelling or guarding "no value" (``fixed_zero``)."""
     out: List[float] = []
 
     def go(node: Any, segs: List[Any], root_tree: Any) -> None:
         if not isinstance(node, Mapping):
             return
         if node.get("type") == "num" and isinstance(node.get("value"), (int, float)) and not isinstance(node.get("value"), bool):
-            if not running_value_owns(root_tree, segs):
+            if not running_value_owns(root_tree, segs) and not fixed_zero(root_tree, segs):
                 out.append(float(node["value"]))
         if node.get("type") == "offset" and isinstance(node.get("value"), (int, float)):
             out.append(float(node["value"]))
