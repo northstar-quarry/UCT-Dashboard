@@ -28895,6 +28895,41 @@
     "ETSY",
     "MICC"
    ]
+  },
+  {
+   "id": "cloud/46635322976-1/ACT-score-m9",
+   "at": "2026-12-01T11:25:09+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SAN",
+    "TWST",
+    "WFC",
+    "TNC",
+    "CARS",
+    "ICUI",
+    "BBUC",
+    "BORR",
+    "FISV",
+    "LNN",
+    "ABSI",
+    "CADL",
+    "PLPC"
+   ],
+   "reused": [
+    "SAN",
+    "TWST",
+    "WFC",
+    "TNC",
+    "CARS",
+    "ICUI",
+    "BBUC",
+    "BORR",
+    "FISV",
+    "LNN",
+    "ABSI",
+    "CADL",
+    "PLPC"
+   ]
   }
  ]
 }
