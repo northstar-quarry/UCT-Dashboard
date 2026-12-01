@@ -182,6 +182,31 @@ const unresolvedOnly = (targets) => !(targets || []).some(t => t.ref && t.method
 // or more clauses it is no step's own words — T1 never judges it there (it is T3's case: the plan cannot be placed per step)
 const WHOLE_SPAN = new Set(['whole', 'rewrite', 'stepPlan'])
 
+// ── FIX A (11-30, AUDIT-1 conditions): THE INSTANT READER'S OWN PER-CLAUSE ITEMS ───────────────────────────────────────────
+// The v2 instant reader (NLM-1 D3.3 'clauses', useAgent's rewrite gate) reads a message clause by clause BEFORE anything runs:
+// `parts` are its clauses in order and `partOps[i]` the ops IT decided for clause i (readStep on that clause alone). Each
+// becomes an item: the clause's span in the member's TYPED words + exactly those ops, so T1 judges each clause's writes
+// against that clause's own grounded charts (a crossed reading is caught) and T3 no longer sees one unplaceable whole step.
+// ⛔ never built from what was WRITTEN (that would make T1 pass by construction). The span is the typed message's clause
+// span (segmentSpans) matched ONE TO ONE, in order, to the reader's clauses — only when the counts agree and every ticker a
+// reader clause names is in its span's words; anything else → null (the gate checks the reading as before: one whole step).
+const tickersOf = (t) => { try { return tickersIn(t) } catch { return [] } }
+export function readerItems(typed, parts, partOps, { live = null, sel = null } = {}) {
+  try {
+    const msg = String(typed || '')
+    if (!Array.isArray(parts) || !Array.isArray(partOps) || parts.length < 2 || parts.length !== partOps.length) return null
+    const spans = segmentSpans(msg, { live, sel })
+    if (spans.length !== parts.length) return null
+    const items = []
+    for (let i = 0; i < parts.length; i++) {
+      const words = new Set(tickersOf(slice(msg, spans[i])))
+      if (!tickersOf(parts[i]).every(t => words.has(t))) return null
+      items.push({ span: { start: spans[i].start, end: spans[i].end }, ops: Array.isArray(partOps[i]) ? [...partOps[i]] : [] })
+    }
+    return items
+  } catch { return null }
+}
+
 // `enforceT3` (AUDIT S5): T3 is SHADOW-ONLY until PR2b — recorded in `hits`, never part of the verdict (no card, no decline)
 export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegments = null, enforceT3 = false } = {}) {
   const grounded = new Map()
@@ -256,7 +281,9 @@ export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegme
     // TSLA alone" before naming — the exclusion rows pin it); a reading that writes nothing (a lookup) is never judged here.
     // ONLY a single reading of the WHOLE message (spanSource 'whole'): one step of an NLM-1 multi-step reading (`rewrite`, run
     // step by step by runCompound) is checked with that step's ops alone — the other clauses are its siblings', not unserved.
-    const oneReading = (steps || []).length > 0 && (steps || []).every(s => s.spanSource === 'whole')
+    // (fix A) the instant reader's per-clause items of a WHOLE reading ('reader': every clause's ops present) are one reading too;
+    // one step of it at run time ('readerStep') is not — the other clauses are its siblings', as with 'rewrite'
+    const oneReading = (steps || []).length > 0 && ((steps || []).every(s => s.spanSource === 'whole') || (steps || []).every(s => s.spanSource === 'reader'))
     if (instant && oneReading && !hits.T1 && segments >= 2 && written.size) {
       const msg = String(ctx.message || '')
       const live = Array.isArray(ctx.live) ? ctx.live : []
