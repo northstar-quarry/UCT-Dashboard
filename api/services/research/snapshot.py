@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import threading
 
+from api.services.bounded_refresh import BoundedRefresh
 from api.services.cache import cache
 from api.services.cache_policy import set_by_completeness
 from api.services import fundamentals_snapshot_store as snap_store
@@ -57,27 +58,14 @@ def _skeleton(sym: str) -> dict:
     }
 
 
-_refresh_inflight: set[str] = set()
-_refresh_lock = threading.Lock()
+#: Background rebuilds after a stale serve: 2 workers per process, one pending per symbol, at most 64 pending
+#: (api/services/bounded_refresh.py says why: a thread per symbol per stale read starved the leader 2026-12-01).
+_REFRESH = BoundedRefresh("research-snap-refresh", workers=2, max_pending=64)
 
 
 def _schedule_refresh(sym: str) -> None:
-    """Background rebuild after a stale-serve (deduped per symbol)."""
-    with _refresh_lock:
-        if sym in _refresh_inflight:
-            return
-        _refresh_inflight.add(sym)
-
-    def _run():
-        try:
-            _build_snapshot(sym)
-        except Exception as exc:
-            _logger.warning("snapshot bg refresh failed for %s: %s", sym, exc)
-        finally:
-            with _refresh_lock:
-                _refresh_inflight.discard(sym)
-
-    threading.Thread(target=_run, daemon=True, name=f"research-snap-refresh-{sym}").start()
+    """Background rebuild after a stale-serve (deduped per symbol, bounded per process)."""
+    _REFRESH.kick(sym, lambda: _build_snapshot(sym))
 
 
 def get_snapshot(sym: str) -> dict:
