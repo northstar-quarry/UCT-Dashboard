@@ -1087,20 +1087,24 @@ export async function runActs(ctx) {
       const awayEnd = Date.now()
       const probe = await run('(()=>{const A=window.__awProbe;A.on=false;return {draws:A.draws,drawsIn:A.drawsIn,raf:A.raf,long:A.long.slice(0,200)}})()')
       // the return: the first frame on /charts, and 2 s later
-      await run(`(()=>{window.__awFirst=null;const ch=new MessageChannel();ch.port1.onmessage=()=>{if(window.__awFirst||location.pathname!=='/charts')return;window.__awFirst=(${charts})};const loop=()=>{if(window.__awFirst)return;ch.port2.postMessage(0);requestAnimationFrame(loop)};requestAnimationFrame(loop);return true})()`)
+      // the first frame on /charts (`first`) and the first frame whose charts have their debug handles (`firstHandles`: the
+      // handles register as the board shows), each with the page clock since the click (`ms`)
+      await run(`(()=>{window.__awFirst=null;window.__awFirstH=null;window.__awKey=null;const ch=new MessageChannel();ch.port1.onmessage=()=>{if(location.pathname!=='/charts')return;const now=performance.now();if(!window.__awFirst){window.__awFirst=Object.assign((${charts}),{ms:window.__awKey!=null?Math.round(now-window.__awKey):null})}const c=(${charts});if(!window.__awFirstH&&Object.keys(c.charts).length){window.__awFirstH=Object.assign(c,{ms:window.__awKey!=null?Math.round(now-window.__awKey):null})}};const loop=()=>{if(window.__awFirstH)return;ch.port2.postMessage(0);requestAnimationFrame(loop)};requestAnimationFrame(loop);return true})()`)
       const back = await run(`(()=>{const a=[...document.querySelectorAll('a[href="/charts"]')].find(e=>{const b=e.getBoundingClientRect();return b.width>0&&b.height>0});if(!a)return null;const b=a.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
       const keyWall = Date.now()
+      await run('window.__awKey=performance.now();true')
       if (back) await clickAt(back.x, back.y)
       else await run(`(()=>{history.pushState({}, '', '/charts');window.dispatchEvent(new PopStateEvent('popstate',{state:{}}));return true})()`)
       await sleep(2000)
       const first = await run('window.__awFirst')
+      const firstHandles = await run('window.__awFirstH')
       const later = await run(charts)
       const byPath = {}
       for (const q of reqs) {
         const k = q.path.replace(/\?.*$/, '').replace(/\/[A-Z][A-Z0-9.\-]{0,9}(?=\/|$)/g, '/{SYM}')
         byPath[k] = (byPath[k] || 0) + 1
       }
-      acts.push({ i: ai++, kind, sub: `away ${AWAY_MS} ms on ${awayTo}`, from: 0, awayMs: awayEnd - awayStart, keyWall, before, first, later, probe,
+      acts.push({ i: ai++, kind, sub: `away ${AWAY_MS} ms on ${awayTo}`, from: 0, awayMs: awayEnd - awayStart, keyWall, before, first, firstHandles, later, probe,
         requests: { total: reqs.length, byPath, sample: reqs.slice(0, 400) } })
       flush()
     }
