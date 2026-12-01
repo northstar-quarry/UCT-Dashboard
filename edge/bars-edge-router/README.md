@@ -79,8 +79,7 @@ previous version (the route goes with it) or delete the route in the dashboard: 
 ## Per-symbol reference reads (reference.js, 2026-12-01)
 
 **Why.** `/api/ticker-meta/<sym>`, `/api/ticker-ipo/<sym>`, `/api/chart/markers/<sym>`, `/api/research/snapshot/<sym>`
-and `/api/single-stock-etfs/<sym>` answer the same thing to every member (the ETF family behind a paid plan, which
-the edge entitlement is), and every chart flip asked web's GIL-bound leader for all five: at 50 load-test members
+answer the same thing to every member, and every chart flip asked web's GIL-bound leader for all of them: at 50 load-test members
 their p95 was 21-27 s with web's thread pools no longer starved (2026-12-01 05:16Z ramp).
 
 **Now.** An ENTITLED GET (valid member edge cookie, or a valid render/service header) is answered from the Cache API
@@ -91,11 +90,15 @@ seconds (`X-Ref-Edge: miss-stored` / `miss`). Anything else (anonymous, a lapsed
 the origin uncached (`X-Ref-Edge: origin`). The key is the URL alone; the edge cookie and service header are stripped
 before the origin. Any other hostname answers 404.
 
-**Turn-on order (owner):** (1) deploy web (the five cookie paths, `api/chart_edge_token.py REFERENCE_COOKIE_PATHS`;
+**Turn-on order (owner):** (1) deploy web (the four cookie paths, `api/chart_edge_token.py REFERENCE_COOKIE_PATHS`;
 the snapshot's keepable header), (2) wait one `/api/auth/me` re-mint (15 min) so members hold the new cookies,
-(3) `npx wrangler@4.166.0 deploy` from here (adds the five routes). Verify: a signed-in member's second read of
+(3) `npx wrangler@4.166.0 deploy` from here (adds the four routes). Verify: a signed-in member's second read of
 `/api/ticker-meta/NVDA` shows `X-Ref-Edge: hit`; an anonymous `curl` shows `X-Ref-Edge: origin` and the origin's
-own answer. **Undo:** `wrangler rollback` (the routes go with it) or delete the five routes in the dashboard.
+own answer. **Undo:** `wrangler rollback` (the routes go with it) or delete the four routes in the dashboard.
+
+**Not `/api/single-stock-etfs/` (review of #3549, N1):** its origin gate (`require_paid`, `is_paid_or_trial`) refuses a
+`comped` plan the edge entitlement (`meets_plan_gate`) admits, so a comped member would be refused at the origin and
+served from the cache here. It joins when the two gates are one predicate (follow-up).
 
 **Rails:** `reference.test.mjs` (node --test; the routed-Worker case needs worker.js to load, which on a box
 without Vite-style extensionless resolution it skips and says so), `tests/test_edge_reference_reads.py`,

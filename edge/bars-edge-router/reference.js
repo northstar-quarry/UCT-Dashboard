@@ -1,6 +1,6 @@
 /**
  * The per-symbol REFERENCE reads at the edge: ticker meta, ticker IPO, chart markers, research snapshot and the
- * single-stock ETF family, answered from Cloudflare's cache for an ENTITLED member.
+ * single-stock ETF family (NOT YET: see REFERENCE_ROUTES), answered from Cloudflare's cache for an ENTITLED member.
  *
  * WHY (2026-12-01, the 500-member load test). These five answers do not depend on who asks (the symbol only; the
  * ETF family needs a paid plan, which the edge entitlement already is), yet every member's chart flip asked web's
@@ -28,8 +28,10 @@ export const REFERENCE_ROUTES = [
   { prefix: "/api/ticker-ipo/", capS: 86400 },
   { prefix: "/api/chart/markers/", capS: 3600 },
   { prefix: "/api/research/snapshot/", capS: 600 },
-  { prefix: "/api/single-stock-etfs/", capS: 3600 },
 ];
+// ⛔ NOT /api/single-stock-etfs/ (review of #3549, N1): its origin gate (`require_paid` -> is_paid_or_trial) refuses a
+// `comped` plan that the edge entitlement (meets_plan_gate) admits, so a comped member would be 402 at the origin and
+// a hit here. It joins when the two gates are one predicate (follow-up), never before.
 export const ZONE_HOST_RE = /(^|\.)uctintelligence\.com$/i;
 /** One path segment after the prefix: `/api/ticker-meta/batch` (a POST) and anything deeper are never ours. */
 const SYMBOL_SEGMENT_RE = /^[A-Za-z0-9.\-:^=_]{1,24}$/;

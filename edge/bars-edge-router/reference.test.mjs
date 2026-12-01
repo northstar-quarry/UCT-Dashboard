@@ -48,10 +48,11 @@ const ENTITLED = { classify: async () => "entitled", strip: () => {} };
 const NOT_ENTITLED = { classify: async () => "not-entitled", strip: () => {} };
 const URL_META = "https://uctintelligence.com/api/ticker-meta/NVDA";
 
-test("routes: the five reads, one symbol segment; never the batch, status or rebuild routes", () => {
+test("routes: the four reads, one symbol segment; never the batch, status or rebuild routes", () => {
   for (const p of ["/api/ticker-meta/NVDA", "/api/ticker-ipo/BRK.B", "/api/chart/markers/SPY",
-                   "/api/research/snapshot/AAPL", "/api/single-stock-etfs/TSLA"]) assert.ok(referenceRouteOf(p), p);
-  for (const p of ["/api/ticker-meta/batch", "/api/single-stock-etfs/status", "/api/single-stock-etfs/rebuild",
+                   "/api/research/snapshot/AAPL"]) assert.ok(referenceRouteOf(p), p);
+  // ⛔ the ETF family is not an edge route (review of #3549 N1: its origin gate refuses `comped`, the edge admits it)
+  for (const p of ["/api/single-stock-etfs/TSLA", "/api/ticker-meta/batch", "/api/single-stock-etfs/status",
                    "/api/ticker-meta/", "/api/ticker-meta/A/B", "/api/bars/NVDA", "/api/research/snapshot-batch"])
     assert.equal(referenceRouteOf(p), null, p);
 });

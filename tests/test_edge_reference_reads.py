@@ -23,7 +23,8 @@ def _worker_prefixes() -> list:
 
 def test_the_cookie_paths_are_the_worker_routes():
     prefixes = _worker_prefixes()
-    assert len(prefixes) == 5
+    assert len(prefixes) == 4
+    assert "/api/single-stock-etfs/" not in prefixes          # review of #3549 N1: gates differ (comped)
     assert sorted(p.rstrip("/") for p in prefixes) == sorted(cet.REFERENCE_COOKIE_PATHS)
     for p in cet.REFERENCE_COOKIE_PATHS:
         assert p in cet.COOKIE_PATHS                         # issued AND revoked with every other edge path

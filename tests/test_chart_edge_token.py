@@ -263,12 +263,12 @@ def test_the_COOKIE_PATH_does_not_reach_the_historical_cache_surfaces():
             ("/api/chart/markers", "/api/chart/markers/NVDA", ("/api/chart/markersx", "/api/chart-markers/NVDA",
                                                                "/api/chart/settings")),
             ("/api/research/snapshot", "/api/research/snapshot/NVDA", ("/api/research/snapshot-batch",
-                                                                       "/api/research/ratings/NVDA")),
-            ("/api/single-stock-etfs", "/api/single-stock-etfs/NVDA", ("/api/single-stock-etfsx", "/api/live-prices"))):
+                                                                       "/api/research/ratings/NVDA"))):
         assert rp in cet.REFERENCE_COOKIE_PATHS
         assert rfc6265_sends(rp, ok)
         for other in refused:
             assert not rfc6265_sends(rp, other), (rp, other)
+    assert not any(p.startswith("/api/single-stock-etfs") for p in cet.COOKIE_PATHS)   # #3549 N1: gates differ
     assert cet.COOKIE_PATHS == (cet.COOKIE_PATH, cet.HIST_COOKIE_PATH, cet.STREAM_COOKIE_PATH, cet.SEED_COOKIE_PATH,
                                 cet.QUOTES_COOKIE_PATH, cet.BARS_HISTORY_COOKIE_PATH) + cet.REFERENCE_COOKIE_PATHS
 
