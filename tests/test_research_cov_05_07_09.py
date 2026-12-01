@@ -181,7 +181,7 @@ class TestPeoplePayload:
         assert cook["comp_total"] == 64000000 and cook["comp_year"] == 2025
         roles = out["insider_roles"]
         assert roles["state"] == "ok" and roles["rows"] and all(r["source"] == rp.SRC_EDGAR for r in roles["rows"])
-        assert any(r["insider_role"] for r in out["executives"]["rows"]) or roles["rows"]
+        assert any(r["insider_role"] for r in out["executives"]["rows"])
 
     def test_an_fmp_failure_is_unavailable_with_its_reason_never_empty(self, monkeypatch):
         from api.services import fmp_client
