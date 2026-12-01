@@ -213,8 +213,10 @@ export function barsUrl(key, { bars, since = null, to = null, session = 'rth' } 
  *  until the URL changes. Raise it with such a rule, in BOTH builders (`api/services/history_prewarm.py::URL_REV`;
  *  `tests/test_history_url_rev_parity.py` holds them equal). The server ignores the parameter.
  *  '3' (2026-12-01): the worker served the STORED rows of rebuilt tickers as immutable until it loaded the rebuilt
- *  history (`api/services/bars_rebuild.py::WORKER_FIX_EPOCH`). */
-export const HISTORY_URL_REV = '3'
+ *  history (`api/services/bars_rebuild.py::WORKER_FIX_EPOCH`).
+ *  '4' (2026-12-01 21:30Z): after the split-only rewrite retired six rebuilt tickers, the worker's serving process kept
+ *  the old manifest for minutes and answered ADP's sealed history from the rebuild as immutable. */
+export const HISTORY_URL_REV = '4'
 export function barsHistoryUrl(sym, tf, sealedDate = '') {
   return `/api/bars-history/${encodeURIComponent(sym)}?tf=${tf}&bars=${fullBarsFor(tf)}${sealedDate ? `&d=${sealedDate}` : ''}&r=${HISTORY_URL_REV}`
 }
