@@ -25,7 +25,6 @@
   border-radius: var(--radius-md);
   background: var(--chart-panel-bg-low, rgba(14, 15, 13, 0.72));
   border: 1px solid var(--chart-panel-border-low, rgba(255, 255, 255, 0.06));
-  backdrop-filter: blur(2px);
   pointer-events: auto;
   /* Owner 11-16: pairs with the A/L pill — 5px radius, and resting at half strength until the chart is hovered. */
   border-radius: 5px;
@@ -301,9 +300,10 @@
   line-height: 14px;
   padding: 0 3px 0 2px;
   border-radius: 0;
-  background: color-mix(in srgb, var(--chart-panel-bg, rgba(14, 15, 13, 0.88)) 12%, transparent);
-  backdrop-filter: blur(1.5px);
-  -webkit-backdrop-filter: blur(1.5px);
+  /* ⚡ (2026-12-01, RUM #3600: members' long frames are render-phase) NO BLUR OVER THE CANVAS: a backdrop-filter re-blurs
+     the region under it on every repaint of the chart beneath (each tick, each flip). The tint carries the readability
+     the 1.5 px blur gave: 12% + blur -> 22%, no blur. */
+  background: color-mix(in srgb, var(--chart-panel-bg, rgba(14, 15, 13, 0.88)) 22%, transparent);
 }
 :global([data-charts-theme='sunrise']) .volLegLabel,
 :global([data-charts-theme='sunrise']) .volLegVal { color: var(--legend-ink-pair, #33404f); }
@@ -409,7 +409,6 @@
   color: var(--chart-toolbar-text, #a8a290);
   cursor: pointer;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(2px);
   transition: background 0.12s, color 0.12s;
   animation: toPresentIn 150ms ease-out;
 }
@@ -700,9 +699,10 @@
   /* The same near-invisible wash the stack takes — see `.studyStack`. The strip
      and the stack must disappear by the same amount or the pair reads as two
      components again. */
-  background: color-mix(in srgb, var(--chart-panel-bg, rgba(14, 15, 13, 0.88)) 12%, transparent);
-  backdrop-filter: blur(1.5px);
-  -webkit-backdrop-filter: blur(1.5px);
+  /* ⚡ (2026-12-01, RUM #3600: members' long frames are render-phase) NO BLUR OVER THE CANVAS: a backdrop-filter re-blurs
+     the region under it on every repaint of the chart beneath (each tick, each flip). The tint carries the readability
+     the 1.5 px blur gave: 12% + blur -> 22%, no blur. */
+  background: color-mix(in srgb, var(--chart-panel-bg, rgba(14, 15, 13, 0.88)) 22%, transparent);
   padding: 0 3px 0 2px;
   border-radius: 0;
 }
@@ -858,9 +858,10 @@
      averaging the grid into a visible panel, and 12% is a whisper of the canvas's
      own colour rather than a tint. Tuned on screen over green candles, red
      candles, wicks, MA lines, gridlines and empty background — not chosen. */
-  background: color-mix(in srgb, var(--chart-panel-bg, rgba(14, 15, 13, 0.88)) 12%, transparent);
-  backdrop-filter: blur(1.5px);
-  -webkit-backdrop-filter: blur(1.5px);
+  /* ⚡ (2026-12-01, RUM #3600: members' long frames are render-phase) NO BLUR OVER THE CANVAS: a backdrop-filter re-blurs
+     the region under it on every repaint of the chart beneath (each tick, each flip). The tint carries the readability
+     the 1.5 px blur gave: 12% + blur -> 22%, no blur. */
+  background: color-mix(in srgb, var(--chart-panel-bg, rgba(14, 15, 13, 0.88)) 22%, transparent);
   /* ⛔ NO RADIUS AND NO PADDING TO SPEAK OF. A radius is a silhouette; padding is
      a card's margin. The wash hugs the glyphs. */
   padding: 0 3px 0 2px;
@@ -1141,7 +1142,6 @@
   border-radius: 5px;
   background: var(--chart-panel-bg-low, rgba(14, 15, 13, 0.72));
   border: 1px solid var(--chart-panel-border-low, rgba(255, 255, 255, 0.06));
-  backdrop-filter: blur(2px);
   opacity: 0.5;
   transition: opacity 0.15s ease;
   pointer-events: auto;
