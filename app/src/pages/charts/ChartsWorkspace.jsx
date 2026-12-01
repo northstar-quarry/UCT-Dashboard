@@ -2744,7 +2744,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   isMobileRef.current = isMobile
   useEffect(() => {
     const onOpen = (e) => {
-      if (isMobileRef.current || routeHiddenRef.current) return
+      if (routeHiddenRef.current) return   // (2026-11-30) kept behind another page: the compare door answers nothing
+      if (isMobileRef.current) return
       setCompareIntent(e?.detail || null)
       openCompareRef.current()
     }

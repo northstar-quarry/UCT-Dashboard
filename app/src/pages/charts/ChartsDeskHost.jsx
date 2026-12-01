@@ -12,12 +12,13 @@
 //
 // ⛔ State lives HERE, not in Layout, and is one primitive read from the registry, not a context
 // object (a shared render loop froze navigation for 4.5 hours, rail in ChartsDeskHost.test.jsx).
-import { Activity, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Activity, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation } from 'react-router-dom'
 import lazy from '../../utils/lazyWithRetry'
 import { subscribePopouts, hasOpenPopouts, isDeskLaunchPending } from '../../lib/popoutRegistry'
 import { importChartsWorkspace, loadedChartsWorkspace } from './chartsWorkspaceImporter'
 import { SWRConfig } from 'swr'
+import { isAppVisible } from '../../lib/deskVisibility'
 import { boardKeepAliveMode, chartsRouteKeepOn, KEPT_BOARD_HIDDEN_DISPOSE_MS, KEPT_BOARD_MAX_HIDDEN_MS } from './boardKeepAlive'
 import styles from './ChartsDeskHost.module.css'
 
@@ -47,7 +48,6 @@ import styles from './ChartsDeskHost.module.css'
 // <Activity> route keep. `routeLayer` (tests) overrides the mode's choice.
 // a kept workspace's own SWR reads (outside its board slots, which have their own) poll only while it is shown
 const DESK_HOLD_STYLE = { display: 'contents' }
-const swrWhileShown = (shownRef) => (parent) => ({ ...parent, isVisible: () => shownRef.current && (parent?.isVisible ? parent.isVisible() : true) })
 
 // ⭐ `loaded`: once App.jsx's boot prefetch has landed, the workspace renders in the shell's first commit
 // rather than behind a fallback and React's 300 ms reveal throttle (ChartsDeskHost.firstCommit.test.jsx)
@@ -113,7 +113,9 @@ export default function ChartsDeskHost({ fallback = null, routeKeep = null, rout
   const hiddenRectRef = useRef(null)
   const shownRef = useRef(!routeHidden)
   shownRef.current = !routeHidden
-  const [swrValue] = useState(() => swrWhileShown(shownRef))
+  // (a nested config inherits the root's cache: no provider here, offlineNeverStoresComputed reads it) App.jsx's own
+  // isVisible, and the workspace shown
+  const swrValue = useMemo(() => ({ isVisible: () => shownRef.current && isAppVisible() }), [])
   if (layerKeep && routeHidden && hiddenRectRef.current == null) {
     const r = wrapRef.current?.getBoundingClientRect?.()
     hiddenRectRef.current = r && r.width > 0 && r.height > 0 ? { top: r.top, left: r.left, width: r.width, height: r.height } : { top: 0, left: 0, width: 0, height: 0 }
