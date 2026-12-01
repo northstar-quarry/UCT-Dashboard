@@ -322,6 +322,8 @@ function _lru() {
     /** The derived bars held, and the sources (rows) holding them (diagnostics, tests). */
     size() { return { bars: total, rows: order.size } },
     clear() { for (const t of order) { const s = t.deref(); if (s) store.delete(s) } order.clear(); weights.clear(); total = 0 },
+    /** Drop every row no chart holds (shown / next): the prepared rows' derived values go. */
+    dropUnheld() { for (const t of [...order]) if (!_isHeld(t.deref())) drop(t) },
   }
 }
 
@@ -495,6 +497,22 @@ registerBarHolder('derived', () => {
 })
 
 /** Tests: forget every derived value and chart-time array. */
+// ⭐ (2026-12-01, the lead: a big board keeps up to ~4.5M derived bars on an 8 GB desktop) A TAB HIDDEN THIS LONG LETS ITS
+// PREPARED ROWS GO (the rows each chart shows and lands on next stay): nobody is about to press, and the device's memory
+// goes back to the member's other work. The next press after the return prepares again in idle time.
+export const HIDDEN_RELEASE_MS = 5 * 60 * 1000
+let _hiddenTimer = null
+/** Drop the derived values of every row no chart holds (the hidden tab, memory pressure). */
+export function releasePrepared() { _derived.dropUnheld(); _times.dropUnheld() }
+function _watchHidden() {
+  if (typeof document === 'undefined' || !document.addEventListener) return
+  document.addEventListener('visibilitychange', () => {
+    if (_hiddenTimer != null) { clearTimeout(_hiddenTimer); _hiddenTimer = null }
+    if (document.visibilityState === 'hidden') _hiddenTimer = setTimeout(() => { _hiddenTimer = null; releasePrepared() }, HIDDEN_RELEASE_MS)
+  })
+}
+_watchHidden()
+
 export function __resetDerivedForTests() { _derived.clear(); _times.clear(); _held.clear(); _lineage.clear() }
 
 // ─── an object named by identity, inside a content signature ─────────────────────────────────────────

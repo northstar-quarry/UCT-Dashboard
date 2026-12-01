@@ -204,3 +204,26 @@ describe('the kept sources and the derived budget scale with the charts on the p
     expect(nf.chartsSized()).toBe(2)
   })
 })
+
+describe('a tab hidden HIDDEN_RELEASE_MS lets its prepared rows go', () => {
+  it('(red first) hidden 5 min: an unheld row is dropped, the held one stays; a shorter hide keeps both', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const nf = await import('./neighborFrames')
+      const shown = [{ t: 1 }], prepared = [{ t: 2 }]
+      const owner = {}
+      nf.holdRow(owner, 'shown', shown)
+      nf.deriveFrom(shown, 'x', '', () => [1])
+      nf.deriveFrom(prepared, 'x', '', () => [2])
+      expect(nf.hasDerived(prepared, 'x', '')).toBe(true)
+      const vis = (v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')) }
+      vis('hidden'); vi.advanceTimersByTime(nf.HIDDEN_RELEASE_MS - 1000); vis('visible')
+      vi.advanceTimersByTime(nf.HIDDEN_RELEASE_MS)
+      expect(nf.hasDerived(prepared, 'x', ''), 'a short hide dropped the prepared row').toBe(true)
+      vis('hidden'); vi.advanceTimersByTime(nf.HIDDEN_RELEASE_MS + 10)
+      expect(nf.hasDerived(prepared, 'x', ''), 'a long hide kept the prepared row').toBe(false)
+      expect(nf.hasDerived(shown, 'x', ''), 'the shown row went').toBe(true)
+      vis('visible'); nf.releaseRows(owner)
+    } finally { vi.useRealTimers() }
+  })
+})
