@@ -181,6 +181,19 @@ def is_question(message: Any) -> bool:
     return shape(message) == "question"
 
 
+def is_terse_question(message: Any) -> bool:
+    """⭐⭐ (2026-12-01 re-sweep, S101) A question ONLY by its trailing '?': no interrogative or advisory opener in any
+    clause and no "compare" ("rs line slope up 20 days?"). Such words name an indicator to build; a setting with a
+    standard is filled for them as for any request (`definition_conversation.standard_defaults`)."""
+    if not isinstance(message, str) or shape(message) != "question":
+        return False
+    q = _q()
+    if not q["trailingQuestion"].search(message.strip()):
+        return False
+    return not any(q["interrogativeLead"].match(c) or q["advisoryLead"].match(c) or q["compareLead"].match(c)
+                   for c in _clauses(message))
+
+
 def is_advisory(message: Any) -> bool:
     """A question OR a bare "compare ..." -- the server routes these to the model
     even when they name things UCT cannot build (the model may DISCUSS them)."""

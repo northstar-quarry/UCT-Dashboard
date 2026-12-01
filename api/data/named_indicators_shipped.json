@@ -62,6 +62,9 @@
   "intraday_intensity_index": {
    "1": "sha256:2853e2a00904a63e11b6522f3de5231c0df670d750211f561a7372125889cca1"
   },
+  "intraday_intensity_percent": {
+   "1": "sha256:3a1a8464088e458ca5442e8c3b19e10ceb3198e90ebbc165ba0dd43f96c31de6"
+  },
   "kaufman_adaptive_moving_average": {
    "1": "sha256:3438275e44468d8e2a2cca9417be7459712f1bd686eeaf4f27ce56c7a373e426"
   },

@@ -220,7 +220,10 @@ def test_what_the_library_claims_about_tradingview_is_what_was_graded():
     # (2026-12-01) Tillson T3 and the ATR Trailing Stop: not TradingView built-ins, no capture; they claim nothing about it
     for none in ("tillson_t3", "atr_trailing_stop"):
         assert grade[none] is None and "TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none]))
-    assert sum(1 for g in grade.values() if g is None) == 10 and len(grade) == 41 + len(BUILTIN4)
+    # (2026-12-01 re-sweep, S086) Intraday Intensity %: Bollinger's normalised form, not a TradingView built-in, no capture
+    assert grade["intraday_intensity_percent"] is None and "TradingView" not in ni.member_sentence(
+        ENTRIES["intraday_intensity_percent"], ni.defaults(ENTRIES["intraday_intensity_percent"]))
+    assert sum(1 for g in grade.values() if g is None) == 11 and len(grade) == 42 + len(BUILTIN4)
     assert not ni.tiers(ENTRIES["mcginley_dynamic"])[2] and "TradingView" not in ni.member_sentence(ENTRIES["mcginley_dynamic"], {})
     assert ni.tiers(ENTRIES["connors_rsi"])[2] and ni.tiers(ENTRIES["vortex_indicator"])[2]
 
@@ -396,7 +399,8 @@ def test_a_members_own_setting_may_drive_a_parameter_and_only_a_declared_one():
 #: averages, written whole in their own formulas. `output_in` finds an entry ANYWHERE inside a tree (so a member may wrap
 #: a named indicator), so each of the three holds it; no other nesting is allowed.
 BUILT_ON = frozenset({("true_range", "vortex_indicator"), ("true_range", "choppiness_index"),
-                      ("true_range", "squeeze_momentum")})
+                      ("true_range", "squeeze_momentum"),
+                      ("intraday_intensity_index", "intraday_intensity_percent")})   # (2026-12-01) per-bar II inside II%
 
 
 def test_every_entry_holds_itself_and_no_other_entry():

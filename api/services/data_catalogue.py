@@ -225,6 +225,39 @@ _POSITIONING = re.compile(r"\b(?:cot|commitments?\s+of\s+traders|positioning|com
                           r"small\s+spec\w*|net\s+long|net\s+short)\b", re.I)
 
 
+#: ⭐⭐ (2026-12-01 re-sweep, S150) THE INDEX SYMBOLS A FORMULA CANNOT READ BY NAME: the bare spellings the cross context
+#: holds as ambiguous (`crossContext.json::ambiguousBare`, "VIX", "SPX", ...), less any the vocabulary serves as a read
+#: (`CBOE:VVIX` is VVIX). The first choice offered for "VIX overlay" was "the VIX index itself", which no formula here
+#: reads (its spot bars are served to the chart, not to a formula: `market_indicators.registry` keeps CBOE:VIX dormant).
+#: Spellings of a held read are taken out first ("VIX of VIX" is VVIX).
+_HELD_VIX_WORDS = re.compile(r"\bvix\s+of\s+vix\b|\bvix\s*(?:9d|1d|3m|6m)\b|\bvix\s+(?:cot|futures?\s+positioning)\b",
+                             re.I)
+
+
+def _unreadable_index_symbols() -> Tuple[str, ...]:
+    import json
+    from pathlib import Path
+    path = (Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "builder" / "authoring"
+            / "crossContext.json")
+    try:
+        bare = json.loads(path.read_text(encoding="utf-8")).get("ambiguousBare") or []
+        held = {t.split(":", 1)[1].upper() for t in reads() if ":" in t}
+    except Exception:                              # noqa: BLE001 -- no list read: nothing is taken out by it
+        return ()
+    return tuple(b for b in bare if isinstance(b, str) and b.upper() not in held)
+
+
+def unreadable_indexes(choice: Any) -> List[Dict[str, str]]:
+    """``[{what, kind}]``: each index a question's CHOICE offers to read that no formula here reads by name (S150: "the
+    VIX index itself"). For choices only: a request naming one is the assistant's to answer (it may build the held
+    neighbour, VVIX, or say why not)."""
+    s = _HELD_VIX_WORDS.sub(" ", str(choice or ""))
+    if _POSITIONING.search(s):
+        return []
+    return [{"what": sym, "kind": "an index no formula here reads"} for sym in _unreadable_index_symbols()
+            if re.search(r"(?<![A-Za-z0-9])" + re.escape(sym.upper()) + r"(?![A-Za-z0-9])", s)]   # (as written: "add" is a word)
+
+
 def unheld_markets(text: Any) -> List[Dict[str, str]]:
     """``[{what, kind}]``: each market a request (or a question's choice) names whose PRICE UCT serves no bars for: a
     currency pair or a futures contract. A request about the futures' COT positioning names none (UCT holds it)."""
