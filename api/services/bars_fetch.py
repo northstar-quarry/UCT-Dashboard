@@ -253,6 +253,22 @@ _REQUEST_BUDGET_SECONDS = float(_os.environ.get("BARS_REQUEST_BUDGET_SECONDS", "
 _EDGE_ABORT_SECONDS = 8.0
 #: The budget can never be configured past the edge abort minus this margin.
 _EDGE_MARGIN_SECONDS = 1.0
+# ⭐⭐ ON bars-api THE EDGE DOES NOT WAIT 8 s: IT HEDGES AT 2.5 s (2026-12-01, measured on production). Since 2026-11-21
+# the Worker asks web after BARS_HISTORY_REV_HEDGE_MS (worker.js) and the shared tail aborts its tier read at
+# TAIL_TIER_TIMEOUT_MS (tail.js), both 2.5 s; a web win or a tail abort opens a FAILED breaker window (20 s of reads sent
+# to web in that isolate). Cold 15m reads here answered `delta-deadline` at 2,804-2,814 ms (CALM, CCOI ...: ~150 ms live
+# derive + the delta wait's own 2.5 s ceiling): always just AFTER web had won. So on bars-api every wait of a request
+# also fits under the hedge, minus room for the answer's trip back (`_EDGE_HEDGE_MARGIN_SECONDS`): the stale-but-honest
+# answer (unverified + Retry-After; the job still lands for the re-poll) beats the hedge instead of losing to it. web is
+# what the edge falls back TO, so its waits keep the 8 s bound. tests/test_bars_edge_hedge_budget.py pins the constant
+# to both JS files.
+_EDGE_HEDGE_SECONDS = 2.5
+_EDGE_HEDGE_MARGIN_SECONDS = float(_os.environ.get("BARS_EDGE_HEDGE_MARGIN_SECONDS", "0.5"))
+
+
+def _behind_edge_hedge() -> bool:
+    """This process is the bars-api tier (the edge's hedged origin), not web."""
+    return _os.environ.get("BARS_API_ENABLED", "0") == "1"
 
 
 def start_request_budget() -> None:
@@ -273,7 +289,10 @@ def end_request_budget() -> None:
 
 
 def _budget_cap() -> float:
-    return max(0.0, min(_REQUEST_BUDGET_SECONDS, _EDGE_ABORT_SECONDS - _EDGE_MARGIN_SECONDS))
+    cap = min(_REQUEST_BUDGET_SECONDS, _EDGE_ABORT_SECONDS - _EDGE_MARGIN_SECONDS)
+    if _behind_edge_hedge():
+        cap = min(cap, _EDGE_HEDGE_SECONDS - _EDGE_HEDGE_MARGIN_SECONDS)
+    return max(0.0, cap)
 
 
 def _budget_active() -> bool:
