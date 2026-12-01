@@ -3870,37 +3870,16 @@ def register_company_news_jobs(scheduler):
             print(f"[news] fmp cycle error: {e}")
 
     def _per_company():
-        """SEC + the local tweet store, ROTATING across the whole universe.
-
-        Both are free and per-company: sec_news.fetch is one HTTP request per
-        ticker (the submissions document is cached per CIK and filtered in
-        memory) and the tweet store is already on disk, so this adds no metered
-        cost.
-
-        ⛔ It must ROTATE. This used to poll a fixed head of the list every
-        cycle, so the same handful of symbols were refreshed forever and a
-        ticker outside it -- LITE, for one -- could never receive a filing no
-        matter how long the service ran. The offset persists in the store, so
-        the sweep resumes where it left off across restarts.
-
-        ⚡ It skips a run that would overlap the opening or closing rush (desktop
-        speed plan 10.5): measured 2026-11-11 at 09:38-09:45 ET, 390 s wall and
-        42.5 s of this pod's CPU while members loaded every page. Coverage is
-        not time-critical; the next 20-minute interval runs after the rush.
-        """
-        from api.services import market_rush
-        rush = market_rush.should_wait(datetime.now(_ET), 8)
-        if rush:
-            print(f"[news] per-company sweep skipped: {rush} rush")
+        """SEC + the local tweet store, ROTATING across the whole universe: ONE body,
+        `ingest.percompany_sweep` (the jobs move-out, stage 3, lifted it out of this
+        closure so the jobs process runs the same code). The leader asks at RUN time
+        where it runs and skips while the jobs process holds it (WEB_JOBS_MOVED)."""
+        from api.services import jobs_split
+        from api.services.news import ingest
+        if not jobs_split.leader_runs(ingest.PERCOMPANY_JOB):
+            print("[news] per-company sweep: in the jobs process")
             return
-        try:
-            from api.services.news import ingest
-            syms = ingest._active_universe(SEC_SYMS, rotate="sec_sweep")
-            if syms:
-                ingest.run_sec_cycle(syms)
-                ingest.run_x_cycle(syms)
-        except Exception as e:
-            print(f"[news] per-company cycle error: {e}")
+        ingest.percompany_sweep(SEC_SYMS)
 
     def _prune():
         try:
@@ -3913,7 +3892,8 @@ def register_company_news_jobs(scheduler):
     # Free lane, so this is a COVERAGE knob, not a cost one: 150 symbols every
     # 20 min walks a ~3,700-name universe in about 8 hours. Kept separate from
     # NEWS_FALLBACK_SYMBOLS, which bounds the METERED FMP fallback.
-    SEC_SYMS = int(os.environ.get("NEWS_SEC_SYMBOLS_PER_CYCLE", "150"))
+    from api.services.news import ingest as _news_ingest
+    SEC_SYMS = _news_ingest.percompany_symbols()
     # ⛔ Both jobs get an explicit early `next_run_time`. An IntervalTrigger
     # schedules its FIRST run one full interval AFTER the scheduler starts, and
     # every deploy restarts the scheduler -- so on a day with frequent deploys
@@ -11706,7 +11686,11 @@ async def lifespan(app: FastAPI):
         try:
             from api.services import jobs_split as _js
             from api.services.options_analytics import oi_market as _js_oim
+            from api.services import group_stats as _js_gs
+            from api.services.news import ingest as _js_news
             _js.on_handback(_js_oim.JOB_NAME, _js_oim.start_on_leader)
+            _js.on_handback(_js_gs.JOB_NAME, _js_gs.start_on_leader)
+            _js.on_handback(_js_news.PERCOMPANY_JOB, _js_news.start_percompany_on_leader)
             if _js.start_handback_watch():
                 print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
         except Exception as e:  # noqa: BLE001
@@ -12006,12 +11990,14 @@ async def lifespan(app: FastAPI):
         try:
             from datetime import datetime as _grp_dt, timedelta as _grp_td
             from api.services import group_stats as _group_stats
-            _scheduler.add_job(_group_stats.scheduled_refresh,
+            # The jobs move-out, stage 3: `leader_tick` asks at RUN time where the build runs; while the jobs
+            # process holds it (WEB_JOBS_MOVED) the leader only re-reads its file and builds as the G1 fallback.
+            _scheduler.add_job(_group_stats.leader_tick,
                                trigger=CronTrigger(hour="20-23", minute="20,50", timezone=_ET),
                                id="group_stats_evening", max_instances=1, coalesce=True,
                                misfire_grace_time=1200, replace_existing=True)
-            _scheduler.add_job(_group_stats.scheduled_refresh, trigger="date",
-                               run_date=_grp_dt.now(_ET) + _grp_td(seconds=600),
+            _scheduler.add_job(_group_stats.leader_tick, trigger="date",
+                               run_date=_grp_dt.now(_ET) + _grp_td(seconds=_group_stats.JOBS_BOOT_DELAY_S),
                                id="group_stats_boot", replace_existing=True)
             print("[startup] group fundamentals and breadth registered (evening ticks 20:20-23:50 ET, boot +10 min)")
         except Exception as e:

@@ -589,3 +589,109 @@ def recheck_rejects() -> dict[str, Any]:
         return reason or ""
 
     return store.recheck_rejects(rule)
+
+
+# -- the per-company sweep: ONE body, on the leader's scheduler or in the jobs process ---------------------------
+# The jobs move-out, stage 3 (api/services/jobs_split.py): this was a closure in api/main.py
+# (`register_company_news_jobs._per_company`). It is lifted here, unchanged, so the leader's interval job and the jobs
+# process run the same code. It writes only company_news.db (SQLite, WAL); every reader reads that file on every
+# call, and a writer in another process waits on SQLite's busy timeout. `_image_seen` (the house-art counter) is per
+# process: with the sweep moved, the jobs process and the leader's FMP poll each count their own (a small accuracy
+# loss in which reused images are recognised as house art, never a wrong story).
+
+#: This task's name in WEB_JOBS_MOVED.
+PERCOMPANY_JOB = "company_news_percompany"
+#: api/main.py's IntervalTrigger(minutes=20), first run boot + 3 minutes (`_soon + 2 min`, `_soon` = boot + 1 min).
+PERCOMPANY_EVERY_S = 1200.0
+PERCOMPANY_FIRST_S = 180.0
+#: The rush skip's expected run length (minutes), as api/main.py passed it.
+PERCOMPANY_RUSH_MINUTES = 8
+
+
+def percompany_enabled() -> bool:
+    """The switch api/main.py's `register_company_news_jobs` registers the jobs behind."""
+    return os.environ.get("COMPANY_NEWS_INGEST_ENABLED", "") in ("1", "true", "yes")
+
+
+def percompany_symbols() -> int:
+    """How many symbols one sweep covers (NEWS_SEC_SYMBOLS_PER_CYCLE, 150)."""
+    return int(os.environ.get("NEWS_SEC_SYMBOLS_PER_CYCLE", "150"))
+
+
+def percompany_sweep(sec_syms: int | None = None) -> str:
+    """SEC + the local tweet store, ROTATING across the whole universe. Never raises; returns what it did.
+
+    Both are free and per-company: sec_news.fetch is one HTTP request per
+    ticker (the submissions document is cached per CIK and filtered in
+    memory) and the tweet store is already on disk, so this adds no metered
+    cost.
+
+    ⛔ It must ROTATE. This used to poll a fixed head of the list every
+    cycle, so the same handful of symbols were refreshed forever and a
+    ticker outside it -- LITE, for one -- could never receive a filing no
+    matter how long the service ran. The offset persists in the store, so
+    the sweep resumes where it left off across restarts.
+
+    ⚡ It skips a run that would overlap the opening or closing rush (desktop
+    speed plan 10.5): measured 2026-11-11 at 09:38-09:45 ET, 390 s wall and
+    42.5 s of this pod's CPU while members loaded every page. Coverage is
+    not time-critical; the next 20-minute interval runs after the rush.
+    """
+    from zoneinfo import ZoneInfo
+
+    from api.services import market_rush
+    rush = market_rush.should_wait(datetime.now(ZoneInfo("America/New_York")), PERCOMPANY_RUSH_MINUTES)
+    if rush:
+        print(f"[news] per-company sweep skipped: {rush} rush")
+        return f"skipped ({rush} rush)"
+    try:
+        syms = _active_universe(percompany_symbols() if sec_syms is None else sec_syms, rotate="sec_sweep")
+        if syms:
+            run_sec_cycle(syms)
+            run_x_cycle(syms)
+        return f"swept {len(syms)} symbols"
+    except Exception as e:  # noqa: BLE001
+        print(f"[news] per-company cycle error: {e}")
+        return f"error ({type(e).__name__})"
+
+
+def start_percompany_in_jobs() -> bool:
+    """The jobs process's starter (jobs_split.MOVABLE): the sweep on its own thread, first at PERCOMPANY_FIRST_S and
+    then every PERCOMPANY_EVERY_S from each start (the interval job's own cadence). Nothing unless
+    COMPANY_NEWS_INGEST_ENABLED is on, exactly as the leader registers nothing then. True when started."""
+    if not percompany_enabled():
+        print("[web-jobs] company news per-company sweep: COMPANY_NEWS_INGEST_ENABLED is off, not started",
+              flush=True)
+        return False
+    import time
+
+    def _loop():
+        nxt = time.monotonic() + PERCOMPANY_FIRST_S
+        while True:
+            time.sleep(max(0.0, nxt - time.monotonic()))
+            nxt = time.monotonic() + PERCOMPANY_EVERY_S
+            print(f"[web-jobs] company news per-company sweep: {percompany_sweep()} "
+                  f"(released {release_sweep_memory()} SEC submissions documents)", flush=True)
+            # an overrun never runs two back to back (the interval job's coalesce): the next one waits its interval
+            nxt = max(nxt, time.monotonic() + 1.0)
+
+    threading.Thread(target=_loop, name="web-jobs-company-news", daemon=True).start()
+    return True
+
+
+def release_sweep_memory() -> int:
+    """The jobs process only: drop the SEC submissions documents the sweep cached (`sec_filings._CACHE`, an LRU of up
+    to 1,000 entries whose expired entries are reaped only on a read or by LRU pressure). The jobs process serves no
+    request that could reuse them and every sweep visits NEW symbols (the rotation), so on the leader they were a
+    cache, but in the jobs process they would only fill its memory budget (web_roles.JOBS_BUDGET_MB). Never raises."""
+    try:
+        from api.services import sec_filings
+        return sec_filings._CACHE.delete_prefix("sec::filings::")
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def start_percompany_on_leader() -> None:
+    """The leader's start after a hand-back: nothing to start. Its interval job `company_news_percompany` stays
+    registered (when the switch is on) and asks `jobs_split.leader_runs` at RUN time, so its next run sweeps here."""
+    print("[news] per-company sweep handed back: the leader's interval job sweeps from its next run", flush=True)
