@@ -58,6 +58,14 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "api.services.member_list:start_publisher",
         "the member list for the worker: one auth.db query every 10 min, written to R2 (member_lists.json); no "
         "reader on web's request path, so any process that can read auth.db (the same volume) may run it"),
+    # 2026-12-01: the /chart hot-chart warm (the largest named work in the leader's generic pools). Its renders reach
+    # the leader's slash command through the PNG cache's copy on the volume (discord_chart_cache._disk_*), and the
+    # demand it warms through the hot set on the volume (discord_chart_hotset.load_shared).
+    "discord_chart_hot_warm": (
+        "api.services.discord_chart_warm:start_in_jobs",
+        "re-renders what members keep asking /chart for: every render is written to the volume "
+        "(discord_chart_cache, atomic, byte-bounded, same TTL) and the leader's slash command reads it on a memory "
+        "miss; the demand comes from the hot set the leader writes to the volume (discord_chart_hotset)"),
     "company_news_percompany": (
         "api.services.news.ingest:start_percompany_in_jobs",
         "the per-company SEC + tweet-store news sweep (every 20 min): it writes only company_news.db (SQLite, "
