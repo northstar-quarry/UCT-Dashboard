@@ -1,22 +1,25 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import ThemeTrackerPage from '../../ThemeTrackerPage'
 import { ChartsSymContext } from '../ChartsSymContext'
-import { useWorkspace } from '../WorkspaceContext'
+import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import { KIND, channelFor, listRefCtx, usePublish } from '../../../lib/context/contextChannels'
 import useListSubscribeEnabled from '../useListSubscribeEnabled'
 
 export default function ThemesWidget({ color, opts, onOptsChange }) {
-  const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef } = useWorkspace()
+  const { setGroupSym, groupTfs, activeWatchlistRef } = useWorkspace()
+  // (2026-12-01, the owner's board) the group's symbol AFTER the charts paint (WorkspaceContext.useLinkedSym): this widget
+  // re-renders and refetches behind the charts' frame, never inside the press's task
+  const linkedSym = useLinkedSym(color)
   const listSubscribeEnabled = useListSubscribeEnabled()
   // Scoped context: routes the wrapped ThemeTrackerPage's useChartsSym calls
   // into THIS widget's color group, not Group A. `tf` is the timeframe the
   // chart in this group is showing — the tracker's own chart panel is hidden
   // when embedded, so this is the only way it can warm the right cache key.
   const scopedSymContext = useMemo(() => ({
-    sym: groupSyms[color],
+    sym: linkedSym,
     setSym: (s) => setGroupSym(color, s),
     tf: groupTfs?.[color],
-  }), [groupSyms, groupTfs, color, setGroupSym])
+  }), [linkedSym, groupTfs, color, setGroupSym])
 
   // Share the SAME active-nav ref the Watchlist widgets use, so clicking into a
   // theme tracker locks arrow-key scanning here (and out of the watchlist) — and

@@ -1,4 +1,5 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { createContext, startTransition, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { afterPaint } from '../../utils/afterPaint'
 
 export const WorkspaceContext = createContext(null)
 
@@ -145,6 +146,36 @@ export function useWorkspace() {
     // as before, so a memo or effect keyed on the whole workspace re-runs for it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, live, syms])
+}
+
+/**
+ * ⭐⭐ (2026-12-01, the owner's board: two linked charts and a row of linked widgets) A LINKED WIDGET'S SYMBOL, AFTER THE
+ * CHARTS PAINT. A widget that reads `groupSyms` through useWorkspace re-renders inside the press's task (the store tells
+ * its subscribers synchronously, and the group's charts commit in that same task): News, Options Flow and the theme
+ * tracker re-rendered and refetched in front of the charts' frame. `useLinkedSym(color, { lane: 'afterPaint' })` answers
+ * the group's symbol as it stood at the last paint: a change reaches the widget after the frame that shows the charts'
+ * new symbol, as a transition (a press interrupts it). `lane: 'sync'` (or a host with a plain `groupSyms`): at once, as
+ * useWorkspace does. The value is always the store's: never a symbol the group did not have.
+ */
+export function useLinkedSym(color, { lane = 'afterPaint' } = {}) {
+  const value = useContext(WorkspaceContext) || FALLBACK
+  const store = value.groupSymsStore || null
+  const now = () => (store ? store.get() : value.groupSyms)?.[color] ?? null
+  const [sym, setSym] = useState(now)
+  const syncSym = useSyncExternalStore(store && lane === 'sync' ? store.subscribe : NO_SUBSCRIPTION, () => (lane === 'sync' ? now() : null))
+  useEffect(() => {
+    if (!store || lane === 'sync') return undefined
+    let pending = false
+    let cancel = null
+    const apply = () => { pending = false; cancel = null; const next = store.get()?.[color] ?? null; startTransition(() => setSym(next)) }
+    const later = () => { if (pending) return; pending = true; cancel = afterPaint(apply) }
+    const off = store.subscribe(later)
+    // a symbol that moved between this render and the effect (a press in between) is taken after the paint too
+    if ((store.get()?.[color] ?? null) !== sym) later()
+    return () => { off(); if (pending && cancel) cancel(); pending = false }
+  }, [store, color, lane])   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!store) return value.groupSyms?.[color] ?? null
+  return lane === 'sync' ? syncSym : sym
 }
 
 // For hosts OUTSIDE the charts workspace that need to provide one real member
