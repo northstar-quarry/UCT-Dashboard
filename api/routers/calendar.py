@@ -1911,6 +1911,17 @@ def _build_range_week(monday: date) -> dict:
     }
 
 
+def _persist_week(monday: date, payload: dict | None) -> None:
+    """While the enrichment re-warm may run in web's jobs process, every week this process BUILDS goes to the volume
+    too, where that process reads its reporters (`_days_for_date`). Unmoved: nothing is written."""
+    try:
+        if _enrichment_moved():
+            from api.services import calendar_enrichment_store as _ces
+            _ces.put_week(monday.isoformat(), payload)
+    except Exception:  # noqa: BLE001 - the week is already served from memory
+        _logger.debug("Calendar: could not persist week %s", monday, exc_info=True)
+
+
 def _get_or_build_range_week(monday: date) -> dict | None:
     """Read-through per-week cache with a per-key build lock (a cold week must
     not fire duplicate provider calls under concurrent paging)."""
@@ -1950,9 +1961,11 @@ def _get_or_build_range_week(monday: date) -> dict | None:
             # degraded week for the full hour (2026-10-09: 53 of 53 rows in
             # Time TBD). Short TTL: the next build retries the providers.
             cache.set(ck, payload, ttl=_RANGE_WEEK_TTL_DEGRADED)
+            _persist_week(monday, payload)
             return payload
         cache.set(ck, payload,
                   ttl=_RANGE_WEEK_TTL_PAST if is_past else _RANGE_WEEK_TTL_FUTURE)
+        _persist_week(monday, payload)
         return payload
 
 
@@ -1968,6 +1981,16 @@ def _days_for_date(ds: str) -> dict | None:
         return None
     cur_monday = _week_dates()[0]
     monday = _monday_of(d)
+    from api.services import jobs_split as _js
+    if _js.in_jobs_process:
+        # web's jobs process (the enrichment re-warm, jobs_split.MOVABLE["calendar_enrichment_rewarm"]) never builds a
+        # week: it reads the days of the week the LEADER built and persisted (_persist_week), so it makes no week
+        # vendor call. Missing or too old: None, the same answer as a cold week cache.
+        if abs((monday - cur_monday).days) // 7 > _WEEK_HORIZON_WEEKS:
+            return None
+        from api.services import calendar_enrichment_store as _ces
+        days = _ces.get_week_days(monday.isoformat(), past=_week_dates_for(monday)[-1] < _today_et())
+        return (days or {}).get(ds)
     if monday == cur_monday:
         cal = cache.get("calendar_weekly")
         return (cal or {}).get("days", {}).get(ds)
@@ -2277,6 +2300,22 @@ def rewarm_widget_week_once(today: date | None = None) -> None:
     _full_econ_cached(days[0].isoformat(), days[-1].isoformat())
 
 
+def rewarm_neighbour_weeks(today: date | None = None) -> int:
+    """While web's jobs process has the enrichment re-warm, the LEADER keeps the weeks it reads built and persisted:
+    the current week +/-2 (`calendar_enrichment_warm.NEIGHBOUR_OFFSETS`). Before the move the re-warm built them
+    itself, on the leader, through `_days_for_date`; read-through (`_get_or_build_range_week`), so a week is rebuilt
+    only when its own TTL lapsed: the same vendor calls as before, now in the process that owns the weeks. Nothing
+    while the leader runs the re-warm itself. Returns how many weeks it touched."""
+    from api.services import jobs_split
+    from api.services.calendar_enrichment_warm import JOB_NAME, NEIGHBOUR_OFFSETS
+    if jobs_split.in_jobs_process or not jobs_split.jobs_runs(JOB_NAME):
+        return 0
+    cur_monday = _current_week_monday(today or _today_et())
+    for offset in NEIGHBOUR_OFFSETS:
+        _get_or_build_range_week(cur_monday + timedelta(weeks=offset))
+    return len(NEIGHBOUR_OFFSETS)
+
+
 def start_weekly_rewarm(delay_seconds: float = 120, interval_s: float | None = None) -> threading.Thread:
     """Daemon loop calling `rewarm_current_week_once` every `interval_s`. Never raises."""
     every = float(interval_s or WEEKLY_REWARM_INTERVAL_S)
@@ -2292,6 +2331,10 @@ def start_weekly_rewarm(delay_seconds: float = 120, interval_s: float | None = N
                 rewarm_widget_week_once()
             except Exception:
                 logging.getLogger(__name__).exception("[calendar-widget-rewarm] failed")
+            try:
+                rewarm_neighbour_weeks()
+            except Exception:
+                logging.getLogger(__name__).exception("[calendar-neighbour-rewarm] failed")
             time.sleep(every)
 
     t = threading.Thread(target=_loop, daemon=True, name="calendar-weekly-rewarm")
@@ -2486,6 +2529,8 @@ def _build_current_week() -> dict:
         # week every minute and rate-limit Finnhub (which is how 2026-10-09's
         # degraded build happened in the first place).
         cache.set("calendar_weekly", result, _CACHE_DEGRADED_TTL)
+    if good:
+        _persist_week(week_dates[0], result)
     return result
 
 
@@ -3635,6 +3680,30 @@ _ENRICH_STALE_MAX_AGE = 30 * 60
 _ENRICH_STALE = ServeStale("calendar_enrichment", max_age_seconds=_ENRICH_STALE_MAX_AGE)
 
 
+def _enrichment_moved() -> bool:
+    """The re-warm is named in WEB_JOBS_MOVED (jobs_split): its payloads and the weeks it needs cross on the volume
+    (api/services/calendar_enrichment_store.py). Unset: nothing here reads or writes a file."""
+    from api.services import jobs_split
+    from api.services.calendar_enrichment_warm import JOB_NAME
+    return JOB_NAME in jobs_split.moved()
+
+
+def _enrichment_cached(target: str):
+    """This process's cached enrichment for `target`, else (while the re-warm may run in web's jobs process) the
+    payload persisted on the volume, held here for what is left of its TTL. None when neither has it."""
+    ck = f"calendar_enrichment_{target}"
+    hit = cache.get(ck)
+    if hit is not None or not _enrichment_moved():
+        return hit
+    from api.services import calendar_enrichment_store as _ces
+    got = _ces.get_enrichment(target)
+    if got is None:
+        return None
+    payload, left = got
+    cache.set(ck, payload, ttl=max(1, int(left)))
+    return payload
+
+
 def _compute_enrichment_for_date(target: str) -> dict:
     """Serve-stale wrapper over `_build_enrichment_for_date`.
 
@@ -3643,9 +3712,24 @@ def _compute_enrichment_for_date(target: str) -> dict:
     yet) — those cost nothing to redo, and remembering one would mask a day that
     genuinely has reporters behind a permanent blank overlay.
     """
+    if _enrichment_moved():
+        from api.services import jobs_split
+        from api.services.calendar_enrichment_warm import JOB_NAME
+        if not jobs_split.produces_here(JOB_NAME):
+            # web's jobs process produces it (jobs_split): this process serves what it persisted, fresh, else up to
+            # the same serve-stale bound, and never starts a build behind the reader (the producer's next cycle
+            # refreshes it). Only with nothing within the bound does it fall through and build here, the cold
+            # fallback (a jobs process that never wrote, or a date it does not warm).
+            hit = _enrichment_cached(target)
+            if hit is not None:
+                return hit
+            from api.services import calendar_enrichment_store as _ces
+            got = _ces.get_enrichment(target, stale_s=_ENRICH_STALE_MAX_AGE)
+            if got is not None:
+                return got[0]
     return _ENRICH_STALE.serve(
         target,
-        fresh=lambda: cache.get(f"calendar_enrichment_{target}"),
+        fresh=lambda: _enrichment_cached(target),
         build=lambda: _build_enrichment_for_date(target),
         good=bool,
     )
@@ -3672,7 +3756,7 @@ def _build_enrichment_for_date(target: str) -> dict:
     from concurrent.futures import ThreadPoolExecutor
 
     ck = f"calendar_enrichment_{target}"
-    hit = cache.get(ck)
+    hit = _enrichment_cached(target)
     if hit is not None:
         return hit
 
@@ -3850,7 +3934,7 @@ def _build_enrichment_for_date(target: str) -> dict:
     try:
         # Re-check under the semaphore — a queued duplicate request for the
         # same date should reuse the winner's work, not recompute it.
-        hit = cache.get(ck)
+        hit = _enrichment_cached(target)
         if hit is not None:
             return hit
         with ThreadPoolExecutor(max_workers=6) as ex:
@@ -3904,6 +3988,10 @@ def _build_enrichment_for_date(target: str) -> dict:
             _ENRICH_STATS.pop(k, None)
 
     cache.set(ck, out, ttl=ttl)
+    if out and _enrichment_moved():
+        # The other process's request path reads it on a memory miss (_enrichment_cached), same TTL, wall clock.
+        from api.services import calendar_enrichment_store as _ces
+        _ces.put_enrichment(target, out, ttl)
     return out
 
 

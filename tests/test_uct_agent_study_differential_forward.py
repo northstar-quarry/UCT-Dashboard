@@ -21,6 +21,10 @@ from api.services.uct_agent.study.ops import outcomes as OC
 
 from tests.test_uct_agent_study_series import SPY_CLOSE, SPY_DAY, _spy_bars, world  # noqa: F401  (the S2b fixture)
 
+#: UCT_AGENT_STUDY_DATASETS fails closed; this module studies other things, so every dataset is listed by name
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
 SESSIONS = [5, 10, 20, 60]
 HORIZONS = [{"sessions": h} for h in SESSIONS]
 CONDS = [("drops", {"s": "x", "op": "lt", "v": -5}, {}),
