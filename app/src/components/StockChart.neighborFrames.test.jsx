@@ -176,6 +176,10 @@ describe('the real chart: a prepared switch hands the renderer what a computed s
     expect(on.scanned, `prepared switch scanned ${on.scanned} rows, computed ${off.scanned}`).toBeLessThanOrEqual(off.scanned - 2 * n)
   })
 
+  it('S2 ...nor the indicator points the binder prepared (frozen and checked in idle time)', () => {
+    expect(on.scanned, `prepared switch scanned ${on.scanned} rows, computed ${off.scanned}`).toBeLessThanOrEqual(Math.floor(off.scanned / 10))
+  })
+
   it('every series was handed the same data, in the same order', () => {
     expect(on.log.length).toBe(off.log.length)
     for (let i = 0; i < off.log.length; i++) expect(on.log[i], `call ${i} (${off.log[i][0]} ${off.log[i][1]})`).toEqual(off.log[i])

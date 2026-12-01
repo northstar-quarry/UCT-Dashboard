@@ -4061,6 +4061,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           k.sc, k.cc, k.cond, k.unknownNone, times, from0)
         yield
       }
+      // ⚡ (2026-12-01, the 9-chart flip) frozen (nothing writes a point array after it is built) and checked drawable here, in
+      // idle time: the switch's setData does not scan it again (renderPlan.lwcSafeData keeps the answer for a frozen array)
+      Object.freeze(points)
+      lwcSafeData(points)
       preparedPoints.set(k.column, { column: k.column, bars, adjustTime, up: k.up, down: k.down,
         palette: k.palette, cond: k.cond, unknownNone: k.unknownNone, from: from0, points })
       nfCount('pointsPrepared')
