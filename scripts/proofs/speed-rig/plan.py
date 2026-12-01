@@ -209,6 +209,9 @@ ACT_PASSES = [
     ("smooth-m9-fav", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=smooth", "--run-timeout-s=1500", '--ls=uct.chart.drawtools.favorites.v1=["trendline"]'], 13, 0, True),
     # (2026-12-01) live ticks on the nine-chart board (synthetic, any hour): the per-frame renders and their header fits
     ("live-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=live", "--live-ms=120000", "--live-synthetic=20"], 13, 0, True),
+    # (2026-12-01, the smoothness builder) live-m9 with the page probe, base and build interleaved (ABBA on one runner):
+    # the idle board's layout reads by caller and its long frames, any hour (synthetic ticks)
+    ("live-m9-pp", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=live", "--live-ms=120000", "--live-synthetic=20", "--page-probe=1"], 13, 0, True),
     # (2026-12-01) the same at the US open, REAL ticks (no synthetic), with the page probe: head / html mutations, layout reads by widget
     ("live-m9-open", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=live", "--live-ms=600000", "--page-probe=1", "--one-run=B", "--run-timeout-s=1500"], 13, 0, True),
     # (2026-11-30, the owner's bar: EVERY interaction <= 40 ms p100) THE 40 ms SCOREBOARD: every member interaction (flips by
