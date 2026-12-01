@@ -221,6 +221,8 @@ ACT_PASSES = [
     # (2026-12-01, step 5.1) arrow flips on the scoreboard board with Chromium traces + invalidation tracking: who forces layout in the key task
     ("trace-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),
     ("trace-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),
+    # (2026-12-01) one symbol's toolbar timeframes with V8's sampling heap profile of the 4h press (flip 7: 1,5,15,30,45,60,120,240 from D) and the next
+    ("tf4h-heap", ["--tf=D", "--pattern=tf", "--tf-syms=1", "--dwell=2500", "--heap-sample=7,8"], 4, 0, False),
     # the same with every press's bars / hist answers captured (the lead: which answer lands when a card's rows fall or it blanks)
     ("scangrid-cap", ["--tf=D", "--pattern=scangrid", "--act-n=8", "--act-dwell=3000", "--scangrid-net=1"], 13, 0, True),
     ("live-m5h1", [f"--board={BOARDS_DIR}/m5h1-board.json", "--pattern=live", "--live-ms=240000", "--live-synthetic=20"], 13, 0, True),
@@ -553,7 +555,7 @@ def self_check() -> None:
     known = {"pan", "wheel", "hover", "ind", "ext", "range", "search", "wlswitch", "layout", "resize", "bg", "open", "reopen", "popup", "live", "scangrid", "pageswitch", "smooth", "score", "diag"}
     pats = {next(a.split("=", 1)[1] for a in p["args"] if a.startswith("--pattern=")) for p in acts}
     # (2026-11-29) an ACT pass may also run the switch pattern ('down') with a diagnostic (arrows-ladder-m1)
-    assert known <= pats and pats - known <= {"down"}, "a pattern without a pass or a pass without a pattern"
+    assert known <= pats and pats - known <= {"down", "tf"}, "a pattern without a pass or a pass without a pattern"
     names = [n for n in names if n.startswith("COV-")]   # the sweep checks below are the switch passes' own (475 tickers)
     led = L.empty()
     led["pool"]["tickers"] = [f"T{i:04d}" for i in range(1300)]

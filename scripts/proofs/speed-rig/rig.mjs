@@ -1904,6 +1904,9 @@ try {
         const profiling = PROFILE_FLIPS.has(i)
         if (profiling) { await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 100 }); await c.send('Profiler.start') }
         const profAlign = profiling ? await run(`(()=>{const t0=performance.now();const end=t0+3;function __flipAlign(){let x=0;while(performance.now()<end){x++}return x};__flipAlign();return t0})()`) : null
+        // (2026-12-01) --heap-sample on a timeframe press too: what the press ALLOCATES (<out>.flip<i>.heapprofile)
+        const heapTf = HEAP_FLIPS.has(i)
+        if (heapTf) { await c.send('HeapProfiler.enable'); await c.send('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true }) }
         const clicked = await run(`(async()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');if(!W)return null;const bs=[...W.querySelectorAll('[data-guide="chart.timeframe"] button')].filter((b)=>!__inHidden(b));const b=bs.find((x)=>x.textContent.trim()===${JSON.stringify(label)});if(b){const t=performance.now();window.__flip.keys.push(t);b.click();return {t,via:'bar'}}const more=[...W.querySelectorAll('[aria-label="More timeframes"]')].find((x)=>!__inHidden(x));if(!more)return {miss:bs.map((x)=>x.textContent.trim()).join(' ')};more.click();await new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(r)));await new Promise((r)=>setTimeout(r,250));const menu=document.querySelector('[data-guide="chart.timeframeMenu"]');const it=menu?[...menu.querySelectorAll('button')].find((x)=>x.textContent.trim()===${JSON.stringify(label)}):null;if(!it){more.click();return {miss:'menu: '+(menu?[...menu.querySelectorAll('button')].map((x)=>x.textContent.trim()).filter(Boolean).join(' '):'no menu')}}await new Promise((r)=>setTimeout(r,150));const t=performance.now();window.__flip.keys.push(t);it.click();return {t,via:'menu'}})()`)
         if (!clicked || clicked.miss != null) throw new Error(`no ${label} button on the flip chart's toolbar (front layer has: ${clicked && clicked.miss})`)
         // (2026-11-30, --inject-shift=1: the instrument's control) a genuine view change two frames after the press, a wheel on the
@@ -1919,6 +1922,7 @@ try {
           writeFileSync(OUT.replace(/\.json$/, '') + `.flip${i}.cpuprofile`, JSON.stringify(profile))
           await sleep(Math.max(0, DWELL - 700))
         } else await sleep(DWELL)
+        if (heapTf) { const { profile } = await c.send('HeapProfiler.stopSampling'); writeFileSync(OUT.replace(/\.json$/, '') + `.flip${i}.heapprofile`, JSON.stringify(profile)) }
         const got = await run(`(()=>{const F=window.__flip;return {key:F.keys[0]||null,frames:F.frames.slice(),res:F.res.slice(),dom:F.dom.slice(),long:F.long.slice(),loaf:F.loaf?F.loaf.slice():null,end:F.sigOf(F.chart),end2:F.chart2?F.sigOf(F.chart2):null,title:document.title,...(F.take?F.take():{})}})()`)
         got.device = await run(`(()=>{try{return window.__uctDeviceDiag?window.__uctDeviceDiag.log():null}catch(e){return 'diag threw'}})()`)
         got.view = await run(`(()=>{const h=(window.__uctChartDebug||{})['flip-chart'];if(!h)return null;let v=null;try{v=h.visibleTimeRange()}catch(e){}let lr=null;try{lr=h.visibleRange()}catch(e){}let nb=null;try{nb=h.newestBar()}catch(e){}let ni=null;try{ni=h.newestIndex()}catch(e){}return {from:v?v.from:null,to:v?v.to:null,lr,ni,count:nb?nb.count:null}})()`)
