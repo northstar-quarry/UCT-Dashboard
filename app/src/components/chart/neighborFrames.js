@@ -36,6 +36,7 @@
 // the binder, the bar store's adapter and StockChart can all still reach it.
 
 import { chartSpeedKilled } from '../../lib/chartSpeed'
+import { onPress } from '../../lib/pressClock'
 import { BAR_BUDGET_DESKTOP, BAR_BUDGET_TOUCH, touchTier, registerBarHolder, __setTouchTierForTests } from '../../lib/barBudget'
 
 export const NEIGHBOR_FRAMES_KEY = 'uct.neighborframes'
@@ -534,8 +535,8 @@ function _bindInput() {
   // ⛔ A KEY OR A PRESS ENDS EVERY QUEUED PIECE: it is about to ask the main thread for a switch, and
   // nothing prepared for the old neighbourhood is worth one millisecond of it. What was finished stays
   // filed (it is keyed by content); what was not is simply not there.
-  const cancel = () => cancelIdle()
-  for (const t of ['keydown', 'pointerdown', 'wheel']) window.addEventListener(t, cancel, { capture: true, passive: true })
+  // (2026-12-01) through the page's one press clock (lib/pressClock.js: keydown, pointerdown, wheel)
+  onPress(() => cancelIdle())
 }
 
 function _pick() {
