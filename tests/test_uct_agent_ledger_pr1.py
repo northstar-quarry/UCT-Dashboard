@@ -68,10 +68,21 @@ def test_off_unless_shadow_and_owner_listed(monkeypatch):
     assert ls.ledger_mode(ADMIN2) == "off"                             # an admin not on the list
 
 
-@pytest.mark.parametrize("value", ["on", "ON", "1", "true", "", "shadowy"])
-def test_S9_on_and_anything_else_is_off(monkeypatch, value):
+@pytest.mark.parametrize("value", ["1", "true", "", "shadowy", "onn", "enforce"])
+def test_S9_anything_but_shadow_or_on_is_off(monkeypatch, value):
     _on(monkeypatch, value)
     assert ls.ledger_mode(OWNER) == "off"
+
+
+@pytest.mark.parametrize("value", ["on", "ON", " on "])
+def test_S9_ON2_on_reaches_only_the_listed_admin(monkeypatch, value):
+    # ON-2 lifted S9 for ONE allowlisted admin: `on` is reachable for the owner on the list, and for nobody else
+    monkeypatch.setenv(rx.MEMBERS_ENV, "1")
+    _on(monkeypatch, value, users=f"{OWNER['id']},{MEMBER['id']}")
+    assert ls.ledger_mode(OWNER) == "on"
+    assert ls.ledger_mode(MEMBER) == "off"                             # a member, even listed with the door open
+    assert ls.ledger_mode(ADMIN2) == "off"                             # an admin not on the list
+    assert ls.ledger_mode(None) == "off" and ls.ledger_mode({"id": OWNER["id"]}) == "off"   # no role = not an admin
 
 
 def test_S10_a_member_is_off_even_with_members_enabled_and_on_the_list(monkeypatch):
@@ -141,7 +152,7 @@ def test_owner_writes_and_admin_reads_a_closed_summary(monkeypatch):
     {"steps": 65}, {"steps": -1}, {"steps": 1.5}, {"steps": "1"},
     {"census": {"pushes": 1, "records": 1, "unattributed": 0, "late": 0, "id": 3}},
     {"ms": {"elapsed": 1, "output": 1, "ledger_us": 1, "turn": "t-1"}},
-    {"mode": "on"},                                            # S9
+    {"mode": "enforce"}, {"mode": "off"},                       # not a ledger mode a row can carry ('on' is: ON-2)
 ])
 def test_the_schema_is_closed(monkeypatch, bad):
     _on(monkeypatch)
