@@ -60,4 +60,16 @@ describe('T1 apply choice — never a move onto the click alone, off a chart the
     const r = run(m, [[OPS[a].op('cN')], [OPS[b].op('cN')]])
     expect(r.verdict.ok).toBe(true)
   })
+  // (AUDIT-2 J4) the refusal is ONLY for a move OFF a chart the WORDS name. A chart a step reaches by a SET (here "all charts except
+  // NVDA" on a two-chart board → the set {SPY}: SPY is never named) is not word-named, so a click-only step's op crossed onto it is
+  // still ASKED, and "Apply as I read it" re-aims it onto the click — as before the refusal. Reachable: a new sentence stands alone.
+  it.each(PAIRS.flatMap(([a, b]) => BREAKS.map(br => [a, br, b])))('J4: "%s all charts except NVDA" + %j + "%s" (NVDA clicked), the 2nd op on SPY (set-grounded, not named) → asked, re-aimed onto the click', (a, br, b) => {
+    const m = `${cap(OPS[a].at("all charts except NVDA"))}${br}${cap(OPS[b].bare)}.`
+    const r = run(m, [[OPS[a].op("cS")], [OPS[b].op("cS")]])
+    expect(r.grounded.get("s1").map(t => `${t.method}:${t.ref}`)).toEqual(["set:cS"])
+    expect(r.grounded.get("s2").map(t => `${t.method}:${t.ref}`)).toEqual(["click:cN"])
+    expect(r.hits.T1).toBe("ask")
+    expect(r.verdict.ask.choices.find(c => c.ref === "steps:apply")?.label).toBe("Apply as I read it")
+    expect(applyOps(r.verdict).map(o => o.target)).toEqual(["cS", "cN"])
+  })
 })
