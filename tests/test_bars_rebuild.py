@@ -83,7 +83,7 @@ def test_the_kill_switch_serves_the_stored_bars(vol, monkeypatch):
 
 
 def test_the_epoch_moves_only_while_the_series_is_on_this_volume(vol):
-    assert R.history_epoch("ASB", "D") == 3 * R.EPOCH_STEP and R.history_epoch("ASB", "M") == 3 * R.EPOCH_STEP
+    assert R.history_epoch("ASB", "D") == 3 * R.EPOCH_STEP + R.WORKER_FIX_EPOCH and R.history_epoch("ASB", "M") == 3 * R.EPOCH_STEP + R.WORKER_FIX_EPOCH
     assert R.history_epoch("ASB", "5") == 0
     (vol / "bars_rebuild" / "v3" / "ASB.json.gz").unlink()
     R._cache.clear()
@@ -113,7 +113,7 @@ def test_a_split_after_the_rebuild_is_healed_over_the_rebuilt_history(vol, monke
 def test_the_contract_carries_the_epoch(vol):
     from api.services import bar_contract as C
     out = C.compute("ASB", "D", None, [], meta={"rev": 7, "history_rev": 5})
-    assert out["history_rev"] == 5 + 3 * R.EPOCH_STEP
+    assert out["history_rev"] == 5 + 3 * R.EPOCH_STEP + R.WORKER_FIX_EPOCH
 
 
 class _Client:
