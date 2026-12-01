@@ -2,11 +2,11 @@
 // The double buffer's hidden pane on the habitual 60m subscribed, and every subscribed chart got the lake's depth (its
 // prime, its whole-depth join, the answer's older window) inside the press's window. Now:
 //   D1 (red first) all subscribers hidden: the first answer lands as any other; no prime, no lake read, no older window
-//   D2 the subscriber is shown (the flip): the owed depth runs at once
+//   D2 the subscriber is shown (the flip): the owed depth runs once presses are quiet (SHOWN_DEPTH_QUIET_MS), in idle time
 //   D3 a SHOWN subscriber joining the key pays it too (no key stuck background-only)
 //   D4 none shown: once the page has been quiet HIDDEN_DEPTH_QUIET_MS and is idle, ONE older window (the byte cap)
 //   D5 a press inside the quiet wait pushes the window later (never inside a press window)
-//   D6 CONTROL a shown subscriber: prime at once, the depth on the answer, as before
+//   D6 CONTROL a shown subscriber: prime at once, the depth on the answer once presses are quiet, in idle time
 //   D7 the subscribe's lake load (index._start) is owed for a hidden-only key, loaded for a shown one
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRegistry } from './registry'
@@ -48,12 +48,13 @@ describe('network: the depth of a key only hidden panes show', () => {
     expect(w.history.olderBars, 'a hidden-only key read the lake').not.toHaveBeenCalled()
     stop()
   })
-  it('D2 the flip: shown, the owed depth runs at once', async () => {
+  it('D2 the flip: shown, the owed depth runs once presses are quiet, in idle time', async () => {
     const w = world()
     const stop = w.net.start(w.key, { hidden: true })
     await flush()
     stop.setHidden(false)
     await flush()
+    runIdle(); await flush()
     expect(w.history.prime).toHaveBeenCalled()
     expect(w.history.olderBars, 'the shown key did not get its depth').toHaveBeenCalled()
     stop()
@@ -64,6 +65,7 @@ describe('network: the depth of a key only hidden panes show', () => {
     await flush()
     const b = w.net.start(w.key, { hidden: false })
     await flush()
+    runIdle(); await flush()
     expect(w.history.olderBars).toHaveBeenCalled()
     a(); b()
   })
@@ -97,6 +99,7 @@ describe('network: the depth of a key only hidden panes show', () => {
     const stop = w.net.start(w.key, {})
     expect(w.history.prime).toHaveBeenCalled()
     await flush()
+    runIdle(); await flush()
     expect(w.history.olderBars).toHaveBeenCalled()
     stop()
   })
@@ -107,6 +110,7 @@ describe('network: the depth of a key only hidden panes show', () => {
     expect(w.history.olderBars).not.toHaveBeenCalled()
     stop.setHidden(false)
     await flush()
+    runIdle(); await flush()
     expect(w.history.olderBars).toHaveBeenCalled()
     stop()
   })
