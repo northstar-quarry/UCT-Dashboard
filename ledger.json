@@ -28249,6 +28249,41 @@
     "CLBT",
     "AIOT"
    ]
+  },
+  {
+   "id": "cloud/46589621635-1/ACT-smooth-m9-fav",
+   "at": "2026-12-01T06:24:38+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HAE",
+    "MMI",
+    "AIV",
+    "ZG",
+    "LRMR",
+    "CPA",
+    "DDI",
+    "M",
+    "FUL",
+    "GRMN",
+    "BXC",
+    "MAIN",
+    "ZBRA"
+   ],
+   "reused": [
+    "HAE",
+    "MMI",
+    "AIV",
+    "ZG",
+    "LRMR",
+    "CPA",
+    "DDI",
+    "M",
+    "FUL",
+    "GRMN",
+    "BXC",
+    "MAIN",
+    "ZBRA"
+   ]
   }
  ]
 }
