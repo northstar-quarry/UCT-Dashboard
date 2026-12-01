@@ -40,6 +40,16 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "api.services.options_analytics.oi_market:start_in_jobs",
         "the OIC market lists' pair scan: it persists every build (OI_MARKET_PERSIST_DIR, #3468), and the request "
         "path loads that file and never starts a scan while the producer is elsewhere"),
+    # Stage 3 (2026-12-01): the two producers next in the leader's CPU ranking.
+    "group_stats_build": (
+        "api.services.group_stats:start_in_jobs",
+        "GRP / GRPS's evening build (40-46% of a core on the leader, 1,349 s of CPU): it writes group_stats_v1.json "
+        "atomically, every other process re-reads that file when its (mtime, size) changes, and the leader builds "
+        "only as the G1 fallback once the jobs process is PRODUCER_GRACE_S overdue or marked a failure"),
+    "company_news_percompany": (
+        "api.services.news.ingest:start_percompany_in_jobs",
+        "the per-company SEC + tweet-store news sweep (every 20 min): it writes only company_news.db (SQLite, "
+        "WAL), which every reader reads on every call; one body (`ingest.percompany_sweep`) for both processes"),
 }
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
