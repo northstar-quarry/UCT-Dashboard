@@ -9,6 +9,8 @@
  *   F3 a chart whose times are not the chart time keeps the chartDerived path (no frame)
  *   F4 framesReadyFor: true with the switch off; on, only for a prepared row whose two frames are ready and whose rows
  *      are still the store's
+ *   F6 a point the library cannot draw (a null close, a missing volume) is still turned into whitespace: a row source is
+ *      marked drawable only when its typed columns are all finite
  *   F5 a key press gives up the background frames asked before it (the worker's and the queue's); the next row ahead
  *      (urgent) is answered
  */
@@ -25,6 +27,8 @@ import { createDeriveClient } from '../../data/derive/deriveClient'
 import { createDeriveHost } from '../../data/derive/derive.worker'
 import { chartAdjustTime } from './barTime'
 import { toHeikinAshi } from './indicators'
+import { isRowSource } from '../../data/derive/rowSource'
+import { lwcSafeData } from './renderPlan'
 
 const row = (i) => Object.freeze({ t: 1_700_000_000 + i * 300, o: 100 + (i % 7), h: 104 + (i % 5), l: 97 - (i % 3) + ((i % 13) === 0 ? 3 : 0), c: 100 + (i % 11) / 2, v: 1000 + ((i * 7919) % 5000) })
 const barsOf = (n, a = 0) => Object.freeze(Array.from({ length: n }, (_, k) => row(a + k)))
@@ -74,6 +78,7 @@ describe('F1 the frame path gives the chartDerived path\'s arrays', () => {
       const { off, on } = both(bars, bars, r)
       expect(plainOf(on)).toEqual(off)
       expect(deriveFramesStats().fallback).toBe(0)
+      for (const k of ['ohlc', 'close', 'vol', 'volMa']) if (k !== 'volMa' || r.volMa.on) expect(isRowSource(on[k]), k).toBe(true)
       // the same array object while the frame is the same (the chart's memos and the window key on identity)
       expect(deriveOhlcBase(bars, r)).toBe(on.ohlc)
       expect(deriveVol(bars, null, null, r)).toBe(on.vol)
@@ -167,5 +172,19 @@ describe('F5 a key press gives up the background frames asked before it', () => 
     const [a, b] = await urg
     expect(a.n).toBe(500); expect(b.n).toBe(500)
     expect(dc.stats().aborted).toBeGreaterThanOrEqual(4)
+  })
+})
+
+describe('F6 undrawable points', () => {
+  it('are whitespace on both paths', () => {
+    __setDeriveClientForTests(createDeriveClient({ makeWorker: null, enabled: () => false, register: false }))
+    const rows = barsOf(400).map((b, i) => (i === 7 ? { ...b, c: null } : i === 9 ? { ...b, v: undefined } : b))
+    const bars = Object.freeze(rows)
+    const r = recipesFor()
+    const { off, on } = both(bars, bars, r)
+    expect(lwcSafeData(on.close)).toEqual(lwcSafeData(off.close))
+    expect(lwcSafeData(on.close)[7]).toEqual({ time: off.close[7].time })
+    expect(lwcSafeData(on.vol)[9]).toEqual({ time: off.vol[9].time })
+    expect(lwcSafeData(on.ohlc)).toEqual(lwcSafeData(off.ohlc))
   })
 })

@@ -43,7 +43,7 @@ describe('R1 the array operations', () => {
       expect(rows.find((p) => p.time === want[123].time)).toEqual(want[123])
       expect(rows.findLastIndex((p) => p.time <= want[400].time)).toBe(400)
       expect(rows.indexOf(rows[77])).toBe(77)
-      expect(rows.reduce((a, p) => a + 1, 0)).toBe(want.length)
+      expect(rows.reduce((a) => a + 1, 0)).toBe(want.length)
       expect([...rows]).toEqual(want)
       let k = 0; for (const p of rows) { if (k === 5) expect(p).toEqual(want[5]); k++ }
       expect(k).toBe(want.length)
@@ -51,6 +51,20 @@ describe('R1 the array operations', () => {
       expect(Object.keys(rows).length).toBe(want.length)
       expect(JSON.stringify(rows)).toBe(JSON.stringify(want))
     }
+  })
+})
+
+describe('R1b the same operations on a source nothing has read yet (unbuilt rows are still present)', () => {
+  it('map / filter / forEach / indexOf / in / includes / every / Array.from', () => {
+    const fresh = () => volRows(FRAME)
+    expect(fresh().map((p) => p.value)).toEqual(M.vol.map((p) => p.value))
+    expect(fresh().filter(() => true).length).toBe(M.vol.length)
+    let k = 0; fresh().forEach(() => { k++ }); expect(k).toBe(M.vol.length)
+    const r = fresh(); expect(r.indexOf(r[50])).toBe(50)
+    expect(17 in fresh()).toBe(true)
+    expect(fresh().every((p) => p && p.time != null)).toBe(true)
+    expect(Array.from(fresh())).toEqual(M.vol)
+    expect(Array.prototype.slice.call(fresh(), 3, 6)).toEqual(M.vol.slice(3, 6))
   })
 })
 

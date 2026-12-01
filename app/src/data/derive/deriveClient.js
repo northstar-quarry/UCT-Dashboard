@@ -32,12 +32,19 @@ export const DERIVE_WORKER_KEY = 'uct.deriveWorker'
 export const FRAME_BUDGET_ROWS = Object.freeze({ desktop: 600_000, touch: 150_000 })
 
 let _flag = null
-/** Is the derive worker on for this page? Off by default: on only with localStorage `uct.deriveWorker` = '1', and
- *  never under the chart-speed kill. Latched once read. */
+/** The build's default (`VITE_DERIVE_WORKER` = '1': on; anything else, production's unset ARG included: off). Read per
+ *  call (a test stubs it); the A/B rig builds its B side with it (speed-rig build_env). */
+export function deriveWorkerBuildDefault() {
+  try { return import.meta.env?.VITE_DERIVE_WORKER === '1' } catch { return false }
+}
+/** Is the derive worker on for this page? Off by default: on with localStorage `uct.deriveWorker` = '1' (or a build whose
+ *  default is on, unless the key says '0'), and never under the chart-speed kill. Latched once read. */
 export function deriveWorkerOn() {
   if (_flag !== null) return _flag
   if (chartSpeedKilled()) return (_flag = false)
-  try { _flag = typeof localStorage !== 'undefined' && localStorage.getItem(DERIVE_WORKER_KEY) === '1' } catch { _flag = false }
+  let v = null
+  try { v = typeof localStorage !== 'undefined' ? localStorage.getItem(DERIVE_WORKER_KEY) : null } catch { v = null }
+  _flag = v === '1' ? true : v === '0' ? false : deriveWorkerBuildDefault()
   return _flag
 }
 /** Tests: force the switch (null re-reads it). */

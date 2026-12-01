@@ -12,7 +12,7 @@
  *   C8 a recipe deriveCore does not derive (Heikin-Ashi) resolves null at once
  *   C9 a worker that errors: requests are answered inline
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { createDeriveClient, deriveWorkerOn, __setDeriveWorkerForTests, DERIVE_WORKER_KEY } from './deriveClient'
 import { createDeriveHost } from './derive.worker'
 import { deriveFrame } from './deriveCore'
@@ -78,6 +78,21 @@ describe('C1 the switch', () => {
     globalThis.document = { cookie: 'uct_chart_speed=0' }
     __resetChartSpeedForTests(); __setDeriveWorkerForTests(null)
     expect(deriveWorkerOn()).toBe(false)
+  })
+  it('a build whose default is on (VITE_DERIVE_WORKER=1): on unless the key says 0; never under the kill', () => {
+    vi.stubEnv('VITE_DERIVE_WORKER', '1')
+    try {
+      const store = new Map()
+      globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null) }
+      __setDeriveWorkerForTests(null)
+      expect(deriveWorkerOn()).toBe(true)
+      store.set(DERIVE_WORKER_KEY, '0'); __setDeriveWorkerForTests(null)
+      expect(deriveWorkerOn()).toBe(false)
+      store.delete(DERIVE_WORKER_KEY)
+      globalThis.document = { cookie: 'uct_chart_speed=0' }
+      __resetChartSpeedForTests(); __setDeriveWorkerForTests(null)
+      expect(deriveWorkerOn()).toBe(false)
+    } finally { vi.unstubAllEnvs() }
   })
 })
 

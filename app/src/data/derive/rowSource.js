@@ -93,7 +93,7 @@ export function lazyRows(n, build, meta = {}) {
       return Reflect.getOwnPropertyDescriptor(target, p)
     },
     ownKeys(target) { fill(0, n); return Reflect.ownKeys(target) },
-    set(target, p, v) { if (frozen) return false; return _readOnly() },
+    set() { if (frozen) return false; return _readOnly() },
     deleteProperty() { return _readOnly() },
     defineProperty(target, p, d) { if (frozen) return Reflect.defineProperty(target, p, d); return _readOnly() },
     preventExtensions(target) {
