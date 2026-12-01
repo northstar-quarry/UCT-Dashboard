@@ -13,6 +13,9 @@ from zoneinfo import ZoneInfo
 # Redact at record creation, by parameter NAME, before any handler sees it.
 from api.services.log_redaction import install as _install_log_redaction
 _install_log_redaction()
+# The default JSON answer is encoded by orjson, not jsonable_encoder on the event loop (api/services/fast_json_response.py).
+from api.services import fast_json_response as _fast_json_response
+_fast_json_response.install()
 
 # ⛔ The front-door service runs this same image. If its own start command is ever not
 # applied, the default command would boot THIS module there: a second copy of the whole
@@ -1026,44 +1029,10 @@ def _seed_cache_from_volume():
 
 
 def _resolve_priority_tickers() -> list[str]:
-    """Resolve UCT20 + watchlists + candidates + theme core tier into a deduped sorted ticker list.
-
-    Returns empty list if no subsystems are available (e.g., wire_data not yet pushed).
-    """
-    tickers: set[str] = set()
-
-    # UCT20 + candidates from wire_data
-    try:
-        from api.services import engine
-        wd = engine._load_wire_data() or {}
-        uct20 = wd.get("uct20") or {}
-        for sym in uct20.get("symbols", []) or []:
-            if sym:
-                tickers.add(sym.upper())
-        # Pullback candidates if present
-        candidates = wd.get("candidates") or {}
-        for bucket_name in ("pullback_ma", "remount", "gappers"):
-            bucket = candidates.get(bucket_name) or []
-            for c in bucket:
-                sym = c.get("sym") if isinstance(c, dict) else None
-                if sym:
-                    tickers.add(sym.upper())
-    except Exception:
-        pass
-
-    # Public watchlists
-    try:
-        from api.services import watchlist_service
-        for wl in (watchlist_service.list_public_watchlists() or []):
-            items = wl.get("items", []) if isinstance(wl, dict) else []
-            for item in items:
-                sym = item.get("sym") if isinstance(item, dict) else None
-                if sym:
-                    tickers.add(sym.upper())
-    except Exception:
-        pass
-
-    return sorted(tickers)
+    """UCT20 + candidates + public watchlists: `api.services.priority_tickers.resolve` (one resolver for every
+    process since 2026-12-01; the jobs process must never import this module)."""
+    from api.services import priority_tickers
+    return priority_tickers.resolve()
 
 
 def _run_priority_audit_now() -> None:
@@ -1170,8 +1139,10 @@ def _warm_hot_tier_now() -> None:
 # holding a thread on the member-serving pod for a quarter of every minute.
 # Writing the two as one expression is what stops a future interval change from
 # silently restoring the overrun.
-DISCORD_CHART_WARM_INTERVAL_S = int(os.environ.get("DISCORD_CHART_WARM_INTERVAL_S", "60"))
-DISCORD_CHART_WARM_BUDGET_S = DISCORD_CHART_WARM_INTERVAL_S / 3.0
+# ONE authority since 2026-12-01: api/services/discord_chart_warm.py (the cycle body runs there, in this
+# scheduler job or in web's jobs process); these names are that module's, for the scheduler line below.
+from api.services.discord_chart_warm import INTERVAL_S as DISCORD_CHART_WARM_INTERVAL_S  # noqa: E402
+from api.services.discord_chart_warm import BUDGET_S as DISCORD_CHART_WARM_BUDGET_S  # noqa: E402
 
 
 #: The post-deploy render smoke runs this long after boot: past the pod's boot storm (the first
@@ -1209,49 +1180,14 @@ def _discord_flow_daily_stats() -> None:
 
 
 def _discord_chart_hot_warm() -> None:
-    """Re-render the charts members keep asking for, just before their cache
-    entry expires. A chart costs ~2.4 s of a shared Chromium and the same
-    handful of names get asked over and over in a 750-member server, so this is
-    what turns the common case into a cache hit. Bounded by the hot set itself
-    (a key nobody asked for recently stops being warmed) and by `limit`."""
-    log = logging.getLogger(__name__)
-    if os.environ.get("DISCORD_CHART_HOTWARM_ENABLED", "1").strip().lower() in ("0", "false", "off", ""):
+    """Re-render the charts members keep asking for, just before their cache entry expires: one body for this
+    scheduler job and for web's jobs process (api/services/discord_chart_warm.py). While the jobs process has the task
+    (jobs_split.MOVABLE["discord_chart_hot_warm"]) the leader steps aside; after a hand-back it runs it again."""
+    from api.services import jobs_split
+    if not jobs_split.leader_runs("discord_chart_hot_warm"):
         return
-    try:
-        from api.services import discord_chart_house as house, discord_interactions as di
-        from api.routers import discord_interactions as rt
-        if not house.house_enabled():
-            return
-        # The day's names, so the FIRST member to ask gets a hit too. Seeded with
-        # zero hits, so anything a member actually asked for outranks them.
-        # ⛔ The two sources are read SEPARATELY on purpose. They were one try
-        # block, and `engine.get_movers` does not exist (movers live in
-        # api.services.massive) - so the AttributeError killed the leaders too
-        # and the seed was a silent no-op from the day it shipped. One bad
-        # source must never take the other down with it.
-        size, _ = di.roster_budget()
-        roster: list = []
-        try:
-            from api.services import engine
-            roster += [r.get("sym") or r.get("ticker") for r in (engine.get_leadership() or [])[: size // 2]]
-        except Exception as e:  # noqa: BLE001
-            log.debug("[discord-chart] roster: no leadership (%s)", e)
-        try:
-            from api.services import massive
-            movers = massive.get_movers() or {}
-            roster += [x.get("sym") for x in (movers.get("ripping") or [])[: size // 4]]
-            roster += [x.get("sym") for x in (movers.get("drilling") or [])[: size // 4]]
-        except Exception as e:  # noqa: BLE001
-            log.debug("[discord-chart] roster: no movers (%s)", e)
-        seeded = di.seed_roster([s for s in roster if s], limit=size)
-        if seeded:
-            log.info("[discord-chart] roster seeded %d chart(s) from %d name(s)", seeded, len(roster))
-        _, limit = di.roster_budget()
-        di.warm_hot_charts(bars_fn=rt.fetch_bars, render_fn=rt.render_chart_png,
-                           house_fn=house.render_house_chart, quote_fn=rt.fetch_ext_quote, limit=limit,
-                           deadline_s=DISCORD_CHART_WARM_BUDGET_S)
-    except Exception:
-        log.exception("[discord-chart] hot warm cycle failed")
+    from api.services import discord_chart_warm
+    discord_chart_warm.run_cycle()
 
 
 BUZZ_POLL_INTERVAL_S = int(os.environ.get("BUZZ_POLL_INTERVAL_S", "60"))
@@ -6993,6 +6929,14 @@ async def lifespan(app: FastAPI):
         if not _light_skip("bars-prewarm"):
             threading.Thread(target=run_prewarmer_forever, daemon=True, name="prewarm").start()
 
+    # The members' watchlists and tags for bars-api's 1m epoch pre-cover seed (api/services/bars_m1_seed_push.py): only
+    # THIS tier's auth.db is live. Gated BARS_M1_SEED_PUSH=1 (default OFF); one query every 10 min, on its own thread.
+    try:
+        from api.services import bars_m1_seed_push, jobs_split
+        if jobs_split.leader_runs("m1_seed_push"):        # WEB_JOBS_MOVED may hand it to the jobs process
+            bars_m1_seed_push.start_web_loop()
+    except Exception as e:  # noqa: BLE001
+        print(f"[startup] 1m seed push start error (non-fatal): {e}")
     # The members' tracked symbols for the WORKER (api/services/member_list.py): only this tier's auth.db is live, so it
     # publishes the list to R2 every 10 min; the worker's prewarm and deep-history warm read it there.
     try:
@@ -7344,6 +7288,12 @@ async def lifespan(app: FastAPI):
     if (os.environ.get("MARKET_INDICATORS_BOOT_JOBS", "1") != "0"
             and not _light_skip("market-indicator-jobs")):
         def _market_indicator_jobs():
+            try:  # restore the last snapshot, then wait out the post-deploy window (series.py)
+                from api.services.market_indicators import series as _ms0
+                _r0 = _ms0.restore_availability()
+                time.sleep(_ms0.boot_delay_s(_r0))
+            except Exception:
+                pass
             while True:
                 if os.environ.get("MARKET_INDICATORS_CBOE_REFRESH", "1") != "0":
                     try:
@@ -11700,6 +11650,8 @@ async def lifespan(app: FastAPI):
             _js.on_handback(_js_oim.JOB_NAME, _js_oim.start_on_leader)
             _js.on_handback(_js_gs.JOB_NAME, _js_gs.start_on_leader)
             _js.on_handback(_js_news.PERCOMPANY_JOB, _js_news.start_percompany_on_leader)
+            from api.services import bars_m1_seed_push as _js_m1s
+            _js.on_handback("m1_seed_push", _js_m1s.start_web_loop)
             from api.services import member_list as _js_ml2
             _js.on_handback("member_list_publish", _js_ml2.start_publisher)
             if _js.start_handback_watch():

@@ -253,6 +253,22 @@ _REQUEST_BUDGET_SECONDS = float(_os.environ.get("BARS_REQUEST_BUDGET_SECONDS", "
 _EDGE_ABORT_SECONDS = 8.0
 #: The budget can never be configured past the edge abort minus this margin.
 _EDGE_MARGIN_SECONDS = 1.0
+# ⭐⭐ ON bars-api THE EDGE DOES NOT WAIT 8 s: IT HEDGES AT 2.5 s (2026-12-01, measured on production). Since 2026-11-21
+# the Worker asks web after BARS_HISTORY_REV_HEDGE_MS (worker.js) and the shared tail aborts its tier read at
+# TAIL_TIER_TIMEOUT_MS (tail.js), both 2.5 s; a web win or a tail abort opens a FAILED breaker window (20 s of reads sent
+# to web in that isolate). Cold 15m reads here answered `delta-deadline` at 2,804-2,814 ms (CALM, CCOI ...: ~150 ms live
+# derive + the delta wait's own 2.5 s ceiling): always just AFTER web had won. So on bars-api every wait of a request
+# also fits under the hedge, minus room for the answer's trip back (`_EDGE_HEDGE_MARGIN_SECONDS`): the stale-but-honest
+# answer (unverified + Retry-After; the job still lands for the re-poll) beats the hedge instead of losing to it. web is
+# what the edge falls back TO, so its waits keep the 8 s bound. tests/test_bars_edge_hedge_budget.py pins the constant
+# to both JS files.
+_EDGE_HEDGE_SECONDS = 2.5
+_EDGE_HEDGE_MARGIN_SECONDS = float(_os.environ.get("BARS_EDGE_HEDGE_MARGIN_SECONDS", "0.5"))
+
+
+def _behind_edge_hedge() -> bool:
+    """This process is the bars-api tier (the edge's hedged origin), not web."""
+    return _os.environ.get("BARS_API_ENABLED", "0") == "1"
 
 
 def start_request_budget() -> None:
@@ -273,7 +289,10 @@ def end_request_budget() -> None:
 
 
 def _budget_cap() -> float:
-    return max(0.0, min(_REQUEST_BUDGET_SECONDS, _EDGE_ABORT_SECONDS - _EDGE_MARGIN_SECONDS))
+    cap = min(_REQUEST_BUDGET_SECONDS, _EDGE_ABORT_SECONDS - _EDGE_MARGIN_SECONDS)
+    if _behind_edge_hedge():
+        cap = min(cap, _EDGE_HEDGE_SECONDS - _EDGE_HEDGE_MARGIN_SECONDS)
+    return max(0.0, cap)
 
 
 def _budget_active() -> bool:
@@ -510,8 +529,68 @@ def _record_intraday_request(ticker: str, tf: str) -> None:
                 cut = sorted(_recent_intraday.items(), key=lambda kv: kv[1])
                 for k, _ in cut[: max(1, len(cut) // 5)]:
                     _recent_intraday.pop(k, None)
+        if _time.time() - _HOT_PERSIST_AT[0] >= HOT_PERSIST_EVERY_S:
+            persist_hot_intraday()
     except Exception:
         pass
+
+
+# ⭐ THE VIEWED SET ON THE VOLUME (2026-12-01). bars-continuous-audit's hot-set freshness alert reads this set, and the
+# audit may run in web's jobs process (jobs_split), which serves no chart and so records nothing. The process that
+# records (web's leader) writes the set to <DATA_DIR>/hot_intraday_tickers.json at most every HOT_PERSIST_EVERY_S
+# (temp + os.replace, <= _RECENT_INTRADAY_MAX names); `shared_hot_intraday_tickers` reads it. Under pytest only a
+# test's own DATA_DIR is used.
+HOT_PERSIST_EVERY_S = 30.0
+_HOT_PERSIST_AT = [0.0]
+_HOT_FILE = "hot_intraday_tickers.json"
+
+
+def _hot_path():
+    base = _os.environ.get("DATA_DIR")
+    if not base:
+        if _os.environ.get("PYTEST_CURRENT_TEST"):
+            return None
+        base = "/data"
+    return _os.path.join(base, _HOT_FILE) if _os.path.isdir(base) else None
+
+
+def persist_hot_intraday(force: bool = False) -> bool:
+    """Write the viewed intraday set (ticker -> last ask, epoch s) to the volume. Never raises."""
+    import json as _json
+    if _os.environ.get("BARS_API_ENABLED", "0") == "1":
+        return False                    # bars-api's volume is the store's: web's audit never reads it there
+    now = _time.time()
+    if not force and now - _HOT_PERSIST_AT[0] < HOT_PERSIST_EVERY_S:
+        return False
+    _HOT_PERSIST_AT[0] = now
+    p = _hot_path()
+    if not p:
+        return False
+    try:
+        with _recent_intraday_lock:
+            snap = dict(_recent_intraday)
+        tmp = f"{p}.{_os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            _json.dump(snap, fh, separators=(",", ":"))
+        _os.replace(tmp, p)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def shared_hot_intraday_tickers(max_n: int = 500) -> list[str]:
+    """The viewed set another process wrote (newest first); [] when none. Never raises."""
+    import json as _json
+    p = _hot_path()
+    if not p:
+        return []
+    try:
+        with open(p, encoding="utf-8") as fh:
+            snap = _json.load(fh)
+        items = sorted(((str(k), float(v)) for k, v in snap.items()), key=lambda kv: kv[1], reverse=True)
+        return [k for k, _ in items[:max_n]]
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def get_hot_intraday_tickers(max_n: int = 500) -> list[str]:

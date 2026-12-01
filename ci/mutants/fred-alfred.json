@@ -51,7 +51,7 @@
    "id": "FRED-6",
    "mutant": "FRED's 'series does not exist' is not recognised (no refusal by name)",
    "file": "api/services/econ/fred.py",
-   "from": "        if \"does not exist\" in msg:",
+   "from": "        if resp.status == 400 and \"does not exist\" in msg:",
    "to": "        if False:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/econ/test_fred.py -k unknown_series",
    "expectRed": "assert"

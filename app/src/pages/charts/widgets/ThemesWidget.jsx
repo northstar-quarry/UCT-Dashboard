@@ -1,22 +1,27 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import ThemeTrackerPage from '../../ThemeTrackerPage'
 import { ChartsSymContext } from '../ChartsSymContext'
-import { useWorkspace } from '../WorkspaceContext'
+import { useWorkspace, useOwnLinkedSym } from '../WorkspaceContext'
 import { KIND, channelFor, listRefCtx, usePublish } from '../../../lib/context/contextChannels'
 import useListSubscribeEnabled from '../useListSubscribeEnabled'
 
 export default function ThemesWidget({ color, opts, onOptsChange }) {
-  const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef } = useWorkspace()
+  const { setGroupSym, groupTfs, activeWatchlistRef } = useWorkspace()
+  // (2026-12-01, the owner's board) the group's symbol AFTER the charts paint (WorkspaceContext.useLinkedSym): this widget
+  // re-renders and refetches behind the charts' frame, never inside the press's task
+  // (2026-12-01) its OWN publishes (the tracker's arrow scan) are its symbol at once (useOwnLinkedSym): a lagged one
+  // reverted the tracker's selection a paint later and its next arrow stepped from the old row
+  const [linkedSym, publishSym] = useOwnLinkedSym(color, setGroupSym)
   const listSubscribeEnabled = useListSubscribeEnabled()
   // Scoped context: routes the wrapped ThemeTrackerPage's useChartsSym calls
   // into THIS widget's color group, not Group A. `tf` is the timeframe the
   // chart in this group is showing — the tracker's own chart panel is hidden
   // when embedded, so this is the only way it can warm the right cache key.
   const scopedSymContext = useMemo(() => ({
-    sym: groupSyms[color],
-    setSym: (s) => setGroupSym(color, s),
+    sym: linkedSym,
+    setSym: publishSym,
     tf: groupTfs?.[color],
-  }), [groupSyms, groupTfs, color, setGroupSym])
+  }), [linkedSym, groupTfs, color, publishSym])
 
   // Share the SAME active-nav ref the Watchlist widgets use, so clicking into a
   // theme tracker locks arrow-key scanning here (and out of the watchlist) — and

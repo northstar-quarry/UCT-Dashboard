@@ -974,8 +974,14 @@ function FloatingFavoritesToolbar({ tools, favorites, activeTool, onSelect, pos,
     const bump = () => schedule()
     window.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', bump)
+    // ⛔ (2026-12-01, owner: the bar "duplicated over and over" on one chart) the bar PORTALS to <body>, so the hidden
+    // layer's `visibility: hidden` / inert never reaches it: every kept board and every double-buffer shadow slot painted
+    // its own bar over the shown chart. The bar follows its layer itself, in the change's own task (a flip shows the
+    // shown slot's bar and hides the other's in the same frame).
+    const applyVis = () => { const el = elRef.current; if (el) el.style.visibility = hidden() ? 'hidden' : '' }
+    applyVis()
     const unShown = boardVis && typeof boardVis.subscribe === 'function'
-      ? boardVis.subscribe(() => { if (owed && !hidden()) { owed = false; schedule() } })
+      ? boardVis.subscribe(() => { applyVis(); if (owed && !hidden()) { owed = false; schedule() } })
       : null
     let ro = null
     const cont = boundsRef?.current

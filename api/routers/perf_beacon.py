@@ -9,10 +9,16 @@
                             gate a product decision.
                             Also the chart-switch counts (`kind: "switches"`),
                             sent when a page is hidden or left.
+                            And the interaction counts (`kind: "interactions"`),
+                            on the same schedule.
   GET  /api/admin/perf    — admin: per page, per API route, per country percentiles;
                             and `switches`: per ET day, the merged chart-switch
                             histograms and the share under 40 ms per combination
                             (`?switch_days=N`, default 7).
+                            And `interactions` (`?interaction_days=N`, default 7):
+                            every interaction's Event Timing and the switch samples
+                            by type x board shape x device x cohort x build, and the
+                            top long-animation-frame scripts (lib/interactionSpeed.js).
 
 ⚠️ MOUNT: `app.include_router(perf_beacon_router.router)` in api/main.py, before
 the SPA catch-all like every /api route.
@@ -85,7 +91,9 @@ async def _has_member_session(token) -> bool:
 def admin_perf(
     hours: int = Query(default=24, ge=1, le=perf_beacon.RETENTION_DAYS * 24),
     switch_days: int = Query(default=7, ge=1, le=perf_beacon.SWITCH_RETENTION_DAYS),
+    interaction_days: int = Query(default=7, ge=1, le=perf_beacon.INTERACTION_RETENTION_DAYS),
     _admin: dict = Depends(require_admin),
 ) -> dict[str, Any]:
     return {**perf_beacon.summary(hours), "switches": perf_beacon.switch_summary(switch_days),
-            "ew_shadow": perf_beacon.ew_summary(switch_days)}
+            "ew_shadow": perf_beacon.ew_summary(switch_days),
+            "interactions": perf_beacon.interaction_summary(interaction_days)}

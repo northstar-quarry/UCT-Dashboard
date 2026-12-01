@@ -766,3 +766,62 @@ def test_bars_echo_the_requested_spelling_so_saved_ids_and_aliases_both_chart(mo
     for spelling in ("NAAIM", "SENT:NAAIM"):
         out = mseries.build_bars(spelling)
         assert out["ticker"] == spelling and out["bars"] == pts
+
+
+# ── The boot warm does not land on the post-deploy minute (2026-12-01) ──────────
+# Measured 2026-12-01 15:43:58-15:44:33Z: web's leader boot_probe named `market_indicator_jobs` the hot thread
+# at 59-61% for ~35 s (boot+68..99 s), loop lag 1.3-1.8 s, the leader's /api/bars p95 10 s, research/snapshot,
+# live-prices and columns-batch 7-8 s max: the post-deploy minute members felt. web restarts many times a day.
+
+def test_a_computed_snapshot_is_kept_on_disk_and_restored_at_boot(tmp_path, monkeypatch):
+    """⭐ A restart serves the last snapshot at once, so the warm can wait until the boot window is over."""
+    from api.services.market_indicators import series as ms
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(ms, "_avail_cache", None, raising=False)
+    monkeypatch.setattr(ms, "_availability_uncached", lambda: {"VIX": {"first": "1990-01-02", "last": "2026-11-30", "points": 9000}})
+    ms.warm_availability()
+    monkeypatch.setattr(ms, "_avail_cache", None, raising=False)            # a new process
+    assert ms.availability_snapshot() == ({}, False)
+    assert ms.restore_availability() is True
+    assert ms.availability_snapshot() == ({"VIX": {"first": "1990-01-02", "last": "2026-11-30", "points": 9000}}, True)
+    # and the computing reader serves it too, instead of computing inline on a member's request
+    monkeypatch.setattr(ms, "_availability_uncached", lambda: (_ for _ in ()).throw(AssertionError("computed inline")))
+    assert ms.availability()["VIX"]["points"] == 9000
+
+
+def test_no_file_or_a_bad_file_restores_nothing(tmp_path, monkeypatch):
+    from api.services.market_indicators import series as ms
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(ms, "_avail_cache", None, raising=False)
+    assert ms.restore_availability() is False
+    (tmp_path / ms.AVAILABILITY_FILE).write_text("{not json", encoding="utf-8")
+    assert ms.restore_availability() is False
+    (tmp_path / ms.AVAILABILITY_FILE).write_text('["a list"]', encoding="utf-8")
+    assert ms.restore_availability() is False
+    (tmp_path / ms.AVAILABILITY_FILE).write_text('{"availability": ["not a map"]}', encoding="utf-8")
+    assert ms.restore_availability() is False
+    assert ms.availability_snapshot() == ({}, False)
+
+
+def test_the_boot_delay_applies_only_when_a_snapshot_was_restored(monkeypatch):
+    """⛔ First boot ever (no file): warm at once, as before. A restored snapshot: wait out the boot window."""
+    from api.services.market_indicators import series as ms
+    monkeypatch.delenv("MARKET_INDICATORS_BOOT_DELAY_S", raising=False)
+    assert ms.boot_delay_s(restored=False) == 0
+    assert ms.boot_delay_s(restored=True) == ms.BOOT_DELAY_DEFAULT_S >= 180
+    monkeypatch.setenv("MARKET_INDICATORS_BOOT_DELAY_S", "0")
+    assert ms.boot_delay_s(restored=True) == 0
+    monkeypatch.setenv("MARKET_INDICATORS_BOOT_DELAY_S", "junk")
+    assert ms.boot_delay_s(restored=True) == ms.BOOT_DELAY_DEFAULT_S
+
+
+def test_the_boot_job_restores_then_waits_before_its_first_pass():
+    import inspect
+    import api.main as main
+    src = inspect.getsource(main)
+    i = src.index("def _market_indicator_jobs")
+    block = src[i:i + 1400]
+    r = block.index("restore_availability()")
+    d = block.index("boot_delay_s(")
+    loop = block.index("while True")
+    assert r < d < loop, "the restore and the delay must run once, before the first refresh"
