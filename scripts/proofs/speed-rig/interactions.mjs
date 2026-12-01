@@ -1248,6 +1248,7 @@ export async function runActs(ctx) {
     const scWhy = []   // (2026-12-01) what the grader saw on a page row that never passed
     let scDb = null   // the double buffer's decisions, read before the reloads (below)
     let scDbDom = null   // (2026-12-01) the double buffer's slots in the DOM
+    let scNf = null   // (2026-12-01) the neighbour frames' counters
     const REP = Math.max(1, Number(arg('score-n', '1')))
     let k = 0
     // one instance: arm (what counts as done), the input, wait for the content (or the cap), close
@@ -1315,6 +1316,9 @@ export async function runActs(ctx) {
       // (2026-11-30, the tf prepare lane) the double buffer's decisions so far (symbol flips and timeframe presses), read
       // HERE: the pass ends on reloads, which take window.__uctDoubleBuffer with them
       scDb = await run(`(()=>{const s=window.__uctDoubleBuffer;return s?JSON.parse(JSON.stringify({flips:s.flips,switches:s.switches,why:s.why,retargets:s.retargets,freshened:s.freshened,freshenMissed:s.freshenMissed,log:s.log})):null})()`)
+      // (2026-12-01) the neighbour frames' counters: were the rows each press landed on prepared? (switchPrepared /
+      // switchUnprepared, derivedHit / derivedPrepared, and the last switches' P|U log)
+      try { scNf = await run(`(()=>{const s=window.__uctNeighborFrames;return s?JSON.parse(JSON.stringify(s)):null})()`) } catch (e) { scNf = null }
       // (2026-12-01) and how many widgets are double-buffered at all (a board where none is never flips a layer)
       try { scDbDom = await run(`(()=>({slots:document.querySelectorAll('[data-double-buffer]').length,layers:document.querySelectorAll('[data-db-layer]').length,shadows:document.querySelectorAll('[data-db-layer="shadow"]').length,charts:document.querySelectorAll('[data-widget-id]').length,keep:localStorage.getItem('uct.boardKeepAlive'),dm:navigator.deviceMemory,w:innerWidth}))()`) } catch (e) { scDbDom = { error: String(e).slice(0, 80) } }
       // 5) CROSSHAIR hover (every pointermove: input -> next paint), both charts
@@ -1372,7 +1376,7 @@ export async function runActs(ctx) {
     const { profile } = await c.send('Profiler.stop')
     writeFileSync(OUT.replace(/\.json$/, '') + '.score.cpuprofile', JSON.stringify(profile))
     const got = await run(`(()=>{const S=window.__sc;return {rec:S.rec,ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames,inp:S.inp}})()`)
-    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], why: scWhy, db: scDb, dbDom: scDbDom, ...got })
+    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], why: scWhy, db: scDb, dbDom: scDbDom, nf: scNf, ...got })
     flush()
     // 11) CHARTS OPEN: warm reload x3, then cold x3 (IndexedDB, Cache Storage, service workers and the HTTP cache cleared;
     // cookies kept: still signed in). Each document probed from its start: the first frame on which every chart draws a
