@@ -78,7 +78,7 @@ export function nfCount(name, n = 1) { if (name in _stats && typeof _stats[name]
 export function nfTrace(s) {
   const t = typeof performance !== 'undefined' ? Math.round(performance.now()) : 0
   _stats.tr.push(`${t}|${s}`)
-  if (_stats.tr.length > 6000) _stats.tr.splice(0, _stats.tr.length - 6000)
+  if (_stats.tr.length > 20000) _stats.tr.splice(0, _stats.tr.length - 20000)
 }
 /** Record one switch (kept: the newest SWITCH_LOG_MAX). */
 export const SWITCH_LOG_MAX = 64
@@ -600,7 +600,6 @@ export function scheduleIdle(owner, rank, gen) {
   _bindInput()
   _expose()
   _queue.push({ owner, rank, gen, seq: ++_seq })
-  nfTrace(`Q:${owner && owner.__id}:${rank}:${_queue.length}`)
   if (_handle == null) _handle = _ric(_run)
 }
 
