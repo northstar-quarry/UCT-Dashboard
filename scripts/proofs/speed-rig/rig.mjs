@@ -1121,6 +1121,9 @@ try {
     layout.widgets = [
       ...charts.map((w, k) => ({ ...w, id: k ? `flip-chart-${k + 1}` : 'flip-chart', color: 'A', opts: fixOpts(w.opts) })),
       ...(wl ? [{ ...wl, id: 'flip-wl', color: 'A', opts: { ...wl.opts, ...(freshList ? { watchKey, watchName: pick.name } : {}) } }] : []),
+      // (2026-12-01, the owner's board: two charts and a row of linked widgets) --board-others=1: every OTHER widget of the
+      // board too (themes, news, notebook, options flow...), as it is, its colour kept
+      ...(arg('board-others', '') === '1' ? ws.filter((w) => w.type !== 'chart' && w.type !== 'watchlist').map((w) => ({ ...w, opts: fixOpts(w.opts) })) : []),
     ]
     if (srcBoard.cols) layout.cols = srcBoard.cols
     TF2 = charts[1] ? String((charts[1].opts && charts[1].opts.tf) || 'D') : ''

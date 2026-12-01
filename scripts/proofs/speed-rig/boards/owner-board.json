@@ -1,0 +1,291 @@
+{
+ "cols": 24,
+ "widgets": [
+  {
+   "id": "own-chart-d",
+   "type": "chart",
+   "color": "A",
+   "x": 0,
+   "y": 0,
+   "w": 6,
+   "h": 10,
+   "opts": {
+    "tf": "D",
+    "settings": {
+     "chartType": "hollow",
+     "candleColorMode": "netchange",
+     "candles": {
+      "thinBars": true
+     },
+     "header": {
+      "titleMode": "both",
+      "showChange": true,
+      "timeframes": [
+       "5",
+       "15",
+       "30",
+       "D",
+       "W",
+       "1",
+       "M",
+       "60"
+      ],
+      "showMarketCap": true,
+      "showNextEarnings": true,
+      "showUctRating": true,
+      "legendLayout": "vertical"
+     },
+     "volume": {
+      "visible": true,
+      "hvcEnabled": true,
+      "separatePane": false,
+      "paneHeightPct": 22
+     },
+     "watermark": {
+      "visible": true,
+      "lines": {
+       "ticker": true,
+       "company": true,
+       "sector": true,
+       "industry": true,
+       "theme": true
+      }
+     },
+     "markers": {
+      "earnings": true,
+      "ipo": true
+     },
+     "prevDayLevels": {
+      "high": {
+       "enabled": true
+      },
+      "low": {
+       "enabled": true
+      },
+      "close": {
+       "enabled": true
+      }
+     },
+     "showPriceLabels": true,
+     "sessionView": "regular",
+     "extendedHoursShading": false,
+     "background": "#000000",
+     "bgMode": "solid",
+     "indicatorInstances": [
+      {
+       "instanceId": "ovl:0",
+       "defId": "movingAverage",
+       "inputs": {
+        "source": "close",
+        "period": 9,
+        "maType": "ema"
+       },
+       "hidden": false
+      },
+      {
+       "instanceId": "ovl:1",
+       "defId": "movingAverage",
+       "inputs": {
+        "source": "close",
+        "period": 20,
+        "maType": "ema"
+       },
+       "hidden": false
+      },
+      {
+       "instanceId": "ovl:2",
+       "defId": "movingAverage",
+       "inputs": {
+        "source": "close",
+        "period": 50,
+        "maType": "sma"
+       },
+       "hidden": false
+      },
+      {
+       "instanceId": "ovl:3",
+       "defId": "movingAverage",
+       "inputs": {
+        "source": "close",
+        "period": 200,
+        "maType": "sma"
+       },
+       "hidden": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "own-chart-15",
+   "type": "chart",
+   "color": "A",
+   "x": 6,
+   "y": 0,
+   "w": 6,
+   "h": 10,
+   "opts": {
+    "tf": "15",
+    "settings": {
+     "chartType": "hollow",
+     "candleColorMode": "netchange",
+     "candles": {
+      "thinBars": true
+     },
+     "header": {
+      "titleMode": "both",
+      "showChange": true,
+      "timeframes": [
+       "5",
+       "15",
+       "30",
+       "D",
+       "W",
+       "1",
+       "M",
+       "60"
+      ],
+      "showMarketCap": true,
+      "showNextEarnings": true,
+      "showUctRating": true,
+      "legendLayout": "vertical"
+     },
+     "volume": {
+      "visible": true,
+      "hvcEnabled": true,
+      "separatePane": false,
+      "paneHeightPct": 22
+     },
+     "watermark": {
+      "visible": true,
+      "lines": {
+       "ticker": true,
+       "company": true,
+       "sector": true,
+       "industry": true,
+       "theme": true
+      }
+     },
+     "markers": {
+      "earnings": true,
+      "ipo": true
+     },
+     "prevDayLevels": {
+      "high": {
+       "enabled": true
+      },
+      "low": {
+       "enabled": true
+      },
+      "close": {
+       "enabled": true
+      }
+     },
+     "showPriceLabels": true,
+     "sessionView": "regular",
+     "extendedHoursShading": false,
+     "background": "#000000",
+     "bgMode": "solid",
+     "indicatorInstances": [
+      {
+       "instanceId": "ovl:0",
+       "defId": "movingAverage",
+       "inputs": {
+        "source": "close",
+        "period": 9,
+        "maType": "ema"
+       },
+       "hidden": false
+      },
+      {
+       "instanceId": "ovl:1",
+       "defId": "movingAverage",
+       "inputs": {
+        "source": "close",
+        "period": 20,
+        "maType": "ema"
+       },
+       "hidden": false
+      },
+      {
+       "instanceId": "ovl:2",
+       "defId": "movingAverage",
+       "inputs": {
+        "source": "close",
+        "period": 50,
+        "maType": "sma"
+       },
+       "hidden": false
+      },
+      {
+       "instanceId": "ovl:3",
+       "defId": "movingAverage",
+       "inputs": {
+        "source": "close",
+        "period": 200,
+        "maType": "sma"
+       },
+       "hidden": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "own-list",
+   "type": "watchlist",
+   "color": "A",
+   "x": 0,
+   "y": 10,
+   "w": 3,
+   "h": 10,
+   "opts": {
+    "watchKey": "community:23f4a6b8-a42",
+    "watchName": "S&P SmallCap 600",
+    "watchTab": "prebuilt",
+    "libraryRail": true
+   }
+  },
+  {
+   "id": "own-themes",
+   "type": "themes",
+   "color": "A",
+   "x": 3,
+   "y": 10,
+   "w": 2,
+   "h": 10,
+   "opts": {}
+  },
+  {
+   "id": "own-news",
+   "type": "news",
+   "color": "A",
+   "x": 5,
+   "y": 10,
+   "w": 2,
+   "h": 10,
+   "opts": {}
+  },
+  {
+   "id": "own-notebook",
+   "type": "notebook",
+   "color": "A",
+   "x": 7,
+   "y": 10,
+   "w": 2,
+   "h": 10,
+   "opts": {}
+  },
+  {
+   "id": "own-optionsflow",
+   "type": "optionsflow",
+   "color": "A",
+   "x": 9,
+   "y": 10,
+   "w": 3,
+   "h": 10,
+   "opts": {}
+  }
+ ],
+ "_note": "2026-12-01 APPROXIMATION of the owner board (2 linked charts D + 15m, a list, themes, news, notebook, options flow, all on colour A). Replace with his real charts_workspace_layout when available."
+}
