@@ -27724,6 +27724,76 @@
     "BANR",
     "XNET"
    ]
+  },
+  {
+   "id": "cloud/46551565046-1/ACT-pageswitch-away",
+   "at": "2026-12-01T01:18:58+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TWI",
+    "MTD",
+    "AA",
+    "GLBE",
+    "ITUB",
+    "TATT",
+    "IMXI",
+    "WHD",
+    "COKE",
+    "ONDS",
+    "ASC",
+    "ULS",
+    "QXO"
+   ],
+   "reused": [
+    "TWI",
+    "MTD",
+    "AA",
+    "GLBE",
+    "ITUB",
+    "TATT",
+    "IMXI",
+    "WHD",
+    "COKE",
+    "ONDS",
+    "ASC",
+    "ULS",
+    "QXO"
+   ]
+  },
+  {
+   "id": "cloud/46551565046-1/ACT-pageswitch-away-1m",
+   "at": "2026-12-01T01:18:58+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ACEL",
+    "TWFG",
+    "CRS",
+    "GFF",
+    "AAT",
+    "BW",
+    "NUS",
+    "AWR",
+    "MOV",
+    "FBYD",
+    "STX",
+    "AIP",
+    "SAP"
+   ],
+   "reused": [
+    "ACEL",
+    "TWFG",
+    "CRS",
+    "GFF",
+    "AAT",
+    "BW",
+    "NUS",
+    "AWR",
+    "MOV",
+    "FBYD",
+    "STX",
+    "AIP",
+    "SAP"
+   ]
   }
  ]
 }
