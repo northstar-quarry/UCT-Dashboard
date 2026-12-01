@@ -306,7 +306,9 @@ def start_handback_watch() -> bool:
             except Exception as e:  # noqa: BLE001 - the watch never dies on one bad look
                 _log.warning("[jobs-split] hand-back watch: %s: %s", type(e).__name__, e)
 
-    threading.Thread(target=_loop, name="web-jobs-handback", daemon=True).start()
+    # bars-api reaches this module (the audit move, #3620): its spawns leave the serving CPU (bars_spawn_census)
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_loop), name="web-jobs-handback", daemon=True).start()
     return True
 
 
