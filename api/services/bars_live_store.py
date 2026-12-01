@@ -1652,6 +1652,39 @@ def daily_rows_from_snapshot(tickers: Iterable[dict], today_ymd: int) -> list[tu
     return out
 
 
+# ⭐ THE FIRST POLL AFTER A RESTART WRITES ONLY WHAT MOVED TOO (2026-12-01, measured on production). `last` lives in the
+# daily child's memory, so after every bars-api restart the first poll rewrote EVERY ticker's daily row: 19:09:32Z
+# `[bars-write-phases] put_bars_many tf=D rows=11417 total=27037ms hist=21609ms insert=3070ms commit=1919ms`, one
+# BEGIN IMMEDIATE transaction holding SQLite's write lock 27 s on the fresh pod, so every other writer (the live 5m/1m
+# pushes, tail heals, deltas, the coverage checkpoint) queued 10-26 s behind it and member reads waited on their tail
+# repairs. Steady polls write ~4.5k moved rows. Now, when `last` is empty, the stored rows for today are read first,
+# OUTSIDE any write transaction, and the ones already exact seed `last`: the write is what actually moved.
+_SEED_CHUNK = 400
+
+
+def _seed_last_from_store(last: dict, cand: list, today: int) -> int:
+    """Put every candidate row the store already holds exactly into `last`. Returns how many. Never raises (an
+    unreadable store seeds nothing: the poll writes everything, as before)."""
+    from api.services import bars_sqlite
+    n = 0
+    try:
+        c = bars_sqlite._conn()
+        want = {r[0]: r for r in cand}
+        syms = list(want)
+        for i in range(0, len(syms), _SEED_CHUNK):
+            part = syms[i:i + _SEED_CHUNK]
+            q = ("SELECT ticker, o, h, l, c, v FROM ohlcv WHERE tf='D' AND ts=? AND ticker IN (%s)"
+                 % ",".join("?" * len(part)))
+            for t, o, h, l, cl, v in c.execute(q, [today, *part]).fetchall():
+                r = want.get(t)
+                if r is not None and (float(o), float(h), float(l), float(cl), int(v or 0)) == tuple(r[2:7]):
+                    last[t] = r
+                    n += 1
+    except Exception:  # noqa: BLE001
+        return n
+    return n
+
+
 def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
     """One whole-market snapshot -> today's daily rows. Returns (rows written, every
     ticker seen). Runs in the CHILD process (`_daily_child`): parsing a ~13k-ticker
@@ -1678,8 +1711,10 @@ def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
     opened = massive._regular_session_has_opened_today()
     # Only bars that moved since the last poll: an unchanged ticker's stored row is
     # already exact, and rewriting ~13k rows every poll would crowd the write lock.
-    rows = ([r for r in daily_rows_from_snapshot(tickers, today) if last.get(r[0]) != r]
-            if opened else [])
+    cand = daily_rows_from_snapshot(tickers, today) if opened else []
+    if cand and not last:
+        _seed_last_from_store(last, cand, today)
+    rows = [r for r in cand if last.get(r[0]) != r]
     n = _write_rows("D", rows) if rows else 0
     for r in rows:
         last[r[0]] = r
