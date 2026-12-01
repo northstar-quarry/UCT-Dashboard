@@ -169,6 +169,25 @@ def active(ticker: str) -> bool:
     return str(ticker or "").upper() in _state["symbols"]
 
 
+def vouches(ticker: str) -> bool:
+    """Can THIS process say its D/W/M answer for `ticker` is the one every serving pod gives? False while the rebuild
+    is switched on but its manifest is not loaded here (no volume copy, first sync not landed: this process cannot
+    tell a rebuilt ticker from any other), or the ticker is on the served list and its rebuilt series is not on this
+    volume (the stored rows would be served in its place). True when the rebuild is switched off (BARS_REBUILD_SERVE=0:
+    the stored rows are what every pod serves, on purpose).
+
+    ⛔ WHY (2026-12-01). The worker, web's /api/bars-history origin, never loaded the rebuild and served the STORED rows
+    of rebuilt tickers (DHR 2023-01-05 = 37.1524 against bars-api's 226.236) as `immutable` for a year at the edge. An
+    answer this process cannot vouch for is never marked cacheable (`routers/bars.serve_bars_history`)."""
+    if not enabled():
+        return True
+    if not _state["loaded"]:
+        return False
+    if str(ticker or "").upper() in _state["symbols"]:
+        return series(ticker) is not None
+    return True
+
+
 def series(ticker: str) -> Optional[list]:
     """The rebuilt daily bars of `ticker` as bar dicts ({t, o, h, l, c, v}, ascending), or None."""
     sym = str(ticker or "").upper()
