@@ -529,12 +529,26 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     if (p.pinned) releasePins()
     if (!p.d.flip) return
     recordPaint(p.sym, p.tf, p.bars, 'flip', member)
+    // ⚡ (2026-12-01, the 9-chart board's arrow press: `focus()` was 17 ms of every flip's key task, native, FORCED style and
+    // layout of the whole board in the middle of the commit, which the commit's later layout effects then dirtied again for
+    // the frame) THE FOCUS IS DECIDED HERE AND MOVED AFTER THE COMMIT, in a microtask of the same task: every DOM write of
+    // the switch is in by then, so its style and layout are the ones the frame needs anyway (computed once), and no input
+    // can be handled between the commit and the move (an input is another task). Decided here: the old front is still the
+    // element that holds the focus (a hidden, inert layer can lose it at the next style update).
+    let carry = false
     try {
       const els = layerEls ? layerEls() : []
       const was = els[p.from]
       const active = typeof document !== 'undefined' ? document.activeElement : null
-      if (was && active && was.contains(active)) panes?.()?.[f]?.focus?.()
+      carry = !!(was && active && was.contains(active))
     } catch { /* focus is best effort */ }
+    if (carry) {
+      queueMicrotask(() => {
+        // the layer is still the front (a later commit of the same task may have flipped again: that one carries it)
+        if (bufRef.current.front !== f) return
+        try { panes?.()?.[f]?.focus?.() } catch { /* focus is best effort */ }
+      })
+    }
   }, [eligible, buf, handles, member])   // eslint-disable-line react-hooks/exhaustive-deps -- panes / layerEls / IDX are read when it runs
 
   // ── (F1) the shadow mirrors the front's zoom, in idle time, debounced ──

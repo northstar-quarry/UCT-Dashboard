@@ -201,11 +201,20 @@ export function lwcSafePoint(p) {
 }
 /** The array as the library may take it: the SAME array when every point is drawable, else a copy with the undrawable
  *  points turned into whitespace. */
+// ⚡ (2026-12-01, the 9-chart flip: this scan of every row of every series was ~6 ms of each press's task) A FROZEN array
+// (every derived array the chart and the neighbour frames file is frozen: neighborFrames.deriveFrom) cannot change, so the
+// answer is kept for it: an array checked once (by the preparer in idle time, or an earlier pass) is not scanned again.
+const _safeArrays = new WeakSet()
+const _safeStats = { scanned: 0, cached: 0 }
+/** Rows scanned / arrays answered from the kept result (diagnostics, tests). A live object: read it, never write it. */
+export function lwcSafeStats() { return _safeStats }
 export function lwcSafeData(data) {
   if (!Array.isArray(data)) return data
+  if (_safeArrays.has(data)) { _safeStats.cached += 1; return data }
   let i = 0
   while (i < data.length && !_undrawable(data[i])) i++
-  if (i === data.length) return data
+  _safeStats.scanned += i
+  if (i === data.length) { if (Object.isFrozen(data)) _safeArrays.add(data); return data }
   const out = data.slice()
   for (; i < out.length; i++) if (_undrawable(out[i])) out[i] = { time: out[i].time }
   return out

@@ -8,6 +8,7 @@
 import { registerTargets } from './ledger'
 import { checkSteps, deriveSteps, segmentSpans, writtenOn } from './stepTargets'
 import { selectedChart } from '../deixis'
+import { registerClauseCount } from './accountingRun.js'
 
 const OWN_SOURCES = new Set(['compound', 'rewrite', 'stepPlan', 'derived', 'model', 'plan'])
 
@@ -29,7 +30,29 @@ export function checkRowTargets(row, ops, ctx, { words, stepOf, current = null, 
   let steps
   let derived = null
   let uncoveredWrite = 0
-  if (!own.length && !ctx.instant && typeof ctx.read === 'function' && segmentSpans(message, { live, sel }).length >= 2) {
+  // (fix A) the INSTANT reader's own per-clause items (stepTargets.readerItems, built by the gate from the reader's parse BEFORE
+  // anything runs): each clause's span + the ops the reader decided for it. Taken only when they account for EXACTLY the ops
+  // checked (each op, by identity, in one item; no item op outside them); otherwise rejected — the reading is checked as before.
+  // `readerStep` (a number): one clause of that reading checked right before it runs (runCompound's gate) — its siblings keep
+  // their spans (so a pronoun reaches the clause before it) with no ops of their own here.
+  const reader = (() => {
+    const items = ctx.instant && Array.isArray(ctx.readerItems) ? ctx.readerItems : null
+    if (!items) return null
+    const owner = new Map()
+    const inPlan = new Set(ops)
+    const okSpan = (sp) => sp && Number.isInteger(sp.start) && Number.isInteger(sp.end) && sp.start >= 0 && sp.start < sp.end && sp.end <= message.length
+    for (let i = 0; i < items.length; i++) {
+      if (!okSpan(items[i]?.span)) return 'rejected'
+      for (const op of items[i].ops || []) { if (owner.has(op) || !inPlan.has(op)) return 'rejected'; owner.set(op, i) }
+    }
+    if (!ops.every(op => owner.has(op))) return 'rejected'
+    const src = Number.isInteger(ctx.readerStep) ? 'readerStep' : 'reader'
+    return items.map((it, i) => ({ id: `r${i + 1}`, span: { ...it.span }, spanSource: src, ops: ops.filter(op => owner.get(op) === i),
+      creates: (it.ops || []).find(x => x?.args?.as)?.args?.as || null }))
+  })()
+  if (Array.isArray(reader)) {
+    steps = reader
+  } else if (!own.length && !ctx.instant && typeof ctx.read === 'function' && segmentSpans(message, { live, sel }).length >= 2) {
     const d = deriveSteps(message, ops, ctx.read, { live, sel })
     derived = d.steps.filter(s => s.ops.length)
     uncoveredWrite = d.uncoveredWrite || 0
@@ -49,7 +72,10 @@ export function checkRowTargets(row, ops, ctx, { words, stepOf, current = null, 
     { writtenOf: (o) => writtenOn(host, o), recheck: ctx.recheck || null, enforceT3: row?.mode === 'on' })
   const targets = [...res.grounded].filter(([k]) => byId.has(k)).map(([k, v]) => [k, v])
   const derivedOut = derived ? derived.map((s, i) => ({ span: s.span, ops: s.ops, targets: res.grounded.get(`d${i + 1}`) || [] })) : null
-  return { verdict: res.verdict, hits: res.hits, targets, derived: derivedOut, uncoveredWrite, judged: steps.length > 0, failed: !!res.failed }
+  return { verdict: res.verdict, hits: res.hits, targets, derived: derivedOut, uncoveredWrite, judged: steps.length > 0, failed: !!res.failed,
+    reader: Array.isArray(reader) ? 'used' : reader }
 }
 
 registerTargets({ check: checkRowTargets })
+// (criterion F) the accounting's one-clause test, registered here so accountingRun.js never imports stepTargets (census setup)
+registerClauseCount((w) => segmentSpans(w).length)

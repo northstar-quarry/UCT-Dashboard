@@ -46,6 +46,7 @@
 // show, in a microtask of the flip's task: before the paint, so a shown header is never painted unfitted.
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
+import { lastPress, ensurePressClock, __resetPressClockForTests } from '../../../lib/pressClock'
 
 /** How long the header content must stay the same before the row re-fits from its full width. */
 export const REFIT_REST_MS = 1500
@@ -53,6 +54,64 @@ export const REFIT_REST_MS = 1500
 export const BISECT_FROM = 2
 /** A hidden pane's fit is taken in idle time, at the latest this long after it was owed. */
 export const HIDDEN_FIT_TIMEOUT_MS = 2000
+/** ⭐⭐ (2026-12-01, the owner's 5.6 min on production: ChartPane's IdleRequestCallback was 39 long frames, 2,021 ms, 1,911 of
+ *  it FORCED style and layout, up to 83 ms each: the hidden panes' owed fits, each a forced layout of the whole board, read
+ *  and stepped one after another, and a key pressed meanwhile waited behind them) THE HIDDEN PANES' FITS ARE ONE BATCH,
+ *  READ RIGHT AFTER A PAINT, AND NEVER NEAR INPUT. The batch waits until no key, pointer or wheel press for
+ *  OWED_FIT_QUIET_MS (a held key holds it), then for the slot right after the next frame (its layout just computed and
+ *  nothing written since): every owed pane READS first, against that clean layout, and only then do the panes that clip
+ *  take ONE step each. A step's own re-read is owed to the next batch (a write between two reads would force the layout
+ *  again). A hidden pane's header therefore settles over a few frames, unseen; a pane shown first fits on the show. */
+export const OWED_FIT_QUIET_MS = 300
+// (2026-12-01) the page's one press clock (lib/pressClock.js: keydown, pointerdown, wheel), not a raw key listener of
+// this module's own (pages/command/keyListenerCensus.test.js); a test's own press is noted beside it
+let _testPress = -Infinity
+const _lastPressAt = () => Math.max(lastPress(), _testPress)
+const _ensurePressClock = ensurePressClock
+const _owedJobs = new Set()   // { read: () => boolean|undefined, act: (clipped) => void }
+let _owedArmed = false
+const _owedStats = { batches: 0, reads: 0 }
+/** (diagnostics, rails) the owed-fit batches run and the reads they made */
+export function owedFitStats() { return _owedStats }
+function _runOwedBatch() {
+  _owedArmed = false
+  const jobs = [..._owedJobs]
+  _owedJobs.clear()
+  _owedStats.batches += 1
+  // every read first, against the layout the frame just computed...
+  const got = jobs.map((j) => { try { _owedStats.reads += 1; return j.read() } catch { return undefined } })
+  // ...then the steps (each one write; its own re-read goes to the next batch)
+  jobs.forEach((j, i) => { if (got[i] !== undefined) { try { j.act(got[i]) } catch { /* a pane mid-unmount */ } } })
+}
+function _armOwedBatch() {
+  if (_owedArmed) return
+  _owedArmed = true
+  _ensurePressClock()
+  const afterFrame = () => {
+    if (typeof requestAnimationFrame !== 'function') { setTimeout(_runOwedBatch, 0); return }
+    requestAnimationFrame(() => setTimeout(() => {
+      // a press since the frame was asked for: wait for quiet again
+      if (Date.now() - _lastPressAt() < OWED_FIT_QUIET_MS) { quiet(); return }
+      _runOwedBatch()
+    }, 0))
+  }
+  const quiet = () => {
+    const left = _lastPressAt() + OWED_FIT_QUIET_MS - Date.now()
+    let pending = false
+    try { pending = !!globalThis.navigator?.scheduling?.isInputPending?.() } catch { /* none */ }
+    if (left > 0 || pending) { setTimeout(quiet, Math.max(16, left)); return }
+    afterFrame()
+  }
+  quiet()
+}
+function _scheduleOwed(job) { _owedJobs.add(job); _armOwedBatch() }
+function _cancelOwed(job) { _owedJobs.delete(job) }
+/** How many panes owe a fit now (diagnostics, rails). */
+export function owedFitsPending() { return _owedJobs.size }
+/** Tests: forget the batch and the press clock. */
+export function __resetOwedFitsForTests() { _owedJobs.clear(); _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0 }
+/** Tests: a press now. */
+export function __notePressForTests(at = Date.now()) { _testPress = at }
 
 /**
  * @param {object} o
@@ -103,14 +162,21 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit, hiddenNow }
   // (hidden layer) a fit owed while the layer is hidden; the idle callback pending; whether an owed fit is running now
   const owedRef = useRef(false)
-  const idleRef = useRef(null)
   const owedRunRef = useRef(false)
-  const cancelIdle = () => {
-    const h = idleRef.current
-    idleRef.current = null
-    if (h == null) return
-    try { if (typeof cancelIdleCallback === 'function') cancelIdleCallback(h); else clearTimeout(h) } catch { /* gone */ }
+  // this pane's place in the owed-fit batch (one job object for its life)
+  const jobRef = useRef(null)
+  if (!jobRef.current) {
+    jobRef.current = {
+      read: () => { if (!owedRef.current || !live.current.on) return undefined; return read() },
+      act: (clipped) => {
+        if (!owedRef.current) return
+        owedRef.current = false
+        // a step's re-read is owed again (this pane is still hidden): the next batch takes it
+        act(clipped, (fn) => flushSync(fn))
+      },
+    }
   }
+  const cancelIdle = () => { _cancelOwed(jobRef.current) }
   useEffect(() => () => {
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
     rafRef.current = null
@@ -183,10 +249,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   const owe = () => {
     owedRef.current = true
     if (rafRef.current != null) { cancelAnimationFrame(rafRef.current); rafRef.current = null }
-    if (idleRef.current != null) return
-    idleRef.current = typeof requestIdleCallback === 'function'
-      ? requestIdleCallback(() => { idleRef.current = null; runOwed() }, { timeout: HIDDEN_FIT_TIMEOUT_MS })
-      : setTimeout(() => { idleRef.current = null; runOwed() }, 50)
+    _scheduleOwed(jobRef.current)
   }
   const isHidden = () => { if (owedRunRef.current) return false; try { return !!live.current.hiddenNow?.() } catch { return false } }
   // the show: an owed fit runs before the paint (a microtask of the show's task: the flip commits inside React's work)

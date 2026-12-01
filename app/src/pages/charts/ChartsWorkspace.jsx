@@ -111,6 +111,11 @@ import { planLayoutUndo, layoutUndoDecision } from './layoutUndo'
 import { commitResizeBoxes } from './resizeCommit'
 import { createBoardGroupSymsView, createGroupSymsStore } from './groupSymsStore'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
+// ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
+// never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
+const RUM_BOARD_GLOBAL = '__uctRumBoard'
+const RUM_MENU = 5
+const markRum = (type) => { try { window.__uctInteractionSpeed?.mark?.(type) } catch { /* a measurement only */ } }
 // Owner 11-16: the "Switched to “X” · Undo" banner on a member's layout switch is OFF.
 const LAYOUT_SWITCH_BANNER = false
 // (review of #3309) the longest the toolbar's tabs and left cluster stay hidden waiting for the layout list
@@ -3849,6 +3854,21 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // evicted for one), so a first show is a kept show (a flip) instead of a mount. Never during a press, never while the
   // board in front still has bars requests out, never while the server sheds (a 429 / 503 in the last minute backs off).
   const premountOn = useMemo(() => layerMode && boardPremountEnabled(), [layerMode])
+  // ⭐ (2026-12-01, zero-network C1) THE BOARD'S SHAPE for the real-user interaction instrument (lib/interactionSpeed.js,
+  // through its global: never an import). Plain data only: each widget's type, its color group and a chart's timeframe;
+  // never a symbol. The instrument turns it into counts (charts, widget types, linked groups, finest timeframe) when it
+  // folds a sample in, at idle. A board out of sight (hidden behind another page) publishes none.
+  const rumWidgets = layout.widgets
+  useEffect(() => {
+    const away = boardHidden || routeHidden
+    try {
+      window[RUM_BOARD_GLOBAL] = away ? null : {
+        widgets: (rumWidgets || []).map((w) => [w.type, w.color || '', w.type === 'chart' ? String(w.opts?.tf ?? 'D') : '']),
+        cohort: { 'board-keepalive': keepAliveOn, 'board-premount': !!premountOn },
+      }
+    } catch { /* a measurement only */ }
+  }, [rumWidgets, boardHidden, routeHidden, keepAliveOn, premountOn])
+  useEffect(() => () => { try { window[RUM_BOARD_GLOBAL] = null } catch { /* a measurement only */ } }, [])
   const premountSrcRef = useRef(null)
   premountSrcRef.current = { prefs, myLayouts, globalLayouts, frontIds: visibleWidgetIdsForPremount(layout, poppedWidgetIds, floatingWidgetIds), mounted: mainBoardMountedIds }
   const premountRef = useRef(null)
@@ -5345,7 +5365,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               data-guide="workspace.widgets"
               aria-haspopup="menu"
               aria-expanded={widgetsMenuOpen}
-              onClick={() => { const n = !widgetsMenuOpen; closeToolbarMenus(); setWHover(null); setWidgetsMenuOpen(n) }}
+              onClick={() => { markRum(RUM_MENU); const n = !widgetsMenuOpen; closeToolbarMenus(); setWHover(null); setWidgetsMenuOpen(n) }}
             ><UIcon name="plus" size={13} gold />Add widget</button>
             {widgetsMenuOpen && (
               <div className={`${styles.addMenu} ${styles.wAddMenu} ${styles.tbMenu}`} data-guide="workspace.widgetsMenu" onMouseLeave={() => { setWidgetsMenuOpen(false); setWidgetsSub(null) }}>

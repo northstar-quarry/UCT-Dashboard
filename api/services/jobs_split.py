@@ -52,6 +52,12 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "api.services.bars_m1_seed_push:start_web_loop",
         "the 1m seed's member list: one auth.db query every 10 min, POSTed to bars-api (/internal/live-1m/seed); no "
         "reader on web's request path, so it may run in any process that can read auth.db (the same volume)"),
+    # 2026-12-01: the members' watchlists/tags published to R2 for the worker (its own auth.db is a stale copy).
+    # Its only output is an R2 object the WORKER reads; nothing on web's request path reads it.
+    "member_list_publish": (
+        "api.services.member_list:start_publisher",
+        "the member list for the worker: one auth.db query every 10 min, written to R2 (member_lists.json); no "
+        "reader on web's request path, so any process that can read auth.db (the same volume) may run it"),
     "company_news_percompany": (
         "api.services.news.ingest:start_percompany_in_jobs",
         "the per-company SEC + tweet-store news sweep (every 20 min): it writes only company_news.db (SQLite, "

@@ -61,8 +61,9 @@ import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds }
 import './ledger/targetCheck'
 import './ledger/items'
 import { inheritStep } from './ledger/inherit'
+import { readerItems } from './ledger/stepTargets'   // fix A: the instant reader's own per-clause items (pre-execution)
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
-import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, withStepParents } from './ledger/accountingRun.js'
+import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, heldNotesSaid, undoTarget, withStepParents } from './ledger/accountingRun.js'
 import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -1244,7 +1245,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const timeout = new Promise((resolve) => { t = setTimeout(() => resolve(false), NAME_SEARCH_MS) })
     try { return await Promise.race([lookup, timeout]) } finally { clearTimeout(t) }
   }
-  const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false }) => {
+  const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false, holdNoop = null }) => {
     L().onPath(path, opsIn)
     // A follow-up step's refusal says what the earlier steps already did (`note`). `lead` (OWNER
     // 2026-10-12): the held receipt of the step before it (a Save) — said in THIS step's message,
@@ -1677,7 +1678,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     }
     if (!plan.changed) {
       const text = plan.noops.length ? `Nothing to change — ${plan.noops.join(' · ')}.` : 'Nothing to change.'
-      push({ role: 'outcome', text })
+      // (criterion F) held by runCompound, whose ONE run-level decision (heldNotesSaid) says it unless the reading ran to its end
+      // and changed the board — whichever step (or this call's own deferred follow-ups) made that change
+      if (Array.isArray(holdNoop)) holdNoop.push(text)
+      else push({ role: 'outcome', text })
       record({ member, outcome: text, outcomeData: { kind: 'noop', actions }, telemetry: { path, disposition: 'apply', actions, voice } })
       if (deferred.length) return { followUps: landDeferred(deferred, {}, {}, suggested === 'approved') }
       return
@@ -1802,7 +1806,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   }, [host, push, patchItem, record, capCtx, withdrawPending])
 
   // Every execution is traced (agent/trace.js): phase timestamps, memory only.
-  const execute = useCallback(async (opsIn, { path, mode: suggested, member, voice, chosen = false, approval = null, card = null, onTarget = null, binding = null, subset = false, noDuplicates = null, more = false, words = null, proposedWords = null, copyResolved = false }) => {
+  const execute = useCallback(async (opsIn, { path, mode: suggested, member, voice, chosen = false, approval = null, card = null, onTarget = null, binding = null, subset = false, noDuplicates = null, more = false, words = null, proposedWords = null, copyResolved = false, holdNoop = null }) => {
     L().tag(opsIn, null)
     L().onPath(path, opsIn)
     // ⛔ #988 (AUDIT GO): the words the excluded-chart gate reads — an approved card carries the words it was PROPOSED
@@ -2005,7 +2009,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const idsBefore = undoRef.current.map(e => e.id)
     let out
     try {
-      out = await executeInner(opsIn, { path, mode: suggested, member, voice, approval, card, onTarget, binding, subset, more, afterCommit: gridMode ? watchGridSync(opsIn, host) : null })
+      out = await executeInner(opsIn, { path, mode: suggested, member, voice, approval, card, onTarget, binding, subset, more, holdNoop, afterCommit: gridMode ? watchGridSync(opsIn, host) : null })
     } finally { traceEnd('done') }
     // ⭐ MISSION 3: an add + change-existing request, run as its parts in the member's order — each part the SAME
     // executeInner (planning, protection, policy, board check, commit, persistence, receipt and its own Undo entry). A part
@@ -2607,7 +2611,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   const instantGateRef = useRef(null)
   // (`ticker: false`: one step of a whole reading at run time — the target-ticker check ran over EVERY part's ops before it began;
   // a single step never writes every ticker the message names)
-  instantGateRef.current = async (ops, typed, { landed = null, subjectAt, ticker = true, tickerOps = null } = {}) => {
+  instantGateRef.current = async (ops, typed, { landed = null, subjectAt, ticker = true, tickerOps = null, items = null, itemStep = null } = {}) => {
     try {
       // (`tickerOps`: the ops the target-ticker check reads — every part of a whole reading, a chart it creates included)
       const tops = tickerOps || ops
@@ -2658,7 +2662,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
       // M1 PR2a: the per-step check on an instant path would DECLINE (never ask); shadow: counted only
       // (AUDIT F2) under `on`, a step-target decline declines the instant reading (the message goes to the model, as v1 sends it)
-      if (rails.steps(ops, { instant: true, path: 'fast', disposition: 'apply' })?.decline) return 'step-target'
+      // (fix A) `items`: the reader's own per-clause items of this reading (readerItems, built before anything runs); `itemStep`:
+      // the one clause about to run (runCompound's gate) — never items made from what was written
+      if (rails.steps(ops, { instant: true, path: 'fast', disposition: 'apply', ...(items ? { readerItems: items, readerStep: itemStep } : {}) })?.decline) return 'step-target'
       return null
     } catch { return 'failed' }                                          // ⛔ fail closed: an unread gate never writes instantly
   }
@@ -2701,7 +2707,19 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const referentsAtStart = whole ? memoryRef.current.snapshotReferents() : null
     let working = working0
     let done = 0
+    // (criterion F, owner 11-30) under `on`, in an NLM-1 reading of ONE typed clause a step that changes nothing is an implied
+    // part ("put NVDA" of "put NVDA on the weekly" while NVDA is showing): its "Nothing to change" note is held. At the end of the
+    // run (accountingRun.heldNotesSaid) it is dropped ONLY when the reading ran to its end and changed the board (this request's
+    // Undo entries); a run that stopped or waits, or changed nothing, says it, as on master; a reading taken back (fallBack) is
+    // handed to the planner whole and says none. A reading of TWO or more typed clauses says every note (AUDIT R3: the block's
+    // "Done:" line never says a clause was already so). Off / shadow: as before (aggregateSaid).
+    const holdNoops = whole && oneClauseWords(saidRef.current) && !aggregateSaid(ledgerOwner.current)
+    const heldNoopNotes = []
+    let ranToEnd = false
+    let fellBack = false
+    const changedBoard = () => { const ids = undoRef.current.map(e => e.id); return ids.length !== idsAtStart.length || ids.some((id, k) => id !== idsAtStart[k]) }
     const fallBack = async () => {
+      fellBack = true
       mark('nlm1:whole-fallback', String(done))
       const fresh = undoRef.current.map(e => e.id).filter(id => !idsAtStart.includes(id))
       if (!fresh.length) {
@@ -2743,8 +2761,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       record({ member, outcome: text, outcomeData: { kind: 'compound-stopped', step: i, of: steps.length }, telemetry: { path: 'fast', refused: true, voice } })
     }
     let prevIds = null                        // the Undo entries the step before committed (null = no step yet)
+    let prevFrom = null                       // (criterion F) the step those entries came from — what an Undo step takes back
     const stepIds = L().seed(compoundSeeds(steps, { whole }))
     if (whole) labelSteps(ledgerOwner.current, stepIds, steps.map(s => (s.text ? `“${s.text}”` : null)))                    // M1 PR3: an NLM-1 reading's step is said by its own clause
+    try {
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i]
       L().enter(stepIds?.[i] ?? null)
@@ -2760,33 +2780,39 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         else for (const id of [...prevIds].reverse()) { ok = await doUndo(id, { member: null, voice, about }); if (!ok) break }
         if (!ok) { stop(i, lastUndoRef.current === 'unsaved' ? 'that Undo put things back but couldn’t be saved (see above)' : 'that Undo didn’t go through (see above)'); return }
         done += 1
+        if (prevIds) undoTarget(ledgerOwner.current, stepIds?.[i] ?? null, prevFrom)            // (criterion F) the step it took back
         prevIds = []
+        prevFrom = stepIds?.[i] ?? null
         continue
       }
       const idsBefore = undoRef.current.map(e => e.id)
       const chartRefsBefore = (() => { try { return (host?.charts?.list?.() || []).map(c => c.ref) } catch { return [] } })()
       const r = readStepRef.current(step, working)
       if (whole && stepUnread(r)) return await fallBack()
-      if (r.noop) { if (r.note) push({ role: 'outcome', text: r.note }); L().assign(stepIds?.[i] ?? null, 'step-noop'); done += 1; prevIds = []; continue }
+      if (r.noop) { if (r.note) { if (holdNoops) heldNoopNotes.push(r.note); else push({ role: 'outcome', text: r.note }) } L().assign(stepIds?.[i] ?? null, 'step-noop'); done += 1; prevIds = []; prevFrom = stepIds?.[i] ?? null; continue }
       if (r.note) push({ role: 'outcome', text: r.note })
       if (r.say || !r.ops?.length) { stop(i, String(r.say || 'there was nothing to do there').replace(/[.]+$/, '')); return }
       if (r.ops.length > MAX_STEP_OPS) { stop(i, `that step would make ${r.ops.length} changes, and UCT makes at most ${MAX_STEP_OPS} in one step`); return }
       if (whole && gate) {
         for (const c of chartsWrittenOn(host, r.ops)) wroteCharts.add(c)
-        const why = await gate(r.ops, wroteCharts)
+        const why = await gate(r.ops, wroteCharts, i)
         if (why) { mark('nlm1:target-gate', `step${i}:${why}`); return await fallBack() }
       }
       if (r.pick) memoryRef.current.notePick(r.pick)
       lastActionsRef.current = r.ops.map(o => o.action)
       const kinds = []
       tapRef.current = kinds
-      try { await execute(r.ops, { path: 'fast', mode: 'apply', member, voice, noDuplicates: true }) } finally { tapRef.current = null }
+      // (criterion F) the step's OWN execute holds its "Nothing to change" note (never a split part's or a follow-up's: holdNoop is not passed on)
+      try { await execute(r.ops, { path: 'fast', mode: 'apply', member, voice, noDuplicates: true, holdNoop: holdNoops ? heldNoopNotes : null }) } finally { tapRef.current = null }
       const landed = kinds.includes('applied') || kinds.includes('noop')
       const off = kinds.filter(k => k !== 'applied' && k !== 'noop')
       if (!landed || off.length) {
         // ⭐ PHASE 3 acceptance: a step of the whole workspace the member chose that needs their approval (replacing the
         // board, creating the layout) — the rest waits on THAT card and runs when they approve it (approve())
         if (step.resume && off.length && off.every(k => k === 'proposed') && pendingRef.current?.kind === 'proposal') {
+          // (criterion F, AUDIT-2 order NIT) a run that WAITS says its held notes (heldNotesSaid: it did not run to its end) — here,
+          // BEFORE its "When you approve…" sentence, in master's order (the finally then has nothing left to say)
+          for (const t of heldNoopNotes.splice(0)) push({ role: 'outcome', text: t })
           const rest = steps.slice(i + 1)
           if (rest.length) {
             pendingRef.current = { ...pendingRef.current, then: { steps: rest, grid: r.grid || null, working, member, voice } }
@@ -2804,6 +2830,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
       done += 1
       prevIds = undoRef.current.map(e => e.id).filter(id => !idsBefore.includes(id))
+      prevFrom = stepIds?.[i] ?? null
       // review t4 M5: a grid that ADDED the charts beside others showing the same tickers ("Add 4 more") — the rest goes on the
       // NEW charts only (the charts that were already there are never the target)
       if (r.grid) {
@@ -2812,12 +2839,16 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         working = step.fresh && added.length ? added : showing
       }
     }
+    ranToEnd = true
     // one step ("put rsi underneath"): its own receipt says it all
     if (steps.length > 1 && aggregateSaid(ledgerOwner.current)) push({ role: 'agent', text: `All ${steps.length} steps done.` })
     // ⭐ NLM-1 D2 (dark): every step of ONE request is ONE Undo group — "undo" takes the whole request back, newest first
     // (doUndo's group path: each entry's own exact Undo and checks). Off: each step keeps its own entry, as before.
     if (routingV2Active()) groupFresh(idsAtStart)
     return { done: true }
+    } finally {
+      if (heldNoopNotes.length && heldNotesSaid({ ranToEnd, changed: changedBoard(), fellBack })) for (const t of heldNoopNotes.splice(0)) push({ role: 'outcome', text: t })
+    }
   }, [host, execute, push, record, doUndo, doUndoOne, undoIds])
   runCompoundRef.current = runCompound
   // PLANNER v2: the runner reads the CURRENT closures on every call (never captured when the panel opened)
@@ -2947,6 +2978,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           // ⛔ G1/G2: …and only when the gate takes it — every part of it read now (the same reader the run uses), their ops gated on
           // the TYPED words together; a reading of steps also never lands on a chart those words (or their click) do not name
           const subjectAt = chartSubjectOf(memoryRef.current, host)
+          let itemSpans = null                     // fix A: the reader's clause spans in the typed words (the run-time gate reuses them)
           if (rw) {
             const parts = rw.steps?.length > 1 ? rw.steps : [rw.text]
             // (AUDIT sweep 11-24) a LATER part is judged now only when it reads the same now as when it runs: it names its own chart
@@ -2957,8 +2989,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             const readsNow = (x, i) => i === 0 || !!sel0 || wordsNameASet(x) || chartsNamedBy(changeWordsOf(x), live0, sel0).size > 0
             const read = parts.map((x) => { try { return readStepRef.current({ kind: 'fast', text: x }, null)?.ops || [] } catch { return [] } })
             const ops = read.flatMap((o, i) => (readsNow(parts[i], i) ? o : []))
+            // ⭐ fix A (AUDIT-1 conditions, 11-30): the reader's OWN per-clause items — each clause's span in the typed words and the
+            // ops the reader decided for THAT clause (`read[i]`, above: nothing has run yet). The step check judges each clause's writes
+            // against its own grounded charts (a crossed reading is caught); a reading of 2+ clauses writing 2+ charts is no longer one
+            // unplaceable whole step (T3). Never made from what was written. A part judged at run time carries no ops here.
+            const items = parts.length > 1 ? readerItems(typedWords, parts, read.map((o, i) => (readsNow(parts[i], i) ? o : [])), { live: live0, sel: sel0 }) : null
+            itemSpans = items ? items.map(it => it.span) : null
             // (the target-ticker check reads EVERY part: a ticker the words name may be what a later part creates or sets)
-            const why = await instantGateRef.current(ops, typedWords, { landed: parts.length > 1 ? chartsWrittenOn(host, ops) : null, subjectAt, tickerOps: read.flat() })
+            const why = await instantGateRef.current(ops, typedWords, { landed: parts.length > 1 ? chartsWrittenOn(host, ops) : null, subjectAt, tickerOps: read.flat(), items })
             // (AUDIT R1) a reading the gate declines is declined WHOLE: no other NLM-1 reading of the same words runs instead (a
             // follow-up over a part of them would drop the rest silently) — the message goes on as v1 sends it
             if (why) { mark('nlm1:rewrite-declined', `${rw.rule}:gate:${why}`); rw = null; nlm1FellBack = true }
@@ -2971,7 +3009,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             referentsRef.current.noteState(memoryRef.current.currentTurn(), snapshotOf(host))
             referentsRef.current.note(memoryRef.current.currentTurn(), rw.steps[rw.steps.length - 1])
             const ran = await runCompoundRef.current?.(rw.steps.map(x => ({ kind: 'fast', text: x })), { member: text, voice, whole: true,
-              gate: (ops, landed) => instantGateRef.current(ops, typedWords, { landed, subjectAt, ticker: false }) })
+              // (fix A) step i's own item: its clause span + the ops the reader read for it right before it runs (its siblings: spans only)
+              gate: (ops, landed, i) => instantGateRef.current(ops, typedWords, { landed, subjectAt, ticker: false,
+                ...(itemSpans && Number.isInteger(i) && itemSpans.length === rw.steps.length ? { items: itemSpans.map((span, k) => ({ span, ops: k === i ? ops : [] })), itemStep: i } : {}) }) })
             if (!ran?.fallback) return ran
             // a step did not go through after all (anything run was taken back): the member's ORIGINAL message, as v1 sends
             // it — never through the NLM-1 mechanisms again (#806 LOW-2); the taken-back request is no referent
