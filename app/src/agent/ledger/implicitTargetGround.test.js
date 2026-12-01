@@ -64,6 +64,23 @@ describe('implicit chart target — inherited within a sentence only', () => {
     expect(gr(m, w)).toEqual(['unresolved:null'])
     expect(groundSpan(spanOf(m, w), { message: m, live: [LIVE[1]] }).map(t => `${t.method}:${t.ref}`)).toEqual(['only:cN'])
   })
+  // (AUDIT-1 mutant survivor, 12-01) a break FOLLOWED by a join word is still a break: the join word must be read as part
+  // of the join (never as the clause), else "What's SPY doing? Then switch to weekly." would inherit SPY across the "?".
+  const BREAK_JOINS = ['. Then ', '? then ', '! And then ', '? And ', '.\nThen ', '. and ', '!\nand then ']
+  it('every break+join separator holds a break AND a join word', () => {
+    for (const s of BREAK_JOINS) { expect(s).toMatch(/[.!?\n]/); expect(s).toMatch(/\b(?:and|then)\b/i) }
+  })
+  it.each(PAIRS.flatMap(([a, b]) => BREAK_JOINS.flatMap(bj => FIRSTS(a).map(f => [f, bj, b]))))('"%s" + %j + "%s": a break then a join word → still a NEW sentence, never SPY', (first, bj, b) => {
+    const m = `${cap(first)}${bj}${FRAG[b].bare}.`
+    const w = `${FRAG[b].bare}.`
+    expect(gr(m, w, { sel: 'cN' })).toEqual(['click:cN'])
+    expect(gr(m, w)).toEqual(['unresolved:null'])
+    expect(groundSpan(spanOf(m, w), { message: m, live: [LIVE[1]] }).map(t => `${t.method}:${t.ref}`)).toEqual(['only:cN'])
+  })
+  it("the named survivor: \"What's SPY doing? Then switch to weekly.\" (NVDA clicked) is the click, never SPY", () => {
+    expect(gr("What's SPY doing? Then switch to weekly.", 'switch to weekly.', { sel: 'cN' })).toEqual(['click:cN'])
+    expect(gr("Add a 20 EMA to SPY. And then switch to weekly.", 'switch to weekly.', { sel: 'cN' })).toEqual(['click:cN'])
+  })
   it("the AUDIT-1 pair: \"What's SPY doing? Switch to weekly.\" (NVDA clicked) is the click; \"Add a 20 EMA to SPY and switch to the 1-hour timeframe.\" is SPY", () => {
     expect(gr("What's SPY doing? Switch to weekly.", 'Switch to weekly.', { sel: 'cN' })).toEqual(['click:cN'])
     expect(gr('Add a 20 EMA to SPY and switch to the 1-hour timeframe.', 'switch to the 1-hour timeframe.', { sel: 'cN' })).toEqual(['pronoun:cS'])
