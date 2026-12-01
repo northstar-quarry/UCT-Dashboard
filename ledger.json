@@ -27654,6 +27654,76 @@
     "BCRX",
     "AEP"
    ]
+  },
+  {
+   "id": "cloud/46541647384-1/ACT-score-m1-lp0",
+   "at": "2026-12-01T00:05:57+00:00",
+   "source": "cloud",
+   "tickers": [
+    "YDES",
+    "AKTS",
+    "BSBR",
+    "LI",
+    "TTI",
+    "BSY",
+    "ALH",
+    "AVNT",
+    "TILE",
+    "FHB",
+    "ASAN",
+    "PM",
+    "ATLC"
+   ],
+   "reused": [
+    "YDES",
+    "AKTS",
+    "BSBR",
+    "LI",
+    "TTI",
+    "BSY",
+    "ALH",
+    "AVNT",
+    "TILE",
+    "FHB",
+    "ASAN",
+    "PM",
+    "ATLC"
+   ]
+  },
+  {
+   "id": "cloud/46541647384-1/ACT-score-m1-lp1",
+   "at": "2026-12-01T00:05:57+00:00",
+   "source": "cloud",
+   "tickers": [
+    "JCAP",
+    "PIPR",
+    "OFG",
+    "FRSH",
+    "ALG",
+    "YMM",
+    "OLED",
+    "NWN",
+    "MUX",
+    "VISN",
+    "KN",
+    "BANR",
+    "XNET"
+   ],
+   "reused": [
+    "JCAP",
+    "PIPR",
+    "OFG",
+    "FRSH",
+    "ALG",
+    "YMM",
+    "OLED",
+    "NWN",
+    "MUX",
+    "VISN",
+    "KN",
+    "BANR",
+    "XNET"
+   ]
   }
  ]
 }
