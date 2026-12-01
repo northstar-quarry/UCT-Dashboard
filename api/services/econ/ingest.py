@@ -18,8 +18,11 @@ ORDER (one call)
      sha256); refused if the bytes contain a configured secret. Retention: only history/backfill/
      reconcile payloads, payloads that FAILED validation, and live payloads that WROTE >= 1 row
      (decided after step 6; `archive_wanted`).
-  4. validate.validate_fetch per (series, result). Any reason -> validation_event
+  4. validate.assess_fetch per (series, result). Any blocking reason -> validation_event
      + VALIDATION_FAILED facts; NOTHING is written for that series; last good kept.
+     A REVISION never blocks: one outside the registry window lands as a new vintage when
+     it is sized like an agency revision ('warn' event), an anomalous one is held back on
+     its own ('quarantine' event) and the rest of the payload -- new periods included -- lands.
   5. diff against the stored latest vintages; classify every new/changed row
      into a RELEASE (see "Release keys") with an available_at (see "Time rules").
   6. store.write_observations; a StoreConflict (same release + period, different
@@ -55,7 +58,7 @@ than the first sighting)
                                       time of the period when one is known (release history
                                       / calendar event); an unsnapped time is capped at
                                       first-seen; never earlier than a matched schedule
-  revision found by a history pull -> first-seen ('detected')
+  revision found by a history pull -> first-seen ('detected'), never before the superseded vintage
 """
 from __future__ import annotations
 
@@ -311,7 +314,9 @@ def _classify(store, spec, accepted, *, purpose: str, now: int, events, publishe
                 grp(f"{GAPFILL_PREFIX}:{sym}:{run_id}", None, "backfill", None).rows.append(rule_row(o))
             else:
                 grp(detected_key, None, "live", None).rows.append(
-                    row(o, now, M.DETECTED.value, PitClass.TRUE_VINTAGE.value))
+                    # a revision found by a history pull is placed at FIRST SIGHT, never before the vintage it
+                    # supersedes: an as-of read at any earlier instant keeps seeing what it saw
+                    row(o, max(now, int(prev.available_at)), M.DETECTED.value, PitClass.TRUE_VINTAGE.value))
             continue
         if is_new:
             ev = _match_new(spec, events, o.period_start)
@@ -578,6 +583,7 @@ def run_fetch(store, specs, mode: str, now: int, http, adapter, *, start: Option
     by_sym = {s.symbol: s for s in specs}
     per_result_acq = []
     rejected_any = False
+    held_any = False
     accepted_by_sym: dict[str, list] = {}
     pub_by_sym: dict[str, Optional[int]] = {}
     seen_sym: set = set()
@@ -607,10 +613,19 @@ def run_fetch(store, specs, mode: str, now: int, http, adapter, *, start: Option
                 targets = sorted(set(targets) | set(syms))
             for s in targets:
                 seen_sym.add(s)
-                acc, reasons = validate.validate_fetch(by_sym[s], r, store, now=now, mode=mode,
-                                                       start=start.isoformat() if start else None,
-                                                       end=end.isoformat() if end else None, requested_ids=syms,
-                                                       covered_periods=union_by_sym.get(s, set()) if mode == "history" else None)
+                verdict = validate.assess_fetch(by_sym[s], r, store, now=now, mode=mode,
+                                                start=start.isoformat() if start else None,
+                                                end=end.isoformat() if end else None, requested_ids=syms,
+                                                covered_periods=union_by_sym.get(s, set()) if mode == "history" else None)
+                acc, reasons = verdict.accepted, verdict.reasons
+                if not reasons:
+                    # out-of-window revisions that LANDED (warn) and anomalous revisions HELD on their own
+                    # (quarantine): recorded, but they never block the rest of the payload
+                    for sev, why in verdict.events(by_sym[s]):
+                        store.add_validation_event(s, sev, why, acq_id=acq, at=now)
+                    if verdict.held:
+                        # a held period must be re-offered by the next poll: never arm a conditional GET on it
+                        held_any = True
                 if reasons:
                     rejected_any = True
                     outcome = "rejected"
@@ -634,7 +649,7 @@ def run_fetch(store, specs, mode: str, now: int, http, adapter, *, start: Option
     if dh is not None:
         # a rejected payload OR a requested series the payload did not carry must
         # not arm a conditional GET: the next poll would be a 304 and never recover
-        if rejected_any or (set(syms) - seen_sym):
+        if rejected_any or held_any or (set(syms) - seen_sym):
             dh.drop()
         else:
             out.validators_committed = dh.commit()
