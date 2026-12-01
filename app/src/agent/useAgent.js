@@ -2707,19 +2707,23 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const referentsAtStart = whole ? memoryRef.current.snapshotReferents() : null
     let working = working0
     let done = 0
-    // (criterion F, owner 11-30) under `on`, in an NLM-1 reading of ONE typed clause a step that changes nothing is an implied
-    // part ("put NVDA" of "put NVDA on the weekly" while NVDA is showing): its "Nothing to change" note is held. At the end of the
-    // run (accountingRun.heldNotesSaid) it is dropped ONLY when the reading ran to its end and changed the board (this request's
-    // Undo entries); a run that stopped or waits, or changed nothing, says it, as on master; a reading taken back (fallBack) is
-    // handed to the planner whole and says none. A reading of TWO or more typed clauses says every note (AUDIT R3: the block's
-    // "Done:" line never says a clause was already so). Off / shadow: as before (aggregateSaid).
-    const holdNoops = whole && oneClauseWords(saidRef.current) && !aggregateSaid(ledgerOwner.current)
+    // (criterion F, owner 11-30; EVERY ledger mode, owner 12-01) in an NLM-1 reading of ONE typed clause a step that changes
+    // nothing is an implied part ("put NVDA" of "put NVDA on the weekly" while NVDA is showing): its "Nothing to change" note is
+    // held. At the end of the run (accountingRun.heldNotesSaid) it is dropped ONLY when the reading ran to its end and changed the
+    // board (this request's Undo entries); a run that stopped or waits, or changed nothing, says it, as on master (a stop says
+    // it before its "stopped at" sentence, a wait before its "When you approve…" sentence, in master's order). A reading taken
+    // back (fallBack) is handed to the planner whole: under `on` it says none; off / shadow say the held notes as master did,
+    // before the take-back and the planner. A reading of TWO or more typed clauses says every note (AUDIT R3: the member asked
+    // for that clause explicitly, and the block's "Done:" line never says a clause was already so).
+    const holdNoops = whole && oneClauseWords(saidRef.current)
     const heldNoopNotes = []
+    const sayHeld = () => { for (const t of heldNoopNotes.splice(0)) push({ role: 'outcome', text: t }) }
     let ranToEnd = false
     let fellBack = false
     const changedBoard = () => { const ids = undoRef.current.map(e => e.id); return ids.length !== idsAtStart.length || ids.some((id, k) => id !== idsAtStart[k]) }
     const fallBack = async () => {
       fellBack = true
+      if (aggregateSaid(ledgerOwner.current)) sayHeld()                     // off / shadow: as master (said before the planner)
       mark('nlm1:whole-fallback', String(done))
       const fresh = undoRef.current.map(e => e.id).filter(id => !idsAtStart.includes(id))
       if (!fresh.length) {
@@ -2751,6 +2755,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       return { done: true, takebackFailed: true }
     }
     const stop = (i, why) => {
+      sayHeld()                       // (criterion F) a stopped run says its held notes BEFORE its "stopped at" sentence, as master
       L().assign(stepIds?.[i] ?? null, 'step-refused')                                                  // M1 PR3: the step it stopped AT
       reasonStep(ledgerOwner.current, stepIds?.[i] ?? null, why)
       const rest = steps.slice(i).map(s => `“${s.text}”`)
@@ -2812,7 +2817,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         if (step.resume && off.length && off.every(k => k === 'proposed') && pendingRef.current?.kind === 'proposal') {
           // (criterion F, AUDIT-2 order NIT) a run that WAITS says its held notes (heldNotesSaid: it did not run to its end) — here,
           // BEFORE its "When you approve…" sentence, in master's order (the finally then has nothing left to say)
-          for (const t of heldNoopNotes.splice(0)) push({ role: 'outcome', text: t })
+          sayHeld()
           const rest = steps.slice(i + 1)
           if (rest.length) {
             pendingRef.current = { ...pendingRef.current, then: { steps: rest, grid: r.grid || null, working, member, voice } }
@@ -2847,7 +2852,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     if (routingV2Active()) groupFresh(idsAtStart)
     return { done: true }
     } finally {
-      if (heldNoopNotes.length && heldNotesSaid({ ranToEnd, changed: changedBoard(), fellBack })) for (const t of heldNoopNotes.splice(0)) push({ role: 'outcome', text: t })
+      if (heldNoopNotes.length && heldNotesSaid({ ranToEnd, changed: changedBoard(), fellBack })) sayHeld()
     }
   }, [host, execute, push, record, doUndo, doUndoOne, undoIds])
   runCompoundRef.current = runCompound
