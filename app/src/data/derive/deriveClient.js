@@ -68,7 +68,7 @@ export function createDeriveClient({
   const barsIds = new WeakMap()
   let nextBarsId = 1
   let rows = 0
-  const stats = { hit: 0, miss: 0, inline: 0, evicted: 0, resent: 0, delta: 0, nulls: 0, superseded: 0, aborted: 0, failed: 0, unsupported: 0 }
+  const stats = { hit: 0, miss: 0, nowHit: 0, nowBuilt: 0, inline: 0, evicted: 0, resent: 0, delta: 0, nulls: 0, superseded: 0, aborted: 0, failed: 0, unsupported: 0 }
   const idOf = (bars) => { let id = barsIds.get(bars); if (!id) { id = nextBarsId++; barsIds.set(bars, id) } return id }
 
   function file(bars, sig, frame) {
@@ -203,6 +203,21 @@ export function createDeriveClient({
     return f
   }
 
+  /**
+   * The frame of (`bars`, `recipe`) NOW: the ready one, else derived on the page at once and filed (a chart that renders
+   * never waits for the worker). null for a recipe deriveCore does not derive.
+   */
+  function frameNow(bars, recipe) {
+    if (!Array.isArray(bars) || unsupportedReason(recipe)) return null
+    const sig = recipeSig(recipe)
+    const hit = byBars.get(bars)?.get(sig)
+    if (hit) { stats.hit += 1; stats.nowHit += 1; touch(bars, sig); return hit }
+    stats.nowBuilt += 1
+    const frame = deriveFrame(barsToColumns(bars), recipe)
+    file(bars, sig, frame)
+    return frame
+  }
+
   /** The member pressed: every background job asked before now is given up (queued: dropped; posted: cancelled in the
    *  worker, which also drops any it holds from before this press). Returns the new input sequence number. */
   function noteInput() {
@@ -219,7 +234,7 @@ export function createDeriveClient({
   }
 
   return {
-    requestFrame, peekFrame, noteInput, dropBars,
+    requestFrame, peekFrame, frameNow, noteInput, dropBars,
     warm: () => { if (enabled()) lane.warm() },
     stats: () => ({ ...stats, rows, entries: order.size, lane: lane.stats() }),
     lane,

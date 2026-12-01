@@ -2031,6 +2031,7 @@ import { rangePressPlan, stallStillOurs, wholeAsDrawn } from './chart/rangeNav'
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
 import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
+import { writableRows } from '../data/derive/rowSource'
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
 import {
   useNeighborFrames, deriveSession, deriveDisplay, deriveHvc, deriveOhlcBase, deriveClose, deriveVol, deriveVolMa,
@@ -11241,7 +11242,8 @@ function StockChartBody({
       let arr = _nfRecipes ? deriveOhlcBase(__heavy.displayBars, _nfRecipes)
         : ohlcBaseOf(__heavy.displayBars, canvasTheme === 'sunrise', adjustTime)
       let owned = !_nfRecipes
-      const own = () => { if (!owned) { arr = arr.slice(); owned = true } return arr }
+      // (A1b) a row source (deriveFrames: the derive worker's frames) is copied as an overlay: a write costs one point
+      const own = () => { if (!owned) { arr = writableRows(arr); owned = true } return arr }
       // Paint the pre-market preview candle (the appended last bar) in the user's
       // chosen up/down candle color (owner ask — was a muted white). "Up" = the
       // pre-market price sits above the prior RTH close (net-change basis, what a

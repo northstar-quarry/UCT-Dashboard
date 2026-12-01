@@ -38,6 +38,7 @@ import { viewCacheTf } from '../utils/viewSession'
 import { isCurrentEnoughForPaint } from '../utils/marketSession'
 import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from '../components/chart/timeframes'
 import { columnsReadyFor, whenColumnsReady, warmColumnsFor } from '../components/chart/engine/serverCompute'
+import { framesReadyFor } from '../components/chart/deriveFrames'
 import { deviceStoreEnabled } from '../data/deviceStore/switch'
 import { deviceSource } from '../data/deviceStore/source'
 import { noteDeviceSwitch, exposeDeviceDiag, deviceDiagOn } from '../data/deviceStore/diag'
@@ -298,7 +299,10 @@ function decisionGateFor(sym, tf, sess, st, settle, need = COVER_ROWS, member = 
   const route = sameTaskRoute(sym, tf, sess, need, member)
   if (route === 'econ') return null
   if (route !== 'now') return `route:${route}`
-  return columnsReadyFor(sym, tf) ? null : 'columns'
+  if (!columnsReadyFor(sym, tf)) return 'columns'
+  // (A1b, `uct.deriveWorker`) the row's per-bar frames are ready (always true with the switch off): one frame for the
+  // whole group, from what is ready, or the round
+  return framesReadyFor(sym, tf) ? null : 'frames'
 }
 
 /** ⭐ (2026-11-21, the cold switch) START THIS CHART'S DEVICE READ for `sym` now (the key press: handoffGroups
