@@ -21604,7 +21604,8 @@ function StockChartBody({
           })}
         </div>
       )}
-      {showSkeleton && <ChartSkeleton label={_study ? 'Loading chart…' : `Loading ${sym}…`} />}
+      {/* (2026-11-30) the timeframe named: a press's loading state is never mistaken for the timeframe it left */}
+      {showSkeleton && <ChartSkeleton label={_study ? 'Loading chart…' : `Loading ${sym}${resolvedTf ? ` · ${tfWatermarkLabel(resolvedTf)}` : ''}…`} />}
       {/* ⛔ (follow-up of #3381) A PRESS PAINTED SHORT OF ITS VIEW IS NEVER A SILENT SHORT CHART. Its deep history failed, was
           shed or answered partial for now: an honest, non-busy note with the rows shown, on every host. Still coming: a host
           with the pressed timeframe's pending marker (onTfHold, ChartPane) shows that; any other host gets this note. */}

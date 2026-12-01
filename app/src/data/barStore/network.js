@@ -70,6 +70,13 @@ const JOINED = Symbol('a non-warm joiner')
 
 /** The D/W/M refresh cadence (StockChart's daily `refreshInterval`). */
 export const DAILY_POLL_MS = 300_000
+/** ⛔ (2026-11-30, a deploy's slow pod: rig 46490868788, TFSL 60m a prefetch 503 after 14.4 s, FBIN 5m a prefetch hung
+ *  9.7 s) A CHART THAT FINDS ONLY A PREFETCH IN FLIGHT FOR ITS KEY waits on it at most this long; then its own request
+ *  goes out beside it (non-warm, its own rank), so a slow pod costs the press one round trip, never the prefetch's hang. */
+export const PRESS_JOIN_DEADLINE_MS = 700
+/** A prefetch (a tail sent while no chart subscribed the key) is aborted after this long: marked timed out, so the next
+ *  ask sends again instead of joining a request that will never answer. */
+export const PREFETCH_TIMEOUT_MS = 8000
 /** Error backoff: first retry, cap. */
 export const ERROR_RETRY_MS = 1500
 export const ERROR_RETRY_MAX_MS = 30_000
@@ -1407,7 +1414,12 @@ export function createNetwork({
     // Read at failure time: the lane may have rewritten a queued warm into a non-warm request.
     // (review of #2986, F1) a window read from the lake first is no lane request until its origin fallback leaves
     // (`_windowRead` then marks this record: its url, and `warm` when it leaves with `&warm=1`)
-    const rec = { ac, kind, promise: null, url, priority, warm: !viaLake && /[?&]warm=1(?:&|$)/.test(url), followUp: null, viaLake, sent: !viaLake, wantPlain: false }
+    const rec = { ac, kind, promise: null, url, priority, warm: !viaLake && /[?&]warm=1(?:&|$)/.test(url), followUp: null, viaLake, sent: !viaLake, wantPlain: false,
+      // (2026-11-30) a tail sent while no chart subscribes the key is a PREFETCH: a chart joining it gets a deadline
+      // (`_pressJoin`), and it is aborted as timed out past PREFETCH_TIMEOUT_MS
+      // (a window's read, `fetchFn`: the lake / origin race keeps its own head start and ceilings)
+      prefetch: kind === 'tail' && !fetchFn && !(r.refs > 0), own: null, timedOut: false }
+    rec.sentAt = now()
     // ⛔ A SHED WARM IS NOT THE CHART'S ERROR. A best-effort `&warm=1` that failed while a chart
     // subscribes to the key says nothing about the chart's data: no REST_ERROR (the chart's own
     // non-warm request, queued behind it, owns the answer).
@@ -1419,7 +1431,7 @@ export function createNetwork({
           ? await fetchFn(ac?.signal ?? null, rec)
           : await request(url, { priority, signal: ac?.signal ?? null, ...(front ? { front: true } : {}) })
       } catch (e) {
-        if (_isAbort(e) || ac?.signal.aborted) return { aborted: true }
+        if (_isAbort(e) || ac?.signal.aborted) return rec.timedOut ? { aborted: true, timedOut: true } : { aborted: true }
         if (!registry.has(r.key)) return { aborted: true, evicted: true }   // (E1: never an error entry for a dropped key)
         notePressure(e?.status)   // (board pre-mount) a 429 tells speculative work to back off (serverPressure.js)
         if (quiet()) { if (fullRead) _fullReadFailed(r); return { error: true, warmShed: true, retryAfterMs: e?.retryAfterMs ?? null } }
@@ -1515,8 +1527,62 @@ export function createNetwork({
     return out
   }
 
+  /** ⛔ (2026-11-30) A chart joining a PREFETCH still in flight: it waits PRESS_JOIN_DEADLINE_MS at most, then its own
+   *  non-warm request goes out beside it (the key's side slot); whichever settles first answers the caller. One own
+   *  request per waiting period, shared by every joiner; once settled the next ask starts a new period. */
+  function _pressJoin(r, inf, priority, opts, wait = inf.promise, job = null) {
+    if (inf.own) return inf.own
+    const own = new Promise((resolve) => {
+      let done = false
+      let t = null
+      const finish = (v) => {
+        if (done) return
+        done = true
+        if (t != null) { clearTimer(t); t = null }
+        if (inf.own === own) inf.own = null
+        resolve(v)
+      }
+      let went = false
+      const goOwn = () => {
+        if (t != null) { clearTimer(t); t = null }
+        if (done || went) return
+        went = true
+        // ⛔ a prefetch out longer than PREFETCH_TIMEOUT_MS when a chart needs its key is given up (aborted, marked timed
+        // out): the chart's request takes the key's slot instead of riding beside a request that may never answer. (Not
+        // a timer of its own: a bulk warm can wait in the lane that long, and is no hang.)
+        if (r.inflight === inf && inf.prefetch && finite(inf.sentAt) && now() - inf.sentAt >= PREFETCH_TIMEOUT_MS) {
+          inf.timedOut = true
+          try { inf.ac?.abort() } catch { /* gone */ }
+          r.inflight = null
+        }
+        // the slot is free (the prefetch settled without an answer for the chart): the chart's own tail takes it
+        // a queued follow-up that has not started is replaced by this request (never both)
+        if (job && !job.started) { const at = r.queue.indexOf(job); if (at >= 0) { r.queue.splice(at, 1); try { job.resolve?.({ aborted: true }) } catch { /* its waiters ride this one */ } } }
+        const mine = r.inflight && r.inflight !== inf
+          ? r.inflight.promise
+          : (r.inflight === inf ? (r.side ? r.side.promise : _tailJob(r, priority, { ...opts, warm: false, side: true })) : _tailJob(r, priority, { ...opts, warm: false }))
+        Promise.resolve(mine).then(finish, finish)
+      }
+      // a shed warm, a timed-out or aborted prefetch is no answer for the chart: its own request at once
+      wait.then((v) => { if (v?.warmShed || v?.aborted) goOwn(); else finish(v) }, () => goOwn())
+      t = setTimer(() => { t = null; goOwn() }, PRESS_JOIN_DEADLINE_MS)
+    })
+    inf.own = own
+    return own
+  }
+
   function _tail(r, priority = r.priority, opts = {}) {
     const inf = r.inflight
+    // (2026-11-30) a chart's ask (a subscriber's, not a warm) that finds only a prefetch in flight: a deadline, then its own
+    // (a lake read keeps its own race, below: a joiner makes its origin fallback non-warm and starts it)
+    if (inf?.kind === 'tail' && inf.prefetch && !inf.viaLake && !opts.warm && r.refs > 0 && !inf.warm) {
+      const best = _best(inf.priority, priority)
+      if (best !== inf.priority) {
+        inf.priority = best
+        try { promote?.(inf.url, best) } catch { /* best-effort */ }
+      }
+      return _pressJoin(r, inf, priority, opts)
+    }
     if (inf?.kind === 'tail') {
       const best = _best(inf.priority, priority)
       // (review of #2986, F1) a window still reading the lake: a non-warm joiner makes its origin fallback non-warm
@@ -1534,9 +1600,10 @@ export function createNetwork({
         }
         // Already on the network: one non-warm tail right behind it (shared by every non-warm
         // joiner); the warm's answer, if it comes, merges first.
-        if (inf.followUp && r.queue.includes(inf.followUp.job)) { inf.followUp.job.waiters++; return inf.followUp }
+        if (inf.followUp && r.queue.includes(inf.followUp.job)) { inf.followUp.job.waiters++; return inf.prefetch && r.refs > 0 ? _pressJoin(r, inf, priority, opts, inf.followUp, inf.followUp.job) : inf.followUp }
         inf.followUp = _queueTail(r, priority, { ...opts, warm: false })
-        return inf.followUp
+        // (2026-11-30) a chart's follow-up queued behind a PREFETCHING warm already on the network: the same deadline
+        return inf.prefetch && r.refs > 0 ? _pressJoin(r, inf, priority, opts, inf.followUp, inf.followUp.job) : inf.followUp
       }
       // Joining a request still WAITING in the lane at a worse rank (a warm, then the chart
       // mounts): it is raised to the joiner's rank — the chart never waits behind the herd.
@@ -1560,7 +1627,10 @@ export function createNetwork({
     if (r.refs <= 0 || keys.get(r.key) !== r) return
     if (isHidden()) { r.paused = true; return }
     const res = await _tail(r)
-    if (r.refs <= 0 || keys.get(r.key) !== r || res?.aborted) return
+    if (r.refs <= 0 || keys.get(r.key) !== r) return
+    // (2026-11-30) a timed-out prefetch is no answer: asked again at once (its slot is free now)
+    if (res?.aborted && res.timedOut) { _schedule(r, 0); return }
+    if (res?.aborted) return
     const ms = _nextDelay(r, res)
     if (Number.isFinite(ms)) _schedule(r, ms)   // a windowed (replay) key is read once
   }
