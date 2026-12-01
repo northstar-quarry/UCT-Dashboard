@@ -158,11 +158,27 @@ def is_library(url):
     return u.rsplit('/', 1)[-1].startswith('vendor-') or '/node_modules/' in u
 
 
-def profile_causes(prof, prof_at, windows, maps, side, top=3):
+def profile_base(prof, prof_at, mark=None):
+    """performance.now() at profile.startTime. With the rig's clock mark (interactions.mjs `profMark`: the page time a busy
+    function named __rigClockMark started, right after Profiler.start), the mark's first sample fixes it to the sampling
+    interval; else the midpoint of the reads either side of Profiler.start (off by up to half their gap: 800 ms on the
+    9-chart board, 2026-12-01)."""
+    if mark is not None and prof:
+        nodes = {n['id']: n for n in prof['nodes']}
+        t = 0
+        for sid, dt in zip(prof.get('samples') or [], prof.get('timeDeltas') or []):
+            t += dt
+            nd = nodes.get(sid)
+            if nd and nd['callFrame'].get('functionName') == '__rigClockMark':
+                return mark - t / 1000.0
+    return (prof_at[0] + prof_at[1]) / 2.0 if prof_at else None
+
+
+def profile_causes(prof, prof_at, windows, maps, side, top=3, mark=None):
     """Top `top` self-time locations of the CPU profile inside the windows (page clock)."""
     if not prof or not windows or not prof_at:
         return []
-    base = (prof_at[0] + prof_at[1]) / 2.0      # performance.now() at profile.startTime
+    base = profile_base(prof, prof_at, mark)      # performance.now() at profile.startTime
     nodes = {n['id']: n for n in prof['nodes']}
     parent = {c: n['id'] for n in prof['nodes'] for c in (n.get('children') or [])}
 
@@ -292,7 +308,7 @@ def main():
         stl = collections.Counter()
         for si, wins in by_sweep.items():
             f, side, a, prof = sweeps[si]
-            for ms, fn, loc in profile_causes(prof, a.get('profAt'), wins, maps, map_side or side, top=12):
+            for ms, fn, loc in profile_causes(prof, a.get('profAt'), wins, maps, map_side or side, top=12, mark=a.get('profMark')):
                 causes[(fn, loc)] += ms
             t, by = loaf_style(a.get('loaf'), wins)
             style += t
@@ -343,7 +359,14 @@ def self_check():
     assert c and c[0][1] == '(the rig probe itself)', c
     c = profile_causes(lib_prof('https://x/assets/StockChart-abc.js'), [99.0, 101.0], [(100.5, 103.0)], Maps(None), 'B')
     assert c and c[0][1] == 'bm', c
-    print('scoreboard self-check: ok (content beats INP, interactionId siblings, < 16 default, never-correct scores its cap, gesture events, frame gap, profile windowing, a library frame under the rig probe is the rig cost)')
+    # the clock mark: a sample of __rigClockMark 5 ms into the profile, the mark's page time 1000 -> base 995, whatever the
+    # reads around Profiler.start say (their midpoint, 1500, would put the sample 500 ms late)
+    mk = {'nodes': [{'id': 1, 'callFrame': {'functionName': '(root)', 'url': '', 'lineNumber': 0, 'columnNumber': 0}, 'children': [2]},
+                    {'id': 2, 'callFrame': {'functionName': '__rigClockMark', 'url': 'rig-probe.js', 'lineNumber': 0, 'columnNumber': 0}}],
+          'startTime': 0, 'samples': [1, 2], 'timeDeltas': [4000, 1000]}
+    assert profile_base(mk, [1000.0, 2000.0], 1000.0) == 995.0, profile_base(mk, [1000.0, 2000.0], 1000.0)
+    assert profile_base(mk, [1000.0, 2000.0]) == 1500.0
+    print('scoreboard self-check: ok (content beats INP, interactionId siblings, < 16 default, never-correct scores its cap, gesture events, frame gap, profile windowing, a library frame under the rig probe is the rig cost, the clock mark fixes the profile base)')
 
 
 if __name__ == '__main__':

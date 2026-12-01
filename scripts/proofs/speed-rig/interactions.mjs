@@ -1266,6 +1266,12 @@ export async function runActs(ctx) {
     await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 1000 })
     // the profile's clock onto the page's: performance.now() either side of Profiler.start (profile.startTime is that instant)
     const profA = await run('performance.now()'); await c.send('Profiler.start'); const profB = await run('performance.now()')
+    // ⛔ (2026-12-01) THE TWO READS EITHER SIDE OF Profiler.start ARE NOT THE PROFILE'S CLOCK: on the 9-chart board they were
+    // 1.6 s apart and profiling began ~1 ms after the first (calibrated on the probe's own samples, which run only inside the
+    // graded windows), so the midpoint put every sample ~800 ms late: each FAIL row's causes were read from the 800 ms
+    // BEFORE its window. A named 25 ms busy mark now runs right after the start: the profile's first sample inside
+    // __rigClockMark is the page time it returns (scoreboard.py `profile_base`)
+    const profMark = await run('(function __rigClockMark(){const a=performance.now();while(performance.now()-a<25){}return a})()')
     const p1 = await plot('flip-chart'); const p2 = await plot('flip-chart-2')
     const rows = async () => run(`(()=>{const R=(document.querySelector('[data-board-current]')||document);return [...R.querySelectorAll('[data-watch-sym]')].filter((e)=>e.getBoundingClientRect().width>0&&!__inHidden(e)).map((e)=>{const b=e.getBoundingClientRect();return {s:e.getAttribute('data-watch-sym').toUpperCase(),x:b.x+b.width/2,y:b.y+b.height/2}})})()`)
     const cur = () => run(`window.__sc.drawn('flip-chart').sym`)
@@ -1376,7 +1382,7 @@ export async function runActs(ctx) {
     const { profile } = await c.send('Profiler.stop')
     writeFileSync(OUT.replace(/\.json$/, '') + '.score.cpuprofile', JSON.stringify(profile))
     const got = await run(`(()=>{const S=window.__sc;return {rec:S.rec,ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames,inp:S.inp}})()`)
-    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], why: scWhy, db: scDb, dbDom: scDbDom, nf: scNf, ...got })
+    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], profMark, why: scWhy, db: scDb, dbDom: scDbDom, nf: scNf, ...got })
     flush()
     // 11) CHARTS OPEN: warm reload x3, then cold x3 (IndexedDB, Cache Storage, service workers and the HTTP cache cleared;
     // cookies kept: still signed in). Each document probed from its start: the first frame on which every chart draws a
