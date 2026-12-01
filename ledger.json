@@ -29070,6 +29070,41 @@
     "MP",
     "CNR"
    ]
+  },
+  {
+   "id": "cloud/46643171058-1/ACT-score-m9h-ab",
+   "at": "2026-12-01T12:21:15+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RUN",
+    "IMOS",
+    "AFG",
+    "NMAX",
+    "ITW",
+    "DVN",
+    "MIR",
+    "BHP",
+    "CMPX",
+    "WMK",
+    "SABR",
+    "ATKR",
+    "SRZN"
+   ],
+   "reused": [
+    "RUN",
+    "IMOS",
+    "AFG",
+    "NMAX",
+    "ITW",
+    "DVN",
+    "MIR",
+    "BHP",
+    "CMPX",
+    "WMK",
+    "SABR",
+    "ATKR",
+    "SRZN"
+   ]
   }
  ]
 }
