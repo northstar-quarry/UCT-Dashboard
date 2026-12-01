@@ -1,8 +1,9 @@
 """The verbatim-grounding gate.
 
-These run against a VERBATIM excerpt of the live DIS FY26Q3 call, so the
-paraphrases below are the kind a model actually produces — a real near-miss,
-not a strawman that any substring check would catch.
+These run against a SYNTHETIC excerpt (tests/fixtures/_generate_transcript_fixtures.py)
+with the structure of a live Q&A call, so the paraphrases below are the kind a
+model actually produces — a near-miss, not a strawman that any substring check
+would catch.
 """
 import json
 import pathlib
@@ -16,10 +17,10 @@ _FIX = json.loads(
     .read_text(encoding="utf-8")
 )
 
-# Segment the real excerpt exactly as the service does.
+# Segment the excerpt exactly as the service does.
 import api.services.fmp_transcripts as ft
 SEGMENTS = ft._segment(_FIX["DIS_2026Q3_qa_excerpt"])
-BEN = "Benjamin Daniel Swinburne, C.F.A."
+BEN = "Avery Quinn Example, C.F.A."
 
 
 def _seg(speaker):
@@ -43,7 +44,7 @@ class TestLocate:
         ) is None
 
     def test_smart_quotes_and_whitespace_do_not_defeat_a_real_quote(self):
-        body = _seg("Josh D’Amaro")["content"]
+        body = _seg("Jordan D’Synthwell")["content"]
         quote = body[:80]
         mangled = quote.replace("'", "’").replace(" ", "  ").replace("-", "—")
         assert g.locate(mangled, SEGMENTS) == g.locate(quote, SEGMENTS)
@@ -85,7 +86,7 @@ class TestGroundItems:
         # Attribution is derived from where the text actually sits.
         real = _seg(BEN)["content"][:90]
         out = g.ground_items(
-            [{"topic": "x", "quote": real, "speaker": "Hugh Johnston"}], SEGMENTS)
+            [{"topic": "x", "quote": real, "speaker": "Drew Wrongname"}], SEGMENTS)
         assert out[0]["speaker"] == BEN
         assert SEGMENTS[out[0]["segment"]]["speaker"] == BEN
 
@@ -96,7 +97,7 @@ class TestGroundItems:
         assert out[0]["segment"] != 99
 
     def test_an_alternate_verbatim_field_can_be_gated(self):
-        real = _seg("Josh D’Amaro")["content"][:70]
+        real = _seg("Jordan D’Synthwell")["content"][:70]
         out = g.ground_items(
             [{"answer": real, "takeaway": "t"}, {"answer": "never said", "takeaway": "t"}],
             SEGMENTS, field="answer")

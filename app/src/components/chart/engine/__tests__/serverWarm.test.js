@@ -19,6 +19,7 @@ const {
 const {
   warmSymbols, armServerWarm, serverWarmStats, __resetServerWarm,
   ACTIVE_MAX, ACTIVE_MAX_NEAR, NEAR_MAX, BULK_HEAD, BACKLOG_MAX, QUEUE_MAX, BACKOFF_MS, YIELD_MS,
+  PRESS_NEAR, BG_PER_MIN, BG_SESSION_MAX, ASKED_TTL_MS,
 } = await import('../serverWarm')
 const { getDefinition } = await import('../nativeRegistry')
 const { setDeskHidden, __resetDeskVisibility } = await import('../../../../lib/deskVisibility')
@@ -182,10 +183,14 @@ describe('order: the rows the member is about to reach go first', () => {
     await settle()
     expect(calls.map(symOf)).toEqual(['A1', 'A2', 'A3'].slice(0, ACTIVE_MAX_NEAR))
     expect(serverWarmStats()).toMatchObject({ active: ACTIVE_MAX_NEAR, queued: 6 - ACTIVE_MAX_NEAR })
+    // (2026-12-01, the warm's budget) the rows past PRESS_NEAR are background rows: they wait for the press's own (at
+    // most ACTIVE_MAX background requests while near ones are out), then go in order
     await release(1)
-    expect(calls.map(symOf)).toEqual(['A1', 'A2', 'A3', 'A4'])
-    await release()
-    await release()
+    await settle(2000)
+    expect(calls.map(symOf)).toEqual(['A1', 'A2', 'A3'])
+    await release(); await settle(2000)
+    expect(calls.map(symOf)).toEqual(['A1', 'A2', 'A3', 'A4', 'A5'])
+    await release(); await settle(2000)
     expect(calls.map(symOf)).toEqual(['A1', 'A2', 'A3', 'A4', 'A5', 'A6'])
   })
 
@@ -227,8 +232,9 @@ describe('order: the rows the member is about to reach go first', () => {
     await settle()
     expect(calls.map(symOf)).toEqual(['B0', 'B1', 'B4'])
     expect(serverWarmStats().queued, 'B2 and B3 wait; B4 left its old place').toBe(2)
-    await release()
-    await release()
+    // (2026-12-01, the warm's budget) background rows start from an idle moment
+    await release(); await settle(2000)
+    await release(); await settle(2000)
     expect(calls.map(symOf).filter((s) => s === 'B4').length).toBe(1)
     expect(calls.length).toBe(5)
   })
@@ -255,7 +261,8 @@ describe('restraint: a list is warmed from the top, never whole, and never in fr
     const list = Array.from({ length: BULK_HEAD * 3 + 5 }, (_, i) => `L${i}`)
     warmSymbols(list, TF, { priority: true })
     await settle(2000)
-    for (let i = 0; i < 20 && calls.length < list.length; i++) await settle(50)
+    // (2026-12-01, the warm's budget) at BG_PER_MIN a minute: the whole list over a few minutes, in list order
+    for (let i = 0; i < 40 && calls.length < list.length; i++) await settle(30_000)
     expect(calls.map(symOf)).toEqual(list)
     expect(serverWarmStats()).toMatchObject({ queued: 0, remembered: 0, active: 0 })
     for (const s of list) expect(hasColumns('rsLine', s, TF, { benchmark: 'SPY' })).toBe(true)
@@ -270,6 +277,7 @@ describe('restraint: a list is warmed from the top, never whole, and never in fr
       expect(serverWarmStats().active).toBeLessThanOrEqual(ACTIVE_MAX)
       expect(pending.length).toBeLessThanOrEqual(ACTIVE_MAX)
       await release()
+      await settle(60_000 * ACTIVE_MAX / BG_PER_MIN)   // (the budget) the bucket refills the two each round needs
     }
     expect(calls.length, 'the two at the start, then two more after each of six releases').toBe(ACTIVE_MAX * 7)
   })
@@ -281,7 +289,7 @@ describe('restraint: a list is warmed from the top, never whole, and never in fr
     expect(serverWarmStats()).toMatchObject({ queued: BULK_HEAD, remembered: 100 - BULK_HEAD })
     await settle(2000)
     // drain the first BULK_HEAD rows; the queue running dry is what takes the next ones
-    for (let i = 0; i < 40 && serverWarmStats().remembered === 100 - BULK_HEAD; i++) await release()
+    for (let i = 0; i < 40 && serverWarmStats().remembered === 100 - BULK_HEAD; i++) { await release(); await settle(12_000) }
     const s = serverWarmStats()
     expect(s.remembered, 'exactly one more helping was taken').toBe(100 - 2 * BULK_HEAD)
     expect(s.queued + s.active).toBeLessThanOrEqual(BULK_HEAD)
@@ -295,10 +303,10 @@ describe('restraint: a list is warmed from the top, never whole, and never in fr
     // the first ten remembered rows get warm some other way before their turn comes
     for (let i = BULK_HEAD; i < BULK_HEAD + 10; i++) primeServerColumns('rsLine', `L${i}`, TF, { benchmark: 'SPY' }, wire(1))
     await settle(2000)
-    for (let i = 0; i < 40 && serverWarmStats().remembered === 20; i++) await release()
+    for (let i = 0; i < 40 && serverWarmStats().remembered === 20; i++) { await release(); await settle(12_000) }
     // one helping: the ten warm rows are passed over, so the ten that need warming all fit in it
     expect(serverWarmStats().remembered).toBe(0)
-    for (let i = 0; i < 20; i++) await release()
+    for (let i = 0; i < 20; i++) { await release(); await settle(12_000) }
     expect(calls.length).toBe(BULK_HEAD + 10)
     expect(calls.map(symOf).filter((x) => Number(x.slice(1)) >= BULK_HEAD && Number(x.slice(1)) < BULK_HEAD + 10)).toEqual([])
   })
@@ -554,5 +562,73 @@ describe('the pre-load steps aside for the chart on screen', () => {
     await settle(YIELD_MS * 3)
     expect(calls.map(symOf)).toEqual(['NOW', 'BBB', 'AAA'])
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+// ⛔ (2026-12-01, the owner's session on production: 182 columns-batch calls in 3 minutes, up to 5.4 s each) THE BUDGET
+describe('⛔ the warm has a budget', () => {
+  it('B1 (red first) 30 presses down a list: each press asks its next rows, the rest at BG_PER_MIN a minute', async () => {
+    arm('ok')
+    drawing([{ benchmark: 'SPY' }])
+    const list = Array.from({ length: 200 }, (_, i) => `L${i}`)
+    warmSymbols(list, TF, { visible: true })            // the list opens
+    for (let i = 0; i < 30; i++) {
+      warmSymbols(list.slice(i + 1, i + 1 + NEAR_MAX), TF, { priority: true })   // a press: the rows ahead
+      await settle(1000)                                 // one press a second
+    }
+    const nearRows = new Set(list.slice(1, 31 + PRESS_NEAR))
+    const bg = calls.map(symOf).filter((x) => !nearRows.has(x))
+    expect(bg.length, 'background requests over 30 s of scanning').toBeLessThanOrEqual(BG_PER_MIN + Math.ceil(BG_PER_MIN / 2))
+    expect(calls.length, 'requests over 30 s of scanning').toBeLessThanOrEqual(30 + PRESS_NEAR + BG_PER_MIN * 2)
+  })
+  it('B2 the page stops its background requests at BG_SESSION_MAX; a press still warms', async () => {
+    arm('ok')
+    drawing([{ benchmark: 'SPY' }])
+    for (let k = 0; k < 40; k++) {
+      drawing([{ benchmark: 'SPY' }])                   // a chart still draws it (asks not seen for a while are forgotten)
+      warmSymbols(Array.from({ length: 24 }, (_, i) => `S${k}_${i}`), TF, { visible: true })
+      await settle(5 * 60_000)
+    }
+    expect(serverWarmStats().bgSent).toBe(BG_SESSION_MAX)
+    expect(calls.length).toBe(BG_SESSION_MAX)
+    drawing([{ benchmark: 'SPY' }])
+    warmSymbols(['PRESS'], TF, { priority: true })
+    await settle()
+    expect(calls.map(symOf).at(-1)).toBe('PRESS')
+  })
+  it('B5 a background row never starts in the completion of a request: only from an idle moment', async () => {
+    arm('hold')
+    drawing([{ benchmark: 'SPY' }])
+    warmSymbols(['P0'], TF, { priority: true })
+    warmSymbols(['G0', 'G1'], TF, { visible: true })
+    await settle()
+    expect(calls.map(symOf)).toEqual(['P0'])
+    pending.shift()()
+    await settle(0)
+    expect(calls.map(symOf), 'a background row started in the completion of a press request').toEqual(['P0'])
+    await settle(2000)
+    expect(calls.map(symOf)).toEqual(['P0', 'G0', 'G1'])
+  })
+  it('B4 a press of NEAR_MAX rows ahead: only the next PRESS_NEAR are near; the rest are background rows', async () => {
+    arm('hold')
+    drawing([{ benchmark: 'SPY' }])
+    warmSymbols(Array.from({ length: NEAR_MAX }, (_, i) => `N${i}`), TF, { priority: true })
+    await settle()
+    expect(calls.length).toBe(PRESS_NEAR)
+    expect(serverWarmStats()).toMatchObject({ near: 0, queued: NEAR_MAX - PRESS_NEAR })
+  })
+  it('B3 a background row asked once is not asked again within ASKED_TTL_MS, even when nothing landed', async () => {
+    __setServerBatchFetcherForTests((url) => { calls.push(url); return Promise.resolve({ results: asksOf(url).map(() => ({ status: 404 })) }) })
+    drawing([{ benchmark: 'SPY' }])
+    warmSymbols(['X1', 'X2'], TF, { visible: true })
+    await settle(60_000)
+    expect(calls.length).toBe(2)
+    warmSymbols(['X1', 'X2'], TF, { visible: true })
+    await settle(60_000)
+    expect(calls.length, 'the same rows were asked again at once').toBe(2)
+    await settle(ASKED_TTL_MS)
+    warmSymbols(['X1', 'X2'], TF, { visible: true })
+    await settle(60_000)
+    expect(calls.length).toBe(4)
   })
 })

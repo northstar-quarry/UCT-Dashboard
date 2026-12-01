@@ -865,6 +865,12 @@ class _LeaderHandler(BaseHTTPRequestHandler):
         if path == "/internal/live-settle/stop":
             # bars_api_main's route in a FOLLOWER forwards here: the settle is the LEADER's (review of #3535, S1)
             return self._reply(200, bars_live_store.settle_stop())
+        if path == "/internal/live-settle/run":
+            # bars_api_main's route in a FOLLOWER forwards here: the settle is the LEADER's
+            from urllib.parse import parse_qs, urlsplit
+            day = (parse_qs(urlsplit(self.path).query).get("day") or [""])[0]
+            code, out = bars_live_store.settle_run_day(day)
+            return self._reply(code, out)
         if path in ("/internal/reseal-backfill/start", "/internal/reseal-backfill/stop",
                     "/internal/reseal-backfill/plan-reconcile"):
             from urllib.parse import parse_qs, urlsplit
@@ -887,8 +893,11 @@ class _LeaderHandler(BaseHTTPRequestHandler):
                 limit = int((q.get("limit") or ["0"])[0])
             except ValueError:
                 return self._reply(400, {"detail": "bad limit"})
-            fn = split_repair_sweep.start_plan if path.endswith("/plan") else split_repair_sweep.start
-            return self._reply(200, fn(syms or None, limit if limit > 0 else None))
+            if path.endswith("/plan"):
+                return self._reply(200, split_repair_sweep.start_plan(syms or None, limit if limit > 0 else None))
+            digs = [s.strip() for s in (q.get("digests") or [""])[0].split(",") if s.strip()]
+            return self._reply(200, split_repair_sweep.start(syms or None, limit if limit > 0 else None,
+                                                             digests=digs or None))
         if path in ("/internal/split-heal/plan", "/internal/split-heal/start"):
             from urllib.parse import parse_qs, urlsplit
             from api.services import split_heal_driver

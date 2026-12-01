@@ -766,6 +766,11 @@ def _has_quarterly(payload: dict) -> bool:
     return bool(payload.get("quarters") or payload.get("estimates"))
 
 
+from api.services.bounded_refresh import BoundedRefresh as _BoundedRefresh  # noqa: E402
+#: The stale-serve rebuilds: 2 workers per process, one pending per symbol, at most 64 pending.
+_REFRESH_LANE = _BoundedRefresh("earn-refresh", workers=2, max_pending=64)
+
+
 def _schedule_refresh(sym: str) -> None:
     with _lock:
         if sym in _refreshing:
@@ -785,7 +790,11 @@ def _schedule_refresh(sym: str) -> None:
             with _lock:
                 _refreshing.discard(sym)
 
-    threading.Thread(target=_run, name=f"earn-refresh-{sym}", daemon=True).start()
+    # ⭐ (2026-12-01) On the bounded lane (api/services/bounded_refresh.py), never a thread per symbol: a full lane
+    # drops the kick and frees the key, so the next stale read asks again.
+    if not _REFRESH_LANE.kick(sym, _run):
+        with _lock:
+            _refreshing.discard(sym)
 
 
 def get_earnings(ticker: str) -> dict:

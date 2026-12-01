@@ -37,6 +37,7 @@ import { LIVE1M_PREFIX, handleLive1m } from "./live1m.js";
 import { SEED_PREFIX_PATH, handleSeed } from "./seed.js";
 import { isStreamPath, handleStream } from "./stream.js";
 import { isBarsHistoryPath, handleBarsHistory } from "./bars_history.js";
+import { referenceRouteOf, handleReference } from "./reference.js";
 import { BARS_TIER_ORIGIN, readTail, TIER_FAILED, TIER_SHED_HEADER, isDeliberateTierShed, tierAuthHeaders,
          TIER_ORIGIN_HEADER } from "./tail.js";
 
@@ -438,6 +439,24 @@ export default {
           if (kept === null) h.delete("cookie"); else h.set("cookie", kept);
           h.delete(SERVICE_HEADER);
         },
+      });
+    }
+    // The per-symbol reference reads (reference.js, 2026-12-01): an entitled member's read is answered from the
+    // shared cache when the origin marked a complete answer keepable; everything else is the origin's, uncached.
+    // A path reaches this Worker only once its Cloudflare route exists (README, owner step).
+    if (referenceRouteOf(url.pathname)) {
+      return handleReference(request, {
+        classify: async (req) => {
+          const cls = await classifyRequest(req, env && env.CHART_EDGE_SECRET);
+          return cls === VALID || cls === SERVICE_VALID ? "entitled" : "not-entitled";
+        },
+        strip: (h) => {
+          const kept = stripEdgeCookie(h.get("cookie"));
+          if (kept === null) h.delete("cookie"); else h.set("cookie", kept);
+          h.delete(SERVICE_HEADER);
+        },
+        cache: typeof caches !== "undefined" ? caches.default : null,
+        waitUntil: ctx && ctx.waitUntil ? (p) => ctx.waitUntil(p) : null,
       });
     }
     const m = url.pathname.match(/^\/api\/bars(?:-history)?\/([^\/?#]+)/);

@@ -915,6 +915,9 @@ def _fetch_bars_for_tf(sym: str, tf: str, count: int = 400) -> list[dict]:
     job SILENTLY. `test_the_sweep_still_imports_the_two_router_symbols_it_needs`
     asserts that import, and this function is deliberately additive.
     """
+    if rs_provider.in_peek():
+        # (2026-12-01) belt and braces: a follower in peek mode never reads bars (it would be computing).
+        raise rs_provider.PeekMiss(f"bars {sym} {tf}")
     rows = _bars_rows_shared(sym.upper(), registry_defs.store_tf(tf), int(count))
     out = []
     for r in rows:
@@ -1103,6 +1106,51 @@ def rs_benchmark_themes(_user: dict = Depends(require_paid)):
 
 
 @router.get("/columns")
+async def server_columns_route(
+    response: Response,
+    defId: str = Query(..., description="a server-lane definition id"),
+    sym: str = Query(...),
+    tf: str = Query("D"),
+    inputs: str = Query("", description="JSON object of instance inputs"),
+    _user: dict = Depends(require_paid),
+):
+    """`server_columns` on the `signature` thread lane (api/services/route_lanes.py), never the shared default pool.
+
+    ⭐ (2026-12-01) The chart warms the RS columns of every symbol set the board warms (serverWarm.warmSymbols), about
+    100 batches a minute for one member with a few lists open (the owner's session: 182 in three minutes), and a cold
+    ask computes on the leader. On the default pool those held the tokens every other sync route needs."""
+    from api.services import route_lanes, web_roles
+    if web_roles.is_follower():
+        body = await route_lanes.run("signature", server_columns_follower, response, defId=defId, sym=sym, tf=tf,
+                                     inputs=inputs, _user=_user)
+        if body is route_lanes.HAND_OFF:
+            from api.services import web_follower_proxy
+            return web_follower_proxy.hand_off_response()
+        return body
+    return await route_lanes.run("signature", server_columns, response, defId=defId, sym=sym, tf=tf, inputs=inputs,
+                                 _user=_user)
+
+
+#: The definitions a FOLLOWER may answer: the RS family, whose every provider reads through `rs_provider._rs_kept`
+#: (memory, then the shared `rs_store`) before computing. Any other tenant (dark pool, GEX, flow breakout) is the
+#: leader's: its caches are per process.
+def _peekable_defs() -> set:
+    return {"rsLine", *RS_SPLIT_PROVIDERS}
+
+
+def server_columns_follower(response: Response, defId: str, sym: str, tf: str = "D", inputs: str = "",
+                            _user: dict = None):
+    """The follower's `/columns`: an ALREADY BUILT RS answer only (peek mode); anything else is the leader's."""
+    from api.services import route_lanes
+    if defId not in _peekable_defs():
+        return route_lanes.HAND_OFF
+    try:
+        with rs_provider.peek_only():
+            return server_columns(response, defId=defId, sym=sym, tf=tf, inputs=inputs, _user=_user)
+    except rs_provider.PeekMiss:
+        return route_lanes.HAND_OFF
+
+
 def server_columns(
     response: Response,
     defId: str = Query(..., description="a server-lane definition id"),
@@ -1211,6 +1259,48 @@ COLUMNS_BATCH_MAX_ASKS = 16
 
 
 @router.get("/columns-batch")
+async def server_columns_batch_route(
+    response: Response,
+    sym: str = Query(...),
+    tf: str = Query("D"),
+    asks: str = Query("", description="JSON list of {defId, inputs}: the definitions wanted for this symbol"),
+    _user: dict = Depends(require_paid),
+):
+    """`server_columns_batch` on the `signature` thread lane (see `server_columns_route`)."""
+    from api.services import route_lanes, web_roles
+    if web_roles.is_follower():
+        body = await route_lanes.run("signature", server_columns_batch_follower, response, sym=sym, tf=tf, asks=asks,
+                                     _user=_user)
+        if body is route_lanes.HAND_OFF:
+            from api.services import web_follower_proxy
+            return web_follower_proxy.hand_off_response()
+        return body
+    return await route_lanes.run("signature", server_columns_batch, response, sym=sym, tf=tf, asks=asks, _user=_user)
+
+
+def server_columns_batch_follower(response: Response, sym: str, tf: str = "D", asks: str = "", _user: dict = None):
+    """The follower's `/columns-batch`: answered only when EVERY ask is an already built RS answer (peek mode). One
+    miss, one non-RS ask, or a request the leader would refuse hands the WHOLE batch to the leader: a follower never
+    answers a partial or stale set."""
+    from api.services import route_lanes
+    try:
+        wanted = json.loads(asks) if asks else []
+    except (TypeError, ValueError):
+        return route_lanes.HAND_OFF
+    if (not isinstance(wanted, list) or not wanted or len(wanted) > COLUMNS_BATCH_MAX_ASKS
+            or any(not isinstance(a, dict) or a.get("defId") not in _peekable_defs() for a in wanted)):
+        return route_lanes.HAND_OFF
+    try:
+        with rs_provider.peek_only():
+            out = server_columns_batch(response, sym=sym, tf=tf, asks=asks, _user=_user)
+    except rs_provider.PeekMiss:
+        return route_lanes.HAND_OFF
+    body = json.loads(out.body) if hasattr(out, "body") else out
+    if any(r.get("status") != 200 for r in (body.get("results") or [])):
+        return route_lanes.HAND_OFF            # a refusal is answered by the leader, as the single process would
+    return out
+
+
 def server_columns_batch(
     response: Response,
     sym: str = Query(...),

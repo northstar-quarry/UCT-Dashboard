@@ -385,6 +385,36 @@ export function availableCapabilities(ctx = {}) {
   })
 }
 
+// ⭐ OUTSIDE-BUDGET DOMAINS (Research S4-3; owner decision 11-30 "research option B on planner v1"). Planner v1 packs its
+// routed request under a per-request budget (routing.js routeManifest, MANIFEST_CONTRACT.routingThreshold); an ungrouped
+// capability INSIDE that budget takes a slot on every request (measured: study.catalog + study.run inside it cut a group
+// on 88 of 1344 corpus turns). So these domains are NEVER in v1's budgeted pool: v1 routes the pool first, then APPENDS
+// them after the selection (withOutsideBudget), and only while their armed-admin gate is on (study: /config `study`, a
+// listed admin, capabilities/study.js studyArmed). Gate off: v1's manifest and request are exactly the pool's routing,
+// byte for byte. Keyed on the capability's DOMAIN, never a name list, so a future study.* is outside the budget by
+// construction. Planner v2 sends the whole manifest (steps.js) and lists them under its `history` domain tool.
+// Rail: qa/capabilityRegression/plannerV1StudyOutsideBudget.test.jsx.
+export const OUTSIDE_BUDGET_DOMAINS = Object.freeze(['study'])
+export const isOutsideBudget = (c) => OUTSIDE_BUDGET_DOMAINS.includes(c?.domain)
+/**
+ * Planner v1's manifest, split: `pool` — what v1's routing packs under its budget (never an outside-budget domain) — and
+ * `extras` — the outside-budget capabilities, appended after the routing; [] unless `armed` is exactly true.
+ */
+export function plannerV1Manifest(manifest, { armed = false } = {}) {
+  const all = manifest || []
+  return { pool: all.filter(c => !isOutsideBudget(c)), extras: armed === true ? all.filter(isOutsideBudget) : [] }
+}
+/**
+ * After v1's budgeted selection: `extras` go at the END of the routed manifest (the routing object is unchanged: they
+ * belong to no group). They never take a slot: when appending them would take the request past the server's per-request
+ * `limit`, they are left out of THIS request whole (nothing else is ever dropped for them).
+ */
+export function withOutsideBudget(routed, extras, limit = MANIFEST_CONTRACT.limits.maxCapabilities) {
+  if (!extras?.length || !Array.isArray(routed?.manifest)) return routed
+  if (routed.manifest.length + extras.length > limit) return routed
+  return { ...routed, manifest: [...routed.manifest, ...extras] }
+}
+
 /** The model-facing manifest: metadata only, no code. */
 export function manifestFor(ctx = {}) {
   return availableCapabilities(ctx).map(c => ({

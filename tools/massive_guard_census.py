@@ -72,6 +72,13 @@ QUARANTINE: dict[str, str] = {
     "api/services/trade_conditions.py": "not part of this build's approved narrow slice",
     "api/services/watchlist_prebuilt_refresh.py": "not part of this build's approved narrow slice",
     "api/ticker_types.py": "not part of this build's approved narrow slice",
+    # 2026-12-01 (the census had been red on master since these landed; recorded, not silently skipped):
+    "api/services/options_universe_log.py": "the nightly options-universe log (2026-10-02, DARK behind "
+                                            "OPTIONS_UNIVERSE_LOG_ENABLED) pages Massive's options snapshot "
+                                            "itself (`BASE`); a capability the adapter has no typed method for",
+    "api/services/ticker_logos.py": "NOT a call site it builds: `_MASSIVE_BRANDING_HOSTS` is the host allowlist "
+                                    "that decides whether the API key may be added to a branding URL Massive's "
+                                    "ticker details returned (licensed-first pass 2, 2026-11-28)",
 }
 
 
