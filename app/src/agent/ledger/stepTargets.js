@@ -57,14 +57,15 @@ export function groundSpan(span, ctx = {}) {
     if (sel && pointsAtClick(text) && !wordsNameASet(text)) return [ref('chart', sel, 'click')]
     // (criterion F, 11-30) "…on the other chart" / "…to my other chart" names the chart that is NOT the one the request is anchored on — the
     // click, else the chart of the step right before it, else the conversation's subject. It is never that anchor: a pronoun in the
-    // same words ("put IT on the other chart too") is the thing moved, not the chart. Exactly one other chart → that chart; else
-    // unresolved (S8 ii: never judged), never the anchor.
+    // same words ("put IT on the other chart too") is the thing moved, not the chart. Exactly one other chart → that chart; otherwise
+    // the existing chain decides (AUDIT R2: never unresolved here — an unjudged write would loosen the wrong-chart check).
     if (OTHER_CHART.test(text) && !wordsNameASet(text)) {
       const prev = [...(ctx.before?.entries?.() || [])].pop()
       const prevOne = prev ? prev[1].filter(t => t.ref && t.method !== 'unresolved') : []
       const anchor = sel || (prevOne.length === 1 ? prevOne[0].ref : null) || (ctx.subject && live.some(c => c.ref === ctx.subject) ? ctx.subject : null)
       const others = anchor ? live.filter(c => c.ref !== anchor) : []
-      return others.length === 1 ? [ref('chart', others[0].ref, 'named')] : [ref('chart', null, 'unresolved')]
+      if (others.length === 1) return [ref('chart', others[0].ref, 'named')]
+      // (AUDIT R2) no anchor, or 2+ other charts: NOT unresolved (never judged) — the chain below, as before this rule
     }
     const anaphor = ANAPHOR.test(text)
     if (anaphor) {

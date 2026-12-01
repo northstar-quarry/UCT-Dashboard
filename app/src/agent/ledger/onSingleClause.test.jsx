@@ -110,6 +110,42 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('criterion F · `on` keeps a simp
     expect(m.st.defs.size).toBe(1)
   }, 90000)
 
+  // (AUDIT R2) FOUR charts: "the other chart" names no one chart, so the check judges the plan's pick as before the rule — a
+  // card (or a question), never a copy written onto a chart the words did not settle
+  it('(b) R2: "put it on the other chart too" on a board of FOUR under `on`: card or ask — nothing copied unchecked', async () => {
+    const it0 = intent('indicator.followup-other-chart')
+    const before = it0.before.map(s => ({ ...s, expect: undefined }))
+    fresh('on')
+    const m = await replay({ board: 'AUTHOR_FOUR', seed: it0.seed, kinds: it0.kinds, steps: [...before, { say: 'put it on the other chart too', model: it0.model }] }, 'R2 four')
+    const own = (i) => m.p.instancesOn(m.board, chartsOf(m.board)[i]?.id).filter(x => /^u_/.test(String(x.defId))).length
+    expect(own(0), 'the indicator is on the chart it was made on').toBe(1)
+    expect([1, 2, 3].map(own), 'no other chart got a copy').toEqual([0, 0, 0])
+    expect(proposalsNow().length + pushes('question'), 'a card or a question instead').toBeGreaterThan(0)
+  }, 90000)
+
+  // (AUDIT R1 · Mi) ONE clause, NOTHING changes: the held notes are what the member is told — never silence
+  it('(ii) "put NVDA on the weekly" when NVDA is ALREADY weekly, under `on`: the member is told nothing changed', async () => {
+    fresh('on')
+    const m = await replay({ board: 'ONE', steps: [{ say: 'switch to weekly' }, { say: 'put NVDA on the weekly' }] }, 'Mi')
+    const said = transcriptText().split('put NVDA on the weekly').at(-1)
+    expect(said).toMatch(/Nothing to change/)
+    expect(said).toMatch(/Already showing NVDA/)
+    expect(said).toMatch(/Already Weekly/)
+    expect(blocks()).toHaveLength(0)
+    expect(chartsOf(m.board).map(w => m.h.charts.read(w.id)?.tf)).toEqual(['W'])
+  }, 60000)
+
+  // (AUDIT R3) TWO typed clauses NLM-1 reads as steps, one of them already so: its note is SAID (the block's "Done:" line alone
+  // would never say the clause was already so) — the hold is for one typed clause only
+  it('(ii) "put NVDA on the weekly; add rsi" when NVDA is already weekly, under `on`: "Nothing to change" is said, and the block', async () => {
+    fresh('on')
+    const m = await replay({ board: 'ONE', steps: [{ say: 'switch to weekly' }, { say: 'put NVDA on the weekly; add rsi' }] }, 'R3')
+    const said = transcriptText().split('put NVDA on the weekly; add rsi').at(-1)
+    expect(said).toMatch(/Nothing to change/)
+    expect(blocks()).toHaveLength(1)
+    expect(m.p.brief(m.board, chartsOf(m.board)[0].id)).toContain('rsi(14)')
+  }, 60000)
+
 // ── (b) the grounding itself: "…on / to the other chart" is the chart that is NOT the anchor — never the anchor a pronoun names ──
 describe('criterion F · groundSpan: "the other chart" as a destination', () => {
   const live = [{ ref: 'c1', symbol: 'QQQ' }, { ref: 'c2', symbol: 'SPY' }]
@@ -131,10 +167,23 @@ describe('criterion F · groundSpan: "the other chart" as a destination', () => 
     const before = new Map([['s1', [{ kind: 'chart', ref: 'c2', method: 'named' }]]])
     expect(g('put it on the other chart too', { subject: 'c1', before })).toEqual([['c1', 'named']])
   })
-  it('no anchor, or more than one other chart → unresolved (never judged, never the anchor)', () => {
-    expect(g('put it on the other chart too')).toEqual([[null, 'unresolved']])
+  // (AUDIT R2) when "the other chart" does not narrow to ONE chart, the rule steps aside: the chain it sat in front of decides,
+  // exactly as before it — never `unresolved` (an unjudged write would loosen the wrong-chart check)
+  it('2+ other charts → the existing chain (the pronoun\'s subject), so a write elsewhere is still judged (T1 card)', () => {
     const three = [...live, { ref: 'c3', symbol: 'NVDA' }]
-    expect(groundSpan({ start: 0, end: 29 }, { message: 'put it on the other chart too', live: three, subject: 'c1' }).map(t => [t.ref, t.method])).toEqual([[null, 'unresolved']])
+    const msg = 'put it on the other chart too'
+    expect(groundSpan({ start: 0, end: msg.length }, { message: msg, live: three, subject: 'c1' }).map(t => [t.ref, t.method])).toEqual([['c1', 'pronoun']])
+    const writtenOf = (ops) => new Set(ops.map(o => o.target))
+    const res = checkSteps([{ id: 's1', span: { start: 0, end: msg.length }, spanSource: 'whole', ops: [{ action: 'x', target: 'c3' }] }], { message: msg, live: three, subject: 'c1' }, { writtenOf })
+    expect(res.hits.T1).toBe('card')
+  })
+  it('no anchor → the existing chain (here: the member\'s pick on UCT\'s question), and a write elsewhere is a T1 card', () => {
+    const msg = 'put it on the other chart too'
+    expect(g(msg, { pickedRefs: ['c2'] })).toEqual([['c2', 'answer']])
+    expect(g(msg)).toEqual([[null, 'unresolved']])            // two charts, nothing to anchor on, no pick: as before this rule
+    const writtenOf = (ops) => new Set(ops.map(o => o.target))
+    const res = checkSteps([{ id: 's1', span: { start: 0, end: msg.length }, spanSource: 'whole', ops: [{ action: 'x', target: 'c1' }] }], { message: msg, live, pickedRefs: ['c2'] }, { writtenOf })
+    expect(res.hits.T1).toBe('card')
   })
   it('a SOURCE ("look like the other chart") and "the other one" are not this rule: the pronoun keeps the subject', () => {
     expect(g('make it look like the other chart', { subject: 'c1' })).toEqual([['c1', 'pronoun']])

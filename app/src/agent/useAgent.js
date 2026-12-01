@@ -62,7 +62,7 @@ import './ledger/targetCheck'
 import './ledger/items'
 import { inheritStep } from './ledger/inherit'
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
-import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, withStepParents } from './ledger/accountingRun.js'
+import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, withStepParents } from './ledger/accountingRun.js'
 import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -917,7 +917,6 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   const saidRef = useRef('')                // the member's words this turn (how much an answer shows)
   const memoryRef = useRef(null)            // GATE C session memory (agent/memory.js) — this chat only
   const tapRef = useRef(null)               // ⭐ PHASE 2: outcome kinds recorded while one step of a multi-step request runs
-  const noopHoldRef = useRef(null)          // (criterion F) under `on`: a whole NLM-1 reading's "Nothing to change" notes, held (runCompound)
   const undoAfterRef = useRef(null)         // hotfix 2026-11-03: a model plan "change …, then undo it" — the Undo waits for the change
   const undoneFirstRef = useRef(false)      // review F3: a planned Undo ran FIRST this turn — a later "didn't change anything" isn't true
   const createdRef = useRef(null)           // review #771: { turn, refs } — the charts the latest committing request created
@@ -1244,7 +1243,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const timeout = new Promise((resolve) => { t = setTimeout(() => resolve(false), NAME_SEARCH_MS) })
     try { return await Promise.race([lookup, timeout]) } finally { clearTimeout(t) }
   }
-  const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false }) => {
+  const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false, holdNoop = null }) => {
     L().onPath(path, opsIn)
     // A follow-up step's refusal says what the earlier steps already did (`note`). `lead` (OWNER
     // 2026-10-12): the held receipt of the step before it (a Save) — said in THIS step's message,
@@ -1677,7 +1676,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     }
     if (!plan.changed) {
       const text = plan.noops.length ? `Nothing to change — ${plan.noops.join(' · ')}.` : 'Nothing to change.'
-      if (Array.isArray(noopHoldRef.current)) noopHoldRef.current.push(text)                           // (criterion F) held by runCompound
+      // (criterion F) held by runCompound: only when THIS call changed nothing and nothing deferred runs after it
+      if (Array.isArray(holdNoop) && !deferred.length) holdNoop.push(text)
       else push({ role: 'outcome', text })
       record({ member, outcome: text, outcomeData: { kind: 'noop', actions }, telemetry: { path, disposition: 'apply', actions, voice } })
       if (deferred.length) return { followUps: landDeferred(deferred, {}, {}, suggested === 'approved') }
@@ -1803,7 +1803,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   }, [host, push, patchItem, record, capCtx, withdrawPending])
 
   // Every execution is traced (agent/trace.js): phase timestamps, memory only.
-  const execute = useCallback(async (opsIn, { path, mode: suggested, member, voice, chosen = false, approval = null, card = null, onTarget = null, binding = null, subset = false, noDuplicates = null, more = false, words = null, proposedWords = null, copyResolved = false }) => {
+  const execute = useCallback(async (opsIn, { path, mode: suggested, member, voice, chosen = false, approval = null, card = null, onTarget = null, binding = null, subset = false, noDuplicates = null, more = false, words = null, proposedWords = null, copyResolved = false, holdNoop = null }) => {
     L().tag(opsIn, null)
     L().onPath(path, opsIn)
     // ⛔ #988 (AUDIT GO): the words the excluded-chart gate reads — an approved card carries the words it was PROPOSED
@@ -2006,7 +2006,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const idsBefore = undoRef.current.map(e => e.id)
     let out
     try {
-      out = await executeInner(opsIn, { path, mode: suggested, member, voice, approval, card, onTarget, binding, subset, more, afterCommit: gridMode ? watchGridSync(opsIn, host) : null })
+      out = await executeInner(opsIn, { path, mode: suggested, member, voice, approval, card, onTarget, binding, subset, more, holdNoop, afterCommit: gridMode ? watchGridSync(opsIn, host) : null })
     } finally { traceEnd('done') }
     // ⭐ MISSION 3: an add + change-existing request, run as its parts in the member's order — each part the SAME
     // executeInner (planning, protection, policy, board check, commit, persistence, receipt and its own Undo entry). A part
@@ -2733,10 +2733,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       record({ member, outcome: text, outcomeData: { kind: 'compound-takeback-failed', left: left.length, of: fresh.length }, telemetry: { path: 'fast', refused: true, voice } })
       return { done: true, takebackFailed: true }
     }
-    // (criterion F, owner 11-30) under `on`, in an NLM-1 reading of the member's words a step that changes nothing is an implied
+    // (criterion F, owner 11-30) under `on`, in an NLM-1 reading of ONE typed clause a step that changes nothing is an implied
     // part ("put NVDA" of "put NVDA on the weekly" while NVDA is showing): its "Nothing to change" note is held, and said only
-    // when no step of the reading changed anything, or the run stops or waits (then it is said, as on master). Off / shadow: as before.
-    const holdNoops = whole && !aggregateSaid(ledgerOwner.current)
+    // when no step of the reading changed anything, or the run stops or waits (then it is said, as on master). A reading of TWO or
+    // more typed clauses says every note (AUDIT R3: the block's "Done:" line never says a clause was already so). Off / shadow: as before.
+    const holdNoops = whole && oneClauseWords(saidRef.current) && !aggregateSaid(ledgerOwner.current)
     const heldNoopNotes = []
     let changedAny = false
     const sayHeldNoops = () => { for (const t of heldNoopNotes.splice(0)) push({ role: 'outcome', text: t }) }
@@ -2790,11 +2791,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       lastActionsRef.current = r.ops.map(o => o.action)
       const kinds = []
       tapRef.current = kinds
-      const heldAt = heldNoopNotes.length
-      if (holdNoops) noopHoldRef.current = heldNoopNotes
-      try { await execute(r.ops, { path: 'fast', mode: 'apply', member, voice, noDuplicates: true }) } finally { tapRef.current = null; noopHoldRef.current = null }
-      // (criterion F) only a step that changed NOTHING is an implied part: a step that changed something says its notes now
-      if (kinds.includes('applied')) for (const t of heldNoopNotes.splice(heldAt)) push({ role: 'outcome', text: t })
+      // (criterion F) the step's OWN execute holds its note only when that call changed nothing (no follow-up runs after it)
+      try { await execute(r.ops, { path: 'fast', mode: 'apply', member, voice, noDuplicates: true, holdNoop: holdNoops ? heldNoopNotes : null }) } finally { tapRef.current = null }
       const landed = kinds.includes('applied') || kinds.includes('noop')
       const off = kinds.filter(k => k !== 'applied' && k !== 'noop')
       if (!landed || off.length) {

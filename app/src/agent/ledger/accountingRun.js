@@ -202,14 +202,16 @@ function accountingNow(row0) {
   const row = { ...row0, remainder: [...(row0.remainder || []), ...side.remainder] }
   const w = _wordsOf(row0.id) ?? undefined
   // (criterion F) the typed words of ONE clause: an NLM-1 reading of them into several steps is one part of the request
-  const oneClause = typeof w === 'string' && w.trim() ? (() => { try { return segmentSpans(w).length <= 1 } catch { return false } })() : false
-  const block = accountingBlock(row, w, { oneClause })
+  const block = accountingBlock(row, w, { oneClause: oneClauseWords(w) })
   if (!block) { side.view = { shown: false }; return null }
   const view = accountingView(block, w ?? null, row, labelsFor(row, side), side.reasons)
   side.view = { shown: true, final: block.final, counts: block.counts, templates: block.lines.map(l => l.template), remainder: block.remainder.length, text: view.text }
   if (!enforcingRow(row0)) return block
   return { ...block, item: { role: 'accounting', text: view.text, summary: view.summary, lines: view.lines } }
 }
+
+/** (criterion F) the member's typed words are ONE clause (stepTargets.segmentSpans: compound.js's cuts where a clause starts). */
+export const oneClauseWords = (w) => (typeof w === 'string' && w.trim() ? (() => { try { return segmentSpans(w).length <= 1 } catch { return false } })() : false)
 
 /** Under `on`, the accounting block replaces the loops' aggregate sentences; off and shadow, they are said as on master. */
 export const aggregateSaid = (owner) => { try { const L = ledgerOf(owner); return !(L.rowId() && L.mode === 'on') } catch { return true } }
