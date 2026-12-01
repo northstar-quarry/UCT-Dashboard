@@ -95,7 +95,7 @@ const PARAM_VALUE_RE = /^[A-Za-z0-9._:-]{0,40}$/;
 // ...and the copy's own markers, so an origin answer can never carry (spoof) them past the gateway's checks.
 const DROP_HEADERS = ["set-cookie", "cache-control", "pragma", "content-length", "content-encoding",
   "transfer-encoding", "connection", "x-railway-request-id", "x-railway-edge", "x-hikari-trace", "vary",
-  "x-tail-pass", "x-tail-filled", "x-tail-ttl", "x-tail-tier-failed", "x-tail-age-ms"];
+  "x-tail-pass", "x-tail-filled", "x-tail-ttl", "x-tail-tier-failed", "x-tail-age-ms", "x-tail-tier-ms"];
 
 /** The copy's TTL and canonical path for a request, or null when the request is not cacheable. */
 export function tailCachePlan(url, method = "GET", { internal = false } = {}) {
@@ -161,6 +161,7 @@ export async function serveTail(request, env, { fetchImpl = fetch, now = () => D
   if (!plan) return pass(404, { "content-type": "application/json" }, '{"error":"not_cacheable"}');
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
+  const tierT0 = now();
   let r;
   try {
     r = await fetchImpl(BARS_TIER_ORIGIN + plan.path, {
@@ -191,6 +192,9 @@ export async function serveTail(request, env, { fetchImpl = fetch, now = () => D
     : `public, max-age=${plan.ttl}`);
   h.set("x-tail-filled", String(now()));
   h.set("x-tail-ttl", String(plan.ttl));
+  // ⭐ (2026-12-01) how long THIS fill's tier read took, kept with the copy: with the gateway's own `x-tail-entry-ms`
+  // it says whether a slow fill was the tier or the hop to where the copy is filled.
+  h.set("x-tail-tier-ms", String(Math.max(0, now() - tierT0)));
   return new Response(text, { status: 200, headers: h });
 }
 
@@ -217,6 +221,7 @@ export async function readTail(url, { env, ctx, entitled, breakerOpen = false, n
   } catch (_e) {
     return null;
   }
+  const entryMs = Math.max(0, now() - t0);
   const drop = async (out = null) => { try { await r.body?.cancel(); } catch (_e) { /* nothing to release */ } return out; };
   if (r.headers.get("x-tail-tier-failed") === "1") return drop(TIER_FAILED);
   const passed = r.headers.get("x-tail-pass") === "1";
@@ -233,8 +238,14 @@ export async function readTail(url, { env, ctx, entitled, breakerOpen = false, n
   if (passed) {
     h.set("x-bars-edge", "tier");
   } else {
-    h.set("x-bars-edge", filled < t0 ? "tail-cache" : "tail-fill");
+    const edge = filled < t0 ? "tail-cache" : "tail-fill";
+    h.set("x-bars-edge", edge);
     h.set("x-tail-age-ms", String(Math.max(0, t0 - filled)));
+    // ⭐ (2026-12-01) the shared copy's answer time here, and (a fill) the tier's part of it, also as Server-Timing
+    h.set("x-tail-entry-ms", String(entryMs));
+    const tierMs = edge === "tail-fill" ? r.headers.get("x-tail-tier-ms") : null;
+    const st = `edge-tail;desc="${edge}";dur=${entryMs}` + (tierMs != null ? `, edge-tier;dur=${tierMs}` : "");
+    h.set("server-timing", h.get("server-timing") ? `${st}, ${h.get("server-timing")}` : st);
   }
   return new Response(r.body, { status: r.status, headers: h });
 }

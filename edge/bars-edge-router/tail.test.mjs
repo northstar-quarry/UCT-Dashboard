@@ -320,3 +320,31 @@ test("⛔ while the tier breaker is open a warm=1 prefetch is shed 503 (no origi
   assert.equal(warm.res.status, 200, "breaker closed: the prefetch goes through");
   assert.equal(warm.origins.length, 1);
 });
+
+// 2026-12-01: member fills of AAPL 5m / NVDA D took 260-420 ms against 140-190 ms for TTEK 5m / GHC D, with the tier's
+// own Server-Timing at 3-10 ms for both. 60 cold keys split the same way (~150 ms or ~320 ms per KEY, stable across
+// reads), so the cost sits between the gateway and the tier. These two numbers say where, on every answer.
+test("⭐ a fill says how long the tier took and how long the shared copy took to answer", async () => {
+  const clock = { t: Date.now() };
+  const r = rig({ clock, answer: () => { clock.t += 40; return { status: 200, body: GOOD }; } });
+  const a = await ask("/api/bars/KLIC?tf=D&bars=2000", r);
+  assert.equal(a.res.headers.get("x-bars-edge"), "tail-fill");
+  assert.equal(a.res.headers.get("x-tail-tier-ms"), "40");
+  assert.equal(a.res.headers.get("x-tail-entry-ms"), "40");
+  assert.match(a.res.headers.get("server-timing") || "", /edge-tail;desc="tail-fill";dur=40, edge-tier;dur=40/);
+  clock.t += 1000;
+  const b = await ask("/api/bars/KLIC?tf=D&bars=2000", r);                  // a hit: no tier time of its own
+  assert.equal(b.res.headers.get("x-bars-edge"), "tail-cache");
+  assert.equal(b.res.headers.get("x-tail-entry-ms"), "0");
+  assert.match(b.res.headers.get("server-timing") || "", /edge-tail;desc="tail-cache";dur=0/);
+});
+
+test("⛔ the tier cannot spoof the copy's tier time, kept or handed over", async () => {
+  let r = rig({ answer: () => ({ status: 200, body: GOOD, headers: { "x-tail-tier-ms": "1" } }) });
+  let a = await ask("/api/bars/KLIC?tf=D&bars=2000", r);
+  assert.equal(a.res.headers.get("x-tail-tier-ms"), "0");
+  r = rig({ answer: () => ({ status: 200, body: { ...GOOD, no_data: true }, headers: { "x-tail-tier-ms": "1" } }) });
+  a = await ask("/api/bars/KLIC?tf=D&bars=2000", r);
+  assert.equal(a.res.headers.get("x-bars-edge"), "tier");
+  assert.equal(a.res.headers.get("x-tail-tier-ms"), null);
+});
