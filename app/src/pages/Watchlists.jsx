@@ -229,7 +229,7 @@ import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
-import { publishScanNeighbors } from '../components/chart/neighborFrames'
+import { publishScanNeighbors, publishIntentNext } from '../components/chart/neighborFrames'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../components/artifactHistory/ArtifactHistory'
@@ -260,6 +260,8 @@ import { chordById, matchesChord } from './command/chords.js'
 import fetcher from '../utils/jsonFetcher'
 import { readSuccessBody } from '../lib/responseBody'
 import { nextSort } from '../lib/presentation/dataGrid'
+/** A pointer that rests on a row this long names it as the charts' next row (a sweep across rows names none). */
+export const ROW_INTENT_DWELL_MS = 60
 // (review of #3024) the warmers this list's urgent rows go through, as THIS list (listUrgentWarm: an owner per list)
 const URGENT_WARM = { prefetchBars, abortUrgentFamily }
 
@@ -784,6 +786,7 @@ const WatchRow = React.memo(function WatchRow({
       onClick={activateRow}
       onContextMenu={wlId ? onRowMenu : undefined}
       onPointerEnter={() => (isGroup ? undefined : onIntent(sym))}
+      onPointerDown={() => (isGroup ? undefined : onIntent(sym, true))}
       onFocus={() => (isGroup ? undefined : onIntent(sym))}
       // Seam: a bare `<div onClick>` was keyboard-inaccessible -- one of
       // Watchlists' own primary per-symbol rows, on one of the most-
@@ -3454,7 +3457,20 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     } catch { /* a review is a convenience; the chart is not */ }
   }, [])
   const onRowFlag = useCallback((sym) => rowStateRef.current.toggleFlag(sym), [])
-  const onRowIntent = useCallback((sym) => { for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf) }, [])
+  // ⭐ (2026-12-01, the 9-chart board's watchlist click) the row under the pointer is prepared as the charts' next row
+  // (neighborFrames.publishIntentNext): after a short dwell (a pointer sweeping across rows names none), and at once on the
+  // press, which precedes its click by ~80-150 ms. Its bars are warmed as before.
+  const intentCenterRef = useRef(null)
+  intentCenterRef.current = selectedSym
+  const intentTimerRef = useRef(null)
+  useEffect(() => () => { if (intentTimerRef.current) clearTimeout(intentTimerRef.current) }, [])
+  const onRowIntent = useCallback((sym, press = false) => {
+    if (!press) for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf)
+    if (intentTimerRef.current) { clearTimeout(intentTimerRef.current); intentTimerRef.current = null }
+    const name = () => { intentTimerRef.current = null; publishIntentNext(intentCenterRef.current, sym) }
+    if (press) name()
+    else intentTimerRef.current = setTimeout(name, ROW_INTENT_DWELL_MS)
+  }, [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
     e.preventDefault(); e.stopPropagation()
     // Community lists aren't yours — no add/remove/notes, so no row menu at all.

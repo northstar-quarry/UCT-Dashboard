@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   scheduleIdle, cancelIdle, cancelIdleFor, __idleQueueLength, IDLE_SLICE_MS,
   publishScanNeighbors, scanNeighborsFor, subscribeScanNeighbors, __resetScanForTests, publishTypedNext, TYPED_NEXT_MS,
+  publishIntentNext, INTENT_NEXT_MS,
   __setNeighborFramesForTests, neighborFramesOn, NEIGHBOR_FRAMES_KEY,
 } from './neighborFrames'
 
@@ -196,5 +197,37 @@ describe('the scan channel', () => {
     try { localStorage.setItem(NEIGHBOR_FRAMES_KEY, 'yes') } catch { /* */ }
     expect(neighborFramesOn()).toBe(true)
     try { localStorage.removeItem(NEIGHBOR_FRAMES_KEY) } catch { /* */ }
+  })
+})
+
+describe('the row under the pointer (publishIntentNext)', () => {
+  beforeEach(() => { __resetScanForTests(); __setNeighborFramesForTests(true) })
+  afterEach(() => { vi.useRealTimers() })
+  it('I1 (red first) leads the list rows, after a typed next symbol; a subscriber is told', () => {
+    publishScanNeighbors('AAA', ['BBB', 'CCC'], ['ZZZ'])
+    const told = []
+    const off = subscribeScanNeighbors((c) => told.push(c))
+    publishIntentNext('aaa', 'mmm')
+    expect(scanNeighborsFor('AAA')).toEqual(['MMM', 'BBB', 'ZZZ', 'CCC'])
+    expect(told).toEqual(['AAA'])
+    publishTypedNext('AAA', 'TYP')
+    expect(scanNeighborsFor('AAA')).toEqual(['TYP', 'MMM', 'BBB', 'ZZZ', 'CCC'])
+    off()
+  })
+  it('I2 a row already in the list moves to the front (once); the chart symbol itself is no next row; null clears', () => {
+    publishScanNeighbors('AAA', ['BBB', 'CCC'], [])
+    publishIntentNext('AAA', 'CCC')
+    expect(scanNeighborsFor('AAA')).toEqual(['CCC', 'BBB'])
+    publishIntentNext('AAA', 'AAA')
+    expect(scanNeighborsFor('AAA')).toEqual(['BBB', 'CCC'])
+    publishIntentNext('AAA', 'CCC'); publishIntentNext('AAA', null)
+    expect(scanNeighborsFor('AAA')).toEqual(['BBB', 'CCC'])
+  })
+  it('I3 forgotten after INTENT_NEXT_MS', () => {
+    vi.useFakeTimers()
+    publishScanNeighbors('AAA', ['BBB'], [])
+    publishIntentNext('AAA', 'MMM')
+    vi.advanceTimersByTime(INTENT_NEXT_MS + 1)
+    expect(scanNeighborsFor('AAA')).toEqual(['BBB'])
   })
 })
