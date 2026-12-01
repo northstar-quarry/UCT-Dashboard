@@ -1,0 +1,103 @@
+{
+  "schema": "uct.fixture-generators/v1",
+  "_doc": [
+    "Read by tools/fixture_provenance_guard.py. METADATA ONLY. Three declarations, each a reviewable diff:",
+    "generators: a synthetic fixture is PROVEN, not claimed. The guard exports `needs` (+ the script) at the PR head into a",
+    "  scratch folder, DELETES every declared output there, runs the generators in this order (an output listed in a later generator's `needs` is the REGENERATED one; cwd = scratch root,",
+    "  `python -E -s <command...>`), and requires each declared output to equal its committed bytes exactly. A file that",
+    "  says it is synthetic but is not an output below fails. `needs` lists exactly what the script reads or imports.",
+    "configFiles: exact paths of our own catalogs/flags; maxBytes <= 1.25x the size at HEAD (a test enforces it, so growth means a reviewed cap bump). Inside the data scope they skip the sha pin but still fail above",
+    "  maxBytes or as a bar payload. Outside it (G5 backstop) maxBytes replaces the 256 KB cap and `allowMarkers` names",
+    "  the distinctive vendor markers the file legitimately carries; bar shape is always checked.",
+    "publicDomain.secDirs: folders where an SEC-structured document (EDGAR XML/inline-XBRL/atom, data.sec.gov JSON) passes",
+    "  as public domain."
+  ],
+  "generators": [
+    {
+      "id": "research-cov-fmp",
+      "command": ["tests/fixtures/research_cov/_generate_fmp.py"],
+      "needs": ["tests/fixtures/research_cov/_generate_fmp.py"],
+      "outputs": [
+        "tests/fixtures/research_cov/fmp_analyst_estimates_quarter_AAPL.json",
+        "tests/fixtures/broker_estimates/fmp_analyst_estimates_quarter_AAPL.json",
+        "tests/fixtures/research_cov/fmp_key_executives_AAPL.json",
+        "tests/fixtures/research_cov/fmp_key_executives_MSFT.json",
+        "tests/fixtures/research_cov/fmp_exec_comp_AAPL.json"
+      ]
+    },
+    {
+      "id": "fmp-depth",
+      "command": ["tests/fixtures/fmp_depth/_generate.py"],
+      "needs": ["tests/fixtures/fmp_depth/_generate.py", "tests/fixtures/broker_estimates/fmp_analyst_estimates_quarter_AAPL.json"],
+      "outputs": [
+        "tests/fixtures/fmp_depth/income_quarter_AAPL.json",
+        "tests/fixtures/fmp_depth/income_annual_AAPL.json",
+        "tests/fixtures/fmp_depth/balance_quarter_AAPL.json",
+        "tests/fixtures/fmp_depth/balance_annual_AAPL.json",
+        "tests/fixtures/fmp_depth/cash_quarter_AAPL.json",
+        "tests/fixtures/fmp_depth/cash_annual_AAPL.json",
+        "tests/fixtures/fmp_depth/analyst_estimates_annual_AAPL.json"
+      ]
+    },
+    {
+      "id": "transcripts",
+      "command": ["tests/fixtures/_generate_transcript_fixtures.py"],
+      "needs": [
+        "tests/fixtures/_generate_transcript_fixtures.py",
+        "api/__init__.py",
+        "api/services/__init__.py",
+        "api/services/bars_cpu_pin.py",
+        "api/services/bounded_refresh.py",
+        "api/services/cache.py",
+        "api/services/cache_policy.py",
+        "api/services/call_recap_grounded.py",
+        "api/services/earnings_estimates.py",
+        "api/services/finnhub_client.py",
+        "api/services/fmp_client.py",
+        "api/services/fmp_response_cache.py",
+        "api/services/fmp_transcripts.py",
+        "api/services/log_redaction.py",
+        "api/services/provider_errors.py",
+        "api/services/provider_licensing_class.py",
+        "api/services/yf_util.py"
+      ],
+      "outputs": [
+        "tests/fixtures/fmp_transcript_excerpts.json",
+        "tests/fixtures/call_recap_bullet_anchor_response.json",
+        "app/src/components/calendar/__fixtures__/callRecapAnchored.json"
+      ]
+    },
+    {
+      "id": "econ-fred-ice-slice",
+      "command": ["tests/fixtures/econ/fred/_generate.py"],
+      "needs": ["tests/fixtures/econ/fred/_generate.py"],
+      "outputs": [
+        "tests/fixtures/econ/fred/alfred_BAMLH0A0HYM2_slice.json"
+      ]
+    }
+  ],
+  "configFiles": [
+    {"path": "docs/feature_flags.json", "maxBytes": 856463, "reason": "feature-flag registry read by code; edited by most feature PRs"},
+    {"path": "docs/notebook/perf-budgets.json", "maxBytes": 22517, "reason": "Notebook performance budgets (our thresholds)"},
+    {"path": "docs/api/member-api-whitelist.json", "maxBytes": 215724, "reason": "member API route whitelist (our routes)"},
+    {"path": "api/data/named_indicators.json", "maxBytes": 372987, "reason": "our named-indicator catalog"},
+    {"path": "api/data/named_indicators_shipped.json", "maxBytes": 7555, "reason": "our shipped-indicator list"},
+    {"path": "api/data/trader_terms.json", "maxBytes": 14210, "reason": "our trader-terms glossary"},
+    {"path": "api/data/entitlements_manifest.json", "maxBytes": 24115, "reason": "our entitlement manifest"},
+    {"path": "api/services/econ/registry/series.json", "maxBytes": 842147, "reason": "G5 backstop: our econ series registry (config)"},
+    {"path": "app/src/agent/qa/capabilityRegression/coverage/coverage.json", "maxBytes": 500615, "reason": "G5 backstop: our Agent coverage map"},
+    {"path": "app/src/agent/qa/capabilityRegression/baseline/corpus.json", "maxBytes": 647509, "reason": "G5 backstop: our Agent regression corpus (phrases)"},
+    {"path": "app/src/components/chart/house/houseIndicators.json", "maxBytes": 348730, "reason": "G5 backstop: our house indicator catalog"},
+    {"path": "app/src/components/chart/engine/pineDataCatalog.json", "maxBytes": 61268, "allowMarkers": ["tradingview", "yfinance", "finviz", "benzinga"], "reason": "G5 backstop: our Pine data-source catalog names providers"},
+    {"path": "app/src/components/chart/house/houseVersions.json", "maxBytes": 10342, "allowMarkers": ["tradingview"], "reason": "G5 backstop: our house-indicator version list names TradingView parity"},
+    {"path": "railway.web.json", "maxBytes": 5492, "allowMarkers": ["tradingview"], "reason": "G5 backstop: deploy config (CSP/host names)"}
+  ],
+  "publicDomain": {
+    "secDirs": [
+      "tests/fixtures/edgar_ownership/",
+      "tests/fixtures/filing_blackline/",
+      "tests/fixtures/research_cov/",
+      "tests/fundamentals_pit/fixtures/"
+    ]
+  }
+}
