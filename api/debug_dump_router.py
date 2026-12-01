@@ -64,6 +64,12 @@ def _task_ticks() -> dict:
 @router.get("/threads-dump", response_class=PlainTextResponse)
 def threads_dump(authorization: str = Header(default=""), cpu: float = 0.0):
     _require_push_secret(authorization)
+    return render_threads(cpu)
+
+
+def render_threads(cpu: float = 0.0) -> str:
+    """Every thread's Python stack, hottest first over a `cpu`-second window (<= CPU_WINDOW_MAX_S). Read-only.
+    Also served by bars-api (/internal/threads-dump, 2026-12-01: a settle stuck for 1.5 h could not be named)."""
     window = max(0.0, min(float(cpu or 0.0), CPU_WINDOW_MAX_S))
     pct: dict = {}
     if window > 0:

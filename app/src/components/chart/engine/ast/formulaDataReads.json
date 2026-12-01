@@ -1754,7 +1754,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRA-DB1",
@@ -1767,7 +1768,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRA-DB2",
@@ -1780,7 +1782,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRA-DB3",
@@ -1793,7 +1796,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRA-DB4",
@@ -1806,7 +1810,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRA-DB5",
@@ -1819,7 +1824,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRA-DB6",
@@ -1832,7 +1838,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRA-DB7",
@@ -1845,7 +1852,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRD-D0",
@@ -1856,7 +1864,8 @@
       "words": "calendar days since the report, for the latest earnings report (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
       "charts": [
         "D"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRD-DB1",
@@ -1867,7 +1876,8 @@
       "words": "calendar days since the report, for the earnings report 1 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
       "charts": [
         "D"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRD-DB2",
@@ -1878,7 +1888,8 @@
       "words": "calendar days since the report, for the earnings report 2 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
       "charts": [
         "D"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRD-DB3",
@@ -1889,7 +1900,8 @@
       "words": "calendar days since the report, for the earnings report 3 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
       "charts": [
         "D"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRD-DB4",
@@ -1900,7 +1912,8 @@
       "words": "calendar days since the report, for the earnings report 4 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
       "charts": [
         "D"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRD-DB5",
@@ -1911,7 +1924,8 @@
       "words": "calendar days since the report, for the earnings report 5 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
       "charts": [
         "D"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRD-DB6",
@@ -1922,7 +1936,8 @@
       "words": "calendar days since the report, for the earnings report 6 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
       "charts": [
         "D"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRD-DB7",
@@ -1933,7 +1948,8 @@
       "words": "calendar days since the report, for the earnings report 7 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session))",
       "charts": [
         "D"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRE-T0",
@@ -2164,7 +2180,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRS-DB1",
@@ -2177,7 +2194,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRS-DB2",
@@ -2190,7 +2208,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRS-DB3",
@@ -2203,7 +2222,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRS-DB4",
@@ -2216,7 +2236,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRS-DB5",
@@ -2229,7 +2250,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRS-DB6",
@@ -2242,7 +2264,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRS-DB7",
@@ -2255,7 +2278,8 @@
         "D",
         "W",
         "M"
-      ]
+      ],
+      "otherSymbol": true
     },
     {
       "ticker": "EV-FRV-Q0",

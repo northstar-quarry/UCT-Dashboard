@@ -547,6 +547,15 @@ def earnings_analysis(request: Request, sym: str = Depends(sym_shape), cached_on
 
 @router.get("/api/chart/markers/{ticker}")
 @router.get("/api/chart-markers/{ticker}")
+async def chart_markers_route(ticker: str, days: int = 730, response: Response = None):
+    """`chart_markers_endpoint` on the `reference` lane, single-flighted per (symbol, days)
+    (api/services/route_lanes.py)."""
+    from api.services import route_lanes
+    t = (ticker or "").upper()
+    return await route_lanes.serve("reference", ("chart-markers", t, days), chart_markers_endpoint,
+                                   response=response, ticker=t, days=days)
+
+
 def chart_markers_endpoint(ticker: str, days: int = 730, response: Response = None):
     """Earnings beat/miss history + stock splits + dividends for chart annotation.
 

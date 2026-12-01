@@ -44,7 +44,7 @@
 //     and the exchange rule are the ordinary ones. Any other punctuated spelling
 //     keeps its refusal (`other-symbol:class-share`).
 
-import { FORMULA_DATA_READS } from './ast/parse.js'
+import { FORMULA_DATA_READS, formulaDataReadOf } from './ast/parse.js'
 // ⭐⭐ (2026-11-30, gap #1) a JavaScript indicator's declared symbols are fetched as a formula's are; one fetch budget
 import { scriptFetchSymbols } from './jsLane/scriptReads.js'
 import { distinctStoreTickers, OTHER_SYMBOL_BUDGET, OTHER_SYMBOL_FAN_OUT } from './crossSymbolCode.js'
@@ -67,7 +67,7 @@ import { EVENT_VENUE, EVENTS_KEY, EVENT_TICKER, eventReadOf, eventStaticRefusal,
 // ⭐⭐ T4 F1b — the chart's own financial figures (`request.financial`), as UCT data from company filings
 import { FINANCIAL_KEY, FINANCIAL_UNKNOWN_CODE, financialReadOf, financialLabel, financialTimeframeCode, placeFinancial, lagFinancialField,
   reportLagField, deriveReportField, deriveDaysSince,
-  markFinancialSeries } from './pineFinancial.js'
+  markFinancialSeries, financialKeyOf } from './pineFinancial.js'
 
 /** The venue spelling `pine.js::otherSymbolOf` records for the chart's own
  *  exchange (`ticker.new(syminfo.prefix, …)`). */
@@ -1442,14 +1442,14 @@ export function formulaDataReadsOf(def) {
   const inTree = new Set(symTickersOf(def))
   return [...new Set(def.meta[FORMULA_DATA_READS_META].map(String))]
     // ⭐ Unit 2: a `bars` read (UCT's own breadth series) is fetched like any symbol; only a supplied read is vouched
-    .filter((t) => Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t) && FORMULA_DATA_READS[t].venue !== 'bars'
-      && inTree.has(t)).sort()
+    // ⭐⭐ (2026-11-30) and a read of another symbol (`EV-FRA-D0@NVDA`, `formulaDataReadOf`) is vouched the same way
+    .filter((t) => formulaDataReadOf(t) !== null && formulaDataReadOf(t).venue !== 'bars' && inTree.has(t)).sort()
 }
 /** The document as the Pine lane's own decision reads it: its vouched reads, each with the venue the vocabulary names
  *  (`@event` for a financial or corporate-events read, `USI` for a breadth read). ONE decision for both doors. */
 function vouchedDataDoc(def, reads) {
   return { ...def, meta: { ...def.meta, recurrenceOrigin: PINE_ORIGIN,
-    otherSymbols: reads.map((t) => ({ ticker: t, spellings: [FORMULA_DATA_READS[t].venue] })) } }
+    otherSymbols: reads.map((t) => ({ ticker: t, spellings: [formulaDataReadOf(t).venue] })) } }
 }
 
 // ─── ⭐⭐ E107 (2026-11-30) — UCT DATA ON A CHART BELOW A DAY: THE LAST FINISHED DAY (U-DAILY) ─────────────────────────
@@ -1464,7 +1464,7 @@ function vouchedDataDoc(def, reads) {
 // ⛔ A `bars`-venue read (UCT's own breadth series, the Market Indicators) is fetched as a symbol, not placed here.
 
 /** Is this vouched data read placed on the daily frame (not on an intraday chart's bars)? */
-const dataReadOnDays = (t) => Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t) && FORMULA_DATA_READS[t].venue !== 'bars'
+const dataReadOnDays = (t) => formulaDataReadOf(t) !== null && formulaDataReadOf(t).venue !== 'bars'
 
 /** Every `sym` ticker a document reads OUTSIDE any daily read (`tf` of D). */
 export function symTickersOutsideDailyReads(def) {
@@ -1603,7 +1603,7 @@ export function resolveFormulaSymbols(def, ctx = {}) {
     // named in the member's words (`memberSeries.memberSeriesWords`), never the last value carried as if current
     const member = isMemberSeriesTicker(ticker)
     const read = member ? { family: MEMBER_SERIES_FAMILY, words: memberSeriesWords(ticker, entry && entry.freshness), venue: 'bars' }
-      : Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, ticker) ? FORMULA_DATA_READS[ticker] : null
+      : formulaDataReadOf(ticker)
     const fresh = read && read.venue === 'bars' ? dataFreshnessRecordOf(ticker, entry, read) : null
     symbols[ticker] = fresh ? markDataFreshness(bars, fresh) : bars
     served.push(ticker)
@@ -1693,7 +1693,27 @@ function dataReadsNeeded(def, financial) {
   if (!def || !isPineOriginDoc(def) || !def.meta || !Array.isArray(def.meta.otherSymbols)) return false
   return otherSymbolRequestsOf(def).some(({ ticker, spellings }) => spellings.length > 0
     && spellings.every((v) => v === EVENT_VENUE) && !!financialReadOf(ticker) === financial
+    // ⭐⭐ (2026-11-30) a read of ANOTHER symbol is asked of that symbol's entry (`financialSymbolsNeeded`), not the chart's
+    && !(financialReadOf(ticker) || {}).symbol
     && !staticallyUnservable(ticker, EVENT_VENUE))
+}
+
+/** ⭐⭐ (2026-11-30) — THE OTHER SYMBOLS whose financial figures this document reads (`EV-FRA-D0@NVDA` → `NVDA`), each a
+ *  read the static gate does not refuse: the chart asks `/api/pine/financial/<SYMBOL>` once for each
+ *  (`useSecondarySources` → `financialSupply.js`, filed under `pineFinancial.js::financialKeyOf`), and nothing else. */
+export function financialSymbolsNeeded(def) {
+  if (def && !isPineOriginDoc(def)) {
+    const vouched = formulaDataReadsOf(def)
+    return vouched.length ? financialSymbolsNeeded(vouchedDataDoc(def, vouched)) : []
+  }
+  if (!def || !isPineOriginDoc(def) || !def.meta || !Array.isArray(def.meta.otherSymbols)) return []
+  const out = new Set()
+  for (const { ticker, spellings } of otherSymbolRequestsOf(def)) {
+    const r = financialReadOf(ticker)
+    if (r && r.symbol && spellings.length > 0 && spellings.every((v) => v === EVENT_VENUE)
+        && !staticallyUnservable(ticker, EVENT_VENUE)) out.add(r.symbol)
+  }
+  return [...out].sort()
 }
 
 /** ⭐⭐ T4 B2 — mark a served breadth series with its record (`SERIES_EVENT_RECORD`, code `BREADTH_BEFORE_RECORD_CODE`): the
@@ -1888,8 +1908,11 @@ export function financialDecision(ticker, ctx = {}) {
       + `served on a daily chart only; ${notComputed}` }
   }
   const secondary = ctx.secondary && typeof ctx.secondary.get === 'function' ? ctx.secondary : null
-  const entry = secondary ? secondary.get(FINANCIAL_KEY) : null
-  const chart = ctx.symbol && typeof ctx.symbol.ticker === 'string' && ctx.symbol.ticker.trim() ? storeTickerOf(ctx.symbol.ticker) : null
+  // ⭐⭐ (2026-11-30) a read of ANOTHER symbol (`EV-FRA-D0@NVDA`) is answered from THAT symbol's entry of the same door
+  // (`financialKeyOf`), placed on this chart's bars by the same rule below; every refusal below names that symbol
+  const entry = secondary ? secondary.get(financialKeyOf(read.symbol)) : null
+  const chart = read.symbol ? storeTickerOf(read.symbol)
+    : ctx.symbol && typeof ctx.symbol.ticker === 'string' && ctx.symbol.ticker.trim() ? storeTickerOf(ctx.symbol.ticker) : null
   const loading = { code: R.FINANCIAL_UNAVAILABLE, pending: true,
     reason: `UCT is gathering ${chart ? `${chart}'s ` : 'this symbol\'s '}figures from company filings; they are drawn when they land` }
   if (!entry || entry.status === 'loading' || entry.status === 'pending') return loading
@@ -2232,9 +2255,13 @@ export function otherSymbolsSignature(def, secondary, chartTf) {
     ? secondary.get(EVENTS_KEY) : null
   const evSig = evE ? `|events:${evE.status || ''}:${evE.symbol || ''}:${evE.rev || ''}` : ''
   // ⭐⭐ T4 F1b — and the chart's financial entry, for a document that reads `request.financial`
-  const finE = requests.some((r) => (r.spellings || []).includes(EVENT_VENUE) && financialReadOf(r.ticker)) && secondary
-    && typeof secondary.get === 'function' ? secondary.get(FINANCIAL_KEY) : null
-  const finSig = finE ? `|financial:${finE.status || ''}:${finE.symbol || ''}:${finE.rev || ''}` : ''
+  // ⭐⭐ (2026-11-30) and each other symbol's financial entry, for a formula that reads one (`EV-FRA-D0@NVDA`)
+  const finKeys = [...new Set(requests.filter((r) => (r.spellings || []).includes(EVENT_VENUE) && financialReadOf(r.ticker))
+    .map((r) => financialKeyOf(financialReadOf(r.ticker).symbol)))].sort()
+  const finSig = secondary && typeof secondary.get === 'function' ? finKeys.map((k) => {
+    const finE = secondary.get(k)
+    return finE ? `|${k === FINANCIAL_KEY ? 'financial' : k}:${finE.status || ''}:${finE.symbol || ''}:${finE.rev || ''}` : ''
+  }).join('') : ''
   // ⭐ RS RATING L6b — a witnessed spelling's series is held under its row's store key
   // ⭐ RS RATING L11 — and, on a chart that holds it at another timeframe, under its held key
   // (`SPX@D` on a weekly chart: `heldFetchOf`, the key the chart's fetch files it under)

@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from api.middleware.auth_middleware import (
     get_current_user_with_plan, is_paid_user, require_admin,
 )
-from api.services import reference_cache
+from api.services import reference_cache, route_lanes
 from api.services import single_stock_etfs as ss
 
 router = APIRouter()
@@ -54,6 +54,13 @@ def ssetf_rebuild(force_shrink: bool = Query(default=False),
 
 
 @router.get("/api/single-stock-etfs/{symbol}")
+async def ssetf_lookup_route(symbol: str, response: Response = None, user: dict = Depends(require_paid)):
+    """The lookup on the `reference` lane, single-flighted per symbol (api/services/route_lanes.py). The paid gate
+    stays a dependency, resolved before the lane is entered."""
+    s = (symbol or "").strip().upper()
+    return await route_lanes.serve("reference", ("ssetf", s), ssetf_lookup, response=response, symbol=s, user=user)
+
+
 def ssetf_lookup(symbol: str, response: Response = None, user: dict = Depends(require_paid)):
     if not ss._enabled():
         return dict(ss._EMPTY_FAMILY)   # switched off: not a fact about the symbol, never kept

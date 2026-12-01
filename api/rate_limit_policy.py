@@ -414,7 +414,10 @@ FAMILIES: dict[str, Family] = {
         "are exempt; the ceiling bounds anyone guessing at the secret.",
         ("/api/push", "/api/internal",
          # The TSDR lessons transcript worker's two require_push_secret routes.
-         "/api/tsdr-lessons"),
+         "/api/tsdr-lessons",
+         # The web leader-latency diagnostic (api/debug_dump_router.py, PUSH_SECRET-gated, 2026-11-30). The exact
+         # path, never an /internal prefix: a new /internal route must fail this census and be decided.
+         "/internal/leader-latency"),
     ),
     "docs": Family(
         TIER_STANDARD,

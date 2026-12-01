@@ -55,6 +55,26 @@ def _pct_from(avg: Dict[str, Any]) -> Dict[str, Any]:
     return _pct_vs(_s("close"), avg)
 
 
+def _sym(ticker: str, expr: Dict[str, Any]) -> Dict[str, Any]:
+    """`expr` read on another symbol, joined to the chart's bars by bar time (`sym('SPY', close)`)."""
+    return {"type": "sym", "value": ticker, "args": [expr]}
+
+
+#: ⭐ 2026-11-30 -- THE BENCHMARK THE SCREENER'S RELATIVE-STRENGTH COLUMNS ARE READ AGAINST: SPY (the nightly build hands
+#: `screener/rs_columns.collect_one` the SPY bars, `snapshot_builder._run_build_locked`'s `spy_bars`). A twin that reads
+#: a benchmark reads THIS one, so the chart's word and the Screener's column name the same ratio.
+RS_BENCHMARK = "SPY"
+
+
+def _mansfield(length: int) -> Dict[str, Any]:
+    """MANSFIELD RELATIVE STRENGTH, UCT's one definition (`relative_strength.mansfield_column`, the Screener's
+    `mansfield` column): the RS line (the close over SPY's close at the same bar) as a percent above or below its own
+    `length`-bar simple average, ((rs / sma(rs, length)) - 1) * 100. Weinstein's 52 weeks, read on DAILY bars as 200
+    sessions (`relative_strength.DEFAULT_MANSFIELD_LENGTH`). The published x100 of the RS line cancels in the ratio."""
+    rs = _op("/", _s("close"), _sym(RS_BENCHMARK, _s("close")))
+    return _op("*", _op("-", _op("/", rs, _call("sma", rs, _n(length))), _n(1)), _n(100))
+
+
 def _adr(period: int) -> Dict[str, Any]:
     """The CLASSIC ADR %: 100 * (sma(high / low, `period`) - 1), the mean of (high / low - 1), in percent.
     Owner ruling 2026-11-30: UCT's one ADR % is the classic trader definition over 20 bars, everywhere."""
@@ -109,7 +129,17 @@ TWINS: Dict[str, Dict[str, Any]] = {
     "avg_volume_50d": _call("sma", _s("volume"), _n(50)),
     # Volume trend: the 5-session average volume against the 20-session one, in percent.
     "vol_trend_pct": _pct_vs(_call("sma", _s("volume"), _n(5)), _call("sma", _s("volume"), _n(20))),
+    # ⭐ 2026-11-30 -- Mansfield RS (`screener/rs_columns.py`'s `mansfield`): the RS line against SPY as a percent from
+    # its own 200-session simple average. Its parity case reads the column from `rs_columns.collect_one` (the
+    # Screener's RS build), not `compute_technicals` (`SCREENER_RS_COLUMNS`). ⚠️ Where SPY has no bar at a chart bar the
+    # column's average skips that bar and the chart's `sma` cannot, so the chart WITHHOLDS the next 199 bars (no
+    # value) rather than drawing another number; on joined bars the two are equal (the parity test holds both).
+    "mansfield": _mansfield(200),
 }
+
+#: ⭐ 2026-11-30 -- the twins whose Screener column is computed by the RS build (`screener/rs_columns.collect_one`,
+#: against `RS_BENCHMARK`'s bars), not by `compute_technicals`: the parity test reads each from there.
+SCREENER_RS_COLUMNS = frozenset({"mansfield"})
 
 #: The twins of columns the formula table deliberately does not carry. On the chart door the
 #: Screener's own label for one of these ("Avg Volume (50d)", "EMA9 Distance") used to answer "not

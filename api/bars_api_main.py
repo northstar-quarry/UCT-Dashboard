@@ -587,6 +587,30 @@ def _build_app() -> FastAPI:
         await anyio.to_thread.run_sync(bars_api_roles.publish_view)
         return out
 
+    # ⭐ Every thread's Python stack (2026-12-01: the settle sat in a futex wait for 1.5 h and nothing could say on which
+    # lock). Read-only; service bearer; the LEADER's (a follower forwards it, unless ?local=1 asks for its own).
+    @app.get("/internal/threads-dump")
+    def bars_threads_dump(request: Request, cpu: float = 0.0, local: int = 0,
+                          _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles
+        if bars_api_roles.role() == "follower" and not local:
+            code, out = bars_api_roles.forward_to_leader("GET", f"/internal/threads-dump?{request.url.query}", b"",
+                                                         request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="text/plain")
+        from api import debug_dump_router
+        return Response(content=debug_dump_router.render_threads(cpu), media_type="text/plain")
+
+    # The settle's own stop (2026-12-01): the workers finish the series they hold and take no more; the pass then
+    # records itself stopped. Service bearer; the LEADER's.
+    @app.post("/internal/live-settle/stop")
+    def live_settle_stop(request: Request, _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles, bars_live_store
+        if bars_api_roles.role() == "follower":
+            code, out = bars_api_roles.forward_to_leader("POST", "/internal/live-settle/stop", b"",
+                                                         request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        return bars_live_store.settle_stop()
+
     @app.get("/internal/live-status")
     def live_bars_status(request: Request, _svc: dict = Depends(require_bars_service)):
         from api.services import bars_api_roles, bars_live_store

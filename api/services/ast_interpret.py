@@ -245,7 +245,9 @@ def _formula_data_reads():
         path = (_Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine" / "ast"
                 / "formulaDataReads.json")
         # the file is committed beside the browser bundle that reads it (no `try`: this module catches nothing)
-        _FORMULA_DATA_READS = {}
+        # ⭐⭐ (2026-11-30) and a read of another symbol (`EV-FRA-D0@NVDA`) answers as its base entry for that symbol
+        from api.services.formula_data_symbol import DataReads
+        _FORMULA_DATA_READS = DataReads()
         for p in (path, path.with_name("formulaDataReadsUct.json")):   # ⭐ Unit 2: and UCT's own breadth series
             if not p.exists():                                            # a half not committed in this tree reads nothing
                 continue
