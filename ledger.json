@@ -30034,6 +30034,76 @@
     "GLOO",
     "NFG"
    ]
+  },
+  {
+   "id": "cloud/46714318726-1/ACT-score-owner-ab",
+   "at": "2026-12-01T18:27:34+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MLR",
+    "CMS",
+    "CNQ",
+    "PKBK",
+    "PH",
+    "HTHT",
+    "SNY",
+    "DXPE",
+    "SGML",
+    "SMBC",
+    "MFG",
+    "RDAG",
+    "SNX"
+   ],
+   "reused": [
+    "MLR",
+    "CMS",
+    "CNQ",
+    "PKBK",
+    "PH",
+    "HTHT",
+    "SNY",
+    "DXPE",
+    "SGML",
+    "SMBC",
+    "MFG",
+    "RDAG",
+    "SNX"
+   ]
+  },
+  {
+   "id": "cloud/46714318726-1/ACT-score-owner-noarm-ab",
+   "at": "2026-12-01T18:27:34+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ATRO",
+    "LNN",
+    "SMFG",
+    "LZM",
+    "MGM",
+    "ACHR",
+    "IDXX",
+    "PSN",
+    "ALH",
+    "IVT",
+    "NEOG",
+    "ADPT",
+    "IMNM"
+   ],
+   "reused": [
+    "ATRO",
+    "LNN",
+    "SMFG",
+    "LZM",
+    "MGM",
+    "ACHR",
+    "IDXX",
+    "PSN",
+    "ALH",
+    "IVT",
+    "NEOG",
+    "ADPT",
+    "IMNM"
+   ]
   }
  ]
 }
