@@ -746,7 +746,9 @@ def test_the_named_cases_answer_with_the_librarys_own_formulas_and_one_substitut
     assert which["expect"] == {"kind": "clarify", "max_model_calls": 0} and "ctl-which-average#0" not in script
     assert which["words"] == "Add ADL"
     held_ids = {e["id"] for e in ni.held_names()}
-    assert [i for a, i in ni.phrases() if a in held["words"].lower() and i in held_ids] == ["ttm_squeeze"]
+    # (2026-12-01: TTM Squeeze is read as the checked Squeeze Momentum now, so the control is the other held name with
+    # no built-in, whose published form only a script holds)
+    assert [i for a, i in ni.phrases() if a in held["words"].lower() and i in held_ids] == ["heikin_ashi"]
     own = next(c for c in doc["cases"] if c["id"] == "held-own-words")["turns"][0]
     assert "ttm squeeze" in own["words"] and own["expect"]["kind"] == "change"
     (own_answer,) = script["held-own-words#0"]

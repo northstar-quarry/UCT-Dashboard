@@ -58,7 +58,7 @@ def test_the_leaders_cached_wire_wins_and_a_missing_file_is_none(tmp_path, monke
 # ── the audit of the next most-requested GETs ────────────────────────────────────────────────────────────────────
 def test_the_2026_11_30_audit_is_recorded():
     assert "/api/voice/insights/unspoken" in wfp.FOLLOWER_ROUTES
-    for t in ("/api/r/chart-settings", "/api/bars-history/{ticker}", "/api/bars-today-pack"):
+    for t in ("/api/r/chart-settings", "/api/bars-today-pack"):
         assert t in wfp.NOT_ON_FOLLOWER and t not in wfp.FOLLOWER_ROUTES, t
     # ⭐ (2026-12-01) /api/ticker-meta/{ticker} moved on purpose: it is a HIT-ONLY follower route now (a cache hit on
     # the follower, a miss / stale row handed to the leader), and so is /api/live-prices (tests/test_live_prices_follower.py).

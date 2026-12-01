@@ -274,7 +274,8 @@ def system_blocks() -> List[Dict[str, Any]]:
     from api.services import data_catalogue
     text = (pine_authoring.document() + "\n\n## UCT DATA A FORMULA OR A JAVASCRIPT INDICATOR READS (a Pine script here "
             "reads only what the document above lists: for any other series say the formula or JavaScript indicator "
-            "reads it, never that UCT does not have it)\n" + data_catalogue.index_text())
+            "reads it, never that UCT does not have it)\n" + data_catalogue.index_text()
+            + "\n\n" + data_catalogue.STAND_IN_RULE)              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
