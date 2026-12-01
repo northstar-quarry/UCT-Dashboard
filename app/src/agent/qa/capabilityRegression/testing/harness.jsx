@@ -905,6 +905,17 @@ export const rowMatches = (r, f) => (f.op === 'gt' ? r[f.key] > f.min : f.op ===
   : f.op === 'lte' ? r[f.key] <= f.max : f.op === 'between' ? r[f.key] >= f.min && r[f.key] <= f.max : f.op === 'eq' ? r[f.key] === f.value
     : f.op === 'in' ? (f.values || []).includes(r[f.key]) : f.op === 'not_in' ? !(f.values || []).includes(r[f.key]) : true)
 
+/** The engine's ORDER over the fixture universe (P4 SCAN-E2E): a wire `sort` {key, dir}, rows without a value last, ties in
+ *  universe order (a stable sort). A key no row carries (the default market_cap) leaves the universe order as it was.
+ *  OPT-IN (`seed.sortRows`): the governed corpus / golden baselines were recorded on the unsorted engine (GW-25 "chart the
+ *  top 3" after a 3-month sort asserts T01-T03, the universe order) and change only with a recorded decision. */
+export const sortedRows = (rows, sort) => {
+  const k = sort?.key
+  if (!k) return rows
+  const sgn = sort.dir === 'asc' ? 1 : -1
+  return rows.map((r, i) => [r, i]).sort(([a, i], [b, j]) => ((a[k] == null) - (b[k] == null)) || (a[k] != null && b[k] != null ? sgn * (a[k] - b[k]) : 0) || i - j).map(([r]) => r)
+}
+
 /** The board's EFFECTIVE state — every widget's cell, and each chart's symbol, timeframe and merged settings (what the
  *  member sees): equality = nothing changed for the member. (A stored `tf: 'D'` written back where nothing was stored
  *  is the same chart; `exactState` is the byte-level form, for the cases that promise byte-identical storage.) */
@@ -1064,7 +1075,7 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     if (ssm && method === 'DELETE') { st.screens = st.screens.filter(x => String(x.id) !== ssm[1]); return json({ ok: true }) }
     if (u === '/api/screener/scan') {
       const ok = rowMatches
-      const rows = UNIVERSE.filter(r => (body.filters || []).every(f => ok(r, f)))
+      const rows = sortedRows(UNIVERSE.filter(r => (body.filters || []).every(f => ok(r, f))), seed.sortRows ? body.sort : null)
       return json({ total: rows.length, rows: rows.slice(0, body.page_size || 25), snapshot_date: '2026-10-07' })
     }
     // every other read answers EMPTY / unavailable: the corpus asserts WHICH canonical read ran, never a figure
@@ -1080,7 +1091,7 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     // asserts WHICH read ran and what the Agent did with a screen, never a figure
     if (u === '/api/agent/data' && (body?.kind === 'screen.run' || body?.kind === 'screen.count')) {
       // SG-1: the engine's semantics — only rows meeting every wire filter come back (a saved id carries no spec: all rows)
-      const rows = UNIVERSE.filter(r => (body.params?.spec?.filters || []).every(f => rowMatches(r, f))).map(r => ({ ...r, symbol: r.ticker, company: r.ticker, chg_pct_1d: r.chg_pct }))
+      const rows = sortedRows(UNIVERSE.filter(r => (body.params?.spec?.filters || []).every(f => rowMatches(r, f))), seed.sortRows ? body.params?.spec?.sort : null).map(r => ({ ...r, symbol: r.ticker, company: r.ticker, chg_pct_1d: r.chg_pct }))
       st.screenRows = rows
       return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'eod', as_of: '2026-11-03', stale: false, notes: [], coverage: null,
         data: { rows: rows.slice(0, body.params?.limit || 25), total_matches: rows.length, count: rows.length } })
