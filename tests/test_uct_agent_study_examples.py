@@ -42,6 +42,7 @@ from tests.test_uct_agent_study_series import (BREADTH, DROPS, SPY_CLOSE, SPY_DA
                                                _spy_bars, world)
 
 #: UCT_AGENT_STUDY_DATASETS fails closed; this module studies other things, so every dataset is listed by name
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
 pytestmark = pytest.mark.usefixtures("study_datasets_listed")
 
 ME = 7

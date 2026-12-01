@@ -29,6 +29,7 @@ from api.services.uct_agent.study import catalog, kinds as skinds, policy
 
 #: UCT_AGENT_STUDY_DATASETS fails closed; this module's subject is the schema, so every dataset is listed by name
 #: (the list's own narrowing is below; the access control is pinned in test_uct_agent_study_dataset_acl.py)
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
 pytestmark = pytest.mark.usefixtures("study_datasets_listed")
 
 REPO = Path(__file__).resolve().parents[1]

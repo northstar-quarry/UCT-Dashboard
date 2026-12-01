@@ -18,6 +18,7 @@ from api.services.uct_agent.study import ops as O
 from api.services.uct_agent.study import today as T
 
 #: UCT_AGENT_STUDY_DATASETS fails closed; this module studies other things, so every dataset is listed by name
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
 pytestmark = pytest.mark.usefixtures("study_datasets_listed")
 
 OK_SRC = ("fmp", "fundamentals")        # AI_USE values
