@@ -355,7 +355,7 @@ describe('rows (shadow)', () => {
     const st = statsOf(r, { visibleMs: 40, verifiedMs: 95 })
     expect(st.verify).toEqual({ verified: 0, mismatch: 1, superseded: 0, unverifiable: 0, not_saved: 0, visible_ms: 40, verified_ms: 95 })
     expect(schemaProblems(st, 'stats')).toEqual([])
-    expect(JSON.stringify(r) + JSON.stringify(st)).not.toMatch(/NVDA|182|quotes/)
+    expect(leakText(r) + leakText(st)).not.toMatch(/NVDA|182|quotes/)
   })
   it('rev 3 (AUDIT): annotate keeps only listed keys and closed values; garbage is dropped and counted', () => {
     L().open('send', 'x'); L().onRecord({ outcomeData: { kind: 'applied' } })
