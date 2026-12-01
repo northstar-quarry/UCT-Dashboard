@@ -56,7 +56,11 @@ describe('a background deepening lands in idle time', () => {
   it("a subscribed chart's first window ('background') waits for idle, then joins; nothing drawn moves before it", async () => {
     const w = world()
     w.registry.acquire(key)
-    const stop = w.net.start(key)                         // a chart: its first answer asks one window of depth
+    const stop = w.net.start(key)                         // a chart: its first answer asks one window of depth...
+    await vi.advanceTimersByTimeAsync(50)
+    // (SHOWN_DEPTH_QUIET_MS) ...once presses are quiet (none here) and in idle time
+    expect(w.history.olderBars).not.toHaveBeenCalled()
+    w.runIdle()
     await vi.advanceTimersByTimeAsync(50)
     expect(w.history.olderBars).toHaveBeenCalledTimes(1)  // the bytes are in...
     expect(oldest(w)).toBe(OPEN)                          // ...but not joined: the store is as the answer left it
@@ -98,6 +102,8 @@ describe('a background deepening lands in idle time', () => {
     const w = world()
     w.registry.acquire(key)
     const stop = w.net.start(key)
+    await vi.advanceTimersByTimeAsync(50)
+    w.runIdle()                                           // (SHOWN_DEPTH_QUIET_MS) the depth's turn: quiet, idle
     await vi.advanceTimersByTimeAsync(50)
     expect(w.history.olderBars).toHaveBeenCalledTimes(1)
     stop()                                                // the member moved on
