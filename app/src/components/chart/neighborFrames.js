@@ -66,6 +66,8 @@ const _stats = {
   // …and a SWITCH (the symbol changed): were its bars prepared? `switches` names the last few
   // (`SYM:tf:P|U:h<hits>:m<misses>:<ms>`), the newest last.
   switchPrepared: 0, switchUnprepared: 0, switches: [],
+  // (diag) why a switch was unprepared: nothing prepared, another revision of the row, only other rows
+  switchNoneHeld: 0, switchOtherArray: 0, switchOtherRows: 0,
 }
 /** Counters (a live object; read it, never write it). */
 export function neighborFramesStats() { return _stats }
