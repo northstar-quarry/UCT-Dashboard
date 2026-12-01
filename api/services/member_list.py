@@ -105,7 +105,8 @@ def start_publisher() -> bool:
     the live one: it must never publish)."""
     if os.environ.get("MEMBER_LIST_PUBLISH", "1").strip() == "0" or on_worker():
         return False
-    threading.Thread(target=_loop, daemon=True, name="member-list-publish").start()
+    from api.services import bars_cpu_pin as _cpu_pin      # spawned threads leave the serving CPU (census)
+    threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="member-list-publish").start()
     return True
 
 
