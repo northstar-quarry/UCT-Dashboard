@@ -1220,7 +1220,7 @@ export async function runActs(ctx) {
     // linked chart with its label agreeing, the right timeframe, the popup open, the page's content in place and nothing
     // loading). Throughout: LoAF scripts, long tasks, frame times and a 1 ms CPU profile (<out>.score.cpuprofile) for
     // scoreboard.py's attribution. Then Charts opened: warm reloads and cold (storage cleared, still signed in).
-    const SC_JS = `(()=>{if(window.__scOn)return true;window.__scOn=true;const S=window.__sc={ev:[],loaf:[],long:[],frames:[],inp:[],cur:null,rec:[]};
+    const SC_JS = `(()=>{if(window.__scOn)return true;window.__scOn=true;const S=window.__sc={ev:[],loaf:[],long:[],frames:[],inp:[],cur:null,rec:[],res0:performance.now()};try{performance.setResourceTimingBufferSize(100000)}catch(e){}
       try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.ev.length<40000)S.ev.push({n:e.name,s:Math.round(e.startTime*10)/10,d:Math.round(e.duration),id:e.interactionId||0,ps:Math.round(e.processingStart*10)/10,pe:Math.round(e.processingEnd*10)/10})}}).observe({type:'event',durationThreshold:16,buffered:true})}catch(e){}
       try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.loaf.length<20000)S.loaf.push({s:Math.round(e.startTime),d:Math.round(e.duration),blk:Math.round(e.blockingDuration||0),scripts:(e.scripts||[]).slice(0,10).map((x)=>({inv:String(x.invoker||'').slice(0,100),src:String(x.sourceURL||'').replace(location.origin,'').slice(0,140),fn:String(x.sourceFunctionName||'').slice(0,80),pos:x.sourceCharPosition,s:Math.round(x.startTime),d:Math.round(x.duration),fs:Math.round(x.forcedStyleAndLayoutDuration||0)}))})}}).observe({type:'long-animation-frame',buffered:true})}catch(e){}
       try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.long.length<20000)S.long.push({s:Math.round(e.startTime),d:Math.round(e.duration)})}}).observe({type:'longtask',buffered:true})}catch(e){}
@@ -1250,6 +1250,7 @@ export async function runActs(ctx) {
     let scDbDom = null   // (2026-12-01) the double buffer's slots in the DOM
     let scNf = null   // (2026-12-01) the neighbour frames' counters
     let scMem = null   // (2026-12-01) the page's memory after the sweep
+    let scRes = null   // (2026-12-01) the sweep's requests by path template
     const REP = Math.max(1, Number(arg('score-n', '1')))
     const HUMAN_CLICK = arg('human-click', '') === '1'
     const HUMAN_HOVER_MS = 150, HUMAN_HOLD_MS = 90
@@ -1355,6 +1356,9 @@ export async function runActs(ctx) {
         const cv = await run(`(()=>{let n=0,b=0,hn=0,hb=0;for(const x of document.querySelectorAll('canvas')){const by=x.width*x.height*4;n++;b+=by;if(window.__inHidden&&__inHidden(x)){hn++;hb+=by}}return {n,mb:Math.round(b/1e5)/10,hidden:hn,hiddenMb:Math.round(hb/1e5)/10,dpr:devicePixelRatio,deviceMemory:navigator.deviceMemory??null}})()`)
         scMem = { heapUsedMb: Math.round(hu.usedSize / 1e5) / 10, heapTotalMb: Math.round(hu.totalSize / 1e5) / 10, dom, canvas: cv }
       } catch (e) { scMem = { error: String(e && e.message || e).slice(0, 120) } }
+      // (2026-12-01, the owner's session: /api/research/snapshot 65 times in ~50 s) EVERY REQUEST THE SWEEP MADE, by path
+      // template (a ticker segment is ':s', the query dropped): n requests, u distinct URLs (n - u = the repeats)
+      try { scRes = await run(`(()=>{const t0=window.__sc.res0||0;const by={};for(const e of performance.getEntriesByType('resource')){if(e.startTime<t0)continue;let u;try{u=new URL(e.name)}catch(x){continue}if(u.origin!==location.origin)continue;const k=u.pathname.split('/').map((g)=>/^[A-Z][A-Z0-9.-]{0,9}$/.test(g)?':s':g).join('/');const o=by[k]||(by[k]={n:0,urls:new Set()});o.n++;o.urls.add(u.pathname+u.search)}const out={};for(const [k,o] of Object.entries(by))out[k]={n:o.n,u:o.urls.size};return {ms:Math.round(performance.now()-t0),by:out}})()`) } catch (e) { scRes = { error: String(e).slice(0, 80) } }
       // (2026-12-01) and how many widgets are double-buffered at all (a board where none is never flips a layer)
       try { scDbDom = await run(`(()=>({slots:document.querySelectorAll('[data-double-buffer]').length,layers:document.querySelectorAll('[data-db-layer]').length,shadows:document.querySelectorAll('[data-db-layer="shadow"]').length,charts:document.querySelectorAll('[data-widget-id]').length,keep:localStorage.getItem('uct.boardKeepAlive'),dm:navigator.deviceMemory,w:innerWidth}))()`) } catch (e) { scDbDom = { error: String(e).slice(0, 80) } }
       // 5) CROSSHAIR hover (every pointermove: input -> next paint), both charts
@@ -1412,7 +1416,7 @@ export async function runActs(ctx) {
     const { profile } = await c.send('Profiler.stop')
     writeFileSync(OUT.replace(/\.json$/, '') + '.score.cpuprofile', JSON.stringify(profile))
     const got = await run(`(()=>{const S=window.__sc;return {rec:S.rec,ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames,inp:S.inp}})()`)
-    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], profMark, why: scWhy, db: scDb, dbDom: scDbDom, nf: scNf, mem: scMem, ...got })
+    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], profMark, why: scWhy, db: scDb, dbDom: scDbDom, nf: scNf, mem: scMem, res: scRes, ...got })
     flush()
     // 11) CHARTS OPEN: warm reload x3, then cold x3 (IndexedDB, Cache Storage, service workers and the HTTP cache cleared;
     // cookies kept: still signed in). Each document probed from its start: the first frame on which every chart draws a
