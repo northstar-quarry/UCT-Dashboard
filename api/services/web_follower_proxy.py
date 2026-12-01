@@ -118,7 +118,9 @@ FOLLOWER_ROUTES: dict[str, str] = {
                                     "the WHOLE batch hands off: a follower never answers a partial or stale set",
     "/api/live-prices": "HIT-ONLY: get_current_user (DB) + every ticker's row from the shared quote store "
                         "(api/services/shared_quotes.py), written by the LEADER when it fetched them, within the same "
-                        "15 s its own cache keeps them; kill cookies + no-store as the leader sets them. A 400, a "
+                        "15 s its own cache keeps them plus LIVE_PRICES_FOLLOWER_GRACE_S (5 s; the stale ones are then "
+                        "fetched on the leader behind the answer, alerts and all); kill cookies + no-store as the leader "
+                        "sets them. A 400, a "
                         "breadth pseudo-ticker or any missing / stale row hands off: the leader fetches (one "
                         "_MASSIVE_SEM), publishes, and runs the price-alert check (alerts never run on a follower)",
     "/api/single-stock-etfs/{symbol}": "require_paid (DB) + ss.read_family: a read-only SQLite read every time, no "
