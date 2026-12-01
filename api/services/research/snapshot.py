@@ -114,6 +114,27 @@ def get_snapshot(sym: str) -> dict:
     return _build_snapshot(sym)
 
 
+def peek_snapshot(sym: str):
+    """The snapshot `get_snapshot` would answer WITHOUT building or scheduling a refresh, or None: memory, then a
+    FRESH stored snapshot (age within its ttl, not missing its market cap). A web FOLLOWER answers only these
+    (route_lanes.serve_split); a stale or missing one is the leader's, which serves stale and refreshes."""
+    sym = (sym or "").upper().strip()
+    if not sym:
+        return None
+    ck = f"research_snapshot::{sym}"
+    cached = cache.get(ck)
+    if cached is not None:
+        return cached
+    snap = snap_store.get(_SNAP_KIND, sym)
+    if snap is None:
+        return None
+    payload, age, ttl = snap
+    if age > ttl or _stale_missing_mcap(payload):
+        return None
+    cache.set(ck, payload, max(60, int(ttl - age)))
+    return payload
+
+
 def _build_snapshot(sym: str) -> dict:
     """Live composition; populates memory + disk."""
     ck = f"research_snapshot::{sym}"

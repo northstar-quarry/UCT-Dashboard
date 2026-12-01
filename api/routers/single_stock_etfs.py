@@ -58,7 +58,20 @@ async def ssetf_lookup_route(symbol: str, response: Response = None, user: dict 
     """The lookup on the `reference` lane, single-flighted per symbol (api/services/route_lanes.py). The paid gate
     stays a dependency, resolved before the lane is entered."""
     s = (symbol or "").strip().upper()
-    return await route_lanes.serve("reference", ("ssetf", s), ssetf_lookup, response=response, symbol=s, user=user)
+    return await route_lanes.serve_split("reference", ("ssetf", s), ssetf_lookup, ssetf_follower,
+                                         response=response, symbol=s, user=user)
+
+
+def ssetf_follower(symbol: str, response: Response = None, user: dict = None):
+    """The follower's answer: the family read straight from SQLite (`ss.read_family`: no memory cache to lag a
+    rebuild, no self-heal); the leader's when the store cannot be read."""
+    if not ss._enabled():
+        return dict(ss._EMPTY_FAMILY)
+    family = ss.read_family(symbol)
+    if family is None:
+        return route_lanes.HAND_OFF
+    reference_cache.allow(response, reference_cache.SINGLE_STOCK_ETFS_S)
+    return family
 
 
 def ssetf_lookup(symbol: str, response: Response = None, user: dict = Depends(require_paid)):
