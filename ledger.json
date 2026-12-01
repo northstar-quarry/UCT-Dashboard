@@ -28354,6 +28354,41 @@
     "PACK",
     "SVM"
    ]
+  },
+  {
+   "id": "cloud/46597943805-1/ACT-live-m9",
+   "at": "2026-12-01T07:26:11+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VIV",
+    "JBHT",
+    "DTIL",
+    "CLMB",
+    "STN",
+    "RNGT",
+    "CTBI",
+    "SAFE",
+    "HALO",
+    "QDEL",
+    "NVT",
+    "MNKD",
+    "NCDL"
+   ],
+   "reused": [
+    "VIV",
+    "JBHT",
+    "DTIL",
+    "CLMB",
+    "STN",
+    "RNGT",
+    "CTBI",
+    "SAFE",
+    "HALO",
+    "QDEL",
+    "NVT",
+    "MNKD",
+    "NCDL"
+   ]
   }
  ]
 }
