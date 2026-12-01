@@ -55,6 +55,41 @@ export function shadowBudget() {
 /** Tests: set the budget (null re-reads). */
 export function __setShadowBudgetForTests(n) { _budget = n === null || n === undefined ? null : n }
 
+/** ⭐ (2026-12-01, with the larger budget) THE SHADOWS ARE GIVEN BACK while the tab has been hidden SHADOW_HIDDEN_RELEASE_MS
+ *  (a page left in the background keeps one chart's memory per widget, not two or three), and no NEW shadow is taken while
+ *  the JS heap is past SHADOW_HEAP_PRESSURE of its limit (performance.memory, Chromium; a browser that does not say: never).
+ *  `shadowsSuspended()` answers now; `subscribeShadowSuspend` is told when it changes (useDoubleBuffer's budget sync). */
+export const SHADOW_HIDDEN_RELEASE_MS = 5 * 60 * 1000
+export const SHADOW_HEAP_PRESSURE = 0.85
+let _hiddenLong = false
+let _hiddenTimer = null
+let _suspendBound = false
+const _suspendSubs = new Set()
+function _tellSuspend() { for (const cb of [..._suspendSubs]) { try { cb() } catch { /* a subscriber */ } } }
+function _bindSuspend() {
+  if (_suspendBound || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return
+  _suspendBound = true
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (_hiddenTimer == null) _hiddenTimer = setTimeout(() => { _hiddenTimer = null; _hiddenLong = true; _tellSuspend() }, SHADOW_HIDDEN_RELEASE_MS)
+    } else {
+      if (_hiddenTimer != null) { clearTimeout(_hiddenTimer); _hiddenTimer = null }
+      if (_hiddenLong) { _hiddenLong = false; _tellSuspend() }
+    }
+  })
+}
+/** Is the heap past SHADOW_HEAP_PRESSURE of its limit now? */
+export function heapUnderPressure() {
+  try {
+    const m = typeof performance !== 'undefined' ? performance.memory : null
+    return !!m && m.jsHeapSizeLimit > 0 && m.usedJSHeapSize / m.jsHeapSizeLimit > SHADOW_HEAP_PRESSURE
+  } catch { return false }
+}
+/** Are the shadows given back now (the tab hidden too long)? */
+export function shadowsSuspended() { _bindSuspend(); return _hiddenLong }
+export function subscribeShadowSuspend(cb) { _bindSuspend(); _suspendSubs.add(cb); return () => { _suspendSubs.delete(cb) } }
+export function __resetShadowSuspendForTests() { _hiddenLong = false; if (_hiddenTimer != null) clearTimeout(_hiddenTimer); _hiddenTimer = null }
+
 let _flag = null
 /** Is the double buffer on for this page load? Off on the touch tier, under the server's chart-speed kill, or with
  *  localStorage `uct.doubleBuffer` = '0'. ON otherwise (owner ruling 2026-11-27: no members, ship it on). */
@@ -81,7 +116,7 @@ export function acquireShadow(scope, owner) {
   const s = scope && typeof scope === 'object' ? scope : _NO_SCOPE
   let set = _held.get(s)
   if (!set) { set = new Set(); _held.set(s, set) }
-  if (!set.has(owner) && set.size >= shadowBudget()) return null
+  if (!set.has(owner) && (set.size >= shadowBudget() || heapUnderPressure())) return null
   set.add(owner)
   return () => { set.delete(owner) }
 }

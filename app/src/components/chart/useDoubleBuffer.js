@@ -42,7 +42,7 @@ import { setFlipProbe, setFlipFreshener } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  noteFreshen, doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  noteFreshen, doubleBufferOn, acquireShadow, shadowsSuspended, subscribeShadowSuspend, shadowTargetsFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget,
   extFlipOn, sessionTf, settingsEqual, extViewParity, extMirrorFrameFor, sessionWanted, subscribeSessionUse,
 } from './doubleBuffer'
@@ -218,7 +218,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // (delta 2, D2-1) the budget's truth at once, for the idle drop below (the state follows in a transition)
       // (2026-11-30) a board hidden because the whole workspace is away (the layer route keep) keeps its shadow: the return
       // shows the panes as they were instead of mounting them again (A/B 46528359243: +450 ms, long tasks 117 + 79 ms)
-      const shown = !parentVis || parentVis.state === 'visible' || parentVis.away === true
+      const shown = (!parentVis || parentVis.state === 'visible' || parentVis.away === true) && !shadowsSuspended()
       let next = null
       if (shown && !release) {
         release = acquireShadow(key, owner)
@@ -234,7 +234,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     }
     sync(true)
     const off = parentVis && typeof parentVis.subscribe === 'function' ? parentVis.subscribe(() => sync(false)) : null
-    return () => { if (off) off(); if (release) release(); heldRef.current = false }
+    // (the budget) the tab hidden SHADOW_HIDDEN_RELEASE_MS gives the shadow back; its return takes it again
+    const offSuspend = subscribeShadowSuspend(() => sync(false))
+    return () => { if (off) off(); offSuspend(); if (release) release(); heldRef.current = false }
   }, [eligible, scope, owner, parentVis])
   // a widget without a shadow holds no hidden pane (its canvases go): in idle time, as a transition
   useEffect(() => {
