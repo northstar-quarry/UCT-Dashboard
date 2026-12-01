@@ -1,0 +1,5 @@
+{
+  "_doc": "Who may HOLD a production promotion or give an Agent change its AUDIT GO. Read from the PRODUCTION branch by tools/audit_promote.py (a change here trusts nobody new until it is promoted). Each identity is a dedicated GitHub App whose private key ONLY that AUDIT session holds (never an Actions or environment secret, never via the PL): name, login (<app-slug>[bot]) and the numeric user id GitHub stamps on its statuses (gh api 'users/<app-slug>%5Bbot%5D' --jq .id). required_go = App GOs an Agent change needs (owner: stays 1); a change to the promotion machinery always needs 2. EMPTY = no hold can be placed and every Agent change is unpromotable. Commands: the tools/audit_promote.py docstring.",
+  "required_go": 1,
+  "identities": []
+}

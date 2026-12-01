@@ -11,6 +11,12 @@ The decision is pure (JSON in, JSON out). promote-resume-hourly.yml gathers the 
 promote-production.yml with `sha=<the pick>`; that run re-checks everything at fire time (tools/promote_decision.py),
 exactly as for any other dispatch. Nothing here pushes, writes state or holds anything.
 
+⛔⛔ INDEPENDENT AUDIT (2026-12-01). A candidate is dispatched only when its `audit` fact is CLEARED (tools/audit_promote.py
+check-many: no AUDIT App hold on any commit of production..SHA, and every Agent-path change in the range has its AUDIT
+App GO). The newest SHA that passes wins, so production moves up to (not past) the first Agent change still missing its
+GO or the first held commit; the promote run re-checks everything before it pushes. A missing `audit` fact is not
+CLEARED (fail closed).
+
     python tools/promote_catchup.py candidates --master master.json --green green.json --production <sha> [--limit 5]
     python tools/promote_catchup.py pick --facts facts.json
     python tools/promote_catchup.py --self-check
@@ -24,6 +30,9 @@ import sys
 DISPATCH, NOTHING = "DISPATCH", "NOTHING"
 #: The newest few gate-green SHAs are enough: the newest that passes every check wins, and a scan stops at production.
 DEFAULT_LIMIT = 5
+#: The backup passes a wider scan (the newest passing SHA may be a few merges behind the tip); a candidate failing the
+#: AUDIT rule costs one compare, nothing more (statuses are read once per commit for all candidates).
+AUDIT_SCAN_LIMIT = 15
 GATE_NAME = "master deploy gate"
 
 
@@ -50,7 +59,8 @@ def candidates(master: list[str], green_runs: list[dict], production: str, limit
 def pick(production: str | None, cands: list[dict]) -> dict:
     """{action: DISPATCH|NOTHING, sha, reason, skipped}. `cands` newest first, each {sha, compare (GitHub compare
     status of production...sha: ahead|identical|behind|diverged), gate (promotion_gate verdict PROMOTE|WAIT|REFUSE),
-    own_gate_ok (the SHA's own master deploy gate run passed with every expected job), why}.
+    own_gate_ok (the SHA's own master deploy gate run passed with every expected job), audit (tools/audit_promote.py
+    status: only CLEARED is dispatched; absent = not cleared), why}.
 
     The NEWEST candidate that is strictly AHEAD of production and passed EVERY gating check wins. A newer SHA whose
     checks are still running (WAIT) or failed (REFUSE) does not block an older one that passed: production moves as
@@ -68,6 +78,9 @@ def pick(production: str | None, cands: list[dict]) -> dict:
         if cmp_ != "ahead":
             skipped.append(f"{sha}: production...{sha} is {cmp_!r}, not ahead (never forced)")
             continue
+        if c.get("audit") != "CLEARED":
+            skipped.append(f"{sha}: independent AUDIT {c.get('audit') or 'not checked'}: {c.get('audit_why') or ''}".rstrip(": "))
+            continue
         if c.get("gate") != "PROMOTE":
             skipped.append(f"{sha}: gating checks {c.get('gate')}: {c.get('why') or ''}".rstrip(": "))
             continue
@@ -75,7 +88,7 @@ def pick(production: str | None, cands: list[dict]) -> dict:
             skipped.append(f"{sha}: its own master deploy gate run is not green with every expected job")
             continue
         return {"action": DISPATCH, "sha": sha, "skipped": skipped,
-                "reason": f"production {production} is behind master; {sha} is the newest SHA with every gating check passed"}
+                "reason": f"production {production} is behind master; {sha} is the newest SHA passing the AUDIT rule and every gating check"}
     return {"action": NOTHING, "sha": None, "skipped": skipped,
             "reason": f"no master SHA ahead of production {production} has passed every gating check yet ({len(cands)} scanned)"}
 
@@ -85,8 +98,11 @@ def pick(production: str | None, cands: list[dict]) -> dict:
 P, A, B, C, D = "0" * 40, "a" * 40, "b" * 40, "c" * 40, "d" * 40
 
 
-def _c(sha, compare="ahead", gate="PROMOTE", own=True):
-    return {"sha": sha, "compare": compare, "gate": gate, "own_gate_ok": own, "why": ""}
+def _c(sha, compare="ahead", gate="PROMOTE", own=True, audit="CLEARED"):
+    c = {"sha": sha, "compare": compare, "gate": gate, "own_gate_ok": own, "why": ""}
+    if audit is not None:
+        c["audit"] = audit
+    return c
 
 
 def _cases():
@@ -103,6 +119,10 @@ def _cases():
         ("9 none passed -> nothing", P, [_c(A, gate="WAIT"), _c(B, gate="REFUSE")], NOTHING, None),
         ("10 no production branch -> nothing", None, [_c(A)], NOTHING, None),
         ("11 nothing newer than production -> nothing", P, [], NOTHING, None),
+        ("AU1 the newest misses an Agent GO -> the older one that passes", P, [_c(A, audit="NOT_CLEARED"), _c(B)], DISPATCH, B),
+        ("AU2 nothing AUDIT-cleared -> nothing", P, [_c(A, audit="NOT_CLEARED"), _c(B, audit="UNKNOWN")], NOTHING, None),
+        ("AU3 no audit fact at all -> nothing (fail closed)", P, [_c(A, audit=None)], NOTHING, None),
+        ("AU4 cleared but its gate still running -> not dispatched", P, [_c(A, gate="WAIT")], NOTHING, None),
     ]
 
 
@@ -127,7 +147,7 @@ def self_check() -> int:
         # ⛔ the CONTROL: a dispatched SHA is always one that is ahead AND passed every check, never a skipped one
         if d["sha"] is not None:
             c = next(x for x in cands if x["sha"] == d["sha"])
-            ok = ok and c["compare"] == "ahead" and c["gate"] == "PROMOTE" and c["own_gate_ok"]
+            ok = ok and c["compare"] == "ahead" and c["gate"] == "PROMOTE" and c["own_gate_ok"] and c.get("audit") == "CLEARED"
         print(f"  {'ok  ' if ok else 'FAIL'} {name}: {d['action']} -> {d['sha']}")
         bad += 0 if ok else 1
     for name, got, want in _cand_cases():

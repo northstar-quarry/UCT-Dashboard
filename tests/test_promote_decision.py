@@ -18,8 +18,10 @@ pd = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pd)
 
 A, B, C, TIP = "a" * 40, "b" * 40, "c" * 40, "f" * 40
+# `audit`: independent AUDIT cleared the candidate (2026-12-01). Without it nothing promotes (fail closed); the AUDIT
+# cases are tests/test_audit_promote.py.
 BASE = dict(gate_ok=True, cand_in_prod=False, on_master=True, prod_in_cand=True, frozen=False, pending=None,
-            pending_in_cand=False, pending_in_prod=False)
+            pending_in_cand=False, pending_in_prod=False, audit={"status": "CLEARED", "reason": "test: cleared"})
 
 
 def never_the_tip(facts, d):

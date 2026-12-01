@@ -49,8 +49,9 @@ def test_self_check_passes():
     assert cu.self_check() == 0
 
 
-def _c(sha, compare="ahead", gate="PROMOTE", own=True):
-    return {"sha": sha, "compare": compare, "gate": gate, "own_gate_ok": own}
+def _c(sha, compare="ahead", gate="PROMOTE", own=True, audit="CLEARED"):
+    # `audit`: independent AUDIT cleared this exact SHA (2026-12-01); without it pick() never dispatches
+    return {"sha": sha, "compare": compare, "gate": gate, "own_gate_ok": own, "audit": audit}
 
 
 def test_the_newest_fully_gated_sha_wins_and_an_unfinished_newer_one_does_not_block_it():
@@ -101,6 +102,24 @@ if "workflows/master-deploy-gate.yml/runs" in path:
                             "status": "completed", "head_branch": "master", "event": "push"} for s in S["green"]]}); sys.exit(0)
 if path.endswith("actions/workflows?per_page=100"):
     out({"workflows": [{"name": n, "state": "active"} for n in S["gating"]]}); sys.exit(0)
+APP = {"login": "uct-audit-t[bot]", "id": 4243, "type": "Bot"}
+if "contents/tools/audit_promote_policy.json" in path:
+    pol = {"required_go": 1, "identities": [{"name": "AUDIT-T", "login": APP["login"], "id": APP["id"]}]}
+    out({"content": base64.b64encode(json.dumps(pol).encode()).decode()}); sys.exit(0)
+if "contents/.github/workflows/agent-ci.yml" in path:
+    if S.get("scope_unreadable"): sys.exit(1)
+    out({"content": base64.b64encode(open(os.environ["SCOPE_FILE"], "rb").read()).decode()}); sys.exit(0)
+if "/statuses" in path and "/commits/" in path:
+    sha = path.split("/commits/")[1].split("/")[0]
+    if S.get("statuses_unreadable"): sys.exit(1)
+    st = []
+    if sha in S.get("go", []):
+        st.append({"context": "audit/go", "state": "success", "id": 1, "created_at": "2026-12-01T00:00:00Z",
+                   "creator": S.get("go_by", APP)})
+    if sha in S.get("holds", []):
+        st.append({"context": "audit/hold", "state": "failure", "id": 2, "created_at": "2026-12-01T00:00:00Z",
+                   "creator": APP})
+    out(st); sys.exit(0)
 if "/compare/" in path:
     sha = path.split("...")[1]
     out(S.get("compare", {}).get(sha, "ahead")); sys.exit(0)
@@ -126,6 +145,34 @@ sys.exit(8)
 '''
 
 
+#: The `git` the step (and tools/audit_promote.py) sees: a LINEAR history = S["master"] (newest first); each commit's
+#: change is an Agent path when listed in S["agent"], else a docs file.
+GIT_SHIM = r'''
+import json, os, sys
+S = json.load(open(os.environ["SCENARIO"]))
+args = sys.argv[1:]
+m = S["master"]
+def rng(spec):
+    lo, hi = spec.split("..")
+    if hi not in m or lo not in m: sys.exit(128)
+    return m[m.index(hi):m.index(lo)]
+if args[:1] == ["fetch"]:
+    sys.exit(0)
+if args[:1] == ["rev-list"]:
+    shas = rng(args[-1])
+    if "--parents" in args:
+        for s in shas:
+            print(s + " " + m[m.index(s) + 1])
+    else:
+        print("\n".join(shas))
+    sys.exit(0)
+if args[:1] == ["diff"]:
+    sha = args[-1]
+    sys.stdout.write(("app/src/agent/x.js" if sha in S.get("agent", []) else "docs/x.txt") + "\0"); sys.exit(0)
+sys.exit(9)
+'''
+
+
 def _step_run():
     doc = yaml.safe_load(HOURLY.read_text(encoding="utf-8"))
     return doc["jobs"]["resume"]["steps"][-1]["run"]
@@ -138,18 +185,26 @@ def sandbox(tmp_path_factory):
     root = tmp_path_factory.mktemp("catchup")
     shutil.copytree(ROOT / ".github" / "workflows", root / ".github" / "workflows")
     (root / "tools").mkdir()
-    for t in ("promote_catchup.py", "promotion_gate.py", "promote_decision.py"):
+    for t in ("promote_catchup.py", "promotion_gate.py", "promote_decision.py", "audit_promote.py", "audit_promote_policy.json",
+              "agent_ci_required.py"):
         shutil.copy(ROOT / "tools" / t, root / "tools" / t)
     shim = root / "shim"
     shim.mkdir()
     (shim / "gh_shim.py").write_text(SHIM, encoding="utf-8")
+    (shim / "git_shim.py").write_text(GIT_SHIM, encoding="utf-8")
     py = pathlib.Path(sys.executable).as_posix()
-    gh = shim / "gh"
-    gh.write_text(f'#!/usr/bin/env bash\nexec "{py}" "{(shim / "gh_shim.py").as_posix()}" "$@"\n', encoding="utf-8", newline="\n")
-    gh.chmod(0o755)
-    pybin = shim / "python"   # the step calls `python`; pin it to this interpreter
-    pybin.write_text(f'#!/usr/bin/env bash\nexec "{py}" "$@"\n', encoding="utf-8", newline="\n")
-    pybin.chmod(0o755)
+    # ⭐ CRLF (2026-12-01): a Windows Python writes "\r\n" to a redirected stdout, and the step's `$(...)`, `read` and
+    # `> cands.txt` then carry a "\r" into every SHA (the Linux runner never does). Test-side only: on Windows each shim
+    # strips "\r" (pipefail keeps the exit code); on Linux the shims are a plain exec, exactly as before.
+    def shim_cmd(target: str) -> str:
+        if os.name == "nt":
+            return f'#!/usr/bin/env bash\nset -o pipefail\n"{py}" {target}"$@" | tr -d "\\r"\n'
+        return f'#!/usr/bin/env bash\nexec "{py}" {target}"$@"\n'
+    for name, target in (("gh", f'"{(shim / "gh_shim.py").as_posix()}" '), ("git", f'"{(shim / "git_shim.py").as_posix()}" '),
+                         ("python", "")):   # the step calls `python`; pin it to this interpreter
+        f = shim / name
+        f.write_text(shim_cmd(target), encoding="utf-8", newline="\n")
+        f.chmod(0o755)
     (root / "step.sh").write_text(_step_run(), encoding="utf-8", newline="\n")
     gating_map, unclassified = pg.read_workflow_dir(str(ROOT))
     assert not unclassified
@@ -171,6 +226,9 @@ def dry_run(sandbox, n, **scenario):
     (work / "scenario.json").write_text(json.dumps(S), encoding="utf-8")
     log = work / "dispatch.log"
     env = dict(os.environ, SCENARIO=str(work / "scenario.json"), DISPATCH_LOG=str(log), GITHUB_REPOSITORY="o/r",
+               # tools/audit_promote.py runs gh from Python; on Windows it cannot exec the bash shim (ignored in Actions)
+               AUDIT_PROMOTE_GH_STUB=str(sandbox["shim"] / "gh_shim.py"), AUDIT_PROMOTE_GIT_STUB=str(sandbox["shim"] / "git_shim.py"),
+               SCOPE_FILE=str(ROOT / ".github" / "workflows" / "agent-ci.yml"),
                GITHUB_STEP_SUMMARY=str(work / "summary.md"),
                PATH=sandbox["shim"].as_posix() + os.pathsep + os.environ.get("PATH", ""))
     if os.name == "nt":   # Git Bash reads a POSIX PATH; prepend the shim the POSIX way
@@ -240,6 +298,45 @@ def test_dry_run_no_production_branch_dispatches_nothing(sandbox):
     assert sent == [], out
 
 
+# ── independent AUDIT (2026-12-01): the catch-up dispatches only a SHA passing the AUDIT rule ──────────────────
+# History (linear, newest first): C2, C1, A, P (= production). No hold and no Agent change = passes (the tests above).
+
+def test_dry_run_audit_an_agent_change_without_its_go_blocks_every_range_that_holds_it(sandbox):
+    sent, out = dry_run(sandbox, 11, green=[C1, A], agent=[A])
+    assert sent == [], out
+
+
+def test_dry_run_audit_the_newest_sha_before_an_ungone_agent_change_is_dispatched(sandbox):
+    sent, out = dry_run(sandbox, 12, green=[C1, A], agent=[C1])
+    assert _shas(sent) == [A], out
+
+
+def test_dry_run_audit_an_agent_change_with_its_app_go_passes(sandbox):
+    sent, out = dry_run(sandbox, 13, green=[C1, A], agent=[C1], go=[C1])
+    assert _shas(sent) == [C1], out
+
+
+def test_dry_run_audit_a_go_from_a_non_policy_identity_counts_for_nothing(sandbox):
+    sent, out = dry_run(sandbox, 14, agent=[A], go=[A], go_by={"login": "shared-human", "id": 77, "type": "User"})
+    assert sent == [], out
+    sent, out = dry_run(sandbox, 15, agent=[A], go=[A], go_by={"login": "github-actions[bot]", "id": 41898282, "type": "Bot"})
+    assert sent == [], out
+
+
+def test_dry_run_audit_a_hold_blocks_its_range_and_an_older_sha_still_goes(sandbox):
+    sent, out = dry_run(sandbox, 16, holds=[A])
+    assert sent == [], out
+    sent, out = dry_run(sandbox, 17, green=[C1, A], holds=[C1])
+    assert _shas(sent) == [A], out
+
+
+def test_dry_run_audit_unreadable_statuses_or_scope_dispatch_nothing(sandbox):
+    sent, out = dry_run(sandbox, 18, statuses_unreadable=True)
+    assert sent == [], out
+    sent, out = dry_run(sandbox, 19, scope_unreadable=True)
+    assert sent == [], out
+
+
 # ── the wiring ───────────────────────────────────────────────────────────────
 
 def test_the_backup_runs_every_15_minutes_and_stays_out_of_the_promotion_queue():
@@ -248,7 +345,7 @@ def test_the_backup_runs_every_15_minutes_and_stays_out_of_the_promotion_queue()
     h = yaml.safe_load(text)
     on = h.get("on", h.get(True))
     assert [c["cron"] for c in on["schedule"]] == ["2,17,32,47 * * * *"]
-    assert h["permissions"] == {"contents": "read", "actions": "write"}
+    assert h["permissions"] == {"contents": "read", "actions": "write", "statuses": "read"}   # statuses: the AUDIT signal
     assert h["concurrency"]["group"] != "promote-production"
     run = _step_run()
     assert run.index('[ "$ACTIVE" != "0" ]') < run.index("gh workflow run")      # the queue guard precedes any dispatch

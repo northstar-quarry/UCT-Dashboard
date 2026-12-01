@@ -19,6 +19,14 @@ THE RULES (each one is a test in tests/test_promote_decision.py and a case in --
     production; the branch is kept only as a pure function of its input. Rails: tests/test_no_deploy_freeze.py.
   * A self re-dispatch (GITHUB_TOKEN workflow_dispatch DOES start runs) is capped at MAX_REDISPATCH per pending SHA, and
     the count lives in the pending record.
+  * ⛔⛔ INDEPENDENT AUDIT (owner directive 2026-12-01, after a commit both AUDITs held was promoted; owner's wording:
+    "a promotion proceeds when the release checks pass and no AUDIT hold is recorded on any commit in the promoted
+    range; Agent changes additionally need their AUDIT GO"). Nothing is PROMOTED unless the fact `audit`
+    (tools/audit_promote.py check) says CLEARED: no AUDIT App hold on any commit of production..candidate, and every
+    Agent-path change in the range has an AUDIT App audit/go on its PR head (both Apps for a change to the promotion
+    machinery). FAIL CLOSED: a missing or unreadable `audit` fact is UNKNOWN and never promotes (the SHA stays PENDING
+    for the resume job); NOT_CLEARED (an Agent GO missing) and HOLD refuse, and the 15-minute catch-up promotes the
+    newest SHA that passes. Not a time hold: no clock is consulted (tests/test_no_deploy_freeze.py).
 
 CLI (the workflow's interface; JSON in, JSON out, exit 0 unless the input is unreadable):
     python tools/promote_decision.py resolve --facts facts.json
@@ -44,9 +52,14 @@ REFUSE_OFF_MASTER = "REFUSE_NOT_ON_MASTER"
 REFUSE_DIVERGED = "REFUSE_PRODUCTION_NOT_ANCESTOR"
 HOLD = "HOLD"
 PROMOTE = "PROMOTE"
+AWAIT_AUDIT = "AWAITING_AUDIT"            # an Agent change in range lacks its AUDIT App GO (yet): normal, not a failure
+REFUSE_AUDIT_HOLD = "REFUSE_AUDIT_HOLD"   # an AUDIT hold on a commit in production..candidate
+REFUSE_AUDIT_UNKNOWN = "REFUSE_AUDIT_UNKNOWN"  # the AUDIT signal could not be read: fail closed, stays PENDING
+AUDIT_ACTIONS = (AWAIT_AUDIT, REFUSE_AUDIT_HOLD, REFUSE_AUDIT_UNKNOWN)
 
 
 FALLBACK_SOURCE = "tip (manual fallback, own gate verified)"
+AUDIT_OK = {"status": "CLEARED", "reason": "self-check: cleared"}
 BOT_ACTOR = "github-actions[bot]"
 
 
@@ -83,7 +96,8 @@ def resolve(*, event: str, trigger_sha: str | None = None, trigger_conclusion: s
 def decide(f: dict) -> dict:
     """The verdict for one candidate. `f`: candidate, gate_ok, cand_in_prod (candidate ⊑ production), on_master
     (candidate ⊑ master), prod_in_cand (production ⊑ candidate), frozen, pending (record or None), pending_in_cand
-    (pending.sha ⊑ candidate). Returns {action, target, reason, pending (the record to keep: dict, None = clear)}."""
+    (pending.sha ⊑ candidate), audit (tools/audit_promote.py check: {status CLEARED|NOT_CLEARED|HOLD|UNKNOWN, reason};
+    absent = UNKNOWN). Returns {action, target, reason, pending (the record to keep: dict, None = clear)}."""
     c = f.get("candidate")
     pend = f.get("pending")
     if not c:
@@ -120,8 +134,20 @@ def decide(f: dict) -> dict:
             if f.get(k) is not None:
                 rec[k] = f[k]
         return {"action": HOLD, "target": None, "reason": f"held by the deploy freeze; {c} is PENDING", "pending": rec}
+    # ⛔⛔ INDEPENDENT AUDIT, the last check before PROMOTE, and FAIL CLOSED (anything but CLEARED refuses).
+    audit = f.get("audit") if isinstance(f.get("audit"), dict) else {}
+    a_status, a_why = audit.get("status"), audit.get("reason") or "no AUDIT fact was gathered"
+    if a_status != "CLEARED":
+        if a_status == "HOLD":
+            return {"action": REFUSE_AUDIT_HOLD, "target": None, "reason": f"{c}: {a_why}", "pending": None if same else pend}
+        if a_status == "NOT_CLEARED":
+            # not pending: nothing to retry until AUDIT acts; the 15-minute catch-up promotes the newest passing SHA
+            return {"action": AWAIT_AUDIT, "target": None, "reason": f"{c}: awaiting an AUDIT GO: {a_why}",
+                    "pending": None if same else pend}
+        return {"action": REFUSE_AUDIT_UNKNOWN, "target": None, "reason": f"{c}: AUDIT signal unreadable, fail closed: {a_why}",
+                "pending": pend if (pend and not same) else (pend or {"sha": c, "redispatches": 0})}
     keep = None if (same or not pend or f.get("pending_in_cand")) else pend
-    return {"action": PROMOTE, "target": c, "reason": f"fast-forward production to {c}", "pending": keep}
+    return {"action": PROMOTE, "target": c, "reason": f"fast-forward production to {c} (AUDIT: {a_why})", "pending": keep}
 
 
 def gate_ok(runs: list[dict], jobs: list[dict], expected_jobs: int, sha: str) -> tuple[bool, str]:
@@ -181,7 +207,7 @@ def may_redispatch(pending: dict | None, cap: int = MAX_REDISPATCH) -> tuple[boo
 def _cases():
     A, B, C, TIP, P = "a" * 40, "b" * 40, "c" * 40, "f" * 40, "e" * 40
     base = dict(gate_ok=True, cand_in_prod=False, on_master=True, prod_in_cand=True, frozen=False, pending=None,
-                pending_in_cand=False, pending_in_prod=False)
+                pending_in_cand=False, pending_in_prod=False, audit=AUDIT_OK)
     out = []
 
     def case(name, facts, want_action, want_target=None, want_pending="any"):
@@ -235,6 +261,21 @@ def _cases():
     # 8 stale SHA: production is ahead of the candidate -> Already (never backwards); diverged -> refused, never forced
     case("8a stale SHA: production already past it", dict(base, candidate=A, cand_in_prod=True, prod_in_cand=False, master_tip=TIP), ALREADY)
     case("8b production not an ancestor: refused", dict(base, candidate=A, prod_in_cand=False, master_tip=TIP), REFUSE_DIVERGED)
+    # AUDIT (2026-12-01): fail closed, holds win, the clearance is on the candidate itself (tools/audit_promote.py)
+    no_audit = {k: v for k, v in base.items() if k != "audit"}
+    case("AU1 no AUDIT fact at all: refused (fail closed), the SHA stays PENDING",
+         dict(no_audit, candidate=A, master_tip=TIP), REFUSE_AUDIT_UNKNOWN, None, {"sha": A, "redispatches": 0})
+    case("AU2 not cleared: awaiting AUDIT, nothing pending", dict(base, candidate=A, master_tip=TIP,
+         audit={"status": "NOT_CLEARED", "reason": "0/1"}), AWAIT_AUDIT, None, None)
+    case("AU3 AUDIT hold in range: refused", dict(base, candidate=A, master_tip=TIP,
+         audit={"status": "HOLD", "reason": "hold"}), REFUSE_AUDIT_HOLD, None, None)
+    case("AU4 unreadable AUDIT signal: refused, the SHA stays PENDING", dict(base, candidate=A, master_tip=TIP,
+         audit={"status": "UNKNOWN", "reason": "HTTP 500"}), REFUSE_AUDIT_UNKNOWN, None, {"sha": A, "redispatches": 0})
+    case("AU5 a garbage AUDIT status never promotes", dict(base, candidate=A, master_tip=TIP,
+         audit={"status": "cleared"}), REFUSE_AUDIT_UNKNOWN)
+    case("AU6 not cleared on a resumed pending SHA: the record clears (the catch-up takes over)", dict(base, candidate=A,
+         master_tip=TIP, pending={"sha": A, "redispatches": 1}, audit={"status": "NOT_CLEARED"}), AWAIT_AUDIT, None, None)
+    case("AU7 cleared: promotes", dict(base, candidate=A, master_tip=TIP, audit={"status": "CLEARED"}), PROMOTE, A, None)
     return out
 
 
@@ -251,7 +292,7 @@ def self_check() -> int:
     T = "f" * 40
     fb = resolve(event="workflow_dispatch", actor="owner", master_tip=T, tip_gate_ok=True, tip_gate_run="9")
     d = decide(dict(gate_ok=True, cand_in_prod=False, on_master=True, prod_in_cand=True, frozen=False, pending=None,
-                    candidate=fb["candidate"], master_tip=T))
+                    candidate=fb["candidate"], master_tip=T, audit=AUDIT_OK))
     held = decide(dict(gate_ok=True, cand_in_prod=False, on_master=True, prod_in_cand=True, frozen=True, pending=None,
                        candidate=fb["candidate"], master_tip=T, cand_gate_green=fb["gate_green"]))
     offff = decide(dict(gate_ok=True, cand_in_prod=False, on_master=True, prod_in_cand=False, frozen=False, pending=None,
