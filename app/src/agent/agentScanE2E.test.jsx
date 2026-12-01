@@ -145,3 +145,95 @@ describe('honest refusals: nothing is proposed, run or opened', () => {
     expect(m.p.st.calls.some(c => /^\/api\/screener\/saved-screens\//.test(c[1]) || (c[1] === '/api/screener/saved-screens' && c[0] !== 'GET'))).toBe(false)
   }, 40000)
 })
+
+// ── AUDIT-2 (NO-GO on 30542b0459) pins: the list scope (K5b) and the saved order (K7b) survive the composition; the name
+// fallback (K6), `standing` (K3) and the unloaded saved list (K8). The faithful engine (seed.sortRows) applies the wire
+// sort AND the `list` scope (wl:<id>) from the board's own watchlists.
+describe('AUDIT-2 pins: what the saved screen brings is kept, what the request adds is applied', () => {
+  // Pullback Scan (id 8): chg_pct < 5 → T01..T08, stored by 1-month change, highest first (chg_pct_1m 20+i).
+  // The board's Swing list (w3) holds T02, T05, T07, T12 (T12 fails the saved filter).
+  it('K5b + K7b: a saved scan run "in" a list is scoped to the list AND keeps its own order', async () => {
+    // list ∩ saved filter = T02, T05, T07; saved order (1M change desc) → T07, T05, T02. (Whole market would give
+    // T08, T07, T06; the universe order would give T02, T05, T07.)
+    await replay({ board: 'SCAN_LISTS', seed, steps: [{
+      say: 'open the top three of my pullback scan in my Swing list',
+      model: { disposition: 'propose', ops: [RUN({ base: '8', within: '$ctx:watchlists.1.ref', as: 'screen1' }), CHARTS(3)] },
+      expect: { proposal: true, unchanged: true, noCalls: NO_SCAN, proposalSays: ['Pullback Scan'] }, approve: true,
+      afterApprove: { receipt: true, charts: charts('T07', 'T05', 'T02'),
+        reads: ['^POST /api/screener/scan .*"key":"chg_pct","op":"lt","max":5.*"key":"list","op":"in","value":"wl:w3".*"sort":\\{"key":"chg_pct_1m","dir":"desc"\\}'] },
+    }] }, 'K5b list scope + saved order')
+  }, 40000)
+  it('K7b: a filter added to a saved scan keeps the saved scan\'s own order', async () => {
+    // saved T01..T08 ∩ price > 25 (10+5i) → T05..T08; saved order (1M change desc) → T08, T07, T06 (unsorted: T05, T06, T07)
+    await replay({ board: 'SCAN', seed, steps: [{
+      say: 'my pullback scan, only names above $25 — chart the first three',
+      model: { disposition: 'propose', ops: [RUN({ base: '8', filters: [F('price', 'gt', 25)], as: 'screen1' }), CHARTS(3)] },
+      expect: { proposal: true, unchanged: true, noCalls: NO_SCAN }, approve: true,
+      afterApprove: { receipt: true, charts: charts('T08', 'T07', 'T06'),
+        reads: ['^POST /api/screener/scan .*"key":"chg_pct","op":"lt","max":5.*"key":"price","op":"gt","min":25.*"sort":\\{"key":"chg_pct_1m","dir":"desc"\\}'] },
+    }] }, 'K7b saved order kept')
+  }, 40000)
+  it('K6: the model wrote the screen\'s NAME as base: that screen is used', async () => {
+    await replay({ board: 'SCAN', seed, steps: [{
+      say: 'chart the top two of my momentum scan by 3 month change',
+      model: { disposition: 'propose', ops: [RUN({ base: 'Momentum Scan', sort_field: 'chg_pct_3m', sort_dir: 'desc', as: 'screen1' }), CHARTS(2)] },
+      expect: { proposal: true, unchanged: true, proposalSays: ['Momentum Scan'] }, approve: true,
+      afterApprove: { receipt: true, charts: charts('T18', 'T17'), reads: ['^POST /api/screener/scan .*"key":"adr_pct","op":"gt","min":5.*"sort":\\{"key":"chg_pct_3m","dir":"desc"\\}'] },
+    }] }, 'K6 by name')
+  }, 40000)
+  it('K6: an ambiguous name is refused with the real names, nothing run or opened', async () => {
+    const two = { ...seed, screens: [...SCREENS, { id: 11, name: 'Breakout Daily', spec: { filters: [{ key: 'price', op: 'gt', min: 20 }] } }, { id: 12, name: 'Breakout Weekly', spec: { filters: [{ key: 'price', op: 'gt', min: 40 }] } }] }
+    await replay({ board: 'SCAN', seed: two, steps: [{
+      say: 'chart the top two of my breakout scan',
+      model: { disposition: 'propose', ops: [RUN({ base: 'Breakout', sort_field: 'chg_pct_3m', sort_dir: 'desc', as: 'screen1' }), CHARTS(2)] },
+      expect: { proposal: false, unchanged: true, noCalls: NO_SCAN, says: ["couldn't find one saved screen called “Breakout”", 'Breakout Daily, Breakout Weekly'] },
+    }] }, 'K6 ambiguous')
+  }, 40000)
+  it('K3: a base screen right after another screen is never mistaken for a carried copy of it (no "narrow or new?" ask)', async () => {
+    // step 1: a tech screen (a list value). Step 2's words never name tech, and its plan writes the sector on the saved scan:
+    // with `standing` counted for a base screen, the carried-list guard would ask "narrow your last screen or start new?"
+    await replay({ board: 'SCAN', seed, steps: [
+      { say: 'find tech stocks above $50', model: { ops: [RUN({ filters: [{ field: 'sector', op: 'in', value: null, max: null, values: ['technology'] }, F('price', 'gt', 50)] })] }, expect: { unchanged: true, reads: ['screen\\.run.*"sector"'] } },
+      { say: 'chart the top two of my momentum scan by 3 month change',
+        model: { disposition: 'propose', ops: [RUN({ base: '7', filters: [{ field: 'sector', op: 'in', value: null, max: null, values: ['technology'] }], sort_field: 'chg_pct_3m', sort_dir: 'desc', as: 'screen1' }), CHARTS(2)] },
+        expect: { proposal: true, unchanged: true, saysNot: ['narrow your last screen'] }, approve: true,
+        afterApprove: { receipt: true, charts: charts('T18', 'T17'), reads: ['^POST /api/screener/scan (?!.*"key":"price").*"key":"adr_pct".*"key":"sector"'] } },
+    ] }, 'K3 standing')
+  }, 40000)
+})
+
+describe('K8: the saved screens not loaded when the plan is checked — said, read fresh at Apply, never guessed', () => {
+  it('validateProduce defers, the card says so, and produce reads the list then runs (or refuses) the real screen', async () => {
+    const { registerBuiltins } = await import('./builtins')
+    const { getCapability } = await import('./capabilities')
+    const { _resetScreenerCache, loadMeta, savedScreensNow } = await import('./capabilities/screener')
+    registerBuiltins()
+    _resetScreenerCache()
+    const sent = []
+    const prev = globalThis.fetch
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url); const body = init.body ? JSON.parse(init.body) : null
+      sent.push([init.method || 'GET', u, body])
+      const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } })
+      if (u.startsWith('/api/screener/fields')) return json({ fields: [{ key: 'adr_pct', label: 'ADR %', type: 'range', unit: '%' }, { key: 'chg_pct_3m', label: 'Change 3M', type: 'range', unit: '%' }] })
+      if (u === '/api/screener/saved-screens') return json({ saved: SCREENS, starters: [] })
+      if (u === '/api/screener/scan') return json({ total: 2, rows: [{ ticker: 'T18', chg_pct_3m: 64 }, { ticker: 'T17', chg_pct_3m: 62 }], snapshot_date: '2026-10-07' })
+      return json({})
+    }
+    try {
+      await loadMeta()
+      expect(savedScreensNow()).toBe(null)
+      const run = getCapability('screener.run')
+      const args = { filters: [], sort_field: 'chg_pct_3m', sort_dir: 'desc', mode: 'new', show: null, as: 'screen1', within: null, logic: null, rank: null, base: '7' }
+      expect(run.validateProduce(args, 'screener', null)).toBe(null)
+      expect(run.describeProduce(args, 'screener', null)).toMatch(/read when you apply, and nothing runs if it isn't there/)
+      expect(getCapability('screener.runSaved').validateProduce({ screen: '7' })).toBe(null)
+      const out = await run.produce(args, null)
+      expect(out.symbols).toEqual(['T18', 'T17'])
+      expect(sent.some(c => c[1] === '/api/screener/saved-screens')).toBe(true)
+      expect(sent.find(c => c[1] === '/api/screener/scan')[2]).toMatchObject({ filters: [{ key: 'adr_pct', op: 'gt', min: 5 }], sort: { key: 'chg_pct_3m', dir: 'desc' } })
+      _resetScreenerCache(); await loadMeta()
+      await expect(run.produce({ ...args, base: '99' }, null)).rejects.toThrow(/couldn't find that saved screen/)
+    } finally { globalThis.fetch = prev; _resetScreenerCache() }
+  })
+})

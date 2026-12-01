@@ -1275,6 +1275,8 @@ export function registerScreenerCapabilities() {
       return b.error ? `the screen can't run: ${b.error}` : null
     },
     describeProduce(args, _target, host) {
+      // K8: the saved screens not read yet: said as such (read fresh at Apply, where an unknown one is refused), never guessed
+      if (args?.base != null && String(args.base).trim() !== '' && !cache.saved) return 'Run your saved screen with the changes you asked for — your screens are read when you apply, and nothing runs if it isn\'t there'
       const b = buildSpec(args, { lenient: true, host })
       const when = (b.spec?.post || []).length ? ' (latest completed session)' : ''
       return b.error ? 'Run the screen' : `${b.name ? `Run your screen “${b.name}” as ` : 'Screen for '}${specWords(b.spec)}${when}${b.spec.sort ? `, sorted by ${fieldOf(b.spec.sort.key)?.label || b.spec.sort.key}` : ''}${b.spec.rank ? `, ranked by ${rankWords(b.spec.rank)}` : ''} — run fresh when you apply`
