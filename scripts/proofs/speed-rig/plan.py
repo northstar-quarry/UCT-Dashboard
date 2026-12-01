@@ -280,6 +280,12 @@ ACT_PASSES = [
     # draw cost (receive -> paint, long tasks) and a PNG of the plot at each chunk's end with the series' visible high / low
     *[(f"l97c-zo-{side}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=600000", "--live-sym=SPY", "--live-lat=1", "--live-start-at=14:42:00", "--live-end-at=14:52:00", f"--one-run={'1' if side == 'A' else 'B'}",
                            "--run-timeout-s=1500", "--zoom-out-max=1", "--live-shot=1", "--live-chunk-ms=120000"], 13, 0, True) for side in ("A", "B")],
+    # (2026-12-01, the smoothness builder) the zoomed-out SPY 1m + 5m board live, conflation ON and OFF on ONE build (the
+    # switch through localStorage `uct.conflation`), any time of the session: 4 min each, a 60 s Chromium trace (CPU profiler)
+    # from minute 1; what the long frames between rolls are and whether a roll falls back to a full setData
+    *[(f"lzo-tr-{m}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=240000", "--live-sym=SPY", "--live-lat=1", "--one-run=B",
+                      "--run-timeout-s=1200", "--zoom-out-max=1", "--live-trace-ms=60000", f"--ls=uct.conflation={v}"], 13, 0, True)
+      for m, v in (("on", "1"), ("off", "0"))],
     *[(f"l97-scroll-{m}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=600000", "--live-sym=SPY", "--live-lat=1", "--live-start-at=14:53:00", "--live-end-at=15:03:00", "--one-run=B",
                            f"--live-scroll={m}", "--run-timeout-s=1500"], 13, 0, True) for m in ("back", "edge")],
 ]
