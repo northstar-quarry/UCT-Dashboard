@@ -280,12 +280,14 @@ def test_THE_FINDING_S109_the_gap_to_the_house_detector_is_said(words, term):
 
 # ── S150: a choice offers only what a formula reads ──────────────────────────
 
-def test_THE_FINDING_S150_the_vix_index_itself_is_never_offered_and_vvix_is():
+def test_THE_FINDING_S150_an_index_no_formula_reads_is_never_offered_and_vvix_is():
+    # (2026-12-02, owner ruling: VIX spot is a read now, CBOE:VIX, so "the VIX index itself" is kept:
+    # tests/test_door_sweep_dec2.py; the S&P 500 index's own letters are still no read)
     ask = {"disposition": "clarify", "ops": [], "questions": [{"id": "q", "text": "Which line?", "choices": [
-        "The VIX index itself", "Cboe's VIX of VIX (VVIX)", "VIX COT commercials"]}]}
+        "The SPX index itself", "Cboe's VIX of VIX (VVIX)", "VIX COT commercials"]}]}
     got, dropped = dc.mend_unbuildable_choices(ask)
     assert got["questions"][0]["choices"] == ["Cboe's VIX of VIX (VVIX)", "VIX COT commercials"]
-    assert [d["what"] for d in dropped] == ["VIX"]
+    assert [d["what"] for d in dropped] == ["SPX"]
     assert data_catalogue.unreadable_indexes("Add a shaded band") == []    # a word is not a symbol
 
 

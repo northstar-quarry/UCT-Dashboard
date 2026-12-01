@@ -56,7 +56,7 @@ from api.services import bars_fetch as _bars_fetch  # noqa: F401
 # Cash-settled indexes (SPX, NDX, VIX, RUT, DJX, XSP, XND) — the equity bar
 # /pricehistory silently returns empty for these, so route through yfinance.
 # See api/index_bars.py for the symbol map and divisor logic.
-from api.index_bars import is_index, fetch_index_bars
+from api.index_bars import is_index, fetch_index_bars, index_alias
 
 router = APIRouter()
 
@@ -842,6 +842,9 @@ async def get_bars(
     if _ctf is None:
         return _unsupported_tf(tf)
     tf = _ctf
+    # ⭐⭐ (2026-12-02, owner ruling) a formula's VIX spot (`CBOE:VIX`, `^VIX`) is the VIX chart's own bars, resolved before
+    # any producer is asked (the Market Indicators registry's CBOE:VIX stays dormant): `index_bars.index_alias`
+    ticker = index_alias(ticker)
     if is_econ_symbol(ticker):          # ⛔ before proxy, provider, add-ons -- see is_econ_symbol
         return _econ_refusal(ticker)
     if is_theme_index_symbol(ticker):   # ⛔ same place, same reason -- see is_theme_index_symbol
@@ -1313,6 +1316,7 @@ def serve_bars(
     if _ctf is None:
         return _unsupported_tf(tf)
     tf = _ctf
+    ticker = index_alias(ticker)        # ⭐⭐ (2026-12-02) the tier enters here too: VIX spot is the VIX chart's bars
     if is_econ_symbol(ticker):          # the tier + in-process callers enter here, not via get_bars
         return _econ_refusal(ticker)
     if is_fred_symbol(ticker):          # the tier holds no FRED series: said by name, never an empty 200
@@ -2510,6 +2514,7 @@ async def get_bars_history(
     history worldwide without the web ever holding the 20 GB. Otherwise serve the web's own
     (shallow tail) history via serve_bars_history — the unchanged, backward-compatible path.
     See docs/superpowers/specs/2026-08-31-edge-deep-history."""
+    ticker = index_alias(ticker)        # ⭐⭐ (2026-12-02) VIX spot by its formula spellings: the VIX chart's own bars
     if is_econ_symbol(ticker):
         return _econ_refusal(ticker)
     if is_fred_symbol(ticker):

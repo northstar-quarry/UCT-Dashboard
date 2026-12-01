@@ -90,6 +90,15 @@ def _fred_reads() -> List[Dict[str, Any]]:
     return out
 
 
+#: ⭐⭐ (2026-12-02, owner ruling) VIX SPOT, read by a formula as `sym('CBOE:VIX', close)` from EXACTLY the bars the VIX
+#: chart is served (`api/index_bars.py`, through `index_bars.index_alias` in `/api/bars`), so a formula never disagrees
+#: with the chart the member sees. Its own entry: the Market Indicators registry's CBOE:VIX producer stays dormant.
+VIX_SPOT_READ = {"ticker": "CBOE:VIX", "family": "mi_volatility", "field": "CBOE:VIX", "period": None, "venue": "bars",
+                 "words": ("Cboe Volatility Index (VIX) spot, the members' VIX or ^VIX (the same bars as UCT's VIX chart, "
+                           "Cboe's index level)"),
+                 "charts": ["D", "W", "M"]}
+
+
 def derive() -> List[Dict[str, Any]]:
     reads = []
     for symbol, spec in sorted(breadth_symbols.SYMBOLS.items()):
@@ -109,6 +118,9 @@ def derive() -> List[Dict[str, Any]]:
         })
     have = {r["ticker"] for r in reads}
     reads.extend(r for r in _market_indicator_reads() if r["ticker"] not in have)
+    have = {r["ticker"] for r in reads}
+    if VIX_SPOT_READ["ticker"] not in have:
+        reads.append(dict(VIX_SPOT_READ))
     have = {r["ticker"] for r in reads}
     reads.extend(r for r in _fred_reads() if r["ticker"] not in have)
     # ⭐⭐ (2026-11-30, gaps #5 + #8) the sector / industry / theme reads and UCT's volume breadth, point in time from
