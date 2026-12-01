@@ -29929,6 +29929,41 @@
     "UAMY",
     "NAGE"
    ]
+  },
+  {
+   "id": "cloud/46709388220-1/ACT-live-m9-open",
+   "at": "2026-12-01T18:01:43+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TTE",
+    "AGO",
+    "ARCC",
+    "MEVO",
+    "YSS",
+    "AHR",
+    "SMBK",
+    "SKYH",
+    "LTC",
+    "HAE",
+    "EBF",
+    "DRS",
+    "OBDC"
+   ],
+   "reused": [
+    "TTE",
+    "AGO",
+    "ARCC",
+    "MEVO",
+    "YSS",
+    "AHR",
+    "SMBK",
+    "SKYH",
+    "LTC",
+    "HAE",
+    "EBF",
+    "DRS",
+    "OBDC"
+   ]
   }
  ]
 }
