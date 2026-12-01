@@ -28825,6 +28825,41 @@
     "HIMX",
     "VFS"
    ]
+  },
+  {
+   "id": "cloud/46631803304-1/ACT-score-m9",
+   "at": "2026-12-01T11:02:58+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PAG",
+    "RSKD",
+    "TNDM",
+    "AU",
+    "ECG",
+    "PDM",
+    "JD",
+    "EIKN",
+    "HESM",
+    "SRZN",
+    "BRCB",
+    "MDGL",
+    "TWFG"
+   ],
+   "reused": [
+    "PAG",
+    "RSKD",
+    "TNDM",
+    "AU",
+    "ECG",
+    "PDM",
+    "JD",
+    "EIKN",
+    "HESM",
+    "SRZN",
+    "BRCB",
+    "MDGL",
+    "TWFG"
+   ]
   }
  ]
 }
