@@ -2,6 +2,11 @@
 
 Run with: python -m api.flow_worker_main  (Railway: FLOW_WORKER_ENABLED=1)
 
+Redeploy trigger 2026-12-01 (the web jobs move-out, stage 3): jobs_split (two new MOVABLE entries) changes a module this
+worker reaches but does not watch. Behaviour here is unchanged: WEB_JOBS_PROCESS / WEB_JOBS_MOVED are web's and unset on
+this service. `tests/test_flow_worker_watch_coverage.py` named it; this header edit is the trigger it prescribes. Deploy
+by hand, off-hours, as always.
+
 Redeploy trigger 2026-11-30 (post-market day volume): routers/live_prices changes a module this worker reaches but does
 not watch. Live prices are served by web; this worker only reaches them. `tests/test_flow_worker_watch_coverage.py`
 named it; this header edit is the trigger it prescribes. Deploy by hand, off-hours, as always.
