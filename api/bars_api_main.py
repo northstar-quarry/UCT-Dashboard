@@ -611,6 +611,21 @@ def _build_app() -> FastAPI:
             return Response(content=out, status_code=code, media_type="application/json")
         return bars_live_store.settle_stop()
 
+    # Settle ONE named day now (2026-12-01: the loop only settles TODAY's, so a pass cut short by a deploy after
+    # midnight ET was never redone). 202 when started in the background; 4xx refusals: a bad / future / non-trading
+    # day, today before it is due, the settle disabled, a pass already running. Resumes from the day's progress file.
+    # Service bearer; the LEADER's (a follower forwards).
+    @app.post("/internal/live-settle/run")
+    def live_settle_run(request: Request, day: str = "", _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles, bars_live_store
+        if bars_api_roles.role() == "follower":
+            code, out = bars_api_roles.forward_to_leader("POST", f"/internal/live-settle/run?{request.url.query}", b"",
+                                                         request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        from fastapi.responses import JSONResponse
+        code, out = bars_live_store.settle_run_day(day)
+        return JSONResponse(out, status_code=code)
+
     @app.get("/internal/live-status")
     def live_bars_status(request: Request, _svc: dict = Depends(require_bars_service)):
         from api.services import bars_api_roles, bars_live_store

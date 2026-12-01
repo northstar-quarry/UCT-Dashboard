@@ -2073,15 +2073,69 @@ def settle_stop() -> dict:
     return {"stopping": running, "settle": dict(_settle)}
 
 
+#: ONE PASS AT A TIME, whichever path started it (the minute loop or the run route): taken without waiting, so a
+#: second start is REFUSED, never queued behind the first.
+_settle_gate = threading.Lock()
+
+
 def settle_pass(now: Optional[datetime] = None) -> dict:
-    """One settle of `now`'s trading day (see the block above). Returns the counts. The running flag is ALWAYS
-    cleared when it returns or raises (try/finally); a stop or SETTLE_MAX_S ends it early, recorded as such."""
+    """One settle of `now`'s trading day (see the block above). Returns the counts, or {"refused": "running"} while
+    another pass holds the gate. The running flag is ALWAYS cleared when it returns or raises (try/finally); a stop
+    or SETTLE_MAX_S ends it early, recorded as such."""
+    if not _settle_gate.acquire(blocking=False):
+        return {"refused": "running"}
+    return _settle_pass_gated(now)
+
+
+def _settle_pass_gated(now: Optional[datetime]) -> dict:
+    """settle_pass with the gate ALREADY HELD by the caller; releases it."""
     try:
-        return _settle_pass(now)
+        try:
+            return _settle_pass(now)
+        finally:
+            if _settle.get("running"):
+                _settle.update(running=False, finished_at=time.time(), ended="error")
+            _settle_current.update(id=None, stop=None)    # any worker left behind sees its pass is over
     finally:
-        if _settle.get("running"):
-            _settle.update(running=False, finished_at=time.time(), ended="error")
-        _settle_current.update(id=None, stop=None)        # any worker left behind sees its pass is over
+        _settle_gate.release()
+
+
+def settle_run_day(day: str, now: Optional[datetime] = None) -> tuple[int, dict]:
+    """(2026-12-01) Settle ONE named trading day now, in the background: the minute loop only ever settles TODAY's
+    (`_settle_due`), so a day whose pass a restart or deploy cut short after midnight ET was never settled. Resumes
+    from the day's progress file (#3536). REFUSES (4xx, nothing started): a malformed day, a future day, a day that
+    is not a trading day, today before it is due (extended close + SETTLE_AFTER_CLOSE_MIN), the settle disabled, and
+    any pass already running. Returns (http status, body)."""
+    from datetime import date as _date
+    from api.services import bars_fetch
+    try:
+        want = _date.fromisoformat(str(day or ""))
+    except ValueError:
+        return 400, {"refused": "bad day", "detail": "day=YYYY-MM-DD"}
+    cur = (now or datetime.now(_ET)).astimezone(_ET)
+    ymd = int(want.strftime("%Y%m%d"))
+    if want > cur.date():
+        return 400, {"refused": "future day", "day": ymd}
+    if not bars_fetch._is_trading_day_ymd(want):
+        return 400, {"refused": "not a trading day", "day": ymd}
+    if want == cur.date() and cur.hour * 60 + cur.minute < bars_fetch._ext_close_minutes(ymd) + SETTLE_AFTER_CLOSE_MIN:
+        return 409, {"refused": "not due yet", "day": ymd}
+    if not (SETTLE_ENABLED and enabled()):
+        return 409, {"refused": "settle disabled", "day": ymd}
+    if not _settle_gate.acquire(blocking=False):
+        return 409, {"refused": "running", "day": ymd, "settle": dict(_settle)}
+    # The pass's clock: the named day's last minute (a past day), or now (today, due). Its session window, previous
+    # session and half-day calendar are all read from this instant's ET date.
+    at = cur if want == cur.date() else datetime(want.year, want.month, want.day, 23, 59, tzinfo=_ET)
+    resume = len(_progress_load(ymd))
+    try:
+        threading.Thread(target=_cpu_pin.bg(lambda: _settle_pass_gated(at)), daemon=True,
+                         name=f"bars-live-settle-{ymd}").start()
+    except Exception:
+        _settle_gate.release()
+        raise
+    _log.info("[bars-live] settle %s started by the run route (%d series already settled)", ymd, resume)
+    return 202, {"started": True, "day": ymd, "resumes_after": resume}
 
 
 def _settle_pass(now: Optional[datetime] = None) -> dict:
@@ -2113,7 +2167,7 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
     _settle_ids[0] += 1
     pass_id, stop = _settle_ids[0], threading.Event()
     _settle_current.update(id=pass_id, stop=stop)
-    _settle.update(running=True, started_at=time.time(), finished_at=None, ended=None)
+    _settle.update(running=True, started_at=time.time(), finished_at=None, ended=None, day=ymd)
     pos = [0]
     guard = threading.Lock()
     deadline = time.monotonic() + SETTLE_MAX_S
@@ -2230,8 +2284,11 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
                                                    rederive=_settle_rederive)
         except Exception as e:  # noqa: BLE001 - never let it stop the settle's own bookkeeping
             _log.warning("[bars-live] spike repair %s failed: %s", ymd, e)
-    _settle.update(counts, running=False, done_ymd=ymd, finished_at=time.time(), ended="done")
-    _save_settle_marker(ymd)
+    # The marker only moves FORWARD: a past day run by the route after a later day settled must not pull it back
+    # (`_settle_due` would then settle that later day a second time).
+    done = max(ymd, int(_settle.get("done_ymd") or 0))
+    _settle.update(counts, running=False, done_ymd=done, finished_at=time.time(), ended="done")
+    _save_settle_marker(done)
     _progress_clear(ymd)                              # the day is settled: its progress is no longer needed
     _log.info("[bars-live] settle %s: %s", ymd, counts)
     return counts
@@ -2240,8 +2297,8 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
 def _halfday_backfill_due(now: datetime) -> bool:
     """The one-off rebuild of past half days runs only after the close: a non-trading day, before 04:00 ET, or
     SETTLE_AFTER_CLOSE_MIN after today's extended close (never during the session's load)."""
-    if not (HALFDAY_GAP_ENABLED and SETTLE_ENABLED and enabled()) or _settle.get("running"):
-        return False
+    if not (HALFDAY_GAP_ENABLED and SETTLE_ENABLED and enabled()) or _settle.get("running") or _settle_gate.locked():
+        return False                                  # (the gate: a pass the run route started, before it is running)
     from api.services import bars_fetch
     d = now.astimezone(_ET)
     if not bars_fetch._is_trading_day_ymd(d):

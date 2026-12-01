@@ -455,3 +455,165 @@ def test_each_settled_series_is_recorded_and_a_failed_one_is_not(env, monkeypatc
 def test_an_unreadable_progress_file_redoes_the_day(env, monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "missing"))
     assert bls._progress_load(20261130) == set()
+
+
+# ── 2026-12-01: POST /internal/live-settle/run?day=YYYY-MM-DD settles ONE named day (the loop only settles TODAY's) ──
+_LATER = datetime(2026, 11, 13, 9, 0, tzinfo=_ET)          # two sessions after _DAY, before the open
+
+
+def _wait_gate(timeout=10.0):
+    import time as _t
+    t0 = _t.monotonic()
+    while bls._settle_gate.locked() and _t.monotonic() - t0 < timeout:
+        _t.sleep(0.02)
+    assert not bls._settle_gate.locked(), "the route's pass never released the gate"
+
+
+def _windowed_settle(monkeypatch):
+    seen = []
+
+    def _one(sym, tf, lo, hi, keep_got=None):
+        seen.append((sym, tf, lo, hi))
+        return 0, 0, 0, False, 0.0
+    monkeypatch.setattr(bls, "_settle_one", _one)
+    monkeypatch.setattr(bls, "SETTLE_WORKERS", 1)
+    return seen
+
+
+@pytest.mark.parametrize("day,now,code,why", [
+    ("", _LATER, 400, "bad day"),
+    ("2026-13-01", _LATER, 400, "bad day"),
+    ("11/11/2026", _LATER, 400, "bad day"),
+    ("2026-11-14", _LATER, 400, "future day"),
+    ("2026-11-08", _LATER, 400, "not a trading day"),            # a Sunday
+    ("2026-11-26", datetime(2026, 11, 30, 9, 0, tzinfo=_ET), 400, "not a trading day"),   # Thanksgiving
+    ("2026-11-11", datetime(2026, 11, 11, 20, 29, tzinfo=_ET), 409, "not due yet"),        # 1 min early
+    ("2026-11-11", datetime(2026, 11, 11, 12, 0, tzinfo=_ET), 409, "not due yet"),         # in the session
+])
+def test_the_run_route_refuses_and_starts_nothing(env, monkeypatch, day, now, code, why):
+    seen = _windowed_settle(monkeypatch)
+    with bls._lock:
+        bls._covered5.add("AAA")
+    got, body = bls.settle_run_day(day, now=now)
+    assert (got, body["refused"]) == (code, why)
+    assert not bls._settle_gate.locked() and not bls._settle["running"] and seen == []
+
+
+def test_the_run_route_refuses_when_the_settle_is_disabled(env, monkeypatch):
+    monkeypatch.setattr(bls, "SETTLE_ENABLED", False)
+    assert bls.settle_run_day("2026-11-11", now=_LATER) == (409, {"refused": "settle disabled", "day": 20261111})
+    assert not bls._settle_gate.locked()
+
+
+def test_the_run_route_settles_the_NAMED_past_day_in_the_background(env, monkeypatch):
+    seen = _windowed_settle(monkeypatch)
+    with bls._lock:
+        bls._covered5.update({"AAA", "BBB"})
+    code, body = bls.settle_run_day("2026-11-11", now=_LATER)
+    assert code == 202 and body == {"started": True, "day": 20261111, "resumes_after": 0}
+    _wait_gate()
+    lo, hi = bars_fetch._session_window(datetime(*_DAY, tzinfo=_ET), "eth")
+    assert sorted(seen) == [("AAA", "5", lo, hi), ("BBB", "5", lo, hi)]      # the 11-11 window, not 11-13's
+    assert bls._settle["ended"] == "done" and bls._settle["done_ymd"] == 20261111
+    assert bls._settle["day"] == 20261111
+    assert bls._load_settle_marker() == 20261111
+
+
+def test_today_once_due_is_run_with_the_current_clock(env, monkeypatch):
+    seen = _windowed_settle(monkeypatch)
+    with bls._lock:
+        bls._covered5.add("AAA")
+    assert bls.settle_run_day("2026-11-11", now=_AFTER)[0] == 202
+    _wait_gate()
+    lo, hi = bars_fetch._session_window(_AFTER, "eth")
+    assert seen == [("AAA", "5", lo, hi)] and bls._settle["done_ymd"] == 20261111
+
+
+def test_the_run_route_resumes_from_the_days_progress_file(env, monkeypatch):
+    seen = _windowed_settle(monkeypatch)
+    syms = ["AAA", "BBB", "CCC", "DDD"]
+    with bls._lock:
+        bls._covered5.update(syms)
+    for s_ in syms[:3]:
+        bls._progress_add(20261111, s_, "5")
+    code, body = bls.settle_run_day("2026-11-11", now=_LATER)
+    assert code == 202 and body["resumes_after"] == 3
+    _wait_gate()
+    assert [s_ for s_, *_ in seen] == ["DDD"] and bls._settle["resumed_skipped"] == 3
+
+
+def test_a_past_day_never_pulls_the_done_marker_back(env, monkeypatch):
+    """11-30 run after 12-01 settled: the marker stays 12-01, or the loop would settle 12-01 a second time."""
+    _windowed_settle(monkeypatch)
+    with bls._lock:
+        bls._covered5.add("AAA")
+    bls._settle["done_ymd"] = 20261112
+    bls._save_settle_marker(20261112)
+    later = datetime(2026, 11, 12, 21, 0, tzinfo=_ET)                    # 11-12 is due AND already settled
+    assert bls.settle_run_day("2026-11-11", now=later)[0] == 202
+    _wait_gate()
+    assert bls._settle["done_ymd"] == 20261112 and bls._load_settle_marker() == 20261112
+    assert bls._settle_due(later) is False
+
+
+def test_one_pass_at_a_time_whichever_path_started_it(env, monkeypatch):
+    import threading
+    release = threading.Event()
+    started = _blocking_settle(monkeypatch, release)
+    try:
+        code, _ = bls.settle_run_day("2026-11-11", now=_LATER)
+        assert code == 202 and started.wait(10)
+        code, body = bls.settle_run_day("2026-11-11", now=_LATER)
+        assert code == 409 and body["refused"] == "running"            # the route refuses a second start
+        assert bls.settle_pass(_AFTER) == {"refused": "running"}        # and so does the minute loop's call
+        assert bls._halfday_backfill_due(_AFTER) is False
+    finally:
+        release.set()
+    _wait_gate()
+    assert bls._settle["ended"] == "done"
+    assert bls.settle_run_day("2026-11-11", now=_LATER)[0] == 202       # free again once it ended
+    _wait_gate()
+
+
+def test_the_gate_is_released_when_the_pass_raises(env, monkeypatch):
+    def _boom(now=None):
+        raise RuntimeError("the pass died")
+    monkeypatch.setattr(bls, "_settle_pass", _boom)
+    assert bls.settle_run_day("2026-11-11", now=_LATER)[0] == 202
+    _wait_gate()
+    with pytest.raises(RuntimeError):
+        bls.settle_pass(_AFTER)
+    assert not bls._settle_gate.locked()
+
+
+def test_the_leaders_handler_serves_the_run(monkeypatch):
+    import http.server
+    import json as _json
+    import threading
+    import urllib.error
+    import urllib.request
+    from api import bars_api_main
+    from api.services import bars_api_roles
+    import inspect
+    src = inspect.getsource(bars_api_main)
+    assert '@app.post("/internal/live-settle/run")' in src
+    assert 'forward_to_leader("POST", f"/internal/live-settle/run?{request.url.query}"' in src
+    calls = []
+    monkeypatch.setattr(bars_api_roles, "leader_token", lambda: "tok")
+    monkeypatch.setattr(bls, "settle_run_day", lambda day: (calls.append(day), (409, {"refused": "running"}))[1])
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), bars_api_roles._LeaderHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        req = urllib.request.Request(base + "/internal/live-settle/run?day=2026-11-30", data=b"", method="POST",
+                                     headers={"X-Bars-Leader-Token": "tok"})
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req, timeout=20)
+        assert e.value.code == 409 and _json.loads(e.value.read())["refused"] == "running"
+        assert calls == ["2026-11-30"]
+        req = urllib.request.Request(base + "/internal/live-settle/run?day=2026-11-30", data=b"", method="POST")
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req, timeout=20)                         # no bearer, no token: refused
+        assert e.value.code == 401 and calls == ["2026-11-30"]
+    finally:
+        srv.shutdown()
