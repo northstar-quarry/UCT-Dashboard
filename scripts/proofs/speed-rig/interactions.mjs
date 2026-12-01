@@ -438,7 +438,7 @@ export const PAINT_ALL_JS = 'window.__paintProbeAllWidgets = true'
 //   (`data-widget-id`) the element sits in. `window.__pp.take()` returns and resets them.
 function pageProbe() {
   if (window.__pp) return
-  const P = window.__pp = { head: { add: {}, attr: 0, text: 0 }, html: {}, reads: {}, byWidget: {}, t0: performance.now() }
+  const P = window.__pp = { head: { add: {}, attr: 0, text: 0 }, html: {}, reads: {}, byWidget: {}, stacks: {}, t0: performance.now() }
   const inc = (o, k) => { o[k] = (o[k] || 0) + 1 }
   const start = () => {
     try {
@@ -453,8 +453,12 @@ function pageProbe() {
     } catch (e) { P.err = String(e).slice(0, 80) }
   }
   if (document.head) start(); else document.addEventListener('DOMContentLoaded', start, { once: true })
+  // (2026-12-01, live open 46674897989: ~420 layout reads a second on an idle 9-chart board, from the chart widgets) every
+  // 200th read keeps its caller's stack (3 frames under the probe, bundle url:line:col; scoreboard maps them): `stacks`
+  let nRead = 0
   const note = (el, k) => {
     inc(P.reads, k)
+    if (++nRead % 200 === 0) { try { const st = String(new Error().stack || '').split(String.fromCharCode(10)).slice(3, 6).map((x) => x.trim().replace(location.origin, '')).join(' < '); inc(P.stacks, k + ' @ ' + st.slice(0, 400)) } catch (e) { /* ignore */ } }
     try { const w = el && el.closest ? el.closest('[data-widget-id]') : null; inc(P.byWidget, w ? w.getAttribute('data-widget-id') : '-') } catch (e) { /* ignore */ }
   }
   for (const k of ['scrollWidth', 'clientWidth', 'scrollHeight', 'clientHeight', 'offsetWidth', 'offsetHeight']) {
@@ -466,8 +470,8 @@ function pageProbe() {
   const gbcr = Element.prototype.getBoundingClientRect
   Element.prototype.getBoundingClientRect = function () { note(this, 'gbcr'); return gbcr.call(this) }
   P.take = () => {
-    const o = { ms: Math.round(performance.now() - P.t0), head: P.head, html: P.html, reads: P.reads, byWidget: P.byWidget, err: P.err || null }
-    P.head = { add: {}, attr: 0, text: 0 }; P.html = {}; P.reads = {}; P.byWidget = {}; P.t0 = performance.now()
+    const o = { ms: Math.round(performance.now() - P.t0), head: P.head, html: P.html, reads: P.reads, byWidget: P.byWidget, stacks: P.stacks, err: P.err || null }
+    P.head = { add: {}, attr: 0, text: 0 }; P.html = {}; P.reads = {}; P.byWidget = {}; P.stacks = {}; P.t0 = performance.now()
     return o
   }
 }
