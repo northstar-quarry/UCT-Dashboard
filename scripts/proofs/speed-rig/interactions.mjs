@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process'
 // THE NEW CATEGORIES (2026-11-28): every member-felt chart interaction the switch passes do not measure, driven on the
 // real member path (DevTools-dispatched mouse and keys into this run's own page) and sampled per animation frame.
 // rig.mjs runs one of these per pass with --pattern=<kind>; grade_acts.py grades them.
@@ -1204,6 +1205,7 @@ export async function runActs(ctx) {
       return true})()`
     await run(SC_JS)
     let scDb = null   // the double buffer's decisions, read before the reloads (below)
+    let scMem = null   // (step 5.2) memory after the timeframe presses: JS heap, layers promoted, Chrome's processes
     const REP = Math.max(1, Number(arg('score-n', '1')))
     let k = 0
     // one instance: arm (what counts as done), the input, wait for the content (or the cap), close
@@ -1269,6 +1271,19 @@ export async function runActs(ctx) {
       // (2026-11-30, the tf prepare lane) the double buffer's decisions so far (symbol flips and timeframe presses), read
       // HERE: the pass ends on reloads, which take window.__uctDoubleBuffer with them
       scDb = await run(`(()=>{const s=window.__uctDoubleBuffer;return s?JSON.parse(JSON.stringify({flips:s.flips,switches:s.switches,why:s.why,retargets:s.retargets,freshened:s.freshened,freshenMissed:s.freshenMissed,log:s.log})):null})()`)
+      // (step 5.2, the will-change A/B) the memory the layers cost: the page's JS heap and canvases, how many layers are
+      // promoted, and every Chrome process's resident memory by type (the GPU / compositor tiles live outside the page)
+      try {
+        scMem = await run(`(()=>{const m=performance.memory||{};const cs=[...document.querySelectorAll('canvas')];let px=0;for(const c of cs)px+=c.width*c.height;const L=[...document.querySelectorAll('[data-db-layer]')];return {heapMB:m.usedJSHeapSize?Math.round(m.usedJSHeapSize/1e5)/10:null,canvases:cs.length,canvasMpx:Math.round(px/1e4)/100,layers:L.length,promoted:L.filter((e)=>getComputedStyle(e).willChange==='transform').length,flag:localStorage.getItem('uct.layerPromote')}})()`)
+        const byType = {}
+        for (const line of execSync('ps -eo rss=,args=', { encoding: 'utf8', timeout: 5000 }).split('\n')) {
+          const m = line.trim().match(/^(\d+)\s+(.*)$/)
+          if (!m || !/chrom/i.test(m[2])) continue
+          const ty = (m[2].match(/--type=([a-z-]+)/) || [null, 'browser'])[1]
+          byType[ty] = Math.round(((byType[ty] || 0) + Number(m[1]) / 1024) * 10) / 10
+        }
+        scMem.rssMB = byType
+      } catch (e) { scMem = { ...(scMem || {}), error: String(e && e.message || e).slice(0, 120) } }
       // 5) CROSSHAIR hover (every pointermove: input -> next paint), both charts
       const sweep = async (p, ms) => { if (!p) return; const steps = Math.round(ms / 16); for (let q = 0; q <= steps; q++) { await mouse('mouseMoved', p.x + 10 + (p.w - 20) * (q / steps), p.y + p.h * (0.35 + 0.3 * Math.sin(q / 9))); await sleep(16) } }
       await one('crosshair hover', null, async () => { await sweep(p1, 3000); await sweep(p2, 3000) }, 0, true)
@@ -1312,7 +1327,7 @@ export async function runActs(ctx) {
     const { profile } = await c.send('Profiler.stop')
     writeFileSync(OUT.replace(/\.json$/, '') + '.score.cpuprofile', JSON.stringify(profile))
     const got = await run(`(()=>{const S=window.__sc;return {rec:S.rec,ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames,inp:S.inp}})()`)
-    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], db: scDb, ...got })
+    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], db: scDb, mem: scMem, ...got })
     flush()
     // 11) CHARTS OPEN: warm reload x3, then cold x3 (IndexedDB, Cache Storage, service workers and the HTTP cache cleared;
     // cookies kept: still signed in). Each document probed from its start: the first frame on which every chart draws a
