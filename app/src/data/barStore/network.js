@@ -38,6 +38,7 @@
 // owner). No other barStore file spells the endpoint.
 
 import { barsLaneRequest, barsBeforeUrl, promoteLaneRequest } from '../../utils/prefetchBars'
+import { lastPress, ensurePressClock, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { historyWindowUrl, prependOlder, etDateOf, HISTORY_WINDOW_BARS, LAKE_WINDOW_BARS, lakeTargetBars } from '../../utils/historyPrepend'
 import {
   nextTailPollMs, createTailPollState, intradayDedupMs, INTRADAY_POLL_MS, REPAIR_DEDUP_MS,
@@ -270,17 +271,10 @@ export const HIDDEN_DEPTH_QUIET_MS = 1500
  *  key with no rows still waits on the lake (`awaited`), the first answer lands at once, and a scroll toward the left edge
  *  asks its own older window (scrollBack) as before. */
 export const SHOWN_DEPTH_QUIET_MS = 1000
-let _lastPress = -Infinity
-let _pressClock = false
-function _ensurePressClock() {
-  if (_pressClock || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
-  _pressClock = true
-  const note = () => { _lastPress = Date.now() }
-  const o = { capture: true, passive: true }
-  for (const t of ['keydown', 'pointerdown', 'input']) window.addEventListener(t, note, o)
-}
+// (2026-12-01) the page's one press clock (lib/pressClock.js), not a raw key listener of this module's own
+const _ensurePressClock = ensurePressClock
 /** The last key, pointer press or text input on the page (ms): the shown depth's quiet clock. */
-export function lastPagePress() { _ensurePressClock(); return _lastPress }
+export function lastPagePress() { return lastPress(PRESS_OR_TYPE) }
 /** ⭐ (2026-12-01, the 1W press: W/M bars-history reads (bars=4000, 0.3-1.5 s each) for 8 other watchlist names started in
  *  the first second, beside the pressed symbol's own) A LIST'S DEEP READ (deepPrime at `grid` / `background`) WAITS while
  *  a SHOWN chart's first answer is out, at most this long. */

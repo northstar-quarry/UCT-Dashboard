@@ -11,6 +11,12 @@ import TimeframeMenu from '../../../pages/charts/widgets/TimeframeMenu'
 // the bar also carries the host's own controls (`children`: the info row, date, settings), which the highlight must not
 // cover. The group keeps its natural width (never shrinks), so the bar still overflows — and sheds a button into the ⌄
 // menu — exactly as before; its gap is the bar's own.
+// ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) is told which
+// interaction this was through its global, never an import (it lives in the after-load beacon chunk). The type codes are
+// RUM_TYPES indexes; interactionSpeed.test pins the literals. No instrument on the page: nothing is marked.
+const RUM_TF = 3
+const RUM_MENU = 5
+const markRum = (type) => { try { window.__uctInteractionSpeed?.mark?.(type) } catch { /* a measurement only */ } }
 const TF_GROUP = { display: 'flex', alignItems: 'center', gap: 'inherit', flex: '0 0 auto' }
 
 export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu = true, styles, children, rootRef = null, pending = false }) {
@@ -28,7 +34,7 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
             // (follow-up of #3033) the pressed timeframe whose chart still shows the previous frame: pending, not painted
             data-pending={tf === code && pending ? 'true' : undefined}
             aria-busy={tf === code && pending ? 'true' : undefined}
-            onClick={() => onTf(code)}
+            onClick={() => { markRum(RUM_TF); onTf(code) }}
           >{label}</button>
         ))}
         {showMenu && (
@@ -44,7 +50,7 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
             title="More timeframes"
             aria-label="More timeframes"
             data-guide="chart.timeframeMore"
-            onClick={(e) => { setAnchor(e.currentTarget.getBoundingClientRect()); setOpen(v => !v) }}
+            onClick={(e) => { markRum(RUM_MENU); setAnchor(e.currentTarget.getBoundingClientRect()); setOpen(v => !v) }}
           >
             <svg width="9" height="6" viewBox="0 0 10 6" aria-hidden="true">
               <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -55,7 +61,7 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
       {showMenu && open && (
         <TimeframeMenu
           tf={tf}
-          onSelect={(code) => { onTf(code); setOpen(false) }}
+          onSelect={(code) => { markRum(RUM_TF); onTf(code); setOpen(false) }}
           favorites={menu.favorites || []}
           onToggleFav={menu.onToggleFav}
           customCodes={menu.customCodes || []}
