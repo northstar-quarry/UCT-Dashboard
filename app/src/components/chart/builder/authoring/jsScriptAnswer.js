@@ -10,6 +10,7 @@
 // bars returned every declared output; anything else names the sandbox's error.
 import { loadSandbox, runScript, ScriptLaneError } from '../../engine/jsLane/jsSandbox.js'
 import { scriptReadRefusal } from '../../engine/jsLane/scriptReads.js'
+import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
 
 export const MAX_JS_ROUNDS = 2
 const MARKER = Object.freeze({ above: { position: 'aboveBar', shape: 'arrowDown' }, below: { position: 'belowBar', shape: 'arrowUp' } })
@@ -24,19 +25,9 @@ function newId() {
 
 /** The stored definition for a program whose sandbox run declared `meta`. */
 export function definitionFromScript({ source, data = [], name = '', reply = '' }, meta, { id = newId() } = {}) {
-  const outputs = Object.entries((meta && meta.outputs) || {})
-  const plots = outputs.map(([key, o]) => {
-    const base = { key, label: o.label || key, ...(o.color ? { color: o.color } : {}) }
-    if (o.type === 'histogram') return { ...base, style: 'histogram' }
-    if (o.type === 'marker') {
-      // ⭐⭐ a marker whose label shows another output's value (`text: '<key>'`, `plots[].marker.textFrom`)
-      const from = typeof o.text === 'string' && Object.prototype.hasOwnProperty.call(meta.outputs, o.text) ? { textFrom: o.text } : {}
-      return { ...base, style: 'markers', marker: { ...(MARKER[o.position] || MARKER.below), ...from } }
-    }
-    // a value computed for a label or another output, never drawn itself
-    if (o.type === 'value') return { ...base, style: 'line', hidden: true }
-    return { ...base, style: 'line', width: 2 }
-  })
+  // ⭐⭐ (2026-11-30, gap #2) every output as the row the chart already draws: colour by bar, fills, backgrounds, levels and
+  // candles included (`engine/jsLane/scriptDrawings.js::plotsFromScriptMeta`, the one mapping)
+  const { plots, paints } = plotsFromScriptMeta(meta, MARKER)
   const inputs = Object.entries((meta && meta.inputs) || {})
     .filter(([, s]) => s && INPUT_KINDS[s.type])
     .map(([key, s]) => ({ key, label: s.label || key, type: INPUT_KINDS[s.type], default: s.default,
@@ -56,6 +47,7 @@ export function definitionFromScript({ source, data = [], name = '', reply = '' 
       tags: ['custom', 'javascript'] },
     placement: meta && meta.pane === 'price' ? { target: 'price' } : { target: 'pane', pane: { height: 0.2 } },
     inputs, plots,
+    ...(paints.length ? { paints } : {}),
   }
 }
 

@@ -26,9 +26,29 @@ describe('tfHabit', () => {
     expect(habitualTfs('65', { k: 2, available: BAR })).toEqual(['120', '60'])
   })
 
-  it('history first, the bar fills the rest, and only codes on the bar', () => {
-    noteTfPress('D', '45'); noteTfPress('D', '2D')
-    expect(habitualTfs('D', { k: 2, available: BAR })).toEqual(['45', 'W'])
+  it('history first (any timeframe the member pressed, on the bar or not), the bar neighbours fill the rest', () => {
+    noteTfPress('D', '45'); noteTfPress('D', '45'); noteTfPress('D', '2D')
+    expect(habitualTfs('D', { k: 2, available: BAR })).toEqual(['45', '2D'])
+    expect(habitualTfs('D', { k: 3, available: BAR })).toEqual(['45', '2D', 'W'])
+  })
+
+  // ⭐ (2026-11-30, run 46533767044: the score pass's 4h presses never flipped, 'shadow-other-tf', 80 ms) a timeframe reached
+  // from the More timeframes menu (4h here) is not on the bar, so it was dropped from the history the member made; a
+  // member who goes 1h -> 4h every day had the hidden layer on 1D instead
+  it('(red first) a More-menu timeframe the member goes to is prepared, though it is not on the bar', () => {
+    const bar = ['1', '5', '15', '30', '60', 'D', 'W', 'M']
+    noteTfPress('60', '240')
+    expect(habitualTfs('60', { k: 1, available: bar })).toEqual(['240'])
+    // a custom code too (a member's own interval, from the menu's custom row)
+    noteTfPress('D', '7')
+    expect(habitualTfs('D', { k: 1, available: bar })).toEqual(['7'])
+    // NON-VACUITY: with no history, the bar's neighbours, never a menu code
+    expect(habitualTfs('30', { k: 2, available: bar })).toEqual(['60', '15'])
+  })
+
+  it('a code that is no timeframe at all never comes back from the history', () => {
+    noteTfPress('D', 'garbage'); noteTfPress('D', '0')
+    expect(habitualTfs('D', { k: 1, available: BAR })).toEqual(['W'])
   })
 
   it('old presses fade (a 14-day half-life): a recent habit beats an old one', () => {

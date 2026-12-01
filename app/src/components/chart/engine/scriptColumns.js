@@ -23,6 +23,8 @@ import { withColumnErrors, columnErrors } from './astColumns.js'
 import { notifyColumnsLanded } from './serverCompute.js'
 import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition } from './jsLane/scriptReads.js'
 import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature } from './otherSymbols.js'
+import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawings.js'
+import { withRuntimeObjects } from './runtime/runtimeObjects.js'
 
 export const SCRIPT_COMPUTING_SENTENCE = 'UCT is running this script on this chart; it is drawn when that finishes'
 export const SCRIPT_SANDBOX_FAILED_GUARD = 'script:sandbox-unavailable'
@@ -111,7 +113,7 @@ export function readSupply(def, bars, ctx, computeFor) {
 
 function errorColumns(def, code, message) {
   const errs = {}
-  for (const o of def.outputs || []) if (o && o.key) errs[o.key] = { guard: code, message }
+  for (const k of scriptColumnKeysOf(def)) errs[k] = { guard: code, message }
   return withColumnErrors({}, errs)
 }
 
@@ -127,7 +129,9 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
   const reads = readSupply(def, list, ctx, computeFor)
   if (reads.refused) return errorColumns(def, reads.refused.guard, reads.refused.message)
   if (reads.pending) return {}
-  const key = `${def.id}|${hashText(source)}|${barsKey(list)}|${JSON.stringify(inputs || {})}|${columnKey(data)}|${reads.sig}`
+  // (whether the newest bar is forming joins the key: a drawing written on it is marked by it, gap #2)
+  const forming = ctx && typeof ctx.newestBarIsForming === 'boolean' ? ctx.newestBarIsForming : null
+  const key = `${def.id}|${hashText(source)}|${barsKey(list)}|${JSON.stringify(inputs || {})}|${columnKey(data)}|${reads.sig}|f:${forming}`
   const hit = memo.get(key)
   if (hit && hit.state === 'done') return hit.error ? errorColumns(def, hit.error.code, hit.error.message) : hit.columns
   if (hit) return {}
@@ -142,13 +146,19 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
   const finish = (S) => {
     try {
       const r = S.run(S.Q, source, { bars: list, inputs: inputs || {}, data, ...(reads.supply ? { reads: reads.supply } : {}) })
+      // ⚰️ (gap #2) this read `def.outputs`, a field only the tests' documents carry: a STORED script document (whose
+      // outputs are its `plots`) kept none of its columns. The keys are the plots that hold a column (`scriptColumnKeysOf`).
+      const want = scriptColumnKeysOf(def)
       const columns = {}
-      for (const o of def.outputs || []) if (o && o.key && r.columns[o.key]) columns[o.key] = r.columns[o.key]
-      const missing = (def.outputs || []).filter((o) => o && o.key && !r.columns[o.key])
+      for (const k of want) if (r.columns[k]) columns[k] = r.columns[k]
+      const missing = want.filter((k) => !r.columns[k])
       entry.columns = missing.length
-        ? withColumnErrors(columns, Object.fromEntries(missing.map((o) => [o.key, { guard: 'script:output-missing',
-          message: `the script does not return an output named \`${o.key}\`` }])))
+        ? withColumnErrors(columns, Object.fromEntries(missing.map((k) => [k, { guard: 'script:output-missing',
+          message: `the script does not return an output named \`${k}\`` }])))
         : columns
+      // ⭐⭐ (gap #2) its drawings ride the record as a run's do (`runtime/runtimeObjects.js`): the binder draws them
+      const drawn = scriptObjectsPayload(r.drawings, { barCount: list.length, forming })
+      if (drawn) withRuntimeObjects(entry.columns, drawn)
     } catch (e) {
       entry.error = e instanceof S.ScriptLaneError ? { code: e.code, message: e.message }
         : { code: 'script:runtime', message: String((e && e.message) || e) }

@@ -202,7 +202,8 @@ def test_an_alert_arms_on_an_rs_script_and_reads_the_store_at_its_timeframe(qjs,
            "return { rs: s === null ? null : bar.close / s } } })")
     d = _doc(["SPY"], None, src)
     d["plots"] = [{"key": "rs", "style": "line"}]
-    (address, fn), = aus._admit_script_definition({"def_id": DEF_ID}, DEF_ID, d, FX["bars"], {}, tf="D")
+    ((address, fn),), note = aus._admit_script_definition({"def_id": DEF_ID}, DEF_ID, d, FX["bars"], {}, tf="D")
+    assert note is None                          # it draws nothing (gap #2)
     assert address == f"{DEF_ID}.rs" and fn.reads_symbols == ("SPY",)
     col = aus.call_series(fn.column, FX["bars"], {}, tf="D")
     _same(col, _formula({"type": "op", "name": "/", "args": [{"type": "series", "name": "close"},

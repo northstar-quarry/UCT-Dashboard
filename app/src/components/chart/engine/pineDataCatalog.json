@@ -509,6 +509,104 @@
           },
           "disclosure": "the max pain strike of the nearest monthly expiration in UCT's positioning read; the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
         },
+        "UCT_NEXT_EARNINGS_DAYS": {
+          "code": "NE",
+          "unit": "days",
+          "periods": {
+            "D": "next_report_days"
+          },
+          "store": "earnings_schedule",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the calendar days from this session to the company's next scheduled earnings report (0 on the report date), as UCT's earnings calendar schedules it today; the CURRENT value only, in force for the session it was computed in and never drawn on an earlier bar (a schedule moves, and a past bar never knew today's), so a formula cannot read its past values"
+        },
+        "UCT_NEXT_EARNINGS_DATE": {
+          "code": "ND",
+          "unit": "date",
+          "periods": {
+            "D": "next_report_date"
+          },
+          "store": "earnings_schedule",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the date of the company's next scheduled earnings report written as a number (20261215 for 15 December 2026), as UCT's earnings calendar schedules it today; the CURRENT value only, in force for the session it was computed in and never drawn on an earlier bar (a schedule moves, and a past bar never knew today's), so a formula cannot read its past values"
+        },
+        "UCT_EARNINGS_EPS_ACTUAL": {
+          "code": "RA",
+          "unit": "usd_per_share",
+          "periods": {
+            "D": "report_eps_actual"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "each earnings report's reported EPS as UCT's earnings data holds it, known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report"
+        },
+        "UCT_EARNINGS_EPS_ESTIMATE": {
+          "code": "RS",
+          "unit": "usd_per_share",
+          "periods": {
+            "D": "report_eps_estimate"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the consensus EPS estimate UCT's earnings data holds for each report (a report with no estimate held is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report"
+        },
+        "UCT_EARNINGS_DAYS_SINCE": {
+          "code": "RD",
+          "unit": "days",
+          "periods": {
+            "D": "report_day"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "derive": "daysSince",
+          "charts": [
+            "D"
+          ],
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session)"
+        },
+        "UCT_EARNINGS_GAP_PCT": {
+          "code": "RG",
+          "unit": "percent",
+          "periods": {
+            "D": "report_gap"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "derive": "gap",
+          "charts": [
+            "D"
+          ],
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the percent from the last close before an earnings report's date to the first open after it, on the chart's own daily bars; UCT does not hold whether a report came before the open or after the close, so the move spans both (a report before the open includes that session's trading as well as its gap); known from the session after the report date, carried until the next report"
+        },
         "UCT_US10Y_YIELD": {
           "code": "TY",
           "unit": "percent",
@@ -885,6 +983,20 @@
             "wall history",
             "dark pool history",
             "level history"
+          ]
+        },
+        "UCT_NEXT_EARNINGS_SESSION": {
+          "code": "NS",
+          "formulaOnly": true,
+          "why": "whether the next report comes before the open or after the close is held only from earnings calendars that are not cleared on UCT's licensing register for a member's chart (the cleared calendar carries no session)",
+          "unblock": "a licensing register row clearing an earnings calendar that carries the session (before the open or after the close) for member display",
+          "asked": [
+            "before the open",
+            "after the close",
+            "bmo",
+            "amc",
+            "report session",
+            "time of the report"
           ]
         }
       },

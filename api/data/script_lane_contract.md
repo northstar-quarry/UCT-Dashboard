@@ -39,7 +39,51 @@ Output types: `line`, `histogram` (a number per bar), `marker` (true/false per b
 `value` (a number per bar that is NOT drawn: the source of a marker's text). A volume label over the day it happened:
 `outputs: { big: { type: 'marker', position: 'above', text: 'vol' }, vol: { type: 'value' } }`, returning
 `{ big: isBiggest, vol: bar.volume }`. Return `null` for "no value on this bar": it is not drawn. A value that is not a
-finite number is treated as `null`. Return only the declared keys.
+finite number is treated as `null`. Return only the declared keys. An output's name never contains `__`.
+
+Colours are `'#RRGGBB'`, or `'#RRGGBBAA'` where `AA` is the opacity (`00` clear, `FF` solid): `'#26a69a33'` is a pale
+teal. Never a colour name (`'red'`), never `rgba(...)`.
+
+More output types, each drawn by the chart:
+
+- **Colour by bar**: a `line` or `histogram` declared with `barColor: true` may return `{ value, color }` on any bar
+  (a bare number keeps its declared `color`): `ema: { type: 'line', color: '#2962ff', barColor: true }` and
+  `return { ema: { value: e, color: bar.close > e ? '#26a69a' : '#ef5350' } }`. Without `barColor: true`, returning an
+  object is refused.
+- `fill`: the area between two edges, `between: [a, b]`, each a `line`, `histogram` or `value` output, or a built-in
+  series (`'close'`, `'high'`, `'hl2'`, ...): `band: { type: 'fill', between: ['ema', 'close'], color: '#26a69a33' }`.
+  Return a colour for that bar, `null` (no fill on this bar), or nothing (its declared `color`).
+- `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`.
+  Return a colour, `true` (its declared `color`), or `null` / `false` (no shading on this bar).
+- `hline`: a horizontal level at a fixed price, nothing returned for it: `ob: { type: 'hline', price: 70, color: '#787b86' }`.
+- `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
+  want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
+
+## Drawings: labels, boxes, lines and tables
+
+Inside `compute`, draw objects with an **id you choose**. Calling again with the same id UPDATES that drawing (it is
+one drawing, on every bar and every run), so draw a moving level or a growing box by calling it each bar with the same
+id; a new id is a new drawing. `x` is always a **bar index** (`bar.index` is this bar's; `bar.index - 5` is five bars
+back), on or before the bar being computed: a drawing placed on a later bar is refused (no look-ahead). `y` is a price.
+
+- `bar.label(id, x, y, text, { color, textColor, style: 'down'|'up'|'left'|'right'|'none', size, tooltip })`: a callout
+  (`'down'`, the default, sits above the point and points down to it).
+- `bar.box(id, x1, y1, x2, y2, { border, bg, width, style: 'solid'|'dashed'|'dotted', extend: 'none'|'right'|'left'|'both', text, textColor, textSize })`.
+- `bar.line(id, x1, y1, x2, y2, { color, width, style, extend })`: a trendline, a pivot, a support level
+  (`extend: 'right'` carries it on into the future on screen; its points stay on past bars).
+- `bar.table(id, position, rows, { bg, border })`: `position` is `'top_left'`, `'top_center'`, `'top_right'`,
+  `'middle_left'`, `'middle_center'`, `'middle_right'`, `'bottom_left'`, `'bottom_center'` or `'bottom_right'`;
+  `rows` is an array of rows, each an array of cells, a cell a string, a number or `{ text, color, bg, size }`. Draw a
+  table on the last bar only: `if (bar.isLast) bar.table('dash', 'top_right', [['ADR', adr.toFixed(1) + '%']])`.
+- `bar.remove(id)`: deletes a drawing (a box that ended, a level that broke).
+- Sizes are `'tiny'`, `'small'`, `'normal'`, `'large'`, `'huge'`; `width` is 1 to 10 pixels.
+
+Limits per run: at most {{MAX_DRAWINGS}} drawings alive at once (reuse ids, or `bar.remove` old ones), at most
+{{MAX_TABLE_CELLS}} table cells in all, texts of at most {{MAX_TEXT_CHARS}} characters. Past a limit the indicator is
+refused by name, never cut short silently.
+
+A drawing last changed on the chart's newest bar while that bar is still forming can move or disappear when it closes;
+the chart says so beside it. Alerts and scans read outputs (lines, values, and colours as numbers), never drawings.
 
 ## The `bar` object
 
@@ -114,7 +158,66 @@ indicator({
 
 A sector rotation line per ETF reads each ETF the same way: `symbols: ['XLK', 'XLF', ...]` (at most
 {{MAX_OTHER_SYMBOLS}}), `bar.symbol('XLK', 'close') / bar.symbol('SPY', 'close')` for its strength against SPY and
-`bar.symbol('XLK', 'close', 'W')` for its last closed week. There are no tables: one output per ETF.
+`bar.symbol('XLK', 'close', 'W')` for its last closed week. To show them side by side, draw a `bar.table` on the last
+bar with one row per ETF.
+
+## Drawing: two worked examples
+
+A trend-coloured EMA with the area between it and price filled in the trend's colour:
+
+```javascript
+indicator({
+  name: 'Trend EMA',
+  pane: 'price',
+  inputs: { len: { type: 'int', default: 21, min: 2, max: 500, label: 'EMA length' } },
+  data: [],
+  outputs: {
+    ema:  { type: 'line', label: 'EMA', color: '#2962ff', barColor: true },
+    band: { type: 'fill', label: 'Trend fill', between: ['ema', 'close'], color: '#787b8622' },
+  },
+  compute(bar) {
+    const e = bar.ta.ema('close', bar.input.len)
+    if (e === null) return { ema: null, band: null }
+    const up = bar.close >= e
+    return {
+      ema: { value: e, color: up ? '#26a69a' : '#ef5350' },
+      band: up ? '#26a69a33' : '#ef535033',
+    }
+  },
+})
+```
+
+An opening-range box on an intraday chart: the first 30 minutes of each New York session, boxed, with its high and low
+carried to the end of the session as lines:
+
+```javascript
+indicator({
+  name: 'Opening range',
+  pane: 'price',
+  inputs: { minutes: { type: 'int', default: 30, min: 5, max: 120, label: 'Range minutes' } },
+  data: [],
+  outputs: { orHigh: { type: 'value', label: 'OR high' }, orLow: { type: 'value', label: 'OR low' } },
+  compute(bar) {
+    const s = bar.session
+    if (!s || s.minute === null || !s.regular) return { orHigh: bar.state.hi ?? null, orLow: bar.state.lo ?? null }
+    if (s.isNew || bar.state.day !== s.day) {
+      bar.state.day = s.day; bar.state.start = bar.index; bar.state.hi = bar.high; bar.state.lo = bar.low
+    }
+    const st = bar.state
+    const id = 'or-' + s.day                       // one box and two lines per session
+    if (s.minute < 570 + bar.input.minutes) {      // still inside the range: it grows
+      st.hi = Math.max(st.hi, bar.high); st.lo = Math.min(st.lo, bar.low)
+      bar.box(id, st.start, st.hi, bar.index, st.lo, { border: '#f0b90b', bg: '#f0b90b22' })
+    }
+    bar.line(id + '-hi', st.start, st.hi, bar.index, st.hi, { color: '#26a69a', style: 'dashed' })
+    bar.line(id + '-lo', st.start, st.lo, bar.index, st.lo, { color: '#ef5350', style: 'dashed' })
+    return { orHigh: st.hi, orLow: st.lo }
+  },
+})
+```
+
+Each session adds three drawings; the limit above counts the ones alive, so a script drawing one box per session over
+many sessions may `bar.remove` the oldest.
 
 ## Rules
 
@@ -124,7 +227,8 @@ A sector rotation line per ETF reads each ETF the same way: `symbols: ['XLK', 'X
    `bar.symbol` / `bar.tf` and declared in `symbols` / `timeframes`. If the request needs data UCT does not have (an
    index's own letters, more than {{MAX_OTHER_SYMBOLS}} symbols, a timeframe outside {{SCRIPT_TIMEFRAMES}}), say so with
    `disposition: "unsupported"` or in `not_built`.
-3. No look-ahead: a bar's output may use only that bar and earlier ones (`bar.past`, the helpers, `bar.state`).
+3. No look-ahead: a bar's output may use only that bar and earlier ones (`bar.past`, the helpers, `bar.state`), and a
+   drawing is placed only on that bar or earlier ones.
 4. Guard every division and every `null` (`x === null ? null : ...`); never return `NaN` on purpose.
 5. Keep it small and readable: named intermediate values, short comments where the rule is not obvious.
 6. `reply`: two or three plain sentences saying what is drawn and every default you chose. No code in `reply`.
