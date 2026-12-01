@@ -277,6 +277,18 @@ def test_THE_FINDING_T062_the_rs_new_high_column_fills_SPY_and_hands_its_meaning
     assert filled and filled[0]["choice"] == "S&P 500 (SPY)" and filled[0]["rule"] == dc.DOOR_FILLED_RULE
 
 
+def test_the_rs_line_meanings_are_the_screeners_own_with_the_benchmark_said():
+    import json
+    import pathlib
+    book = json.loads((pathlib.Path(__file__).resolve().parents[1] / "api" / "data" / "canonical_address_book.json")
+                      .read_text(encoding="utf-8"))["metrics"]
+    for column, said in dc.RS_LINE_MEANINGS.items():
+        theirs = book[column]["sentence"]
+        assert "RS line" in theirs and "close over SPY's" in said, column
+        for fact in ("52-week", "2 %", "0.5 %", "21-day EMA", "a tie counts", "leading price", "red day"):
+            assert (fact in theirs) == (fact in said), (column, fact)
+
+
 def test_AT_THE_DOOR_T062_the_turn_is_told_what_the_door_filled_in(conv, clean_env, model):
     rs = op("/", S("close"), sym("SPY"))
     lead = op("&&", op(">", rs, offset(1, call("highest", rs, N(252)))),

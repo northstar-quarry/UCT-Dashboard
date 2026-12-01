@@ -972,7 +972,7 @@ RELEASE_AVERAGE_RULE = (
     "is never wrapped in `tf`. An assumption that says a value is taken on a timeframe must match a `tf` read of that "
     "timeframe in its formula, or the chart's own timeframe. ")
 #: ⭐⭐ (T114) what the repair says when `self` was written outside an accum's update
-SELF_REPAIR = ("`self` is not a series: it exists ONLY inside the update of an accum, written with EXACTLY three "
+SELF_REPAIR = ("'self' is not a series: it exists ONLY inside the update of an accum, written with EXACTLY three "
                "arguments, accum(seed, update, warmup) (for example accum(0, sessionfirst ? 0 : self + 1, 300)); "
                "an accum with any other number of arguments leaves `self` outside one. Rewrite that accum with three "
                "arguments, or use accum2 to accum4 with `state1`.. for several running values.")
@@ -4981,15 +4981,22 @@ RS_LINE_MEANING_RULE = (
     "member for a number or a symbol this meaning already states.")
 
 
+#: The RS-line Screener columns' meanings on a chart (no chart twin): the Screener's own sentences
+#: (`canonical_address_book.json`, held to it by `tests/test_door_sweep_dec2.py`), each with the benchmark said.
+#: ⛔ Not read from the book here: a reader of the book is an approved module of its own (GATE-D2).
+RS_LINE_MEANINGS: Mapping[str, str] = {
+    "rs_new_high": "whether the RS line (the symbol's close over SPY's) closed at a 52-week high; a tie counts",
+    "rs_nh_before_price": ("whether the RS line (the symbol's close over SPY's) made a 52-week high while price itself "
+                           "was still more than 2 % under its own 52-week high -- the line leading price"),
+    "rs_nh_red_day": ("whether the RS line (the symbol's close over SPY's) made a 52-week high on a session SPY closed "
+                      "down at least 0.5 % -- strength shown on a red day"),
+    "rs_line_above_ma": "whether the RS line (the symbol's close over SPY's) closed at or above its 21-day EMA",
+}
+
+
 def rs_line_meaning(name: Any) -> Optional[str]:
-    """The Screener's sentence for an RS-line column with no chart twin, or None."""
-    try:
-        from api.services.canonical import address_book
-        got = address_book.metric(name) if isinstance(name, str) else None
-    except Exception:                              # noqa: BLE001 -- no meaning is handed, the turn goes on
-        return None
-    sentence = got.get("sentence") if isinstance(got, Mapping) else None
-    return sentence if isinstance(sentence, str) and re.search(r"\bRS line\b", sentence) else None
+    """The Screener's meaning of an RS-line column with no chart twin, or None."""
+    return RS_LINE_MEANINGS.get(name) if isinstance(name, str) else None
 
 
 def _language_notes(understanding: Mapping[str, Any]) -> Dict[str, Any]:
