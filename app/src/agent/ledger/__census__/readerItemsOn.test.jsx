@@ -131,6 +131,15 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('M1 fix A · the v2 instant reade
     expect([o.turns, o.tc.decline, o.tc.T1, o.tc.T3]).toEqual([0, 0, {}, {}])
     expect(o.board).toEqual({ SPY: PLAIN, NVDA: { tf: '60', bars: true, ema: false } })
   }, 60000)
+  // …and with a live subject from a prior turn (SPY), where the later part DOES read now (on the subject) but is not judged now:
+  // its pre-run reading never enters the items — at run time "it" is the chart the part before it changed (NVDA)
+  it('(A12) on, after "make SPY weekly": "switch NVDA to bars and make it 1-hour" — the later part\'s pre-run reading is not in the items', async () => {
+    const o = await run('on', 'switch NVDA to bars and make it 1-hour', { before: 'make SPY weekly' })
+    expect(o.tc.readerItemsRejected).toBe(0)
+    expect(o.tc.readerItems).toBe(3)
+    expect([o.turns, o.tc.decline, o.tc.T1, o.tc.T3]).toEqual([0, 0, {}, {}])
+    expect(o.board).toEqual({ SPY: { ...PLAIN, tf: 'W' }, NVDA: { tf: '60', bars: true, ema: false } })
+  }, 60000)
 
   for (const text of ['make SPY weekly', 'add a 20 EMA to NVDA']) {
     it(`(iii) on: a single-clause instant request "${text}" is as before — no reader items, no check verdict, no question, no card, no turn`, async () => {
