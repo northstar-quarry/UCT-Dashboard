@@ -49,7 +49,7 @@ import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
-import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs, emptyRefs, expandMixes } from './compose'
+import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs, emptyRefs, expandMixes, persistRefusals } from './compose'
 import { studyBoardBefore, noteStudyWrites } from './studyProvenance'
 import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
@@ -1487,6 +1487,13 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // Research-to-execution: a reference to a standing result that came back EMPTY (a study that found nothing, answered
     // just above) proposes nothing — said plainly; nothing is created or changed (compose.emptyRefs)
     if (composing && !composed) {
+      // AUDIT-2 L1(b): a study result that may not be SAVED where the model reads (a watchlist from a `none` result): refused
+      const keep = persistRefusals(allOps)
+      if (keep) {
+        refusalPush(keep)
+        record({ member, outcome: keep, outcomeData: { kind: 'refused', actions: allOps.map(o => o.action) }, telemetry: { path, refused: true, voice } })
+        return
+      }
       const none = emptyRefs(allOps)
       if (none) {
         push({ role: 'outcome', text: none })

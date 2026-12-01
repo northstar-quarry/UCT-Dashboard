@@ -206,6 +206,21 @@ export function expandMixes(plan, ops) {
   return (plan?.plans || []).some(p => !p.virtual && !expanders.has(String(p.ref)))
 }
 
+/**
+ * AUDIT-2 L1(b): a reference whose source refuses this consumer (a source's `refuseFor`: a kept study result whose model
+ * level is not `values`, feeding a write that persists without provenance — watchlist.add) → that source's sentence.
+ * A consumer that persists its own provenance declares `carriesProvenance` (widget.addCharts, study.openCharts). null = ok.
+ */
+export function persistRefusals(ops) {
+  for (const r of refsOf(ops)) {
+    const src = getOutputSource(r.ref.from)
+    if (!src || typeof src.refuseFor !== 'function' || !src.available()) continue
+    const why = src.refuseFor(r.op.action, getCapability(r.op.action)?.carriesProvenance === true)
+    if (why) return why
+  }
+  return null
+}
+
 /** What will run, said before anything runs (for the proposal). */
 export function pendingLines(ops, host = null) {
   const lines = []
@@ -249,6 +264,9 @@ export async function resolveRefs(ops, host) {
     const src = getOutputSource(r.ref.from)
     // a kept answer's result is gone (or a source stopped being available) between the proposal and its Apply: nothing runs
     if (!src || !givesType(src.type, r.type) || !src.available()) return { ok: false, reason: `“${r.ref.from}” isn't a result I can use any more — ask again` }
+    // AUDIT-2 L1(b), at Apply too (fail closed): a consumer this source refuses gets nothing
+    const refused = typeof src.refuseFor === 'function' ? src.refuseFor(r.op.action, getCapability(r.op.action)?.carriesProvenance === true) : null
+    if (refused) return { ok: false, reason: refused.replace(/\.? Nothing was changed\.$/, '') }
     let res
     mark(`resolve:${r.ref.from}`)
     try { res = await src.resolve(host, r.type) } catch (e) { return { ok: false, reason: e?.message || 'that result is not available' } }

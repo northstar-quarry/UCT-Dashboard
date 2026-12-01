@@ -9,14 +9,21 @@
 // member's own screen is untouched; the applied record row is LOCAL (outcomeData.local, the server's history door).
 //
 // Conservative by construction: a token is redacted wherever it appears in model-bound context while its tag stands, so a
-// non-study chart that happens to show the SAME symbol is hidden too (never the other way round). Memory only (a reload
-// clears the tags with the charts' own session state). No imports: capabilities.js reads it.
+// non-study chart that happens to show the SAME symbol is hidden too (never the other way round).
+//
+// AUDIT-2 L1/L2: a chart's tag PERSISTS with the saved workspace (opts.studyTag + the layout's ledger, agent/studyLedger.js),
+// so a reload or another device reading the same saved board keeps it out of the model's context too; a tagged chart's
+// view (its time window, anchor and range around the study day) never enters model context at all (studyContextHost).
+// List entries are never persisted from a `none` result (capabilities/studyResults.js refuses that write), so their tags
+// are memory only.
 
 export const STUDY_MARK = '(from a study result)'
 const TICKER = /^[A-Z][A-Z0-9.-]{0,9}$/
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
-const charts = new Map()          // widget id → { symbol, alias }
+import { STUDY_TAG_V, validStudyTag, rememberStudyChart } from './studyLedger'
+
+const charts = new Map()          // widget id → { v, alias, symbol, dates } (this tab; the saved copy is c.studyTag)
 const entries = new Map()         // `${listId}|${symbol}` → alias
 const dates = new Map()           // ISO day → alias
 
@@ -57,7 +64,11 @@ export function noteStudyWrites(host, before, ops, prov) {
     const id = String(c.ref)
     if (before.charts.has(id)) continue
     const s = up(c.symbol)
-    if (symbols.has(s) || days.size) charts.set(id, { symbol: s, alias })
+    if (!(symbols.has(s) || days.size)) continue
+    const tag = { v: STUDY_TAG_V, alias, symbol: TICKER.test(s) ? s : null, dates: [...days] }
+    charts.set(id, tag)
+    rememberStudyChart(id, tag)                         // stamped on every save of this board (studyLedger)
+    try { host?.charts?.commit?.(id, { studyTag: tag }) } catch { /* the save stamp above still flags it */ }
   }
   for (const op of ops || []) {
     if (!op?.provenance || op.action !== 'watchlist.add' || !Array.isArray(op.args?.symbols)) continue
@@ -69,12 +80,13 @@ export function noteStudyWrites(host, before, ops, prov) {
  *  list entries, and the study dates. */
 export function studyTokens(host) {
   const out = new Set()
-  if (!charts.size && !entries.size && !dates.size) return out
   let list = []
   try { list = host?.charts?.list?.() || [] } catch { list = [] }
   for (const c of list) {
-    const t = charts.get(String(c.ref))
-    if (t && up(c.symbol) === t.symbol) out.add(t.symbol)
+    const t = tagOfChart(c)
+    if (!t) continue
+    if (t.symbol && up(c.symbol) === t.symbol) out.add(t.symbol)
+    for (const d of t.dates || []) out.add(d)
   }
   for (const k of entries.keys()) out.add(k.slice(k.lastIndexOf('|') + 1))
   for (const d of dates.keys()) out.add(d)
@@ -129,6 +141,27 @@ export function redactStudyContext(sections, host) {
     return v
   }
   return walk(sections)
+}
+
+/** A chart's study tag: the SAVED one (opts.studyTag, any load, any device) or this tab's. null = not study-made. */
+export function tagOfChart(c) {
+  if (!c) return null
+  return validStudyTag(c.studyTag) || charts.get(String(c.ref)) || null
+}
+
+// AUDIT-2 L2: what a tagged chart's snapshot never carries into a model-bound context: its view (the time window around the
+// study day: right edge, frame, anchor, range), the dates it was jumped to, and its raw tag.
+const VIEW_KEYS = ['view', 'anchor', 'goto', 'range', 'timeRange', 'frame', 'rightMs', 'viewDate', 'studyTag']
+const strip = (c) => { if (!tagOfChart(c)) return c; const o = { ...c }; for (const k of VIEW_KEYS) delete o[k]; return o }
+
+/** The host a model-bound context is built from: tagged charts read WITHOUT their view fields (everything else as is). */
+export function studyContextHost(host) {
+  const ch = host?.charts
+  if (!ch || typeof ch.list !== 'function') return host
+  let any = false
+  try { any = ch.list().some(c => !!tagOfChart(c)) } catch { any = false }
+  if (!any) return host
+  return { ...host, charts: { ...ch, list: () => ch.list().map(strip), read: (ref) => strip(ch.read?.(ref) ?? null) } }
 }
 
 /** Is anything tagged? (a test's mutation guard reads it) */

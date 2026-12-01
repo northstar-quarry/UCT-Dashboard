@@ -62,7 +62,8 @@ export function registerStudyCharts() {
       required: ['rows', 'symbol', 'timeframe'], additionalProperties: false,
     },
     inputs: { rows: STUDY_ROWS },
-    v1Only: true,                       // AUDIT-1 Q5: never offered or run by planner v2 (steps.js offeredInV2 / v1OnlyProblem)
+    v1Only: true,
+    carriesProvenance: true,            // AUDIT-2 L1: its charts are saved flagged (studyProvenance → opts.studyTag + ledger)                       // AUDIT-1 Q5: never offered or run by planner v2 (steps.js offeredInV2 / v1OnlyProblem)
     shape: '{"rows":{"from":"events","top":5},"symbol":null,"timeframe":"D"}',
     // Planned only while `rows` is a pending reference (the proposal). The rows the member was shown are checked here
     // when they are already kept (a study answered earlier in this request, or in an earlier one).

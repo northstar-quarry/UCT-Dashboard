@@ -66,9 +66,12 @@ export async function answerStudy(args) {
     return `${why}. No figure is stated.`
   }
   const a = env.data.answer
-  keepStudyResult(as, tableOf((a.tables || [])[0]), plan)
   const lines = [a.header, a.text, ...(Array.isArray(a.notes) ? a.notes : [])].filter(x => typeof x === 'string' && x)
   const studyRefs = studyRefsOf((env.data.nodes || []).filter(n => n && n.status === 'ok').map(n => n?.handle?.ref))
+  // AUDIT-2 L3: the shown table's MODEL LEVEL (the server's exec.model_level, present.page `model`) and source lineage ride
+  // with the kept rows — what a write made from them may do depends on it (studyResults: none → no saved list entry)
+  const t0 = (a.tables || [])[0]
+  keepStudyResult(as, tableOf(t0), plan, { level: t0?.model, lineage: t0?.lineage, refs: studyRefs })
   const table = tableOf((a.tables || [])[0])
   return { text: lines.join('\n') || 'Study done.', ...(table ? { table } : {}), studyRefs }
 }

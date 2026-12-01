@@ -33,7 +33,7 @@ const PROVIDERS = new Map()
 // same numbers; tests/test_uct_agent_contract.py and agentContracts.test.js hold both to it).
 import { isTimeframeEnum, parseTimeframe } from './capabilities/timeframeWords'
 import MANIFEST_CONTRACT from './contract/manifest.contract.json'
-import { redactStudyContext } from './studyProvenance'
+import { redactStudyContext, studyContextHost } from './studyProvenance'
 export { MANIFEST_CONTRACT }
 export const MANIFEST_VERSION = MANIFEST_CONTRACT.manifestVersion
 
@@ -458,7 +458,9 @@ export async function refreshContext(budgetMs = 1500, { groups = null, host = nu
 }
 
 /** Build every registered provider's context section. Short refs ("c1") map to real refs. */
-export function buildContext(host, ctx = {}) {
+export function buildContext(host0, ctx = {}) {
+  // ⛔ AUDIT-2 L2: a chart a model-isolated study made is read without its view (the window around the study day)
+  const host = studyContextHost(host0)
   const refMap = {}
   const counters = {}
   const refFor = (kind, realRef) => {
@@ -483,7 +485,7 @@ export function buildContext(host, ctx = {}) {
   }
   // ⛔ AUDIT-1 Q1 (research-to-execution): what a model-isolated STUDY put on the board (tagged charts / list entries, the
   // dates it gave) never reaches a model through any section — every model-bound context is built here (studyProvenance.js)
-  return { context: redactStudyContext(sections, host), refMap }
+  return { context: redactStudyContext(sections, host0), refMap }
 }
 
 /** The client's context budget, under the server's hard cap (MAX_CONTEXT_BYTES = 24000). */

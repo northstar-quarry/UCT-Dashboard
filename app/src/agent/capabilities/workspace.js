@@ -326,6 +326,8 @@ export function registerWorkspaceCapabilities() {
       required: ['symbols', 'timeframe', 'chart_type', 'exact'], additionalProperties: false,
     },
     inputs: { symbols: SYMBOLS },
+    // research-to-execution (AUDIT-2 L1): charts it makes from a model-isolated study are saved flagged (agent/studyLedger.js)
+    carriesProvenance: true,
     // W1.1 R-01 (LT-3, live "open the top two from <list> … with the 9 and 20 ema" refused as off-schema): the keys and words
     // the planner uses for this op's args. Extra keys (indicators, a row) still refuse — `shape` tells the model they do not exist here.
     argAliases: {

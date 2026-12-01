@@ -24,9 +24,12 @@ import { MIXED_NEEDS_APPROVAL } from './useAgent'
 import { offeredInV2, v1OnlyProblem, V1_ONLY_STEP } from './steps'
 import { duplicatesIn } from './chartRail'
 import { STUDY_MARK, _resetStudyProvenanceForTest } from './studyProvenance'
+import { stampStudyLedger, _resetStudyLedgerForTest } from './studyLedger'
+import { resolveRefs } from './compose'
+import { serializeLayout, parseLayout } from '../pages/charts/ChartsWorkspace'
 import { loadAgentConfig, _resetAgentConfig } from './agentClient'
 import { _unregisterStudyForTest, studyArmed } from './capabilities/study'
-import { _clearStudyResultsForTest, soleInstrument, keepStudyResult, studySource, registerStudyResults } from './capabilities/studyResults'
+import { _clearStudyResultsForTest, soleInstrument, keepStudyResult, studySource, registerStudyResults, studyLineageOf } from './capabilities/studyResults'
 import { rowsToChart } from './capabilities/studyCharts'
 import { makeBoard } from './__fixtures__/board'
 
@@ -44,21 +47,26 @@ const MEMBER_ONLY = '424242.17'                       // a sentinel "value" in e
 
 // ── synthetic study results, keyed by the plan's first node id ──
 const iso = (o) => ({ ...o, isolated: true })
-const table = (columns, rows) => iso({ columns: columns.map(key => ({ key })), rows: rows.map(iso) })
+// `extra`: the page's model level + lineage (AUDIT-2 L3, present.page); a table without them is `none` (default-deny)
+const table = (columns, rows, extra = {}) => iso({ columns: columns.map(key => ({ key })), rows: rows.map(iso), ...extra })
+const VALUES = { model: 'values', lineage: ['fmp/fundamentals'] }            // a fundamentals-only result (ADR-005 amendment)
+const NONE = { model: 'none', lineage: ['massive/bars'] }
 const STUDIES = {
   // E1: one instrument's event days (no symbol column: the plan read ZQX only)
   drops: table(['date', 'chg'], ['2004-05-10', '2006-06-13', '2008-01-21', '2010-05-06', '2012-11-07'].map(date => ({ date, chg: MEMBER_ONLY }))),
   // E1: breadth after those days (shown only)
   breadth: table(['date', 'pct_above_50'], [{ date: '2004-06-09', pct_above_50: MEMBER_ONLY }]),
   // E2: ranked forward returns per symbol (the study's own order)
-  semis: table(['symbol', 'fwd_20d'], ['ZQM', 'ZQN', 'ZQO', 'ZQP', 'ZQQ', 'ZQR', 'ZQS'].map(symbol => ({ symbol, fwd_20d: MEMBER_ONLY }))),
+  semis: table(['symbol', 'fwd_20d'], ['ZQM', 'ZQN', 'ZQO', 'ZQP', 'ZQQ', 'ZQR', 'ZQS'].map(symbol => ({ symbol, fwd_20d: MEMBER_ONLY })), VALUES),
+  // the same ranking from a `none` source (bars): its symbols may be CHARTED (saved flagged) but never saved to a list
+  semisBars: table(['symbol', 'fwd_20d'], ['ZQM', 'ZQN', 'ZQO'].map(symbol => ({ symbol, fwd_20d: MEMBER_ONLY })), NONE),
   // V2: multi-symbol event rows
   events: table(['symbol', 'date', 'gap'], [
     { symbol: 'ZQA', date: '2015-03-02', gap: MEMBER_ONLY }, { symbol: 'ZQB', date: '2016-04-05', gap: MEMBER_ONLY },
     { symbol: 'ZQA', date: '2017-08-09', gap: MEMBER_ONLY }, { symbol: 'ZQB', date: '2018-10-11', gap: MEMBER_ONLY },
   ]),
   // V3 / V1: a scan's symbols
-  scan: table(['symbol', 'score'], ['ZQC', 'ZQD', 'ZQE', 'ZQF'].map(symbol => ({ symbol, score: MEMBER_ONLY }))),
+  scan: table(['symbol', 'score'], ['ZQC', 'ZQD', 'ZQE', 'ZQF'].map(symbol => ({ symbol, score: MEMBER_ONLY })), VALUES),
   empty: table(['symbol', 'date'], []),
 }
 const planOf = (id, args = {}) => JSON.stringify({ v: 1, nodes: [{ id, op: 'read', in: {}, args }], show: { tables: [`$${id}`] } })
@@ -101,14 +109,17 @@ beforeEach(() => {
     return json({ conversations: [] })
   })
 })
-afterEach(() => { cleanup(); vi.restoreAllMocks(); _unregisterStudyForTest(); _clearStudyResultsForTest(); _resetStudyProvenanceForTest(); _resetAgentConfig() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); _unregisterStudyForTest(); _clearStudyResultsForTest(); _resetStudyProvenanceForTest(); _resetStudyLedgerForTest(); _resetAgentConfig() })
 
 /** The board, with a Time Navigator stand-in: goTo puts the day at the right edge, read back through `view`. */
-function mount({ charts = 0, lists = [{ id: 'm1', name: 'Momentum', symbols: ['ZQD'] }] } = {}) {
-  const widgets = Array.from({ length: charts }, (_, i) => ({ id: `c${i + 1}`, type: 'chart', x: i * 12, y: 0, w: 12, h: 10 }))
-  const b = makeBoard(widgets, { A: 'ZQZ' }, { watchlists: lists })
+// `board`: a SAVED board to open instead ({widgets, groups}: a reload / another device reading the same saved workspace)
+function mount({ charts = 0, lists = [{ id: 'm1', name: 'Momentum', symbols: ['ZQD'] }], board = null } = {}) {
+  const widgets = board ? board.widgets : Array.from({ length: charts }, (_, i) => ({ id: `c${i + 1}`, type: 'chart', x: i * 12, y: 0, w: 12, h: 10 }))
+  const b = makeBoard(widgets, board ? board.groups : { A: 'ZQZ' }, { watchlists: lists })
   const gotos = {}
-  const view = (ref) => ({ rightMs: gotos[ref] ?? LAST_MS, lastMs: LAST_MS, firstMs: FIRST_MS, fullyLoaded: true, loading: false })
+  // the Time Navigator's read-out, with the anchor and the visible WINDOW around the right edge (AUDIT-2 L2: from/to endpoints)
+  const view = (ref) => { const r = gotos[ref] ?? LAST_MS; return { rightMs: r, lastMs: LAST_MS, firstMs: FIRST_MS, fullyLoaded: true, loading: false,
+    anchor: { date: new Date(r).toISOString().slice(0, 10), width: 165 }, range: { from: r - 230 * DAY, to: r + 3 * DAY } } }
   const read0 = b.host.charts.read
   const list0 = b.host.charts.list
   b.host.charts.read = (ref) => { const c = read0(ref); return c ? { ...c, view: view(ref) } : null }
@@ -366,7 +377,8 @@ describe('Q1 ISOLATION: study-fed writes are LOCAL-ONLY to the model (provenance
     // epoch ms / s as numbers and as text, Intl words) and is KEYED by symbol and by date — so the probe can see a leak in any
     // of them. Its control: the NON-study chart's symbol and date, in every one of those forms, must still reach the model.
     const offProbe = registerContextProvider({ key: 'zzDateForms', build: (host) => {
-      const cs = host.charts.list()
+      // (a chart whose view is withheld — a study-made one, AUDIT-2 L2 — has none to write)
+      const cs = host.charts.list().filter(c => c.view)
       const forms = (ms) => ({ ms, sec: ms / 1000, msText: String(ms), secText: String(ms / 1000), isoTime: new Date(ms + 34200000).toISOString(),
         dateObj: new Date(ms), words: new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(ms)) })
       return {
@@ -374,6 +386,10 @@ describe('Q1 ISOLATION: study-fed writes are LOCAL-ONLY to the model (provenance
         bySymbol: Object.fromEntries(cs.map(c => [c.symbol, c.ref])),
         byDate: Object.fromEntries(cs.map(c => [new Date(c.view.rightMs).toISOString().slice(0, 10), c.ref])),
         byEpoch: Object.fromEntries(cs.map(c => [String(c.view.rightMs), c.ref])),
+        // AUDIT-2 L2: the whole view as the host reads it (right edge, the anchor and the window AROUND the day)
+        views: cs.map(c => ({ ref: c.ref, view: c.view })),
+        ranges: cs.map(c => { const { from, to } = c.view.range; return { from, to, fromSec: from / 1000, toSec: to / 1000, fromText: String(from), toText: String(to / 1000),
+          fromIso: new Date(from).toISOString(), toIso: new Date(to).toISOString() } }),
       }
     } })
     try {
@@ -419,6 +435,13 @@ describe('Q1 ISOLATION: study-fed writes are LOCAL-ONLY to the model (provenance
     expect(all).toContain(new Date(LAST_MS + 34200000).toISOString())
     expect(all).toContain('"2026-11-27":')
     expect(all).toContain('"ZQZ":')
+    // AUDIT-2 L2: the window AROUND each study day (anchor, range endpoints) never reaches the model — the control's does
+    const forms = (x) => [numRe(x), numRe(x / 1000), new RegExp(new Date(x).toISOString().replace(/[.]/g, '\\.'))]
+    for (const d of ['2004-05-10', '2006-06-13']) {
+      const ms = Date.parse(`${d}T00:00:00Z`)
+      for (const x of [ms - 230 * DAY, ms + 3 * DAY]) for (const re of forms(x)) expect(all, `study range endpoint ${new Date(x).toISOString()}`).not.toMatch(re)
+    }
+    for (const x of [LAST_MS - 230 * DAY, LAST_MS + 3 * DAY]) for (const re of forms(x)) expect(all, `control range endpoint ${new Date(x).toISOString()}`).toMatch(re)
     // every record of a study-fed write is LOCAL (the server's history door never replays it to a model)
     const writes = records.filter(r => ['applied', 'applied-unsaved', 'failed', 'save-late'].includes(r.outcomeData?.kind))
     expect(writes).toHaveLength(2)
@@ -564,5 +587,113 @@ describe('Q4 / X4: the chartRail date exemption (units, duplicatesIn)', () => {
     expect(duplicatesIn(fin([c('ZQA', D1), c('ZQA', D2)]), '', host())).toEqual([])      // different dates: different views
     expect(duplicatesIn(fin([c('ZQZ', D1), c('ZQZ', D2)]), '', host())).toEqual(['ZQZ']) // but a chart already shows it (date unknown)
     expect(duplicatesIn(fin([c('ZQA', D1)]), '', host())).toEqual([])                    // one dated new chart: as before
+  })
+})
+
+// ── AUDIT-2 (licensing) ─────────────────────────────────────────────────────────────────────────────────────────────────
+describe('AUDIT-2 L1(b): a list entry from a result that is not model-level `values` is refused, saying why', () => {
+  beforeEach(async () => { await loadConfig(ARMED) })
+  const WHY = "I can't add research results to a watchlist yet — they come from data I'm not allowed to pass to the assistant once saved. Nothing was changed."
+  for (const [id, label] of [['semisBars', 'a `none` result'], ['drops', 'a result with NO stated level (default-deny)']]) {
+    it(`${label} → watchlist.add refused at validate: the sentence, no card, the list untouched`, async () => {
+      const m = mount()
+      envelopes.push(apply(b => [studyOp(b, id, 'r1', {}), { action: 'watchlist.add', target: refs(b).list('Momentum'), args: { symbols: { from: 'r1', top: 3 } } }]))
+      await m.say('add the top three of that study to Momentum')
+      await waitFor(() => expect(transcript()).toContain(WHY), { timeout: 6000 })
+      expect(screen.queryByTestId('agent-proposal')).toBeNull()
+      expect(m.state.server.lists[0].items.map(i => i.sym)).toEqual(['ZQD'])
+    }, 40000)
+  }
+  it('the same `none` result may still be CHARTED (its charts are saved flagged) — and a `values` one may fill a list', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [studyOp(b, 'semisBars', 'r1', {}), { action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'r1', top: 2 }, timeframe: null, chart_type: null, exact: null } }]))
+    await m.say('chart the top two of that study')
+    await screen.findByTestId('agent-proposal', {}, { timeout: 6000 })
+    await m.say('do it')
+    await waitFor(() => expect(m.charted().map(c => c.symbol)).toEqual(['ZQM', 'ZQN']), { timeout: 6000 })
+    expect(m.state.widgets.filter(w => w.opts?.studyTag).map(w => w.opts.studyTag.symbol)).toEqual(['ZQM', 'ZQN'])
+  }, 40000)
+  it('at APPLY too (fail closed): resolveRefs refuses a `none` result for watchlist.add', async () => {
+    keepStudyResult('r9', { columns: [{ key: 'symbol' }], rows: [{ symbol: 'ZQA' }] }, null, { level: 'none' })
+    const r = await resolveRefs([{ action: 'watchlist.add', target: 'm1', args: { symbols: { from: 'r9', top: 1 } } }], null)
+    expect(r.ok).toBe(false)
+    expect(r.reason, JSON.stringify(r.reason)).toBe("I can't add research results to a watchlist yet — they come from data I'm not allowed to pass to the assistant once saved")
+    keepStudyResult('r8', { columns: [{ key: 'symbol' }], rows: [{ symbol: 'ZQA' }] }, null, { level: 'values' })
+    expect((await resolveRefs([{ action: 'watchlist.add', target: 'm1', args: { symbols: { from: 'r8', top: 1 } } }], null)).ok).toBe(true)
+  })
+})
+
+describe('AUDIT-2 L3: a kept result carries its model level and lineage', () => {
+  beforeEach(async () => { await loadConfig(ARMED) })
+  it('from the page the server sent (present.page model / lineage); a missing or unknown level is `none`', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [studyOp(b, 'semis', 'a', {})]))
+    await m.say('run it')
+    await waitFor(() => expect(transcript()).toContain('Study semis'), { timeout: 6000 })
+    expect(studyLineageOf('a')).toEqual({ level: 'values', lineage: ['fmp/fundamentals'], refs: ['rs:t1:semis'] })
+    keepStudyResult('b', { columns: [], rows: [] }, null, { level: 'full', lineage: ['massive/bars', 'not a source'] })
+    expect(studyLineageOf('b')).toEqual({ level: 'none', lineage: ['massive/bars'], refs: [] })
+  }, 40000)
+})
+
+describe('AUDIT-2 L1(a): a study-made chart stays out of the model\'s context after a RELOAD (the saved board, real serializer)', () => {
+  beforeEach(async () => { await loadConfig(ARMED) })
+  async function e1(m) {
+    envelopes.push(apply(b => [studyOp(b, 'drops', 'drops', { symbol: 'ZQX' }),
+      { action: 'study.openCharts', target: refs(b).ws, args: { rows: { from: 'drops', top: 2 }, symbol: null, timeframe: null } }]))
+    await m.say('find the last times it fell hard and open charts at those dates')
+    await screen.findByTestId('agent-proposal', {}, { timeout: 6000 })
+    await m.say('do it')
+    await screen.findByTestId('agent-receipt', {}, { timeout: 6000 })
+  }
+  const reload = () => { cleanup(); _resetStudyProvenanceForTest(); _resetStudyLedgerForTest(); _clearStudyResultsForTest() }
+  async function nextTurn(m) {
+    const n = bodies.length
+    await m.say('what is on my board')
+    await waitFor(() => expect(bodies.length).toBeGreaterThan(n), { timeout: 6000 })
+    return bodies.slice(n).join('\n')
+  }
+  const leaks = (all) => {
+    expect(all, 'a study symbol or date after the reload').not.toMatch(/ZQX|2004-05-10|2006-06-13|1084147200|1150156800/)
+    expect(all, 'control: the non-study chart').toContain('"ZQZ"')
+  }
+  it('the save writes the flag (widget opts + ledger); a fresh board from it redacts with NO memory left', async () => {
+    const m = mount({ charts: 1 })
+    await e1(m)
+    const saved = JSON.parse(serializeLayout({ widgets: m.state.widgets, cols: 24 }))
+    expect(saved.widgets.filter(w => w.opts?.studyTag).map(w => [w.opts.studyTag.symbol, w.opts.studyTag.dates.length])).toEqual([['ZQX', 2], ['ZQX', 2]])
+    expect(Object.keys(saved.studyCharts)).toHaveLength(2)
+    const groups = { ...m.state.groupSyms }
+    reload()
+    const m2 = mount({ board: { widgets: parseLayout(JSON.stringify(saved)).widgets, groups } })
+    leaks(await nextTurn(m2))
+    expect(m2.charted).toBeTruthy()
+  }, 40000)
+  it('FAIL CLOSED: a save that LOST the widgets\' flags comes back flagged from the ledger; the flag alone (no ledger) holds too', async () => {
+    const m = mount({ charts: 1 })
+    await e1(m)
+    const saved = JSON.parse(serializeLayout({ widgets: m.state.widgets, cols: 24 }))
+    const groups = { ...m.state.groupSyms }
+    const noFlags = { ...saved, widgets: saved.widgets.map(w => ({ ...w, opts: Object.fromEntries(Object.entries(w.opts || {}).filter(([k]) => k !== 'studyTag')) })) }
+    const noLedger = { ...saved }; delete noLedger.studyCharts
+    for (const blob of [noFlags, noLedger]) {
+      reload()
+      const m2 = mount({ board: { widgets: parseLayout(JSON.stringify(blob)).widgets, groups } })
+      leaks(await nextTurn(m2))
+    }
+  }, 60000)
+  it('FAIL CLOSED in the tab: a chart whose flag write never landed is still SAVED flagged (the save stamps it)', async () => {
+    const m = mount({ charts: 1 })
+    const commit0 = m.host.charts.commit
+    m.host.charts.commit = (ref, patch) => { const { studyTag: _x, ...rest } = patch || {}; return commit0(ref, rest) }   // the flag write is lost
+    await e1(m)
+    expect(m.state.widgets.some(w => w.opts?.studyTag)).toBe(false)
+    const saved = JSON.parse(serializeLayout({ widgets: m.state.widgets, cols: 24 }))
+    expect(saved.widgets.filter(w => w.opts?.studyTag)).toHaveLength(2)
+  }, 40000)
+  it('the ledger stamp is a no-op for a board with no study chart (byte-identical save)', () => {
+    const plain = { widgets: [{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 10, opts: { tf: 'D' } }], cols: 24 }
+    expect(stampStudyLedger(plain)).toBe(plain)
+    expect(serializeLayout(plain)).toBe(JSON.stringify({ ...plain, version: 1 }))
   })
 })

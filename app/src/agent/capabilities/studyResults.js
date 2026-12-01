@@ -41,7 +41,7 @@ export function soleInstrument(plan) {
  * identity keys are kept: `symbol` (or, for a one-instrument study, that instrument) and `date` (YYYY-MM-DD).
  * `table` null = the study failed or showed nothing: kept as EMPTY, so a reference to it says so and nothing runs.
  */
-export function keepStudyResult(name, table, plan = null) {
+export function keepStudyResult(name, table, plan = null, meta = {}) {
   const cols = new Set((table?.columns || []).map(c => c?.key))
   const sole = cols.has('symbol') ? null : soleInstrument(plan)
   const rows = []
@@ -50,13 +50,32 @@ export function keepStudyResult(name, table, plan = null) {
     const date = cols.has('date') && typeof r?.date === 'string' && DAY.test(r.date.slice(0, 10)) ? r.date.slice(0, 10) : null
     if (symbol || date) rows.push({ symbol, date })
   }
-  const entry = { rows, failed: !table }
+  // AUDIT-2 L3: the result's model level (DEFAULT-DENY: anything but a stated level is `none`) and its lineage
+  const entry = { rows, failed: !table, level: levelOf(meta?.level), lineage: lineageOf(meta?.lineage), refs: Array.isArray(meta?.refs) ? meta.refs.slice(0, 4) : [] }
   for (const k of [typeof name === 'string' && NAME.test(name) && name !== LAST ? name : null, LAST].filter(Boolean)) {
     kept.delete(k)
     kept.set(k, entry)
   }
   while (kept.size > MAX_KEPT + 1) kept.delete([...kept.keys()].find(k => k !== LAST))
 }
+
+export const LEVELS = ['none', 'shape', 'values']
+const levelOf = (l) => (LEVELS.includes(l) ? l : 'none')
+const lineageOf = (xs) => (Array.isArray(xs) ? xs.filter(x => typeof x === 'string' && /^[a-z0-9_]+\/[a-z0-9_]+$/.test(x)).slice(0, 12) : [])
+
+// AUDIT-2 L1(b): a write that PERSISTS where the model reads, and carries no saved provenance (a watchlist entry: the server's
+// watchlist_items row is {sym, notes} only), may take a study's values only when that study is model-level `values`
+export const PERSIST_REFUSAL = "I can't add research results to a watchlist yet — they come from data I'm not allowed to pass to the assistant once saved. Nothing was changed."
+export const PERSIST_REFUSAL_OTHER = "I can't save research results there yet — they come from data I'm not allowed to pass to the assistant once saved. Nothing was changed."
+/** null when `action` may take this kept result's values, else the member's sentence. */
+export function persistRefusal(name, action, carriesProvenance) {
+  const e = kept.get(name)
+  if (!e || carriesProvenance) return null
+  if (e.level === 'values') return null
+  return String(action || '').startsWith('watchlist.') ? PERSIST_REFUSAL : PERSIST_REFUSAL_OTHER
+}
+/** The kept entry's level and lineage (an audit read; never sent anywhere). */
+export const studyLineageOf = (name) => { const e = kept.get(name); return e ? { level: e.level, lineage: [...e.lineage], refs: [...e.refs] } : null }
 
 const summaryOf = (name) => (name === LAST ? 'From your last study’s results, in the order shown' : `From your study’s results (“${name}”), in the order shown`)
 const EMPTY = 'That study has no results to use'
@@ -69,6 +88,9 @@ function sourceFor(name) {
     available: () => armed() === true && kept.has(name),
     empty: () => !(kept.get(name)?.rows || []).length,
     emptyText: EMPTY,
+    level: () => kept.get(name)?.level ?? 'none',
+    // AUDIT-2 L1(b): may this consumer take the values? (compose.persistRefusals asks, at validate AND at Apply)
+    refuseFor: (action, carriesProvenance) => persistRefusal(name, action, carriesProvenance),
     summary: () => summaryOf(name),
     resolve(_host, type) {
       const e = kept.get(name)
