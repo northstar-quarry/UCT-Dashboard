@@ -1103,6 +1103,24 @@ def rs_benchmark_themes(_user: dict = Depends(require_paid)):
 
 
 @router.get("/columns")
+async def server_columns_route(
+    response: Response,
+    defId: str = Query(..., description="a server-lane definition id"),
+    sym: str = Query(...),
+    tf: str = Query("D"),
+    inputs: str = Query("", description="JSON object of instance inputs"),
+    _user: dict = Depends(require_paid),
+):
+    """`server_columns` on the `signature` thread lane (api/services/route_lanes.py), never the shared default pool.
+
+    ⭐ (2026-12-01) The chart warms the RS columns of every symbol set the board warms (serverWarm.warmSymbols), about
+    100 batches a minute for one member with a few lists open (the owner's session: 182 in three minutes), and a cold
+    ask computes on the leader. On the default pool those held the tokens every other sync route needs."""
+    from api.services import route_lanes
+    return await route_lanes.run("signature", server_columns, response, defId=defId, sym=sym, tf=tf, inputs=inputs,
+                                 _user=_user)
+
+
 def server_columns(
     response: Response,
     defId: str = Query(..., description="a server-lane definition id"),
@@ -1211,6 +1229,18 @@ COLUMNS_BATCH_MAX_ASKS = 16
 
 
 @router.get("/columns-batch")
+async def server_columns_batch_route(
+    response: Response,
+    sym: str = Query(...),
+    tf: str = Query("D"),
+    asks: str = Query("", description="JSON list of {defId, inputs}: the definitions wanted for this symbol"),
+    _user: dict = Depends(require_paid),
+):
+    """`server_columns_batch` on the `signature` thread lane (see `server_columns_route`)."""
+    from api.services import route_lanes
+    return await route_lanes.run("signature", server_columns_batch, response, sym=sym, tf=tf, asks=asks, _user=_user)
+
+
 def server_columns_batch(
     response: Response,
     sym: str = Query(...),
