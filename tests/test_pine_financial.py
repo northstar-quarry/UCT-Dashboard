@@ -215,6 +215,7 @@ def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
         "UCT_DARK_POOL_ZONE_HIGH:D": "dark_pool_zone_high", "UCT_MAX_PAIN:D": "max_pain",
         # ⭐ E107 (2026-11-30): earnings as events, tests/test_pine_financial_earnings_events.py
         "UCT_NEXT_EARNINGS_DAYS:D": "next_report_days", "UCT_NEXT_EARNINGS_DATE:D": "next_report_date",
+        "UCT_NEXT_EARNINGS_SESSION:D": "next_report_session",
         "UCT_EARNINGS_EPS_ACTUAL:D": "report_eps_actual", "UCT_EARNINGS_EPS_ESTIMATE:D": "report_eps_estimate",
         "UCT_EARNINGS_DAYS_SINCE:D": "report_day", "UCT_EARNINGS_GAP_PCT:D": "report_gap",
         # ⭐ E106 Part I2 (2026-11-30): tests/test_pine_financial_econ.py

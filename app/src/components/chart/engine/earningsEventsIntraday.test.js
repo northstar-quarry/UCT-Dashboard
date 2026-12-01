@@ -46,6 +46,7 @@ describe('the next scheduled report: a CURRENT value only', () => {
   it('is in the vocabulary as a current read (its past values refused at both gates)', () => {
     expect(FORMULA_DATA_READS['EV-FNE-D0'].current).toBe(true)
     expect(FORMULA_DATA_READS['EV-FND-D0'].current).toBe(true)
+    expect(FORMULA_DATA_READS['EV-FNS-D0'].current).toBe(true)
   })
 })
 

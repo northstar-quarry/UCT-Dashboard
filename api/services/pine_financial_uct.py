@@ -650,6 +650,34 @@ def schedule_point(series: str, earn: Optional[dict], now: float) -> tuple[list[
              "staleFrom": _next_session(kf)}], None
 
 
+def next_session_point(earn: Optional[dict], timing: Optional[dict], now: float) -> tuple[list[dict], Optional[str]]:
+    """``(points, why)`` of the NEXT scheduled report's SESSION as it stands NOW: 1 before the open, 2 after the close, 3
+    during the session. The scheduled date is ``schedule_point``'s (each of its refusals stands, by name); the session is
+    the earnings calendar's ``hour`` for THAT date in the read held in memory (`pine_financial_more.held_hours`). ONE
+    point, in force for the session ``now`` falls in and no other, never back-filled; no point and why, by name, when the
+    calendar's read is missing or more than a day old, holds no report on the scheduled date, or gives it no session."""
+    pts, why = schedule_point("next_report_date", earn, now)
+    if not pts:
+        return [], why
+    day = _day(earn["scheduled"]["date"]).isoformat()
+    if not isinstance(timing, dict):
+        return [], ("UCT has not read this symbol's earnings calendar session yet (it is read with the chart's figures, "
+                    "at most every 12 hours)")
+    seen = _num(timing.get("fetchedAt"))
+    if seen is None or now - seen > SCHEDULE_MAX_AGE_S:
+        return [], ("UCT's read of this symbol's earnings calendar session is more than a day old, so the next report's "
+                    "session is not known")
+    hours = timing.get("hours") if isinstance(timing.get("hours"), dict) else {}
+    if day not in hours:
+        return [], (f"UCT's earnings calendar holds no report on {day}, the date the next report is scheduled for, so "
+                    "its session is not known")
+    v = _more().SESSION_CODE.get(str(hours.get(day) or "").strip().lower())
+    if v is None:
+        return [], (f"UCT's earnings calendar gives no session (before the open, after the close or during it) for the "
+                    f"report scheduled for {day}")
+    return [{**pts[0], "v": v}], None
+
+
 def held_earnings(sym: str) -> Optional[dict]:
     """The earnings family of ``pine_events``' copy AS IT STANDS (memory or disk; never a vendor call on the request
     path: a symbol with no copy kicks ONE background refresh there and reads none now)."""
@@ -696,6 +724,10 @@ def held_levels(sym: str) -> dict:
         out["earn"] = held_earnings(s)                     # ⭐⭐ E107: the next scheduled report
     except Exception:  # noqa: BLE001 -- the field says so by name
         out["earn"] = None
+    try:
+        out["hours"] = _more().held_hours(s)               # the calendar's session per report date (E108's read)
+    except Exception:  # noqa: BLE001 -- the field says so by name
+        out["hours"] = None
     return out
 
 
@@ -762,7 +794,11 @@ def current_fields(sym: str, catalog: Optional[dict] = None, held: Optional[dict
             continue
         if spec.get("store") == "earnings_schedule":
             # ⭐⭐ E107 -- the next scheduled report, as scheduled now (``schedule_point``)
-            pts, why = schedule_point(spec["series"], held.get("earn"), now)
+            # and its SESSION from the calendar's held read for that date (``next_session_point``)
+            if spec["series"] == "next_report_session":
+                pts, why = next_session_point(held.get("earn"), held.get("hours"), now)
+            else:
+                pts, why = schedule_point(spec["series"], held.get("earn"), now)
             out[key] = ({**block, "state": "ok", "points": pts, "knownFrom": pts[0]["knownFrom"]} if pts
                         else {**block, "state": "none", "points": [], "knownFrom": None, "why": why})
             continue
