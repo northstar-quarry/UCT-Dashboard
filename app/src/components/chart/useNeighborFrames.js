@@ -35,8 +35,9 @@ import { deriveCustomTf, customSpecOf } from './customTfRows'
 import {
   neighborFramesOn, scanNeighborsFor, subscribeScanNeighbors, scheduleIdle, cancelIdleFor,
   deriveFrom, deriveRows, hasDerived, identitySig, stableSig, chartTimesFor, nfCount, idleSupported, linkDerivedSource,
-  holdRow, releaseRows,
+  holdRow, releaseRows, nfTrace,
 } from './neighborFrames'
+let _ownerSeq = 0
 import { habitualTfs } from './tfHabit'
 import { TF_ORDER } from './keyboardShortcuts'
 
@@ -154,9 +155,9 @@ export function* prepareRow(sym, rank, c, tfAt = null) {
   // (lane C) a habitual timeframe's window at that date is another question: not prepared from here
   if (tfAt && v.viewWindow) { nfCount('barsSkipped'); return }
   const key = chartKeyFor({ sym, resolvedTf: tf, showExtended: v.showExtended, replayCutoff: null, hasOverride: false, viewWindow: tfAt ? null : (v.viewWindow || null) })
-  if (!key || !store.registry.has(key)) { nfCount('barsSkipped'); return }
+  if (!key || !store.registry.has(key)) { nfCount('barsSkipped'); nfTrace(`K:${c.owner && c.owner.__id}:${sym}:${tf}:nokey`); return }
   const snap = store.getBaseSnapshot(key)
-  if (!snap || !PAINTS.has(snap.status)) { nfCount('barsSkipped'); return }
+  if (!snap || !PAINTS.has(snap.status)) { nfCount('barsSkipped'); nfTrace(`K:${c.owner && c.owner.__id}:${sym}:${tf}:st${snap && snap.status}`); return }
   const all = legacyBars(snap)
   if (!all || !all.length) { nfCount('barsSkipped'); return }
   // the row the next press lands on: its derived values stay until then, whatever the budget (neighborFrames.holdRow)
@@ -189,6 +190,7 @@ export function* prepareRow(sym, rank, c, tfAt = null) {
   if (r.volMa.on) { deriveVolMa(filtered, r); yield }
   nfCount('barsPrepared')
   const binder = c.engineRef.current ? c.engineRef.current.binder : null
+  nfTrace(`D:${c.owner && c.owner.__id}:${sym}:${tf}:b${binder ? binder.__id : 0}`)
   if (binder && typeof binder.prepare === 'function') {
     yield* binder.prepare({ bars: filtered, sym, newestBarIsForming: newestBarIsFormingOf(snap), points: rank < POINTS_RANKS })
   }
@@ -205,7 +207,7 @@ export function useNeighborFrames({ on, sym, tf, showExtended, engineRef, recipe
   // (review of #2996, F2) the host's timeframe bar (custom 4h / 2h / 45m included), as the hidden layer reads it
   const tfBarRef = useRef(tfBar)
   tfBarRef.current = tfBar
-  const [owner] = useState(() => ({}))   // this chart, as the idle queue's owner
+  const [owner] = useState(() => ({ __id: ++_ownerSeq }))   // this chart, as the idle queue's owner
   // what a queued piece reads when it runs: this chart's LATEST recipes and view (written after each commit)
   const recipesRef = useRef(recipes)
   const viewRef = useRef({ tf, showExtended, viewWindow })
@@ -222,6 +224,7 @@ export function useNeighborFrames({ on, sym, tf, showExtended, engineRef, recipe
     const symU = String(sym).toUpperCase()
     const store = getBarStore()
     const ctx = { recipes: () => recipesRef.current, view: () => viewRef.current, engineRef, owner }
+    const c0 = () => (engineRef.current && engineRef.current.binder ? engineRef.current.binder.__id : 0)
     let alive = true
     let raf = 0
     let timer = null
@@ -233,6 +236,7 @@ export function useNeighborFrames({ on, sym, tf, showExtended, engineRef, recipe
       if (!alive) return
       cancelIdleFor(owner)
       const order = scanNeighborsFor(symU).slice(0, PREPARE_RANKS)
+      nfTrace(`S:${owner.__id}:${symU}:${viewRef.current.tf}:${order.join(',')}:b${c0()}`)
       order.forEach((n, rank) => scheduleIdle(owner, rank, prepareRow(n, rank, ctx)))
       // (lane C, PR 1.5) then this chart's own symbol at the member's habitual next timeframes
       const v0 = viewRef.current

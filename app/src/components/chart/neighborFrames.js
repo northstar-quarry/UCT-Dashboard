@@ -68,11 +68,18 @@ const _stats = {
   switchPrepared: 0, switchUnprepared: 0, switches: [],
   // (diag) why a switch was unprepared: nothing prepared, another revision of the row, only other rows
   switchNoneHeld: 0, switchOtherArray: 0, switchOtherRows: 0,
+  tr: [],
 }
 /** Counters (a live object; read it, never write it). */
 export function neighborFramesStats() { return _stats }
 /** Bump one counter by `n`. */
 export function nfCount(name, n = 1) { if (name in _stats && typeof _stats[name] === 'number') _stats[name] += n }
+/** (diag) one timestamped trace entry (kept: the newest 6000). */
+export function nfTrace(s) {
+  const t = typeof performance !== 'undefined' ? Math.round(performance.now()) : 0
+  _stats.tr.push(`${t}|${s}`)
+  if (_stats.tr.length > 6000) _stats.tr.splice(0, _stats.tr.length - 6000)
+}
 /** Record one switch (kept: the newest SWITCH_LOG_MAX). */
 export const SWITCH_LOG_MAX = 64
 export function nfLogSwitch(entry) {
@@ -555,6 +562,8 @@ function _run(deadline) {
   const t0 = _now()
   const offered = deadline && typeof deadline.timeRemaining === 'function' ? deadline.timeRemaining() : IDLE_SLICE_MS
   const budget = Math.min(IDLE_SLICE_MS, offered)
+  let _np = 0
+  const _q0 = _queue.length
   while (_queue.length) {
     const left = budget - (_now() - t0)
     if (left < IDLE_MIN_LEFT_MS) break
@@ -567,6 +576,7 @@ function _run(deadline) {
     let done = false
     try { done = !!q.gen.next().done } catch { done = true }
     const ms = _now() - p0
+    _np += 1
     _stats.pieces += 1
     _stats.workMs += ms
     if (ms > _stats.maxPieceMs) _stats.maxPieceMs = ms
@@ -575,6 +585,7 @@ function _run(deadline) {
       if (at >= 0) _queue.splice(at, 1)
     }
   }
+  nfTrace(`R:${Math.round(offered)}:${_q0}:${_np}:${_queue.length}:${Math.round(_now() - t0)}`)
   if (_queue.length) _handle = _ric(_run)
 }
 
@@ -589,11 +600,15 @@ export function scheduleIdle(owner, rank, gen) {
   _bindInput()
   _expose()
   _queue.push({ owner, rank, gen, seq: ++_seq })
+  nfTrace(`Q:${owner && owner.__id}:${rank}:${_queue.length}`)
   if (_handle == null) _handle = _ric(_run)
 }
 
 /** Drop everything `owner` has queued. */
 export function cancelIdleFor(owner) {
+  let _n = 0
+  for (const q of _queue) if (q.owner === owner) _n += 1
+  if (_n) nfTrace(`CF:${owner && owner.__id}:${_n}`)
   for (let i = _queue.length - 1; i >= 0; i--) {
     if (_queue[i].owner === owner) {
       try { _queue[i].gen.return() } catch { /* finished */ }
@@ -605,6 +620,7 @@ export function cancelIdleFor(owner) {
 /** Drop everything queued (user input). */
 export function cancelIdle() {
   if (!_queue.length) return
+  nfTrace(`C:${_queue.length}`)
   _stats.cancelled += _queue.length
   for (const q of _queue.splice(0)) { try { q.gen.return() } catch { /* finished */ } }
   if (_handle != null) { _cic(_handle); _handle = null }

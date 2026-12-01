@@ -128,7 +128,8 @@ import { serverDeclares, scalarsFor, landedEnvelopeFor, noteServerHit, adoptFill
 import { computeLaneOf, COMPUTE_LANE } from './computeLane'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20) — columns and points computed AHEAD, in idle time, for the bars of the
 // rows a member is about to reach (`prepare` below), found by the switch instead of recomputed.
-import { neighborFramesOn, chartTimesFor, nfCount, nfLogSwitch } from '../neighborFrames'
+import { neighborFramesOn, chartTimesFor, nfCount, nfLogSwitch, nfTrace } from '../neighborFrames'
+let _binderSeq = 0
 import { rescaleOf, rescalePriceFormat } from './rescale'
 // ⭐ P2b — what a render state dropped, for the member's drawing note.
 import { setObjectRenderDrops, renderDroppedCount, renderHeldCount } from './objectRenderNotice'
@@ -1329,6 +1330,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
   // the band-state answer (`fillStatesOf`), handed to the server lane as a chart comes to exist, before it computes
   adoptFillStates(fillStatesOf)
   const noticeScope = typeof scope === 'string' ? scope : ''
+  const __bid = ++_binderSeq
+  nfTrace(`B+:${__bid}:${noticeScope}`)
   /** Last pass's bindings, each carrying `series`, `guideHandles`, `paneIndex`. */
   let held = []
   /** ⭐⭐ Bands hosted on the CHART'S OWN PRICE SERIES, for an instance that has no
@@ -2238,6 +2241,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
   }
 
   function releaseAll() {
+    nfTrace(`BR:${__bid}:${preparedCols.size}`)
     for (const was of priceHosted.values()) {
       for (const h of was.fills.values()) attempt(() => was.host.detachPrimitive(h.primitive))
     }
@@ -2984,6 +2988,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           }
         }
         nfLogSwitch([ctx.sym, ctx.tf, was ? 'P' : 'U', `h${nfHits}`, `m${nfMisses - nfHits}`, ms, why].join(':'))
+        nfTrace(`W:${__bid}:${ctx.sym}:${ctx.tf}:${was ? 'P' : 'U'}:${why}:${preparedCols.size}:${[...preparedCols.keys()].map((k) => k.length).join('/')}`)
       }
     }
     if (nf) lastSyncSym = ctx.sym
@@ -3963,6 +3968,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const bars = row.bars
     const sym = row.sym
     const tf = base.tf
+    nfTrace(`P:${__bid}:${sym}:${tf}:${bars.length}`)
     const forming = row.newestBarIsForming ?? null
     const adjustTime = typeof base.adjustTime === 'function' ? base.adjustTime : (t) => t
     const instances = Array.isArray(base.instances) ? base.instances : []
@@ -4097,5 +4103,5 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
   /** How many series have data queued (diagnostics and rails). */
   function pendingDataCount() { return pendingData.size }
 
-  return { sync, teardown, bindings, columnErrorsOf, flushPendingData, pendingDataCount, prepare }
+  return { sync, teardown, bindings, columnErrorsOf, flushPendingData, pendingDataCount, prepare, __id: __bid }
 }
