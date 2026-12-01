@@ -319,6 +319,19 @@ def house_term(e: Any) -> Optional[str]:
     return column if chart_twins.twin_of(column) is not None else None
 
 
+def checked_as(e: Any) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-01, capability sweep S049) the CHECKED library entry a held name is read as (its ``checked_as``), or
+    None. "TTM Squeeze": John Carter's own formula is not published, and the Squeeze Momentum Indicator in the library
+    is that squeeze (the Bollinger Bands inside the Keltner Channels) with its momentum, checked against its published
+    source. A held name with one is built as that entry, and the read-back says so (``read_as_said``). One authority: the
+    checked entry; the held name carries no formula of its own."""
+    target_id = e.get("checked_as") if isinstance(e, Mapping) else None
+    if not isinstance(target_id, str) or not target_id:
+        return None
+    target = next((x for x in entries() if x["id"] == target_id), None)
+    return target if target is not None and passes(target) else None
+
+
 def needs_script(e: Any) -> Optional[str]:
     """Why a held name can only be a script (its published form is more than a formula holds), or None."""
     because = e.get("needs_script") if isinstance(e, Mapping) else None

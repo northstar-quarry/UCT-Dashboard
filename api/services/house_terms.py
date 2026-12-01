@@ -225,7 +225,7 @@ def _flip(fid: str, about: str, choices: List[Dict[str, Any]]) -> Optional[Dict[
 
 
 def flips(base: str, *, applied: List[Dict[str, Any]], used: List[Tuple[str, ...]], registry: Mapping[str, Any],
-          readings: Mapping[str, str], max_chars: int) -> List[Dict[str, Any]]:
+          readings: Mapping[str, str], max_chars: int, defaulted: Any = ()) -> List[Dict[str, Any]]:
     """⭐ G5 -- each assumption the door made for this change, as the request that changes it: ``[{id, about, choices:
     [{label, message, readings?}]}]``. ``base`` is the member's request before the door added anything; ``used`` the
     door's own choices (``(question id, label[, "habit"])`` from the standard, habit and remembered defaults);
@@ -249,6 +249,17 @@ def flips(base: str, *, applied: List[Dict[str, Any]], used: List[Tuple[str, ...
                        if str(a["n"]) not in re.findall(r"\d+", c)]
         flip = _flip(f"term:{t['id']}", f"{t['override'].get('title') or a['wrote']}: yours, {a['n']}",
                      [o for o in options if o])
+        if flip:
+            out.append(flip)
+    # ⭐⭐ (2026-12-01) a term built with UCT's house default (`trader_terms.apply_defaults`): its question's other choices
+    for d in defaulted or ():
+        t = trader_terms.term(d.get("id")) if isinstance(d, Mapping) else None
+        if t is None:
+            continue
+        options = [choice(c, f"{stem}. {c}", readings) for c in (t.get("ask") or {}).get("choices") or []
+                   if c != d.get("choice")]
+        flip = _flip(f"term:{t['id']}", f"{(t.get('override') or {}).get('title') or d.get('wrote')}: UCT's, "
+                     f"{d.get('choice')}", [o for o in options if o])
         if flip:
             out.append(flip)
     for entry in used:

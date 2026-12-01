@@ -2131,7 +2131,7 @@
    "group": "control",
    "turns": [
     {
-     "words": "Add the TTM Squeeze",
+     "words": "Add the Heikin Ashi",
      "model_expected": false,
      "expect": {
       "kind": "refused",

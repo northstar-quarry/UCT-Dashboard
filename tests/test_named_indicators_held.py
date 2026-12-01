@@ -40,6 +40,14 @@ UNCHECKED = "named:unchecked"
 VOLUME_RULE = op(">", S("volume"), call("highest", S("volume"), num(10)))
 
 
+@pytest.fixture(autouse=True)
+def ttm_as_a_plain_held_name(monkeypatch):
+    """⭐⭐ (2026-12-01, capability sweep S049) TTM Squeeze is READ AS the checked Squeeze Momentum Indicator now
+    (``checked_as``: tests/test_door_capability_sweep_dec1_b.py). It is still the one held name with no built-in and no
+    script form, so these tests use it, without that pointer, as the held mechanism's own example."""
+    monkeypatch.delitem(HELD["ttm_squeeze"], "checked_as", raising=False)
+
+
 def create(tree, key="rule", name="My rule"):
     return {"op": "create", "name": name, "placement": "pane", "outputs": [{"key": key, "tree": tree}]}
 

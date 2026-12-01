@@ -1,5 +1,5 @@
 {
-  "_": "TRADER WORDS (G4). The words traders use for a setup or a market day, each mapped to the definition UCT builds and the member reads. Every `defined` term cites a firm artifact that already exists (a house indicator in houseIndicators.json, an entry of the checked library in checkedLibrary.json) and its `definition` restates THAT artifact's numbers; tests/test_trader_terms.py resolves each citation and fails on a number the artifact does not hold. A term with an `ask` has no published definition (or no published number for one of its parts: the setup is in setupGroups.js, the number is nobody's), so the door ASKS before anything is built and never guesses. A word that is in neither list reaches the assistant, whose instructions say to ask what an unknown trader term means. `definition` is the member's sentence: it is said in the read-back of what was built, with the way to change it. `{n}` in a definition is the member's own number, read from their request or their answer. ⭐ G6 (house definitions): a `chart_twin` source is a Screener column whose per-bar chart formula is `api/services/chart_twins.py` (the twin is the authority; this file restates its numbers and the test holds them equal). An `override` names the ONE number of a term a member may set as theirs (Settings, `house_terms.py`): `words` is how the door writes their number into the request, `said` the definition read with it; only a number is ever stored.",
+  "_": "TRADER WORDS (G4). The words traders use for a setup or a market day, each mapped to the definition UCT builds and the member reads. Every `defined` term cites a firm artifact that already exists (a house indicator in houseIndicators.json, an entry of the checked library in checkedLibrary.json) and its `definition` restates THAT artifact's numbers; tests/test_trader_terms.py resolves each citation and fails on a number the artifact does not hold. A term with an `ask` has no published definition (or no published number for one of its parts: the setup is in setupGroups.js, the number is nobody's), so the door ASKS before anything is built and never guesses. A word that is in neither list reaches the assistant, whose instructions say to ask what an unknown trader term means. `definition` is the member's sentence: it is said in the read-back of what was built, with the way to change it. `{n}` in a definition is the member's own number, read from their request or their answer. ⭐ G6 (house definitions): a `chart_twin` source is a Screener column whose per-bar chart formula is `api/services/chart_twins.py` (the twin is the authority; this file restates its numbers and the test holds them equal). An `override` names the ONE number of a term a member may set as theirs (Settings, `house_terms.py`): `words` is how the door writes their number into the request, `said` the definition read with it; only a number is ever stored. ⭐⭐ (2026-12-01, capability sweep) a `detector` source is a house pattern detector (`api/services/pattern_engine/detectors`, its constants named in `constants`), and a `playbook` source the firm's own playbook for a setup (`setupPlaybooks.js`): the definition restates their numbers, read as one formula, and the test holds them equal. A `default` is the one choice of a term's question UCT's own house artifact uses (`default_source`): the door builds with it, says so (`default_said`) and offers the others.",
   "contract": "uct.trader-terms/1",
   "terms": [
     {
@@ -37,17 +37,17 @@
       "phrases": ["undercut and rally", "undercut and rallies", "undercut & rally", "undercut-and-rally", "u&r", "u & r"],
       "source": {"kind": "setup", "name": "Classic U&R"},
       "definition": "the bar's low breaks below the lowest low of the prior {n} bars and the bar closes back above that low",
-      "ask": {
-        "text": "Which prior low should the undercut break? UCT has no published lookback for an undercut and rally.",
-        "choices": ["The lowest low of the last 10 bars", "The lowest low of the last 20 bars", "The lowest low of the last 50 bars"]
-      },
-      "override": {"title": "Undercut and rally", "what": "lookback", "range": [2, 260], "words": "The lowest low of the last {n} bars"}
+      "ask": {"text": "Which prior low should the undercut break? UCT has no published lookback for an undercut and rally.", "choices": ["The lowest low of the last 10 bars", "The lowest low of the last 20 bars", "The lowest low of the last 50 bars"]},
+      "override": {"title": "Undercut and rally", "what": "lookback", "range": [2, 260], "words": "The lowest low of the last {n} bars"},
+      "default": "The lowest low of the last 10 bars",
+      "default_source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.uct.uct_undercut_reclaim", "constants": ["UR_RANGE_N"]},
+      "default_said": "10 is the lookback of UCT's own undercut-and-reclaim detector"
     },
     {
       "id": "wedge_pop",
       "phrases": ["wedge pop", "wedge pops"],
-      "source": {"kind": "setup", "name": "Wedge Pop"},
-      "ask": {"text": "UCT has no published rule for a wedge pop yet. What should it mark? Say the rule in your own words, for example what crosses what."}
+      "source": {"kind": "playbook", "setup": "Wedge Pop"},
+      "definition": "the close crosses back above both the 9-bar and the 20-bar EMA after the bar before closed below one of them (the firm playbook's pop; the wedge's trendline is not drawn)"
     },
     {
       "id": "wedge_drop",
@@ -107,14 +107,39 @@
     {
       "id": "vcp",
       "phrases": ["vcp", "vcps", "volatility contraction pattern", "volatility contraction patterns", "volatility contraction"],
-      "source": {"kind": "setup", "name": "VCP"},
-      "ask": {"text": "UCT has no published rule for a VCP yet. What should it mark? Say the rule in your own words, for example how many contractions, how deep each one is, and what the last one must be."}
+      "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.uct.vcp", "setup": "VCP", "constants": ["_TREND_TEMPLATE_SMA_SHORT", "_TREND_TEMPLATE_SMA_LONG", "_MAX_FINAL_CONTRACTION_PCT", "_TIGHTENING_RATIO_MAX", "_MAX_FINAL_LOW_AGE"]},
+      "definition": "the close above its 150-day and 200-day averages, the 150-day above the 200-day, and the last 15 bars' high-to-low range at most 10% of their high and at most 85% of the 15 bars' range before them"
     },
     {
       "id": "stage_2",
       "phrases": ["stage 2", "stage two", "stage-2", "stage 2 uptrend", "stage two uptrend"],
       "source": {"kind": "unpublished"},
       "ask": {"text": "UCT has no published rule for Stage 2 yet. What should it mark? Say the rule in your own words, for example the close above a rising 30-week average."}
+    },
+    {
+      "id": "ema_crossback",
+      "phrases": ["ema crossback", "ema crossbacks", "ema cross back", "crossback"],
+      "source": {"kind": "playbook", "setup": "EMA Crossback"},
+      "definition": "the close crosses back above both the 9-bar and the 20-bar EMA after a pullback that closed below them, with the 9-bar EMA above the 20-bar EMA (the firm playbook's long EMA Crossback)"
+    },
+    {
+      "id": "bull_flag",
+      "phrases": ["bull flag", "bull flags", "bullish flag", "bullish flags"],
+      "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.classical.bull_flag", "setup": "Bull Flag", "constants": ["_MIN_POLE_PCT", "_MAX_POLE_BARS", "_MIN_FLAG_BARS", "_MIN_FLAG_RETRACE", "_MAX_FLAG_RETRACE"]},
+      "definition": "a pole: the highest high of the last 20 bars is 8% or more above the lowest low of the 20 bars before it; a flag: no new high in the last 3 bars, and the close 15% to 50% of the pole's height below its high"
+    },
+    {
+      "id": "high_tight_flag",
+      "phrases": ["high tight flag", "high tight flags", "high-tight flag", "high-tight flags", "power play", "powerplay"],
+      "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.uct.high_tight_flag", "setup": "High Tight Flag (Powerplay)", "constants": ["_MIN_POLE_PCT", "_MAX_POLE_BARS", "_MIN_FLAG_BARS", "_MAX_FLAG_RETRACE"]},
+      "definition": "a pole: the highest high of the last 40 bars is 90% or more above the lowest low of those 40 bars; a flag: no new high in the last 3 bars, and the close within 25% of the pole's height below its high"
+    },
+    {
+      "id": "squeeze",
+      "phrases": ["the squeeze", "squeeze fires", "squeeze fired", "squeeze firing", "squeeze fire", "squeeze release", "squeeze released", "squeeze releases", "squeeze is on", "squeeze on", "in a squeeze", "squeeze dots"],
+      "source": {"kind": "checked_library", "id": "squeeze_momentum", "output": "squeeze_on"},
+      "definition": "on while the Bollinger Bands (20 bars, 2 deviations) sit inside the Keltner Channels (20 bars, 1.5 average true ranges), the squeeze of UCT's checked Squeeze Momentum Indicator; it fires on the first bar it is off again",
+      "not_followed_by": ["momentum", "indicator", "pro"]
     }
   ]
 }

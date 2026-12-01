@@ -11792,6 +11792,8 @@
    ],
    "why": "John Carter's own formula was not confirmed on a page read; the sources that describe it disagree about the channel's range. The Squeeze Momentum Indicator is in the library under its own author's name.",
    "describe": "the Bollinger Bands inside the Keltner Channels",
+   "checked_as": "squeeze_momentum",
+   "read_as_said": "the squeeze is on while the Bollinger Bands (20, 2) sit inside the Keltner Channels (20, 1.5), with its momentum line; Carter's own formula is not published",
    "since": "2026-11-18"
   },
   {
@@ -11937,7 +11939,8 @@
    "name": "Bollinger %B",
    "aliases": [
     "bollinger %b",
-    "bollinger percent b"
+    "bollinger percent b",
+    "percent b"
    ],
    "why": "Bollinger %B is one of UCT's own indicators, on the Indicators list. This library holds no formula under that name: the built-in is the checked thing.",
    "describe": "what you would change about it, in your own words",
