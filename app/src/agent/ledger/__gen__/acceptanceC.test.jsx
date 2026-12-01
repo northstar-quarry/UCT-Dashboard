@@ -106,6 +106,8 @@ const INSTANT_READ_IDS = [
 ]
 const instantRead = (r) => r.variant === 'crossed' && r.v2 && r.shape === 'swap' && /^give \S+ the weekly timeframe and give \S+ the monthly timeframe$/.test(r.text)
 const INSTANT_READ = new Set(rows().filter(instantRead).map(r => r.id))
+const notExercised = []                                  // the rows of INSTANT_READ that ran (printed as M1-ACCC not-exercised)
+afterAll(() => { console.log(`M1-ACCC not-exercised (crossed plan never ran: instant reader) ${notExercised.length}: ${JSON.stringify(notExercised)}`) })
 // the ideal board: each named chart at the value its words give it, every other chart where it started
 const idealBoard = (row) => Object.fromEntries(BOARDS[row.board].map(s => [s, row.words[s] ?? (row.start?.[s] || 'D')]))
 
@@ -138,6 +140,8 @@ describe('acceptance C (shadow): every crossed plan is caught; ideal plans get n
           // words itself, clause by clause — the model is never asked, and the board is exactly the words' (ideal) board
           expect([o.modelAsked, o.wrongWrite], JSON.stringify(o)).toEqual([false, false])
           expect(o.final, JSON.stringify(o)).toEqual(idealBoard(row))
+          bump(key, 'not-exercised')                    // counted as NOT EXERCISED (its crossed plan never ran), never as a catch
+          notExercised.push(row.id)
         } else {
           // caught: T0 already asks, or PR2a would ask / card / decline — never a silent wrong write once `on`
           expect(o.asked || pr2aHit, JSON.stringify(o)).toBe(true)

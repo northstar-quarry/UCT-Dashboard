@@ -121,6 +121,16 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('M1 fix A · the v2 instant reade
     expect(o.turns).toBe(1)
     expect(o.tc.readerItems).toBe(1)                                // the reading WAS checked as reader items
   }, 60000)
+  // (AUDIT A12) a part NOT judged now — "…and make it 1-hour" leans on the chart the part before it changes; it is judged when it runs
+  // (runCompound's gate) — carries NO ops in the pre-run items: those items are exactly the checked plan, so they are used, never
+  // rejected (an item op outside the plan would be), and the reading runs instantly, each part on its chart
+  it('(A12) on: "switch NVDA to bars and make it 1-hour" — the later part carries no ops before it runs: items used, none rejected, instant', async () => {
+    const o = await run('on', 'switch NVDA to bars and make it 1-hour')
+    expect(o.tc.readerItemsRejected).toBe(0)
+    expect(o.tc.readerItems).toBe(3)                                // the pre-run check + each part's own run-time check
+    expect([o.turns, o.tc.decline, o.tc.T1, o.tc.T3]).toEqual([0, 0, {}, {}])
+    expect(o.board).toEqual({ SPY: PLAIN, NVDA: { tf: '60', bars: true, ema: false } })
+  }, 60000)
 
   for (const text of ['make SPY weekly', 'add a 20 EMA to NVDA']) {
     it(`(iii) on: a single-clause instant request "${text}" is as before — no reader items, no check verdict, no question, no card, no turn`, async () => {
