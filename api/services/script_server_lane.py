@@ -198,7 +198,7 @@ _ROUND_READER = ("var __uctNeed = []; var __uctData = %s; "
 
 
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
-        reads: Optional[Mapping[str, Any]] = None, data: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+        reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
     "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
     ``reads`` (gap #1): ``{"symbols", "timeframes", "read": key -> {"v": [...]} | {"guard", "message"}}``, the declared
@@ -206,7 +206,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     time limit is set, so the reads are supplied in ROUNDS: a run records each read it asks for and does not hold yet,
     those are computed (only those: never the whole declared set unless the rounds run out) and the script runs again,
     every run under the same limits. A read the reader refuses (or one the script did not declare) stops the run under
-    its own guard. ``data`` (2026-12-01): ``{id: [value|None per bar]}``, each declared UCT data read as the formula lane
+    its own guard. ``data_columns`` (2026-12-01): ``{id: [value|None per bar]}``, each declared UCT data read as the formula lane
     computed it on these bars (``bar.data``). Raises ``ScriptRefused`` by name."""
     import quickjs
     if not isinstance(source, str) or not source.strip():
@@ -235,7 +235,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
 
     payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
                "inputs": dict(inputs or {}), "caps": drawing_caps(),
-               "data": {str(k): list(v)[-len(rows):] if rows else [] for k, v in (data or {}).items()},
+               "data": {str(k): list(v)[-len(rows):] if rows else [] for k, v in (data_columns or {}).items()},
                **({"reads": supplied} if supplied is not None else {})}
     for rnd in range(MAX_READ_ROUNDS + 1):
         if supplied is not None and rnd == MAX_READ_ROUNDS:

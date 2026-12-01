@@ -2440,8 +2440,8 @@ _ADJUSTABLE_WORDS = re.compile(
 _CLAIMED_NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)(?!\.?\d)(?!\s*-?\s*(?:minute|min\b|hour|hr\b|h\b|m\b|week chart|day chart))")
 
 
-_COMPARISONS = frozenset((">", ">=", "<", "<=", "==", "!="))
-_LOGIC = frozenset(("&&", "||", "!"))
+_GUARD_COMPARISONS = frozenset((">", ">=", "<", "<=", "==", "!="))
+_GUARD_LOGIC = frozenset(("&&", "||", "!"))
 
 
 def _is_zero(node: Any) -> bool:
@@ -2481,11 +2481,11 @@ def fixed_zero(tree: Any, segs: Sequence[Any]) -> Optional[str]:
     i = len(chain) - 2
     if _is_no_value(chain[i]):
         return "no-value"
-    if not (isinstance(chain[i], Mapping) and chain[i].get("type") == "op" and chain[i].get("name") in _COMPARISONS):
+    if not (isinstance(chain[i], Mapping) and chain[i].get("type") == "op" and chain[i].get("name") in _GUARD_COMPARISONS):
         return None
     cond = chain[i]
     i -= 1
-    while i >= 0 and isinstance(chain[i], Mapping) and chain[i].get("type") == "op" and chain[i].get("name") in _LOGIC:
+    while i >= 0 and isinstance(chain[i], Mapping) and chain[i].get("type") == "op" and chain[i].get("name") in _GUARD_LOGIC:
         cond = chain[i]
         i -= 1
     choice = chain[i] if i >= 0 else None

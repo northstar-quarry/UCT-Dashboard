@@ -195,7 +195,7 @@
    "id": "PA9",
    "mutant": "the sandbox on the server is handed no data (bar.data reads null)",
    "file": "api/services/script_server_lane.py",
-   "from": "               \"data\": {str(k): list(v)[-len(rows):] if rows else [] for k, v in (data or {}).items()},",
+   "from": "               \"data\": {str(k): list(v)[-len(rows):] if rows else [] for k, v in (data_columns or {}).items()},",
    "to": "               \"data\": {},",
    "rail": "python -m pytest -p no:cacheprovider -q tests/test_script_lane_dec1_reads.py",
    "expectRed": "test_a_scripts_bar_data_column_is_the_charts_formula_column"

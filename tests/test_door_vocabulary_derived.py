@@ -86,12 +86,13 @@ def test_a_new_economic_field_reaches_the_prompt_with_no_edit_to_it(monkeypatch)
     assert "UCT_PPI_YOY" in script_conversation.formula_only_data_line()
 
 
-def test_the_js_lane_is_handed_the_macro_series_and_told_own_data_is_a_formulas():
+def test_the_js_lane_is_handed_the_macro_series_and_the_own_data_with_its_limits():
+    # (2026-12-01) the member's own series are read with bar.data on their own chart, under the catalog's limits
     from api.services import script_js_conversation as js
     text = js._request_text("plot something", DAILY)
     for r in dc.macro_data_reads():
         assert r["ticker"] in text
-    assert "MY:OWN_ENTRIES" in text and "never inside a script" in text
+    assert "MY:OWN_ENTRIES" in text and dc.own_data_turn_notes()["own_data_limits"] in text
 
 
 def test_a_real_turn_hands_the_assistant_both_lists(conv, clean_env, model):
