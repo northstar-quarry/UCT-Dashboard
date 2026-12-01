@@ -221,3 +221,10 @@ def test_a_gzip_label_on_a_body_that_is_not_plausible_gzip_is_a_failure(monkeypa
 def test_a_real_gzip_body_passes_the_check(monkeypatch):
     out = _proxy(monkeypatch, _worker_with(gzip.compress(BIG, mtime=0), "gzip"))
     assert out.headers["content-encoding"] == "gzip" and gzip.decompress(out.body) == BIG
+
+
+def test_the_magic_check_alone_refuses_a_body_with_a_plausible_trailer(monkeypatch):
+    """The ISIZE check cannot catch this one (the trailer is a real gzip trailer): only the magic does."""
+    real = gzip.compress(BIG, mtime=0)
+    with pytest.raises(RuntimeError):
+        _proxy(monkeypatch, _worker_with(b"PK\x03" + real[3:], "gzip"))
