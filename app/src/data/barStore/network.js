@@ -78,6 +78,12 @@ export const PRESS_JOIN_DEADLINE_MS = 700
 /** A prefetch (a tail sent while no chart subscribed the key) is aborted after this long: marked timed out, so the next
  *  ask sends again instead of joining a request that will never answer. */
 export const PREFETCH_TIMEOUT_MS = 8000
+/** ⛔ (2026-12-01, the deploy window) A SHOWN KEY'S OWN REQUEST, while the key has no answer in this life, is HEDGED after
+ *  this long: a second request goes out beside it (never instead: a slow cold read still lands), whichever answers first
+ *  paints, and never more than two are out. #3487 gave a press joining a hung PREFETCH a deadline; a chart's own request had
+ *  none, so a cold key (no lake, no device copy) stayed on its skeleton while a slow pod held it. A 503 is the loop's
+ *  backoff, as before. An answered key's polls are not hedged (its rows are on screen). */
+export const SHOWN_HEDGE_MS = 3000
 /** Error backoff: first retry, cap. */
 export const ERROR_RETRY_MS = 1500
 export const ERROR_RETRY_MAX_MS = 30_000
@@ -1527,7 +1533,16 @@ export function createNetwork({
     // `side`: the edge fallback's cover tail, sent beside the request holding the slot (see _armEdgeFallback)
     if (side) r.side = rec
     else r.inflight = rec
+    // (2026-12-01) a shown key's own first request: hedged past SHOWN_HEDGE_MS (above)
+    if (kind === 'tail' && !fetchFn && !side && !rec.warm && r.refs > 0 && !r.answered) {
+      rec.hedgeT = setTimer(() => {
+        rec.hedgeT = null
+        if (r.inflight !== rec || r.side || !(r.refs > 0) || keys.get(r.key) !== r) return
+        _tailJob(r, priority, { warm: false, side: true })
+      }, SHOWN_HEDGE_MS)
+    }
     promise.finally(() => {
+      if (rec.hedgeT != null) { clearTimer(rec.hedgeT); rec.hedgeT = null }
       if (r.inflight?.promise === promise) r.inflight = null
       if (r.side?.promise === promise) r.side = null
       _drain(r)
