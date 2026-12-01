@@ -46,6 +46,12 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "GRP / GRPS's evening build (40-46% of a core on the leader, 1,349 s of CPU): it writes group_stats_v1.json "
         "atomically, every other process re-reads that file when its (mtime, size) changes, and the leader builds "
         "only as the G1 fallback once the jobs process is PRODUCER_GRACE_S overdue or marked a failure"),
+    # 2026-12-01: the members' watchlists/tags for bars-api's 1m epoch pre-cover seed. Its only output is a POST to
+    # bars-api; nothing on web's request path reads anything it holds.
+    "m1_seed_push": (
+        "api.services.bars_m1_seed_push:start_web_loop",
+        "the 1m seed's member list: one auth.db query every 10 min, POSTed to bars-api (/internal/live-1m/seed); no "
+        "reader on web's request path, so it may run in any process that can read auth.db (the same volume)"),
     # 2026-12-01: the members' watchlists/tags published to R2 for the worker (its own auth.db is a stale copy).
     # Its only output is an R2 object the WORKER reads; nothing on web's request path reads it.
     "member_list_publish": (

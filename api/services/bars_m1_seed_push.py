@@ -64,6 +64,29 @@ def maybe_push(first, rest=(), now: float | None = None) -> bool:
     return True
 
 
+def _web_loop() -> None:
+    """(web) every PUSH_EVERY_S: the members' own lists from auth.db (the web volume holds the live one; the worker's copy
+    is stale), pushed in sorted order."""
+    while True:
+        try:
+            from api.services import bars_prewarm
+            members = bars_prewarm._collect_watchlist_and_tag_tickers()
+            if members:
+                maybe_push(sorted(members))
+        except Exception as e:  # noqa: BLE001 - best effort
+            _log.warning("[m1-seed-push] web loop: %s", type(e).__name__)
+        time.sleep(PUSH_EVERY_S)
+
+
+def start_web_loop() -> bool:
+    """Start the web tier's pusher (gated like the push itself). True if started."""
+    if not enabled():
+        return False
+    from api.services import bars_cpu_pin as _cpu_pin      # spawned threads leave the serving CPU (census)
+    threading.Thread(target=_cpu_pin.bg(_web_loop), daemon=True, name="m1-seed-push-web").start()
+    return True
+
+
 def status() -> dict:
     return dict(_state, enabled=enabled())
 

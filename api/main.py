@@ -6993,6 +6993,14 @@ async def lifespan(app: FastAPI):
         if not _light_skip("bars-prewarm"):
             threading.Thread(target=run_prewarmer_forever, daemon=True, name="prewarm").start()
 
+    # The members' watchlists and tags for bars-api's 1m epoch pre-cover seed (api/services/bars_m1_seed_push.py): only
+    # THIS tier's auth.db is live. Gated BARS_M1_SEED_PUSH=1 (default OFF); one query every 10 min, on its own thread.
+    try:
+        from api.services import bars_m1_seed_push, jobs_split
+        if jobs_split.leader_runs("m1_seed_push"):        # WEB_JOBS_MOVED may hand it to the jobs process
+            bars_m1_seed_push.start_web_loop()
+    except Exception as e:  # noqa: BLE001
+        print(f"[startup] 1m seed push start error (non-fatal): {e}")
     # The members' tracked symbols for the WORKER (api/services/member_list.py): only this tier's auth.db is live, so it
     # publishes the list to R2 every 10 min; the worker's prewarm and deep-history warm read it there.
     try:
@@ -11706,6 +11714,8 @@ async def lifespan(app: FastAPI):
             _js.on_handback(_js_oim.JOB_NAME, _js_oim.start_on_leader)
             _js.on_handback(_js_gs.JOB_NAME, _js_gs.start_on_leader)
             _js.on_handback(_js_news.PERCOMPANY_JOB, _js_news.start_percompany_on_leader)
+            from api.services import bars_m1_seed_push as _js_m1s
+            _js.on_handback("m1_seed_push", _js_m1s.start_web_loop)
             from api.services import member_list as _js_ml2
             _js.on_handback("member_list_publish", _js_ml2.start_publisher)
             if _js.start_handback_watch():
