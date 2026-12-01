@@ -12,12 +12,14 @@
 // Registered ONLY when /config says `study: true` (UCT_AGENT_STUDY=1 and this admin listed, S4-1) AND the server
 // serves both kinds: for every other caller the manifest is byte for byte what it was. No fast path, no word list: the
 // model chooses these through the catalog (planner v2's `history` domain tool lists them; the phrase freeze is unchanged).
-import { registerCapability } from '../capabilities'
+import { registerCapability, SYMBOLS } from '../capabilities'
 import * as agentClient from '../agentClient'
 import { readData } from '../marketdata/client'
 import { currentTurnId } from '../trace'
 import { studyRefsOf } from '../studyRefs'
 import { registerStudyCatalog } from './studyCatalog'
+import { registerStudyResults, keepStudyResult, STUDY_ROWS, LAST, NAME } from './studyResults'
+import { registerStudyCharts } from './studyCharts'
 
 export const CATALOG_KIND = 'catalog.describe'
 export const RUN_KIND = 'study.run'
@@ -53,13 +55,18 @@ export async function answerStudy(args) {
   if (!turnId) return NO_TURN
   let plan = null
   try { plan = typeof args?.plan === 'string' && args.plan.length <= MAX_PLAN_TEXT ? JSON.parse(args.plan) : null } catch { plan = null }
-  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return 'Which study? I need a study plan from the catalog.'
+  // research-to-execution: the member's result is KEPT in this tab under `as` (and as lastStudy) for later ops to
+  // reference ({from, top}: ./studyResults.js); a study that failed is kept EMPTY, so a reference to it runs nothing
+  const as = typeof args?.as === 'string' && NAME.test(args.as) ? args.as : null
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) { keepStudyResult(as, null); return 'Which study? I need a study plan from the catalog.' }
   const env = await readData('study.run', plan, { purpose: 'answer', turnId })
   if (!env || !['ok', 'partial'].includes(env.status) || !env.data || !env.data.answer) {
+    keepStudyResult(as, null)
     const why = Array.isArray(env?.notes) && typeof env.notes[0] === 'string' ? env.notes[0] : "UCT couldn't run that study"
     return `${why}. No figure is stated.`
   }
   const a = env.data.answer
+  keepStudyResult(as, tableOf((a.tables || [])[0]), plan)
   const lines = [a.header, a.text, ...(Array.isArray(a.notes) ? a.notes : [])].filter(x => typeof x === 'string' && x)
   const studyRefs = studyRefsOf((env.data.nodes || []).filter(n => n && n.status === 'ok').map(n => n?.handle?.ref))
   const table = tableOf((a.tables || [])[0])
@@ -84,10 +91,19 @@ export function registerStudyCapabilities() {
       target: 'market', query: true,
       localOnly: true,                  // ⛔ shown to the member; the model never sees a value (turn.LOCAL_ONLY_ACTIONS)
       summary: 'Run a STUDY over UCT data (a plan of steps from study.catalog: read a dataset, compute, filter, rank, compare). UCT shows the member the answer; you see only what UCT allows of it.',
-      hints: 'target = the stockData ref. plan = the study plan as JSON TEXT: {"v": 1, "nodes": [{"id", "op", "in", "args"}], "show": {...}}, built from study.catalog fields only. reply: one short line, no figures.',
-      args: { type: 'object', properties: { plan: { type: 'string' } }, required: ['plan'], additionalProperties: false },
+      hints: 'target = the stockData ref. plan = the study plan as JSON TEXT: {"v": 1, "nodes": [{"id", "op", "in", "args"}], "show": {...}}, built from study.catalog fields only. reply: one short line, no figures. '
+        + 'as = a short name (letters, digits, _ -) for this study’s result when a later op — in this request or a later one — uses it, else null. '
+        + 'Its result then feeds: widget.addCharts / watchlist.add symbols = {"from": <as>, "top": N} (its symbols, in its order); '
+        + `study.openCharts rows = {"from": <as>, "top": N} (a chart per row, at that row's date). "${LAST}" = the last study run here. `
+        + 'You never see its values: never type a symbol or date from it — the reference carries them, and only what the result holds.',
+      args: { type: 'object', properties: { plan: { type: 'string' }, as: { type: ['string', 'null'] } }, required: ['plan', 'as'], additionalProperties: false },
+      absentAsNull: ['as'],
+      // research-to-execution (compose.keptAnswers): ANSWERED when proposed; later ops reference what it kept by `as`
+      keeps: [SYMBOLS, STUDY_ROWS],
       answer: (_snap, args) => answerStudy(args),
     }),
+    registerStudyCharts(),
+    registerStudyResults(studyArmed),
   ]
   return true
 }

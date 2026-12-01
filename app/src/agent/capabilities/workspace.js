@@ -124,7 +124,7 @@ const chartsPhrase = (n, tf, type) => {
   return `${n === 1 ? `a ${adj}chart` : `${n} ${adj}charts`}${type ? ` (${TYPE_WORD[type] || type})` : ''}`
 }
 // Room for `n` more charts beside what this plan already creates? → sentence | null
-function chartRoomProblem(st, snap, n) {
+export function chartRoomProblem(st, snap, n) {
   if (!snap) return 'The workspace is not available.'
   const total = st.creates.length + n
   if (snap.count + total > snap.max) {

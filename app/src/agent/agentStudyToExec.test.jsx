@@ -1,0 +1,354 @@
+// RESEARCH → EXECUTION through the REAL panel (AgentPanel → useAgent → compose → planner → board), with a SCRIPTED model
+// (no paid call) and SCRIPTED, SYNTHETIC study results (made-up symbols ZQ*, made-up dates; never a market value).
+//
+// The mechanism (capabilities/studyResults.js, compose.keptAnswers, capabilities/studyCharts.js): study.run takes `as`; the
+// member's shown result is KEPT in this tab under it; a later op references it ({from: <as>, top}) and UCT resolves it
+// deterministically at Apply — from the rows the member saw. The model never sees a value (study.run stays localOnly) and
+// never writes a symbol or a date from the result.
+//   E1  "find the last five times ZQX fell 5% …, show breadth over the next 30 days, and open ZQX charts at those dates"
+//   E2  "which semis had the best forward returns after their last earnings beat — top five in a watchlist, chart the leader"
+//   V1  across turns: a study now, "chart the top three of it" next turn (lastStudy)
+//   V2  multi-symbol event rows: "open the ZQB ones at their dates" (symbol filter) + a 2-chart layout of the first two rows
+//   V3  "add everything that study found to my Momentum list" (top null = all, existing list, duplicates skipped)
+//   N1  the study found nothing → a clear sentence, NO card, nothing created
+//   N2  a plan naming a symbol the result does not hold → refused, nothing created
+//   N3  a literal rows list (not a reference) → refused; a reference to an unknown result → refused
+//   N4  DARK: /config without `study` → study.openCharts is not registered / offered, and a kept result can't be referenced
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
+import { allCapabilityNames } from './capabilities'
+import { loadAgentConfig, _resetAgentConfig } from './agentClient'
+import { _unregisterStudyForTest, studyArmed } from './capabilities/study'
+import { _clearStudyResultsForTest, soleInstrument } from './capabilities/studyResults'
+import { rowsToChart } from './capabilities/studyCharts'
+import { makeBoard } from './__fixtures__/board'
+
+vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
+import AgentPanel from './AgentPanel'
+registerBuiltins()
+
+const KINDS = ['catalog.describe', 'study.run', 'instrument.resolve']
+const ARMED = { stream: false, data: true, data_kinds: KINDS, planner: 'v1', study: true }
+const { study: _s, ...UNARMED } = ARMED
+const DAY = 86400000
+const LAST_MS = Date.UTC(2026, 10, 27)
+const FIRST_MS = Date.UTC(1995, 0, 3)
+const MEMBER_ONLY = '424242.17'                       // a sentinel "value" in every synthetic table: never in a model request
+
+// ── synthetic study results, keyed by the plan's first node id ──
+const iso = (o) => ({ ...o, isolated: true })
+const table = (columns, rows) => iso({ columns: columns.map(key => ({ key })), rows: rows.map(iso) })
+const STUDIES = {
+  // E1: one instrument's event days (no symbol column: the plan read ZQX only)
+  drops: table(['date', 'chg'], ['2004-05-10', '2006-06-13', '2008-01-21', '2010-05-06', '2012-11-07'].map(date => ({ date, chg: MEMBER_ONLY }))),
+  // E1: breadth after those days (shown only)
+  breadth: table(['date', 'pct_above_50'], [{ date: '2004-06-09', pct_above_50: MEMBER_ONLY }]),
+  // E2: ranked forward returns per symbol (the study's own order)
+  semis: table(['symbol', 'fwd_20d'], ['ZQM', 'ZQN', 'ZQO', 'ZQP', 'ZQQ', 'ZQR', 'ZQS'].map(symbol => ({ symbol, fwd_20d: MEMBER_ONLY }))),
+  // V2: multi-symbol event rows
+  events: table(['symbol', 'date', 'gap'], [
+    { symbol: 'ZQA', date: '2015-03-02', gap: MEMBER_ONLY }, { symbol: 'ZQB', date: '2016-04-05', gap: MEMBER_ONLY },
+    { symbol: 'ZQA', date: '2017-08-09', gap: MEMBER_ONLY }, { symbol: 'ZQB', date: '2018-10-11', gap: MEMBER_ONLY },
+  ]),
+  // V3 / V1: a scan's symbols
+  scan: table(['symbol', 'score'], ['ZQC', 'ZQD', 'ZQE', 'ZQF'].map(symbol => ({ symbol, score: MEMBER_ONLY }))),
+  empty: table(['symbol', 'date'], []),
+}
+const planOf = (id, args = {}) => JSON.stringify({ v: 1, nodes: [{ id, op: 'read', in: {}, args }], show: { tables: [`$${id}`] } })
+
+let envelopes, bodies, records, dataCalls, cfg
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
+
+async function loadConfig(c) {
+  cfg = c
+  _resetAgentConfig()
+  await loadAgentConfig()
+  registerServerGatedBuiltins()
+}
+
+beforeEach(() => {
+  envelopes = []; bodies = []; records = []; dataCalls = []
+  try { localStorage.clear() } catch { /* */ }
+  _unregisterStudyForTest()
+  globalThis.fetch = vi.fn(async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : null
+    if (url === '/api/agent/config') return json(cfg)
+    if (url === '/api/agent/turn') {
+      bodies.push(init.body)
+      const next = envelopes.shift() || (() => ({ disposition: 'answer', reply: 'ok', question: null, ops: [], unsupported_category: null }))
+      return json({ conversationId: 'c1', envelope: { question: null, unsupported_category: null, reply: '', ...next(body) }, usage: {} })
+    }
+    if (url === '/api/agent/record') { records.push(body); return json({ conversationId: 'c1' }) }
+    if (url === '/api/agent/data' && body?.kind === 'study.run') {
+      dataCalls.push(body)
+      const id = body.params?.nodes?.[0]?.id
+      const t = STUDIES[id]
+      if (!t) return json({ contract: 'MD-1.0', kind: body.kind, status: 'error', notes: ['That study could not run'], data: null })
+      return json({ contract: 'MD-1.0', kind: body.kind, status: 'ok', notes: [], isolated: true,
+        data: iso({ nodes: [iso({ id, status: 'ok', handle: iso({ type: 'table', ref: `rs:t1:${id}` }) })],
+          answer: iso({ header: 'Synthetic study (fixture).', text: `Study ${id}: ${t.rows.length} rows.`, notes: [], tables: [t] }) }) })
+    }
+    if (String(url).startsWith('/api/live-prices')) return json({})
+    if (String(url).startsWith('/api/ticker-search')) return json({ results: [] })
+    return json({ conversations: [] })
+  })
+})
+afterEach(() => { cleanup(); vi.restoreAllMocks(); _unregisterStudyForTest(); _clearStudyResultsForTest(); _resetAgentConfig() })
+
+/** The board, with a Time Navigator stand-in: goTo puts the day at the right edge, read back through `view`. */
+function mount({ charts = 0, lists = [{ id: 'm1', name: 'Momentum', symbols: ['ZQD'] }] } = {}) {
+  const widgets = Array.from({ length: charts }, (_, i) => ({ id: `c${i + 1}`, type: 'chart', x: i * 12, y: 0, w: 12, h: 10 }))
+  const b = makeBoard(widgets, { A: 'ZQZ' }, { watchlists: lists })
+  const gotos = {}
+  const view = (ref) => ({ rightMs: gotos[ref] ?? LAST_MS, lastMs: LAST_MS, firstMs: FIRST_MS, fullyLoaded: true, loading: false })
+  const read0 = b.host.charts.read
+  const list0 = b.host.charts.list
+  b.host.charts.read = (ref) => { const c = read0(ref); return c ? { ...c, view: view(ref) } : null }
+  b.host.charts.list = () => list0().map(c => ({ ...c, view: view(c.ref) }))
+  b.host.charts.goTo = (ref, ms) => { gotos[ref] = Math.floor(ms / DAY) * DAY; return true }
+  render(<AgentPanel host={b.host} onClose={() => {}} />)
+  const box = screen.getByLabelText('Message UCT Agent')
+  const say = async (t) => {
+    await waitFor(() => { expect(box.disabled).toBe(false); expect(document.querySelector('[data-testid=agent-typing]')).toBeNull() }, { timeout: 8000 })
+    fireEvent.change(box, { target: { value: t } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await waitFor(() => expect(box.value).toBe(''), { timeout: 4000 })
+    await waitFor(() => expect(document.querySelector('[data-testid=agent-typing]')).toBeNull(), { timeout: 8000 })
+  }
+  const charted = () => b.state.widgets.filter(w => w.type === 'chart' && !widgets.some(x => x.id === w.id))
+    .map(w => ({ symbol: b.state.groupSyms[w.color === 'N' ? `N:${w.id}` : w.color], day: gotos[w.id] != null ? new Date(gotos[w.id]).toISOString().slice(0, 10) : null }))
+  return { ...b, say, charted, gotos }
+}
+
+// the model's refs, read from the request it was sent (never hard-coded)
+const refs = (body) => ({ m: body.context.stockData[0].ref, ws: body.context.workspace[0].ref, lib: body.context.watchlistLibrary?.[0]?.ref,
+  list: (name) => body.context.watchlists?.find(l => l.name === name)?.ref })
+const studyOp = (body, id, as, args) => ({ action: 'study.run', target: refs(body).m, args: { plan: planOf(id, args), as } })
+const apply = (ops) => (body) => ({ disposition: 'apply', ops: ops(body) })
+const transcript = () => screen.getByTestId('agent-transcript').textContent
+const noValueSent = () => { for (const b of bodies) expect(b).not.toContain(MEMBER_ONLY) }
+
+describe('research → execution: a kept study result feeds later ops (armed admin, scripted model, synthetic data)', () => {
+  beforeEach(async () => { await loadConfig(ARMED); expect(studyArmed()).toBe(true) })
+
+  it('E1: events of ONE symbol + a breadth study shown + one chart per event date (SPY-style), on Apply', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'drops', 'drops', { symbol: 'ZQX', last: 5 }),
+      studyOp(b, 'breadth', null, { dataset: 'breadth.us' }),
+      { action: 'study.openCharts', target: refs(b).ws, args: { rows: { from: 'drops', top: 5 }, symbol: null, timeframe: 'D' } },
+    ]))
+    await m.say('find the last five times ZQX fell 5% in a day, show what breadth did over the next 30 days, and open ZQX charts at those dates')
+    // both studies are SHOWN to the member at once; the charts wait on a card that names no symbol and no date
+    await waitFor(() => expect(transcript()).toContain('Study breadth: 1 rows.'), { timeout: 6000 })
+    expect(transcript()).toContain('Study drops: 5 rows.')
+    const card = await screen.findByTestId('agent-proposal')
+    expect(card.textContent).toContain("one per row of your study's results")
+    expect(card.textContent).toContain('From your study’s results (“drops”), in the order shown')
+    expect(card.textContent).not.toMatch(/ZQX|20\d\d-/)
+    expect(m.charted()).toEqual([])
+    const n = bodies.length
+    await m.say('do it')
+    const receipt = await screen.findByTestId('agent-receipt', {}, { timeout: 6000 })
+    expect(receipt.textContent).toContain('Opened 5 charts, one per row of your study')
+    expect(receipt.textContent, 'the receipt (replayed to the model) names no symbol or date from the isolated result').not.toMatch(/ZQX|\d{4}-\d{2}-\d{2}/)
+    expect(bodies.length).toBe(n)                                   // Apply: no model call
+    expect(dataCalls.length).toBe(2)                               // and the studies are NOT run again: what was shown is used
+    expect(m.charted()).toEqual(['2004-05-10', '2006-06-13', '2008-01-21', '2010-05-06', '2012-11-07'].map(day => ({ symbol: 'ZQX', day })))
+    expect(m.state.widgets.filter(w => w.type === 'chart').every(w => (w.opts.tf || 'D') === 'D')).toBe(true)
+    noValueSent()
+  }, 40000)
+
+  it('E2: ranked symbols → a NEW watchlist of the top five, then "chart the leader" (the same kept result, next turn)', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'semis', 'fwd', { universe: 'semis', after: 'earnings_beat' }),
+      { action: 'watchlist.create', target: refs(b).lib, args: { name: 'Semis leaders', as: 'new1' } },
+      { action: 'watchlist.add', target: 'new1', args: { symbols: { from: 'fwd', top: 5 } } },
+    ]))
+    await m.say('which semis had the best forward returns after their last earnings beat — put the top five in a watchlist')
+    const card = await screen.findByTestId('agent-proposal', {}, { timeout: 6000 })
+    expect(card.textContent).not.toMatch(/ZQ[A-Z]/)
+    await m.say('do it')
+    await screen.findByTestId('agent-receipt', {}, { timeout: 6000 })
+    expect(m.state.server.lists.find(l => l.name === 'Semis leaders').items.map(i => i.sym)).toEqual(['ZQM', 'ZQN', 'ZQO', 'ZQP', 'ZQQ'])
+    // the named result is still kept: the next request references it by name
+    envelopes.push(apply(b => [{ action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'fwd', top: 1 }, timeframe: null, chart_type: null, exact: null } }]))
+    await m.say('and chart the leader')
+    await waitFor(() => expect(screen.getAllByTestId('agent-proposal')).toHaveLength(2), { timeout: 6000 })
+    await m.say('do it')
+    await waitFor(() => expect(m.charted().map(c => c.symbol)).toEqual(['ZQM']), { timeout: 6000 })
+    expect(dataCalls.length).toBe(1)                               // the study ran ONCE: both writes used what was shown
+    noValueSent()
+  }, 40000)
+
+  it('E2 in ONE request (new list + chart): today\'s MIXED rail refuses it whole — nothing created (pre-existing limit, any source)', async () => {
+    // executor.js MISSION 3: a plan that CREATES (watchlist.create) may not also change an existing target (the workspace's
+    // pending charts) — the same refusal a screener-fed plan gets. Pinned so a fix is a decision, not an accident.
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'semis', 'fwd', {}),
+      { action: 'watchlist.create', target: refs(b).lib, args: { name: 'Semis leaders', as: 'new1' } },
+      { action: 'watchlist.add', target: 'new1', args: { symbols: { from: 'fwd', top: 5 } } },
+      { action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'fwd', top: 1 }, timeframe: null, chart_type: null, exact: null } },
+    ]))
+    await m.say('which semis had the best forward returns after their last earnings beat — put the top five in a watchlist and chart the leader')
+    await waitFor(() => expect(transcript()).toContain('Ask in two steps'), { timeout: 6000 })
+    expect(screen.queryByTestId('agent-proposal')).toBeNull()
+    expect(m.state.server.lists.some(l => l.name === 'Semis leaders')).toBe(false)
+    expect(m.charted()).toEqual([])
+  }, 40000)
+
+  it('E2 into an EXISTING list + chart the leader in ONE request: carded, then the MIXED rail refuses at Apply — nothing written (pre-existing limit)', async () => {
+    // the references resolve, the macro expands into widget.add (a CREATE) beside a change to an existing list → executor's
+    // MISSION 3 rule at Apply. Pinned: nothing is half-written. (Gap: the card should not be offered for a plan Apply refuses.)
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'semis', 'fwd', {}),
+      { action: 'watchlist.add', target: refs(b).list('Momentum'), args: { symbols: { from: 'fwd', top: 5 } } },
+      { action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'fwd', top: 1 }, timeframe: null, chart_type: null, exact: null } },
+    ]))
+    await m.say('which semis had the best forward returns after their last earnings beat — add the top five to Momentum and chart the leader')
+    await screen.findByTestId('agent-proposal', {}, { timeout: 6000 })
+    await m.say('do it')
+    await waitFor(() => expect(transcript()).toContain('Ask in two steps'), { timeout: 6000 })
+    expect(m.state.server.lists[0].items.map(i => i.sym)).toEqual(['ZQD'])
+    expect(m.charted()).toEqual([])
+    expect(dataCalls.length).toBe(1)
+  }, 40000)
+
+  it('V1: across turns — a study now, "chart the top three" next turn (lastStudy), from what was shown', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [studyOp(b, 'scan', null, { screen: 'x' })]))
+    await m.say('run my breakout scan study')
+    await waitFor(() => expect(transcript()).toContain('Study scan: 4 rows.'), { timeout: 6000 })
+    envelopes.push(apply(b => [{ action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'lastStudy', top: 3 }, timeframe: 'W', chart_type: null, exact: null } }]))
+    await m.say('chart the top three of those, weekly')
+    await screen.findByTestId('agent-proposal', {}, { timeout: 6000 })
+    await m.say('do it')
+    await screen.findByTestId('agent-receipt', {}, { timeout: 6000 })
+    expect(m.charted().map(c => c.symbol)).toEqual(['ZQC', 'ZQD', 'ZQE'])
+    expect(dataCalls.length).toBe(1)
+    noValueSent()
+  }, 40000)
+
+  it('V2: multi-symbol event rows — only the ZQB rows at their own dates (symbol filter), beside an existing chart', async () => {
+    const m = mount({ charts: 1 })
+    envelopes.push(apply(b => [
+      studyOp(b, 'events', 'gaps', { universe: 'watchlist' }),
+      { action: 'study.openCharts', target: refs(b).ws, args: { rows: { from: 'gaps', top: null }, symbol: 'zqb', timeframe: null } },
+    ]))
+    await m.say('find the big gap-ups in my list and open the ZQB ones at their dates')
+    await screen.findByTestId('agent-proposal', {}, { timeout: 6000 })
+    await m.say('do it')
+    await screen.findByTestId('agent-receipt', {}, { timeout: 6000 })
+    expect(m.charted()).toEqual([{ symbol: 'ZQB', day: '2016-04-05' }, { symbol: 'ZQB', day: '2018-10-11' }])
+    expect(m.state.widgets.find(w => w.id === 'c1').x).toBe(0)                    // the existing chart did not move
+  }, 40000)
+
+  it('V3: "add everything it found to Momentum" — top null = all rows, in order, duplicates skipped', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'scan', 'found', { screen: 'y' }),
+      { action: 'watchlist.add', target: refs(b).list('Momentum'), args: { symbols: { from: 'found', top: null } } },
+    ]))
+    await m.say('screen my study and add everything it found to Momentum')
+    await screen.findByTestId('agent-proposal', {}, { timeout: 6000 })
+    await m.say('do it')
+    const receipt = await screen.findByTestId('agent-receipt', {}, { timeout: 6000 })
+    expect(m.state.server.lists[0].items.map(i => i.sym)).toEqual(['ZQD', 'ZQC', 'ZQE', 'ZQF'])
+    expect(receipt.textContent).toContain('ZQD was already there')
+  }, 40000)
+
+  it('N1: the study found NOTHING → a clear sentence, no card, nothing created', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'empty', 'none', { symbol: 'ZQX' }),
+      { action: 'study.openCharts', target: refs(b).ws, args: { rows: { from: 'none', top: 5 }, symbol: null, timeframe: null } },
+    ]))
+    await m.say('find the times ZQX fell 30% in a day and open charts at those dates')
+    await waitFor(() => expect(transcript()).toMatch(/That study has no results to use, so I didn't create or change anything\./), { timeout: 6000 })
+    expect(screen.queryByTestId('agent-proposal')).toBeNull()
+    expect(m.charted()).toEqual([])
+    // the same through a consumer that knows nothing of studies (widget.addCharts), and a FAILED study
+    envelopes.push(apply(b => [
+      studyOp(b, 'nosuch', 'broken', {}),
+      { action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'broken', top: 2 }, timeframe: null, chart_type: null, exact: null } },
+    ]))
+    await m.say('run that and chart the top two')
+    await waitFor(() => expect(transcript().match(/That study has no results to use/g)).toHaveLength(2), { timeout: 6000 })
+    expect(screen.queryByTestId('agent-proposal')).toBeNull()
+    expect(m.charted()).toEqual([])
+  }, 40000)
+
+  it('N2: a plan naming a symbol the result does NOT hold is refused — nothing created', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'events', 'gaps', {}),
+      { action: 'study.openCharts', target: refs(b).ws, args: { rows: { from: 'gaps', top: 4 }, symbol: 'ZQY', timeframe: null } },
+    ]))
+    await m.say('find the gap-ups and open the ZQY ones at their dates')
+    await waitFor(() => expect(transcript()).toContain("“ZQY” isn't in that study's results, so I didn't open any charts"), { timeout: 6000 })
+    expect(screen.queryByTestId('agent-proposal')).toBeNull()
+    expect(m.charted()).toEqual([])
+  }, 40000)
+
+  it('N3: literal rows (not a reference) and a reference to an unknown result are refused', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [{ action: 'study.openCharts', target: refs(b).ws, args: { rows: [{ symbol: 'ZQA', date: '2015-03-02' }], symbol: null, timeframe: null } }]))
+    await m.say('open ZQA at 2015-03-02 from that study')
+    await waitFor(() => expect(records.some(r => /refused/.test(r.outcomeData?.kind || ''))).toBe(true), { timeout: 6000 })
+    expect(m.charted()).toEqual([])
+    envelopes.push(apply(b => [{ action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'neverRan', top: 2 }, timeframe: null, chart_type: null, exact: null } }]))
+    await m.say('chart the top two of my other study')
+    await waitFor(() => expect(transcript()).toContain('“neverRan” isn\'t a result I can use here.'), { timeout: 6000 })
+    expect(screen.queryByTestId('agent-proposal')).toBeNull()
+    expect(m.charted()).toEqual([])
+  }, 40000)
+})
+
+describe('DARK: an unarmed caller can never reach it', () => {
+  it('/config without `study`: no study.* registered or offered; a reference to a study result is refused', async () => {
+    await loadConfig(UNARMED)
+    expect([...allCapabilityNames()].filter(n => n.startsWith('study.'))).toEqual([])
+    const m = mount()
+    envelopes.push(apply(b => [{ action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'lastStudy', top: 2 }, timeframe: null, chart_type: null, exact: null } }]))
+    await m.say('chart the top two of my last study')
+    await waitFor(() => expect(transcript()).toContain('“lastStudy” isn\'t a result I can use here.'), { timeout: 6000 })
+    expect(JSON.parse(bodies[0]).capabilities.map(c => c.name).filter(n => n.startsWith('study.'))).toEqual([])
+    expect(m.charted()).toEqual([])
+  }, 40000)
+
+  it('armed, a result KEPT, then the gate reads off: the kept result can no longer be referenced', async () => {
+    await loadConfig(ARMED)
+    const m = mount()
+    envelopes.push(apply(b => [studyOp(b, 'scan', 'kept', {})]))
+    await m.say('run my scan study')
+    await waitFor(() => expect(transcript()).toContain('Study scan: 4 rows.'), { timeout: 6000 })
+    await loadConfig(UNARMED)                                       // registered, but the gate is off
+    expect(studyArmed()).toBe(false)
+    envelopes.push(apply(b => [{ action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'kept', top: 2 }, timeframe: null, chart_type: null, exact: null } }]))
+    await m.say('chart the top two of it')
+    await waitFor(() => expect(transcript()).toContain('“kept” isn\'t a result I can use here.'), { timeout: 6000 })
+    expect(JSON.parse(bodies[1]).capabilities.map(c => c.name).filter(n => n.startsWith('study.'))).toEqual([])
+    expect(m.charted()).toEqual([])
+  }, 40000)
+})
+
+describe('units: what a reference can yield', () => {
+  it('soleInstrument: exactly one symbol the plan read, else null', () => {
+    expect(soleInstrument({ nodes: [{ args: { symbol: 'zqx' } }, { args: { symbols: ['ZQX'] } }] })).toBe('ZQX')
+    expect(soleInstrument({ nodes: [{ args: { symbols: ['ZQX', 'ZQY'] } }] })).toBe(null)
+    expect(soleInstrument(null)).toBe(null)
+  })
+  it('rowsToChart: only rows present, dated and named; a filter symbol the rows lack is refused', () => {
+    const rows = [{ symbol: 'ZQA', date: '2015-03-02' }, { symbol: 'ZQA', date: '2015-03-02' }, { symbol: 'ZQB', date: '2016-04-05' }]
+    expect(rowsToChart(rows, null).rows).toHaveLength(2)                                    // de-duplicated
+    expect(rowsToChart(rows, 'ZQB').rows).toEqual([{ symbol: 'ZQB', date: '2016-04-05' }])
+    expect(rowsToChart(rows, 'ZQY').error).toMatch(/isn't in that study's results/)
+    expect(rowsToChart([{ symbol: 'ZQA', date: null }], null).error).toMatch(/no dates/)
+    expect(rowsToChart([{ symbol: null, date: '2015-03-02' }], null).error).toMatch(/which symbol/)
+    expect(rowsToChart([], null).error).toMatch(/no results/)
+  })
+})

@@ -20,7 +20,7 @@
 // the references, and the plan is re-planned and committed like any other — no model
 // call, and nothing is written if a producer fails or a reference comes back empty.
 
-import { getCapability, getOutputSource, getTargetKind, isRef, allCapabilityNames } from './capabilities'
+import { getCapability, getOutputSource, getTargetKind, isRef, allCapabilityNames, givesType } from './capabilities'
 import { mark } from './trace'
 import { inheritStep } from './ledger/inherit'   // M1 PR2a: a built op keeps its step (identity when off)
 
@@ -45,6 +45,17 @@ export function refsOf(ops) {
 export function consumedProducers(ops) {
   const wanted = new Set(refsOf(ops).map(r => r.ref.from))
   return (ops || []).filter(op => getCapability(op?.action)?.produces && op.args?.as && wanted.has(String(op.args.as)))
+}
+
+/**
+ * KEPT answers (research-to-execution): a QUERY whose capability declares `keeps` (a type, or a list) is ANSWERED when
+ * the request is proposed — the member sees it — and keeps its result under its `as` name, a standing source
+ * (registerOutputSourceFamily). A later op references it like a producer; at APPLY the reference is resolved from what
+ * was KEPT (exactly what the member saw), never by asking again, and the kept op is not answered a second time.
+ */
+export function keptAnswers(ops) {
+  const wanted = new Set(refsOf(ops).map(r => r.ref.from))
+  return (ops || []).filter(op => getCapability(op?.action)?.keeps && typeof op.args?.as === 'string' && wanted.has(op.args.as))
 }
 
 /**
@@ -138,10 +149,11 @@ export function bindSourceRefs(opsIn, refMap, { host = null, message = '' } = {}
 export function checkRefs(ops, host = null) {
   // Producers count wherever they sit in the plan (they always run before any
   // consumer at apply) — the model sometimes lists the consumer first.
-  const seen = new Map()                                // alias → produced type
+  const seen = new Map()                                // alias → produced type (or types: a kept answer)
   for (const op of ops || []) {
     const cap = getCapability(op?.action)
     if (cap?.produces && op.args?.as) seen.set(String(op.args.as), cap.produces)
+    else if (cap?.keeps && typeof op.args?.as === 'string') seen.set(op.args.as, cap.keeps)
   }
   for (const op of ops || []) {
     const cap = getCapability(op?.action)
@@ -150,10 +162,10 @@ export function checkRefs(ops, host = null) {
       if (!isRef(v)) continue
       const inPlan = seen.get(v.from)
       const src = getOutputSource(v.from)
-      if (inPlan == null && !(src && src.type === type && src.available())) {
+      if (inPlan == null && !(src && givesType(src.type, type) && src.available())) {
         return `“${v.from}” isn't a result I can use here.`
       }
-      if (inPlan != null && inPlan !== type) return `“${v.from}” doesn't produce ${type}.`
+      if (inPlan != null && !givesType(inPlan, type)) return `“${v.from}” doesn't produce ${type}.`
       if (v.top !== null && (v.top < 1 || v.top > MAX_TOP)) return `“top” must be between 1 and ${MAX_TOP}.`
     }
   }
@@ -162,6 +174,20 @@ export function checkRefs(ops, host = null) {
   for (const p of consumedProducers(ops)) {
     const why = getCapability(p.action).validateProduce?.(p.args, p.target, host)
     if (why) return why
+  }
+  return null
+}
+
+/**
+ * A sentence when a referenced STANDING result (a source or a kept answer, never a producer that has not run yet) is
+ * available but EMPTY (its `empty()`): there is nothing to propose — said plainly, and nothing runs. null otherwise.
+ */
+export function emptyRefs(ops) {
+  const producers = new Set(consumedProducers(ops).map(p => String(p.args.as)))
+  for (const r of refsOf(ops)) {
+    if (producers.has(r.ref.from)) continue
+    const src = getOutputSource(r.ref.from)
+    if (src && typeof src.empty === 'function' && src.available() && src.empty()) return `${src.emptyText || 'That result is empty'}, so I didn't create or change anything.`
   }
   return null
 }
@@ -190,7 +216,9 @@ export async function resolveRefs(ops, host) {
   const bad = checkRefs(ops, host)
   if (bad) return { ok: false, reason: bad }
   const producers = consumedProducers(ops)
+  const kept = keptAnswers(ops)                         // answered when proposed: resolved below from what they kept
   const outputs = new Map()
+  const srcKey = (from, type) => `${from}|${type}`
   const lines = []
   for (const p of producers) {
     const cap = getCapability(p.action)
@@ -203,39 +231,44 @@ export async function resolveRefs(ops, host) {
     lines.push(res.summary)
   }
   for (const r of refsOf(ops)) {
-    if (outputs.has(r.ref.from)) continue
+    if (outputs.has(r.ref.from) || outputs.has(srcKey(r.ref.from, r.type))) continue
     const src = getOutputSource(r.ref.from)
+    // a kept answer's result is gone (or a source stopped being available) between the proposal and its Apply: nothing runs
+    if (!src || !givesType(src.type, r.type) || !src.available()) return { ok: false, reason: `“${r.ref.from}” isn't a result I can use any more — ask again` }
     let res
     mark(`resolve:${r.ref.from}`)
-    try { res = await src.resolve(host) } catch (e) { return { ok: false, reason: e?.message || 'that result is not available' } }
-    mark(`resolved:${r.ref.from}`, (res?.symbols || []).length)
-    outputs.set(r.ref.from, res)
-    lines.push(res.summary)
+    try { res = await src.resolve(host, r.type) } catch (e) { return { ok: false, reason: e?.message || 'that result is not available' } }
+    mark(`resolved:${r.ref.from}`, (res?.items || res?.symbols || []).length)
+    outputs.set(srcKey(r.ref.from, r.type), res)
+    if (res?.summary && !lines.includes(res.summary)) lines.push(res.summary)
   }
   let empty = false
   const out = []
   for (const op of ops) {
-    if (producers.includes(op)) continue
+    // a kept answer (any `keeps` query) was answered when the request was proposed: never answered again at Apply
+    if (producers.includes(op) || kept.includes(op) || getCapability(op?.action)?.keeps) continue
     const cap = getCapability(op?.action)
     let args = op.args
     let trusted = false
     const asked = {}                                    // arg → the `top` the member asked for
-    for (const [arg] of Object.entries(cap?.inputs || {})) {
+    for (const [arg, type] of Object.entries(cap?.inputs || {})) {
       const v = args?.[arg]
       if (!isRef(v)) continue
-      const res = outputs.get(v.from)
+      const res = outputs.get(v.from) || outputs.get(srcKey(v.from, type))
+      // a typed source may hand over `items` (e.g. study rows: {symbol, date}); a ticker list is `symbols`
+      const list = Array.isArray(res?.items) ? res.items : (res?.symbols || [])
       // "All of them" (top null) must be ALL of them: a producer that holds more than it could
       // hand over says so, and nothing is written — never a silent first-N.
-      if (v.top == null && Number(res?.count) > (res?.symbols || []).length) {
+      if (v.top == null && Number(res?.count) > list.length) {
         const n = Number(res.count).toLocaleString()
-        return { ok: false, reason: `that's ${n} stocks — more than the ${(res.symbols || []).length.toLocaleString()} I put in one request. Narrow it (add a condition) or say how many (e.g. the top 200)` }
+        return { ok: false, reason: `that's ${n} stocks — more than the ${list.length.toLocaleString()} I put in one request. Narrow it (add a condition) or say how many (e.g. the top 200)` }
       }
       // ⛔ "The top 10" of a ranking whose field has no values would be an arbitrary 10: refused.
       if (v.top != null && res?.unranked) {
         const { label, dir } = res.unranked
         return { ok: false, reason: `${label} data is unavailable for those results, so the ${dir === 'asc' ? 'lowest' : 'highest'} ${v.top} by ${label} can't be established from the available data — nothing was added` }
       }
-      const picked = (res?.symbols || []).slice(0, v.top ?? MAX_TOP)
+      const picked = list.slice(0, v.top ?? MAX_TOP)
       if (!picked.length) empty = true
       args = { ...args, [arg]: picked }
       asked[arg] = v.top

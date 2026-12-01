@@ -350,7 +350,19 @@ export function registerContextProvider(p) {
 export const SYMBOLS = 'symbols'
 const SOURCES = new Map()
 export function registerOutputSource(src) { SOURCES.set(src.ref, src); return () => SOURCES.delete(src.ref) }
-export const getOutputSource = (ref) => SOURCES.get(ref) || null
+// A FAMILY of standing results named at run time (research-to-execution: each study result the member was shown, kept
+// under the name its study.run op gave it — capabilities/studyResults.js). `lookup(ref)` → a source ({ ref, type,
+// available(), summary(), resolve(host, type) }; `type` one type or a list of them) or null. A fixed source of that ref wins.
+const FAMILIES = new Set()
+export function registerOutputSourceFamily(lookup) { FAMILIES.add(lookup); return () => FAMILIES.delete(lookup) }
+export const getOutputSource = (ref) => {
+  const fixed = SOURCES.get(ref)
+  if (fixed) return fixed
+  for (const lookup of FAMILIES) { try { const s = lookup(ref); if (s) return s } catch { /* a family never breaks a lookup */ } }
+  return null
+}
+/** Does a producer / source declaring `declared` (one type, or a list of types) give `type`? */
+export const givesType = (declared, type) => (Array.isArray(declared) ? declared.includes(type) : declared === type)
 
 /** A reference value: exactly { from: string, top: integer|null } — nothing else. */
 export function isRef(v) {

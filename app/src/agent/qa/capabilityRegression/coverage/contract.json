@@ -3374,6 +3374,19 @@
    ],
    "fast": false
   },
+  "study.openCharts": {
+   "domain": "study",
+   "group": null,
+   "target": "workspace",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "charts"
+   ],
+   "fast": false
+  },
   "study.run": {
    "domain": "study",
    "group": null,

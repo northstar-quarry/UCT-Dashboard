@@ -49,7 +49,7 @@ import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
-import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs } from './compose'
+import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs, emptyRefs } from './compose'
 import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/on2Switch.test.js).
@@ -1480,6 +1480,16 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const studyRefs = studyRefsOf(queries.flatMap((o, i) => (getCapability(o.action)?.localOnly ? (answers[i]?.studyRefs || []) : [])))
       const localData = local.length ? { local: true, requests: local.map(o => o.args || {}), ...(studyRefs.length ? { study_refs: studyRefs } : {}) } : {}
       record({ member, outcome: text || 'Answered.', outcomeData: { kind: 'answered', actions: queries.map(o => o.action), ...localData, ...(knowledgeLed ? { knowledge: true } : {}), ...(saved.length ? { views: saved } : {}) }, telemetry: { path, disposition: 'answer', actions: queries.map(o => o.action), voice } })
+    }
+    // Research-to-execution: a reference to a standing result that came back EMPTY (a study that found nothing, answered
+    // just above) proposes nothing — said plainly; nothing is created or changed (compose.emptyRefs)
+    if (composing && !composed) {
+      const none = emptyRefs(allOps)
+      if (none) {
+        push({ role: 'outcome', text: none })
+        record({ member, outcome: none, outcomeData: { kind: 'noop', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'apply', voice } })
+        return
+      }
     }
     const ops = allOps.filter(o => !getCapability(o?.action)?.query)
     if (!ops.length) return

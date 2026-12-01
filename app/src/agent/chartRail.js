@@ -1123,7 +1123,12 @@ export function createdTickers(ops) {
 /** The symbols a final board would show once too often: per symbol, created > (displayed-compatible ? 0 : 1) + copies. */
 export function duplicatesIn(fin, words, host) {
   const by = new Map()
-  for (const c of fin.createdTf) { const k = `${c.symbol}`; by.set(k, [...(by.get(k) || []), c]) }
+  // research-to-execution (study.openCharts "open SPY charts at those dates"): new charts of one symbol that EACH jump to a
+  // DIFFERENT past date are different views, never copies of each other or of a chart already shown — they are not counted
+  // here. Any other new chart (no date, or two on the same date) is counted exactly as before.
+  const dated = fin.createdTf.filter(c => c.at != null)
+  const distinct = (S) => { const ds = dated.filter(c => c.symbol === S).map(c => c.at); return ds.length > 1 && new Set(ds).size === ds.length }
+  for (const c of fin.createdTf) { if (c.at != null && distinct(c.symbol)) continue; const k = `${c.symbol}`; by.set(k, [...(by.get(k) || []), c]) }
   const shownCount = Object.fromEntries([...by.keys()].map(S => [S, displayedAs(host, S, by.get(S)[0].tf).length]))
   const copies = readCopyIntent(words, [...by.keys()], shownCount)
   const kept = keptCharts(words, host)
@@ -1144,7 +1149,8 @@ export function finalBoard(plan, host) {
   let unknown = false
   for (const p of plans) {
     if (p.kind === 'board' && p.after?.grid && !p.after.grid.dup) for (const a of p.after.grid.add || []) if (!a.type || a.type === 'chart') created.push({ symbol: up(a.symbol) || null, tf: a.tf || null })
-    if (p.kind === 'chart' && p.virtual) created.push({ symbol: up(p.after?.symbol) || null, tf: p.after?.tf !== p.before?.tf ? p.after?.tf || null : null })
+    // (research-to-execution: a NEW chart this plan also jumps to a past date carries it — `at`, chart.goToDate's view)
+    if (p.kind === 'chart' && p.virtual) created.push({ symbol: up(p.after?.symbol) || null, tf: p.after?.tf !== p.before?.tf ? p.after?.tf || null : null, ...(p.after?.goto != null ? { at: p.after.goto } : {}) })
     if (p.kind === 'workspace') {
       for (const pc of p.after?.pendingCharts || []) {
         if (Array.isArray(pc.symbols)) created.push(...pc.symbols.map(s0 => ({ symbol: up(s0) || null, tf: pc.timeframe || null })))
