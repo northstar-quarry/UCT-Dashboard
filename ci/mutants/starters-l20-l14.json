@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The starter library's last two asks are published (2026-11-30): L20 (four quarters of EPS and sales growth in a table) reads company filings and is held on NVIDIA's real SEC filings by the server's own filing supply and by the chart's lane (computeHeadless handed the same document, opts.financial); L14 (a box around the longest 5 to 30 week flat base) is a JavaScript document held by the server's script lane (quickjs, CI) and the chart's (computeFor over the QuickJS sandbox) against an independent flat-base finder, columns and drawings. These mutants break the documents, the references and the paths each is checked through.",
+ "mutants": [
+  {
+   "id": "SL-1",
+   "mutant": "the flat-base finder's reference takes a 20% range at or under the line (the reference no longer states the rule)",
+   "file": "tests/test_house_indicators_values.py",
+   "from": "            if size >= 25 and hh < ll * 1.15:",
+   "to": "            if size >= 25 and hh <= ll * 1.2:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_house_starter_library.py",
+   "expectRed": "test_the_reference_the_chart_lane_is_held_to_is_the_reference_today"
+  },
+  {
+   "id": "SL-2",
+   "mutant": "the growth reference matches a quarter up to 200 days off (a neighbouring quarter is read as the year-ago one)",
+   "file": "tests/test_house_indicators_values.py",
+   "from": "        if abs((dt.date.fromisoformat(q[\"periodEnd\"]) - want).days) > 20:",
+   "to": "        if abs((dt.date.fromisoformat(q[\"periodEnd\"]) - want).days) > 200:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_house_starter_library.py",
+   "expectRed": "test_every_bar_agrees_with_the_independent_calculation_on_real_bars"
+  },
+  {
+   "id": "SL-3",
+   "mutant": "the growth reference divides by a loss (a year-ago loss reads as a sign-flipped growth number)",
+   "file": "tests/test_house_indicators_values.py",
+   "from": "                    col.append((now / ago - 1) * 100 if now is not None and ago is not None and ago > 0 else NAN)",
+   "to": "                    col.append((now / ago - 1) * 100 if now is not None and ago is not None and ago != 0 else NAN)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_house_starter_library.py",
+   "expectRed": "test_L20_a_loss_a_year_earlier_reads_no_growth"
+  },
+  {
+   "id": "SL-4",
+   "mutant": "the growth reference lands a filing one session late (on the session after the one it became public in)",
+   "file": "tests/test_house_indicators_values.py",
+   "from": "    filed = [p for p in points if p[\"knownFrom\"] <= day]",
+   "to": "    filed = [p for p in points if p[\"knownFrom\"] < day]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_house_starter_library.py",
+   "expectRed": "test_every_bar_agrees_with_the_independent_calculation_on_real_bars"
+  },
+  {
+   "id": "SL-5",
+   "mutant": "the published L14 program takes a 20% range: the chart's lane leaves the independent finder",
+   "file": "app/src/components/chart/house/houseIndicators.json",
+   "from": "nh < nl * 1.15",
+   "to": "nh < nl * 1.2",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/IndicatorHouseTab.starters.test.jsx",
+   "expectRed": "L14"
+  },
+  {
+   "id": "SL-6",
+   "mutant": "the published L14 program takes a 4-week base (20 sessions): the chart's lane leaves the independent finder",
+   "file": "app/src/components/chart/house/houseIndicators.json",
+   "from": "const MIN = 25",
+   "to": "const MIN = 20",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/IndicatorHouseTab.starters.test.jsx",
+   "expectRed": "L14"
+  },
+  {
+   "id": "SL-7",
+   "mutant": "the published L14 program takes a 20% range: the SERVER's script lane leaves the independent finder (quickjs on CI)",
+   "file": "app/src/components/chart/house/houseIndicators.json",
+   "from": "nh < nl * 1.15",
+   "to": "nh < nl * 1.2",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_house_starter_library.py::test_L14_the_server_script_lane_draws_what_the_reference_says_on_every_bar",
+   "expectRed": "test_L14_the_server_script_lane_draws_what_the_reference_says_on_every_bar"
+  },
+  {
+   "id": "SL-8",
+   "mutant": "a headless compute is not handed the filings document it was given (L20 refused as still gathering)",
+   "file": "app/src/components/chart/engine/headlessCompute.js",
+   "from": "  if (isObj(opts.financial)) (secondary",
+   "to": "  if (false) (secondary",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/IndicatorHouseTab.starters.test.jsx",
+   "expectRed": "L20"
+  },
+  {
+   "id": "SL-9",
+   "mutant": "a JavaScript copy is recognised by its name alone: a member's changed program reads as the house one",
+   "file": "app/src/components/chart/IndicatorHouseTab.jsx",
+   "from": "compute.kind === 'script' ? compute.source : compute.treesHash",
+   "to": "compute.kind === 'script' ? '' : compute.treesHash",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/IndicatorHouseTab.starters.test.jsx",
+   "expectRed": "recognised by its program"
+  },
+  {
+   "id": "SL-10",
+   "mutant": "a house JavaScript document's maths is read off its name (a changed program would keep its version)",
+   "file": "tests/test_house_up_day.py",
+   "from": "    if compute.get(\"kind\") == \"script\":",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_house_up_day.py",
+   "expectRed": "test_a_house_indicators_maths_never_changes_under_the_same_version"
+  }
+ ]
+}

@@ -25,6 +25,7 @@ separately, after a live before and after: `tests/test_converse_up_day_instructi
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import io
 import json
@@ -132,6 +133,10 @@ def test_the_rule_is_not_vacuous_and_the_two_indicators_are_the_ones_it_names():
 
 def _whole_maths(definition):
     compute = definition["compute"]
+    # ⭐ (2026-11-30, starter L14) a JavaScript document's maths IS its program: the sha256 of its source's bytes (its
+    # `fn` names the document, not the code), as a Pine entry's identity is its script's
+    if compute.get("kind") == "script":
+        return "sha256:" + hashlib.sha256(compute["source"].encode("utf-8")).hexdigest()
     return compute.get("treesHash") or compute["fn"]
 
 

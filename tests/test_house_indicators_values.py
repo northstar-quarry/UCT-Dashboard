@@ -164,8 +164,70 @@ def weekly(bars):
     return weeks, idx
 
 
-def references(which: str, bars: list[dict], spy: list[dict]) -> dict:
-    """What each output of house indicator `which` (its slug) should be, from its description."""
+def _months_back(iso: str, months: int) -> dt.date:
+    """The same day of the month `months` earlier, or that month's last day when it is shorter."""
+    d = dt.date.fromisoformat(iso)
+    y, m = divmod(d.year * 12 + d.month - 1 - months, 12)
+    last = (dt.date(y + (m + 1) // 12, (m + 1) % 12 + 1, 1) - dt.timedelta(days=1)).day
+    return dt.date(y, m + 1, min(d.day, last))
+
+
+def quarter_held(points: list[dict], day: str, k: int):
+    """⭐ starter L20, in plain words: on `day`, the LATEST quarter is the one whose filing became public most recently
+    (its `knownFrom` session on or before `day`); the quarter k before it is the figure for the fiscal quarter ending
+    about 3k months before the latest one (within 20 days of that date), as UCT held it when the latest filing became
+    public (the newest filing published no later than it). None before the first filing, where UCT held no such quarter,
+    and from the day the latest filing goes stale (`staleFrom`, no newer filing by then)."""
+    filed = [p for p in points if p["knownFrom"] <= day]
+    if not filed:
+        return None
+    latest = filed[-1]
+    if latest.get("staleFrom") and day >= latest["staleFrom"]:
+        return None
+    if k == 0:
+        return latest["v"]
+    want = _months_back(latest["periodEnd"], 3 * k)
+    best = None
+    for q in points:
+        if q["v"] is None or q["publicAt"] > latest["publicAt"]:
+            continue
+        if abs((dt.date.fromisoformat(q["periodEnd"]) - want).days) > 20:
+            continue
+        if best is None or q["publicAt"] >= best["publicAt"]:
+            best = q
+    return best["v"] if best is not None else None
+
+
+def flat_base_boxes(bars: list[dict]) -> tuple[dict, list[dict]]:
+    """⭐ starter L14, in plain words: on each daily bar, the flat base is the LONGEST window of 25 to 150 sessions (5 to 30
+    weeks of 5 sessions) ending on that bar whose highest high is less than 15% above its lowest low; none when no window
+    of at least 25 sessions is. `(columns, boxes)`: per bar its top (the pivot), bottom and length, and one box per run
+    of consecutive base bars, framing the window of the run's last bar (the last 100 runs)."""
+    h = [b["h"] for b in bars]
+    l = [b["l"] for b in bars]
+    n = len(bars)
+    top, bottom, length = [NAN] * n, [NAN] * n, [NAN] * n
+    for i in range(n):
+        hh, ll = -math.inf, math.inf
+        for size in range(1, min(150, i + 1) + 1):         # every window length, each one checked on its own
+            hh, ll = max(hh, h[i - size + 1]), min(ll, l[i - size + 1])
+            if size >= 25 and hh < ll * 1.15:
+                top[i], bottom[i], length[i] = hh, ll, float(size)
+    boxes = []
+    for i in range(n):
+        if not ok(length[i]):
+            continue
+        if i == 0 or not ok(length[i - 1]):
+            boxes.append({})
+        boxes[-1].update(left=i - int(length[i]) + 1, right=i, top=top[i], bottom=bottom[i], born=boxes[-1].get("born", i), at=i)
+    for k, b in enumerate(boxes, 1):
+        b["n"] = k
+    return {"pivot": top, "baseLow": bottom, "baseBars": length}, boxes[-100:]
+
+
+def references(which: str, bars: list[dict], spy: list[dict], filings: dict | None = None) -> dict:
+    """What each output of house indicator `which` (its slug) should be, from its description. `filings`: the chart
+    symbol's company-filings document (`pine_financial.read`'s answer), for an indicator that reads filing figures."""
     o = [b["o"] for b in bars]; h = [b["h"] for b in bars]; l = [b["l"] for b in bars]
     c = [b["c"] for b in bars]; v = [b["v"] for b in bars]
     n = len(c)
@@ -340,6 +402,23 @@ def references(which: str, bars: list[dict], spy: list[dict]) -> dict:
         weeks, idx = weekly(bars)
         R["pwh"] = [weeks[idx[i] - 1]["h"] if idx[i] >= 1 else NAN for i in range(n)]
         R["pwl"] = [weeks[idx[i] - 1]["l"] if idx[i] >= 1 else NAN for i in range(n)]
+    elif which == "eps_sales_growth_4q":
+        # starter L20: for each of the last four quarters, diluted EPS (and revenue) against the same quarter a year
+        # earlier (four quarters before it), in percent; no value when the year-ago figure is zero or a loss
+        fields = (filings or {}).get("fields") or {}
+        # (the output keys name the quarter in words: a key with digits beside a colour setting's `...Width` reads as an
+        # API key to the secret scanner)
+        for key, field in (("eps", "EARNINGS_PER_SHARE_DILUTED:FQ"), ("sales", "TOTAL_REVENUE:FQ")):
+            points = (fields.get(field) or {}).get("points") or []
+            for k, when in enumerate(("Latest", "Prior", "TwoBack", "ThreeBack")):
+                col = []
+                for b in bars:
+                    day = str(b["t"])[:10]
+                    now, ago = quarter_held(points, day, k), quarter_held(points, day, k + 4)
+                    col.append((now / ago - 1) * 100 if now is not None and ago is not None and ago > 0 else NAN)
+                R[key + when] = col
+    elif which == "flat_base_box":
+        R.update(flat_base_boxes(bars)[0])
     return R
 
 
@@ -350,22 +429,51 @@ def _is_helper(key: str) -> bool:
 
 
 def _trees(defn: dict) -> dict:
+    """The formula trees of a formula (`ast`) document; a JavaScript (`script`) document has none (`outputs_of`)."""
     compute = defn["compute"]
+    if compute.get("kind") == "script":
+        return {}
     if isinstance(compute.get("trees"), dict):
         return dict(compute["trees"])
     plots = [p["key"] for p in defn.get("plots") or [] if not _is_helper(p["key"])]
     return {plots[0]: compute["ast"]}
 
 
+def outputs_of(defn: dict) -> list:
+    """Every output a reference is held for: a formula's trees, or a JavaScript document's declared plots."""
+    if defn["compute"].get("kind") == "script":
+        return [p["key"] for p in defn.get("plots") or []]
+    return [k for k in _trees(defn) if not _is_helper(k)]
+
+
+#: ⭐ (2026-11-30) HOUSE INDICATORS THESE SYNTHETIC BARS CANNOT VALUE, each with where it IS valued. A JavaScript
+#: document has no formula tree for the server's formula evaluator (it is held by the script lanes there).
+REAL_ONLY = {
+    "eps_sales_growth_4q": "reads company filings (EV-F*), which a synthetic symbol has none of: held on NVIDIA's real "
+                           "SEC filings and real bars by tests/test_house_starter_library.py",
+}
+
 #: smoothed outputs converge on their seed; everything else must agree to rounding.
 SMOOTHED = {"rsEma", "ext", "ema21", "ema10", "slow", "fast"}
-CASES = [(item["slug"], out) for item in HOUSE["indicators"] for out in _trees(item["definition"]) if not _is_helper(out)]
+CASES = [(item["slug"], out) for item in HOUSE["indicators"] if item["slug"] not in REAL_ONLY
+         for out in _trees(item["definition"]) if not _is_helper(out)]
 
 
 def test_the_set_is_here_and_every_output_has_a_reference():
     assert len(HOUSE["indicators"]) >= 11
     missing = [(k, o) for k, o in CASES if o not in references(k, bars_for(k), SPY)]
     assert not missing, f"house outputs with no independent calculation: {missing}"
+
+
+def test_what_these_bars_leave_out_is_named_and_valued_elsewhere():
+    slugs = {i["slug"] for i in HOUSE["indicators"]}
+    assert set(REAL_ONLY) <= slugs
+    for slug in REAL_ONLY:
+        item = next(i for i in HOUSE["indicators"] if i["slug"] == slug)
+        assert item.get("starter") and item["definition"]["meta"].get("formulaDataReads"), slug
+    # and nothing else is left out: every formula document but those is a case here
+    assert {s for s, _ in CASES} == {i["slug"] for i in HOUSE["indicators"]
+                                     if i["definition"]["compute"]["kind"] == "ast"} - set(REAL_ONLY)
 
 
 @pytest.mark.parametrize("which,output", CASES)
