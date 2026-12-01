@@ -29859,6 +29859,41 @@
     "PCT",
     "SPSC"
    ]
+  },
+  {
+   "id": "cloud/46699898392-1/ACT-score-owner-ab",
+   "at": "2026-12-01T17:14:49+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RARE",
+    "NINE",
+    "ENTA",
+    "CCOI",
+    "PNW",
+    "ASO",
+    "GENB",
+    "DRI",
+    "IBTA",
+    "IOSP",
+    "INDV",
+    "TRDA",
+    "MMI"
+   ],
+   "reused": [
+    "RARE",
+    "NINE",
+    "ENTA",
+    "CCOI",
+    "PNW",
+    "ASO",
+    "GENB",
+    "DRI",
+    "IBTA",
+    "IOSP",
+    "INDV",
+    "TRDA",
+    "MMI"
+   ]
   }
  ]
 }
