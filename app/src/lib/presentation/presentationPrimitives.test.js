@@ -33,6 +33,7 @@ import {
   formatPercent,
   formatCurrency,
   formatPercentAsSent,
+  formatNumberMax,
   formatCompact,
   COMPACT_TIERS,
   TERMINAL_COMPACT_TIERS,
@@ -626,6 +627,39 @@ describe('formatCompact options (TERM-066 round 2) — each defaults to the old 
       const tiers = ladders[i % ladders.length]
       const prefix = i % 2 ? '$' : ''
       expect(formatCompact(v, { tiers, prefix })).toBe(oracle(v, { tiers, prefix }))
+    }
+  })
+})
+
+// ⚡ (2026-12-01) the kept Intl formatters (one per option set) answer exactly the locale calls they replaced, byte for
+// byte: times across both DST changes and both sides of midnight ET, every number shape (negative zero, fractions,
+// huge, tiny), and repeated calls (a kept formatter carries no state from one call to the next)
+describe('the kept formatters answer exactly the locale calls', () => {
+  const T = [Date.UTC(2026, 2, 8, 6, 59, 59), Date.UTC(2026, 2, 8, 7, 0, 1), Date.UTC(2026, 10, 1, 5, 59, 59), Date.UTC(2026, 10, 1, 6, 0, 1),
+    Date.UTC(2026, 11, 1, 4, 59, 0), Date.UTC(2026, 11, 1, 5, 0, 0), Date.UTC(2026, 11, 1, 14, 31, 5), 0, 86_399_000, 1_796_138_016_374]
+  const timeOpts = (seconds) => ({ timeZone: MARKET_TIME_ZONE, hour: 'numeric', minute: '2-digit', hour12: true, ...(seconds ? { second: '2-digit' } : {}) })
+  it('formatTimeEt and formatDateTimeEt', () => {
+    for (let rep = 0; rep < 2; rep++) for (const ms of T.filter(Boolean)) {
+      expect(formatTimeEt(ms)).toBe(new Date(ms).toLocaleTimeString(LOCALE, timeOpts(false)))
+      expect(formatTimeEt(ms, { seconds: true })).toBe(new Date(ms).toLocaleTimeString(LOCALE, timeOpts(true)))
+      expect(formatDateTimeEt(ms / 1000)).toBe(`${new Date(ms).toLocaleString(LOCALE, { timeZone: MARKET_TIME_ZONE, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true })} ET`)
+    }
+    expect(formatDateTimeEt(1e20)).toBe('Invalid Date ET')
+  })
+  it('formatNumber, formatNumberMax, formatPercentAsSent, formatCurrency (grouped)', () => {
+    const V = [0, -0, 1, -1, 0.5, -0.5, 1.005, 2.675, 1234.5678, -1234.5678, 1e21, 1e-7, -1e-7, 999999.995, 123456789.123]
+    for (let rep = 0; rep < 2; rep++) for (const v of V) {
+      expect(formatNumber(v)).toBe(v.toLocaleString(LOCALE))
+      expect(formatNumber(v, { grouping: false })).toBe(v.toLocaleString(LOCALE, { useGrouping: false }))
+      for (const d of [0, 1, 2, 4]) {
+        expect(formatNumber(v, { decimals: d })).toBe(v.toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d }))
+        expect(formatNumberMax(v, { maxDecimals: d })).toBe(v.toLocaleString(LOCALE, { maximumFractionDigits: d }))
+      }
+      const body = v.toLocaleString(LOCALE, { useGrouping: false, maximumFractionDigits: 3 })
+      expect(formatPercentAsSent(v)).toBe(`${body === '-0' ? '0' : body}%`)
+      const g = v.toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      const cur = formatCurrency(v, { grouping: true })
+      expect(cur.replace('-', '').replace('$', '')).toBe(g.replace('-', ''))
     }
   })
 })
