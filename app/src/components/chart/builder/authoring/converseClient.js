@@ -290,6 +290,7 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     ...dataGapOf(body),
     ...offerOf(body),
     ...scriptOf(body),
+    ...jsScriptOf(body),
     ...savedValueOf(body),
     // ⭐⭐ G5 — each assumption the door made, as the request that changes it (`assumptionFlips.flipsOf`)
     ...(flipsOf(body).length ? { flips: flipsOf(body) } : {}),
@@ -333,6 +334,24 @@ export function scriptOf(body) {
     // this chart depends on the lane that draws it, which only the window knows: `scriptAnswer.scriptEntry`)
     ...(s.waits_for_the_bar === true ? { waitsForTheBar: true } : {}),
     ...admissionOf(s.admission),
+  } }
+}
+
+/**
+ * ⭐⭐ (2026-12-01) THE SCRIPT LANE'S ANSWER, AS THE SERVER SENT IT: a UCT JavaScript indicator (`turn: "js"`,
+ * `script.source`). `scriptOf` keeps only a Pine answer, so this one never reached a window and its stand-in drew
+ * nothing (design audit T12, "a stand-in that shows nothing"). What it is worth is the sandbox's to say
+ * (`jsScriptAnswer.settleJs`), never this function's.
+ */
+export function jsScriptOf(body) {
+  const s = body && body.turn === 'js' ? body.script : null
+  if (!s || typeof s !== 'object' || typeof s.source !== 'string' || !s.source.trim()) return {}
+  if (s.source.length > SCRIPT_LIMITS.maxChars || typeof s.pine === 'string') return {}
+  return { script: {
+    source: s.source,
+    name: typeof s.name === 'string' ? s.name.slice(0, SCRIPT_LIMITS.maxName) : '',
+    data: Array.isArray(s.data) ? s.data.filter((d) => typeof d === 'string' && d.length <= 80).slice(0, 16) : [],
+    round: Number.isInteger(s.round) && s.round >= 0 ? s.round : 0,
   } }
 }
 

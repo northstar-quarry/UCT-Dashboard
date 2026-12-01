@@ -50,7 +50,8 @@ import IndicatorLibraryDialog from './IndicatorLibraryDialog'
 // close-and-reopen exactly as before.
 const BuilderSheet = lazy(() => import('./builder/BuilderSheet'))
 // ⭐ P2 Track B — lazy for the same reason: it pulls the authoring engine.
-const CreateIndicatorPanel = lazy(() => import('./builder/studio/CreateIndicatorPanel'))
+// ⭐ (2026-12-01, ruling C+B+A) the rebuilt studio. ⚰️ The old panel (`builder/studio/CreateIndicatorPanel.jsx`) is mounted nowhere now.
+const CreateIndicatorPanel = lazy(() => import('./builder/studio/IndicatorStudio'))
 const SaveReceipt = lazy(() => import('./builder/studio/SaveReceipt'))
 import { mintScope, chartScope, createKey, editKey, draftWillRestore } from './builder/authoring/conversationSessions'
 import { seedFrom, sendSeedFrom } from './builder/agentSeams'

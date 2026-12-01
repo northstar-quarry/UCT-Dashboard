@@ -18,14 +18,26 @@ export const RECEIPT_COMPLETE_MS = 6000
 const INSET = 8
 const WIDTH = 320
 
+/** Clear of the time axis under the chart. */
+export const RECEIPT_AXIS_CLEAR = 36
+/** Clear of the price axis on the chart's right. */
+export const RECEIPT_SCALE_CLEAR = 72
+
+/**
+ * ⭐ (2026-12-01, audit: "the save receipt sits over the chart legend") — the BOTTOM-RIGHT of the chart, above the
+ * time axis and left of the price axis, where the legend (top-left) and the toolbar never are. Placed by `bottom`, so
+ * a receipt of any height grows upward from there.
+ */
 function place(anchorRef) {
-  if (typeof window === 'undefined') return { top: INSET, left: INSET }
+  if (typeof window === 'undefined') return { bottom: INSET, left: INSET }
   const el = anchorRef && anchorRef.current
-  if (!el) return { top: INSET + 48, left: INSET }
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  if (!el) return { bottom: INSET + RECEIPT_AXIS_CLEAR, left: Math.max(INSET, vw - WIDTH - INSET) }
   const r = el.getBoundingClientRect()
   return {
-    top: Math.max(INSET, r.top + INSET),
-    left: Math.max(INSET, Math.min(r.left + INSET, window.innerWidth - WIDTH - INSET)),
+    bottom: Math.max(INSET, vh - r.bottom + RECEIPT_AXIS_CLEAR),
+    left: Math.max(INSET, Math.min(r.right - WIDTH - RECEIPT_SCALE_CLEAR, vw - WIDTH - INSET)),
   }
 }
 
@@ -47,7 +59,7 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null }) {
   const card = (
     <div
       className={`${styles.receipt} ${complete ? '' : styles.partial}`}
-      style={{ top: pos.top, left: pos.left }}
+      style={{ bottom: pos.bottom, left: pos.left }}
       role={complete ? 'status' : 'alert'}
       aria-live={complete ? 'polite' : 'assertive'}
       data-testid="save-receipt"

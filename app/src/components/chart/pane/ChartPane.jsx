@@ -654,6 +654,16 @@ function ChartPane({
   const [paneOuterWidth, setPaneOuterWidth] = useState(null)
   const [studioDockHost, setStudioDockHost] = useState(null)
   const [studioOpen, setStudioOpen] = useState(false)
+  // ⭐ (2026-12-01, ruling C) the room the studio asks for besides its column: the rule row above the chart
+  // (`strip`) and, where the pane is too narrow for a column, the conversation sheet below the chart (`sheet`)
+  const [studioRoom, setStudioRoom] = useState(null)
+  const onStudioDockChange = useCallback((openNow, room) => {
+    setStudioOpen(!!openNow)
+    if (!openNow) setStudioRoom(null)
+    else if (room && typeof room === 'object') {
+      setStudioRoom((prev) => (prev && prev.strip === room.strip && prev.sheet === room.sheet ? prev : { strip: room.strip | 0, sheet: room.sheet | 0 }))
+    }
+  }, [])
   // Timeframe/info collision measurement. The TF bar and the info row share one
   // flex-wrap row; when they don't fit on one line it WRAPS (info + holdings drop
   // to their own lines, stealing chart height). A width threshold can't see the
@@ -1635,10 +1645,14 @@ function ChartPane({
   const paneClass = styles.chartWidget
     + (studioOpen ? ` ${styles.studioOpen}` : '')
     + (studioDocked ? ` ${styles.studioDocked}` : '')
+    + (studioOpen && !studioDocked && studioRoom ? ` ${styles.studioStacked}` : '')
 
   return (
     <div ref={paneRef} className={paneClass} onPointerEnter={onActivate} onFocusCapture={onActivate}
-      style={studioOpen ? { '--studio-dock-w': `${studioDocked ? studioDockW : STUDIO_DOCK_W_MAX}px` } : undefined}>
+      style={studioOpen ? {
+        '--studio-dock-w': `${studioDocked ? studioDockW : STUDIO_DOCK_W_MAX}px`,
+        ...(studioRoom ? { '--studio-strip-h': `${studioRoom.strip}px`, '--studio-sheet-h': `${studioRoom.sheet}px` } : {}),
+      } : undefined}>
       {slots?.top}
       {/* Top border row: logo + company name + day $/% change — sits above the
           timeframe/meta row so a long company name never pushes the session
@@ -1725,7 +1739,7 @@ function ChartPane({
           headerCustomStats={shownCustomStats}
           onHeaderCustomStats={shownCustomStats ? onHeaderCustomStats : null}
           studioDockHost={studioDockHost}
-          onStudioDockChange={setStudioOpen}
+          onStudioDockChange={onStudioDockChange}
           tf={effectiveTf}
           /* The old drawing-toolbar compare entry is retired — comparisons are
              managed by the /charts Tools → Compare Symbols panel now (rendering via
