@@ -103,7 +103,8 @@ def plan_symbol(sym: str, *, events=None, rows_planner=None, today: Optional[dat
                           **{k: r.get(k) for k in ("status", "rev", "rescale", "rows", "judged", "rows_scaled",
                                                    "by_factor", "by_judge", "unjudged", "ambiguous", "ambiguous_sample",
                                                    "small_factor", "adj_events", "adj_basis", "digest", "error",
-                                                   "by_context", "band_downgraded", "band_lone_loose")}}
+                                                   "by_context", "band_downgraded", "band_lone_loose",
+                                                   "zero_volume_carried")}}
         out["tfs"][tf]["spans"] = len(r.get("rescale") or ())
     return out
 
