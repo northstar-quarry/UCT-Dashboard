@@ -307,18 +307,29 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
     if zero_volume is None:
         zero_volume = set() if stored is not None else _zero_volume_keys(tk, tf)
     if zero_volume:
+        # (review of #3553, Z1) a carry takes a factor only from a row with NO split event between their sessions (the
+        # same candidate set): a leading pre-split carry never takes the post-split row's factor, and a carry never takes
+        # a factor across an ex-date from behind either. Otherwise it stays unresolved and the series refuses.
+        def _iso(k):
+            return datetime.fromordinal(v_s[k]).date().isoformat()
+
+        def _same_era(a, b):
+            return candidates(_iso(a), events) == candidates(_iso(b), events)
+
         pending = []
-        prev_f = None
+        prev_k = None
         for k in range(n):
             how = v_how[k]
             if how in (86, 66, 67, 91):
-                prev_f = v_f[k]
                 for j in pending:                     # carries with nothing before them take the first factor after
-                    v_how[j], v_f[j] = 91, prev_f
+                    if _same_era(j, k):
+                        v_how[j], v_f[j] = 91, v_f[k]
                 pending = []
+                prev_k = k
             elif how in (85, 88) and v_novend[k] and v_ts[k] in zero_volume:
-                if prev_f is not None:
-                    v_how[k], v_f[k] = 91, prev_f
+                if prev_k is not None:
+                    if _same_era(prev_k, k):
+                        v_how[k], v_f[k] = 91, v_f[prev_k]
                 else:
                     pending.append(k)
         out["zero_volume_carried"] = sum(1 for h in v_how if h == 91)

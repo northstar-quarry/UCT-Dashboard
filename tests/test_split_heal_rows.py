@@ -488,3 +488,39 @@ def test_Z_the_driver_reports_the_carried_count(store, monkeypatch):
     monkeypatch.setattr(shr, "_default_take", lambda: None)
     out = drv.plan_symbol("ZV6", events=[(days[8].isoformat(), 8.0)])
     assert out["tfs"]["5"]["zero_volume_carried"] == 1 and out["tfs"]["5"]["status"] == "ok"
+
+
+
+def test_Z1_leading_pre_split_carries_never_take_the_post_split_factor(store):
+    """(review of #3553, Z1) v=0 carries at the very start, BEFORE the first split, whose first resolved row comes
+    AFTER that split's session (another era, another factor): carrying it would leave them on the wrong basis beside
+    healed rows. They stay unresolved: refused. (Only rows before the LAST split are judged, so two splits.)"""
+    days = _sessions(14)
+    truth = _truth(random.Random(29), _grid("5", days))
+    ex1, ex2 = days[5].isoformat(), days[10].isoformat()
+    era = lambda d: 0.1 if d < ex1 else (0.5 if d < ex2 else 1.0)
+    stored = [_scaled(b, era(_day(b["t"]))) for b in truth]
+    zv = {b["t"] for b in truth if _day(b["t"]) < ex1}                  # the whole first era: v=0 carries
+    stored = [dict(b, v=0) if b["t"] in zv else b for b in stored]
+    bs.put_bars("ZL1", "5", stored)
+    band = {d: v for d, v in _daily_band(truth).items() if d >= ex1}      # no band for the carries' sessions
+    p = _plan("ZL1", "5", [(ex1, 0.2), (ex2, 0.5)], truth, drop=zv, daily=band)
+    assert p["status"] == "unjudged" and p["rescale"] == [] and not p.get("zero_volume_carried")
+
+
+def test_Z1_a_carry_never_takes_a_factor_across_an_ex_date_from_behind(store):
+    """Two splits: a v=0 carry in the second era whose nearest resolved row before it sits in the first era."""
+    days = _sessions(14)
+    truth = _truth(random.Random(31), _grid("5", days))
+    ex1, ex2 = days[5].isoformat(), days[10].isoformat()
+    era = lambda d: 0.1 if d < ex1 else (0.5 if d < ex2 else 1.0)
+    stored = [_scaled(b, era(_day(b["t"]))) for b in truth]
+    mid = [b["t"] for b in truth if ex1 <= _day(b["t"]) < ex2]
+    zv = set(mid)                                                        # the whole middle era: v=0 carries
+    stored = [dict(b, v=0) if b["t"] in zv else b for b in stored]
+    bs.put_bars("ZL2", "5", stored)
+    band = {d: v for d, v in _daily_band(truth).items() if not (ex1 <= d < ex2)}
+    # the vendor holds only the first era: the middle era's nearest resolved row before it is era 1 (x0.1)
+    p = _plan("ZL2", "5", [(ex1, 0.2), (ex2, 0.5)], truth, drop=zv | {b["t"] for b in truth if _day(b["t"]) >= ex2},
+              daily=band)
+    assert p["status"] != "ok" and p["rescale"] == []
