@@ -82,17 +82,50 @@ export function studyTokens(host) {
 }
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const DAY_MS = 86400000
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/
+const dayMs = (iso) => { const m = ISO_DAY.exec(iso); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null }
 
-/** The context sections with every study token redacted (strings) or dropped (array items equal to one). Pure. */
+/**
+ * Every TEXT form a context builder emits for a study day (AUDIT-1 R-b): the ISO day (also as the head of an ISO date-time,
+ * "2004-05-10T00:00:00.000Z" — Date#toISOString), its epoch seconds and epoch milliseconds written out, and the words
+ * dateWords.dayWord / Intl write ("Mon, May 10, 2004", "May 10, 2004", and the same-year "Mon, May 10" / "May 10").
+ */
+export function dateTextForms(iso) {
+  const ms = dayMs(iso)
+  if (ms == null) return []
+  const d = new Date(ms)
+  const f = (o) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...o }).format(d)
+  return [iso, String(ms), String(ms / 1000),
+    f({ weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }), f({ month: 'short', day: 'numeric', year: 'numeric' }),
+    f({ weekday: 'short', month: 'short', day: 'numeric' }), f({ month: 'short', day: 'numeric' }), f({ month: 'long', day: 'numeric', year: 'numeric' })]
+}
+
+/** The context sections with every study value redacted. Pure. Applied alike to VALUES and to object KEYS (R-a):
+ *  a string has each token replaced by STUDY_MARK; a NUMBER that is an epoch second or millisecond inside a study day is
+ *  replaced by STUDY_MARK; an array item that IS a token is dropped; an object entry whose KEY holds a token is dropped. */
 export function redactStudyContext(sections, host) {
   const tokens = studyTokens(host)
   if (!tokens.size) return sections
-  const re = new RegExp(`(?<![A-Za-z0-9.-])(?:${[...tokens].sort((a, b) => b.length - a.length).map(esc).join('|')})(?![A-Za-z0-9-])`, 'g')
-  const isTok = (v) => typeof v === 'string' && tokens.has(up(v))
+  const days = [...tokens].map(dayMs).filter(ms => ms != null)
+  const words = [...tokens].flatMap(t => (dayMs(t) != null ? dateTextForms(t) : [t]))
+  const iso = new Set([...tokens].filter(t => dayMs(t) != null))
+  const alt = [...new Set(words)].sort((x, y) => y.length - x.length)
+    .map(w => (iso.has(w) ? `${esc(w)}(?:T[0-9:.]+(?:Z|[+-]\\d{2}:?\\d{2})?)?` : esc(w))).join('|')
+  const re = new RegExp(`(?<![A-Za-z0-9.-])(?:${alt})(?![A-Za-z0-9-])`, 'g')
+  const hits = (str) => { re.lastIndex = 0; const h = re.test(str); re.lastIndex = 0; return h }
+  // an epoch second or millisecond anywhere inside a study day (a bar time is that day's UTC midnight, or later that day)
+  const epoch = (n) => Number.isFinite(n) && days.some(ms => (n >= ms && n < ms + DAY_MS) || (n >= ms / 1000 && n < (ms + DAY_MS) / 1000))
+  // an array ITEM that is nothing but a study value is dropped (a ticker list); a longer string keeps its words, redacted
+  const isTok = (v) => (typeof v === 'string' && (tokens.has(up(v)) || (hits(v) && !v.replace(re, '').trim()))) || (typeof v === 'number' && epoch(v))
+  // a KEY holding a study value anywhere drops its whole entry (a section keyed by a symbol or a date)
+  const keyTok = (k) => tokens.has(up(k)) || hits(k)
   const walk = (v) => {
     if (typeof v === 'string') return v.replace(re, STUDY_MARK)
+    if (typeof v === 'number') return epoch(v) ? STUDY_MARK : v
+    if (v instanceof Date) return epoch(v.getTime()) ? STUDY_MARK : v
     if (Array.isArray(v)) return v.filter(x => !isTok(x)).map(walk)
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k]) => !keyTok(k)).map(([k, x]) => [k, walk(x)]))
     return v
   }
   return walk(sections)

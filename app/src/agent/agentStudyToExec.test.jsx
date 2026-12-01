@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
-import { allCapabilityNames, getCapability, getOutputSource, manifestFor } from './capabilities'
+import { allCapabilityNames, getCapability, getOutputSource, manifestFor, registerContextProvider } from './capabilities'
 import { MIXED_NEEDS_APPROVAL } from './useAgent'
 import { offeredInV2, v1OnlyProblem, V1_ONLY_STEP } from './steps'
 import { duplicatesIn } from './chartRail'
@@ -362,6 +362,21 @@ const STUDY_VALUES = /ZQ[MNOX]|2004-05-10|2006-06-13/      // E1's dates + symbo
 describe('Q1 ISOLATION: study-fed writes are LOCAL-ONLY to the model (provenance-tagged, redacted from model-bound context)', () => {
   beforeEach(async () => { await loadConfig(ARMED) })
   it('E1 + E2 applied, then a new turn: NO study-derived symbol or date in ANY outgoing model request; a non-study chart\'s symbol IS there', async () => {
+    // R-a / R-b: a context section that writes each chart's view date in EVERY form a builder emits (ISO day, ISO date-time,
+    // epoch ms / s as numbers and as text, Intl words) and is KEYED by symbol and by date — so the probe can see a leak in any
+    // of them. Its control: the NON-study chart's symbol and date, in every one of those forms, must still reach the model.
+    const offProbe = registerContextProvider({ key: 'zzDateForms', build: (host) => {
+      const cs = host.charts.list()
+      const forms = (ms) => ({ ms, sec: ms / 1000, msText: String(ms), secText: String(ms / 1000), isoTime: new Date(ms + 34200000).toISOString(),
+        dateObj: new Date(ms), words: new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(ms)) })
+      return {
+        charts: cs.map(c => ({ ref: c.ref, ...forms(c.view.rightMs) })),
+        bySymbol: Object.fromEntries(cs.map(c => [c.symbol, c.ref])),
+        byDate: Object.fromEntries(cs.map(c => [new Date(c.view.rightMs).toISOString().slice(0, 10), c.ref])),
+        byEpoch: Object.fromEntries(cs.map(c => [String(c.view.rightMs), c.ref])),
+      }
+    } })
+    try {
     const m = mount({ charts: 1 })                                 // c1: a NON-study chart on ZQZ (the control)
     envelopes.push(apply(b => [
       studyOp(b, 'drops', 'drops', { symbol: 'ZQX', last: 5 }),
@@ -388,12 +403,29 @@ describe('Q1 ISOLATION: study-fed writes are LOCAL-ONLY to the model (provenance
     for (const b of sent) expect(b, 'a study-derived value in a model request').not.toMatch(STUDY_VALUES)
     expect(sent.join('\n'), 'control: the NON-study chart\'s symbol reaches the model (the probe can fail)').toContain('"ZQZ"')
     expect(sent.join('\n')).toContain(STUDY_MARK)               // the tagged charts are there, as charts, without their values
+    // R-b: every text and number form of every study date the writes used is absent; the control date's forms are present
+    const all = sent.join('\n')
+    const numRe = (n) => new RegExp(`(?<![0-9])${n}(?![0-9])`)
+    for (const d of ['2004-05-10', '2006-06-13']) {
+      const ms = Date.parse(`${d}T00:00:00Z`)
+      for (const f of [ms, ms / 1000, ms + 34200000, (ms + 34200000) / 1000]) expect(all, `epoch ${f} of ${d} (number or text)`).not.toMatch(numRe(f))
+      expect(all).not.toContain(new Date(ms + 34200000).toISOString())
+      expect(all).not.toContain(new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(ms)))
+      expect(all).not.toContain(`"${d}"`)                                       // R-a: never a key (nor a value)
+    }
+    expect(all).not.toMatch(/"ZQX":/)                                         // R-a: a section keyed by a study symbol
+    for (const f of [LAST_MS, LAST_MS / 1000]) expect(all, `control epoch ${f}`).toMatch(numRe(f))
+    expect(all).toContain(`"${String(LAST_MS)}"`)
+    expect(all).toContain(new Date(LAST_MS + 34200000).toISOString())
+    expect(all).toContain('"2026-11-27":')
+    expect(all).toContain('"ZQZ":')
     // every record of a study-fed write is LOCAL (the server's history door never replays it to a model)
     const writes = records.filter(r => ['applied', 'applied-unsaved', 'failed', 'save-late'].includes(r.outcomeData?.kind))
     expect(writes).toHaveLength(2)
     for (const r of writes) expect(r.outcomeData.local, r.outcome).toBe(true)
     // and the records that are NOT local name no study value
     for (const r of records.filter(x => x.outcomeData?.local !== true)) expect(String(r.outcome)).not.toMatch(STUDY_VALUES)
+    } finally { offProbe() }
   }, 40000)
 
   it('control: a NON-study write (literal tickers) is neither tagged nor local', async () => {
