@@ -48,6 +48,32 @@ def test_each_epoch_gets_its_seed_once_and_a_new_epoch_rebuilds_it(seeded):
     assert set(bls._seed1) <= {"HOT1", "AAPL", "TOP1", "TOP2"} and len(bls._seed1) == len(set(bls._seed1))
 
 
+def test_a_restarted_leader_seeds_at_once_from_the_persisted_members_without_waiting_for_a_new_epoch(seeded, tmp_path):
+    """Production 2026-12-01 18:03:44Z: bars-api restarted (no deploy); the restored epoch was unchanged and the seed was
+    rebuilt 24 s later (built_at 18:04:08Z, same epoch 1796082138048). Held here: a restart (the seed's memory gone, the
+    checkpoint's epoch restored, the members only on disk) seeds on the FIRST look once the stream and 1m are alive;
+    a second look in the same epoch adds nothing; a new epoch right after queues no name twice."""
+    bls.set_member_seed(["MEM1", "MEM2"], source="web")
+    _push(m1=[], wm=M(10, 4) * 1000)
+    assert bls.seed1_step()["seeded"] >= 2
+    # the restart: this process' seed state is gone, the epoch comes back from the checkpoint, the list from disk
+    with bls._lock:
+        for s in bls._seed1:
+            bls._queued1.discard(s)
+        bls._seed1.clear()
+    bls._seed1_meta.update(epoch=None, built_at=None, size=0, by_source={}, members=[], taken=0)
+    assert bls._state["epoch_ms"] == E1 and bls.stream_alive() and bls.m1_alive()
+    out = bls.seed1_step()
+    assert out is not None and bls._seed1_meta["epoch"] == E1           # no new epoch needed
+    assert bls._seed1[:2] == ["MEM1", "MEM2"] and bls._seed1_meta["by_source"]["members"] == 2
+    assert bls.seed1_step() is None                                     # idempotent in the epoch
+    bls.set_member_seed(["MEM2", "MEM1"], source="web")                 # the web's next push lands right after
+    assert bls._seed1.count("MEM1") == 1 and bls._seed1.count("MEM2") == 1
+    _push(m1=[], wm=M(10, 5) * 1000, epoch=E2, seq=1)                    # an epoch change right after
+    bls.seed1_step()
+    assert len(bls._seed1) == len(set(bls._seed1)) and bls._seed1.count("MEM1") == 1
+
+
 def test_a_member_urgent_repair_always_goes_before_the_seed_and_the_seed_is_paced(seeded, monkeypatch):
     _push(m1=[], wm=M(10, 4) * 1000)
     bls.seed1_step()
@@ -116,43 +142,136 @@ def test_the_route_and_the_leader_handler_take_the_member_list(monkeypatch):
         srv.shutdown()
 
 
-def test_the_web_push_is_gated_throttled_and_sends_members_first(monkeypatch):
-    push._reset_for_tests()
-    sent = []
-    monkeypatch.setattr(push, "_post", lambda syms: (sent.append(syms), push._busy.release()))
-    monkeypatch.delenv("BARS_M1_SEED_PUSH", raising=False)
-    monkeypatch.setenv("BARS_ORIGIN_URL", "http://bars.invalid")
-    assert push.maybe_push(["WL1"], ["X"]) is False             # gated off by default
-    monkeypatch.setenv("BARS_M1_SEED_PUSH", "1")
+def _sync_thread(monkeypatch):
     import threading as _t
     monkeypatch.setattr(_t, "Thread", lambda target, args, **k: type("T", (), {"start": lambda self: target(*args)})())
-    assert push.maybe_push(["wl1", "WL2"], ["X", "WL1"], now=1000.0) is True
-    assert sent == [["WL1", "WL2", "X"]]
+
+
+def test_the_web_push_is_gated_throttled_and_keeps_the_given_order(monkeypatch):
+    push._reset_for_tests()
+    sent = []
+    monkeypatch.setattr(push, "_post", lambda syms, source: (sent.append((syms, source)), push._busy.release()))
+    monkeypatch.delenv("BARS_M1_SEED_PUSH", raising=False)
+    monkeypatch.setenv("BARS_ORIGIN_URL", "http://bars.invalid")
+    assert push.maybe_push(["WL1"]) is False                    # gated off by default
+    monkeypatch.setenv("BARS_M1_SEED_PUSH", "1")
+    _sync_thread(monkeypatch)
+    assert push.maybe_push(["wl2", "WL1", "WL2", "X"], now=1000.0) is True
+    assert sent == [(["WL2", "WL1", "X"], "web")]             # the relevance order is kept, never re-sorted
     assert push.maybe_push(["WL1"], now=1000.0 + push.PUSH_EVERY_S - 1) is False   # throttled
     assert push.maybe_push(["WL1"], now=1000.0 + push.PUSH_EVERY_S + 1) is True
     push._reset_for_tests()
 
 
+def test_refused_names_never_take_a_place_under_the_cap_and_the_cap_is_bars_apis(monkeypatch):
+    push._reset_for_tests()
+    sent = []
+    monkeypatch.setattr(push, "_post", lambda syms, source: (sent.append(syms), push._busy.release()))
+    monkeypatch.setenv("BARS_M1_SEED_PUSH", "1")
+    monkeypatch.setenv("BARS_ORIGIN_URL", "http://bars.invalid")
+    monkeypatch.setattr(push, "MAX_SYMBOLS", 3)
+    _sync_thread(monkeypatch)
+    push.maybe_push(["BAD SYM", "A", "$X", "B", "WAYTOOLONGNAME1", "C", "D"], now=1.0)
+    assert sent == [["A", "B", "C"]] and push.status()["dropped_invalid"] == 3
+    assert push.status()["sent"] == 3
+    import importlib
+    monkeypatch.undo()
+    assert importlib.reload(push).MAX_SYMBOLS == bls.SEED1_MAX
+    push._reset_for_tests()
 
-def test_the_web_loop_starts_only_when_armed_and_pushes_the_members(monkeypatch):
+
+def test_the_valid_rule_is_bars_apis_own(monkeypatch):
+    names = ["A", "BRK.B", "BF-B", "X/Y", "bad sym", "$X", "TOOLONGNAME12X", ""]
+    assert [n for n in names if push._valid(n.upper())] == [n.upper() for n in bls._clean_syms(names)]
+
+
+def _auth(tmp_path, monkeypatch, watch, tags, prebuilt=()):
+    import sqlite3
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    c = sqlite3.connect(str(tmp_path / "auth.db"))
+    c.executescript("CREATE TABLE watchlists (id TEXT, user_id TEXT, is_prebuilt INTEGER, is_flagged_list INTEGER);"
+                    "CREATE TABLE watchlist_items (watchlist_id TEXT, sym TEXT);"
+                    "CREATE TABLE ticker_tags (id TEXT, user_id TEXT, sym TEXT, color TEXT);")
+    for uid, syms in watch.items():
+        c.execute("INSERT INTO watchlists VALUES (?, ?, 0, 0)", ("w" + uid, uid))
+        c.executemany("INSERT INTO watchlist_items VALUES (?, ?)", [("w" + uid, s) for s in syms])
+    c.execute("INSERT INTO watchlists VALUES ('pre', 'house', 1, 0)")
+    c.executemany("INSERT INTO watchlist_items VALUES ('pre', ?)", [(s,) for s in prebuilt])
+    for i, (uid, s) in enumerate(tags):
+        c.execute("INSERT INTO ticker_tags VALUES (?, ?, ?, 'red')", (str(i), uid, s))
+    c.commit()
+    c.close()
+
+
+def test_most_followed_first_then_most_tagged_then_the_symbol(tmp_path, monkeypatch):
+    push._reset_for_tests()
+    _auth(tmp_path, monkeypatch, watch={"u1": ["ZZZ", "MID", "aaa"], "u2": ["ZZZ", "MID"], "u3": ["ZZZ"]},
+          tags=[("u1", "TAGD"), ("u2", "TAGD"), ("u1", "AAA"), ("u3", "AAT")], prebuilt=["PRE1", "ZZZ"])
+    got = push.relevance_order(["aaa", "PRE1", "MID", "ZZZ", "TAGD", "AAT", "NONE"])
+    # 3, 2, 1 follower, then 0 followers by MEMBERS tagging (2 before 1), then by name; a prebuilt list counts nobody
+    assert got == ["ZZZ", "MID", "AAA", "TAGD", "AAT", "NONE", "PRE1"]
+    assert push.status()["order_fallback"] == 0
+
+
+def test_unreadable_counts_fall_back_to_the_symbol_logged_and_counted(tmp_path, monkeypatch, caplog):
+    import logging
+    push._reset_for_tests()
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "nowhere"))
+    with caplog.at_level(logging.WARNING):
+        assert push.relevance_order(["B", "A"]) == ["A", "B"]
+    assert push.status()["order_fallback"] == 2 and "unreadable" in caplog.text
+    push._reset_for_tests()
+
+
+def test_the_web_loop_pushes_member_list_in_relevance_order_labelled_web(monkeypatch):
     push._reset_for_tests()
     monkeypatch.delenv("BARS_M1_SEED_PUSH", raising=False)
     assert push.start_web_loop() is False
-    from api.services import bars_prewarm
-    monkeypatch.setattr(bars_prewarm, "_collect_watchlist_and_tag_tickers", lambda: {"WLB", "WLA"})
+    from api.services import member_list
+    monkeypatch.setattr(member_list, "member_symbols", lambda: {"WLB", "WLA", "WLC"})
+    monkeypatch.setattr(push, "relevance_order", lambda syms: sorted(syms, reverse=True))
     got = []
-    monkeypatch.setattr(push, "maybe_push", lambda first, rest=(), now=None: got.append(list(first)))
+    monkeypatch.setattr(push, "maybe_push", lambda ordered, now=None, source="?": got.append((list(ordered), source)))
     monkeypatch.setattr(push.time, "sleep", lambda s: (_ for _ in ()).throw(SystemExit))
     import pytest as _pt
     with _pt.raises(SystemExit):
         push._web_loop()
-    assert got == [["WLA", "WLB"]]
+    assert got == [(["WLC", "WLB", "WLA"], "web")]
     import pathlib
-    main_src = (pathlib.Path(__file__).resolve().parent.parent / "api" / "main.py").read_text(encoding="utf-8")
+    root = pathlib.Path(__file__).resolve().parent.parent
+    main_src = (root / "api" / "main.py").read_text(encoding="utf-8")
     assert "bars_m1_seed_push.start_web_loop()" in main_src          # the web tier starts it (its auth.db is live)
     assert 'jobs_split.leader_runs("m1_seed_push")' in main_src       # ... on the leader unless moved to the jobs process
     from api.services import jobs_split
     assert jobs_split.MOVABLE["m1_seed_push"][0] == "api.services.bars_m1_seed_push:start_web_loop"
+
+
+def test_one_pusher_the_prewarm_no_longer_pushes_its_own_list():
+    import pathlib
+    src = (pathlib.Path(__file__).resolve().parent.parent / "api" / "services" / "bars_prewarm.py").read_text(
+        encoding="utf-8")
+    assert "maybe_push(" not in src
+
+
+def test_the_post_carries_the_source_it_is_given(monkeypatch):
+    push._reset_for_tests()
+    seen = []
+
+    class _R:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"{}"
+    monkeypatch.setattr(push.urllib.request, "urlopen", lambda req, timeout: (seen.append(req.data), _R())[1])
+    monkeypatch.setenv("BARS_ORIGIN_URL", "http://bars.invalid")
+    push._busy.acquire()
+    push._post(["A"], "web")
+    assert json.loads(seen[0]) == {"symbols": ["A"], "source": "web"}
+    push._reset_for_tests()
 
 
 
