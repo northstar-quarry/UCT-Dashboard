@@ -226,6 +226,9 @@ ACT_PASSES = [
     # options flow, all linked) the hand-click scoreboard on it, one run and ABBA
     ("score-owner", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--one-run=B", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1"], 13, 0, True),
     ("score-owner-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1"], 13, 0, True),
+    # (2026-12-01) the same with NO list pressed first: who takes the arrows when no list is active (the Themes steal,
+    # fix/arrows-active-list); the walk is graded as ever (the symbol changes on every linked chart)
+    ("score-owner-noarm-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1"], 13, 0, True),
     # (2026-12-01, the lead: A/B on one machine) the same sweep, ABBA in one job: base and build interleaved on the same runner
     ("score-m9h-ab", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1"], 13, 0, True),
     # (2026-12-01, step 5.1) arrow flips on the scoreboard board with Chromium traces + invalidation tracking: who forces layout in the key task
