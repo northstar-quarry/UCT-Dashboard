@@ -259,6 +259,10 @@ export const DEEPEN_IDLE_TIMEOUT_MS = 1000
  *  answer's older window) is owed: it runs the moment a subscriber is shown (the flip), or, while none is, once the page
  *  has been quiet this long and then idle, as ONE older window (the byte cap), never the lake's whole depth. */
 export const HIDDEN_DEPTH_QUIET_MS = 1500
+/** ⭐ (2026-12-01, the 1W press: W/M bars-history reads (bars=4000, 0.3-1.5 s each) for 8 other watchlist names started in
+ *  the first second, beside the pressed symbol's own) A LIST'S DEEP READ (deepPrime at `grid` / `background`) WAITS while
+ *  a SHOWN chart's first answer is out, at most this long. */
+export const LIST_DEEP_YIELD_MAX_MS = 1500
 function _inputPending() {
   try { return !!globalThis.navigator?.scheduling?.isInputPending?.() } catch { return false }
 }
@@ -468,6 +472,7 @@ export function createNetwork({
       }
     }
     for (const cb of [...(answerSubs.get(r.key) || [])]) { try { cb() } catch { /* ignore */ } }
+    _tellFirstAnswer()
   }
 
   function _rec(key) {
@@ -1675,6 +1680,20 @@ export function createNetwork({
 
   // ── (2026-12-01) THE DEPTH OF A KEY ONLY HIDDEN PANES SHOW: owed until one is shown, or the page is quiet (one window) ──
   const _hiddenOnly = (r) => r.refs > 0 && (r.hiddenRefs || 0) >= r.refs
+  // (the list's deep reads yield) a shown chart whose first answer is still out
+  const _shownFirstOut = () => { for (const r of keys.values()) if (r.refs > 0 && !r.answered && !_hiddenOnly(r)) return true; return false }
+  const firstAnswerWaiters = new Set()
+  const _tellFirstAnswer = () => { if (!firstAnswerWaiters.size || _shownFirstOut()) return; for (const cb of [...firstAnswerWaiters]) { try { cb() } catch { /* ignore */ } } }
+  /** Resolves when no shown chart's first answer is out, or after `ms`. */
+  function _afterShownFirst(ms) {
+    if (!_shownFirstOut()) return Promise.resolve()
+    return new Promise((resolve) => {
+      let t = null
+      const done = () => { firstAnswerWaiters.delete(done); if (t != null) clearTimer(t); t = null; resolve() }
+      firstAnswerWaiters.add(done)
+      t = setTimer(done, Math.max(0, ms))
+    })
+  }
   function _owe(r, what) {
     if (!r.owed) r.owed = new Set()
     r.owed.add(what)
@@ -1782,6 +1801,7 @@ export function createNetwork({
       if (f && !((registry.refs?.(key) ?? 0) > 0)) { if (f.timer != null) clearTimer(f.timer); fillRounds.delete(key) }
       const spent = _exhausted(r)
       keys.delete(key)
+      _tellFirstAnswer()   // a shown chart that left waits no longer
       _noteBudget(key, spent, false)
     },
     setPriority(key, priority) { const r = keys.get(key); if (r) r.priority = priority },
@@ -2135,7 +2155,11 @@ export function createNetwork({
       const have = _primed(url)
       if (have) { attach(held); return have.then(() => true, () => false) }
       const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
-      const p = Promise.resolve().then(() => request(url, { priority, ...(signal && ac ? { signal: ac.signal } : {}) }))
+      // ⭐ (2026-12-01) a LIST's deep read waits while a shown chart's first answer is out (LIST_DEEP_YIELD_MAX_MS at most);
+      // the shown chart's own (visible / urgent) and a display that waits on the join (`want`) never wait
+      const yieldFirst = (priority === 'grid' || priority === 'background') && !want
+      const p = (yieldFirst ? _afterShownFirst(LIST_DEEP_YIELD_MAX_MS) : Promise.resolve())
+        .then(() => { if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' }); return request(url, { priority, ...(signal && ac ? { signal: ac.signal } : {}) }) })
       const entry = { p, at: now(), ac, holders: 0, pinned: false }
       attach(entry)
       deepPrimes.set(url, entry)
