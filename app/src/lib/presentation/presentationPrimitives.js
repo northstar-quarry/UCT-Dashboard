@@ -51,6 +51,23 @@ export const ABSENT = '—'
  *  the single-formatter rail can pin it by import rather than by grep. */
 export const LOCALE = 'en-US'
 
+// ⚡ (2026-12-01, the owner board's scoreboard 46714318726: formatTimeEt / formatDateTimeEt were the top self time of the
+// news widget inside typed and arrow presses) ONE FORMATTER PER OPTION SET, MADE ONCE. `toLocaleString` /
+// `toLocaleTimeString` build an Intl formatter on every call; by the spec they are exactly `new Intl.<Kind>Format(LOCALE,
+// options).format(value)` (a time call that already names hour and minute adds no defaults), so the text is the same
+// (presentationPrimitives.test.js "the kept formatters answer exactly the locale calls").
+const _formatters = new Map()
+function _numberFormat(key, options) {
+  let f = _formatters.get(key)
+  if (!f) { f = new Intl.NumberFormat(LOCALE, options); _formatters.set(key, f) }
+  return f
+}
+function _dateFormat(key, options) {
+  let f = _formatters.get(key)
+  if (!f) { f = new Intl.DateTimeFormat(LOCALE, options); _formatters.set(key, f) }
+  return f
+}
+
 /** The market's timezone. S11 owns the session MODEL; this is only the zone
  *  every S8 timestamp is already rendered in. */
 export const MARKET_TIME_ZONE = 'America/New_York'
@@ -79,14 +96,14 @@ export function formatNumber(value, { decimals = null, grouping = true, absent =
   if (!Number.isFinite(value)) return absent
   if (!grouping) {
     return decimals == null
-      ? Number(value).toLocaleString(LOCALE, { useGrouping: false })
+      ? _numberFormat('n:nogroup', { useGrouping: false }).format(Number(value))
       : Number(value).toFixed(decimals)
   }
-  if (decimals == null) return Number(value).toLocaleString(LOCALE)
-  return Number(value).toLocaleString(LOCALE, {
+  if (decimals == null) return _numberFormat('n:', undefined).format(Number(value))
+  return _numberFormat(`n:fixed:${decimals}`, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
-  })
+  }).format(Number(value))
 }
 
 /**
@@ -104,7 +121,7 @@ export function formatNumber(value, { decimals = null, grouping = true, absent =
  */
 export function formatNumberMax(value, { maxDecimals = 2, absent = ABSENT } = {}) {
   if (!Number.isFinite(value)) return absent
-  return Number(value).toLocaleString(LOCALE, { maximumFractionDigits: maxDecimals })
+  return _numberFormat(`n:max:${maxDecimals}`, { maximumFractionDigits: maxDecimals }).format(Number(value))
 }
 
 // --------------------------------------------------------------------------
@@ -156,7 +173,7 @@ export function formatPercent(value, { decimals = 2, signed = false, absent = AB
 export function formatPercentAsSent(value, { absent = ABSENT } = {}) {
   const n = value == null || value === '' ? NaN : Number(value)
   if (!Number.isFinite(n)) return absent
-  const body = n.toLocaleString(LOCALE, { useGrouping: false, maximumFractionDigits: 3 })
+  const body = _numberFormat('n:pct3', { useGrouping: false, maximumFractionDigits: 3 }).format(n)
   // `${-0}` is "0"; the locale formatter writes "-0". A value that rounds to zero is zero.
   return `${body === '-0' ? '0' : body}%`
 }
@@ -185,7 +202,7 @@ export function formatPercentAsSent(value, { absent = ABSENT } = {}) {
 export function formatCurrency(value, { decimals = 2, grouping = false, absent = ABSENT } = {}) {
   if (!Number.isFinite(value)) return absent
   if (!grouping) return signOutside('$', Number(value).toFixed(decimals))
-  let body = Number(value).toLocaleString(LOCALE, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+  let body = _numberFormat(`n:fixed:${decimals}`, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(Number(value))
   if (body.startsWith('-') && Number(body.slice(1).replace(/,/g, '')) === 0) body = body.slice(1)
   return signOutside('$', body)
 }
@@ -443,7 +460,7 @@ export function formatTimeEt(value, { seconds = false, zoneSuffix = null, absent
     hour12: true,
   }
   if (seconds) opts.second = '2-digit'
-  const text = d.toLocaleTimeString(LOCALE, opts)
+  const text = _dateFormat(seconds ? 'd:timeEt:s' : 'd:timeEt', opts).format(d)
   return zoneSuffix ? `${text} ${zoneSuffix}` : text
 }
 
@@ -487,11 +504,13 @@ export function formatTimeEt(value, { seconds = false, zoneSuffix = null, absent
  */
 export function formatDateTimeEt(epochSeconds, { absent = null } = {}) {
   if (!Number.isFinite(epochSeconds)) return absent
-  const text = new Date(epochSeconds * 1000).toLocaleString(LOCALE, {
+  const at = new Date(epochSeconds * 1000)
+  // (an instant past the Date range reads as the locale call wrote it; the formatter would throw)
+  const text = Number.isNaN(at.getTime()) ? 'Invalid Date' : _dateFormat('d:dateTimeEt', {
     timeZone: MARKET_TIME_ZONE,
     year: 'numeric', month: 'numeric', day: 'numeric',
     hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true,
-  })
+  }).format(at)
   return `${text} ET`
 }
 
