@@ -1,0 +1,721 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+................................sssssssssssssssssss..................... [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+................................................................FFF...F. [ 55%]
+.................FF..................................................... [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+....................................................[breadth_universe_monitor] refresh: {'nasdaq': {'universe': 'nasdaq', 'mode': 'tail', 'skipped': 'no source rows'}, 'nyse': {'universe': 'nyse', 'skipped': 'sources not served'}}
+.................... [ 71%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+..........................................sssss......................... [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+...................................................................sssss [ 88%]
+sssssss................................................................. [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+........................................................................ [ 99%]
+...........                                                              [100%]
+=================================== FAILURES ===================================
+_________ test_f1_in_the_window_the_preload_submits_one_name_at_a_time _________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x702c4dd36000>
+
+    def test_f1_in_the_window_the_preload_submits_one_name_at_a_time(monkeypatch):
+        live, peak, lock, done = [0], [0], threading.Lock(), []
+    
+        def loader(n):
+            def _l():
+                with lock:
+                    live[0] += 1
+                    peak[0] = max(peak[0], live[0])
+                time.sleep(0.15)                                 # longer than the yield: only the wait keeps them apart
+                with lock:
+                    live[0] -= 1
+                done.append(n)
+            return _l
+    
+        csg = _guard(monkeypatch, {f"import:m{i}": loader(i) for i in range(4)})
+        bp.activate()
+        assert csg.start_boot_preload() == 4
+        for _ in range(300):
+            if len(done) == 4:
+                break
+            time.sleep(0.02)
+        for t in [t for t in threading.enumerate() if t.name == "cold-preload-pacer"]:
+            t.join(5)                                            # the pacer's last yield finishes inside this test
+>       assert len(done) == 4 and peak[0] == 1                   # never two boot loads at once
+E       assert (0 == 4)
+E        +  where 0 = len([])
+
+tests/test_boot_pace.py:111: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[startup] Flow DB seeded indexes: 16,203 rows from Indexes-data.csv (1 dates)
+[warm] snapshot warm failed (non-fatal): Failed to initialize Massive client: MASSIVE_API_KEY not set in environment
+[warm] dashboard cache warmed: movers
+[warm] dashboard cache warmed: news
+[warm] dashboard cache warmed: theme-performance
+[warm] dashboard cache warmed: leadership
+[warm] dashboard cache warmed: breadth
+[warm] dashboard cache warmed: earnings
+----------------------------- Captured stderr call -----------------------------
+2026-12-01 04:30:07,686 INFO api.services.cot_service: COT: downloading 2018 data (https://www.cftc.gov/files/dea/history/deacot2018.zip)...
+2026-12-01 04:30:07,815 WARNING api.services.bars_sqlite: [sqlite] T1: deleted 51 non-trading-day daily row(s): [20203052, 20203002, 20202952, 20202902, 20202852]
+2026-12-01 04:30:07,830 WARNING api.services.bars_sqlite: [sqlite] off-calendar daily purge T1 failed (non-fatal): no such table: ohlcv
+2026-12-01 04:30:08,050 WARNING api.services.bars_sqlite: [sqlite] weekly key purge failed (non-fatal): Cannot operate on a closed database.
+2026-12-01 04:30:08,051 WARNING api.services.bars_sqlite: [sqlite] off-session purge failed (non-fatal): no such table: ohlcv
+2026-12-01 04:30:08,902 INFO api.services.cot_service: COT: 2018 — 3038 records parsed
+2026-12-01 04:30:10,903 INFO api.services.cot_service: COT: downloading 2019 data (https://www.cftc.gov/files/dea/history/deacot2019.zip)...
+2026-12-01 04:30:11,352 INFO api.services.cot_service: COT: 2019 — 3058 records parsed
+------------------------------ Captured log call -------------------------------
+INFO     api.services.cot_service:cot_service.py:418 COT: downloading 2018 data (https://www.cftc.gov/files/dea/history/deacot2018.zip)...
+WARNING  api.services.bars_sqlite:bars_sqlite.py:2698 [sqlite] T1: deleted 51 non-trading-day daily row(s): [20203052, 20203002, 20202952, 20202902, 20202852]
+WARNING  api.services.bars_sqlite:bars_sqlite.py:2426 [sqlite] off-calendar daily purge T1 failed (non-fatal): no such table: ohlcv
+WARNING  api.services.bars_sqlite:bars_sqlite.py:2765 [sqlite] weekly key purge failed (non-fatal): Cannot operate on a closed database.
+WARNING  api.services.bars_sqlite:bars_sqlite.py:2769 [sqlite] off-session purge failed (non-fatal): no such table: ohlcv
+INFO     api.services.cot_service:cot_service.py:513 COT: 2018 — 3038 records parsed
+INFO     api.services.cot_service:cot_service.py:418 COT: downloading 2019 data (https://www.cftc.gov/files/dea/history/deacot2019.zip)...
+INFO     api.services.cot_service:cot_service.py:513 COT: 2019 — 3058 records parsed
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-01 04:30:13,354 INFO api.services.cot_service: COT: downloading 2020 data (https://www.cftc.gov/files/dea/history/deacot2020.zip)...
+2026-12-01 04:30:14,020 INFO api.services.cot_service: COT: 2020 — 3060 records parsed
+___ test_f1_f2_a_request_load_runs_unpaced_while_a_paced_item_holds_the_slot ___
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x702c61529f70>
+
+    def test_f1_f2_a_request_load_runs_unpaced_while_a_paced_item_holds_the_slot(monkeypatch):
+        csg = _guard(monkeypatch, {"import:wanted": lambda: "ready"})
+        bp.activate()
+        with bp.pace("a long boot warmer"):                      # the slot is held
+>           fut = csg._ensure_submitted("import:wanted")         # a request's own load
+
+tests/test_boot_pace.py:118: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+api/services/discord_render/cold_start_guard.py:98: in _ensure_submitted
+    fut = _executor.submit(_run_one, name, loader)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <concurrent.futures.thread.ThreadPoolExecutor object at 0x702c4e152090>
+fn = <function _run_one at 0x702be4e0a5c0>
+args = ('import:wanted', <function test_f1_f2_a_request_load_runs_unpaced_while_a_paced_item_holds_the_slot.<locals>.<lambda> at 0x702bc8fcd8a0>)
+kwargs = {}
+
+    def submit(self, fn, /, *args, **kwargs):
+        with self._shutdown_lock, _global_shutdown_lock:
+            if self._broken:
+                raise BrokenThreadPool(self._broken)
+    
+            if self._shutdown:
+>               raise RuntimeError('cannot schedule new futures after shutdown')
+E               RuntimeError: cannot schedule new futures after shutdown
+
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py:171: RuntimeError
+________ test_outside_the_window_the_preload_submits_everything_at_once ________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x702c5291de80>
+
+    def test_outside_the_window_the_preload_submits_everything_at_once(monkeypatch):
+        csg = _guard(monkeypatch, {"import:a": lambda: 1, "import:b": lambda: 2})
+>       assert csg.start_boot_preload() == 2
+
+tests/test_boot_pace.py:124: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+api/services/discord_render/cold_start_guard.py:141: in start_boot_preload
+    if _ensure_submitted(name) is not None:
+api/services/discord_render/cold_start_guard.py:98: in _ensure_submitted
+    fut = _executor.submit(_run_one, name, loader)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <concurrent.futures.thread.ThreadPoolExecutor object at 0x702c4e152090>
+fn = <function _run_one at 0x702be4e0a5c0>
+args = ('import:a', <function test_outside_the_window_the_preload_submits_everything_at_once.<locals>.<lambda> at 0x702bc8fcc900>)
+kwargs = {}
+
+    def submit(self, fn, /, *args, **kwargs):
+        with self._shutdown_lock, _global_shutdown_lock:
+            if self._broken:
+                raise BrokenThreadPool(self._broken)
+    
+            if self._shutdown:
+>               raise RuntimeError('cannot schedule new futures after shutdown')
+E               RuntimeError: cannot schedule new futures after shutdown
+
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py:171: RuntimeError
+________ test_f1_the_preload_waits_its_turn_behind_another_boot_warmer _________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x702c4dd34e60>
+
+    def test_f1_the_preload_waits_its_turn_behind_another_boot_warmer(monkeypatch):
+        submitted = []
+        csg = _guard(monkeypatch, {"import:x": lambda: submitted.append("x")})
+        bp.activate()
+        holder_in, release = threading.Event(), threading.Event()
+    
+        def other_warmer():
+            with bp.pace("dashboard-warm movers"):
+                holder_in.set()
+                release.wait(5)
+    
+        t = threading.Thread(target=other_warmer)
+        t.start()
+        holder_in.wait(2)
+        csg.start_boot_preload()
+        time.sleep(0.3)
+        assert submitted == [] and "import:x" not in csg._futures   # not submitted while the other warmer runs
+        release.set()
+        t.join(5)
+        for p in [p for p in threading.enumerate() if p.name == "cold-preload-pacer"]:
+            p.join(5)
+>       assert submitted == ["x"]
+E       AssertionError: assert [] == ['x']
+E         
+E         Right contains one more item: 'x'
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     'x',
+E         - ]
+
+tests/test_boot_pace.py:211: AssertionError
+_______ test_generic_pool_work_names_the_job_a_nameless_pool_is_running ________
+
+    def test_generic_pool_work_names_the_job_a_nameless_pool_is_running():
+        """A ThreadPoolExecutor with no thread_name_prefix shows up as `ThreadPoolExecutor`;
+        the probe must say what job it runs (outermost own-code frame) and where it is."""
+        import sys
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        from api.services import boot_probe as bp
+        from api.services import cache as own_module   # any module under api/: its file path is ours
+    
+        gate = threading.Event()
+        started = threading.Event()
+    
+        def job():
+            started.set()
+            gate.wait(5)
+    
+        # Run `job` with a code object whose filename sits under api/, as a real job would.
+        code = compile("def _api_job(job):\n    return job()\n", own_module.__file__, "exec")
+        ns = {}
+        exec(code, ns)
+        pool = ThreadPoolExecutor(max_workers=1)
+        try:
+            pool.submit(ns["_api_job"], job)
+            assert started.wait(5)
+            threads = threading.enumerate()
+            worker = next(t for t in threads if t.name.startswith("ThreadPoolExecutor"))
+            before = {worker.native_id: 0.0}
+            after = {worker.native_id: 1.0}
+            line = bp.generic_pool_work(before, after, threads, sys._current_frames())
+>           assert "_api_job" in line and "x1" in line, line
+E           AssertionError: 
+E           assert ('_api_job' in '')
+
+tests/test_boot_probe.py:362: AssertionError
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-01 04:30:26,988 WARNING index_bars: [index_bars] FMP daily ^RUT 1990-01-01..1994-12-30 failed: FMP_API_KEY not set
+---------------------------- Captured log teardown -----------------------------
+WARNING  index_bars:index_bars.py:324 [index_bars] FMP daily ^RUT 1990-01-01..1994-12-30 failed: FMP_API_KEY not set
+_____ test_the_lines_are_built_off_the_loop_and_the_limiter_is_read_on_it ______
+
+caplog = <_pytest.logging.LogCaptureFixture object at 0x702c5102c0e0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x702c5102e4e0>
+
+    def test_the_lines_are_built_off_the_loop_and_the_limiter_is_read_on_it(caplog, monkeypatch):
+        """⚰️ 2026-11-16: stored stall captures showed the loop thread in `_thread_cpu_ticks` <-
+        `summary_line` <- `run_sampler` for 1.5 s at a time during boot (one /proc read per thread,
+        each handing the interpreter lock back). Both lines are now built on a worker thread; only
+        the anyio reading stays on the loop. Control: the loop thread is known and differs."""
+        import threading
+        seen = {}
+        real_summary, real_steady, real_tokens = boot_probe.summary_line, boot_probe.steady_line, boot_probe._anyio_tokens
+    
+        def summary(*a, **k):
+            seen.setdefault("summary", threading.get_ident())
+            return real_summary(*a, **k)
+    
+        def steady(*a, **k):
+            seen.setdefault("steady", threading.get_ident())
+            return real_steady(*a, **k)
+    
+        def tokens():
+            seen.setdefault("tokens", threading.get_ident())
+            return real_tokens()
+    
+        async def _main(boot_window, ticks):
+            seen["loop"] = threading.get_ident()
+            task = asyncio.get_running_loop().create_task(boot_probe.run_sampler(tick=0.01, boot_window=boot_window))
+            await asyncio.sleep(0.01 * ticks + 0.3)
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+    
+        monkeypatch.setattr(boot_probe, "summary_line", summary)
+        monkeypatch.setattr(boot_probe, "steady_line", steady)
+        monkeypatch.setattr(boot_probe, "_anyio_tokens", tokens)
+        monkeypatch.setattr(boot_probe, "STEADY_S", 0.02)
+        with caplog.at_level(logging.INFO, logger="boot_probe"):
+            asyncio.run(_main(1e9, 3))
+            asyncio.run(_main(0.0, 8))
+>       assert {"summary", "steady", "tokens", "loop"} <= set(seen), seen
+E       AssertionError: {'loop': 123336745851840, 'summary': 123331495712448, 'tokens': 123336745851840}
+E       assert {'loop', 'ste...ry', 'tokens'} <= {'loop', 'summary', 'tokens'}
+E         
+E         Extra items in the left set:
+E         'steady'
+
+tests/test_boot_probe.py:411: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-01 04:30:26,993 WARNING api.services.ticker_meta: FMP profile failed for PWRL: FMP_API_KEY not set
+2026-12-01 04:30:27,004 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+2026-12-01 04:30:27,004 WARNING api.services.earnings_estimates: FMP get_grades_consensus failed for MOB: FMP_API_KEY not set
+2026-12-01 04:30:27,004 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+2026-12-01 04:30:27,004 WARNING api.services.earnings_estimates: FMP get_price_target_consensus failed for MOB: FMP_API_KEY not set
+------------------------------ Captured log setup ------------------------------
+WARNING  api.services.ticker_meta:ticker_meta.py:253 FMP profile failed for PWRL: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_grades_consensus failed for MOB: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_price_target_consensus failed for MOB: FMP_API_KEY not set
+----------------------------- Captured stderr call -----------------------------
+2026-12-01 04:30:27,038 INFO api.services.cot_service: COT: 2024 — 3456 records parsed
+2026-12-01 04:30:27,043 INFO boot_probe: [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=228% disk r=0.0MB/s w=63.6MB/s io-full avg10=0.20 hot=MainThread 92%,yf-util 46%,cot-seed 46% tracked=0 importing=0
+2026-12-01 04:30:27,057 INFO boot_probe: [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=42% disk r=0.0MB/s w=0.6MB/s io-full avg10=0.20 tracked=0 importing=0
+2026-12-01 04:30:27,072 INFO boot_probe: [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=29% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 tracked=0 importing=0
+2026-12-01 04:30:27,085 INFO boot_probe: [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=47% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 tracked=0 importing=0
+2026-12-01 04:30:27,103 INFO boot_probe: [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=29% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 tracked=0 importing=0
+2026-12-01 04:30:27,116 INFO boot_probe: [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=61% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 hot=asyncio 57% tracked=0 importing=0
+2026-12-01 04:30:27,129 INFO boot_probe: [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=24% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 tracked=0 importing=0
+2026-12-01 04:30:27,151 INFO boot_probe: [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=25% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 tracked=0 importing=0
+2026-12-01 04:30:27,153 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Bull & Bear ETFs' seed deferred to next boot
+2026-12-01 04:30:27,153 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Sector SPDRs' seed deferred to next boot
+2026-12-01 04:30:27,153 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Broad Market & Index' seed deferred to next boot
+2026-12-01 04:30:27,153 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Industry & Thematic ETFs' seed deferred to next boot
+2026-12-01 04:30:27,153 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Country & Region ETFs' seed deferred to next boot
+2026-12-01 04:30:27,153 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Commodities' seed deferred to next boot
+2026-12-01 04:30:27,154 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Bonds & Rates' seed deferred to next boot
+2026-12-01 04:30:27,154 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Crypto ETFs' seed deferred to next boot
+2026-12-01 04:30:27,154 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Factor & Smart-Beta ETFs' seed deferred to next boot
+2026-12-01 04:30:27,154 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'S&P 500' seed deferred to next boot
+2026-12-01 04:30:27,154 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'S&P 100' seed deferred to next boot
+2026-12-01 04:30:27,154 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Nasdaq 100' seed deferred to next boot
+2026-12-01 04:30:27,154 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Dow 30' seed deferred to next boot
+2026-12-01 04:30:27,154 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'S&P MidCap 400' seed deferred to next boot
+2026-12-01 04:30:27,154 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'S&P SmallCap 600' seed deferred to next boot
+2026-12-01 04:30:27,155 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Russell 2000' seed deferred to next boot
+2026-12-01 04:30:27,155 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'UCT Thematic Indexes' seed deferred to next boot
+2026-12-01 04:30:27,155 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'MA Breadth' seed deferred to next boot
+2026-12-01 04:30:27,155 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Momentum Breadth' seed deferred to next boot
+2026-12-01 04:30:27,155 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Highs & Lows' seed deferred to next boot
+2026-12-01 04:30:27,155 INFO api.services.watchlist_prebuilt: [prebuilt] no admin user yet — 'Score & Regime' seed deferred to next boot
+2026-12-01 04:30:27,158 INFO api.services.watchlist_prebuilt_refresh: [prebuilt-refresh] startup catch-up (overlay age=None) — refreshing
+2026-12-01 04:30:27,158 WARNING api.services.watchlist_prebuilt_refresh: [prebuilt-refresh] MASSIVE_API_KEY not set — skipped
+2026-12-01 04:30:27,169 INFO boot_probe: [boot-probe] boot+286s anyio 0/40 waiting=0 threads=68 yf q=0 threads=3/8 loop-lag=0ms cpu=172% disk r=0.0MB/s w=4.8MB/s io-full avg10=0.20 hot=yf-util 94%,asyncio 94%,yf-earnings 47% tracked=0 importing=0
+2026-12-01 04:30:27,182 INFO boot_probe: [boot-probe] boot+286s anyio 0/40 waiting=0 threads=68 yf q=0 threads=3/8 loop-lag=0ms cpu=108% disk r=0.0MB/s w=5.5MB/s io-full avg10=0.20 tracked=0 importing=0
+2026-12-01 04:30:27,195 INFO boot_probe: [boot-probe] boot+286s anyio 0/40 waiting=0 threads=68 yf q=0 threads=3/8 loop-lag=0ms cpu=42% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 tracked=0 importing=0
+2026-12-01 04:30:27,209 INFO boot_probe: [boot-probe] boot+286s anyio 0/40 waiting=0 threads=68 yf q=0 threads=3/8 loop-lag=0ms cpu=37% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 tracked=0 importing=0
+2026-12-01 04:30:27,231 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+2026-12-01 04:30:27,232 WARNING api.services.earnings_estimates: FMP get_grades_consensus failed for VSTS: FMP_API_KEY not set
+2026-12-01 04:30:27,232 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+2026-12-01 04:30:27,232 WARNING api.services.earnings_estimates: FMP get_price_target_consensus failed for VSTS: FMP_API_KEY not set
+2026-12-01 04:30:27,240 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+2026-12-01 04:30:27,241 WARNING api.services.earnings_estimates: FMP get_grades_consensus failed for NIO: FMP_API_KEY not set
+2026-12-01 04:30:27,241 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+2026-12-01 04:30:27,241 WARNING api.services.earnings_estimates: FMP get_price_target_consensus failed for NIO: FMP_API_KEY not set
+2026-12-01 04:30:27,247 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+2026-12-01 04:30:27,247 WARNING api.services.earnings_estimates: FMP get_grades_consensus failed for CPRT: FMP_API_KEY not set
+2026-12-01 04:30:27,247 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+2026-12-01 04:30:27,247 WARNING api.services.earnings_estimates: FMP get_price_target_consensus failed for CPRT: FMP_API_KEY not set
+2026-12-01 04:30:27,253 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+2026-12-01 04:30:27,253 WARNING api.services.earnings_estimates: FMP get_grades_consensus failed for AMBR: FMP_API_KEY not set
+2026-12-01 04:30:27,253 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+2026-12-01 04:30:27,254 WARNING api.services.earnings_estimates: FMP get_price_target_consensus failed for AMBR: FMP_API_KEY not set
+2026-12-01 04:30:27,354 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+2026-12-01 04:30:27,355 WARNING api.services.earnings_estimates: FMP get_grades_consensus failed for CTRN: FMP_API_KEY not set
+2026-12-01 04:30:27,358 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+2026-12-01 04:30:27,358 WARNING api.services.earnings_estimates: FMP get_price_target_consensus failed for CTRN: FMP_API_KEY not set
+2026-12-01 04:30:27,483 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+2026-12-01 04:30:27,483 WARNING api.services.earnings_estimates: FMP get_grades_consensus failed for OKTA: FMP_API_KEY not set
+2026-12-01 04:30:27,483 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+2026-12-01 04:30:27,483 WARNING api.services.earnings_estimates: FMP get_price_target_consensus failed for OKTA: FMP_API_KEY not set
+2026-12-01 04:30:27,497 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+2026-12-01 04:30:27,498 WARNING api.services.earnings_estimates: FMP get_grades_consensus failed for CRDO: FMP_API_KEY not set
+2026-12-01 04:30:27,498 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+2026-12-01 04:30:27,498 WARNING api.services.earnings_estimates: FMP get_price_target_consensus failed for CRDO: FMP_API_KEY not set
+2026-12-01 04:30:27,519 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+2026-12-01 04:30:27,521 WARNING api.services.earnings_estimates: FMP get_grades_consensus failed for MRVL: FMP_API_KEY not set
+2026-12-01 04:30:27,522 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+2026-12-01 04:30:27,522 WARNING api.services.earnings_estimates: FMP get_price_target_consensus failed for MRVL: FMP_API_KEY not set
+2026-12-01 04:30:27,572 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+2026-12-01 04:30:27,573 WARNING api.services.earnings_estimates: FMP get_grades_consensus failed for MDB: FMP_API_KEY not set
+2026-12-01 04:30:27,573 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+2026-12-01 04:30:27,573 WARNING api.services.earnings_estimates: FMP get_price_target_consensus failed for MDB: FMP_API_KEY not set
+2026-12-01 04:30:27,676 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+2026-12-01 04:30:27,677 WARNING api.services.earnings_estimates: FMP get_grades_consensus failed for NTAP: FMP_API_KEY not set
+2026-12-01 04:30:27,677 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+2026-12-01 04:30:27,677 WARNING api.services.earnings_estimates: FMP get_price_target_consensus failed for NTAP: FMP_API_KEY not set
+2026-12-01 04:30:27,700 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+2026-12-01 04:30:27,700 WARNING api.services.earnings_estimates: FMP get_grades_consensus failed for GTLB: FMP_API_KEY not set
+2026-12-01 04:30:27,701 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+2026-12-01 04:30:27,701 WARNING api.services.earnings_estimates: FMP get_price_target_consensus failed for GTLB: FMP_API_KEY not set
+2026-12-01 04:30:27,742 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+2026-12-01 04:30:27,742 WARNING api.services.earnings_estimates: FMP get_grades_consensus failed for NCNO: FMP_API_KEY not set
+2026-12-01 04:30:27,742 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+2026-12-01 04:30:27,742 WARNING api.services.earnings_estimates: FMP get_price_target_consensus failed for NCNO: FMP_API_KEY not set
+2026-12-01 04:30:27,770 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+2026-12-01 04:30:27,771 WARNING api.services.earnings_estimates: FMP get_grades_consensus failed for BOX: FMP_API_KEY not set
+2026-12-01 04:30:27,771 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+2026-12-01 04:30:27,771 WARNING api.services.earnings_estimates: FMP get_price_target_consensus failed for BOX: FMP_API_KEY not set
+------------------------------ Captured log call -------------------------------
+INFO     api.services.cot_service:cot_service.py:513 COT: 2024 — 3456 records parsed
+INFO     boot_probe:boot_probe.py:423 [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=228% disk r=0.0MB/s w=63.6MB/s io-full avg10=0.20 hot=MainThread 92%,yf-util 46%,cot-seed 46% tracked=0 importing=0
+INFO     boot_probe:boot_probe.py:423 [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=42% disk r=0.0MB/s w=0.6MB/s io-full avg10=0.20 tracked=0 importing=0
+INFO     boot_probe:boot_probe.py:423 [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=29% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 tracked=0 importing=0
+INFO     boot_probe:boot_probe.py:423 [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=47% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 tracked=0 importing=0
+INFO     boot_probe:boot_probe.py:423 [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=29% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 tracked=0 importing=0
+INFO     boot_probe:boot_probe.py:423 [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=61% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 hot=asyncio 57% tracked=0 importing=0
+INFO     boot_probe:boot_probe.py:423 [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=24% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 tracked=0 importing=0
+INFO     boot_probe:boot_probe.py:423 [boot-probe] boot+286s anyio 0/40 waiting=0 threads=69 yf q=0 threads=3/8 loop-lag=0ms cpu=25% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 tracked=0 importing=0
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Bull & Bear ETFs' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Sector SPDRs' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Broad Market & Index' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Industry & Thematic ETFs' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Country & Region ETFs' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Commodities' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Bonds & Rates' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Crypto ETFs' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Factor & Smart-Beta ETFs' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'S&P 500' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'S&P 100' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Nasdaq 100' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Dow 30' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'S&P MidCap 400' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'S&P SmallCap 600' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Russell 2000' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'UCT Thematic Indexes' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'MA Breadth' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Momentum Breadth' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Highs & Lows' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:662 [prebuilt] no admin user yet — 'Score & Regime' seed deferred to next boot
+INFO     api.services.watchlist_prebuilt_refresh:watchlist_prebuilt_refresh.py:212 [prebuilt-refresh] startup catch-up (overlay age=None) — refreshing
+WARNING  api.services.watchlist_prebuilt_refresh:watchlist_prebuilt_refresh.py:101 [prebuilt-refresh] MASSIVE_API_KEY not set — skipped
+INFO     boot_probe:boot_probe.py:423 [boot-probe] boot+286s anyio 0/40 waiting=0 threads=68 yf q=0 threads=3/8 loop-lag=0ms cpu=172% disk r=0.0MB/s w=4.8MB/s io-full avg10=0.20 hot=yf-util 94%,asyncio 94%,yf-earnings 47% tracked=0 importing=0
+INFO     boot_probe:boot_probe.py:423 [boot-probe] boot+286s anyio 0/40 waiting=0 threads=68 yf q=0 threads=3/8 loop-lag=0ms cpu=108% disk r=0.0MB/s w=5.5MB/s io-full avg10=0.20 tracked=0 importing=0
+INFO     boot_probe:boot_probe.py:423 [boot-probe] boot+286s anyio 0/40 waiting=0 threads=68 yf q=0 threads=3/8 loop-lag=0ms cpu=42% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 tracked=0 importing=0
+INFO     boot_probe:boot_probe.py:423 [boot-probe] boot+286s anyio 0/40 waiting=0 threads=68 yf q=0 threads=3/8 loop-lag=0ms cpu=37% disk r=0.0MB/s w=0.0MB/s io-full avg10=0.20 tracked=0 importing=0
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_grades_consensus failed for VSTS: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_price_target_consensus failed for VSTS: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_grades_consensus failed for NIO: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_price_target_consensus failed for NIO: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_grades_consensus failed for CPRT: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_price_target_consensus failed for CPRT: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_grades_consensus failed for AMBR: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_price_target_consensus failed for AMBR: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_grades_consensus failed for CTRN: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_price_target_consensus failed for CTRN: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_grades_consensus failed for OKTA: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_price_target_consensus failed for OKTA: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_grades_consensus failed for CRDO: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_price_target_consensus failed for CRDO: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_grades_consensus failed for MRVL: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_price_target_consensus failed for MRVL: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_grades_consensus failed for MDB: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_price_target_consensus failed for MDB: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_grades_consensus failed for NTAP: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_price_target_consensus failed for NTAP: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_grades_consensus failed for GTLB: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_price_target_consensus failed for GTLB: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_grades_consensus failed for NCNO: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_price_target_consensus failed for NCNO: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/earnings)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_grades_consensus failed for BOX: FMP_API_KEY not set
+WARNING  api.services.finnhub_client:finnhub_client.py:258 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/recommendation)
+WARNING  api.services.earnings_estimates:earnings_estimates.py:402 FMP get_price_target_consensus failed for BOX: FMP_API_KEY not set
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+tests/test_boot_does_not_wait_on_bars_db.py::test_lifespan_reaches_yield_while_a_writer_holds_bars_db
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_bars_log_redaction_services.py::test_fetch_intraday_massive_error_log_is_redacted
+tests/test_bars_serialize_once.py::test_golden_intraday_full_then_memory_tier[15-5000]
+tests/test_bars_serialize_once.py::test_golden_intraday_full_then_memory_tier[15-5000]
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:3140: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = datetime.utcnow()
+
+tests/test_bars_no_splice.py::test_msft_15m_to_window_never_carries_the_2008_island_row
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread bars-replaycold-MSFT-15
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py", line 5521, in _replay_job
+      _why, _n = _fill_to_window(_fetch_intraday_range, ticker_up, tf, eff_bars,
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py", line 5064, in _fill_to_window
+      got = [b for b in fetch(ticker_up, tf, lo_ymd, hi_ymd, raise_errors=True)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_bars_no_splice.py", line 115, in <lambda>
+      lambda *a, **k: pytest.fail("a 998-of-1000 window is covered: no fetch"))
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/outcomes.py", line 178, in fail
+      raise Failed(msg=reason, pytrace=pytrace)
+  Failed: a 998-of-1000 window is covered: no fetch
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_bars_ordinal_census.py::test_the_census_is_NON_EMPTY_and_names_a_module_we_can_point_at
+tests/test_bars_ordinal_census.py::test_bars_ordinal_census_matches_a_fresh_derivation
+tests/test_bars_ordinal_census.py::test_bars_ordinal_census_CAN_FAIL
+tests/test_boot_does_not_wait_on_bars_db.py::test_lifespan_reaches_yield_while_a_writer_holds_bars_db
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_bars_refresh_ends_with_its_test.py: 2 warnings
+tests/test_bars_server_timing.py: 2 warnings
+tests/test_bars_wm_from_live_daily.py: 31 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:591: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    d = datetime.utcnow()
+
+tests/test_bars_regraft.py: 7 warnings
+tests/test_breadth_authority.py: 5 warnings
+tests/test_breadth_bad_day_guard.py: 4 warnings
+tests/test_breadth_cache_label.py: 6 warnings
+tests/test_breadth_charts_shots.py: 7 warnings
+tests/test_breadth_chunk_invariance.py: 18 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4555: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_bars_regraft.py: 7 warnings
+tests/test_breadth_authority.py: 5 warnings
+tests/test_breadth_bad_day_guard.py: 4 warnings
+tests/test_breadth_cache_label.py: 6 warnings
+tests/test_breadth_charts_shots.py: 7 warnings
+tests/test_breadth_chunk_invariance.py: 18 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4558: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_bars_regraft.py: 240 warnings
+tests/test_bars_wm_from_live_daily.py: 7 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:3844: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+    dt = datetime.utcfromtimestamp(bar["t"] / 1000)
+
+tests/test_bars_snapshot_carries_indexes.py::test_the_snapshot_ships_every_expected_index_even_when_the_source_lacks_one
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_bars_snapshot_carries_indexes.py:84: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+    tar.extractall(out)
+
+tests/test_bars_snapshot_carries_indexes.py::test_every_index_created_on_ohlcv_is_one_the_snapshot_carries
+tests/test_bars_store_door.py::test_every_read_modify_write_caller_reads_raw_and_every_writer_is_classified
+tests/test_breadth_pagecache_flag.py::test_the_scan_can_see_this_flag_at_all
+tests/test_breadth_pagecache_flag.py::test_the_old_flag_name_is_read_nowhere
+tests/test_breadth_pagecache_flag.py::test_the_code_default_is_still_OFF_after_the_rename
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[1]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[5]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[15]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[30]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[60]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_still_covers_a_whole_missing_session
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4168: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    gap_days = max(0, (datetime.utcnow().date() - _last_et_day).days)
+
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[1]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[5]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[15]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[30]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[60]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[1-2]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[5-5]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[15-14]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_still_covers_a_whole_missing_session
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4181: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=gap_days)).strftime("%Y-%m-%d")
+
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[1]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[5]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[15]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[30]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[60]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[1-2]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[5-5]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[15-14]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_still_covers_a_whole_missing_session
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4188: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[1-2]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[5-5]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[15-14]
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_bars_tail_first_and_budget.py:84: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    span = (datetime.utcnow().date() - datetime.strptime(_from_date(urls[0]), "%Y-%m-%d").date()).days
+
+tests/test_bars_warm_pool_shutdown.py::test_T2_after_the_stop_every_submitter_starts_nothing_and_raises_nothing
+tests/test_bars_warm_pool_shutdown.py::test_T2_after_the_stop_every_submitter_starts_nothing_and_raises_nothing
+tests/test_bars_warm_pool_shutdown.py::test_T5a_a_universe_warm_whose_submit_loses_the_race_ends_with_its_status_right
+tests/test_bars_warm_pool_shutdown.py::test_T5b_a_universe_warm_stopped_with_work_queued_counts_every_submitted_job
+tests/test_bars_warm_pool_shutdown.py::test_R3_the_admin_stop_does_not_leave_a_running_universe_warm_hung
+tests/test_bars_warm_pool_shutdown.py::test_R4_the_admin_stop_ends_a_multi_timeframe_warm_and_a_new_run_is_not_disturbed
+tests/test_bars_warm_pool_shutdown.py::test_R4_the_admin_stop_ends_a_multi_timeframe_warm_and_a_new_run_is_not_disturbed
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6603: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    "started_iso": datetime.utcnow().isoformat() + "Z",
+
+tests/test_bars_warm_pool_shutdown.py::test_T2_after_the_stop_every_submitter_starts_nothing_and_raises_nothing
+tests/test_bars_warm_pool_shutdown.py::test_T2_after_the_stop_every_submitter_starts_nothing_and_raises_nothing
+tests/test_bars_warm_pool_shutdown.py::test_T5a_a_universe_warm_whose_submit_loses_the_race_ends_with_its_status_right
+tests/test_bars_warm_pool_shutdown.py::test_T5b_a_universe_warm_stopped_with_work_queued_counts_every_submitted_job
+tests/test_bars_warm_pool_shutdown.py::test_R4_the_admin_stop_ends_a_multi_timeframe_warm_and_a_new_run_is_not_disturbed
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6642: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _warm_state["completed_iso"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_bars_warm_pool_shutdown.py::test_R3_the_admin_stop_does_not_leave_a_running_universe_warm_hung
+tests/test_bars_warm_pool_shutdown.py::test_R4_the_admin_stop_ends_a_multi_timeframe_warm_and_a_new_run_is_not_disturbed
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6653: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _warm_state["completed_iso"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_block_runs_server_lanes.py::test_the_backtest_route_replays_a_stored_definition_WITH_its_gates
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'alias' attribute with value 'from' was provided to the `Field()` function, which has no effect in the context it was used. 'alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_boot_does_not_wait_on_bars_db.py::test_lifespan_reaches_yield_while_a_writer_holds_bars_db
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:486: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["started_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_boot_pace.py::test_f1_in_the_window_the_preload_submits_one_name_at_a_time
+tests/test_boot_pace.py::test_f1_the_preload_waits_its_turn_behind_another_boot_warmer
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread cold-preload-pacer
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 154, in _paced_preload
+      fut = _ensure_submitted(name)
+            ^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 98, in _ensure_submitted
+      fut = _executor.submit(_run_one, name, loader)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py", line 171, in submit
+      raise RuntimeError('cannot schedule new futures after shutdown')
+  RuntimeError: cannot schedule new futures after shutdown
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_breadth_library_identity.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_breadth_library_identity.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_breadth_library_identity.py::test_a_namespaced_identity_never_collides_with_a_shipped_uct_symbol
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:460: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["last_cycle_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_breadth_pagecache_flag.py::test_the_scan_can_see_this_flag_at_all
+tests/test_breadth_pagecache_flag.py::test_the_old_flag_name_is_read_nowhere
+tests/test_breadth_pagecache_flag.py::test_the_code_default_is_still_OFF_after_the_rename
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_base_draw_lab_parity.py:98: UCT_LAB_BASE_DRAW unset
+SKIPPED [1] tests/test_base_draw_lab_parity.py:106: UCT_LAB_BASE_DRAW unset
+SKIPPED [1] tests/test_base_draw_lab_parity.py:150: UCT_LAB_BASE_DRAW unset
+SKIPPED [15] tests/test_base_draw_lab_parity.py:166: UCT_LAB_BASE_DRAW unset
+SKIPPED [1] tests/test_base_draw_lab_parity.py:174: bars.db absent
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:80: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:91: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:120: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:137: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:163: durable grouped-daily frame cache not present on this machine
+SKIPPED [12] tests/test_breadth_live.py:1025: breadth_collector.py not on this machine
+FAILED tests/test_boot_pace.py::test_f1_in_the_window_the_preload_submits_one_name_at_a_time - assert (0 == 4)
+ +  where 0 = len([])
+FAILED tests/test_boot_pace.py::test_f1_f2_a_request_load_runs_unpaced_while_a_paced_item_holds_the_slot - RuntimeError: cannot schedule new futures after shutdown
+FAILED tests/test_boot_pace.py::test_outside_the_window_the_preload_submits_everything_at_once - RuntimeError: cannot schedule new futures after shutdown
+FAILED tests/test_boot_pace.py::test_f1_the_preload_waits_its_turn_behind_another_boot_warmer - AssertionError: assert [] == ['x']
+  
+  Right contains one more item: 'x'
+  
+  Full diff:
+  + []
+  - [
+  -     'x',
+  - ]
+FAILED tests/test_boot_probe.py::test_generic_pool_work_names_the_job_a_nameless_pool_is_running - AssertionError: 
+assert ('_api_job' in '')
+FAILED tests/test_boot_probe.py::test_the_lines_are_built_off_the_loop_and_the_limiter_is_read_on_it - AssertionError: {'loop': 123336745851840, 'summary': 123331495712448, 'tokens': 123336745851840}
+assert {'loop', 'ste...ry', 'tokens'} <= {'loop', 'summary', 'tokens'}
+  
+  Extra items in the left set:
+  'steady'
+6 failed, 3065 passed, 36 skipped, 7720 warnings in 668.23s (0:11:08)

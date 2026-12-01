@@ -1,0 +1,128 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 38%]
+..................................................................F..... [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+.................................F...................................... [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+.............                                                            [100%]
+=================================== FAILURES ===================================
+_____________ test_the_rows_each_screen_opens_on_match_the_golden ______________
+
+on = {'client': <starlette.testclient.TestClient object at 0x7d56723881d0>, 'passes': [{'duration_ms': 7.2, 'enabled': True...0, 'adr_pct': 4.08, ...}, 'FALL1': {'above_50sma': 0, 'accdis': None, 'ad_net_25': 0, 'adr_pct': 4.08, ...}, ...}, ...}
+
+    def test_the_rows_each_screen_opens_on_match_the_golden(on):
+        """The first rows of each screen's opening answer, exactly as the route sent them,
+        kept for the client (`rsServedRows.test.jsx` runs the row, caption, tag and header
+        code on them). Whole numbers and words must match exactly; a float is compared to
+        nine places, so a platform's last bit cannot red this."""
+        served = {"about": ("Captured by tests/test_rs_screens_u6_e2e.py (UPDATE_RS_SCREENS_GOLDEN=1 "
+                            "rewrites): POST /api/screener/scan answered the client's own requests "
+                            "(rs_screens_scan_requests.json) over the synthetic market of "
+                            "tests/rs_screens_e2e_universe.py. Read by rsServedRows.test.jsx."),
+                  "session": market.SESSION, "screens": {}}
+        for req in _requests():
+            if req["choices"]:
+                continue
+            out = _scan(on, req["body"]).json()
+            served["screens"][req["starter"]] = {"total": out["total"], "view": out["view"],
+                                                 "rows": out["rows"][:ROWS_KEPT]}
+        assert list(served["screens"]) == list(FIVE)
+        # Top RS Rating on its 1-month board: the rows are numbered by another column there,
+        # and one of them (BABY, listed forty sessions ago) has no RS number at all
+        m1 = _scan(on, next(r["body"] for r in _requests() if r["choices"] == {"rank_by": "m1"})).json()
+        unrated = [r for r in m1["rows"] if r["rs_rank"] is None]
+        kept = m1["rows"][:ROWS_KEPT] + [r for r in unrated if r not in m1["rows"][:ROWS_KEPT]]
+        served["top_rating_one_month"] = {"total": m1["total"], "view": m1["view"], "rows": kept}
+        assert [r["ticker"] for r in unrated] == sorted(UNRATED)
+        if os.environ.get("UPDATE_RS_SCREENS_GOLDEN") == "1":
+            ROWS_GOLDEN.write_text(json.dumps(served, indent=1) + "\n", encoding="utf-8", newline="\n")
+        golden = json.loads(ROWS_GOLDEN.read_text(encoding="utf-8"))
+        assert golden["session"] == served["session"] and list(golden["screens"]) == list(FIVE)
+        pairs = [(sid, golden["screens"][sid], served["screens"][sid]) for sid in FIVE]
+        pairs.append(("top_rating_one_month", golden["top_rating_one_month"], served["top_rating_one_month"]))
+        for sid, want, got in pairs:
+            assert (want["total"], want["view"]) == (got["total"], got["view"]), sid
+            assert [r["ticker"] for r in want["rows"]] == [r["ticker"] for r in got["rows"]], sid
+            for a, b in zip(want["rows"], got["rows"]):
+                assert list(a) == list(b), (sid, a["ticker"])
+                diff = [k for k in a if not _close(a[k], b[k])]
+>               assert not diff, (sid, a["ticker"], {k: (a[k], b[k]) for k in diff})
+E               AssertionError: ('starter_rs_top_rating', 'RISE5', {'adr_pct': (4.0, 4.08)})
+E               assert not ['adr_pct']
+
+tests/test_rs_screens_u6_e2e.py:520: AssertionError
+__________ test_T12_A_the_ledger_row_is_the_code_vocabulary_both_ways __________
+
+    def test_T12_A_the_ledger_row_is_the_code_vocabulary_both_ways():
+        led = _ledger()["flags"]["PINE_RUNTIME_SERVER_STAGE"]
+        code_default, code_values = rt.PINE_RUNTIME_MODE_FLAGS["PINE_RUNTIME_SERVER_STAGE"]
+        assert led["default"] == code_default == "off"
+        assert tuple(led["values"]) == code_values == rt.STAGES
+>       assert led["status"] == "dark" and led["where"] == []
+E       AssertionError: assert ('armed' == 'dark'
+E         
+E         - dark
+E         + armed)
+
+tests/test_runtime_server_stage.py:215: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_rs_screens_u10_owner_only.py: 1 warning
+tests/test_runtime_repaint_memo.py: 1 warning
+tests/test_s6_cp2_migration.py: 3 warnings
+tests/test_sample_never_feeds_real_numbers.py: 5 warnings
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_rs_screens_u10_owner_only.py::test_the_gate_is_still_one_the_ledger_index_can_see
+tests/test_runtime_repaint_memo.py::test_M6_nothing_else_lexes_a_runtime_script_or_bypasses_the_memo
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_rs_screens_u6_e2e.py::test_the_rows_each_screen_opens_on_match_the_golden - AssertionError: ('starter_rs_top_rating', 'RISE5', {'adr_pct': (4.0, 4.08)})
+assert not ['adr_pct']
+FAILED tests/test_runtime_server_stage.py::test_T12_A_the_ledger_row_is_the_code_vocabulary_both_ways - AssertionError: assert ('armed' == 'dark'
+  
+  - dark
+  + armed)
+2 failed, 2459 passed, 14 warnings in 414.43s (0:06:54)

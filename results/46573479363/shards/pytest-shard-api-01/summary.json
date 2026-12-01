@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1642,
+  "passed": 1640,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 302.25,
+  "failed_files": [
+    "api/services/bars_sqlite_test.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 1640 passed, 38 warnings in 302.25s (0:05:02)",
+  "ok": true
+}

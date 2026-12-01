@@ -1,0 +1,331 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  5%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 12%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+........................................................................ [ 16%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 29%]
+............................sss.........s...........sss................. [ 30%]
+........................................................................ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 45%]
+........................................................................ [ 46%]
+.....................F.................................................. [ 48%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+...............................................F........................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 70%]
+........................................................................ [ 71%]
+...................
+[evst] heavy study: 6662 sessions, 6661 episodes, 4 windows: 0.20s wall, 0.20s CPU (this process)
+..................................................... [ 73%]
+........................................................................ [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+............................                                             [100%]
+=================================== FAILURES ===================================
+____________ test_fmp_consensus_call_never_consumes_a_finnhub_token ____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7738ca698290>
+
+    def test_fmp_consensus_call_never_consumes_a_finnhub_token(monkeypatch):
+        monkeypatch.setattr(ee.requests, "get", _fh_responder())
+        monkeypatch.setattr(ee.fmp_client._session, "get", _fmp_session_responder(_FMP_CONSENSUS_ROW))
+    
+        before = fhc._fh_bucket_tokens
+        ee.get_earnings_intel(SYM)
+        after = fhc._fh_bucket_tokens
+    
+        # beat_history (Finnhub, not yet migrated) is the only Finnhub leg that
+        # should fire here — consensus resolved via FMP, price_target resolved
+        # via Finnhub (pt_ok=True) = 2 Finnhub tokens total, never a 3rd for
+        # a redundant /stock/recommendation call.
+>       assert abs((before - after) - 2.0) < 0.05
+E       assert 1.0 < 0.05
+E        +  where 1.0 = abs(((45.0 - 44.0) - 2.0))
+
+tests/test_earnings_intel_consensus_fmp.py:131: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-01 04:40:12,789 WARNING api.services.earnings_estimates: FMP /stable/earnings failed for CONSFMP: AssertionError: Finnhub responder hit an FMP URL
+assert 'financialmodelingprep.com' not in 'https://fin...ble/earnings'
+  
+  'financialmodelingprep.com' is contained here:
+    https://financialmodelingprep.com/stable/earnings
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.earnings_estimates:earnings_estimates.py:386 FMP /stable/earnings failed for CONSFMP: AssertionError: Finnhub responder hit an FMP URL
+assert 'financialmodelingprep.com' not in 'https://fin...ble/earnings'
+  
+  'financialmodelingprep.com' is contained here:
+    https://financialmodelingprep.com/stable/earnings
+_________________ test_both_consumers_agree_across_the_window __________________
+
+fake_calendar = {'calls': ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-11-30', '2026-12-01', ...], 'day': <function ...AA', 'CCC'}, True), '2026-12-03': ({'DDD'}, True), '2026-12-04': ({'EEE'}, True)}, 'today': datetime.date(2026, 12, 1)}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7738b8470b30>
+
+    def test_both_consumers_agree_across_the_window(fake_calendar, monkeypatch):
+        """THE OWNER'S CONDITION. Same inputs, same symbol -> date mapping, from
+        both call paths. The watchlist side wraps the walk in a symbol filter and
+        fact-building; the awareness side wraps it in memoization. Neither wrapper
+        may change WHICH symbol maps to WHICH date."""
+        from api.services.awareness import engine as aw
+        from api.services import watchlist_intelligence as wi
+    
+        # awareness: clear its memo so this is a real walk, not a cached answer
+        aw._EARNINGS_MEMO.clear()
+        aw_out = aw._collect_earnings_window(fake_calendar["today"], 3)
+    
+        symbols = sorted({s for syms, _ in fake_calendar["table"].values() for s in syms})
+        wi_facts, _ = wi._earnings_facts(symbols)
+    
+        wi_dates = {sym: fact["as_of"] for sym, fact in wi_facts.items()}
+        aw_dates = {sym: d for sym, d in aw_out.items() if sym in set(symbols)}
+    
+>       assert wi_dates == aw_dates, (
+            "the two consumers disagree about when a symbol reports -- the "
+            "unification changed behaviour and must revert to scope-only"
+        )
+E       AssertionError: the two consumers disagree about when a symbol reports -- the unification changed behaviour and must revert to scope-only
+E       assert {'AAA': '2026... '2026-12-03'} == {'AAA': '2026...6-12-03', ...}
+E         
+E         Omitting 4 identical items, use -vv to show
+E         Right contains 1 more item:
+E         {'EEE': '2026-12-04'}
+E         
+E         Full diff:
+E           {
+E               'AAA': '2026-12-01',
+E               'BBB': '2026-12-01',
+E               'CCC': '2026-12-02',
+E               'DDD': '2026-12-03',
+E         -     'EEE': '2026-12-04',
+E           }
+
+tests/test_earnings_window_single_walk.py:76: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_discord_render_adapters.py::test_the_v2_handlers_bind_adapters_and_not_the_raw_clients[_chart_kwargs]
+tests/test_earnings_intel_model.py::TestFiscalIdentity::test_consensus_rows_placed_by_report_date_not_calendar_quarter
+tests/test_earnings_intel_model.py::TestBeatStreak::test_a_real_double_beat_streak_counts
+tests/test_earnings_reaction.py::TestSurvivability::test_a_bars_failure_returns_empty_instead_of_raising
+tests/test_earnings_reaction.py::TestSurvivability::test_a_bars_failure_returns_empty_instead_of_raising
+tests/test_exposed_routes_gated.py::test_a_PAID_member_is_NOT_refused_on_any_route_gated_here
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4555: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_discord_render_adapters.py::test_the_v2_handlers_bind_adapters_and_not_the_raw_clients[_chart_kwargs]
+tests/test_earnings_intel_model.py::TestFiscalIdentity::test_consensus_rows_placed_by_report_date_not_calendar_quarter
+tests/test_earnings_intel_model.py::TestBeatStreak::test_a_real_double_beat_streak_counts
+tests/test_earnings_reaction.py::TestSurvivability::test_a_bars_failure_returns_empty_instead_of_raising
+tests/test_earnings_reaction.py::TestSurvivability::test_a_bars_failure_returns_empty_instead_of_raising
+tests/test_exposed_routes_gated.py::test_a_PAID_member_is_NOT_refused_on_any_route_gated_here
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4558: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_discord_render_forensics.py::test_c09_background_work_yields_to_members_in_the_queue_and_is_capped_at_the_renderer
+tests/test_discord_render_forensics.py::test_c13_a_playwright_call_log_carrying_the_render_token_is_scrubbed_before_it_is_logged
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/chart_renderer/app.py:740: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+tests/test_discord_render_forensics.py::test_c09_background_work_yields_to_members_in_the_queue_and_is_capped_at_the_renderer
+tests/test_discord_render_forensics.py::test_c09_background_work_yields_to_members_in_the_queue_and_is_capped_at_the_renderer
+tests/test_discord_render_forensics.py::test_c13_a_playwright_call_log_carrying_the_render_token_is_scrubbed_before_it_is_logged
+tests/test_discord_render_forensics.py::test_c13_a_playwright_call_log_carrying_the_render_token_is_scrubbed_before_it_is_logged
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)
+
+tests/test_discord_render_forensics.py::test_c09_background_work_yields_to_members_in_the_queue_and_is_capped_at_the_renderer
+tests/test_discord_render_forensics.py::test_c13_a_playwright_call_log_carrying_the_render_token_is_scrubbed_before_it_is_logged
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/chart_renderer/app.py:847: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("shutdown")
+
+tests/test_discord_render_symbols.py::test_the_pre_v2_dispatch_chooses_the_partition_from_the_symbol
+tests/test_discord_render_symbols.py::test_an_equity_still_reads_the_stocks_partition
+tests/test_discord_render_symbols.py::test_an_unknown_symbol_takes_flow_sources_documented_default
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/watchlist_card.py:131: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in lg.getdata()])
+
+tests/test_earnings_intel_model.py::TestBeatStreak::test_a_real_double_beat_streak_counts
+tests/test_exposed_routes_gated.py::test_a_PAID_member_is_NOT_refused_on_any_route_gated_here
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:591: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    d = datetime.utcnow()
+
+tests/test_earnings_warm_row_adapter.py::test_run_submits_stale_names_and_reports_what_topn_dropped
+tests/test_earnings_warm_row_adapter.py::test_companions_are_submitted_for_a_name_the_preview_filter_drops
+tests/test_earnings_warm_row_adapter.py::test_companions_off_leaves_the_brief_budget_exactly_as_it_was
+tests/test_earnings_warm_row_adapter.py::test_a_brief_still_rides_its_own_row_not_a_board_row
+tests/test_earnings_warm_row_adapter.py::test_companions_look_further_ahead_than_the_briefs
+tests/test_earnings_warm_row_adapter.py::test_the_census_counts_coverage_from_artifacts_not_from_its_own_queue
+tests/test_earnings_warm_row_adapter.py::test_a_broken_warm_says_so_at_warning
+tests/test_earnings_warm_row_adapter.py::test_a_fully_covered_board_stays_silent
+tests/test_earnings_warm_row_adapter.py::test_coverage_does_not_demand_a_brief_the_pass_never_promised
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread earn-warm-batch-preview
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/earnings_preview_warm.py", line 540, in _close_after
+      wait(futures, timeout=6 * 3600)
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/_base.py", line 289, in wait
+      with _AcquireFutures(fs):
+           ^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/_base.py", line 149, in __enter__
+      future._condition.acquire()
+      ^^^^^^^^^^^^^^^^^
+  AttributeError: 'NoneType' object has no attribute '_condition'
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_econ_search.py: 91 warnings
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_entitlements.py::test_NOTHING_under_api_SLICES_A_SERIES_BY_A_TOOLKIT_NUMBER__BY_AST
+tests/test_entitlements.py::test_the_NUMBERS_live_in_exactly_ONE_place
+tests/test_entitlements_manifest.py::test_no_python_product_path_reads_the_manifest
+tests/test_feature_flag_ledger.py::test_every_off_by_default_gate_is_declared
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_exposed_routes_gated.py::test_a_PAID_member_is_NOT_refused_on_any_route_gated_here
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:181: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=7)).strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py::test_a_PAID_member_is_NOT_refused_on_any_route_gated_here
+tests/test_exposed_routes_gated.py::test_the_paid_pass_produces_REAL_successes_not_just_absence_of_refusal
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:512: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=days)).strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py: 7278 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py: 7278 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py: 22 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/sector_strength.py:65: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py: 22 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/sector_strength.py:66: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=calendar_days)).strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py::test_an_ADMIN_is_not_refused_on_the_admin_routes
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:3140: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = datetime.utcnow()
+
+tests/test_feature_flag_ledger.py::test_every_off_by_default_gate_is_declared
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_document_ocr.py:642: no tesseract binary on this machine — the real-engine rail cannot run here (the dark-by-default rails above still do)
+SKIPPED [1] tests/test_document_ocr.py:668: no tesseract binary on this machine — the real-engine rail cannot run here (the dark-by-default rails above still do)
+SKIPPED [1] tests/test_document_ocr.py:683: no tesseract binary on this machine — the real-engine rail cannot run here (the dark-by-default rails above still do)
+SKIPPED [1] tests/test_document_ocr.py:832: no tesseract binary on this machine: the member-facing chain needs the real engine
+SKIPPED [1] tests/test_document_ocr.py:1060: no tesseract binary on this machine
+SKIPPED [1] tests/test_document_ocr.py:1084: no tesseract binary on this machine
+SKIPPED [1] tests/test_document_ocr.py:1112: no tesseract binary on this machine
+FAILED tests/test_earnings_intel_consensus_fmp.py::test_fmp_consensus_call_never_consumes_a_finnhub_token - assert 1.0 < 0.05
+ +  where 1.0 = abs(((45.0 - 44.0) - 2.0))
+FAILED tests/test_earnings_window_single_walk.py::test_both_consumers_agree_across_the_window - AssertionError: the two consumers disagree about when a symbol reports -- the unification changed behaviour and must revert to scope-only
+assert {'AAA': '2026... '2026-12-03'} == {'AAA': '2026...6-12-03', ...}
+  
+  Omitting 4 identical items, use -vv to show
+  Right contains 1 more item:
+  {'EEE': '2026-12-04'}
+  
+  Full diff:
+    {
+        'AAA': '2026-12-01',
+        'BBB': '2026-12-01',
+        'CCC': '2026-12-02',
+        'DDD': '2026-12-03',
+  -     'EEE': '2026-12-04',
+    }
+2 failed, 5203 passed, 7 skipped, 14742 warnings in 699.68s (0:11:39)

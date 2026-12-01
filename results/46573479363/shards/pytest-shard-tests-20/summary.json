@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 1969,
+  "passed": 1966,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 751.53,
+  "failed_files": [
+    "tests/test_skill_file_route.py",
+    "tests/test_skill_whitelist.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 1966 passed, 7433 warnings in 751.53s (0:12:31)",
+  "ok": true
+}

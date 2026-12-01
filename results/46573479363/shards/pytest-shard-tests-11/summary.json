@@ -1,0 +1,18 @@
+{
+  "suite": "pytest",
+  "collected": 3005,
+  "passed": 2994,
+  "failed": 4,
+  "errored": 0,
+  "skipped": 7,
+  "wall_s": 299.44,
+  "failed_files": [
+    "tests/test_learned_record.py",
+    "tests/test_market_indicators_edge_routing.py",
+    "tests/test_massive_guard_census.py",
+    "tests/test_measurement_window.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "4 failed, 2994 passed, 7 skipped, 17 warnings in 299.44s (0:04:59)",
+  "ok": true
+}
