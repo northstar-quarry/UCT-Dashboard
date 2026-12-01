@@ -29824,6 +29824,41 @@
     "HMC",
     "CBRE"
    ]
+  },
+  {
+   "id": "cloud/46695776716-1/ACT-score-owner-ab",
+   "at": "2026-12-01T16:53:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ATMU",
+    "AGNC",
+    "RLAY",
+    "PWR",
+    "ALLE",
+    "RCKT",
+    "SLSR",
+    "MSFT",
+    "GTY",
+    "MAN",
+    "CBC",
+    "PCT",
+    "SPSC"
+   ],
+   "reused": [
+    "ATMU",
+    "AGNC",
+    "RLAY",
+    "PWR",
+    "ALLE",
+    "RCKT",
+    "SLSR",
+    "MSFT",
+    "GTY",
+    "MAN",
+    "CBC",
+    "PCT",
+    "SPSC"
+   ]
   }
  ]
 }
