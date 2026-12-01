@@ -497,6 +497,11 @@ def build(args, led: dict) -> tuple[dict, dict]:
                 extra += [f"--trace={cp[6:]}"]
         elif cp:
             extra += [f"--cpuprofile={cp}", f"--typed-profile={cp}"]
+        # (2026-12-01, the lead: RUM #3600) --cpu-throttle N: every selected pass runs with the page CPU N x slower (a mid-range
+        # member machine; rig.mjs --cpu-throttle), and a longer run timeout to match
+        thr = int(getattr(args, "cpu_throttle", 0) or 0)
+        if thr > 1:
+            extra += [f"--cpu-throttle={thr}"]
         if args.dry:
             extra = ["--dry=1"]
         plan["passes"][p["name"]] = {"args": [*COMMON, *p["args"], *extra], "kind": p["kind"], "board": p["board"], "zoom": p["zoom"],
@@ -827,6 +832,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--fixed-tickers", default="", help="every selected pass walks exactly these symbols (comma list, up to 60; recorded as reused)")
     ap.add_argument("--pool", default="all", choices=list(POOLS), help="all = never-used first (default); cap = the cap universe only")
     ap.add_argument("--cpu-profile", default="", help="switch indices to CPU-profile in every selected pass (e.g. 3,4,5); trace:i,j = a Chromium trace of those ACT actions instead; empty = none")
+    ap.add_argument("--cpu-throttle", type=int, default=0, choices=[0, 1, 2, 4, 6], help="every selected pass with the page CPU throttled N x (rig.mjs --cpu-throttle); 0/1 = off")
     ap.add_argument("--self-check", action="store_true")
     return ap
 

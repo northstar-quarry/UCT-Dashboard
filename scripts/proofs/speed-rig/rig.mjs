@@ -184,7 +184,9 @@ const TRACE_CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline'
   'loading', 'disabled-by-default-v8.cpu_profiler', 'blink', 'cc', 'gpu', 'scheduler', 'renderer.scheduler',
   // --trace-invalidation=1 (2026-11-29): Chromium's style and layout INVALIDATION tracking (which element was restyled or
   // relaid, and why: the attribute, class or selector), for naming what a switch's commit restyles; off by default (size)
-  ...(arg('trace-invalidation', '') === '1' ? ['disabled-by-default-devtools.timeline.invalidationTracking'] : [])]
+  // (2026-12-01, the lead: RUM #3600's unattributed long frames are render-phase) ...and the compositor's layer tree per
+  // frame (layer count, which elements got their own layer) with it
+  ...(arg('trace-invalidation', '') === '1' ? ['disabled-by-default-devtools.timeline.invalidationTracking', 'disabled-by-default-devtools.timeline.layers'] : [])]
 // --boot-trace=1 (2026-11-29, the cold first open: the chart asked for its bars ~0.9 s in on the PC rig): a Chromium trace
 // of this profile's FIRST /charts document (TRACE_CATS + the V8 sampler), from just before the navigation to the first
 // chart's newest bar + 1.5 s, saved as <out>.boot.trace.json; with it out.boot: EVERY resource of that document (chunks
@@ -475,6 +477,15 @@ try {
   }
   if (!HEADLESS) app.placeMainWindow(D.x, D.y, D.w, D.h)
   out.headless = HEADLESS
+  // --cpu-throttle=N (2026-12-01, the lead: members' real input-to-paint p50 ~150 ms where the rig's fast CPU reads ~60-90):
+  // Chromium's CPU throttling on the page under test (Emulation.setCPUThrottlingRate, N x slower), for the whole run, so
+  // the rig sees what a mid-range member machine sees. Recorded as out.cpuThrottle; off (1) by default.
+  const CPU_THROTTLE = Number(arg('cpu-throttle', '1')) || 1
+  if (CPU_THROTTLE > 1) {
+    await c.send('Emulation.setCPUThrottlingRate', { rate: CPU_THROTTLE })
+    out.cpuThrottle = CPU_THROTTLE
+    console.log(`cpu throttle: ${CPU_THROTTLE}x`)
+  }
   out.labels = await labelsNow(run)
   console.log(`labels: ${JSON.stringify({ runner: out.labels.runner, cpu: out.labels.cpu, cores: out.labels.cores, chrome: out.labels.chrome, colo: out.labels.colo, api: out.labels.apiCommit, web: out.labels.webBuild, build: out.labels.build, isolate: ISOLATE })}`)
   if (DRY) {
