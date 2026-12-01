@@ -24,7 +24,7 @@
 // paint-probe.js's paint stamps. The sampler copies no series per frame (the indicator pass reads its new series until
 // it is found: that read is in its timings, and says so).
 
-export const ACT_KINDS = new Set(['score', 'smooth', 'pageswitch', 'scangrid', 'pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
+export const ACT_KINDS = new Set(['diag', 'score', 'smooth', 'pageswitch', 'scangrid', 'pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
 
 // ── page side (serialised with Function.prototype.toString: each is self-contained) ───────────────────────────────────
 function actLib(armed = false, armHover = false) {
@@ -1337,6 +1337,60 @@ export async function runActs(ctx) {
     for (let r = 0; r < 3; r++) await openOne(`warm reload ${r + 1}`, false)
     for (let r = 0; r < 3; r++) await openOne(`cold ${r + 1}`, true)
     await c.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: openScript }).catch(() => {})
+  } else if (kind === 'diag') {
+    // (2026-12-01, the lead) TWO DIRECT CHECKS, one pass: (1) the weekly / monthly switch: the More-timeframes menu's items
+    // listed (tag, text, role, classes, inside which popup), then 1W and 1M pressed the member's way; 5 s later the chart's drawn
+    // timeframe, its bar spacing, its label, every /api/bars* or bars-history request since the press (url, status, done or
+    // still pending) and a screenshot. (2) /options-flow -> /breadth: 10 s after the switch, every request still pending, each
+    // visible busy element (tag, class, text, aria) and a screenshot.
+    await c.send('Network.enable').catch(() => {})
+    const reqs = new Map()
+    c.on((m) => {
+      if (m.method === 'Network.requestWillBeSent' && /\/api\//.test(m.params.request.url)) reqs.set(m.params.requestId, { url: m.params.request.url.replace(ctx.base, ''), t: Date.now(), st: null, done: false })
+      else if (m.method === 'Network.responseReceived' && reqs.has(m.params.requestId)) reqs.get(m.params.requestId).st = m.params.response.status
+      else if ((m.method === 'Network.loadingFinished' || m.method === 'Network.loadingFailed') && reqs.has(m.params.requestId)) { const r = reqs.get(m.params.requestId); r.done = true; r.ms = Date.now() - r.t; if (m.method === 'Network.loadingFailed') r.failed = m.params.errorText }
+    })
+    const since = (t0, re) => [...reqs.values()].filter((r) => r.t >= t0 && (!re || re.test(r.url))).map((r) => ({ ...r, t: r.t - t0 }))
+    const shot = async (name) => { try { const { data } = await c.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(OUT.replace(/\.json$/, '') + `.diag-${name}.png`, Buffer.from(data, 'base64')) } catch { /* none */ } }
+    const chartState = () => run(`(()=>{const h=(window.__uctChartDebug||{})['flip-chart'];let s=null,sp=null,nb=null;try{s=h.drawnSeries()}catch(e){}try{const tl=h.renderedTail(6);const ts=tl.map((b)=>typeof b.time==='number'?b.time:(typeof b.time==='string'?Date.parse(b.time)/1000:(b.time&&b.time.year?Date.UTC(b.time.year,b.time.month-1,b.time.day)/1000:null)));let m=null;for(let i=1;i<ts.length;i++){const g=ts[i]-ts[i-1];if(g>0&&(m==null||g<m))m=g}sp=m;nb=tl.length?tl[tl.length-1].time:null}catch(e){}const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));const lab=W?[...W.querySelectorAll('[data-testid="sym-label"]')].find((e)=>!__inHidden(e)):null;const act=W?[...W.querySelectorAll('[data-guide="chart.timeframe"] button')].map((b)=>({t:(b.textContent||'').trim(),cls:String(b.className).slice(0,80),busy:b.getAttribute('aria-busy')})):[];return {drawn:s?{sym:s.sym,tf:s.tf}:null,spacingS:sp,newest:nb,label:lab?lab.textContent.trim().slice(0,30):null,bar:act}})()`)
+    const out1 = []
+    for (const lab of ['1W', '1M']) {
+      const more = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));const e=W?[...W.querySelectorAll('[data-guide="chart.timeframeMore"]')].find((x)=>x.getBoundingClientRect().width>0):null;if(!e)return null;const b=e.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
+      if (!more) { out1.push({ lab, error: 'no More-timeframes arrow' }); continue }
+      await run(`(()=>{for(const x of document.querySelectorAll('*'))x.__dgPre=1;return true})()`)
+      await clickAt(more.x, more.y); await sleep(700)
+      // every element that appeared with the menu and carries text: the menu as rendered
+      const menu = await run(`(()=>{const out=[];for(const x of document.querySelectorAll('*')){if(x.__dgPre)continue;const b=x.getBoundingClientRect();if(!(b.width>0&&b.height>0))continue;const own=[...x.childNodes].filter((n)=>n.nodeType===3).map((n)=>n.textContent.trim()).join('');if(!own)continue;out.push({tag:x.tagName,text:own.slice(0,30),role:x.getAttribute('role'),cls:String(x.className).slice(0,60),click:!!(x.onclick||x.closest('button,[role="menuitem"],[role="option"]'))})}return out.slice(0,80)})()`)
+      const item = await run(`(()=>{const c=[...document.querySelectorAll('*')].filter((x)=>!x.__dgPre&&[...x.childNodes].some((n)=>n.nodeType===3&&n.textContent.trim()===${JSON.stringify(lab)})&&x.getBoundingClientRect().width>0);const e=c[0];if(!e)return null;const t=e.closest('button,[role="menuitem"],[role="option"],li')||e;const b=t.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2,tag:t.tagName,cls:String(t.className).slice(0,60),text:(t.textContent||'').trim().slice(0,40)}})()`)
+      const before = await chartState()
+      const t0 = Date.now()
+      if (item) await clickAt(item.x, item.y)
+      await sleep(5000)
+      const after = await chartState()
+      await shot(lab)
+      out1.push({ lab, menu, item, before, after, requests: since(t0, /\/api\/(bars|bars-history|hist|seed)/) })
+      await key('Escape', 'Escape', 27); await sleep(500)
+    }
+    acts.push({ i: ai++, kind, sub: 'tf weekly monthly', from: 0, checks: out1 })
+    flush()
+    // (2) Options Flow, then Breadth: what is still loading 10 s after the switch
+    const go = async (to) => {
+      const link = await run(`(()=>{const a=[...document.querySelectorAll('a[href="${to}"]')].find(e=>{const b=e.getBoundingClientRect();return b.width>0&&b.height>0});if(!a)return null;const b=a.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
+      if (link) { await clickAt(link.x, link.y); return 'link' }
+      await run(`(()=>{history.pushState({}, '', ${JSON.stringify(to)});window.dispatchEvent(new PopStateEvent('popstate',{state:{}}));return true})()`)
+      return 'route'
+    }
+    await go('/options-flow'); await sleep(6000)
+    const t1 = Date.now()
+    const via = await go('/breadth')
+    const busyAt = []
+    for (const at of [2000, 5000, 10000, 20000]) {
+      await sleep(at - (Date.now() - t1))
+      busyAt.push({ at, busy: await run(`(()=>{const m=document.querySelector('main')||document.body;const vis=(e)=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight};return [...m.querySelectorAll('[aria-busy="true"],[class*="skeleton" i],[class*="spinner" i],[class*="loading" i]')].filter(vis).slice(0,20).map((e)=>({tag:e.tagName,cls:String(e.className).slice(0,80),aria:e.getAttribute('aria-busy'),text:(e.textContent||'').trim().slice(0,60),parent:String((e.parentElement||{}).className||'').slice(0,60)}))})()`), pending: since(t1).filter((r) => !r.done), slow: since(t1).filter((r) => r.done && r.ms > 2000) })
+      if (at === 10000) await shot('breadth-10s')
+    }
+    acts.push({ i: ai++, kind, sub: 'options-flow -> breadth', via, from: 0, busyAt, requests: since(t1) })
+    flush()
   } else if (kind === 'live') {
     const ms = Number(arg('live-ms', '120000'))
     // --live-sym=SYM (2026-11-30, the live open): the list row of that symbol is clicked first, so this pass's charts (the
