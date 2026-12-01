@@ -68,7 +68,7 @@ def _formula(tree, symbols=None):
 
 def test_the_plan_and_trees_are_the_charts_rule_from_the_one_bounds_file():
     assert CROSS["maxOtherSymbols"] == 12
-    assert CROSS["scriptTimeframes"] == ["W", "M"]
+    assert CROSS["scriptTimeframes"] == ["W", "M", "D", "30", "60", "120", "240"]
     assert CROSS["scriptReadFields"] == ["open", "high", "low", "close", "volume"]
     plan = ssl.read_plan(["SPY"], ["W"])
     assert [k for k, *_ in plan] == [f"SPY||{f}" for f in CROSS["scriptReadFields"]] \
@@ -86,7 +86,7 @@ def test_the_plan_and_trees_are_the_charts_rule_from_the_one_bounds_file():
     (SECTORS + ["SPY", "QQQ"], None, aus.OTHER_SYMBOL_FAN_OUT),
     (["SPY;DROP"], None, aus.OTHER_SYMBOL_UNSERVABLE),
     (["VIX"], None, aus.OTHER_SYMBOL_AMBIGUOUS),
-    (["SPY"], ["D"], ssl.GUARD_TIMEFRAME),
+    (["SPY"], ["15"], ssl.GUARD_TIMEFRAME),
 ], ids=["fan-out", "unservable", "ambiguous", "timeframe"])
 def test_a_declaration_the_lane_cannot_supply_is_refused_whole_by_name(store, symbols, timeframes, guard):
     d = _doc(symbols, timeframes)

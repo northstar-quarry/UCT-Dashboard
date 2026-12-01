@@ -6181,7 +6181,9 @@ function StockChartBody({
   // 'append' plan (a bucket roll) diffs against to write only the new rows (chart/renderPlan.appendSeriesOps)
   const appliedDataRef = useRef(new WeakMap())
   // (the binder's own setData, outside `_applyData`: that series no longer holds what it was last handed here)
-  const forgetAppliedData = (s) => appliedDataRef.current.delete(s)
+  // ⛔ (review of #3497, N1) and EVERY direct setData of a series `_applyData` also writes (the Model Book crossfade, the
+  // setup highlight and the volume re-tint) calls it first: railed by r1StoreWriterCensus ("a direct set forgets").
+  const forgetAppliedData = (s) => { if (s) appliedDataRef.current.delete(s) }
   // True only while a Shift+drag measure is in progress — every handleScroll site
   // reads it so a data-poll re-applyOptions can't unlock the chart mid-measure.
   const measureLockRef = useRef(false)
@@ -11486,8 +11488,9 @@ function StockChartBody({
     const buildVol = a => (cut == null ? __heavy.committed._big.volData : __heavy.committed._big.volData.map(d => (String(d.time) <= cut ? d : { ...d, color: colorMulAlpha(d.color, a) })))
     const paint = a => {
       frameFadeAlphaRef.current = a
-      try { candleSeriesRef.current?.setData(a >= 1 ? __heavy.committed._big.goldOhlc : buildCandles(a)) } catch { /* range out of bounds mid-load */ }
-      try { volumeSeriesRef.current?.setData(a >= 1 ? __heavy.committed._big.volData : buildVol(a)) } catch { /* range out of bounds mid-load */ }
+      // (a direct set: the series no longer holds what updateChart last handed it, so its append record goes too)
+      try { forgetAppliedData(candleSeriesRef.current); candleSeriesRef.current?.setData(a >= 1 ? __heavy.committed._big.goldOhlc : buildCandles(a)) } catch { /* range out of bounds mid-load */ }
+      try { forgetAppliedData(volumeSeriesRef.current); volumeSeriesRef.current?.setData(a >= 1 ? __heavy.committed._big.volData : buildVol(a)) } catch { /* range out of bounds mid-load */ }
       const tails = overlayTailSeriesRefs.current
       for (let i = 0; i < tails.length; i++) {
         const base = overlayData?.[i]?.color
@@ -16202,10 +16205,10 @@ function StockChartBody({
     if (!series || !isOhlcType(cs.chartType)) return
     if (highlightTimeSet) {
       hadHighlightRef.current = true
-      try { series.setData(__heavy._big.fadedOhlc) } catch { /* range can be out of bounds mid-load */ }
+      try { forgetAppliedData(series); series.setData(__heavy._big.fadedOhlc) } catch { /* range can be out of bounds mid-load */ }
     } else if (hadHighlightRef.current) {
       hadHighlightRef.current = false
-      try { series.setData(__heavy._big.ohlcData) } catch { /* clear gold back to normal */ }
+      try { forgetAppliedData(series); series.setData(__heavy._big.ohlcData) } catch { /* clear gold back to normal */ }
     }
   }, [fadedOhlc, goldOhlc, ohlcData, highlightTimeSet, chartReady, cs.chartType, updateChart])
 
@@ -16215,7 +16218,7 @@ function StockChartBody({
   useEffect(() => {
     const s = volumeSeriesRef.current
     if (!s || !candleFrameFade) return
-    try { s.setData(__heavy._big.fadedVolData) } catch { /* range can be out of bounds mid-load */ }
+    try { forgetAppliedData(s); s.setData(__heavy._big.fadedVolData) } catch { /* range can be out of bounds mid-load */ }
   }, [fadedVolData, candleFrameFade, chartReady, updateChart])
 
   // Install the candle autoscale provider as soon as the chart is ready — on
@@ -21604,7 +21607,8 @@ function StockChartBody({
           })}
         </div>
       )}
-      {showSkeleton && <ChartSkeleton label={_study ? 'Loading chart…' : `Loading ${sym}…`} />}
+      {/* (2026-11-30) the timeframe named: a press's loading state is never mistaken for the timeframe it left */}
+      {showSkeleton && <ChartSkeleton label={_study ? 'Loading chart…' : `Loading ${sym}${resolvedTf ? ` · ${tfWatermarkLabel(resolvedTf)}` : ''}…`} />}
       {/* ⛔ (follow-up of #3381) A PRESS PAINTED SHORT OF ITS VIEW IS NEVER A SILENT SHORT CHART. Its deep history failed, was
           shed or answered partial for now: an honest, non-busy note with the rows shown, on every host. Still coming: a host
           with the pressed timeframe's pending marker (onTfHold, ChartPane) shows that; any other host gets this note. */}

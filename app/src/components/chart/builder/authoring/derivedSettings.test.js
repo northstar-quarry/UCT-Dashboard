@@ -7,7 +7,7 @@ import { applyPatch, openAuthoringState, newAuthoringState, undo } from './index
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { settingsOf, settingsCount, settingPatch, settingRefusal, runningValueOwns, CAPTION_MAX } from './derivedSettings'
+import { settingsOf, settingsCount, settingPatch, settingRefusal, runningValueOwns, fixedZero, CAPTION_MAX } from './derivedSettings'
 import { settingTurn } from './authoringSession'
 import { compactView } from './compactView'
 
@@ -239,5 +239,30 @@ describe('changing one', () => {
     expect(patch.ops.map((o) => o.op)).toEqual(['set_slot', 'set_slot'])
     expect(patch.ops.map((o) => o.slot)).toEqual(level.slots)
     expect(JSON.stringify(before.working)).not.toMatch(/paramManifest":\s*\{/)   // nothing is stored for it
+  })
+})
+
+describe('⭐ (2026-12-01) a zero that spells or guards "no value" is not a setting', () => {
+  it('a growth rate guarded against a year-ago loss offers no "above 0" setting; a level guarding no value still is one', () => {
+    // the shape of EPS and Sales Growth (4Q): a year-ago figure of zero or a loss shows no value
+    expect(settingsOf(build([['g', 'close[4] > 0 ? (close / close[4] - 1) * 100 : na']])).map((x) => x.value)).toEqual([4])
+    expect(settingsOf(build([['g', '0 < close[4] and volume != 0 ? (close / close[4] - 1) * 100 : na']])).map((x) => x.value)).toEqual([4])
+    // CONTROL: a level is the member's to tune, guard or not
+    expect(settingsOf(build([['r', 'rsi(close, 14) > 50 ? close : na']])).map((x) => x.value).sort((a, b) => a - b)).toEqual([14, 50])
+    // CONTROL: a zero line with no "no value" arm stays a setting
+    expect(settingsOf(build([['d', 'dpo(close, 21) > 0 ? 1 : 2']])).map((x) => x.value).sort((a, b) => a - b)).toEqual([0, 21])
+  })
+
+  it('the door and this window agree, case by case, on which zeros are fixed', () => {
+    const here = path.dirname(fileURLToPath(import.meta.url))
+    const doc = JSON.parse(fs.readFileSync(path.resolve(here, '../../../../../../tests/fixtures/authoring/fixed_zeros.json'), 'utf8'))
+    let fixed = 0
+    let other = 0
+    for (const c of doc.cases) {
+      for (const p of c.fixed) { expect(fixedZero(c.tree, p.path), `${c.name} ${p.path.join('.')}`).toBe(p.why); fixed += 1 }
+      for (const p of c.other) { expect(fixedZero(c.tree, p), `${c.name} ${p.join('.')} is ordinary`).toBe(null); other += 1 }
+    }
+    expect(fixed).toBeGreaterThan(20)            // NON-VACUITY: both answers occur, many times
+    expect(other).toBeGreaterThan(20)
   })
 })

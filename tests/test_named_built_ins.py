@@ -194,9 +194,11 @@ def test_only_a_built_in_name_is_ever_offered(conv, clean_env, model):
     model([])
     r = ask(conv, "Add the TTM Squeeze", accepts=OFFERS, addable=["rsRating", "rsPhases", "ttm_squeeze"])
     assert r["ok"] is False and r["gate"] == conv.NAMED_UNCHECKED_GATE and "offer" not in r
-    # Mansfield Relative Strength IS a built-in name: offered only for ITS indicator, never another
-    r = ask(conv, "Add the Mansfield Relative Strength", accepts=OFFERS, addable=["rsRating", "rsLine"])
-    assert r["ok"] is False and r["gate"] == conv.NAMED_BUILT_IN_GATE and "offer" not in r
+    # Mansfield Relative Strength IS a built-in name: offered only for ITS indicator, never another. (2026-11-30: it is
+    # no longer held either; where its built-in cannot be offered the house definition is built, with no offer:
+    # tests/test_named_indicators_held.py)
+    assert not conv.door_answers_by_name("Add the Mansfield Relative Strength", CHART, frozenset({"rsRating", "rsLine"}))
+    assert conv.door_answers_by_name("Add the Mansfield Relative Strength", CHART, frozenset({"rsMansfield"}))
     r = ask(conv, "Add the Mansfield Relative Strength", accepts=OFFERS, addable=["rsMansfield"])
     assert r["ok"] is True and r["offer"]["indicator"] == "rsMansfield"
     assert r["offer"]["label"] == "Add UCT Mansfield RS to this chart"

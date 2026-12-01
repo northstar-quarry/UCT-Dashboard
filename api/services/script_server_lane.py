@@ -5,8 +5,11 @@ A JavaScript indicator (``compute.kind == "script"``) computed for alerts and sc
 binding (the same engine family the chart's wasm build is), so one source answers on both hosts.
 
 * ⛔ The same limits as the chart: a time limit and a memory ceiling; a script past either is refused by name.
-* ⛔ ITS DATA READS ARE NOT SERVED HERE (``compute.data``): the formula lane's server evaluators refuse data reads where
-  they are computed, and a script reading one is refused the same way, by name, never run on empty data.
+* ⭐⭐ (2026-12-01) ITS UCT DATA READS (``compute.data``, ``bar.data(id)``) ARE SERVED, AS THE FORMULA LANE'S: each id is
+  ONE ordinary formula tree, ``sym(<id>, close)``, computed by the caller (``alert_user_series._make_value_fn``, the
+  server's data supply placing it point in time on the alert's own bars) and handed to the run as ``IN.data``; a read
+  that lane refuses refuses the script by its own gate. ⛔ The member's own series (``MY:OWN_*``) are private and never
+  read by alerts, scans or backtests: refused here by name (``GUARD_OWN_DATA``), never run on empty data.
 * ⛔ A host without the binding refuses every script document by name (``available``), never computes it another way.
 * ⭐⭐ (2026-11-30, gap #1) ITS OTHER SYMBOLS AND HIGHER TIMEFRAMES (``compute.symbols`` / ``compute.timeframes``) ARE
   SERVED, AS THE FORMULA LANE'S. The declaration is refused whole by name first (``read_refusal``: the shared
@@ -41,6 +44,8 @@ MAX_BARS = 5000
 
 GUARD_UNAVAILABLE = "script:server-unavailable"
 GUARD_DATA = "script:server-data"
+#: ⭐⭐ (2026-12-01) a script reading the member's own series (``member_own_data.REFUSALS``' code): never on the server
+GUARD_OWN_DATA = "own-data:private"
 GUARD_RUN = "script:runtime"
 GUARD_DEADLINE = "script:deadline"
 #: a declared timeframe outside ``crossContext.json::scriptTimeframes`` (``scriptReads.js::SCRIPT_TIMEFRAME_GUARD``)
@@ -130,8 +135,13 @@ def read_plan(symbols: List[str], timeframes: List[str]) -> List[tuple]:
 
 
 def read_tree(sym: str, tf: str, field: str) -> Dict[str, Any]:
-    """One read as the formula lane's tree (``scriptReads.js::readTree``): ``sym`` outside ``tf``."""
+    """One read as the formula lane's tree (``scriptReads.js::readTree``): ``sym`` outside ``tf``, except a daily read
+    (``D``), which holds the other symbol (``tf(sym('SPY', close), 'D')``, the formula lane's own placement)."""
     node: Dict[str, Any] = {"type": "series", "name": field}
+    if tf == "D":
+        if sym:
+            node = {"type": "sym", "value": sym, "args": [node]}
+        return {"type": "tf", "value": tf, "args": [node]}
     if tf:
         node = {"type": "tf", "value": tf, "args": [node]}
     if sym:
@@ -167,10 +177,12 @@ def refusal_of(definition: Mapping[str, Any]) -> Optional[ScriptRefused]:
     why = read_refusal(definition)
     if why is not None:
         return why
-    data = (definition.get("compute") or {}).get("data") or []
-    if data:
-        return ScriptRefused(GUARD_DATA, "it reads UCT data (" + ", ".join(map(str, data[:3])) + "), which alerts and "
-                             "scans do not compute yet; it still draws on the chart")
+    from api.services import member_own_data
+    own = [str(d) for d in (definition.get("compute") or {}).get("data") or [] if member_own_data.is_door_ticker(d)]
+    if own:
+        return ScriptRefused(GUARD_OWN_DATA, f"it {member_own_data.REFUSALS[GUARD_OWN_DATA]} (" + ", ".join(own[:3])
+                             + "), which is private: never read by alerts, scans or backtests; it still draws on your "
+                             "own chart")
     return None
 
 
@@ -186,7 +198,7 @@ _ROUND_READER = ("var __uctNeed = []; var __uctData = %s; "
 
 
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
-        reads: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+        reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
     "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
     ``reads`` (gap #1): ``{"symbols", "timeframes", "read": key -> {"v": [...]} | {"guard", "message"}}``, the declared
@@ -194,7 +206,8 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     time limit is set, so the reads are supplied in ROUNDS: a run records each read it asks for and does not hold yet,
     those are computed (only those: never the whole declared set unless the rounds run out) and the script runs again,
     every run under the same limits. A read the reader refuses (or one the script did not declare) stops the run under
-    its own guard. Raises ``ScriptRefused`` by name."""
+    its own guard. ``data_columns`` (2026-12-01): ``{id: [value|None per bar]}``, each declared UCT data read as the formula lane
+    computed it on these bars (``bar.data``). Raises ``ScriptRefused`` by name."""
     import quickjs
     if not isinstance(source, str) or not source.strip():
         raise ScriptRefused(GUARD_RUN, "the indicator has no source")
@@ -221,7 +234,8 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
         data[key] = {"v": ans["v"]}
 
     payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
-               "inputs": dict(inputs or {}), "data": {}, "caps": drawing_caps(),
+               "inputs": dict(inputs or {}), "caps": drawing_caps(),
+               "data": {str(k): list(v)[-len(rows):] if rows else [] for k, v in (data_columns or {}).items()},
                **({"reads": supplied} if supplied is not None else {})}
     for rnd in range(MAX_READ_ROUNDS + 1):
         if supplied is not None and rnd == MAX_READ_ROUNDS:
@@ -276,7 +290,24 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                          "note": DRAWINGS_NOTE if drawings else None}}
 
 
+#: ⛔⛔ (2026-11-30) the bar store keys a DATE bar (D/W/M) by its ``YYYYMMDD`` integer (``bars_sqlite``) and an intraday
+#: bar by unix seconds. Read as seconds, 20260226 was 1970-08-23 to every script reading ``bar.time``/``bar.session``.
+#: The same range rule ``alert_user_series._wire_time`` uses for the runtime lane's date bars.
+_YMD_MIN, _YMD_MAX = 19000101, 99991231
+
+
 def _ms(t: Any) -> Optional[float]:
+    """A bar's time as the prelude reads it (``bar.time``: ms since 1970, UTC), exactly the chart's
+    (``jsSandbox.js::barTimeMs``): a date bar at UTC midnight of its trading date (the chart's ``Date.parse('YYYY-MM-DD')``),
+    an intraday bar at its own instant."""
+    if isinstance(t, bool):
+        return None
+    if isinstance(t, int) and _YMD_MIN <= t <= _YMD_MAX:
+        from datetime import datetime, timezone
+        try:
+            return datetime(t // 10000, (t // 100) % 100, t % 100, tzinfo=timezone.utc).timestamp() * 1000.0
+        except ValueError:
+            return None
     if isinstance(t, (int, float)):
         return float(t) * (1000.0 if t < 1e11 else 1.0)          # seconds or milliseconds since 1970
     if isinstance(t, str):

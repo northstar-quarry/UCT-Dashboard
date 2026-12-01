@@ -141,12 +141,48 @@ FORMULA_DATA_READS_PATH = (PATCH_SCHEMA_PATH.parent.parent.parent / "engine" / "
 
 @functools.lru_cache(maxsize=1)
 def formula_data_reads() -> Dict[str, Dict[str, Any]]:
-    """``{ticker: entry}`` of the formula data vocabulary, read once."""
-    out: Dict[str, Dict[str, Any]] = {}
+    """``{ticker: entry}`` of the formula data vocabulary, read once. ⭐⭐ (2026-11-30) It also answers a read of another
+    symbol (``EV-FRA-D0@NVDA``) for an entry marked ``otherSymbol`` (``formula_data_symbol.DataReads``)."""
+    from api.services.formula_data_symbol import DataReads
+    out: Dict[str, Dict[str, Any]] = DataReads()
     # ⭐ Unit 2: and UCT's own breadth / regime / sentiment series (``formula_data_reads_uct``), on the bars path
     for path in (FORMULA_DATA_READS_PATH, FORMULA_DATA_READS_PATH.with_name("formulaDataReadsUct.json")):
         out.update({r["ticker"]: r for r in json.loads(path.read_text(encoding="utf-8")).get("reads") or []})
     return out
+
+
+def other_symbol_read_refusal(value: Any) -> Optional[str]:
+    """⭐⭐ (2026-11-30) Why a ``<read>@<SYMBOL>`` spelling of a vocabulary read is NOT served for another symbol (a clause
+    the member reads), or None (not such a spelling, or one the vocabulary serves: ``otherSymbol``). The words follow
+    ``pineFinancial.js::financialStaticRefusal``'s, from the catalog's own field."""
+    from api.services.formula_data_symbol import split
+    parts = split(value) if isinstance(value, str) else None
+    data = formula_data_reads()
+    if parts is None or value in data:
+        return None
+    base = dict.get(data, parts[0])
+    if not isinstance(base, dict):
+        return None
+    from api.services import pine_data_catalog as cat
+    spec = (((cat.families().get("financial") or {}).get("fields") or {}).get(base.get("field")) or {}) \
+        if base.get("family") == "financial" else {}
+    if spec.get("derive") == "gap":
+        why = ("it is measured on the daily bars of the symbol it is about, and a formula on this chart holds only this "
+               "chart's bars")
+    elif spec.get("current"):
+        why = "it is a current level, served for the chart's own symbol only"
+    else:
+        why = ("UCT serves another symbol's earnings reports (the reported EPS, its estimate and the days since each "
+               "report), not its other data")
+    return f"{base.get('words', parts[0]).split(' (')[0]} of another symbol ({parts[1]}) is not served: {why}"
+
+
+def other_symbol_reads_pattern() -> str:
+    """⭐⭐ (2026-11-30) The spellings of a data read of ANOTHER symbol (``EV-FRA-D0@NVDA``): every vocabulary read marked
+    ``otherSymbol`` (generated), then ``@`` and a US listing. Derived, never listed."""
+    from api.services.formula_data_symbol import SYMBOL_RE
+    bases = sorted(t for t, r in dict.items(formula_data_reads()) if r.get("otherSymbol") is True)
+    return "^(?:" + "|".join(re.escape(t) for t in bases) + ")@" + SYMBOL_RE + "$" if bases else "^(?!)$"
 
 
 def macro_data_reads() -> List[Dict[str, Any]]:
@@ -181,6 +217,14 @@ def own_data_turn_notes() -> Dict[str, Any]:
     from api.services import member_own_data
     return {"own_data_reads": [{"ticker": r["ticker"], "means": r["means"]} for r in member_own_data.door_reads()],
             "own_data_limits": member_own_data.LIMITS}
+
+
+def script_data_read_known(value: Any) -> bool:
+    """⭐⭐ (2026-12-01) Is ``value`` an id a JavaScript indicator may declare in ``data: [...]`` (read with
+    ``bar.data``)? A read of the formula vocabulary (another symbol's ``EV-FRA-D0@NVDA`` too), or one of the member's own
+    series (``MY:OWN_*``, ``member_own_data.is_door_ticker``): the chart's ``defSchema.js`` asks the same question. Each is
+    supplied as the formula lane's own ``sym(<id>, close)``, so where it is served and what it refuses are that lane's."""
+    return isinstance(value, str) and (value in formula_data_reads() or _own_ticker(value))
 
 
 def _own_ticker(value: Any) -> bool:
@@ -219,6 +263,8 @@ def _scope_defs() -> Dict[str, Any]:
         # ⭐⭐ (2026-11-30) or one of the member's own journal series (G14, `member_own_data.door_reads`)
         "sym": wrapper("sym", {"anyOf": [{"type": "string", "pattern": cc["tickerPattern"]},
                                          {"type": "string", "enum": sorted(formula_data_reads())},
+                                         # ⭐⭐ (2026-11-30) or one of those read for another symbol (`otherSymbol`)
+                                         {"type": "string", "pattern": other_symbol_reads_pattern()},
                                          {"type": "string", "enum": member_own_data.door_tickers()},
                                          {"type": "string", "pattern": member_own_data.AVG_R_SETUP_TICKER_RE.pattern},
                                          {"type": "string", "pattern": member_own_data.WL_LIST_TICKER_RE.pattern}]}),
@@ -511,6 +557,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
         "the assistant read UCT data that is not served on this chart's timeframe, so nothing was offered to apply"),
     "envelope:data-field": (
         "the assistant read a UCT data series as something other than its value, so nothing was offered to apply"),
+    # ⭐⭐ (2026-11-30) a data read of another symbol UCT does not serve that way (`EV-FRG-D0@NVDA`)
+    "envelope:data-read-symbol": (
+        "the assistant read UCT data of another symbol that UCT serves for the chart's own symbol only, so nothing was "
+        "offered to apply"),
     "envelope:data-read-current": (
         "the assistant asked for the past values of a level UCT serves as the current level only, so nothing was "
         "offered to apply"),
@@ -2202,7 +2252,13 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
         if weight > 0:
             scored.append((-weight, r["ticker"], r))
     scored.sort(key=lambda x: (x[0], x[1]))
-    here = [{"ticker": r["ticker"], "means": r["means"]} for _, _, r in scored[:DATA_READS_PER_TURN]]
+    # ⭐⭐ (2026-11-30) a read the vocabulary serves for another symbol says how it is spelled for one (derived: its
+    # `otherSymbol`), so "NVDA's last reported EPS" on another chart is `sym('EV-FRA-D0@NVDA', close)`
+    data = formula_data_reads()
+    here = [{"ticker": r["ticker"], "means": r["means"],
+             **({"for_another_symbol": f"{r['ticker']}@<SYMBOL> reads that symbol's (e.g. {r['ticker']}@NVDA)"}
+                if (data.get(r["ticker"]) or {}).get("otherSymbol") is True else {})}
+            for _, _, r in scored[:DATA_READS_PER_TURN]]
     out: Dict[str, Any] = {"data_families": _data_families(every)}
     if where:
         out["data_reads_where"] = where
@@ -2384,16 +2440,72 @@ _ADJUSTABLE_WORDS = re.compile(
 _CLAIMED_NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)(?!\.?\d)(?!\s*-?\s*(?:minute|min\b|hour|hr\b|h\b|m\b|week chart|day chart))")
 
 
+_GUARD_COMPARISONS = frozenset((">", ">=", "<", "<=", "==", "!="))
+_GUARD_LOGIC = frozenset(("&&", "||", "!"))
+
+
+def _is_zero(node: Any) -> bool:
+    v = node.get("value") if isinstance(node, Mapping) else None
+    return (isinstance(node, Mapping) and node.get("type") == "num" and isinstance(v, (int, float))
+            and not isinstance(v, bool) and v == 0)
+
+
+def _is_no_value(node: Any) -> bool:
+    args = node.get("args") if isinstance(node, Mapping) else None
+    return (isinstance(node, Mapping) and node.get("type") == "op" and node.get("name") == "/" and isinstance(args, list)
+            and len(args) == 2 and all(_is_zero(a) for a in args))
+
+
+def fixed_zero(tree: Any, segs: Sequence[Any]) -> Optional[str]:
+    """⭐ (2026-12-01) IS THE NUMBER AT `segs` A ZERO THAT SPELLS OR GUARDS "NO VALUE"? ``'no-value'``, ``'sign-guard'``,
+    or None. (`segs`: the `args` indices from the formula's root.)
+
+    * ``'no-value'``: either zero of ``0 / 0``, which is how ``na`` is written.
+    * ``'sign-guard'``: a zero compared (either side of ``> >= < <= == !=``) in the CONDITION of a choice one of whose
+      arms is "no value", directly or through ``&&`` / ``||`` / ``!``: ``sym('EV-FED-QB4', close) > 0 ? growth : na``.
+      A sign test, not a level a member tunes.
+
+    Neither is a setting the member sees (``derivedSettings.js``, ``fixedZero``), so a reply may not call one
+    adjustable. ⛔ ONLY A ZERO: a level such as the 50 of ``rsi(close, 14) > 50 ? close : na`` is a setting as ever.
+    ``tests/fixtures/authoring/fixed_zeros.json`` holds the two equal, case by case."""
+    chain = [tree]
+    node = tree
+    for seg in segs:
+        args = node.get("args") if isinstance(node, Mapping) else None
+        if not (isinstance(args, list) and isinstance(seg, int) and not isinstance(seg, bool) and 0 <= seg < len(args)):
+            return None
+        node = args[seg]
+        chain.append(node)
+    if not _is_zero(node) or len(chain) < 2:
+        return None
+    i = len(chain) - 2
+    if _is_no_value(chain[i]):
+        return "no-value"
+    if not (isinstance(chain[i], Mapping) and chain[i].get("type") == "op" and chain[i].get("name") in _GUARD_COMPARISONS):
+        return None
+    cond = chain[i]
+    i -= 1
+    while i >= 0 and isinstance(chain[i], Mapping) and chain[i].get("type") == "op" and chain[i].get("name") in _GUARD_LOGIC:
+        cond = chain[i]
+        i -= 1
+    choice = chain[i] if i >= 0 else None
+    args = choice.get("args") if isinstance(choice, Mapping) else None
+    if (isinstance(choice, Mapping) and choice.get("type") == "op" and choice.get("name") == "?:" and isinstance(args, list)
+            and args and args[0] is cond and any(_is_no_value(a) for a in args[1:])):
+        return "sign-guard"
+    return None
+
+
 def _settable_numbers(trees: List[Any]) -> List[float]:
     """Every literal a member sees as a setting: a number in a tree (a ``num`` node, or an offset's bars back) that no
-    running value owns (``running_value_owns``)."""
+    running value owns (``running_value_owns``) and that is not a zero spelling or guarding "no value" (``fixed_zero``)."""
     out: List[float] = []
 
     def go(node: Any, segs: List[Any], root_tree: Any) -> None:
         if not isinstance(node, Mapping):
             return
         if node.get("type") == "num" and isinstance(node.get("value"), (int, float)) and not isinstance(node.get("value"), bool):
-            if not running_value_owns(root_tree, segs):
+            if not running_value_owns(root_tree, segs) and not fixed_zero(root_tree, segs):
                 out.append(float(node["value"]))
         if node.get("type") == "offset" and isinstance(node.get("value"), (int, float)):
             out.append(float(node["value"]))
@@ -4715,9 +4827,20 @@ def _unscoped(tree: Any) -> Any:
 def scope_tickers(trees: List[Tuple[str, Any]]) -> List[str]:
     """Every distinct ticker the trees read through ``sym`` (uppercased, sorted)."""
     # ⭐⭐ E106 -- a data read (`formula_data_reads`) is no symbol: never counted, never an "unasked" ticker
+    # ⭐⭐ (2026-11-30) ...but a data read of ANOTHER symbol (`EV-FRA-D0@NVDA`) reads that symbol: it is counted as it, so
+    # the substitution backstop asks whether the member named NVDA
+    from api.services.formula_data_symbol import other_symbol_of
     data = formula_data_reads()
-    return sorted({str(n.get("value")).strip().upper() for _, t in trees for n in _walk(t)
-                   if n.get("type") == "sym" and isinstance(n.get("value"), str) and n.get("value") not in data})
+    out = set()
+    for _, t in trees:
+        for n in _walk(t):
+            if n.get("type") != "sym" or not isinstance(n.get("value"), str):
+                continue
+            if n["value"] not in data:
+                out.add(n["value"].strip().upper())
+            elif other_symbol_of(n["value"], data):
+                out.add(other_symbol_of(n["value"], data))
+    return sorted(out)
 
 
 _VIEW_SYM_TEXT = re.compile(r"""sym\(\s*['"]([A-Za-z0-9.\-]{1,12})['"]""")
@@ -4793,6 +4916,12 @@ def _check_scopes(where: str, tree: Any) -> None:
                 raise _Refused("envelope:data-field", f"{where}: sym {value} reads {child.get('name')!r}",
                                member=f"it reads {what} as something other than its value")
             continue
+        refused_other = other_symbol_read_refusal(value) if kind == "sym" else None
+        if refused_other:
+            # ⭐⭐ (2026-11-30) a read of another symbol (`<read>@<SYMBOL>`) of a read the vocabulary does not serve that
+            # way: refused BY NAME, with why, so the repair can drop it (the browser's twin: `pineFinancial.js::
+            # financialStaticRefusal`, `other-symbol:financial-symbol`)
+            raise _Refused("envelope:data-read-symbol", f"{where}: sym {value}: {refused_other}", member=refused_other)
         if kind == "sym":
             if not isinstance(value, str) or not _ticker_re().match(value):
                 raise _Refused("schema:name", f"{where}: {value!r} is not a ticker spelling")
@@ -7261,6 +7390,28 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
     # labels the result as the member's own formula (`own_words_notes`).
     named, unchecked = named_in(understanding.get("terms"))
     own_words: List[Dict[str, Any]] = []
+    # ⭐ 2026-11-30 -- A HELD NAME WHOSE HOUSE DEFINITION IS A CHART TWIN IS NO LONGER HELD ("Add the Mansfield RS"): the
+    # name means UCT's ONE formula for it (`named_indicators.house_term`, the Screener column's twin, proved equal to the
+    # column by `tests/test_chart_twins_parity.py`), so the turn goes on with that term in place of the name and the
+    # assistant is handed the house formula (`_matched_term`). A browser that can add the built-in that draws the same
+    # column is still offered it in one tap (`house_built_in`). A member who adds their own numbers or rule beside the
+    # name ("versus QQQ over 52 weeks") is handled by the house term's own rule (keep the shape with their number, or
+    # build their rule and say how it differs: `_matched_term`), so a description does not bring the hold back (the
+    # door's own standard benchmark question, answered "the S&P 500", is such a description). A question about it is
+    # discussed as before.
+    house_built_in = None
+    if unchecked and not advisory:
+        housed = [u for u in unchecked if named_indicators.house_term(u["entry"])]
+        if housed and len(housed) == len(unchecked):
+            from api.services import ast_table
+            lifted = {u["entry"]["id"]: named_indicators.house_term(u["entry"]) for u in housed}
+            understanding = {**understanding, "terms": [
+                {**t, "section": ast_table.SCALARS_SECTION, "name": lifted[t.get("name")]}
+                if isinstance(t, Mapping) and t.get("section") == named_indicators.SECTION and t.get("name") in lifted
+                else t for t in understanding.get("terms") or []]}
+            first = housed[0]["entry"]
+            house_built_in = first if named_indicators.built_in(first) is not None else None
+            named, unchecked = named_in(understanding.get("terms"))
     if unchecked and not advisory:
         if not described_in_own_words(plain, chart):
             first = unchecked[0]["entry"]
@@ -7298,6 +7449,8 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
             "not_understood": not_understood, "unavailable": unavailable,
             "terms": understanding.get("terms") or [], "named": named, "own_words": own_words,
             "withheld": withheld_in(understanding.get("terms")),
+            # ⭐ 2026-11-30 -- the built-in that draws a lifted house term's column, offered in one tap where it can be
+            **({"house_built_in": house_built_in} if house_built_in is not None else {}),
             "member_names": list(member_names or []),
             # the chart's own symbol: naming it is not naming something to compare WITH
             "chart_sym": chart.get("sym") if isinstance(chart, Mapping) else None}
@@ -7312,6 +7465,23 @@ def refused_attempts(refusals: Any) -> List[Dict[str, Any]]:
         if isinstance(gate, str) and gate in REFUSALS and isinstance(r.get("attempt"), int):
             out.append({"attempt": r["attempt"], "gate": gate})
     return out
+
+
+def house_term_tickers(terms: Any) -> List[str]:
+    """The symbols the house formulas of a turn's terms read (`chart_twins.house_formula`): "Mansfield RS" reads SPY."""
+    out = set()
+    for t in terms or []:
+        name = t.get("name") if isinstance(t, Mapping) else None
+        tree = chart_twins.house_formula(name) if isinstance(name, str) else None
+        if tree is not None:
+            out.update(scope_tickers([("house", tree)]))
+    return sorted(out)
+
+
+def _offers_house_built_in(understood: Mapping[str, Any], can_add: Any) -> bool:
+    """Does this browser get the one-tap offer of the built-in that draws a lifted house term's column?"""
+    pointer = understood.get("house_built_in")
+    return pointer is not None and (named_indicators.built_in(pointer) or {}).get("indicator") in (can_add or ())
 
 
 def door_answers_by_name(message: Any, chart: Any, can_add: Any = frozenset()) -> bool:
@@ -7334,7 +7504,8 @@ def door_answers_by_name(message: Any, chart: Any, can_add: Any = frozenset()) -
                 return True
         understood = understand_turn(message, chart)
         if understood.get("refusal") is None:
-            return False
+            # ⭐ 2026-11-30 -- a lifted house term (Mansfield RS) is answered by name only where its built-in is offered
+            return _offers_house_built_in(understood, can_add)
         if understood.get("built_in") is not None:
             return True
         held = [named_indicators.entry(i) for i in understood.get("held") or []]
@@ -7589,6 +7760,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                         "not_understood": understood_turn["not_understood"],
                         "unavailable": understood_turn["unavailable"],
                         "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+    if understood_turn["refusal"] is None and _offers_house_built_in(understood_turn, can_add):
+        offered = _door_offer(understood_turn["house_built_in"], revision, view, trace,
+                              {"not_understood": understood_turn["not_understood"],
+                               "unavailable": understood_turn["unavailable"]}, None, message)
+        if offered is not None:
+            return offered
     if understood_turn["refusal"] is not None:
         trace["named_held"] = understood_turn.get("held") or []
         pointer = understood_turn.get("built_in")
@@ -7636,6 +7813,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     withheld = understood_turn.get("withheld") or []
     acronyms = by_acronym(understood_turn.get("terms"))
     asked_symbols = without_acronyms(message, acronyms)        # what the ticker readers read
+    # ⭐ 2026-11-30 -- a house term whose formula reads a benchmark ("Mansfield RS": the close over SPY's) names that
+    # symbol by its definition: the member asked for the term, so its house formula's benchmark is asked for too
+    house_syms = house_term_tickers(understood_turn.get("terms"))
+    if house_syms:
+        asked_symbols = f"{asked_symbols} {' '.join(house_syms)}"
     # ⭐ L5 -- WORKED EXAMPLES (`worked_examples.py`): for a NEW indicator, the nearest one or two of
     # UCT's own checked builds ride along INSIDE <uct_language_notes> (data, by the instructions' own
     # rule; the cached instruction block is untouched). Dark for members; an admin turn can ask.

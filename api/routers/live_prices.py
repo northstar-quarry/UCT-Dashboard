@@ -762,6 +762,21 @@ def _error_answer(status_code: int, content: dict, response) -> JSONResponse:
 
 
 @router.get("/api/live-prices")
+async def live_prices_route(
+    tickers: str = Query(..., description="Comma-separated ticker symbols (max 250)"),
+    user: dict = Depends(get_current_user),
+    response: Response = None,
+):
+    """`get_live_prices` on its OWN thread lane (api/services/route_lanes.py, "live_prices").
+
+    ⭐ (2026-12-01) The body waits up to `_SEM_WAIT_S` (8 s) on the Massive valve while holding a worker thread. On
+    the shared default pool, the 50-member load test's polls held those tokens while every other sync route and
+    dependency queued behind them (64/64 borrowed, 327 waiting). On its own lane a poll that waits holds a
+    live-prices slot only. Server code keeps calling `get_live_prices` directly, unchanged."""
+    from api.services import route_lanes
+    return await route_lanes.run("live_prices", get_live_prices, tickers=tickers, user=user, response=response)
+
+
 def get_live_prices(
     tickers: str = Query(..., description="Comma-separated ticker symbols (max 250)"),
     user: dict = Depends(get_current_user),

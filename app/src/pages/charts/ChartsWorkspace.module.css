@@ -2272,8 +2272,10 @@
   inset: 3px;
   box-shadow: 0 0 0 2px var(--widget-canvas, var(--bg-elevated, #0d1218));
 }
-/* Not-linked (grey) badge would read as clutter on every logo — keep it, but quieter. */
-.widgetIntegrated .chartHeaderTop > button[data-guide='widget.link'][class*='colorDotN']::after { opacity: 0.6; }
+/* Not-linked (grey) badge would read as clutter on every logo — keep it, but quieter.
+   ⚡ (2026-12-01) a CLASS selector, never `[class*=...]`: an attribute selector on `class` makes every class change on the
+   page schedule a second invalidation (5-6 ms of each flip's keydown; noClassAttrSelectors.test.js). */
+.widgetIntegrated .chartHeaderTop > button[data-guide='widget.link'].colorDotN::after { opacity: 0.6; }
 
 /* Info fields (IPO date · Market cap · Next earnings · UCT rating): styled like the rest of
    the row — normal-case labels in the same grey / size as the timeframes, values in the same

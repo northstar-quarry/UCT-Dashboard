@@ -28,8 +28,10 @@ import { SOURCE_STATUS } from './secondaryBars'
 import { boundDocument } from './knobBind'
 import { bindConstsFor } from './ast/bind'
 // ⭐⭐ E107 — UCT data reads inside a daily read, placed on the daily bars (`dataReadsOnDailyBars`)
-import { FORMULA_DATA_READS } from './ast/parse.js'
+import { formulaDataReadOf } from './ast/parse.js'
 import { dataReadsOnDailyBars } from './otherSymbols'
+// ⭐⭐ (2026-12-01) a JavaScript indicator's declared reads are the formula lane's trees (`jsLane/scriptReads.js`)
+import { scriptReadTrees } from './jsLane/scriptReads.js'
 
 /** The document as the binding at `inputs` draws it (its knob arms pruned; a knob test reads inputs only), or the saved
  *  document when no inputs are given. */
@@ -38,10 +40,14 @@ function boundAt(def, inputs) {
   return boundDocument(def, bindConstsFor({ inputs }))
 }
 
-/** Every tree a stored formula document holds: its one tree, or its per-plot trees. */
+/** Every tree a stored formula document holds: its one tree, or its per-plot trees. ⭐⭐ (2026-12-01) A JavaScript
+ *  indicator holds none of its own; its declared reads ARE formula trees (`scriptReadTrees`: `tf(close, 'D')`,
+ *  `tf(sym('SPY', close), 'D')`), so `bar.tf('D')` on a chart below a day is supplied the symbol's daily bars by exactly
+ *  this module, and shows the last FINISHED day, never today's forming one. */
 function treesOf(def) {
   const c = def && def.compute
   if (!c || typeof c !== 'object') return []
+  if (c.kind === 'script') return scriptReadTrees(def)
   const out = []
   if (c.ast && typeof c.ast === 'object') out.push(c.ast)
   if (c.trees && typeof c.trees === 'object') for (const k of Object.keys(c.trees)) out.push(c.trees[k])
@@ -68,7 +74,9 @@ export function dailyReadNeeds(def, sym, inputs) {
 /** ⭐⭐ E107 — a UCT data read placed from its own door (financial, corporate events, `USI:` breadth), never a bars fetch:
  *  on the daily frame it is placed by the daily chart's own decision (`otherSymbols.js::dataReadsOnDailyBars`). */
 function isPlacedDataRead(t) {
-  return Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t) && FORMULA_DATA_READS[t].venue !== 'bars'
+  // (⭐⭐ 2026-11-30: a read of another symbol too, `EV-FRA-D0@NVDA`: placed from that symbol's door, never a bars fetch)
+  const r = formulaDataReadOf(t)
+  return !!r && r.venue !== 'bars'
 }
 
 /** ⭐⭐ E107 — the data reads this document's daily reads name, as the binding at `inputs` draws it. */

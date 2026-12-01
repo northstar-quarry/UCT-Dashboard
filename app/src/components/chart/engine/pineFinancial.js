@@ -35,7 +35,31 @@ export const FINANCIAL_KEY = '@financial'
 /** A financial read's ticker: `EV-F<id code>-<period letter><gaps>` (served shape) or `EV-F<id code>-X<why>` (refused by
  *  name: `S` another symbol, `C` another currency, `A` an argument not written as a constant, `P` a period not written as
  *  one of TradingView's). TICKER_SHAPE-safe (9 characters). */
-export const FINANCIAL_TICKER = /^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3]|DB[1-7])$/
+export const FINANCIAL_TICKER = /^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3]|DB[1-7])(?:@([A-Z]{1,5}(?:\.[A-Z])?))?$/
+/** ⭐⭐ (2026-11-30) — A FORMULA'S READ OF ANOTHER SYMBOL'S EARNINGS: `EV-F<code>-<form>@<SYMBOL>` (`EV-FRA-D0@NVDA`), the
+ *  shape of the chart-scoped reads (`SECTOR:ETF@AAPL`). Its supply is that symbol's own entry of the same door
+ *  (`financialKeyOf`), placed on THIS chart's bars by the same rule (`placeFinancial`). Served for a field this function
+ *  says yes to, and refused by name for any other (`financialStaticRefusal`, `other-symbol:financial-symbol`). A Pine
+ *  script never writes it: `request.financial` / `request.earnings` of another symbol stays `XS`, refused by name. */
+export function financialOtherSymbolServed(spec) {
+  // an earnings report read one report at a time is dated by its report and placed by that date alone; a field derived
+  // on the chart's own daily bars (the gap across a report) would be measured on the wrong symbol's bars, a CURRENT level
+  // is the chart symbol's own today, and a filing figure rides the filings door (another symbol's not served yet)
+  return !!spec && typeof spec === 'object' && Number.isInteger(spec.reportLag) && spec.derive !== 'gap' && !spec.current
+}
+/** The chart's secondary-map key for ANOTHER symbol's financial figures (`@financial:NVDA`); the chart's own is
+ *  `FINANCIAL_KEY`. Never a bars key (`heldKeyParts` reads `<TICKER>@D`; this has no `@` after its first character). */
+export function financialKeyOf(symbol) {
+  const s = String(symbol == null ? '' : symbol).trim().toUpperCase()
+  return s ? `${FINANCIAL_KEY}:${s}` : FINANCIAL_KEY
+}
+/** The symbol a financial secondary key names (`@financial:NVDA` → `NVDA`), `''` for the chart's own, null otherwise. */
+export function financialKeySymbol(key) {
+  const k = String(key == null ? '' : key)
+  if (k === FINANCIAL_KEY) return ''
+  return k.startsWith(`${FINANCIAL_KEY}:`) && k.length > FINANCIAL_KEY.length + 1 ? k.slice(FINANCIAL_KEY.length + 1) : null
+}
+export const isFinancialKey = (key) => financialKeySymbol(key) !== null
 /** ⭐⭐ E106 (2026-11-29) — THE LAG FORM, a FORMULA's read only (Pine never writes it: `request.financial` has no such
  *  argument): `EV-F<code>-<Q|T>B<k>` is the figure for the period k quarters before the latest one known on each bar
  *  (`B1` the previous quarter, `B4` the same quarter a year earlier), point in time (`lagFinancialField`).
@@ -193,7 +217,11 @@ export function financialReadOf(ticker) {
     refused = `\`${id}\` is not read one earnings report at a time, so it has no form ${lag} report${lag === 1 ? '' : 's'} back`
   }
   const derive = served && FINANCIAL_DERIVES.includes(served.derive) ? served.derive : null
+  // ⭐⭐ (2026-11-30) a read of ANOTHER symbol (`@<SYMBOL>`): only of a shaped read of a field served that way
+  const symbol = m[3] || null
+  const symbolRefused = !!symbol && !refused && !(shaped && served && financialOtherSymbolServed(served))
   return { code: `F${code}`, family: 'financial', field: id, period, series, unit: served ? served.unit || null : null,
+    symbol, symbolRefused,
     value: null, float32: false, gaps: shaped ? m[2][1] === '1' : null, lookahead: null, why: shaped ? null : m[2][1],
     refused, periodRefused: !!(refused && served && period && !series), lag, lagMonths,
     // ⭐⭐ E107 — `reportLag`: the lag counts reports (`reportLagField`), never fiscal periods; `derive`: the value is
@@ -212,6 +240,8 @@ export function financialLabel(ticker) {
   if (r.field) parts.push(`\`${r.field}\``)
   if (r.period) parts.push(`\`${r.period}\``)
   if (r.gaps === true) parts.push('`barmerge.gaps_on`')
+  // ⭐⭐ (2026-11-30) a formula's read of another symbol is named by its own spelling, with that symbol
+  if (r.symbol) return `\`sym('${String(ticker).trim().toUpperCase()}', close)\` (${r.symbol}'s \`${r.field}\`)`
   return `\`request.financial\`${parts.length ? ` (${parts.join(', ')})` : ''}`
 }
 
@@ -225,6 +255,17 @@ export function financialStaticRefusal(ticker, codes) {
   // the most specific thing a member can change)
   if (r.code === `F${UNREAD_ID}`) return { code: codes.FINANCIAL_ARGUMENT, reason: `${r.refused}${tail}` }
   if (r.refused && !r.periodRefused) return { code: codes.FINANCIAL_FIELD, reason: `${r.refused}${tail}` }
+  // ⭐⭐ (2026-11-30) another symbol's read of a field not served that way (`financialOtherSymbolServed`), by name
+  if (r.symbolRefused) {
+    const spec = r.field ? SERVED[r.field] : null
+    const why = spec && spec.derive === 'gap'
+      ? `it is measured on the daily bars of the symbol it is about, and a formula on this chart holds only this chart's bars`
+      : spec && spec.current ? 'it is a current level, served for the chart\'s own symbol only'
+        : 'UCT serves another symbol\'s earnings reports (the reported EPS, its estimate and the days since each report), '
+          + 'not its other figures'
+    return { code: codes.FINANCIAL_SYMBOL, reason: `\`${r.field || 'this figure'}\` of another symbol (${r.symbol}) is not `
+      + `served: ${why}${tail}` }
+  }
   if (r.why === 'S') {
     return { code: codes.FINANCIAL_SYMBOL, reason: 'this `request.financial` reads another symbol\'s figures; UCT serves '
       + `\`request.financial\` for the chart's own symbol only (\`syminfo.tickerid\`)${tail}` }

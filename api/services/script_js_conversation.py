@@ -76,6 +76,9 @@ def _contract_values() -> Dict[str, str]:
     caps = ssl.drawing_caps()
     return {"MAX_OTHER_SYMBOLS": str(int(cc["maxOtherSymbols"])),
             "SCRIPT_TIMEFRAMES": " or ".join(f"'{t}'" for t in cc["scriptTimeframes"]),
+            # ⭐⭐ (2026-12-01) the daily and intraday codes among them, each under the formula lane's own rule
+            "SCRIPT_DAILY_CODES": " or ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfBelowADayCodes"]),
+            "SCRIPT_INTRADAY_CODES": ", ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfIntradayCodes"]),
             "MAX_DRAWINGS": str(caps["maxDrawings"]), "MAX_TABLE_CELLS": str(caps["maxTableCells"]),
             "MAX_TEXT_CHARS": str(caps["maxTextChars"])}
 
@@ -148,9 +151,8 @@ def shape_problem(source: Any) -> Optional[str]:
         return "the program never calls indicator({...})"
     if re.search(r"\b(import\s|require\s*\(|fetch\s*\(|XMLHttpRequest|eval\s*\(|Function\s*\()", source):
         return "the program uses import, require, fetch, eval or Function, which the sandbox does not have"
-    known = dconv.formula_data_reads()
     data = declared_data(source)
-    unknown = [d for d in data if d not in known]
+    unknown = [d for d in data if not dconv.script_data_read_known(d)]
     if unknown:
         return f"data lists {', '.join(unknown[:5])}, which is not a UCT data read; use only the listed ids"
     used = set(_DATA_CALL_RX.findall(source))
@@ -175,10 +177,12 @@ def _request_text(message: str, chart: Any) -> str:
     reads += [r for r in notes.get("data_reads_fred") or [] if r["ticker"] not in seen]
     data = (" UCT data reads on this chart (id: meaning): " + "; ".join(f"{r['ticker']}: {r['means']}" for r in reads) + "."
             if reads else (f" {where}." if where else " No UCT data reads are served on this chart."))
-    # ⭐⭐ (2026-11-30) the member's own journal series are a FORMULA's read only (derived from their catalog)
-    own = ", ".join(r["ticker"] for r in dconv.own_data_turn_notes()["own_data_reads"])
-    data += (f" The member's own journal series ({own}) are read by a formula on a daily chart, never inside a script: "
-             "if the request needs them, say so in `not_built`.")
+    # ⭐⭐ (2026-12-01) and the member's own journal series, read with bar.data on THEIR OWN chart (derived from their
+    # catalog and its limits: `definition_conversation.own_data_turn_notes`)
+    own_notes = dconv.own_data_turn_notes()
+    own = ", ".join(r["ticker"] for r in own_notes["own_data_reads"])
+    data += (f" The member's own journal series ({own}) may be read with bar.data, listed in data: they are "
+             f"{own_notes['own_data_limits']}")
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on}{data} "
             f"Write the indicator with the {TOOL_NAME} tool.")
 

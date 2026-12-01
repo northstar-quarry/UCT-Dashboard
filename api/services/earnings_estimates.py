@@ -47,8 +47,10 @@ _MARKERS_REFRESH_SECONDS = 24 * 3600
 # pre-split amounts on a different basis than the adjusted price scale).
 _MARKERS_DISK_VERSION = 5
 _MARKERS_DISK_DIR = os.path.join(os.environ.get("DATA_DIR", "/data"), "chart_markers")
-_markers_refresh_inflight: set[str] = set()
-_markers_refresh_lock = threading.Lock()
+#: Background markers rebuilds: 2 workers per process, one pending per ticker, at most 64 pending
+#: (api/services/bounded_refresh.py says why: a thread per ticker per stale read starved the web leader 2026-12-01).
+from api.services.bounded_refresh import BoundedRefresh as _BoundedRefresh  # noqa: E402
+_MARKERS_REFRESH = _BoundedRefresh("markers-refresh", workers=2, max_pending=64, wrap=_cpu_pin.bg)
 
 
 def _markers_disk_path(ticker: str) -> str:
@@ -85,29 +87,19 @@ def _markers_disk_write(ticker: str, data: dict) -> None:
 
 
 def _schedule_markers_refresh(ticker: str) -> None:
-    """Rebuild the markers blob in the background (deduped) and re-persist it, so a
+    """Rebuild the markers blob in the background (deduped per ticker, bounded per process) and re-persist it, so a
     newly-reported quarter is picked up without ever blocking a chart request."""
     ticker = ticker.upper()
-    with _markers_refresh_lock:
-        if ticker in _markers_refresh_inflight:
-            return
-        _markers_refresh_inflight.add(ticker)
 
     def _run():
-        try:
-            data = _build_chart_markers(ticker)
-            # Don't clobber a good disk copy with an empty result on a transient
-            # provider failure.
-            if data and (data.get("earnings") or data.get("splits") or data.get("dividends")):
-                cache.set(f"chart_markers_{ticker}", data, ttl=_MARKERS_CACHE_TTL)
-                _markers_disk_write(ticker, data)
-        except Exception as e:  # noqa: BLE001
-            _logger.warning("chart_markers bg refresh failed for %s: %s", ticker, e)
-        finally:
-            with _markers_refresh_lock:
-                _markers_refresh_inflight.discard(ticker)
+        data = _build_chart_markers(ticker)
+        # Don't clobber a good disk copy with an empty result on a transient
+        # provider failure.
+        if data and (data.get("earnings") or data.get("splits") or data.get("dividends")):
+            cache.set(f"chart_markers_{ticker}", data, ttl=_MARKERS_CACHE_TTL)
+            _markers_disk_write(ticker, data)
 
-    threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name=f"markers-refresh-{ticker}").start()
+    _MARKERS_REFRESH.kick(ticker, _run)
 
 
 # ── Shared Finnhub REST coordination (moved 2026-08-05) ─────────────────────
@@ -1038,6 +1030,25 @@ def get_chart_markers(ticker: str) -> dict:
         persist=lambda v: _markers_disk_write(ticker, v),
     )
     return result
+
+
+def peek_chart_markers(ticker: str):
+    """The markers blob `get_chart_markers` would answer WITHOUT building or refreshing anything, or None: memory,
+    then a current-version disk copy young enough that the leader would not refresh it. A web FOLLOWER answers
+    only these (route_lanes.serve_split); anything else is the leader's, which builds and refreshes."""
+    ticker = (ticker or "").upper()
+    cache_key = f"chart_markers_{ticker}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+    disk = _markers_disk_read(ticker)
+    if disk is None:
+        return None
+    data, saved_at = disk
+    if _time.time() - saved_at > _MARKERS_REFRESH_SECONDS:
+        return None
+    cache.set(cache_key, data, ttl=_MARKERS_CACHE_TTL)
+    return data
 
 
 def _build_chart_markers(ticker: str) -> dict:
