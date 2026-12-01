@@ -47,8 +47,9 @@ def movable(monkeypatch):
 
 
 # ── dark by default ─────────────────────────────────────────────────────────────────────────────────────────────
-def test_movable_is_exactly_the_two_stage_2_tasks():
-    assert set(js.MOVABLE) == {"flow_conviction_refresh", "options_oi_market"}
+def test_movable_is_exactly_the_stage_2_and_stage_3_tasks():
+    assert set(js.MOVABLE) == {"flow_conviction_refresh", "options_oi_market", "group_stats_build",
+                               "company_news_percompany"}
 
 
 def test_unset_it_is_dark_and_the_leader_runs_everything(movable):
@@ -695,3 +696,349 @@ def test_g1_the_grace_outlasts_the_producer_s_own_cadence():
     from api.services.options_analytics import oi_change as oic
     from api.services.options_analytics import oi_market as oim
     assert oim.PRODUCER_GRACE_S > max(oim.JOBS_FIRST_S + oim.JOBS_LOOP_S, oic.RECHECK_S)
+
+
+# ══ stage 3 (2026-12-01): group_stats_build and company_news_percompany ═══════════════════════════════════════════
+def test_movable_names_the_two_stage_3_starters():
+    assert js.MOVABLE["group_stats_build"][0] == "api.services.group_stats:start_in_jobs"
+    assert js.MOVABLE["company_news_percompany"][0] == "api.services.news.ingest:start_percompany_in_jobs"
+
+
+@pytest.fixture
+def gsm(monkeypatch, tmp_path):
+    """group_stats with an empty state, its disk copy under tmp_path, and one real (invented) answer to write."""
+    from api.services import group_stats as gs
+    from tests import test_group_stats as tgs
+    gs.reset_for_tests()
+    monkeypatch.setattr(gs, "YIELD_S", 0.0)
+    ans = tgs._fake_answer()
+    yield gs, ans, tgs
+    gs.reset_for_tests()
+
+
+_NS = [1_700_000_000_000_000_000]
+
+
+def _bump_mtime(path):
+    _NS[0] += 10_000_000_000
+    os.utime(path, ns=(_NS[0], _NS[0]))
+
+
+def _jobs_writes(gs, ans, built_for, built_at=None):
+    """What the jobs process's build writes: the disk copy, atomically, with a NEW mtime."""
+    import copy
+    import json
+    a = copy.deepcopy(ans)
+    a["built_for"] = built_for
+    doc = {"v": gs.DISK_VERSION, "answer": a, "built_for": built_for,
+           "built_at": time.time() if built_at is None else built_at, "lag": None}
+    path = gs._disk_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".w", "w", encoding="utf-8") as f:
+        json.dump(doc, f)
+    os.replace(path + ".w", path)
+    _bump_mtime(path)
+    return path
+
+
+def _weekday_afternoon(tgs):
+    from datetime import datetime
+    return datetime(2031, 6, 4, 15, 0, tzinfo=tgs.ET)                    # busy: outside the quiet span
+
+
+def test_moved_group_stats_the_reader_serves_the_jobs_file_and_picks_up_a_new_one_without_a_restart(gsm, monkeypatch):
+    gs, ans, _ = gsm
+    _on(monkeypatch, "group_stats_build")
+    _jobs_writes(gs, ans, "2031-06-03")
+    assert gs.get_group_stats("sector")["built_for"] == "2031-06-03"
+    _jobs_writes(gs, ans, "2031-06-04")                                   # the jobs process's next evening
+    assert gs.get_group_stats("sector")["built_for"] == "2031-06-04"
+    assert gs.held_answer()[0]["built_for"] == "2031-06-04"              # the screener / agent read, too
+
+
+def test_moved_group_stats_parses_only_on_a_change(gsm, monkeypatch):
+    gs, ans, _ = gsm
+    _on(monkeypatch, "group_stats_build")
+    _jobs_writes(gs, ans, "2031-06-04")
+    gs.get_group_stats("sector")
+    loads = []
+    real = gs._load_disk
+    monkeypatch.setattr(gs, "_load_disk", lambda: loads.append(1) or real())
+    for _ in range(5):
+        gs.get_group_stats("sector")
+    assert loads == []                                                     # one stat per call, no parse
+    _jobs_writes(gs, ans, "2031-06-05")
+    gs.get_group_stats("sector")
+    gs.get_group_stats("sector")
+    assert loads == [1]                                                    # parsed once per new file
+
+
+def test_moved_group_stats_a_torn_or_missing_file_keeps_the_held_answer(gsm, monkeypatch):
+    gs, ans, _ = gsm
+    _on(monkeypatch, "group_stats_build")
+    path = _jobs_writes(gs, ans, "2031-06-04")
+    assert gs.get_group_stats("sector")["built_for"] == "2031-06-04"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write('{"v": 1, "answer": {"status": "o')
+    _bump_mtime(path)
+    assert gs.get_group_stats("sector")["built_for"] == "2031-06-04"
+    os.remove(path)
+    assert gs.get_group_stats("sector")["built_for"] == "2031-06-04"
+
+
+def test_moved_group_stats_an_earlier_evening_never_replaces_the_held_one(gsm, monkeypatch):
+    gs, ans, _ = gsm
+    _on(monkeypatch, "group_stats_build")
+    _jobs_writes(gs, ans, "2031-06-04")
+    gs.get_group_stats("sector")
+    _jobs_writes(gs, ans, "2031-06-03")
+    assert gs.get_group_stats("sector")["built_for"] == "2031-06-04"
+
+
+def test_unmoved_group_stats_reads_its_file_once_as_before(gsm, monkeypatch):
+    gs, ans, _ = gsm
+    _jobs_writes(gs, ans, "2031-06-03")
+    assert gs.get_group_stats("sector")["built_for"] == "2031-06-03"
+    _jobs_writes(gs, ans, "2031-06-04")
+    assert gs.get_group_stats("sector")["built_for"] == "2031-06-03"      # load once: as before
+
+
+def test_group_stats_the_leader_tick_asks_where_the_build_runs_at_run_time(gsm, monkeypatch):
+    gs, _, _ = gsm
+    calls = []
+    monkeypatch.setattr(gs, "scheduled_refresh", lambda: calls.append("build"))
+    monkeypatch.setattr(gs, "fallback_if_due", lambda *a, **k: calls.append("fallback") or False)
+    gs.leader_tick()
+    assert calls == ["build"]                                             # unmoved: exactly as before
+    _on(monkeypatch, "group_stats_build")
+    calls.clear()
+    gs.leader_tick()
+    assert calls == ["fallback"]                                          # moved: never the build itself
+    js.mark_gave_up("test")
+    calls.clear()
+    gs.leader_tick()
+    assert calls == ["build"]                                             # handed back: the leader builds again
+
+
+def test_moved_group_stats_the_leader_never_builds_while_the_producer_is_on_time(gsm, monkeypatch):
+    gs, ans, tgs = gsm
+    _on(monkeypatch, "group_stats_build")
+    monkeypatch.setattr(gs, "build", lambda *a, **k: pytest.fail("the leader built a moved task"))
+    gs.leader_tick()                                                      # the real tick, today's clock
+    t0 = time.time()
+    assert gs.fallback_if_due(tgs.EVENING, t0) is False                   # overdue, first seen: the wait starts
+    _jobs_writes(gs, ans, "2031-06-04")                                   # the jobs process builds it
+    assert gs.fallback_if_due(tgs.EVENING, t0 + gs.PRODUCER_GRACE_S + 1) is False
+    assert gs._state["inflight"] is None
+
+
+def test_g1_group_stats_the_leader_builds_once_after_the_grace_and_backs_off_after_a_failure(gsm, monkeypatch):
+    gs, ans, tgs = gsm
+    _on(monkeypatch, "group_stats_build")
+    builds = []
+    gate = threading.Event()
+
+    def _failing_build(*a, **k):
+        builds.append(1)
+        gate.wait(10)
+        raise RuntimeError("invented")
+    monkeypatch.setattr(gs, "build", _failing_build)
+    now = time.time()
+    t0 = now - gs.PRODUCER_GRACE_S
+    assert gs.fallback_if_due(tgs.EVENING, t0) is False                   # first seen overdue
+    assert gs.fallback_if_due(_weekday_afternoon(tgs), now) is False      # never outside the quiet span
+    assert gs.fallback_if_due(tgs.EVENING, t0 + gs.PRODUCER_GRACE_S - 1) is False
+    assert gs.fallback_if_due(tgs.EVENING, now) is True                   # the grace is over: the leader builds
+    assert gs.fallback_if_due(tgs.EVENING, now) is False                  # single-flight
+    gate.set()
+    for _ in range(500):
+        if gs._state["inflight"] is None:
+            break
+        time.sleep(0.01)
+    assert builds == [1] and gs._state["inflight"] is None
+    assert gs.fallback_if_due(tgs.EVENING, time.time()) is False          # a failed fallback holds
+    assert gs.fallback_if_due(tgs.EVENING, time.time() + gs.FALLBACK_FAIL_HOLD_S + 1) is True
+    assert gs._state["inflight"] is None or gs._state["inflight"].wait(10)
+
+
+def test_g1_group_stats_a_jobs_side_failure_ends_the_wait_at_once(gsm, monkeypatch):
+    gs, _, tgs = gsm
+    _on(monkeypatch, "group_stats_build")
+    started = []
+    monkeypatch.setattr(gs, "_start_job", lambda fallback=False: started.append(fallback))
+    gs._mark_jobs_failure("2031-06-03", "RuntimeError")                   # another evening: nothing
+    assert gs.fallback_if_due(tgs.EVENING, time.time()) is False
+    gs._mark_jobs_failure("2031-06-04", "RuntimeError")
+    assert gs.fallback_if_due(tgs.EVENING, time.time()) is True and started == [True]
+
+
+def test_g1_group_stats_the_jobs_process_marks_a_raised_build_and_clears_it_on_success(gsm, monkeypatch):
+    gs, ans, _ = gsm
+    _on(monkeypatch, "group_stats_build")
+    monkeypatch.setattr(js, "in_jobs_process", True)
+    monkeypatch.setattr(gs, "build", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("invented")))
+    assert gs._start_job().wait(10)
+    key = gs.evening_key(gs.now_et())
+    assert gs._jobs_failed(key)
+    monkeypatch.setattr(gs, "build", lambda *a, **k: ans)
+    assert gs._start_job().wait(10)
+    assert not gs._jobs_failed(key) and not os.path.exists(gs._failure_marker())
+
+
+def test_g1_group_stats_a_torn_failure_marker_is_not_a_failure(gsm):
+    gs, _, _ = gsm
+    p = gs._failure_marker()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f:
+        f.write('{"for": "2031-06-0')
+    assert gs._jobs_failed("2031-06-04") is False
+
+
+def test_g1_group_stats_the_grace_outlasts_the_producer_s_own_cadence():
+    from api.services import group_stats as gs
+    tick = 30 * 60
+    assert gs.PRODUCER_GRACE_S > gs.JOBS_BOOT_DELAY_S + 2 * tick + gs.FAIL_RETRY_S
+    assert gs.FALLBACK_FAIL_HOLD_S > gs.FAIL_RETRY_S
+
+
+def test_moved_group_stats_another_process_s_build_reads_as_computing(gsm, monkeypatch):
+    gs, _, _ = gsm
+    import json
+    p = gs._building_marker()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f:
+        json.dump({"pid": os.getpid() + 1, "started": time.time()}, f)
+    assert gs.get_group_stats("sector")["status"] == "not_built"          # unmoved: the marker is not read
+    _on(monkeypatch, "group_stats_build")
+    assert gs.get_group_stats("sector")["status"] == "computing"
+    with open(p, "w") as f:
+        json.dump({"pid": os.getpid() + 1, "started": time.time() - gs.BUILDING_MAX_S - 1}, f)
+    assert gs.get_group_stats("sector")["status"] == "not_built"          # a dead build's marker expires
+
+
+def test_group_stats_the_jobs_ticks_are_the_leader_s_cron():
+    from datetime import datetime, timedelta
+    from apscheduler.triggers.cron import CronTrigger
+    from api.services import group_stats as gs
+    trig = CronTrigger(hour="20-23", minute="20,50", timezone=gs.ET)
+    t = datetime(2026, 3, 6, 0, 7, tzinfo=gs.ET)                           # across a DST change and a weekend
+    for _ in range(400):
+        want = trig.get_next_fire_time(None, t + timedelta(microseconds=1))
+        assert gs.next_evening_tick(t) == want, t
+        t += timedelta(minutes=37)
+    assert gs.JOBS_BOOT_DELAY_S == 600
+
+
+def test_main_wires_the_stage_3_ticks_and_hand_backs():
+    import pathlib
+    src = pathlib.Path("api/main.py").read_text(encoding="utf-8")
+    assert "_scheduler.add_job(_group_stats.leader_tick," in src
+    assert src.count("_group_stats.leader_tick") == 2 and "_group_stats.scheduled_refresh" not in src
+    assert "_js.on_handback(_js_gs.JOB_NAME, _js_gs.start_on_leader)" in src
+    assert "_js.on_handback(_js_news.PERCOMPANY_JOB, _js_news.start_percompany_on_leader)" in src
+
+
+# ── company_news_percompany ─────────────────────────────────────────────────────────────────────────────────────
+@pytest.fixture
+def news_jobs(monkeypatch):
+    import api.main as main
+    from api.services import market_rush as mr
+    from api.services.news import ingest
+    jobs = {}
+
+    class FakeScheduler:
+        def add_job(self, func, *a, **kw):
+            jobs[kw.get("id")] = func
+
+    monkeypatch.setenv("COMPANY_NEWS_INGEST_ENABLED", "1")
+    monkeypatch.setattr(mr, "should_wait", lambda now, minutes: None)
+    assert main.register_company_news_jobs(FakeScheduler()) is True
+    swept = []
+    monkeypatch.setattr(ingest, "_active_universe", lambda n, **kw: swept.append(n) or [])
+    return jobs["company_news_percompany"], swept, ingest
+
+
+def test_company_news_the_leader_s_job_is_the_one_body_and_skips_when_moved(news_jobs, monkeypatch):
+    job, swept, ingest = news_jobs
+    job()
+    assert swept == [ingest.percompany_symbols()]                         # unmoved: it sweeps, as before
+    _on(monkeypatch, "company_news_percompany")
+    job()
+    assert len(swept) == 1                                                # moved: the leader skips
+    js.mark_gave_up("test")
+    job()
+    assert len(swept) == 2                                                # handed back: it sweeps again
+    bodies = []
+    monkeypatch.setattr(ingest, "percompany_sweep", lambda n=None: bodies.append(n) or "ok")
+    job()
+    assert bodies == [ingest.percompany_symbols()]                        # ONE body: ingest.percompany_sweep
+
+
+def test_company_news_the_jobs_starter_respects_the_switch_and_runs_the_same_body(monkeypatch):
+    from api.services.news import ingest
+
+    def names():
+        return [t.name for t in threading.enumerate() if t.name == "web-jobs-company-news"]
+    before = len(names())
+    monkeypatch.delenv("COMPANY_NEWS_INGEST_ENABLED", raising=False)
+    monkeypatch.setattr(ingest, "percompany_sweep", lambda n=None: pytest.fail("swept with the switch off"))
+    assert ingest.start_percompany_in_jobs() is False and len(names()) == before
+    monkeypatch.setenv("COMPANY_NEWS_INGEST_ENABLED", "1")
+    swept = threading.Event()
+    monkeypatch.setattr(ingest, "percompany_sweep", lambda n=None: swept.set() or "ok")
+    monkeypatch.setattr(ingest, "PERCOMPANY_FIRST_S", 0.0)
+    assert ingest.start_percompany_in_jobs() is True
+    assert swept.wait(10)
+
+
+def test_company_news_the_sweep_skips_a_rush(monkeypatch):
+    from api.services import market_rush as mr
+    from api.services.news import ingest
+    monkeypatch.setattr(mr, "should_wait", lambda now, minutes: "opening")
+    monkeypatch.setattr(ingest, "_active_universe", lambda *a, **k: pytest.fail("swept during a rush"))
+    assert ingest.percompany_sweep(5) == "skipped (opening rush)"
+
+
+def test_company_news_the_cadence_is_the_leader_s_interval_job():
+    from api.services.news import ingest
+    assert ingest.PERCOMPANY_EVERY_S == 20 * 60 and ingest.PERCOMPANY_FIRST_S == 3 * 60
+    import pathlib
+    src = pathlib.Path("api/main.py").read_text(encoding="utf-8")
+    assert "scheduler.add_job(_per_company, trigger=IntervalTrigger(minutes=20)," in src
+    assert "next_run_time=_soon + timedelta(minutes=2))" in src
+    assert "_soon = datetime.now(_ET) + timedelta(minutes=1)" in src
+
+
+def test_company_news_the_jobs_loop_releases_the_sweep_s_sec_documents(monkeypatch):
+    from api.services import sec_filings
+    from api.services.news import ingest
+    sec_filings._CACHE.set("sec::filings::0000000001", {"name": "INVENTED"}, 1800)
+    sec_filings._CACHE.set("sec::cik_map", {"AAA": "1"}, 1800)
+    monkeypatch.setenv("COMPANY_NEWS_INGEST_ENABLED", "1")
+    monkeypatch.setattr(ingest, "PERCOMPANY_FIRST_S", 0.0)
+    released = threading.Event()
+    real = ingest.release_sweep_memory
+    monkeypatch.setattr(ingest, "percompany_sweep", lambda n=None: "ok")
+    monkeypatch.setattr(ingest, "release_sweep_memory", lambda: (real(), released.set())[0])
+    assert ingest.start_percompany_in_jobs() is True
+    assert released.wait(10)
+    assert sec_filings._CACHE.get("sec::filings::0000000001") is None
+    assert sec_filings._CACHE.get("sec::cik_map") == {"AAA": "1"}              # only the sweep's documents
+    sec_filings._CACHE.invalidate("sec::cik_map")
+
+
+def test_the_stage_3_producers_run_time_imports_are_clean_too():
+    """The build and the sweep import their readers lazily, at run time: the jobs process imports those as well."""
+    code = ("import sys; sys.path.insert(0, %r); import api.jobs_main; " % os.getcwd()
+            + "from api.services import group_stats, cap_universe, universe_pit, group_positioning, session_calendar, "
+            "scan_period, sec_filings, market_rush; "
+            "from api.services.fundamentals_pit import catalog, publish, serving, v5_publish; "
+            "from api.services.market_intel import price_reads; "
+            "from api.services.news import ingest, store; "
+            "from api.services.news.adapters import sec_news, x_news; "
+            "bad = [m for m in ('api.main', 'api.massive_stream', 'api.services.bar_stream', "
+            "'api.services.realtime_stream', 'api.services.ingest_runtime', 'api.services.live_chain_stream') "
+            "if m in sys.modules]; print(bad)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=180,
+                         env={**os.environ, "FLOW_CONVICTION_WARMER": "0"})
+    assert out.stdout.strip().splitlines()[-1] == "[]", (out.stdout, out.stderr)
