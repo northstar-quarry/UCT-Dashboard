@@ -28755,6 +28755,41 @@
     "WYNN",
     "IDA"
    ]
+  },
+  {
+   "id": "cloud/46627601652-1/ACT-score-m9",
+   "at": "2026-12-01T10:37:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "UTI",
+    "GO",
+    "WNC",
+    "UNP",
+    "IVVD",
+    "MKC",
+    "DNA",
+    "NU",
+    "CV",
+    "MPLT",
+    "VOYG",
+    "BALL",
+    "TATT"
+   ],
+   "reused": [
+    "UTI",
+    "GO",
+    "WNC",
+    "UNP",
+    "IVVD",
+    "MKC",
+    "DNA",
+    "NU",
+    "CV",
+    "MPLT",
+    "VOYG",
+    "BALL",
+    "TATT"
+   ]
   }
  ]
 }
