@@ -1245,6 +1245,7 @@ export async function runActs(ctx) {
       S.close=()=>{const C=S.cur;if(C){C.end=Math.round(performance.now()*10)/10;S.rec.push(C)}S.cur=null;return C};
       return true})()`
     await run(SC_JS)
+    const scWhy = []   // (2026-12-01) what the grader saw on a page row that never passed
     const REP = Math.max(1, Number(arg('score-n', '1')))
     let k = 0
     // one instance: arm (what counts as done), the input, wait for the content (or the cap), close
@@ -1347,12 +1348,22 @@ export async function runActs(ctx) {
       }
       const seq = [...PAGES.slice(1), PAGES[0], ...PAGES.slice(1).reverse(), PAGES[0]]
       let from = '/charts'
-      for (const to of seq) { await one(`page: ${from} -> ${to}`, { kind: 'page', to }, () => go(to), 10000); await sleep(1500); from = to }
+      for (const to of seq) {
+        const C = await one(`page: ${from} -> ${to}`, { kind: 'page', to }, () => go(to), 10000)
+        // (2026-12-01, score-m9: both returns to /charts never correct inside the cap) what the grader saw, when it never
+        // passed: the page's busy elements, and every chart's drawn symbol / bars against its label
+        if (C && C.hit == null) {
+          try {
+            scWhy.push({ k: C.k, cls: C.cls, ...(await run(`(()=>{const S=window.__sc;const m=document.querySelector('main')||document.body;const vis=(e)=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&!(window.__inHidden&&__inHidden(e))};const busy=[...m.querySelectorAll('[aria-busy="true"],[class*="skeleton" i],[class*="spinner" i],[class*="loading" i]')].filter(vis).slice(0,6).map((e)=>({tag:e.tagName,cls:String(e.className&&e.className.baseVal!=null?e.className.baseVal:e.className).slice(0,80),busy:e.getAttribute('aria-busy')}));const ids=Object.keys(window.__uctChartDebug||{});return {page:S.page(),busy,charts:ids.map((id)=>{let d=null;try{d=S.drawn(id)}catch(e){};return {id,inDom:!!document.querySelector('[data-widget-id="'+id+'"]'),drawn:d,label:(()=>{try{return S.label(id)}catch(e){return null}})()}})}})()`)) })
+          } catch (e) { scWhy.push({ k: C.k, error: String(e).slice(0, 80) }) }
+        }
+        await sleep(1500); from = to
+      }
     }
     const { profile } = await c.send('Profiler.stop')
     writeFileSync(OUT.replace(/\.json$/, '') + '.score.cpuprofile', JSON.stringify(profile))
     const got = await run(`(()=>{const S=window.__sc;return {rec:S.rec,ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames,inp:S.inp}})()`)
-    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], ...got })
+    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], why: scWhy, ...got })
     flush()
     // 11) CHARTS OPEN: warm reload x3, then cold x3 (IndexedDB, Cache Storage, service workers and the HTTP cache cleared;
     // cookies kept: still signed in). Each document probed from its start: the first frame on which every chart draws a
