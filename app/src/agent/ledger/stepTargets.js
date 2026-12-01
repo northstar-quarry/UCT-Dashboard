@@ -33,10 +33,19 @@ const CHART_WORD = /\b(?:chart|charts|one|ones|cell|pane|left|right|top|bottom|u
 const slice = (message, span) => (span ? String(message || '').slice(span.start, span.end) : '')
 // a deictic with no noun ("do that", "those too", "over there"): a pointer, never an elided object
 const DEICTIC = /\b(?:that|these|those|there)\b/i
-// the clause right before `span` in the message (segmentSpans): the part of span's own clause before it when span starts inside
-// one (deriveSteps reads a joined clause part by part), else the last clause that ends before it. null for the first clause.
+// (AUDIT-1, 12-01) the join right before a clause: the separator characters (compound.js' SEP: "," ";" ". " "? " "! ") and an
+// "and" / "then" / "and then" between the clause before it and this one. A sentence end in it (".", "?", "!") or a line break
+// is a SENTENCE break — never a join inside one sentence.
+const JOIN_TAIL = /[^\p{L}\p{N}$]*(?:\b(?:and\s+then|and|then)\b[^\p{L}\p{N}$]*)?$/iu
+const SENTENCE_BREAK = /[.!?\n\r]/
+const sentenceBreakBefore = (message, at) => SENTENCE_BREAK.test(JOIN_TAIL.exec(String(message || '').slice(0, at))?.[0] || '')
+// the clause right before `span` in the SAME SENTENCE (segmentSpans): the part of span's own clause before it when span starts
+// inside one (deriveSteps reads a joined clause part by part), else the last clause that ends before it. null for the first
+// clause, and null across a sentence break (AUDIT-1: "What's SPY doing? Switch to weekly." stays master's: the click / the only
+// chart / unresolved).
 function clauseBefore(message, span, ctx) {
   if (!span || !(span.start > 0)) return null
+  if (sentenceBreakBefore(message, span.start)) return null
   const segs = segmentSpans(message, { live: ctx.live || null, sel: ctx.sel || null })
   const inside = segs.find(s => s.start < span.start && span.start < s.end)
   if (inside) return slice(message, { start: inside.start, end: span.start }).trim() ? { start: inside.start, end: span.start } : null

@@ -42,3 +42,30 @@ describe('implicit chart target — groundSpan, generated over the ops', () => {
     expect(gr(FRAG[k].at('SPY'), FRAG[k].at('SPY'), { sel: 'cN' })).toEqual(['named:cS'])
   })
 })
+
+// ── (AUDIT-1, 12-01) the elided object is inherited only WITHIN a sentence: a clause joined by "and" / "then" / "," / ";" ──
+// Across a sentence break (". " "? " "! " or a line break) the clause stands alone — master's chain: the click, else the only
+// chart, else unresolved. Generated: every op pair × every join of each kind; the first clause names SPY (a request, or a question).
+const JOINS = [' and ', ', ', ', then ', ' then ', '; ', ' and then ', ', and ']
+const BREAKS = ['. ', '? ', '! ', '.\n', '\n', '!\n']
+const cap = (s) => s[0].toUpperCase() + s.slice(1)
+const FIRSTS = (a) => [FRAG[a].at('SPY'), "what's SPY doing"]
+describe('implicit chart target — inherited within a sentence only', () => {
+  it('the separator sets are of both kinds', () => { expect(JOINS.length).toBeGreaterThan(5); expect(BREAKS.length).toBeGreaterThan(5) })
+  it.each(PAIRS.flatMap(([a, b]) => JOINS.map(j => [a, j, b])))('"%s SPY" + %j + "%s": joined in one sentence → SPY (with or without a click)', (a, j, b) => {
+    const m = `${FRAG[a].at('SPY')}${j}${FRAG[b].bare}`
+    expect(gr(m, FRAG[b].bare, { sel: 'cN' })).toEqual(['pronoun:cS'])
+    expect(gr(m, FRAG[b].bare)).toEqual(['pronoun:cS'])
+  })
+  it.each(PAIRS.flatMap(([a, b]) => BREAKS.flatMap(br => FIRSTS(a).map(f => [f, br, b]))))('"%s" + %j + "%s": a NEW sentence → master\'s chain (click / only / unresolved), never SPY', (first, br, b) => {
+    const m = `${cap(first)}${br}${cap(FRAG[b].bare)}.`
+    const w = `${cap(FRAG[b].bare)}.`
+    expect(gr(m, w, { sel: 'cN' })).toEqual(['click:cN'])
+    expect(gr(m, w)).toEqual(['unresolved:null'])
+    expect(groundSpan(spanOf(m, w), { message: m, live: [LIVE[1]] }).map(t => `${t.method}:${t.ref}`)).toEqual(['only:cN'])
+  })
+  it("the AUDIT-1 pair: \"What's SPY doing? Switch to weekly.\" (NVDA clicked) is the click; \"Add a 20 EMA to SPY and switch to the 1-hour timeframe.\" is SPY", () => {
+    expect(gr("What's SPY doing? Switch to weekly.", 'Switch to weekly.', { sel: 'cN' })).toEqual(['click:cN'])
+    expect(gr('Add a 20 EMA to SPY and switch to the 1-hour timeframe.', 'switch to the 1-hour timeframe.', { sel: 'cN' })).toEqual(['pronoun:cS'])
+  })
+})

@@ -160,6 +160,19 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('implicit chart target — the fa
       expect(stored(m.board, NVDA)).toBe(nvda0)
       noFriction()
     }, 60000)
+    // (f'') AUDIT-1: across a SENTENCE break nothing is inherited — "What's SPY doing? <op>." with NVDA clicked is NOT carried to
+    // SPY: it is master's behaviour in both modes (measured 12-01: master's own rail asks "Which chart do you mean?", nothing changed)
+    // — never a silent SPY write, never the ledger's "Apply as I read it"
+    it.each(OPNAMES.flatMap(k => ['? ', '.\n'].map(br => [k, br])))('(f\'\') NVDA clicked, "what\'s SPY doing" then "%s" after the break %j → as master: asked "which chart", nothing changed', async (k, br) => {
+      const m = mount(['SPY', 'NVDA'], NVDA)
+      const before = snap(m.board)
+      p.st.envelopes.push(plan([[k, 'NVDA']]))
+      await m.say(`What's SPY doing${br}${FRAG[k].bare[0].toUpperCase()}${FRAG[k].bare.slice(1)}.`)
+      expect(snap(m.board), transcript()).toEqual(before)
+      expect(transcript()).toMatch(/Which chart do you mean/)
+      expect(transcript()).not.toMatch(/Apply as I read it/)
+      expect(pushes('proposal'), transcript()).toBe(0)
+    }, 60000)
     // (g) a set: "both charts" with one clicked → both
     it.each(OPNAMES)('(g) NVDA clicked, "%s" on both charts → both, no ask / card', async (k) => {
       const m = mount(['SPY', 'NVDA'], NVDA)
