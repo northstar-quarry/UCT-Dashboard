@@ -111,6 +111,11 @@ FOLLOWER_ROUTES: dict[str, str] = {
                               "non-RS definition hands off (the leader computes)",
     "/api/signature/columns-batch": "HIT-ONLY, ALL OR NOTHING: every ask an already built RS answer (peek mode), else "
                                     "the WHOLE batch hands off: a follower never answers a partial or stale set",
+    "/api/ticker-search": "the leader's search index read from the volume (ticker_search_index.json + "
+                          "ticker_search_liquidity.json, both written only by the leader; follower_sync re-reads them "
+                          "when they change); the breadth, indicator, econ and delisted rows read the same registries "
+                          "/api/breadth-symbols and /api/market-indicators already serve here; no name backfill (a "
+                          "vendor read) on a follower; no index on the volume hands off",
     "/api/live-prices": "HIT-ONLY: get_current_user (DB) + every ticker's row from the shared quote store "
                         "(api/services/shared_quotes.py), written by the LEADER when it fetched them, within the same "
                         "15 s its own cache keeps them; kill cookies + no-store as the leader sets them. A 400, a "
