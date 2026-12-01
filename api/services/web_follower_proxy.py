@@ -102,6 +102,11 @@ FOLLOWER_ROUTES: dict[str, str] = {
     "/api/chart-markers/{ticker}": "the same handler as /api/chart/markers/{ticker}: HIT-ONLY, else hands off",
     "/api/research/snapshot/{sym}": "HIT-ONLY: peek_snapshot (memory, then a FRESH fund_snapshots row); stale or "
                                     "missing hands off (the leader serves stale and schedules the rebuild)",
+    "/api/signature/columns": "HIT-ONLY: require_paid (DB) + an RS answer already built (rs_provider peek mode: memory, "
+                              "then the shared rs_store, the leader's own TTL / age bounds); a miss, a bars read or a "
+                              "non-RS definition hands off (the leader computes)",
+    "/api/signature/columns-batch": "HIT-ONLY, ALL OR NOTHING: every ask an already built RS answer (peek mode), else "
+                                    "the WHOLE batch hands off: a follower never answers a partial or stale set",
     "/api/live-prices": "HIT-ONLY: get_current_user (DB) + every ticker's row from the shared quote store "
                         "(api/services/shared_quotes.py), written by the LEADER when it fetched them, within the same "
                         "15 s its own cache keeps them; kill cookies + no-store as the leader sets them. A 400, a "
