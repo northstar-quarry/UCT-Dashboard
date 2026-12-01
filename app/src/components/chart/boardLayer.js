@@ -11,7 +11,12 @@ import styles from './boardLayer.module.css'
  *  rebuilds the layout tree of an element whose `display` changes, so each zoomed-out flip relaid out both panes
  *  (~50 ms of style, layout and paint in the frame that showed the press, the cloud rig's profiles of 2026-11-28).
  *  Not for a kept board: its shown slot is `display: contents`, which a hidden layer cannot keep. */
+// EXPERIMENT (step 5, the lead): a double-buffer layer flips by an INLINE style write, never a class change: no selector
+// matching is scheduled on the layer's subtree for a class, and the class list never changes
+const DB_HIDDEN_STYLE = Object.freeze({ visibility: 'hidden', pointerEvents: 'none' })
+const DB_SHOWN_STYLE = Object.freeze({})
 export function boardLayerProps(hidden, shownClassName, { keepLayout = false } = {}) {
+  if (keepLayout) return { className: shownClassName, style: hidden ? DB_HIDDEN_STYLE : DB_SHOWN_STYLE, inert: false, 'aria-hidden': hidden ? true : undefined }
   if (!hidden) return { className: shownClassName, inert: false, 'aria-hidden': undefined }
   const className = keepLayout && shownClassName ? `${shownClassName} ${styles.boardSlotLayer}` : styles.boardSlotLayer
   // ⛔ (2026-11-29, the cloud rig's invalidation trace) NO `inert` ON THE DOUBLE-BUFFERED CHART SLOT. Blink restyles the
@@ -29,7 +34,7 @@ export function boardLayerProps(hidden, shownClassName, { keepLayout = false } =
 export const BOARD_LAYER_CLASS = styles.boardSlotLayer
 
 /** Matches any hidden layer: a kept board's (inert) and a double-buffered chart slot's (only the class). */
-export const HIDDEN_LAYER_SELECTOR = `[inert], .${styles.boardSlotLayer}`
+export const HIDDEN_LAYER_SELECTOR = `[inert], .${styles.boardSlotLayer}, [data-db-layer][aria-hidden="true"]`
 
 /** After a flip, focus inside a layer that is now hidden moves to the front (what `inert` did by blurring it, but
  *  better: the keys go on reaching the chart shown). `layerEls()` -> the layer elements by index; `front` the shown one. */
