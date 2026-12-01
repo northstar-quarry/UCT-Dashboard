@@ -28790,6 +28790,41 @@
     "BALL",
     "TATT"
    ]
+  },
+  {
+   "id": "cloud/46630537921-1/ACT-score-m9",
+   "at": "2026-12-01T10:52:55+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SNPS",
+    "USCB",
+    "HLLY",
+    "TOWN",
+    "LPX",
+    "KBH",
+    "ALLE",
+    "FR",
+    "STUB",
+    "CHKP",
+    "COIN",
+    "HIMX",
+    "VFS"
+   ],
+   "reused": [
+    "SNPS",
+    "USCB",
+    "HLLY",
+    "TOWN",
+    "LPX",
+    "KBH",
+    "ALLE",
+    "FR",
+    "STUB",
+    "CHKP",
+    "COIN",
+    "HIMX",
+    "VFS"
+   ]
   }
  ]
 }
