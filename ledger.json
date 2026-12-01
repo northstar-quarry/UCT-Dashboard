@@ -28720,6 +28720,41 @@
     "NWSA",
     "TECK"
    ]
+  },
+  {
+   "id": "cloud/46625463025-1/ACT-score-m9",
+   "at": "2026-12-01T10:25:38+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TMQ",
+    "KR",
+    "CHCT",
+    "FORM",
+    "SOC",
+    "GO",
+    "KB",
+    "HWC",
+    "BAP",
+    "ED",
+    "TBLD",
+    "WYNN",
+    "IDA"
+   ],
+   "reused": [
+    "TMQ",
+    "KR",
+    "CHCT",
+    "FORM",
+    "SOC",
+    "GO",
+    "KB",
+    "HWC",
+    "BAP",
+    "ED",
+    "TBLD",
+    "WYNN",
+    "IDA"
+   ]
   }
  ]
 }
