@@ -2,7 +2,7 @@
 
 `stable/earning-call-transcript?symbol=&year=&quarter=` returns a single row with
 the FULL verbatim transcript in one `content` string (speaker labels inline, e.g.
-"Tim Cook: ..."). Unlimited on the Ultimate plan — this is the PRIMARY verbatim
+"Speaker Name: ..."). Unlimited on the Ultimate plan — this is the PRIMARY verbatim
 transcript source, de-capping the AlphaVantage 25-req/day path (which stays as a
 fallback for any gap).
 
@@ -44,18 +44,19 @@ _TTL_MISS = 6 * 3_600     # 6h — short-cache genuine misses
 #
 # Rung 1 — LINE-ANCHORED. In an FMP transcript a speaker turn begins at the
 # start of a line ("Name: text…"). Two properties matter and both were defects
-# in the sentence-boundary boundary below (measured against live transcripts on
-# 2026-08-08, fixtures in tests/fixtures/fmp_transcript_excerpts.json):
+# in the sentence-boundary boundary below (found on live transcripts 2026-08-08;
+# the structural cases are reproduced by the SYNTHETIC excerpts in
+# tests/fixtures/fmp_transcript_excerpts.json):
 #
 #   * separators WITHIN a name are spaces/commas only — never `\s` — so a name
 #     cannot span a line break. The old `\s+` between name words, combined with
-#     `.` being legal inside a name word, produced speaker='Thanks.\n\nTim Cook'
-#     on AAPL: one human rendered as two identities, silently breaking any
-#     speaker filter or role map downstream.
-#   * `[ ,]+` admits the comma, so credentialed names parse. DIS Q&A is
-#     moderated by "Benjamin Daniel Swinburne, C.F.A."; the old space-only
-#     separator never matched him, so 22 of that call's 46 turns merged into
-#     the PRECEDING executive's segment and carried his name.
+#     `.` being legal inside a name word, glued a previous turn's trailing
+#     "Thanks." onto the next speaker's name: one human rendered as two
+#     identities, silently breaking any speaker filter or role map downstream.
+#   * `[ ,]+` admits the comma, so credentialed names ("Firstname Lastname,
+#     C.F.A.") parse. The old space-only separator never matched such a name,
+#     so that speaker's turns merged into the PRECEDING speaker's segment and
+#     carried the wrong name.
 #
 # The class is letters + . - ' ’ & with NO digits (deliberately not `\w`), so a
 # line like "Q3: revenue grew" can never be read as a speaker.
