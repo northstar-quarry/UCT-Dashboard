@@ -310,6 +310,11 @@ def true_strength_index(bars, long=25, short=13):
     return [100.0 * a / b if ok(a) and ok(b) and b else NAN for a, b in zip(top, bottom)]
 
 
+def tsi_signal(bars, long=25, short=13, signal=7):
+    """An EMA of the TSI (TradingView's help page: the signal line is an EMA of the single line)."""
+    return ema(true_strength_index(bars, long, short), signal)
+
+
 def _vortex(bars, length, plus):
     vm = [NAN]
     for i in range(1, len(bars)):
@@ -363,6 +368,39 @@ def tema(bars, length=9):
     e2 = ema(e1, length)
     e3 = ema(e2, length)
     return [3 * a - 3 * b + c if ok(a) and ok(b) and ok(c) else NAN for a, b, c in zip(e1, e2, e3)]
+
+
+def tillson_t3(bars, length=5, vfactor=0.7):
+    """Sierra Chart's T3 (Tillson): six chained EMAs, -v^3 e6 + 3v^2(1+v) e5 - 3v(1+v)^2 e4 + (1+v)^3 e3."""
+    es, x = [], col(bars, "c")
+    for _ in range(6):
+        x = ema(x, length)
+        es.append(x)
+    v = vfactor
+    w3, w4, w5, w6 = (1 + v) ** 3, -3 * v * (1 + v) ** 2, 3 * v * v * (1 + v), -v ** 3
+    assert math.isclose(w3 + w4 + w5 + w6, 1.0)                     # a line on price: its weights add up to one
+    return [w6 * f + w5 * e + w4 * d + w3 * c if all(ok(t) for t in (c, d, e, f)) else NAN
+            for c, d, e, f in zip(es[2], es[3], es[4], es[5])]
+
+
+def atr_trailing_stop(bars, atr_length=21, multiplier=3.0):
+    """StockCharts' ATR Trailing Stop, ratcheted from each bar's close: below price it is never lowered, above price
+    never raised, and a close through it flips it to the other side. Restarted 300 bars back, as the engine holds it."""
+    c, a = col(bars, "c"), atr(bars, atr_length)
+
+    def seed(i):
+        return c[i] - multiplier * a[i] if ok(a[i]) else NAN
+
+    def step(j, prev):
+        if not ok(a[j]):
+            return NAN
+        lo, hi = c[j] - multiplier * a[j], c[j] + multiplier * a[j]
+        if c[j] > prev and c[j - 1] > prev:
+            return max(prev, lo)
+        if c[j] < prev and c[j - 1] < prev:
+            return min(prev, hi)
+        return lo if c[j] > prev else hi
+    return windowed(bars, seed, step, WINDOW)
 
 
 def chande_momentum_oscillator(bars, length=9):
@@ -850,7 +888,9 @@ REFERENCES = {
     "ultimate_oscillator": {"uo": ultimate_oscillator},
     "awesome_oscillator": {"ao": awesome_oscillator},
     "coppock_curve": {"coppock": coppock_curve},
-    "true_strength_index": {"tsi": true_strength_index},
+    "true_strength_index": {"tsi": true_strength_index, "signal": tsi_signal},
+    "tillson_t3": {"t3": tillson_t3},
+    "atr_trailing_stop": {"stop": atr_trailing_stop},
     "vortex_indicator": {"plus": lambda bars, length=14: _vortex(bars, length, True),
                          "minus": lambda bars, length=14: _vortex(bars, length, False)},
     "choppiness_index": {"chop": choppiness_index},
@@ -898,7 +938,9 @@ OTHER = {
     "ultimate_oscillator": {"fast": 5, "middle": 10, "slow": 20},
     "awesome_oscillator": {"fast": 4, "slow": 21},
     "coppock_curve": {"wma_length": 8, "long_roc": 20, "short_roc": 9},
-    "true_strength_index": {"long": 20, "short": 9},
+    "true_strength_index": {"long": 20, "short": 9, "signal": 9},
+    "tillson_t3": {"length": 8, "vfactor": 0.5},
+    "atr_trailing_stop": {"atr_length": 14, "multiplier": 2.5},
     "vortex_indicator": {"length": 21},
     "choppiness_index": {"length": 20},
     "elder_ray": {"length": 21},

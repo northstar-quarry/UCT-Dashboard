@@ -22,7 +22,7 @@ import json
 
 import pytest
 
-from api.services import pine_authoring
+from api.services import data_catalogue, pine_authoring
 from api.services import script_conversation as sc
 from tests.test_p2_truth_server import (  # noqa: F401 -- fixtures by name
     _B, FakeClient, call, conv, emits, empty_view, env, model, num, op, out, view,
@@ -132,7 +132,7 @@ def test_a_request_only_a_script_can_hold_is_written_as_a_script_with_no_formula
     assert len(client.calls) == 1
     sent = client.calls[0]
     assert sent["tools"][0]["name"] == sc.TOOL_NAME and sent["tool_choice"] == {"type": "tool", "name": sc.TOOL_NAME}
-    assert sent["system"][0]["text"] == pine_authoring.document() and sent["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert sent["system"][0]["text"].startswith(pine_authoring.document()) and data_catalogue.index_text() in sent["system"][0]["text"] and sent["system"][0]["cache_control"] == {"type": "ephemeral"}
     assert TABLE_REQUEST in sent["messages"][0]["content"] and "NVDA" in sent["messages"][0]["content"]
     assert r["ok"] is True and r["turn"] == "script" and r["disposition"] == "answer"
     # (no recipe is behind a table of the ATR: `reference` is None and the answer says so, section 6)
