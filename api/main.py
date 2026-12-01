@@ -7344,6 +7344,12 @@ async def lifespan(app: FastAPI):
     if (os.environ.get("MARKET_INDICATORS_BOOT_JOBS", "1") != "0"
             and not _light_skip("market-indicator-jobs")):
         def _market_indicator_jobs():
+            try:  # restore the last snapshot, then wait out the post-deploy window (series.py)
+                from api.services.market_indicators import series as _ms0
+                _r0 = _ms0.restore_availability()
+                time.sleep(_ms0.boot_delay_s(_r0))
+            except Exception:
+                pass
             while True:
                 if os.environ.get("MARKET_INDICATORS_CBOE_REFRESH", "1") != "0":
                     try:

@@ -532,9 +532,76 @@ def availability(max_age: float | None = None) -> dict:
             return cached[1]
         payload = _availability_uncached()
         _avail_cache = (time.time(), payload)
+        _persist_availability(payload)
         return payload
     finally:
         _avail_lock.release()
+
+
+# ⭐ THE SNAPSHOT SURVIVES A RESTART (2026-12-01, measured on production). web restarts many times a day and every
+# boot recomputed this on the LEADER: its boot_probe named `market_indicator_jobs` the hot thread at 59-61% for ~35 s
+# (boot+68..99 s, 15:44:06-15:44:33Z), event-loop lag 1.3-1.8 s, while the followers handed every cold HIT-ONLY read to
+# that leader and the edge's breaker sent chart reads there too (the leader's /api/bars p95 10 s that minute). Now each
+# computed snapshot is written to the volume, a boot restores it at once (the status route and the series meta read
+# it, nobody computes inline), and the first recompute waits BOOT_DELAY_DEFAULT_S, past the post-deploy window.
+AVAILABILITY_FILE = "market_indicators_availability.json"
+BOOT_DELAY_DEFAULT_S = 300
+
+
+def _availability_path() -> str:
+    base = os.environ.get("DATA_DIR")
+    if not base:
+        # ⛔ under pytest never the default volume: this PC has a real C:/data (a test names its own DATA_DIR)
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return ""
+        base = "/data"
+    return os.path.join(base, AVAILABILITY_FILE)
+
+
+def _persist_availability(payload: dict) -> None:
+    """Best effort: temp file then os.replace, so a reader never sees half a file. Never raises."""
+    path = _availability_path()
+    try:
+        import json
+        d = os.path.dirname(path)
+        if not os.path.isdir(d):
+            return
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"computed_at": time.time(), "availability": payload}, fh)
+        os.replace(tmp, path)
+    except Exception:
+        _log.warning("market indicators: availability snapshot not persisted", exc_info=True)
+
+
+def restore_availability() -> bool:
+    """Load the last persisted snapshot into the cache, stamped now (it is served for one TTL, then recomputed like
+    any expired snapshot). True when one was restored. Never raises."""
+    global _avail_cache
+    try:
+        import json
+        with open(_availability_path(), encoding="utf-8") as fh:
+            doc = json.load(fh)
+        payload = doc.get("availability") if isinstance(doc, dict) else None
+        if not isinstance(payload, dict):
+            return False
+    except Exception:
+        return False
+    with _avail_lock:
+        if _avail_cache is None:
+            _avail_cache = (time.time(), payload)
+    return True
+
+
+def boot_delay_s(restored: bool) -> int:
+    """Seconds the boot job waits before its first pass: none when nothing was restored (the snapshot is still
+    owed), else MARKET_INDICATORS_BOOT_DELAY_S (default BOOT_DELAY_DEFAULT_S; 0 = the old behaviour)."""
+    if not restored:
+        return 0
+    try:
+        return max(0, int(os.environ.get("MARKET_INDICATORS_BOOT_DELAY_S", BOOT_DELAY_DEFAULT_S)))
+    except (TypeError, ValueError):
+        return BOOT_DELAY_DEFAULT_S
 
 
 def availability_snapshot() -> tuple[dict, bool]:
