@@ -776,7 +776,7 @@ def _prefs_at(c: sqlite3.Connection, user_id: str, board_id: str, version: int) 
 
 
 def write_pref_checked(user_id: str, key: str, value: Optional[str], *, base_version: int,
-                       prefs_reader: Callable[[str], dict]) -> dict:
+                       prefs_reader: Callable[[str], dict], ph=None) -> dict:
     """Write one board key IF it is unchanged since ``base_version``; else ``VersionConflict``.
 
     → ``{"appended", "version", "board"}``. The caller then writes ``user_preferences`` and
@@ -798,44 +798,99 @@ def write_pref_checked(user_id: str, key: str, value: Optional[str], *, base_ver
         # The client saw the old store: take the migration copy of it now (``_prefs_at`` then
         # compares against exactly that copy, and only if it is the version right after ``base``).
         ensure_snapshot(user_id, prefs_reader, board_id)
-    with _WRITE_LOCK, contextlib.closing(_connect()) as c:
-        c.execute("BEGIN IMMEDIATE")
-        try:
-            hr = _head_row(c, user_id, board_id)
-            head_v = hr["version"] if hr else 0
-            cur_prefs = _live_prefs(hr)
-            cur = cur_prefs.get(key)
-            if hr is not None and not hr["tombstone"] and key in cur_prefs and cur == value:
-                _guard(c, user_id, board_id, [key], head_v)
-                c.execute("COMMIT")
-                return {"appended": False, "version": head_v, "board": board_id}
-            if base < 0 or base > head_v:
-                raise VersionConflict(base, head_v)
-            seen = _prefs_at(c, user_id, board_id, base)
-            if seen is None or seen.get(key) != cur:
-                raise VersionConflict(base, head_v)
-            doc = {"schema_version": SCHEMA_VERSION, "board": board_id, "prefs": {**cur_prefs, key: value}}
-            validate_doc(doc, board_id)
-            new_v = head_v + 1
-            _append(c, user_id, board_id, new_v, doc=doc, source="write")
-            _record_failures(c, user_id, board_id, new_v, {key: value})
-            _record_writeback(c, user_id, board_id, new_v, [key], WRITEBACK_PENDING)
-            _guard(c, user_id, board_id, [key], new_v)
-            c.execute("COMMIT")
-        except BaseException:
-            if c.in_transaction:
-                c.execute("ROLLBACK")
-            raise
-    # Retention, exactly as the mirrored path runs it (``finish_pref_write``): the history grows
-    # here now, so it is bounded here. Best-effort, never fails the member's write. Every
-    # ``WORKSPACE_PRUNE_EVERY`` appends (``_prune_due``; unset = every append).
+    _mark(ph, "doc_head")
+    # ⭐ (2026-12-01) The [prefs-slow] line says WHERE a slow checked save waits: the process lock, the connection,
+    # SQLite's write lock (BEGIN IMMEDIATE, shared with every other process), or the transaction itself. Production
+    # read doc_checked=12660 ms wall on 216 ms CPU (05:04Z) and could not say which.
+    with _WRITE_LOCK:
+        _mark(ph, "doc_lock")
+        with contextlib.closing(_connect()) as c:
+            _mark(ph, "doc_connect")
+            c.execute("BEGIN IMMEDIATE")
+            _mark(ph, "doc_begin")
+            new_v = _write_checked_txn(c, user_id, board_id, key, value, base)
+    _mark(ph, "doc_txn")
+    if new_v is None or isinstance(new_v, dict):
+        return new_v
+    # Retention runs OFF the member's request (``_schedule_prune``): the save never pays for it.
     if _prune_due(new_v):
-        try:
-            prune_versions(user_id, board_id, int(_clock()))
-        except Exception as exc:  # noqa: BLE001
-            _HOOK_FAILURES["prune"] = _HOOK_FAILURES.get("prune", 0) + 1
-            logger.warning("[workspace_doc] prune failed for %s: %s", user_id, exc)
+        _schedule_prune(user_id, board_id)
     return {"appended": True, "version": new_v, "board": board_id}
+
+
+def _write_checked_txn(c, user_id: str, board_id: str, key: str, value, base: int):
+    """The body of ``write_pref_checked``'s transaction (``BEGIN IMMEDIATE`` already taken): the new version, or the
+    no-op answer dict when the key already holds ``value``; raises ``VersionConflict``. Commits or rolls back."""
+    try:
+        hr = _head_row(c, user_id, board_id)
+        head_v = hr["version"] if hr else 0
+        cur_prefs = _live_prefs(hr)
+        cur = cur_prefs.get(key)
+        if hr is not None and not hr["tombstone"] and key in cur_prefs and cur == value:
+            _guard(c, user_id, board_id, [key], head_v)
+            c.execute("COMMIT")
+            return {"appended": False, "version": head_v, "board": board_id}
+        if base < 0 or base > head_v:
+            raise VersionConflict(base, head_v)
+        seen = _prefs_at(c, user_id, board_id, base)
+        if seen is None or seen.get(key) != cur:
+            raise VersionConflict(base, head_v)
+        doc = {"schema_version": SCHEMA_VERSION, "board": board_id, "prefs": {**cur_prefs, key: value}}
+        validate_doc(doc, board_id)
+        new_v = head_v + 1
+        _append(c, user_id, board_id, new_v, doc=doc, source="write")
+        _record_failures(c, user_id, board_id, new_v, {key: value})
+        _record_writeback(c, user_id, board_id, new_v, [key], WRITEBACK_PENDING)
+        _guard(c, user_id, board_id, [key], new_v)
+        c.execute("COMMIT")
+    except BaseException:
+        if c.in_transaction:
+            c.execute("ROLLBACK")
+        raise
+    return new_v
+
+
+def _mark(ph, name: str) -> None:
+    """A save_timing phase mark when the caller passed its Phases. Never raises."""
+    if ph is not None:
+        try:
+            ph.mark(name)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+#: ⭐ (2026-12-01) The retention prune leaves the member's save. It used to run INLINE after the append (every
+#: ``WORKSPACE_PRUNE_EVERY`` appends), holding ``_WRITE_LOCK`` for a scan of up to ``PRUNE_SCAN_ROWS`` versions:
+#: ~85% of a checked save's time on a board near the 2,000-version ceiling (measured locally; production's biggest
+#: boards hold 2,009-2,936 versions). Now ONE background worker per process runs it, one pending per (member, board),
+#: at most 256 pending; a dropped kick is retried by the next due append. What it keeps is unchanged.
+#: ``WORKSPACE_PRUNE_BACKGROUND=0`` runs it inline, exactly as before (the test suite pins that: tests/conftest.py).
+PRUNE_BACKGROUND_ENV = "WORKSPACE_PRUNE_BACKGROUND"
+_PRUNE_LANE = None
+
+
+def _prune_in_background() -> bool:
+    return os.environ.get(PRUNE_BACKGROUND_ENV, "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _prune_now(user_id: str, board_id: str) -> None:
+    try:
+        prune_versions(user_id, board_id, int(_clock()))
+    except Exception as exc:  # noqa: BLE001 -- retention must never fail a member's write
+        _HOOK_FAILURES["prune"] = _HOOK_FAILURES.get("prune", 0) + 1
+        logger.warning("[workspace_doc] prune failed for %s: %s", user_id, exc)
+
+
+def _schedule_prune(user_id: str, board_id: str) -> None:
+    """Run the retention prune for (member, board): on the background lane, or inline when disabled."""
+    global _PRUNE_LANE
+    if not _prune_in_background():
+        _prune_now(user_id, board_id)
+        return
+    if _PRUNE_LANE is None:
+        from api.services.bounded_refresh import BoundedRefresh
+        _PRUNE_LANE = BoundedRefresh("workspace-prune", workers=1, max_pending=256)
+    _PRUNE_LANE.kick((user_id, board_id), lambda: _prune_now(user_id, board_id))
 
 
 # ── READ-NEW: the board's keys, read from the document head ─────────────────
@@ -1101,8 +1156,4 @@ def finish_pref_write(ticket: Optional[dict], value: Optional[str]) -> None:
         return
     if not res.get("appended") or not _prune_due(res.get("version")):
         return
-    try:
-        prune_versions(ticket["user_id"], ticket.get("board", BOARD_CHARTS), int(_clock()))
-    except Exception as exc:  # noqa: BLE001 -- retention must never fail a member's write
-        _HOOK_FAILURES["prune"] = _HOOK_FAILURES.get("prune", 0) + 1
-        logger.warning("[workspace_doc] prune failed for %s: %s", ticket["user_id"], exc)
+    _schedule_prune(ticket["user_id"], ticket.get("board", BOARD_CHARTS))
