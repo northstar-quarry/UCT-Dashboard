@@ -28039,6 +28039,41 @@
     "PD",
     "AON"
    ]
+  },
+  {
+   "id": "cloud/46571337267-1/ACT-trace-m1",
+   "at": "2026-12-01T03:54:27+00:00",
+   "source": "cloud",
+   "tickers": [
+    "KVUE",
+    "DNUT",
+    "LQDT",
+    "FLR",
+    "CLBT",
+    "INTR",
+    "CLNE",
+    "SIFY",
+    "LXFR",
+    "GVA",
+    "MCD",
+    "NE",
+    "XNDU"
+   ],
+   "reused": [
+    "KVUE",
+    "DNUT",
+    "LQDT",
+    "FLR",
+    "CLBT",
+    "INTR",
+    "CLNE",
+    "SIFY",
+    "LXFR",
+    "GVA",
+    "MCD",
+    "NE",
+    "XNDU"
+   ]
   }
  ]
 }
