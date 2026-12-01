@@ -46,7 +46,7 @@ vi.mock('../../../lib/firstChartPaint', async (orig) => ({
   whenFirstChartPainted: (fn) => { if (captured.painted) fn(); else captured.paintCbs.push(fn); return () => {} },
 }))
 
-import ChartWidget, { TF_DWELL_MS } from './ChartWidget'
+import ChartWidget, { TF_DWELL_MS, TAIL_WARM_SYMS_MAX, __resetTailWarmForTests, __fillTailWarmForTests } from './ChartWidget'
 import { __resetTfHabitForTests, habitualTfs } from '../../../components/chart/tfHabit'
 
 const BAR = ['1', '5', '15', '45', '60', '240', 'D', 'W']
@@ -74,6 +74,7 @@ const optsFor = (tf) => ({ tf, settings: { header: { timeframes: BAR } } })
 beforeEach(() => {
   vi.useFakeTimers()
   __resetTfHabitForTests()
+  __resetTailWarmForTests()
   captured.warms.length = 0; captured.paintCbs.length = 0; captured.painted = true; captured.props = null; captured.keeps.length = 0; captured.seeds.length = 0
 })
 afterEach(() => { cleanup(); vi.useRealTimers() })
@@ -182,4 +183,36 @@ test('(P2) CONTROL: nothing kept in replay', () => {
   render(<Wrap initialOpts={optsFor('D')} replayCutoff="2020-03-16" />)
   act(() => { vi.advanceTimersByTime(TF_DWELL_MS * 3) })
   expect(captured.keeps).toHaveLength(0)
+})
+
+// ⭐ (2026-12-01, the 40 ms scoreboard: a first 1m press from D waited 437 ms on the network) in idle time after the dwell,
+// the SHOWN symbol's intraday timeframes on its bar get their TAIL (edge: 'tail'), once per symbol a page load, capped
+const tailWarms = () => captured.warms.filter((w) => w.edge === 'tail')
+test('T1 (red first) after the dwell, in idle time: the intraday bases tail-warmed, the date ones not', () => {
+  render(<Wrap initialOpts={optsFor('D')} />)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  expect(tailWarms(), 'NON-VACUITY: not before the idle moment').toHaveLength(0)
+  act(() => { vi.advanceTimersByTime(3500) })
+  expect(tailWarms()).toHaveLength(1)
+  const w = tailWarms()[0]
+  expect(w.sym).toBe('NVDA')
+  expect([...w.tfs].sort()).toEqual(['1', '15', '5', '60'].sort())
+})
+test('T2 each symbol once a page load; leaving before the idle moment warms nothing', () => {
+  render(<Wrap initialOpts={optsFor('D')} />)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  act(() => { ctl.setOpts(optsFor('W')) })           // left before idle time
+  act(() => { vi.advanceTimersByTime(3500) })
+  const n = tailWarms().length
+  expect(n, 'the W dwell (same symbol) tail-warms once').toBe(1)
+  act(() => { ctl.setOpts(optsFor('D')) })
+  act(() => { vi.advanceTimersByTime(4000) })
+  expect(tailWarms().length, 'the same symbol was tail-warmed twice').toBe(1)
+})
+test('T3 the cap: past TAIL_WARM_SYMS_MAX symbols a page load, no tail warm', () => {
+  __fillTailWarmForTests(TAIL_WARM_SYMS_MAX)
+  render(<Wrap initialOpts={optsFor('D')} />)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 4000) })
+  expect(captured.warms.length, 'NON-VACUITY: the dwell warm still ran').toBeGreaterThan(0)
+  expect(tailWarms()).toHaveLength(0)
 })
