@@ -355,7 +355,9 @@ describe('rows (shadow)', () => {
     expect(r.steps[0].targets).toEqual([{ kind: 'chart', ref: 'c0', method: 'named' }])
     expect(r.steps[0].verify).toEqual({ checked: true, inPlace: true, onTarget: true, saved: 'yes' })
     expect(dropped).toBe(14)   // 6 targets/keys + 2 fact keys + 3 + 1 verify + 1 non-object + 1 unknown step
-    expect(JSON.stringify(r)).not.toMatch(/NVDA|182|xxxx/)
+    // the row's own random ids (UUIDs) can contain digit runs like "182": mask UUID-shaped strings before looking for leaks
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    expect(JSON.stringify(r, (k, v) => (typeof v === 'string' && UUID.test(v) ? '<uuid>' : v))).not.toMatch(/NVDA|182|xxxx/)
     expect(schemaProblems(r)).toEqual([])
   })
   it('rev 3: a late save reaches the verifier synchronously and updates verify.saved / verify.late on the closed row', async () => {
