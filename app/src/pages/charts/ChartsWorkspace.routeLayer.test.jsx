@@ -3,8 +3,11 @@
 // page, the workspace stays mounted and CONNECTED, its board paused through its handle; the return is a flip.
 //   RL1 (red first) the hide and the return re-run no effect of the board (connects unchanged) and mount nothing; the
 //       board's handle says 'hidden' while away and 'visible' from the return's own commit
-//   RL2 nothing of the workspace's own runs while away: no timer or idle callback is left pending, none fires, no fetch,
-//       no animation frame, over two minutes of the page away (the board's own work is paused by its handle: mocked here)
+//   RL2 nothing of the WORKSPACE's own runs while away: no timer or idle callback is left pending, none fires, no fetch,
+//       no animation frame, over two minutes of the page away. ⛔ Not a claim about the board's data: a kept board stays
+//       CURRENT (the lead's ruling for #3513): its bar store keys keep their tail polls and stream at their normal low
+//       priority while away, so the return's first frame shows current bars; its widgets' own polls, loops and paint
+//       pause through the board handle (measured in a real browser: rig pageswitch-away)
 //   RL3 the URL door is read again on the return (a /charts?symbol= link followed from another page)
 //   RL4 the Ctrl+Alt+J hint and the compare door answer nothing while away
 import { render, act, cleanup } from '@testing-library/react'

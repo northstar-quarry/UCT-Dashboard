@@ -225,6 +225,8 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     if (vis.state === 'disposed') return
     if (!boardHiddenNow(vis)) { notify(...args); return }
     if (cancel) return
+    // the workspace away: no hidden re-render at all; marked pending, so the show catches it up in its own task
+    if (awayNow(vis)) { cancel = () => {}; return }
     if (keptCurrentNow(vis)) { cancel = queueKeptCatchUp(vis, keptRun); return }
     // ⭐ (lane C, typed Enter 'shadow-unreported') A HIDDEN LAYER'S FIRST PASS OF A NEW ROW IS NOT LEFT FOR IDLE TIME. The
     // double buffer sets `vis.promptUntil` when it retargets the layer (a new symbol or timeframe) and clears it when that
@@ -289,6 +291,16 @@ export function flushCurrentNow(vis) {
   return n
 }
 
+/** (2026-11-30, #3513's merge check: a kept 1m board drew 33,645-59,746 canvas calls in 150 s away, A/B 46540180060) Is this
+ *  layer on a board hidden because the whole WORKSPACE is away (ChartsDeskHost's layer route keep: `vis.away`, or its
+ *  board's)? Then nothing of it re-renders or paints while away, not even the kept-current idle catch-up: its bar store keys
+ *  stay subscribed and fed (their tail polls and stream go on), and the show catches every feed up in its own task, before
+ *  its first paint, so the return shows the current bars. */
+export function awayNow(vis) {
+  for (let v = vis; v; v = v.parent) if (v.away === true) return true
+  return false
+}
+
 /** The longest a kept-current board's opted-in feed waits for its idle catch-up (about once a second). */
 export const KEPT_IDLE_CATCHUP_MS = 1000
 
@@ -296,6 +308,7 @@ export const KEPT_IDLE_CATCHUP_MS = 1000
  *  nested slot shown in its own right whose board is one? */
 export function keptCurrentNow(vis) {
   if (!vis || !vis.layer) return false
+  if (awayNow(vis)) return false
   if (vis.parent) return vis.ownState === 'visible' && keptCurrentNow(vis.parent)
   return !!vis.kept && !!vis.current && vis.state === 'hidden'
 }
