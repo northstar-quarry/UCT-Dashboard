@@ -231,6 +231,8 @@ ACT_PASSES = [
     # (2026-12-01, step 5.1) arrow flips on the scoreboard board with Chromium traces + invalidation tracking: who forces layout in the key task
     ("trace-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),
     ("trace-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),
+    # (2026-12-01) the same on the owner's board (his two charts and five linked widgets): what the press's React commit restyles and lays out
+    ("trace-owner", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),
     # (2026-12-01) one symbol's toolbar timeframes with V8's sampling heap profile of the 4h press (flip 7: 1,5,15,30,45,60,120,240 from D) and the next
     ("tf4h-heap", ["--tf=D", "--pattern=tf", "--tf-syms=1", "--dwell=2500", "--heap-sample=7,8"], 4, 0, False),
     # the same with every press's bars / hist answers captured (the lead: which answer lands when a card's rows fall or it blanks)
