@@ -11,9 +11,9 @@ const OK = {
   contributors: { state: 'unavailable', reason: 'consensus aggregates only' },
   firms: { state: 'ok', source: 'FMP grades', actions: [] },
   periods: [
-    { period_end: '2026-12-27', eps: { mean: 2.91933, low: 2.69786, high: 3.12066, n: 14, dispersion_pct: 14.5 },
-      revenue: { mean: 138000000000, n: 13 } },
-    { period_end: '2027-03-27', eps: { mean: 1.5, low: null, high: null, n: 3, dispersion_pct: null },
+    { period_end: '2026-12-27', eps: { mean: 2.0, low: 1.75, high: 2.25, n: 14, dispersion_pct: 25.0 },
+      revenue: { mean: 123450000000, n: 13 } },
+    { period_end: '2027-03-27', eps: { mean: 2.1, low: null, high: null, n: 3, dispersion_pct: null },
       revenue: { mean: null, n: null } },
   ],
 }
@@ -47,8 +47,8 @@ describe('BrokerEstimatesPanel wave 2', () => {
   it('USD revenue carries "$" (as EE shows it); both range ends missing is one dash', async () => {
     renderPanel()
     const rows = await screen.findAllByTestId('broker-row')
-    expect(rows[0].textContent).toContain('$138.00B')
-    expect(rows[0].textContent).toContain('$2.92')
+    expect(rows[0].textContent).toContain('$123.45B')
+    expect(rows[0].textContent).toContain('$2.00')
     expect(rows[1].textContent).not.toContain('—–—')
   })
 })
