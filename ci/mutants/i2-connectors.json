@@ -87,17 +87,17 @@
    "id": "I2-10",
    "mutant": "the macro stores are never read (every family would read nothing)",
    "file": "api/services/pine_financial_uct.py",
-   "from": "                    (\"econ\", lambda: _econ().read_all())):",
-   "to": "                    (\"econ\", lambda: {})):",
+   "from": "                    (\"econ\", lambda: _econ().read_all()),",
+   "to": "                    (\"econ\", lambda: {}),",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k read_all_rides",
    "expectRed": "assert"
   },
   {
    "id": "I2-11",
-   "mutant": "a request for FRED is no longer refused by name",
-   "file": "app/src/components/chart/engine/pineDataCatalog.json",
-   "from": "\"fred\",",
-   "to": "\"fredx\",",
+   "mutant": "(retargeted 2026-11-30: FRED is no longer a refused field but a read by id, owner ruling OR-2026-11-30-ALL-DATA) the door stops handing the assistant UCT's FRED series",
+   "file": "api/services/definition_conversation.py",
+   "from": "        out[\"data_reads_fred\"] = fred",
+   "to": "        out[\"data_reads_fred\"] = []",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k fred_and_the_high_yield",
    "expectRed": "assert"
   },

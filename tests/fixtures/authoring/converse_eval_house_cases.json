@@ -2576,7 +2576,8 @@
   "rs_new_high_vs_spy",
   "percent_distance_from_10_week_ma",
   "tight_weekly_closes",
-  "previous_week_high_low"
+  "previous_week_high_low",
+  "eps_sales_growth_4q"
  ],
  "unvaluable": {
   "gap_up_on_volume": "version 2 holds a line at the gap day's low; the runner's synthetic series opens every bar at the previous close, so it never gaps and that line has no value on any bar"

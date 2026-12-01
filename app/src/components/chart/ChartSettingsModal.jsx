@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import ColorPanel from './ColorPanel'
 import { CHART_DEFAULTS } from './chartDefaults'
@@ -273,7 +273,15 @@ const CROSSHAIR_MODE_LABELS = {
   off: { label: 'Off', hint: 'Never shown' },
 }
 
-export default function ChartSettingsModal({
+// ⚡ (2026-11-30, the 40 ms flip program) A CLOSED CHART SETTINGS MODAL DOES NOT RE-RENDER. Its host re-renders on every flip
+// (ChartPane: 13 renders a flip, profiled by the React profile build: lib/reactProfHook.js) and handed it new callbacks and
+// objects each time, while a closed one renders nothing (`if (!open) return null`). Props are compared only while it is
+// open or opening: closed -> closed skips the render; any render with `open` true on either side runs as before, so the
+// open render always reads the newest props, and every effect here that acts while closed is keyed on `open`.
+const renderOnlyIfOpen = (prev, next) => !prev.open && !next.open
+export default memo(ChartSettingsModal, renderOnlyIfOpen)
+
+function ChartSettingsModal({
   open, onClose, settings, onChange, savedColors = [], onSaveColor, onDeleteColor, themeVars = null,
   // The window's title. A host whose modal edits SHARED settings (the multi-chart
   // grid) names that here so the scope of the edit is visible before it is made.

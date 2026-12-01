@@ -286,8 +286,25 @@ def _request_text(message: str, chart: Any, strategy: bool = False) -> str:
     # ⭐ 2026-11-26 -- A STRATEGY REQUEST CARRIES ITS BRIEF (`strategy_authoring.strategy_brief`: the order calls and the
     # broker behaviours confirmed / not confirmed, read from the engine). In the REQUEST, never the cached document.
     brief = f"\n\n{strategy_authoring.strategy_brief()}" if strategy else ""
-    return (f"<member_request>{dc.escape_json(message)}</member_request>{on} "
+    return (f"<member_request>{dc.escape_json(message)}</member_request>{on} {formula_only_data_line()} "
             "Write the script with the emit_script tool." + (f"\n\n{found}" if found else "") + brief)
+
+
+def formula_only_data_line() -> str:
+    """⭐⭐ (2026-11-30) The data a FORMULA reads and a Pine script here does not, by name, DERIVED from their sources
+    (`definition_conversation.macro_data_reads`: the catalog's economic fields; `member_own_data.door_reads`: the
+    member's own journal series), so a new one is named here with no edit to this text."""
+    from api.services import definition_conversation as dconv
+    macro = sorted({str(r["field"]) for r in dconv.macro_data_reads()})
+    own = [r["ticker"] for r in dconv.own_data_turn_notes()["own_data_reads"]]
+    # ⭐⭐ (2026-11-30) and the FRED series by id (derived: `definition_conversation.fred_data_reads`): a Pine script's
+    # `request.security("FRED:<ID>", ...)` is not wired here; a formula reads them
+    fred = [r["ticker"] for r in dconv.fred_data_reads()]
+    return ("Read by a formula, never inside a script here (if the request needs one, say so in the "
+            f"reply and do not stand anything in for it): the economic series {', '.join(macro)} (each placed on the "
+            f"session its release became known); the FRED series {', '.join(fred)} (each from the session after the "
+            "day ALFRED shows it published); and the member's own journal series "
+            f"{', '.join(own)} (daily charts only, private: an indicator reading one is never shared).")
 
 
 #: ⭐ A REFUSED SCRIPT GOES BACK TO ITS RECIPE (found live 2026-11-19). Two requests that each have a proven

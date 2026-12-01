@@ -1008,6 +1008,7 @@ function applyRest(state, action, ctx, kind) {
       const nb = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym })
       dev = nb.kind === 'drop' ? null : fromChartDev(nb.bar, devIn.rev, DEV_SRC.SERVER)
     } else if (devIn.t === dev.t) {
+      const shown = dev   // the forming bar as painted before this answer
       if (dev.src === DEV_SRC.LOCAL && !dev.ticked) {
         // A forming bar RESTORED from the caches is a copy taken while the bucket was forming
         // (its close is as old as the copy), not a live observation. The server's answer takes
@@ -1043,6 +1044,18 @@ function applyRest(state, action, ctx, kind) {
           const merged = asOf != null && finite(dev.tradeTs) ? { ...m.bar, tradeTs: finite(devIn.tradeTs) ? Math.max(dev.tradeTs, devIn.tradeTs) : dev.tradeTs } : m.bar
           dev = fromChartDev(merged, Math.max(revOf(dev.rev), revOf(devIn.rev)), DEV_SRC.SERVER)
         }
+      }
+      // ⛔ (2026-11-30, close wave run 46506762396: a 5m forming candle's high FELL mid-bucket on NVDA and AEHR) S4 — A
+      // FORMING BAR'S HIGH NEVER FALLS AND ITS LOW NEVER RISES WHILE IT FORMS. A bar live prints have touched (a tick
+      // folded in: `ticked`, `provisional`, or opened by a tick) has painted those extremes; an answer for the same bucket
+      // is a snapshot that can lag them (the edge's cached tail, a provider aggregate a few seconds behind), and merging it
+      // rebuilt the extremes from the answer's (I7: a fallback print is not authoritative), so the candle shrank back. The
+      // painted extremes stand until the bucket closes (its final / sealed row is the server's truth); they are stamped
+      // authoritative so a later frame merges from them, never below them.
+      if (dev && shown && (shown.ticked || shown.provisional || shown.src === DEV_SRC.TICK)
+          && (dev.h < shown.h || dev.l > shown.l)) {
+        const h = Math.max(dev.h, shown.h), l = Math.min(dev.l, shown.l)
+        dev = Object.freeze({ ...dev, h, l, authHigh: h, authLow: l })
       }
       // The server answered for this very bucket: a restored (LOCAL) forming bar is now its.
       if (dev && dev.src === DEV_SRC.LOCAL) dev = Object.freeze({ ...dev, src: DEV_SRC.SERVER })

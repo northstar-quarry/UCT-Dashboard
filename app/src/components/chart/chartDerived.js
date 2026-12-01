@@ -53,10 +53,10 @@ export function __setFreezePointsForTests(v) { _freeze = v === null || v === und
 /** Are handed-out points frozen in this build? */
 export function pointsFrozen() { return _freeze }
 
-const _rowStats = { built: 0, reused: 0 }
+const _rowStats = { built: 0, reused: 0, compared: 0 }
 /** Points built and reused by the functions below (a live object: read it, never write it). */
 export function derivedRowStats() { return _rowStats }
-export function __resetDerivedRowStatsForTests() { _rowStats.built = 0; _rowStats.reused = 0 }
+export function __resetDerivedRowStatsForTests() { _rowStats.built = 0; _rowStats.reused = 0; _rowStats.compared = 0 }
 
 const _same = Object.is
 
@@ -98,13 +98,38 @@ export function pickPrior(priors, n, keyAt, sameAt) {
  * Rows 0..n-1: the prior's point for the row of the same time when it is exactly the one `build(i)` would make
  * (`sameAt(o, i)`), else `build(i)`. Both series ascend by time; a key out of order only costs a reuse.
  */
-function _walk(n, keyAt, prior, sameAt, build) {
+// ⚡ (2026-11-30, the flip's in-render derivations: the neighbor preparer's arrays were filed under the bars it read, and
+// the flip found a NEW bars array of the same row) THE SOURCE ROWS OF EACH OUTPUT (`_srcOf`, a handful of arrays, never
+// rows). When the prior's source holds THIS call's row (and the row before it: a point may read its predecessor) as the
+// very same object, the prior's point is this one: a frozen store / legacy row is never changed in place (adapter
+// `_legacyCopy`), so nothing about it is compared or recomputed. A new snapshot of the same row then costs an identity
+// read per row and a build per CHANGED row.
+const _srcOf = new WeakMap()   // output array -> the source rows it was built from
+function _indexOfT(rows, t) {
+  let lo = 0, hi = rows.length - 1
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1
+    const x = rows[m]?.t
+    if (x === t) return m
+    if (x < t) lo = m + 1; else if (x > t) hi = m - 1; else return -1
+  }
+  return -1
+}
+function _walk(n, keyAt, prior, sameAt, build, src = null) {
   const out = []
   const m = prior ? prior.length : 0
   let j = 0, built = 0
+  // the identity fast path: the prior's own source, aligned on this source's first row
+  const ps = prior && src ? _srcOf.get(prior) : null
+  const off = ps && ps.length === m && n ? _indexOfT(ps, src[0]?.t) : -1
   for (let i = 0; i < n; i++) {
     let o = null
-    if (j < m) {
+    if (off >= 0) {
+      const k = i + off
+      if (k < m && ps[k] === src[i] && (i > 0 ? ps[k - 1] === src[i - 1] : k === 0)) o = prior[k]
+    }
+    if (o === null && j < m) {
+      _rowStats.compared += 1
       const k = keyAt(i)
       while (j < m && prior[j].time < k) j++
       if (j < m && prior[j].time === k && sameAt(prior[j], i)) o = prior[j]
@@ -114,12 +139,14 @@ function _walk(n, keyAt, prior, sameAt, build) {
   }
   _rowStats.built += built
   _rowStats.reused += n - built
+  if (src) _srcOf.set(out, src)
   return out
 }
 
-/** Rows derived from `n` bars with reuse from `priors` (see above). */
-function _derive(n, keyAt, priors, sameAt, build) {
-  return _walk(n, keyAt, pickPrior(priors, n, keyAt, sameAt), sameAt, build)
+/** Rows derived from `n` bars with reuse from `priors` (see above); `src`: the rows themselves (the identity fast path,
+ *  for a point that reads only its own row and the one before it). */
+function _derive(n, keyAt, priors, sameAt, build, src = null) {
+  return _walk(n, keyAt, pickPrior(priors, n, keyAt, sameAt), sameAt, build, src)
 }
 
 /**
@@ -169,7 +196,7 @@ export function ohlcBaseOf(displayBars, sunrise, adjustTime, times = null, prior
       ? o.color === '#000000' && o.borderColor === '#000000' && o.wickColor === '#000000'
       : !('color' in o) && !('borderColor' in o) && !('wickColor' in o)
   }
-  return _derive(displayBars.length, keyAt, priors, sameAt, build)
+  return _derive(displayBars.length, keyAt, priors, sameAt, build, displayBars)
 }
 
 /**
@@ -182,7 +209,7 @@ export function closeDataOf(displayBars, p, adjustTime, times = null, priors = n
   if (p.plain) {
     return _derive(displayBars.length, keyAt, priors,
       (o, i) => _same(o.value, displayBars[i].c) && _same(o.time, keyAt(i)) && !('color' in o) && !('lineColor' in o),
-      (i) => ({ time: keyAt(i), value: displayBars[i].c }))
+      (i) => ({ time: keyAt(i), value: displayBars[i].c }), displayBars)
   }
   // up / down: net change against the PREVIOUS bar's close (none for the first bar), or close against open
   const colAt = (i) => {
@@ -201,7 +228,7 @@ export function closeDataOf(displayBars, p, adjustTime, times = null, priors = n
       return _same(o.color, col) && _same(o.lineColor, col)
     },
     // `color` is read by LineSeries, `lineColor` by AreaSeries — set both.
-    (i) => { const col = colAt(i); return { time: keyAt(i), value: displayBars[i].c, color: col, lineColor: col } })
+    (i) => { const col = colAt(i); return { time: keyAt(i), value: displayBars[i].c, color: col, lineColor: col } }, displayBars)
 }
 
 /** O(n) HVC detection via monotonic deque — replaces O(n × lookback) slice+spread (StockChart `hvcSet`). */

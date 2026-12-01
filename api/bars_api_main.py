@@ -259,6 +259,10 @@ async def _lifespan(app: FastAPI):
     # started below runs on the OTHER CPUs (`background_spawning`), so the C work in the jobs stays parallel.
     from api.services import bars_cpu_pin
     bars_cpu_pin.claim_serving(_DATA_DIR)
+    # The vendor's trade-condition rules (fix 4, 2026-11-30): this service classifies prints (halfday_gap, spike_repair)
+    # and never loaded the live table; one background GET per process, the recorded table until it lands.
+    from api.services import trade_conditions as _tc
+    _tc.start_background_load()
     # ⭐ SEVERAL PROCESSES (BARS_API_WORKERS > 1, capacity-500): one LEADER runs everything below, exactly as the
     # single process did; every other process is a FOLLOWER that only serves reads (api/services/bars_api_roles.py
     # says why each piece must stay single). Unset / 1 = "solo": the same work, in the same order, as before.
@@ -269,7 +273,8 @@ async def _lifespan(app: FastAPI):
         with bars_cpu_pin.background_spawning():
             bars_api_roles.start_follower_services(_promoted_background_work)
             from api.services import bars_boot_warm
-            bars_boot_warm.start(None)     # the page cache is shared: a follower's own pass is short (background)
+            # Step 1 only (its own memory cache): the page-cache pre-read is the leader's, and the page cache is shared.
+            bars_boot_warm.start(None, pre_read=False)
         _log.info("[bars-api] serving tier UP (follower) - /api/bars + /api/bars-history")
         yield
         return
@@ -480,7 +485,11 @@ def _build_app() -> FastAPI:
                 "threads": threading.active_count(), "rss_mb": _rss_mb(),
                 "role": bars_api_roles.role(), "pid": os.getpid(), "workers": bars_api_roles.workers(),
                 "swap_refused": bars_api_roles.SWAP_REFUSALS[0], "cpu": _cpu_pin(),
-                "reloads": dict(bars_api_roles.RELOADS)}
+                "reloads": dict(bars_api_roles.RELOADS), "trade_rules": _trade_rules_source()}
+
+    def _trade_rules_source():
+        from api.services import trade_conditions
+        return trade_conditions.rules_source()
 
     def _warm_state():
         from api.services import bars_boot_warm

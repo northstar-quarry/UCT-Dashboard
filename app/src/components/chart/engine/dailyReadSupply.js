@@ -27,6 +27,9 @@ import { projectFrameColumns, frameKey, frameBarsUsable } from './mtfProjection'
 import { SOURCE_STATUS } from './secondaryBars'
 import { boundDocument } from './knobBind'
 import { bindConstsFor } from './ast/bind'
+// ⭐⭐ E107 — UCT data reads inside a daily read, placed on the daily bars (`dataReadsOnDailyBars`)
+import { FORMULA_DATA_READS } from './ast/parse.js'
+import { dataReadsOnDailyBars } from './otherSymbols'
 
 /** The document as the binding at `inputs` draws it (its knob arms pruned; a knob test reads inputs only), or the saved
  *  document when no inputs are given. */
@@ -56,8 +59,24 @@ export function dailyReadNeeds(def, sym, inputs) {
   const bound = boundAt(def, inputs)
   if (!sym || !defReadsDaily(bound)) return []
   const out = [String(sym).toUpperCase()]
-  for (const t of treesOf(bound)) for (const s of dailyReadSymbols(t)) if (!out.includes(s)) out.push(s)
+  for (const t of treesOf(bound)) {
+    for (const s of dailyReadSymbols(t)) if (!out.includes(s) && !isPlacedDataRead(s)) out.push(s)
+  }
   return out
+}
+
+/** ⭐⭐ E107 — a UCT data read placed from its own door (financial, corporate events, `USI:` breadth), never a bars fetch:
+ *  on the daily frame it is placed by the daily chart's own decision (`otherSymbols.js::dataReadsOnDailyBars`). */
+function isPlacedDataRead(t) {
+  return Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t) && FORMULA_DATA_READS[t].venue !== 'bars'
+}
+
+/** ⭐⭐ E107 — the data reads this document's daily reads name, as the binding at `inputs` draws it. */
+export function dailyDataReads(def, inputs) {
+  const bound = boundAt(def, inputs)
+  const out = new Set()
+  for (const t of treesOf(bound)) for (const s of dailyReadSymbols(t)) if (isPlacedDataRead(s)) out.add(s)
+  return [...out].sort()
 }
 
 let _serial = 1
@@ -79,7 +98,7 @@ const usableEntry = (entry) => !!entry && entry.status === SOURCE_STATUS.AVAILAB
  *   `frame.stale` turns true when the projection found the chart showing a day the daily bars do not know has finished
  *   (the binder asks for a refresh, as it does for a calculated frame).
  */
-export function dailyReadSupplyFor(def, frames, sym, chartTf, inputs) {
+export function dailyReadSupplyFor(def, frames, sym, chartTf, inputs, dataCtx = null) {
   if (!isBelowADay(chartTf)) return null
   const needs = dailyReadNeeds(def, sym, inputs)
   if (!needs.length) return null
@@ -91,6 +110,16 @@ export function dailyReadSupplyFor(def, frames, sym, chartTf, inputs) {
   for (const s of needs.slice(1)) {
     const e = map.get(frameKey('D', s))
     if (usableEntry(e)) { symbols[s] = e.bars; parts.push(`${s}#${serialOf(e.bars)}`) }
+  }
+  // ⭐⭐ E107 — UCT data a daily read names (`tf(sym('EV-FED-T0', close), 'D')`), placed on these DAILY bars by the daily
+  // chart's own decision (point in time, its masks unchanged); still gathering is a wait, as the daily bars are. A read
+  // refused there is simply not handed, and the daily read withholds its bars by name.
+  const data = dailyDataReads(def, inputs)
+  if (data.length) {
+    const placed = dataReadsOnDailyBars(def, data, dataCtx || {}, own.bars)
+    if (placed.pending) return { pending: true }
+    Object.assign(symbols, placed.symbols)
+    parts.push(`data:${placed.sig}`)
   }
   const newestFinal = own.newestBarIsForming === false
   const frame = {

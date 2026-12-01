@@ -20,7 +20,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const AGENT = path.resolve(HERE, '..')
 // paths relative to this folder, '/'-separated (M1 PR2b adds its two `on` files: the same class, AUDIT 11-29 option B)
 export const CENSUS_SKIPPED = ['accountingPanel.test.jsx', 'accountingTakenBack.test.jsx', 'accountingTwoPanels.test.jsx',
-  '__census__/enforceT3On.test.jsx', '__census__/instantDeclineOn.test.jsx']
+  '__census__/enforceT3On.test.jsx', '__census__/instantDeclineOn.test.jsx', '__census__/t1Choice.test.jsx',
+  '__census__/on2T1Interaction.test.jsx']
 const SKIP_KEY = '!!process.env.UCT_TEST_LEDGER'
 const parse = (src) => Parser.extend(jsx()).parse(src, { ecmaVersion: 'latest', sourceType: 'module', locations: true })
 

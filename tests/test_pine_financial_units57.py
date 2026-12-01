@@ -195,14 +195,15 @@ def test_news_from_the_store_counts_only_direct_primary_licensed_items(tmp_path,
     c = sqlite3.connect(db)
     c.executescript("CREATE TABLE news_items (id INTEGER PRIMARY KEY, provider TEXT, source_class TEXT, published_at TEXT, "
                     "reject_reason TEXT, is_primary INTEGER); CREATE TABLE news_tickers (news_id INTEGER, ticker TEXT, "
-                    "relevance TEXT);")
+                    "relevance TEXT); ALTER TABLE news_items ADD COLUMN sentiment TEXT NOT NULL DEFAULT '';")
     rows = [(1, "fmp", "wire", "2026-01-05T15:00:00+00:00", "", 1, "direct"),
             (2, "x", "social", "2026-01-05T15:00:00+00:00", "", 1, "direct"),      # not a licensed provider
             (3, "fmp", "wire", "2026-01-05T15:00:00+00:00", "", 1, "mention"),     # not about the symbol
             (4, "fmp", "wire", "2026-01-05T15:00:00+00:00", "dup", 1, "direct"),   # rejected
             (5, "sec", "primary", "2026-01-06T15:00:00+00:00", "", 1, "direct")]
     for nid, prov, cls, at, rej, prim, rel in rows:
-        c.execute("INSERT INTO news_items VALUES (?,?,?,?,?,?)", (nid, prov, cls, at, rej, prim))
+        c.execute("INSERT INTO news_items (id, provider, source_class, published_at, reject_reason, is_primary) "
+                  "VALUES (?,?,?,?,?,?)", (nid, prov, cls, at, rej, prim))
         c.execute("INSERT INTO news_tickers VALUES (?,?,?)", (nid, "NVDA", rel))
     c.commit()
     c.close()
@@ -239,6 +240,8 @@ def test_one_failing_store_read_is_none_and_the_others_are_read(monkeypatch):
     monkeypatch.setattr(pu, "read_estimates", lambda sym: None)
     monkeypatch.setattr(pu, "read_insider", lambda sym: None)
     monkeypatch.setattr(pu, "read_news", lambda sym: None)
+    from api.services import pine_financial_more as pm               # E108: no options log, store or vendor here
+    monkeypatch.setattr(pm, "read_all", lambda sym: {})
     got = pu.read_all("NVDA")
     assert got["rs_rating"] is None and got["uct20"] == COMPS
 

@@ -87,9 +87,11 @@ def test_pinned_rules_survive_a_provider_rules_load():
     from api.services import trade_conditions as tc
     saved = (tc._hl_ineligible, tc._last_ineligible, tc._vol_ineligible)
     try:
-        # as if a provider load said "nothing" (the volume set too: the tape's 15 print must still add no size)
-        tc._hl_ineligible, tc._last_ineligible, tc._vol_ineligible = set(), set(), set()
+        # as if a provider load said the PINNED codes update everything (the table otherwise, fix 4): the pins hold
+        unpinned = (set(tc._HL_INELIGIBLE_FALLBACK) - tc._HL_PINNED, set(tc._LAST_INELIGIBLE_FALLBACK) - tc._HL_PINNED,
+                    set(tc._VOL_INELIGIBLE_FALLBACK))
+        tc._hl_ineligible, tc._last_ineligible, tc._vol_ineligible = (set(x) for x in unpinned)
         assert H.run_tape("conditions_and_noise") == H.read_golden("conditions_and_noise")
-        assert (tc._hl_ineligible, tc._last_ineligible, tc._vol_ineligible) == (set(), set(), set())
+        assert (tc._hl_ineligible, tc._last_ineligible, tc._vol_ineligible) == unpinned
     finally:
         tc._hl_ineligible, tc._last_ineligible, tc._vol_ineligible = saved

@@ -2021,7 +2021,8 @@ import { useRenderBox } from './chart/latestCallback'
 import { markFirstChartPaint, afterFirstChartPaint } from '../lib/barsPackClient'
 import { armSymbolResourceWarm, useSymbolResource } from '../lib/symbolResourceWarm'
 import { useRestedSWR } from '../lib/symbolPace'
-import { useLegacyChartBars } from './chart/useLegacyChartBars'
+import { useLegacyChartBars, compareBarsRequest } from './chart/useLegacyChartBars'
+import { resampleForSpec } from '../utils/resampleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
 import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, peekBars as storePeekBars } from '../data/barStore/prefetch'
 import { rangePressPlan, stallStillOurs, wholeAsDrawn } from './chart/rangeNav'
@@ -3201,6 +3202,8 @@ const OHLC_TYPES = new Set(['candles', 'hollow', 'bars', 'hlc'])
 // Shared frozen empty so "shading off" is one stable identity across renders —
 // a fresh [] would defeat the band-change guard in updateChart.
 const EMPTY_BANDS = Object.freeze([])
+// the drawing overlay's drawings while drawings are hidden or a flip has no bars yet (one array: no re-render for a new [])
+const NO_DRAWINGS = Object.freeze([])
 
 // ⛔ NO `VWAP_TFS`, NO `_withVwapOpacity` — VWAP is FLIPPED (B3 Task 11) and the
 // legacy block that read both is deleted. `engine/eligibility.js` carries the
@@ -11000,8 +11003,8 @@ function StockChartBody({
       ? anchorNoonSec(_extSess.anchorDate)
       : Date.now() / 1000
     const curTime = computeBarTime(resolvedTf, _curSec)
-    return applySessionCandle(__heavy.filteredBars, { curTime, extAgg: sessionExtAgg, extPrice: sessionExtPrice })
-  }, [filteredBars, sessionCandleActive, resolvedTf, sessionExtAgg, sessionExtPrice, sessionExtReady])
+    return applySessionCandle(__heavy.filteredBars, { curTime, extAgg: sessionExtAgg, extPrice: sessionExtPrice, session: marketSession })
+  }, [filteredBars, sessionCandleActive, resolvedTf, sessionExtAgg, sessionExtPrice, sessionExtReady, marketSession])
   __heavy.put('sessionAppliedBars', sessionAppliedBars)
 
   // The pre-market "include pre-market" preview candle is painted a muted white so it
@@ -11051,6 +11054,15 @@ function StockChartBody({
   // so a truncated view hands the overlay the full session-filtered series — whose
   // first N indices are the series' own, so the alignment above still holds.
   const drawingBars = filteredBars === sessionBars ? sessionAppliedBars : sessionBars
+  // ⚡ (2026-11-30, the 40 ms flip program) THE DRAWING OVERLAY STAYS MOUNTED ACROSS A FLIP. It was gated on `bars?.length`,
+  // and the bars are null between tickers, so every flip unmounted it and mounted it again: its canvas, listeners, frame
+  // loop and the mount's layout read, inside the flip's commit (the 40 ms scoreboard). Through that gap it keeps the last
+  // bars it drew with and draws NO drawings (the next symbol's drawings never sit on the last symbol's bars); the new
+  // bars hand it the new symbol's drawings in the commit that shows them.
+  const heldDrawingBarsRef = useRef(null)
+  const drawingGap = !(bars?.length > 0)
+  if (!drawingGap) heldDrawingBarsRef.current = drawingBars
+  const overlayBars = drawingGap ? heldDrawingBarsRef.current : drawingBars
 
   // ── Hide price-axis labels when the latest bar is scrolled off-screen ──────
   // When today's / the most-recent bar is not visible, strip ALL right-axis tags
@@ -11705,16 +11717,20 @@ function StockChartBody({
   // tickers are missing." Capped depth + bounded concurrency + one retry.
   const cmpBarCount = Math.min(barCount || 1500, 2000)
   const { data: comparisonsData } = useSWR(
-    comparisonsKey ? ['comparison-bars', comparisonsKey, resolvedTf, cmpBarCount, _gridQ] : null,
+    comparisonsKey ? ['comparison-bars', comparisonsKey, resolvedTf, cmpBarCount, _gridQ, !!showExtended] : null,
     async () => {
       const syms = enabledComparisons.map(c => String(c.sym).toUpperCase())
       const fetchOne = async (s) => {
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
-            const r = await fetch(`/api/bars/${encodeURIComponent(s)}?tf=${resolvedTf}&bars=${cmpBarCount}${_gridQ}`)
+            // ⛔ (2026-11-30) a CUSTOM timeframe (240, 2D, 45, ...) is never asked of the route raw (it serves native
+            // timeframes only: an empty answer, and a 400 since #3456): its native base, resampled the way the chart
+            // builds its own series (chart/useLegacyChartBars compareBarsRequest, the one Compare url)
+            const { url, spec } = compareBarsRequest(s, resolvedTf, cmpBarCount, _gridQ, !!showExtended)
+            const r = await fetch(url)
             if (r.ok) {
               const j = await r.json()
-              const bars = j?.bars || []
+              const bars = spec ? resampleForSpec(j?.bars || [], spec) : (j?.bars || [])
               if (bars.length || attempt > 0) return bars   // accept empty only after a retry
             }
           } catch { /* fall through to retry */ }
@@ -11874,13 +11890,16 @@ function StockChartBody({
   // overlay, this is its own auto-scaled pane (the shape is what matters for
   // spotting relative strength). Indices route through yfinance server-side.
   const { data: indexPaneData } = useSWR(
-    indexPaneSymbol ? ['index-pane-bars', String(indexPaneSymbol).toUpperCase(), resolvedTf, barCount, _gridQ] : null,
+    indexPaneSymbol ? ['index-pane-bars', String(indexPaneSymbol).toUpperCase(), resolvedTf, barCount, _gridQ, !!showExtended] : null,
     async () => {
       const s = String(indexPaneSymbol).toUpperCase()
-      const res = await fetch(`/api/bars/${encodeURIComponent(s)}?tf=${resolvedTf}&bars=${barCount}${_gridQ}`)
+      // (2026-11-30) a custom timeframe reads its native base and resamples it, as the Compare overlay above
+      const { url, spec } = compareBarsRequest(s, resolvedTf, barCount, _gridQ, !!showExtended)
+      const res = await fetch(url)
         .then(r => (r.ok ? r.json() : { bars: [] }))
         .catch(() => ({ bars: [] }))
-      return res?.bars || []
+      const bars = res?.bars || []
+      return spec ? resampleForSpec(bars, spec) : bars
     },
     { revalidateOnFocus: false, dedupingInterval: 60_000 }
   )
@@ -23363,12 +23382,17 @@ function StockChartBody({
               only the overlay on bars — keeping the toolbar mounted across the brief
               bars=null gap between tickers is what stops the "toolbar flashes on every
               fast switch" (an unmount→remount replays the .toolbar opacity fade-in). */}
-          {bars?.length > 0 && (
+          {overlayBars?.length > 0 && (
           <ChartDrawingOverlay
             chartRef={chartRef}
             seriesRef={candleSeriesRef}
             volumeSeriesRef={volumeSeriesRef}
-            bars={drawingBars}
+            bars={overlayBars}
+            /* ⛔ (review of #3517, F1) mounted across a flip: the drawings' owner (symbol + timeframe) resets every gesture
+               in progress when it moves (the selection only when the symbol does), and the gap (the last symbol's bars held) takes no input */
+            gestureKey={`${sym}|${resolvedTf}`}
+            selectionKey={sym}
+            inert={drawingGap}
             activeTool={activeTool}
             setActiveTool={setActiveTool}
             color={drawColor}
@@ -23376,7 +23400,7 @@ function StockChartBody({
             lineStyle={cs.drawingDefaults?.style || 'solid'}
             fontSize={cs.drawingDefaults?.fontSize ?? 13}
             magnet={magnet}
-            drawings={cs.hideDrawings ? [] : drawings}
+            drawings={cs.hideDrawings || drawingGap ? NO_DRAWINGS : drawings}
             addDrawing={addDrawing}
             updateDrawing={updateDrawing}
             removeDrawing={removeDrawing}

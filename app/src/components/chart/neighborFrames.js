@@ -333,6 +333,19 @@ function _underRow(lru, src) {
 
 // ─── one chart time per bar ───────────────────────────────────────────────────────────────────────────
 const _times = _lru()   // a row's rows -> Map(bars of that row -> Map(adjustTime -> times[]))
+// the last times built per `adjustTime` (its bars held weakly): the next array's shared bar times are copied from it
+const _WeakRefT = typeof globalThis.WeakRef === 'function' ? globalThis.WeakRef : null
+const _lastTimes = new WeakMap()   // adjustTime -> { bars: WeakRef, times }
+function _firstAt(rows, t) {
+  let lo = 0, hi = rows.length - 1
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1
+    const x = rows[m]?.t
+    if (x === t) return m
+    if (x < t) lo = m + 1; else if (x > t) hi = m - 1; else return -1
+  }
+  return -1
+}
 
 /**
  * `bars.map(b => adjustTime(b.t))`, built once per (bars, adjustTime) and shared read-only by every
@@ -345,8 +358,17 @@ export function chartTimesFor(bars, adjustTime) {
   const hit = byFn.get(adjustTime)
   if (hit) { _stats.timesHit += 1; return hit }
   const out = new Array(bars.length)
-  for (let i = 0; i < bars.length; i++) out[i] = adjustTime(bars[i].t)
-  Object.freeze(out)   // shared read-only by every reader (review of #3210): a write throws instead of moving a sibling's times
+  // ⚡ (2026-11-30) a new array of the same row: the times of the bars the last array of this `adjustTime` also held are
+  // taken from it (a chart time is a pure function of the bar time), so only new bar times are converted
+  const last = _lastTimes.get(adjustTime)
+  const pb = last ? last.bars.deref?.() ?? null : null
+  const off = pb && pb.length === last.times.length && bars.length ? _firstAt(pb, bars[0].t) : -1
+  for (let i = 0; i < bars.length; i++) {
+    const k = off >= 0 ? i + off : -1
+    out[i] = (k >= 0 && k < pb.length && pb[k].t === bars[i].t) ? last.times[k] : adjustTime(bars[i].t)
+  }
+  Object.freeze(out)
+  if (_WeakRefT) _lastTimes.set(adjustTime, { bars: new _WeakRefT(bars), times: out })   // shared read-only by every reader (review of #3210): a write throws instead of moving a sibling's times
   byFn.set(adjustTime, out)
   _stats.timesBuilt += 1
   _times.weigh(rowOf(bars), out.length)

@@ -25,6 +25,7 @@ import { screenModelOps, explicitIndicatorCreate } from './capabilities/indicato
 import { routingV2Active } from './nlm1/flag'
 import { snapshotInstances, addedInstance, readBackStepPlan } from './nlm1/stepPlans'
 import { indicatorEditsRef, chartOfIndicatorEdits } from './capabilities/indicatorEdits'
+import { studyRefsOf } from './studyRefs'
 
 const STEP_STATUS = {
   applied: 'done', noop: 'done', 'applied-unsaved': 'done', answered: 'query', proposed: 'proposed', failed: 'failed',
@@ -43,7 +44,11 @@ export function outcomeOf(bodies, op, shown = null) {
   if (status === 'done') return { status, receipt: text }
   if (status === 'query') {
     const isolated = !!getCapability(op?.action)?.localOnly || last.outcomeData.local === true
-    if (isolated) return { status, result: null, isolated: true }
+    // S4-2: a study step's result refs (value-free) ride on the isolated result; the server reads them through its door
+    if (isolated) {
+      const refs = studyRefsOf(last.outcomeData.study_refs)
+      return refs.length ? { status, result: null, isolated: true, study_refs: refs } : { status, result: null, isolated: true }
+    }
     const syms = Array.isArray(shown) && shown.length ? ` Symbols shown, in order: ${shown.slice(0, 20).join(', ')}.` : ''
     return { status, result: text + syms }
   }

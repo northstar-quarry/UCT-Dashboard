@@ -106,7 +106,7 @@ def _offline_minutes(events):
         o = h = l = c = None
         v = 0
         for _, _, p in lst:
-            hl_ok, last_ok, vol_ok = tc.classify3(p.get("c"))
+            hl_ok, last_ok, vol_ok = tc.classify3(p.get("c"), ts_ms=p["t"])   # the broadcaster's own rule (2026-11-30)
             if vol_ok:                      # (2026-11-25) the vendor's volume rule: 15/16/38 add no size
                 v += p["s"]
             if last_ok:
@@ -356,10 +356,23 @@ async def test_filtered_prints_never_move_close_high_low_but_count_volume():
     push(0, 10.0, 100, [0])
     push(1, 15.0, 1, [37])               # odd-lot ghost spike
     push(2, 5.0, 50, [33])               # out-of-sequence ghost
-    push(3, 10.1, 100, [12])             # Form T: session code, stays eligible
+    push(3, 10.1, 100, [12])             # Form T INSIDE the session (12:00 ET): a late extended-hours print, volume only
     h.settle()
     bar = (await drain(q))[-1]["bar"]
-    assert (bar["o"], bar["h"], bar["l"], bar["c"], bar["v"]) == (10.0, 10.1, 10.0, 10.1, 251)
+    assert (bar["o"], bar["h"], bar["l"], bar["c"], bar["v"]) == (10.0, 10.0, 10.0, 10.0, 251)
+
+
+@pytest.mark.asyncio
+async def test_a_form_t_print_in_extended_hours_still_moves_the_bar():
+    """The extended-session freeze guard (2026-07-16 NFLX): before the open EVERY print is Form T, so it must count."""
+    h = Harness()
+    q = h.sub("X", "1")
+    t0 = et_ms(*DAY, 8, 0, 1)
+    h.bb.push_aggregate("X", {"t": t0, "p": 10.0, "s": 100, "c": [12]}, "T")
+    h.bb.push_aggregate("X", {"t": t0 + 1, "p": 10.2, "s": 100, "c": [12]}, "T")
+    h.settle()
+    bar = (await drain(q))[-1]["bar"]
+    assert (bar["o"], bar["h"], bar["l"], bar["c"], bar["v"]) == (10.0, 10.2, 10.0, 10.2, 200)
 
 
 @pytest.mark.asyncio

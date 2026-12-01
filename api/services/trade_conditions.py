@@ -30,6 +30,7 @@ Kill-switch: TRADE_CONDITION_FILTER_ENABLED=0 disables all filtering.
 from __future__ import annotations
 
 import logging
+import json
 import os
 import threading
 
@@ -122,34 +123,41 @@ def _parse_provider_rules3(results) -> tuple[set[int], set[int], set[int]]:
     vol -= session_ids
     return hl, last, vol
 
-# Fallback sets (Massive/Polygon numeric condition IDs — see the Stock Trade
-# Conditions reference). A condition here means a print carrying it must NOT move
-# that metric. Derived from the SIP consolidated-tape update_rules; the runtime
-# provider fetch below replaces these with the authoritative live values.
-#
-#   updates_high_low = FALSE (don't extend the developing bar's high/low). Form-T
-#   (12/13) are EXCLUDED via _SESSION_CODES — extended hours is a client decision:
-#     2  Average Price Trade      7  Cash Sale            10 Derivatively Priced
-#     15 MC Official Close        16 MC Official Open      20 Next Day
-#     21 Price Variation          22 Prior Reference Price 29 Seller
-#     32 Sold (Out of Seq)        33 Sold (Out of Seq)     37 Odd Lot Trade
-#     38 Corrected Consol Close   46 Contingent Trade      52 Contingent Trade
-#     53 Qualified Contingent
-_HL_INELIGIBLE_FALLBACK = frozenset(
-    {2, 7, 10, 15, 16, 20, 21, 22, 29, 32, 33, 37, 38, 46, 52, 53}
-)
-#   updates_open_close = FALSE (don't move the last price / candle close):
-#     same as above minus the official open/close prints (15/16 DO set last) plus
-#     30 Sold Last (a late print that can mark a high/low but is not the "last").
-_LAST_INELIGIBLE_FALLBACK = frozenset(
-    {2, 7, 10, 20, 21, 22, 29, 30, 32, 33, 37, 46, 52, 53}
-)
-#   updates_volume = FALSE (the print's size is not part of the bar's volume): reports that are not a
-#   trade of their own size in the minute they are stamped (SIP consolidated rules, the codes
-#   Massive/Polygon publish with updates_volume false; the runtime provider load is the authority):
-#     15 MC Official Close        16 MC Official Open      38 Corrected Consol Close
-#   An odd lot (37), an out-of-sequence or an average-price print DOES add its size (true trades).
-_VOL_INELIGIBLE_FALLBACK = frozenset({15, 16, 38})
+# ⭐ THE FALLBACK IS THE VENDOR'S OWN TABLE, RECORDED (2026-11-30, fix 4). The hand-written sets it replaces disagreed
+# with the live /v3/reference/conditions on three open/close codes: 15 MC Official Close (the table: updates_open_close
+# FALSE; the old fallback let it set the last price), 30 Sold Last (the table: TRUE; the old fallback refused it) and
+# 5 Bunched Sold (the table: FALSE; missing), and it named a 46 the table does not have. That mattered: bars-api and
+# stream-ingest never loaded the live table (the load imported httpx, which their images do not carry) and stream-edge
+# has no vendor key, so they classified every print with it while web used the live table.
+# `api/data/massive_trade_conditions.json` is the table as the vendor published it (id, name, consolidated rules),
+# parsed by the SAME `_parse_provider_rules3` the live load uses; refresh it by re-recording, never by hand.
+RECORDED_TABLE_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data",
+                                   "massive_trade_conditions.json")
+
+
+def _recorded_results() -> list:
+    with open(RECORDED_TABLE_PATH, encoding="utf-8") as f:
+        return json.load(f)["results"]
+
+
+#: The same three sets, EMBEDDED (review of #3502): a build from a working copy that honours .gitignore could ship
+#: without the JSON, and an import-time FileNotFoundError here would take down every service that imports this module.
+#: A rail holds these equal to the parse of the recorded JSON; regenerate both together.
+_EMBEDDED_HL = frozenset({2, 7, 15, 16, 20, 21, 29, 37, 52, 53})
+_EMBEDDED_LAST = frozenset({2, 5, 7, 10, 15, 16, 20, 21, 22, 29, 32, 33, 37, 52, 53})
+_EMBEDDED_VOL = frozenset({15, 16, 38})
+
+
+def _fallback_sets() -> tuple:
+    try:
+        return tuple(frozenset(x) for x in _parse_provider_rules3(_recorded_results()))
+    except Exception as e:  # noqa: BLE001 - never fail the import: the embedded copy is the same table
+        log.error("[trade_conditions] the recorded condition table could not be read (%s: %s); using the embedded "
+                  "copy of the same sets", type(e).__name__, e)
+        return _EMBEDDED_HL, _EMBEDDED_LAST, _EMBEDDED_VOL
+
+
+_HL_INELIGIBLE_FALLBACK, _LAST_INELIGIBLE_FALLBACK, _VOL_INELIGIBLE_FALLBACK = _fallback_sets()
 
 #: ⭐ PINNED OUT OF HIGH/LOW, WHATEVER THE VENDOR'S TABLE SAYS (2026-11-26, the spike probe). The vendor counts these
 #: toward a bar's high/low (its aggregates carried the SPY 2025-12-22 15:00 low from one derivatively priced TRF print,
@@ -166,6 +174,21 @@ _hl_ineligible: set[int] = (set(_HL_INELIGIBLE_FALLBACK) | _HL_PINNED) - _SESSIO
 _last_ineligible: set[int] = (set(_LAST_INELIGIBLE_FALLBACK) | _HL_PINNED) - _SESSION_CODES
 _vol_ineligible: set[int] = set(_VOL_INELIGIBLE_FALLBACK) - _SESSION_CODES
 _loaded_from_provider = False
+#: Where the rules in force came from: "provider" (the live table, loaded this process) or "fallback" (the recorded one).
+_load_error: "str | None" = None
+#: The extended-session codes (Form T / extended hours): by id, plus any code the provider NAMES so once loaded.
+_session_ids: set[int] = set(_SESSION_CODES)
+
+
+def _session_ids_from(results) -> set[int]:
+    out = set(_SESSION_CODES)
+    for cond in results or []:
+        try:
+            if _is_session_condition(cond.get("name")):
+                out.add(int(cond.get("id")))
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 # Feeds whose condition codes ARE the SIP/Massive numeric table. Finnhub numbers
@@ -181,8 +204,54 @@ def classify(conditions, source: str = "sip") -> tuple[bool, bool]:
     return hl_ok, last_ok
 
 
-def classify3(conditions, source: str = "sip") -> tuple[bool, bool, bool]:
+#: The regular session of a trading day as unix-ms [open, close), from the NYSE calendar (early closes included).
+_SESSION_WINDOWS: dict = {}
+
+
+def _regular_session_window(ts_ms: int):
+    from datetime import datetime, time as _time
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York")
+    d = datetime.fromtimestamp(ts_ms / 1000.0, et).date()
+    hit = _SESSION_WINDOWS.get(d)
+    if hit is None:
+        try:
+            from api.services import session_calendar
+            if not session_calendar.is_trading_day(d):
+                hit = (0, 0)
+            else:
+                close = session_calendar.close_time(d)
+                open_ms = int(datetime.combine(d, _time(9, 30), et).timestamp() * 1000)
+                close_ms = (int(close.timestamp() * 1000) if close is not None
+                            else int(datetime.combine(d, _time(16, 0), et).timestamp() * 1000))
+                hit = (open_ms, close_ms)
+        except Exception:  # noqa: BLE001 - no calendar: never call a print "in session" (the old behaviour), and
+            return (0, 0)  # do not cache it: the next print asks the calendar again (review of #3474)
+        if len(_SESSION_WINDOWS) > 64:
+            _SESSION_WINDOWS.clear()
+        _SESSION_WINDOWS[d] = hit
+    return hit
+
+
+def in_regular_session(ts_ms) -> bool:
+    """True when unix-ms `ts_ms` falls inside its trading day's regular session (09:30 to the calendar close)."""
+    try:
+        t = int(ts_ms)
+    except (TypeError, ValueError):
+        return False
+    lo, hi = _regular_session_window(t)
+    return lo <= t < hi
+
+
+def classify3(conditions, source: str = "sip", ts_ms=None) -> tuple[bool, bool, bool]:
     """Return (updates_high_low, updates_last, updates_volume) for a trade's condition list.
+
+    ⭐ `ts_ms` (the trade's own timestamp, 2026-11-30, the 09:30 candle): a Form T / extended-hours print (_SESSION_CODES
+    and any code the provider names so) stamped INSIDE the regular session is a trade executed outside it and reported
+    late (pre-market trades reported at 09:30): the vendor's table says it updates neither open/close nor high/low, and
+    its AM bars leave it out, so it moves neither here. Outside the session it stays fully eligible (every extended
+    print carries one: the freeze guard above). Measured: 6 of 12 names opened 2026-11-30 09:30 at such a print, and
+    AMD's forming high reached 434.70 on one, then fell back to the AM's 434.65. Without `ts_ms`: as before.
 
     `source` names the feed the codes came from. Only SIP/Massive codes are
     classified; codes from another feed (e.g. "finnhub") return (True, True).
@@ -208,6 +277,9 @@ def classify3(conditions, source: str = "sip") -> tuple[bool, bool, bool]:
             hl_ok = False
         if ci in _last_ineligible:
             last_ok = False
+        if ts_ms is not None and ci in _session_ids and in_regular_session(ts_ms):
+            hl_ok = False
+            last_ok = False
         if ci in _vol_ineligible:
             vol_ok = False
         if not hl_ok and not last_ok and not vol_ok:
@@ -220,22 +292,24 @@ def load_from_provider() -> None:
     `update_rules`. One-shot, blocking (call off the request path — e.g. a startup
     daemon thread). Any failure keeps the safe fallback in place.
     """
-    global _hl_ineligible, _last_ineligible, _vol_ineligible, _loaded_from_provider
+    global _hl_ineligible, _last_ineligible, _vol_ineligible, _loaded_from_provider, _session_ids, _load_error
     if _loaded_from_provider or not FILTER_ENABLED:
         return
     key = os.environ.get("MASSIVE_API_KEY", "")
     if not key:
+        _load_error = "no MASSIVE_API_KEY in this service (the recorded table is in force)"
         return
     try:
-        import httpx
+        # ⛔ STDLIB ONLY (2026-11-30, fix 4): this module runs in bars-api and stream-ingest, whose images have no
+        # httpx; importing it failed the load there, warning-only, and every print was classified by the fallback.
+        import urllib.request
 
         url = (
             "https://api.massive.com/v3/reference/conditions"
             f"?asset_class=stocks&data_type=trade&limit=1000&apiKey={key}"
         )
-        r = httpx.get(url, timeout=10.0)
-        r.raise_for_status()
-        results = r.json().get("results", []) or []
+        with urllib.request.urlopen(url, timeout=10.0) as r:
+            results = json.loads(r.read()).get("results", []) or []
         # The provider's rules are RTH-consolidated, so they mark Form-T /
         # extended-hours ineligible. _parse_provider_rules strips those (by id AND
         # by name) — extended hours is a client decision, never dropped here.
@@ -245,6 +319,7 @@ def load_from_provider() -> None:
                 _hl_ineligible = set(hl) | _HL_PINNED      # the pinned codes stay out of high/low (see _HL_PINNED)
                 _last_ineligible = set(last) | _HL_PINNED    # nor the close: a close stretches the bar's high/low
                 _vol_ineligible = vol
+                _session_ids = _session_ids_from(results)
                 _loaded_from_provider = True
             log.info(
                 "[trade_conditions] loaded authoritative rules: "
@@ -254,20 +329,30 @@ def load_from_provider() -> None:
                 len(vol),
             )
     except Exception as e:  # noqa: BLE001 — never let this break startup
-        log.warning("[trade_conditions] provider load failed, using fallback: %s", e)
+        _load_error = f"{type(e).__name__}: {str(e)[:120]}".replace(key, "<key>") if key else type(e).__name__
+        log.warning("[trade_conditions] provider load failed, using the recorded table: %s", _load_error)
 
 
 def start_background_load() -> None:
     """Spawn the one-shot provider load in a daemon thread (non-blocking startup)."""
     if not FILTER_ENABLED:
         return
-    threading.Thread(target=load_from_provider, name="trade-cond-load", daemon=True).start()
+    # In bars-api the thread leaves the serving CPU (bars_cpu_pin.bg; a no-op everywhere the pin is not armed).
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(load_from_provider), name="trade-cond-load", daemon=True).start()
+
+
+def rules_source() -> str:
+    """"provider" when this process loaded the live table, else "fallback" (the recorded table)."""
+    return "provider" if _loaded_from_provider else "fallback"
 
 
 def status() -> dict:
     """Diagnostics for the startup fingerprint / an admin probe."""
     return {
         "enabled": FILTER_ENABLED,
+        "rules_source": rules_source(),
+        "load_error": _load_error,
         "loaded_from_provider": _loaded_from_provider,
         "hl_ineligible_count": len(_hl_ineligible),
         "hl_pinned": sorted(_HL_PINNED),
