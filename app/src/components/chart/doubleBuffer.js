@@ -38,7 +38,7 @@ export const MAX_SHADOWS = 2
  *  holds up to SHADOWS_8GB, 4 GB SHADOWS_4GB, less (or a browser that does not say) MAX_SHADOWS. The touch tier holds none
  *  (doubleBufferOn). localStorage `uct.maxShadows` = 0..9 sets it for that browser (the rig's measurement). Read once per
  *  page load. */
-export const SHADOWS_8GB = 9
+export const SHADOWS_8GB = 4
 export const SHADOWS_4GB = 3
 export const MAX_SHADOWS_KEY = 'uct.maxShadows'
 let _budget = null

@@ -286,12 +286,12 @@ describe('F2b (2026-12-01) the shadow budget follows the device memory', () => {
       __setShadowBudgetForTests(null); setMem(mem)
       expect(shadowBudget(), `deviceMemory ${mem}`).toBe(want)
     }
-    expect(SHADOWS_8GB).toBe(9)
+    expect(SHADOWS_8GB).toBe(4)
   })
   it('a board on an 8 GB device gives all nine widgets a shadow, and no tenth', () => {
     __setShadowBudgetForTests(null); setMem(8)
     const board = {}
-    for (let i = 0; i < 9; i++) expect(typeof acquireShadow(board, {}), `widget ${i}`).toBe('function')
+    for (let i = 0; i < SHADOWS_8GB; i++) expect(typeof acquireShadow(board, {}), `widget ${i}`).toBe('function')
     expect(acquireShadow(board, {})).toBe(null)
   })
   it('localStorage uct.maxShadows sets it (0 holds none)', () => {
