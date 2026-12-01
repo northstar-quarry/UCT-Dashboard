@@ -41,6 +41,7 @@ def _rows(step_min, start=(4, 0), end=(20, 0), seed=0):
 def env(tmp_path, monkeypatch):
     from api.services import bars_sqlite as sq
     monkeypatch.setattr(sq, "_DB_PATH", str(tmp_path / "bars.db"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))     # the settle's per-day progress file stays in the test's dir
     sq.bump_db_epoch()
     sq.init_db()
     bls._reset_for_tests()
@@ -405,3 +406,52 @@ def test_a_stop_ends_a_STUCK_pass_within_the_grace(env, monkeypatch):
     release.set()
     _t.sleep(0.5)
     assert len(started.calls) == taken
+
+
+# ── 2026-12-01: a settle survives a restart (deploys every ~20-30 min tonight): it resumes per series ──────────────
+def _counting_settle(monkeypatch, fail=()):
+    seen = []
+
+    def _one(sym, tf, lo, hi, keep_got=None):
+        seen.append((sym, tf))
+        if sym in fail:
+            raise RuntimeError("provider 503")
+        return 0, 0, 0, False, 0.0
+    monkeypatch.setattr(bls, "_settle_one", _one)
+    monkeypatch.setattr(bls, "SETTLE_WORKERS", 1)
+    return seen
+
+
+def test_a_restarted_pass_resumes_after_the_last_settled_series(env, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    syms = ["AAA", "BBB", "CCC", "DDD", "EEE"]
+    with bls._lock:
+        bls._covered5.update(syms)
+    ymd = int(_AFTER.astimezone(bls._ET).strftime("%Y%m%d"))
+    for s_ in syms[:3]:                                       # the pass before the restart settled the first k=3
+        bls._progress_add(ymd, s_, "5")
+    seen = _counting_settle(monkeypatch)
+    counts = bls.settle_pass(_AFTER)
+    assert [s_ for s_, _tf in seen] == ["DDD", "EEE"]       # resumes at k+1, never redoes 1..k
+    assert counts["resumed_skipped"] == 3 and counts["tickers"] == 2
+    assert not (tmp_path / f"live_settle_progress_{ymd}.txt").exists()   # the day is settled: its progress is gone
+
+
+def test_each_settled_series_is_recorded_and_a_failed_one_is_not(env, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    with bls._lock:
+        bls._covered5.update({"AAA", "BBB", "CCC"})
+    ymd = int(_AFTER.astimezone(bls._ET).strftime("%Y%m%d"))
+    seen = _counting_settle(monkeypatch, fail={"BBB"})
+    monkeypatch.setattr(bls, "_save_settle_marker", lambda y: None)
+    monkeypatch.setattr(bls, "_progress_clear", lambda y: None)   # keep the file to read it
+    bls.settle_pass(_AFTER)
+    assert bls._progress_load(ymd) == {("AAA", "5"), ("CCC", "5")}   # BBB failed: a resumed pass retries it
+    seen.clear()
+    bls.settle_pass(_AFTER)
+    assert seen == [("BBB", "5")]
+
+
+def test_an_unreadable_progress_file_redoes_the_day(env, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "missing"))
+    assert bls._progress_load(20261130) == set()

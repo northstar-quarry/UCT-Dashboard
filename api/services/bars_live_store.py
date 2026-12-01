@@ -1630,6 +1630,49 @@ def _save_settle_marker(ymd: int) -> None:
         _log.warning("[bars-live] settle marker save failed: %s", e)
 
 
+# ── RESUMABLE PER SERIES (2026-12-01): bars-api deployed at 02:05Z and 03:31Z tonight, and each restart threw away
+#    the pass in progress: a 1-2 h settle under ~20-30 min deploys may never finish. Each settled series of the day is
+#    appended to a small file beside the data (never bars.db: no write lock taken per series); a restarted pass for
+#    the same day skips what it holds; the day's file is removed once the day is marked done.
+_progress_lock = threading.Lock()
+
+
+def _progress_path(ymd: int) -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), f"live_settle_progress_{int(ymd)}.txt")
+
+
+def _progress_load(ymd: int) -> set:
+    """The (sym, tf) pairs already settled for the day (empty when none, or unreadable: the pass then redoes them)."""
+    try:
+        with open(_progress_path(ymd), encoding="utf-8") as f:
+            return {tuple(line.split()) for line in f if len(line.split()) == 2}
+    except OSError:
+        return set()
+
+
+def _progress_add(ymd: int, sym: str, tf: str) -> None:
+    try:
+        with _progress_lock, open(_progress_path(ymd), "a", encoding="utf-8") as f:
+            f.write(f"{sym} {tf}\n")
+    except OSError as e:  # a lost line only costs a restarted pass one re-settled series
+        _log.debug("[bars-live] settle progress write failed: %s", e)
+
+
+def _progress_clear(upto_ymd: int) -> None:
+    """Remove the progress files of every day up to and including `upto_ymd` (settled)."""
+    d = os.environ.get("DATA_DIR", "/data")
+    try:
+        for name in os.listdir(d):
+            if name.startswith("live_settle_progress_") and name.endswith(".txt"):
+                try:
+                    if int(name[len("live_settle_progress_"):-4]) <= int(upto_ymd):
+                        os.remove(os.path.join(d, name))
+                except (ValueError, OSError):
+                    continue
+    except OSError:
+        pass
+
+
 def _load_settle_marker() -> Optional[int]:
     """At boot: the day the last pass settled, from bars.db (none on a fresh or replaced database)."""
     from api.services import bars_sqlite
@@ -2056,8 +2099,14 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
             expired = _pending_expire(cut)            # (P1) forgotten, never deleted
     with _lock:
         work = [(s_, "5") for s_ in sorted(_covered5)] + [(s_, "1") for s_ in sorted(_covered1)]
+    already = _progress_load(ymd)                    # series a pass for this day settled before a restart
+    resumed = [w for w in work if w in already]
+    if resumed:
+        work = [w for w in work if w not in already]
+        _log.info("[bars-live] settle %s resumes: %d series already settled, %d to go", ymd, len(resumed), len(work))
     counts = {"tickers": len(work), "changed_tickers": 0, "rows_replaced": 0, "rows_vendor_lacks": 0,
-              "rows_immaterial": 0, "derived_rows": 0, "failed": 0, "seals_touched": 0, "seals_advanced": 0}
+              "rows_immaterial": 0, "derived_rows": 0, "failed": 0, "seals_touched": 0, "seals_advanced": 0,
+              "resumed_skipped": len(resumed)}
     prev_end = _prev_session_end(d)
     if SETTLE_RECONCILE:
         counts["pending_expired"] = expired
@@ -2108,6 +2157,7 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
                         counts["reconcile_refused"] = counts.get("reconcile_refused", 0) + (1 if r["refused"] else 0)
                         counts["changed_tickers"] += 1 if (replaced or r["deleted"] or r["derived"]
                                                            or r["derived_deleted"]) else 0
+                    _progress_add(ymd, sym, tf)
                     continue
                 derived, held, clean = _settle_rederive(sym, lo, hi, checked_at) if tf == "5" else (0, [], [])
                 touched = advanced = 0
@@ -2128,6 +2178,7 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
                     counts["seals_touched"] += touched
                     counts["seals_advanced"] += advanced
                     counts["changed_tickers"] += 1 if (replaced or derived) else 0
+                _progress_add(ymd, sym, tf)
             except Exception as e:  # noqa: BLE001 - one ticker's failure leaves its rows as they are
                 with guard:
                     counts["failed"] += 1
@@ -2181,6 +2232,7 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
             _log.warning("[bars-live] spike repair %s failed: %s", ymd, e)
     _settle.update(counts, running=False, done_ymd=ymd, finished_at=time.time(), ended="done")
     _save_settle_marker(ymd)
+    _progress_clear(ymd)                              # the day is settled: its progress is no longer needed
     _log.info("[bars-live] settle %s: %s", ymd, counts)
     return counts
 
