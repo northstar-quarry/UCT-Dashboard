@@ -28650,6 +28650,41 @@
     "NNN",
     "ONON"
    ]
+  },
+  {
+   "id": "cloud/46620717440-1/ACT-score-m9",
+   "at": "2026-12-01T09:56:43+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PDLB",
+    "TREE",
+    "STWD",
+    "PLOW",
+    "EFX",
+    "WKC",
+    "GASS",
+    "PTRN",
+    "HTO",
+    "RLMD",
+    "AEE",
+    "GLIBA",
+    "DASH"
+   ],
+   "reused": [
+    "PDLB",
+    "TREE",
+    "STWD",
+    "PLOW",
+    "EFX",
+    "WKC",
+    "GASS",
+    "PTRN",
+    "HTO",
+    "RLMD",
+    "AEE",
+    "GLIBA",
+    "DASH"
+   ]
   }
  ]
 }
