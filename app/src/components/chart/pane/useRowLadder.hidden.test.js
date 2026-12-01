@@ -4,7 +4,8 @@
 // re-render while nobody sees them; each of their header fits forced a layout of the whole board. Hidden, the fit is taken
 // in idle time; a pane shown before that runs it on the show, before the paint (a microtask of the flip's task).
 //   H1 (red first) hidden: a switch requests no frame and reads nothing in its commit; idle time reads and steps the fit
-//   H2 shown while the fit is still owed: it runs on the show (a microtask), not later
+//   H2 shown while the fit is still owed: it runs in the next frame, before paint (not in the task of the show)
+//   H5 a pane mounted hidden, shown before it ever measured: its first read is in the frame, not the flip's commit
 //   H3 CONTROL visible: the switch reads in the frame, exactly as before
 //   H4 a pane MOUNTED hidden: its first measure waits for idle time too
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -63,16 +64,38 @@ describe('useRowLadder on a hidden layer', () => {
     expect(result.current).toBe(4)
     expect(reads).toBeGreaterThan(0)
   })
-  it('H2 shown while the fit is owed: it runs on the show, in a microtask of that task', async () => {
+  // ⚡⚡ (2026-12-01, owner-board ABBA 46682393041, CPU profiles mapped to source) THE FIT OF A SHOWN PANE IS READ IN THE
+  // FRAME, NOT IN THE TASK OF THE PRESS. On a double-buffer flip the shown pane's owed fit ran in a microtask of the key task,
+  // and a shadow pane never measured took its FIRST read synchronously in the flip's commit: ~24 ms of forced layout per
+  // arrow press (318 of 712 ms of the presses' key tasks), the whole board laid out right after the flip's writes. Both now
+  // wait for the next animation frame, before its paint (a shown header is still never painted unfitted).
+  it('H2 (red first) shown while the fit is owed: nothing is read in the task of the show; the next frame fits it', async () => {
     const { result, rerender } = mount(2)
     hidden = true
     need = 5
     rerender({ width: 800, content: 'GOOGL' })
     expect(result.current).toBe(2)
     reads = 0
-    await act(async () => { show(); await Promise.resolve() })
-    expect(result.current, 'the pane shown before idle time was not fitted on the show').toBe(5)
+    frames = []
+    await act(async () => { show(); await Promise.resolve(); await Promise.resolve() })
+    expect(reads, 'the shown pane read layout in the task of the show').toBe(0)
+    expect(frames.length, 'no frame asked for the fit of the shown pane').toBeGreaterThan(0)
+    for (let i = 0; i < 6 && frames.length; i++) act(() => { runFrame() })
+    expect(result.current, 'the pane shown before idle time was not fitted in the next frame').toBe(5)
     expect(reads).toBeGreaterThan(0)
+  })
+  it('H5 (red first) a pane mounted hidden and shown before it ever measured: its first read is in the frame, not the commit', async () => {
+    hidden = true
+    need = 3
+    const { result, rerender } = renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'AAPL' } })
+    expect(reads).toBe(0)
+    frames = []
+    await act(async () => { show(); await Promise.resolve() })
+    reads = 0
+    rerender({ width: 800, content: 'AAPL', tick: 1 })
+    expect(reads, 'the first read ran in the commit of the flip').toBe(0)
+    for (let i = 0; i < 6 && frames.length; i++) act(() => { runFrame() })
+    expect(result.current).toBe(3)
   })
   it('H3 CONTROL visible: the switch reads in the next frame, as before', () => {
     const { result, rerender } = mount(2)

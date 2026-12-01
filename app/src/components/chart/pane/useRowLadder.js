@@ -257,7 +257,10 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (typeof subscribeVisibility !== 'function') return undefined
     return subscribeVisibility(() => {
       if (!owedRef.current || isHidden()) return
-      queueMicrotask(() => { if (owedRef.current && !isHidden()) runOwed() })
+      // ⚡⚡ (2026-12-01, owner-board ABBA 46682393041) IN THE NEXT FRAME, before its paint: no longer a microtask of the show's
+      // task (the press's key task on a flip), where it forced a layout of the whole board right after the flip's writes
+      if (typeof requestAnimationFrame !== 'function') { queueMicrotask(() => { if (owedRef.current && !isHidden()) runOwed() }); return }
+      if (rafRef.current == null) rafRef.current = requestAnimationFrame(() => { rafRef.current = null; if (owedRef.current && !isHidden()) runOwed() })
     })
   }, [subscribeVisibility])   // eslint-disable-line react-hooks/exhaustive-deps
   const startFrom = () => {
@@ -339,6 +342,10 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (descentRef.current === null && level >= max) { settle(level); return }
     // (hidden layer) no read in a frame or a commit: idle time (or the show) takes it
     if (isHidden()) { owe(); return }
+    // ⚡⚡ (2026-12-01) shown with its fit still owed (the flip's commit, before the show's frame ran it; a double-buffer
+    // shadow mounted hidden that never measured read here, a forced layout of the whole board in the press's task): that
+    // frame takes it
+    if (owedRef.current && rafRef.current != null && !inFrameRef.current) return
     // a new content's read waits for the frame (one pending at a time; the frame reads the content it then has)
     if (deferMeasure && !inFrameRef.current && measuredRef.current !== null && measuredRef.current !== deferKey &&
         typeof requestAnimationFrame === 'function') {
