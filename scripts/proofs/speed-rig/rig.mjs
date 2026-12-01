@@ -1090,7 +1090,8 @@ try {
   if (BOARD) {
     const srcBoard = JSON.parse(readFileSync(BOARD, 'utf8'))
     const ws = Array.isArray(srcBoard) ? srcBoard : (srcBoard.widgets || [])
-    const charts = ws.filter((w) => w.type === 'chart').slice(0, 2)
+    // (2026-12-01) --board-all=1: EVERY chart of the board (ids flip-chart, flip-chart-2, flip-chart-3, ...), not the first two
+    const charts = ws.filter((w) => w.type === 'chart').slice(0, arg('board-all', '') === '1' ? 64 : 2)
     const wl = ws.find((w) => w.type === 'watchlist')
     if (!charts.length) throw new Error('--board needs a chart')
     const renames = []
@@ -1118,7 +1119,7 @@ try {
       return o
     }
     layout.widgets = [
-      ...charts.map((w, k) => ({ ...w, id: k ? 'flip-chart-2' : 'flip-chart', color: 'A', opts: fixOpts(w.opts) })),
+      ...charts.map((w, k) => ({ ...w, id: k ? `flip-chart-${k + 1}` : 'flip-chart', color: 'A', opts: fixOpts(w.opts) })),
       ...(wl ? [{ ...wl, id: 'flip-wl', color: 'A', opts: { ...wl.opts, ...(freshList ? { watchKey, watchName: pick.name } : {}) } }] : []),
     ]
     if (srcBoard.cols) layout.cols = srcBoard.cols

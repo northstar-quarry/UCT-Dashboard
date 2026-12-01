@@ -204,13 +204,13 @@ ACT_PASSES = [
     # idle busy % and a CPU profile; re-run after each fix
     ("smooth-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=smooth", "--run-timeout-s=1200"], 13, 0, True),
     # (2026-12-01, the owner's board: many panes) the smooth sweep on a NINE-chart linked board (27 double-buffered panes)
-    ("smooth-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--pattern=smooth", "--run-timeout-s=1500"], 13, 0, True),
+    ("smooth-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=smooth", "--run-timeout-s=1500"], 13, 0, True),
     # the same with a favourite drawing tool, so every chart mounts its floating favourites bar (a fresh rig profile has none)
-    ("smooth-m9-fav", [f"--board={BOARDS_DIR}/mem9-board.json", "--pattern=smooth", "--run-timeout-s=1500", '--ls=uct.chart.drawtools.favorites.v1=["trendline"]'], 13, 0, True),
+    ("smooth-m9-fav", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=smooth", "--run-timeout-s=1500", '--ls=uct.chart.drawtools.favorites.v1=["trendline"]'], 13, 0, True),
     # (2026-12-01) live ticks on the nine-chart board (synthetic, any hour): the per-frame renders and their header fits
-    ("live-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--pattern=live", "--live-ms=120000", "--live-synthetic=20"], 13, 0, True),
+    ("live-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=live", "--live-ms=120000", "--live-synthetic=20"], 13, 0, True),
     # (2026-12-01) the same at the US open, REAL ticks (no synthetic), with the page probe: head / html mutations, layout reads by widget
-    ("live-m9-open", [f"--board={BOARDS_DIR}/mem9-board.json", "--pattern=live", "--live-ms=600000", "--page-probe=1", "--one-run=B", "--run-timeout-s=1500"], 13, 0, True),
+    ("live-m9-open", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=live", "--live-ms=600000", "--page-probe=1", "--one-run=B", "--run-timeout-s=1500"], 13, 0, True),
     # (2026-11-30, the owner's bar: EVERY interaction <= 40 ms p100) THE 40 ms SCOREBOARD: every member interaction (flips by
     # arrow / click / typed, every timeframe, hover, pan, zoom, list scroll, search keys, menus, page switches both ways, Charts
     # open warm and cold), each graded input -> next paint AND input -> content-correct paint; scoreboard.py writes the table
@@ -219,10 +219,10 @@ ACT_PASSES = [
     ("diag-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=diag", "--one-run=B", "--run-timeout-s=600"], 13, 0, True),
     ("score-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=score", "--one-run=B", "--run-timeout-s=1500", "--light-sampler=1"], 13, 0, True),
     # (2026-12-01, the owner-shaped scoreboard) the same 40 ms scoreboard on the nine-chart board + list
-    ("score-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--pattern=score", "--one-run=B", "--run-timeout-s=1800", "--light-sampler=1"], 13, 0, True),
+    ("score-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=score", "--one-run=B", "--run-timeout-s=1800", "--light-sampler=1"], 13, 0, True),
     # (2026-12-01, step 5.1) arrow flips on the scoreboard board with Chromium traces + invalidation tracking: who forces layout in the key task
     ("trace-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),
-    ("trace-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),
+    ("trace-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),
     # (2026-12-01) one symbol's toolbar timeframes with V8's sampling heap profile of the 4h press (flip 7: 1,5,15,30,45,60,120,240 from D) and the next
     ("tf4h-heap", ["--tf=D", "--pattern=tf", "--tf-syms=1", "--dwell=2500", "--heap-sample=7,8"], 4, 0, False),
     # the same with every press's bars / hist answers captured (the lead: which answer lands when a card's rows fall or it blanks)
