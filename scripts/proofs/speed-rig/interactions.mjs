@@ -1057,8 +1057,9 @@ export async function runActs(ctx) {
     if (AWAY_MS > 0) {
       const awayTo = String(arg('ps-away-to', '/uct-20'))
       await run(`(()=>{if(window.__awProbe)return true;const A=window.__awProbe={on:false,draws:0,drawsIn:0,raf:0,long:[]};
-        const P=CanvasRenderingContext2D.prototype;for(const m of ['fillRect','strokeRect','clearRect','fill','stroke','fillText','drawImage','putImageData']){const f=P[m];if(typeof f!=='function')continue;P[m]=function(...a){if(A.on){A.draws++;try{if(this.canvas&&this.canvas.closest&&this.canvas.closest('[data-charts-route-hidden]'))A.drawsIn++}catch(e){}}return f.apply(this,a)}}
-        const raf=window.requestAnimationFrame.bind(window);window.requestAnimationFrame=(cb)=>raf((t)=>{if(A.on&&!String(new Error().stack||'').includes('rig-probe'))A.raf++;return cb(t)});
+        const P=CanvasRenderingContext2D.prototype;for(const m of ['fillRect','strokeRect','clearRect','fill','stroke','fillText','drawImage','putImageData']){const f=P[m];if(typeof f!=='function')continue;P[m]=function(...a){if(A.on){A.draws++;try{if(this.canvas&&this.canvas.closest&&this.canvas.closest('[data-charts-route-hidden]')){A.drawsIn++;if(A.drawStacks.length<20&&A.drawsIn%300===1)A.drawStacks.push({at:Math.round(performance.now()),s:st()})}}catch(e){}}return f.apply(this,a)}}
+        const st=()=>String(new Error().stack||'').split('\\n').slice(2,14).map((l)=>l.trim().replace(location.origin,'')).join(' | ');A.stacks=[];A.drawStacks=[];
+        const raf=window.requestAnimationFrame.bind(window);window.requestAnimationFrame=(cb)=>{if(A.on&&A.stacks.length<40){const k=st();if(!k.includes('rig-probe'))A.stacks.push(k)}return raf((t)=>{if(A.on&&!String(new Error().stack||'').includes('rig-probe'))A.raf++;return cb(t)})};
         try{new PerformanceObserver((l)=>{for(const e of l.getEntries())if(A.on)A.long.push({s:Math.round(e.startTime),d:Math.round(e.duration)})}).observe({type:'longtask'})}catch(e){}
         return true})()`)
       const reqs = []
@@ -1085,7 +1086,7 @@ export async function runActs(ctx) {
       await sleep(AWAY_MS)
       netOn = false
       const awayEnd = Date.now()
-      const probe = await run('(()=>{const A=window.__awProbe;A.on=false;return {draws:A.draws,drawsIn:A.drawsIn,raf:A.raf,long:A.long.slice(0,200)}})()')
+      const probe = await run('(()=>{const A=window.__awProbe;A.on=false;return {draws:A.draws,drawsIn:A.drawsIn,raf:A.raf,long:A.long.slice(0,200),rafStacks:A.stacks.slice(0,40),drawStacks:A.drawStacks.slice(0,20)}})()')
       // the return: the first frame on /charts, and 2 s later
       // the first frame on /charts (`first`) and the first frame whose charts have their debug handles (`firstHandles`: the
       // handles register as the board shows), each with the page clock since the click (`ms`)
