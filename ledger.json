@@ -30240,6 +30240,41 @@
     "PHI",
     "PHM"
    ]
+  },
+  {
+   "id": "cloud/46737747946-1/ACT-live-m9-pp",
+   "at": "2026-12-01T20:32:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AMBA",
+    "TRDA",
+    "HROW",
+    "NSC",
+    "BFLY",
+    "NESR",
+    "EQH",
+    "TLS",
+    "AAP",
+    "FUTU",
+    "OUT",
+    "FOXA",
+    "KNTK"
+   ],
+   "reused": [
+    "AMBA",
+    "TRDA",
+    "HROW",
+    "NSC",
+    "BFLY",
+    "NESR",
+    "EQH",
+    "TLS",
+    "AAP",
+    "FUTU",
+    "OUT",
+    "FOXA",
+    "KNTK"
+   ]
   }
  ]
 }
