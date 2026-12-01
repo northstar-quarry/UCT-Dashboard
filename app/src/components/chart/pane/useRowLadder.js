@@ -46,6 +46,7 @@
 // show, in a microtask of the flip's task: before the paint, so a shown header is never painted unfitted.
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
+import { lastPress, ensurePressClock, __resetPressClockForTests } from '../../../lib/pressClock'
 
 /** How long the header content must stay the same before the row re-fits from its full width. */
 export const REFIT_REST_MS = 1500
@@ -62,14 +63,11 @@ export const HIDDEN_FIT_TIMEOUT_MS = 2000
  *  take ONE step each. A step's own re-read is owed to the next batch (a write between two reads would force the layout
  *  again). A hidden pane's header therefore settles over a few frames, unseen; a pane shown first fits on the show. */
 export const OWED_FIT_QUIET_MS = 300
-let _lastPress = -Infinity
-let _pressClock = false
-function _ensurePressClock() {
-  if (_pressClock || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
-  _pressClock = true
-  const note = () => { _lastPress = Date.now() }
-  for (const t of ['keydown', 'pointerdown', 'wheel']) window.addEventListener(t, note, { capture: true, passive: true })
-}
+// (2026-12-01) the page's one press clock (lib/pressClock.js: keydown, pointerdown, wheel), not a raw key listener of
+// this module's own (pages/command/keyListenerCensus.test.js); a test's own press is noted beside it
+let _testPress = -Infinity
+const _lastPressAt = () => Math.max(lastPress(), _testPress)
+const _ensurePressClock = ensurePressClock
 const _owedJobs = new Set()   // { read: () => boolean|undefined, act: (clipped) => void }
 let _owedArmed = false
 const _owedStats = { batches: 0, reads: 0 }
@@ -93,12 +91,12 @@ function _armOwedBatch() {
     if (typeof requestAnimationFrame !== 'function') { setTimeout(_runOwedBatch, 0); return }
     requestAnimationFrame(() => setTimeout(() => {
       // a press since the frame was asked for: wait for quiet again
-      if (Date.now() - _lastPress < OWED_FIT_QUIET_MS) { quiet(); return }
+      if (Date.now() - _lastPressAt() < OWED_FIT_QUIET_MS) { quiet(); return }
       _runOwedBatch()
     }, 0))
   }
   const quiet = () => {
-    const left = _lastPress + OWED_FIT_QUIET_MS - Date.now()
+    const left = _lastPressAt() + OWED_FIT_QUIET_MS - Date.now()
     let pending = false
     try { pending = !!globalThis.navigator?.scheduling?.isInputPending?.() } catch { /* none */ }
     if (left > 0 || pending) { setTimeout(quiet, Math.max(16, left)); return }
@@ -111,9 +109,9 @@ function _cancelOwed(job) { _owedJobs.delete(job) }
 /** How many panes owe a fit now (diagnostics, rails). */
 export function owedFitsPending() { return _owedJobs.size }
 /** Tests: forget the batch and the press clock. */
-export function __resetOwedFitsForTests() { _owedJobs.clear(); _owedArmed = false; _lastPress = -Infinity; _owedStats.batches = 0; _owedStats.reads = 0 }
+export function __resetOwedFitsForTests() { _owedJobs.clear(); _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0 }
 /** Tests: a press now. */
-export function __notePressForTests(at = Date.now()) { _lastPress = at }
+export function __notePressForTests(at = Date.now()) { _testPress = at }
 
 /**
  * @param {object} o
