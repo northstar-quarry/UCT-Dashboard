@@ -50,7 +50,8 @@ def movable(monkeypatch):
 def test_movable_is_exactly_the_stage_2_and_stage_3_tasks():
     assert set(js.MOVABLE) == {"flow_conviction_refresh", "options_oi_market", "group_stats_build",
                                "company_news_percompany", "m1_seed_push",   # (2026-12-01) the 1m seed's member list
-                               "member_list_publish"}
+                               "member_list_publish",
+                               "discord_chart_hot_warm"}             # (2026-12-01) /chart's warm, renders on the volume
 
 
 def test_unset_it_is_dark_and_the_leader_runs_everything(movable):

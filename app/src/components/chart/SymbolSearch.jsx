@@ -351,6 +351,18 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // pending one, and the chart's typed warm itself keeps one warm at a time (a newer symbol aborts the older one), so a
   // member arrowing down the list starts at most one fetch per pause. Once per symbol per open search, shared with the
   // settled text (lastIntentRef): the same ticker is never told twice.
+  // ⚡ (2026-12-01, the owner board's scoreboard 46714318726: a search keystroke set an <img src> per row, 339 ms over 165
+  // keystrokes) A ROW IS KEYED BY WHAT IT IS, not where it sits: keyed by index, every row whose place moved as the
+  // results narrowed was a new row (its logo mounted again). The ticker and the row's kind, with a count for a repeat.
+  const resultKeys = useMemo(() => {
+    const seen = new Map()
+    return (results || []).map((r) => {
+      const base = `${r?.ticker ?? ''}|${r?._typed ? 't' : r?.economic ? 'e' : 'r'}`
+      const n = seen.get(base) || 0
+      seen.set(base, n + 1)
+      return n ? `${base}#${n}` : base
+    })
+  }, [results])
   const hlRow = open ? results?.[activeIdx] : null
   // ⛔ Never the instant "Go to {text}" row: it is set on EVERY keystroke and IS the typed text, so warming it here would
   // report each prefix typed through (G, GO, GOO...). The settled-text effect above owns that text.
@@ -568,7 +580,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
             <div ref={listRef} className={styles.resultList}>
               {results.map((r, i) => (
                 <button
-                  key={`${r.ticker}-${i}`}
+                  key={resultKeys[i]}
                   className={[
                     styles.resultRow,
                     r.ticker === sym ? styles.resultCurrent : '',

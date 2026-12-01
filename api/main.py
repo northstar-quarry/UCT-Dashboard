@@ -1173,8 +1173,10 @@ def _warm_hot_tier_now() -> None:
 # holding a thread on the member-serving pod for a quarter of every minute.
 # Writing the two as one expression is what stops a future interval change from
 # silently restoring the overrun.
-DISCORD_CHART_WARM_INTERVAL_S = int(os.environ.get("DISCORD_CHART_WARM_INTERVAL_S", "60"))
-DISCORD_CHART_WARM_BUDGET_S = DISCORD_CHART_WARM_INTERVAL_S / 3.0
+# ONE authority since 2026-12-01: api/services/discord_chart_warm.py (the cycle body runs there, in this
+# scheduler job or in web's jobs process); these names are that module's, for the scheduler line below.
+from api.services.discord_chart_warm import INTERVAL_S as DISCORD_CHART_WARM_INTERVAL_S  # noqa: E402
+from api.services.discord_chart_warm import BUDGET_S as DISCORD_CHART_WARM_BUDGET_S  # noqa: E402
 
 
 #: The post-deploy render smoke runs this long after boot: past the pod's boot storm (the first
@@ -1212,49 +1214,14 @@ def _discord_flow_daily_stats() -> None:
 
 
 def _discord_chart_hot_warm() -> None:
-    """Re-render the charts members keep asking for, just before their cache
-    entry expires. A chart costs ~2.4 s of a shared Chromium and the same
-    handful of names get asked over and over in a 750-member server, so this is
-    what turns the common case into a cache hit. Bounded by the hot set itself
-    (a key nobody asked for recently stops being warmed) and by `limit`."""
-    log = logging.getLogger(__name__)
-    if os.environ.get("DISCORD_CHART_HOTWARM_ENABLED", "1").strip().lower() in ("0", "false", "off", ""):
+    """Re-render the charts members keep asking for, just before their cache entry expires: one body for this
+    scheduler job and for web's jobs process (api/services/discord_chart_warm.py). While the jobs process has the task
+    (jobs_split.MOVABLE["discord_chart_hot_warm"]) the leader steps aside; after a hand-back it runs it again."""
+    from api.services import jobs_split
+    if not jobs_split.leader_runs("discord_chart_hot_warm"):
         return
-    try:
-        from api.services import discord_chart_house as house, discord_interactions as di
-        from api.routers import discord_interactions as rt
-        if not house.house_enabled():
-            return
-        # The day's names, so the FIRST member to ask gets a hit too. Seeded with
-        # zero hits, so anything a member actually asked for outranks them.
-        # ⛔ The two sources are read SEPARATELY on purpose. They were one try
-        # block, and `engine.get_movers` does not exist (movers live in
-        # api.services.massive) - so the AttributeError killed the leaders too
-        # and the seed was a silent no-op from the day it shipped. One bad
-        # source must never take the other down with it.
-        size, _ = di.roster_budget()
-        roster: list = []
-        try:
-            from api.services import engine
-            roster += [r.get("sym") or r.get("ticker") for r in (engine.get_leadership() or [])[: size // 2]]
-        except Exception as e:  # noqa: BLE001
-            log.debug("[discord-chart] roster: no leadership (%s)", e)
-        try:
-            from api.services import massive
-            movers = massive.get_movers() or {}
-            roster += [x.get("sym") for x in (movers.get("ripping") or [])[: size // 4]]
-            roster += [x.get("sym") for x in (movers.get("drilling") or [])[: size // 4]]
-        except Exception as e:  # noqa: BLE001
-            log.debug("[discord-chart] roster: no movers (%s)", e)
-        seeded = di.seed_roster([s for s in roster if s], limit=size)
-        if seeded:
-            log.info("[discord-chart] roster seeded %d chart(s) from %d name(s)", seeded, len(roster))
-        _, limit = di.roster_budget()
-        di.warm_hot_charts(bars_fn=rt.fetch_bars, render_fn=rt.render_chart_png,
-                           house_fn=house.render_house_chart, quote_fn=rt.fetch_ext_quote, limit=limit,
-                           deadline_s=DISCORD_CHART_WARM_BUDGET_S)
-    except Exception:
-        log.exception("[discord-chart] hot warm cycle failed")
+    from api.services import discord_chart_warm
+    discord_chart_warm.run_cycle()
 
 
 BUZZ_POLL_INTERVAL_S = int(os.environ.get("BUZZ_POLL_INTERVAL_S", "60"))
