@@ -121,8 +121,8 @@ def test_the_scope_read_is_the_scope_the_real_sweep_records(tmp_path, monkeypatc
 def test_the_sweeps_record_themselves_under_the_scopes_the_loop_reads(monkeypatch):
     seen = []
     monkeypatch.setattr(bars_audit, "audit_universe", lambda tickers, scope=None, **k: seen.append(scope))
-    from api import main as api_main
-    monkeypatch.setattr(api_main, "_resolve_priority_tickers", lambda: ["AAA"])
+    from api.services import priority_tickers
+    monkeypatch.setattr(priority_tickers, "resolve", lambda: ["AAA"])
     bca._run_priority_sweep()
     bca._run_universe_sweep()
     assert seen == [bca.PRIORITY_SCOPE, bca.UNIVERSE_SCOPE]
