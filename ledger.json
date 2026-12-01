@@ -27864,6 +27864,41 @@
     "SSL",
     "IDT"
    ]
+  },
+  {
+   "id": "cloud/46559305653-1/ACT-pageswitch-away-1m",
+   "at": "2026-12-01T02:17:19+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PAR",
+    "SYM",
+    "CROX",
+    "OMAB",
+    "WRN",
+    "CRBG",
+    "SJW",
+    "IEAG",
+    "OXLC",
+    "TBN",
+    "CNC",
+    "HAYW",
+    "DDOG"
+   ],
+   "reused": [
+    "PAR",
+    "SYM",
+    "CROX",
+    "OMAB",
+    "WRN",
+    "CRBG",
+    "SJW",
+    "IEAG",
+    "OXLC",
+    "TBN",
+    "CNC",
+    "HAYW",
+    "DDOG"
+   ]
   }
  ]
 }
