@@ -28423,6 +28423,23 @@
     "NTLA",
     "NOA"
    ]
+  },
+  {
+   "id": "cloud/46607815352-1/ACT-tf4h-heap",
+   "at": "2026-12-01T08:36:34+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LBTYK",
+    "DAL",
+    "MNRO",
+    "POR"
+   ],
+   "reused": [
+    "LBTYK",
+    "DAL",
+    "MNRO",
+    "POR"
+   ]
   }
  ]
 }
