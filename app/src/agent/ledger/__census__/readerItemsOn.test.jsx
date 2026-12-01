@@ -77,11 +77,11 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('M1 fix A · the v2 instant reade
   const CROSSED = { 'switch SPY to bars': 'switch NVDA to bars', 'change NVDA to 1h': 'change SPY to 1h' }
   it('(ii) on, the reading CROSSED (each clause\'s value on the other clause\'s chart): T1 catches it per clause → declined, nothing wrong written', async () => {
     const o = await run('on', 'switch SPY to bars and change NVDA to 1h', { cross: CROSSED })
-    expect(Object.keys(o.tc.T1)).toEqual(['ask'])                 // T1 (the per-clause check), not T3
+    expect(o.board).toEqual({ SPY: PLAIN, NVDA: PLAIN })            // nothing wrong written: never NVDA bars / SPY 1h
+    expect(Object.keys(o.tc.T1)).toEqual(['ask'])                 // caught by T1 (the per-clause check), not T3
     expect(o.tc.T3).toEqual({})
     expect(o.tc.decline).toBeGreaterThan(0)
     expect(o.turns).toBe(1)                                         // the message went to the model (which answers with no plan here)
-    expect(o.board).toEqual({ SPY: PLAIN, NVDA: PLAIN })            // never NVDA bars / SPY 1h
   }, 60000)
   it('(ii) shadow, the same crossed reading: counted only (master\'s instant write) — the check sees the crossing', async () => {
     const o = await run('shadow', 'switch SPY to bars and change NVDA to 1h', { cross: CROSSED })
