@@ -29140,6 +29140,41 @@
     "TKR",
     "MWA"
    ]
+  },
+  {
+   "id": "cloud/46651465796-1/ACT-score-m9h-ab",
+   "at": "2026-12-01T13:04:13+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CACI",
+    "NKLR",
+    "QRVO",
+    "SYK",
+    "CINF",
+    "BCML",
+    "FBRX",
+    "PALI",
+    "EQR",
+    "VNDA",
+    "EPAM",
+    "MRSH",
+    "CX"
+   ],
+   "reused": [
+    "CACI",
+    "NKLR",
+    "QRVO",
+    "SYK",
+    "CINF",
+    "BCML",
+    "FBRX",
+    "PALI",
+    "EQR",
+    "VNDA",
+    "EPAM",
+    "MRSH",
+    "CX"
+   ]
   }
  ]
 }
