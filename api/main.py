@@ -1709,58 +1709,13 @@ def _start_calendar_enrichment_warm_background(delay_seconds: int = 90) -> None:
     already ran once per TTL expiry -- triggered by a user, on the request
     path, inside the anyio threadpool. This moves it off that path and makes
     it predictable; it does not make it more frequent.
+
+    ONE AUTHORITY since 2026-12-01: api/services/calendar_enrichment_warm.py (the cycle body runs there, in this
+    process or in web's jobs process: jobs_split.MOVABLE["calendar_enrichment_rewarm"]). The leader's loop asks
+    `jobs_split.leader_runs` every cycle and steps aside while the jobs process has it.
     """
-    import threading
-
-    def _delayed():
-        import time
-        time.sleep(delay_seconds)
-        # Rotates one NEIGHBOURING week per cycle. The current week has to be
-        # re-warmed every cycle (300s TTL), but the surrounding weeks hold 4h
-        # (future) / 12h (past) TTLs, so refreshing one per 240s cycle keeps all
-        # four hot at ~16-minute intervals without ever warming 25 days at once.
-        neighbour_offsets = [-2, -1, 1, 2]
-        turn = 0
-        while True:
-            try:
-                from api.routers.calendar import (
-                    get_enrichment_batch, _week_dates, _week_dates_for,
-                    _current_week_monday, _today_et,
-                )
-                from datetime import timedelta
-
-                dates = ",".join(d.isoformat() for d in _week_dates())
-                out = get_enrichment_batch(dates=dates)
-
-                # Browsing to the previous or next week used to fall straight
-                # through to a 33-57s cold build (measured: 120 reporters =
-                # 57.2s, 67 reporters = 33.3s) because this warmer only ever
-                # covered the CURRENT week. `_ENRICH_WINDOW_DAYS` is 14, so
-                # anything past +/-2 weeks returns {} instantly and needs no
-                # warm -- these four offsets are the entire remaining surface.
-                offset = neighbour_offsets[turn % len(neighbour_offsets)]
-                turn += 1
-                monday = _current_week_monday(_today_et()) + timedelta(weeks=offset)
-                nbr = ",".join(d.isoformat() for d in _week_dates_for(monday))
-                nbr_out = get_enrichment_batch(dates=nbr)
-
-                logging.getLogger(__name__).info(
-                    "[calendar-enrich-warm] current week %d day(s)/%d syms; "
-                    "week%+d %d day(s)/%d syms",
-                    len(out or {}), sum(len(v or {}) for v in (out or {}).values()),
-                    offset,
-                    len(nbr_out or {}), sum(len(v or {}) for v in (nbr_out or {}).values()),
-                )
-            except Exception:
-                logging.getLogger(__name__).exception("[calendar-enrich-warm] failed")
-            # 240s, under the 300s _ENRICH_TTL. The margin has to exceed the
-            # compute itself (~25s) or the entry expires while the warm that
-            # would have refreshed it is still running, and a user walks into
-            # the gap -- which is the whole defect, reintroduced.
-            time.sleep(240)
-
-    threading.Thread(target=_delayed, daemon=True,
-                     name="calendar-enrichment-warmer").start()
+    from api.services import calendar_enrichment_warm
+    calendar_enrichment_warm.start_on_leader(delay_seconds)
 
 
 RS_WARM_OK_SLEEP_S = 3000          # 50 min, under the 3600s cache TTL
@@ -11654,6 +11609,8 @@ async def lifespan(app: FastAPI):
             _js.on_handback("m1_seed_push", _js_m1s.start_web_loop)
             from api.services import member_list as _js_ml2
             _js.on_handback("member_list_publish", _js_ml2.start_publisher)
+            from api.services import calendar_enrichment_warm as _js_cew
+            _js.on_handback(_js_cew.JOB_NAME, _js_cew.start_after_handback)
             if _js.start_handback_watch():
                 print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
         except Exception as e:  # noqa: BLE001

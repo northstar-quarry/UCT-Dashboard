@@ -78,6 +78,15 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "api.services.news.ingest:start_percompany_in_jobs",
         "the per-company SEC + tweet-store news sweep (every 20 min): it writes only company_news.db (SQLite, "
         "WAL), which every reader reads on every call; one body (`ingest.percompany_sweep`) for both processes"),
+    # 2026-12-01: the calendar's earnings enrichment re-warm (~23 of 25 thread-dump samples of the leader sat in it).
+    # Its payloads reach the leader's request path through the volume (calendar_enrichment_store), and the weeks it
+    # needs are the ones the leader built and persisted there: the jobs process never builds a week.
+    "calendar_enrichment_rewarm": (
+        "api.services.calendar_enrichment_warm:start_in_jobs",
+        "the calendar enrichment re-warm (every 240 s): every payload it computes is written to the volume per date "
+        "(atomic, bounded, the same TTL on the wall clock) and the leader's request path reads it on a memory miss "
+        "before it builds; the week's reporters come from the weeks the leader persists (calendar._persist_week), "
+        "and the leader keeps the +/-2 weeks built while the jobs process has the task (rewarm_neighbour_weeks)"),
 }
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
