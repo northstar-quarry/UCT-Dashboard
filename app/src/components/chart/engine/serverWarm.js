@@ -75,6 +75,17 @@ export const BACKLOG_MAX = 300
 export const BACKOFF_MS = 15_000
 /** While a chart on screen needs the lane, how often the pre-load looks again. */
 export const YIELD_MS = 120
+// ⛔ (2026-12-01, the owner's session on production: 182 /api/signature/columns-batch calls in 3 minutes, ~100 a minute
+// per member, up to 5.4 s each, every server worker thread busy with rows nobody had reached) THE WARM HAS A BUDGET.
+/** Of a press's rows ahead, how many are asked AT ONCE (the next rows); the rest wait their turn as background rows. */
+export const PRESS_NEAR = 3
+/** Background requests (a list's rows, the rows past PRESS_NEAR): at most this many a minute (a bucket, this deep)... */
+export const BG_PER_MIN = 10
+/** ...and at most this many for the page's life; then only presses warm. */
+export const BG_SESSION_MAX = 150
+/** A symbol's asks at a timeframe are requested at most once in this long (whatever came back: no columns, an
+ *  evicted cache), unless a press asks for it again. */
+export const ASKED_TTL_MS = 10 * 60 * 1000
 
 const _queue = []          // { sym, tf, near }
 let _backlog = null        // { tf, syms } the rest of the list that opened last, in list order
@@ -83,6 +94,23 @@ let _backoffUntil = 0
 let _kick = null           // the pending deferred pump, if any
 let _painted = false       // the page's first chart has painted
 let _armed = false
+let _tokens = BG_PER_MIN   // the background bucket (refilled BG_PER_MIN a minute)
+let _tokensAt = 0
+let _bgSent = 0            // background requests this page load
+const _asked = new Map()   // `${sym}|${tf}` -> when it was last requested (the dedupe)
+const _now = () => Date.now()
+function _takeToken() {
+  const t = _now()
+  if (_tokensAt) _tokens = Math.min(BG_PER_MIN, _tokens + ((t - _tokensAt) / 60000) * BG_PER_MIN)
+  _tokensAt = t
+  if (_tokens < 1) return Math.ceil(((1 - _tokens) / BG_PER_MIN) * 60000)   // ms until one is there
+  _tokens -= 1
+  return 0
+}
+function _recentlyAsked(sym, tf) {
+  const at = _asked.get(`${sym}|${tf}`)
+  return at != null && _now() - at < ASKED_TTL_MS
+}
 
 export function warmDisabled() {
   try { return localStorage.getItem('uct.indwarm.off') === '1' } catch { return false }
@@ -119,7 +147,7 @@ function _held(job) {
 
 function _kickSoon(delayMs) {
   if (_kick !== null) return
-  const go = () => { _kick = null; _pump() }
+  const go = () => { _kick = null; _pump(true) }
   if (delayMs === undefined && typeof requestIdleCallback === 'function') {
     const id = requestIdleCallback(go, { timeout: 1500 })
     _kick = { idle: id }
@@ -135,14 +163,15 @@ function _refill() {
   let took = 0
   while (syms.length && took < BULK_HEAD) {
     const sym = syms.shift()
-    if (_queue.some((j) => j.sym === sym && j.tf === tf) || !_missing(sym, tf).length) continue
+    if (_queue.some((j) => j.sym === sym && j.tf === tf) || _recentlyAsked(sym, tf) || !_missing(sym, tf).length) continue
     _queue.push({ sym, tf, near: false })
     took += 1
   }
   if (!syms.length) _backlog = null
 }
 
-function _pump() {
+// `idle`: called from the idle callback / timer (`_kickSoon`), the only place a BACKGROUND row starts (the budget)
+function _pump(idle = false) {
   if (!isAppVisible()) { _queue.length = 0; _backlog = null; return }
   if (!_queue.length) _refill()
   if (!_queue.length) return
@@ -157,9 +186,23 @@ function _pump() {
     if (at < 0) { _kickSoon(3000); return }           // only held background rows are left
     const cap = _queue[at].near ? ACTIVE_MAX_NEAR : ACTIVE_MAX
     if (_active >= cap) return
-    const job = _queue.splice(at, 1)[0]
+    const job = _queue[at]
+    // (the budget) a background row: from an idle moment only, once per ASKED_TTL_MS, BG_PER_MIN a minute, BG_SESSION_MAX
+    // a page load
+    if (!job.near && !idle) { _kickSoon(); return }
+    if (!job.near) {
+      if (_bgSent >= BG_SESSION_MAX) { _queue.splice(0, _queue.length, ..._queue.filter((j) => j.near)); _backlog = null; continue }
+      if (_recentlyAsked(job.sym, job.tf)) { _queue.splice(at, 1); continue }
+    }
     const asks = _missing(job.sym, job.tf, job.habit)
-    if (!asks.length) continue                         // landed meanwhile, or nobody draws it any more
+    if (!asks.length) { _queue.splice(at, 1); continue }   // landed meanwhile, or nobody draws it any more
+    if (!job.near) {
+      const wait = _takeToken()
+      if (wait > 0) { _kickSoon(wait); return }
+      _bgSent += 1
+    }
+    _queue.splice(at, 1)
+    _asked.set(`${job.sym}|${job.tf}`, _now())
     _active += 1
     fetchColumnsBatch(job.sym, job.tf, asks, { quiet: true })
       .then((landed) => { if (landed < 0) _backoffUntil = Date.now() + BACKOFF_MS })
@@ -230,8 +273,12 @@ export function warmSymbols(syms, tf, opts = {}) {
       if (!near) continue                              // already waiting; keep its place
       _queue.splice(at, 1)                             // re-queued at the front below
     }
+    // a background row asked in the last ASKED_TTL_MS is not queued again; a press's next rows always are
+    if (!near && !rested && _recentlyAsked(sym, T)) continue
     fresh.push({ sym, tf: T, near: near || rested, habit })
   }
+  // (the budget) only a press's NEXT rows go at once; the rows past them wait as background rows
+  if (near && fresh.length > PRESS_NEAR) for (const j of fresh.slice(PRESS_NEAR)) j.near = false
   if (!fresh.length) {
     if (_backlog) _kickSoon()                          // the head was warm already; the tail still waits
     return 0
@@ -262,13 +309,13 @@ export function armServerWarm() {
   // nothing warmed ahead, rather than no chart.
   try {
     registerSymbolWarmer(warmSymbols)
-    afterFirstChartPaint(() => { _painted = true; _pump() })
+    afterFirstChartPaint(() => { _painted = true; _pump(true) })
   } catch { /* a stand-in host: nothing is warmed ahead */ }
 }
 
 /** Diagnostic + test seam. */
 export function serverWarmStats() {
-  return { queued: _queue.length, near: _queue.filter((j) => j.near).length, active: _active, painted: _painted,
+  return { queued: _queue.length, near: _queue.filter((j) => j.near).length, active: _active, painted: _painted, bgSent: _bgSent,
     remembered: _backlog ? _backlog.syms.length : 0, backoffMs: Math.max(0, _backoffUntil - Date.now()) }
 }
 
@@ -278,6 +325,10 @@ export function __resetServerWarm({ painted = false } = {}) {
   _backlog = null
   _active = 0
   _backoffUntil = 0
+  _tokens = BG_PER_MIN
+  _tokensAt = 0
+  _bgSent = 0
+  _asked.clear()
   if (_kick !== null) {
     if (_kick.timer !== undefined) clearTimeout(_kick.timer)
     else if (typeof cancelIdleCallback === 'function') cancelIdleCallback(_kick.idle)
