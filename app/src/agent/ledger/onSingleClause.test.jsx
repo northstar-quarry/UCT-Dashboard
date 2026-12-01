@@ -109,7 +109,6 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('criterion F · `on` keeps a simp
     expect(proposalsNow()).toHaveLength(0)
     expect(m.st.defs.size).toBe(1)
   }, 90000)
-})
 
 // ── (b) the grounding itself: "…on / to the other chart" is the chart that is NOT the anchor — never the anchor a pronoun names ──
 describe('criterion F · groundSpan: "the other chart" as a destination', () => {
@@ -153,7 +152,7 @@ describe('criterion F · groundSpan: "the other chart" as a destination', () => 
 })
 
 // ── CONTROL: a genuine multi-step request (two clauses the member typed, each its own step) still shows its block under `on` ──
-describe.skipIf(!!process.env.UCT_TEST_LEDGER)('criterion F · control: a genuine 2-clause request keeps its accounting block under `on`', () => {
+describe('criterion F · control: a genuine 2-clause request keeps its accounting block under `on`', () => {
   it('"Put RSI under price and make it a little taller" → "All 2 steps done." with a line per clause', async () => {
     fresh('on')
     const p = setupPanel()
@@ -164,4 +163,5 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('criterion F · control: a genuin
     const items = [...b[0].querySelectorAll('[data-testid="agent-accounting-summary"], li')].map(n => n.textContent)
     expect(items).toEqual(['All 2 steps done.', 'Done: “Put RSI under price”.', 'Done: “make it a little taller”.'])
   }, 60000)
+})
 })
