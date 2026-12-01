@@ -29245,6 +29245,146 @@
     "STOK",
     "HBT"
    ]
+  },
+  {
+   "id": "cloud/46662549452-1/ACT-l97-def-A",
+   "at": "2026-12-01T14:05:40+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ABTC",
+    "VTR",
+    "VMD",
+    "AZTA",
+    "CPB",
+    "MCY",
+    "IMVT",
+    "NBIX",
+    "REGN",
+    "VALU",
+    "AIZ",
+    "ZUMZ",
+    "DFIN"
+   ],
+   "reused": [
+    "ABTC",
+    "VTR",
+    "VMD",
+    "AZTA",
+    "CPB",
+    "MCY",
+    "IMVT",
+    "NBIX",
+    "REGN",
+    "VALU",
+    "AIZ",
+    "ZUMZ",
+    "DFIN"
+   ]
+  },
+  {
+   "id": "cloud/46662549452-1/ACT-l97-def-B",
+   "at": "2026-12-01T14:05:40+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CXT",
+    "NMAX",
+    "MSGS",
+    "AFYA",
+    "BIDU",
+    "PENG",
+    "MTG",
+    "MATW",
+    "ICLR",
+    "VIR",
+    "AA",
+    "STZ",
+    "BF-A"
+   ],
+   "reused": [
+    "CXT",
+    "NMAX",
+    "MSGS",
+    "AFYA",
+    "BIDU",
+    "PENG",
+    "MTG",
+    "MATW",
+    "ICLR",
+    "VIR",
+    "AA",
+    "STZ",
+    "BF-A"
+   ]
+  },
+  {
+   "id": "cloud/46662549452-1/ACT-l97-zo-A",
+   "at": "2026-12-01T14:05:40+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ALF",
+    "HCC",
+    "TLNC",
+    "WHD",
+    "HAFC",
+    "WST",
+    "WSBF",
+    "LMAT",
+    "B",
+    "ALB",
+    "NMG",
+    "AHCO",
+    "CORT"
+   ],
+   "reused": [
+    "ALF",
+    "HCC",
+    "TLNC",
+    "WHD",
+    "HAFC",
+    "WST",
+    "WSBF",
+    "LMAT",
+    "B",
+    "ALB",
+    "NMG",
+    "AHCO",
+    "CORT"
+   ]
+  },
+  {
+   "id": "cloud/46662549452-1/ACT-l97-zo-B",
+   "at": "2026-12-01T14:05:40+00:00",
+   "source": "cloud",
+   "tickers": [
+    "UNP",
+    "BBOT",
+    "BSX",
+    "ZION",
+    "BTU",
+    "CMI",
+    "DOLE",
+    "MCRI",
+    "TNK",
+    "SSP",
+    "DSGX",
+    "AMD",
+    "ASC"
+   ],
+   "reused": [
+    "UNP",
+    "BBOT",
+    "BSX",
+    "ZION",
+    "BTU",
+    "CMI",
+    "DOLE",
+    "MCRI",
+    "TNK",
+    "SSP",
+    "DSGX",
+    "AMD",
+    "ASC"
+   ]
   }
  ]
 }
