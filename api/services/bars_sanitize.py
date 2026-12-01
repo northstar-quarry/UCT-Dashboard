@@ -962,14 +962,32 @@ def _repair_stored(ticker: str, bars: list[dict], tf: str) -> list[dict]:
         return bars
 
 
+def _basis_guarded(ticker: str, bars: list[dict], tf: str) -> list[dict]:
+    """`bars` with the daily basis guard's cut applied (daily_basis_guard); `bars` itself when nothing is cut."""
+    try:
+        from api.services import daily_basis_guard as _dbg
+        return _dbg.apply_cut(bars, _dbg.cut_date(ticker, bars, tf))
+    except Exception:  # noqa: BLE001 - never blank a chart
+        return bars
+
+
 # ── Public entry point ──────────────────────────────────────────────────────
 def sanitize_daily_bars(ticker: str, bars: list[dict], tf: str) -> list[dict]:
     """Normalize a D/W/M bars list (list of {t,o,h,l,c,v}, ascending by t).
 
     Best-effort + never raises: any failure returns the input bars unchanged so a
     bug here can never blank a chart. Intraday timeframes pass through untouched."""
+    # ⛔ THE DAILY BASIS GUARD (daily_basis_guard, 2026-12-01), judged on the rows AS STORED and applied to whatever
+    # this function serves, the kill switch's answer included: a quarantined ticker's D rows before its vendor-proved
+    # junction are on another price basis (DHR 2023-01-05 stored 37.15, vendor 255.2) and are never served. A rebuilt
+    # history (bars_rebuild, one checked source) is not cut.
     if not _ENABLED or not bars or tf not in ("D", "W", "M"):
-        return bars
+        return _basis_guarded(ticker, bars, tf)
+    try:
+        from api.services import daily_basis_guard as _dbg
+        basis_cut = _dbg.cut_date(ticker, bars, tf)
+    except Exception:  # noqa: BLE001
+        basis_cut = None
     # ⭐ THE PUBLISHED CORRECTIONS LEDGER (bars_corrections), FIRST: its entries were measured on the STORED rows, so
     # they compare-and-set against the rows as stored, before any repair moves them (listing cutoff, identity, split
     # heal) and before the clamp. A rebuilt series gets its own entries inside bars_rebuild.apply.
@@ -1015,6 +1033,8 @@ def sanitize_daily_bars(ticker: str, bars: list[dict], tf: str) -> list[dict]:
         _log.warning("rebuilt history skipped for %s tf=%s: %s", ticker, tf, e)
     if served is None:
         served = _repair_stored(ticker, bars, tf)
+        if basis_cut:
+            served = _dbg.apply_cut(served, basis_cut)
     # ⛔ THE ONE WICK CLAMP, for EVERY daily series, rebuilt or stored: no path returns before it.
     # ⚰️ 2026-11-18 .. 2026-11-20: the rebuilt branch returned early, on the belief that the rebuild was
     # "already" free of lone bad wicks. It is not: the rebuild is the vendor's official daily files, and
