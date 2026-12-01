@@ -36,7 +36,7 @@ BACKOFF: after a failed call, provider_ops.backoff_until = now +
 min(BACKOFF_CAP_S, BACKOFF_BASE_S * 2**(n-1)); cleared on the next success.
 
 RECONCILE: once a week per series (no live window open, not within 6 h of any
-other attempt on the series, BLS only when >= half the daily quota remains) a bounded history re-pull (RECONCILE_YEARS) catches
+other attempt on the series, BLS only when >= half the daily quota remains) a bounded history re-pull (RECONCILE_YEARS, never older than the series' revision window: reconcile_start) catches
 silent revisions; changed values become new vintages ('detected').
 """
 from __future__ import annotations
@@ -307,6 +307,42 @@ class Scheduler:
             available_at = int(row[1])
         return validate.rebase_pending(spec, {row[0]: _Oldest})
 
+    def reconcile_start(self, spec: SeriesSpec, now: int, *, daily: bool = False) -> date:
+        """The weekly reconcile's first period: the later of the bounded re-pull (RECONCILE_YEARS, or
+        RECONCILE_YEARS_DAILY for a daily series) and the OLDEST period inside the series' revision window,
+        counted back from its newest stored period exactly as validate.out_of_window_changes counts it.
+
+        WHY. USCAPUTIL (annual_benchmark, 10 years) reconciled from 2016-01-01 while its window, counted back
+        from 2026-10, starts after 2016-10: the pull itself carried ten periods the window calls history, and
+        the G.17 annual revision of those periods failed the whole payload. A reconcile asks only for what the
+        window admits. (A revision older than the window that a live or backfill payload does carry is not
+        refused either: it lands under validate.judge_out_of_window.)"""
+        from . import validate
+        years = RECONCILE_YEARS_DAILY if daily else RECONCILE_YEARS
+        base = date(timeutil.et_date(now).year - years, 1, 1)
+        try:
+            window = validate.revision_window(spec)
+        except KeyError:
+            return base                                  # unknown type: the validator refuses it by name
+        if window is None:
+            return base
+        kind, n = window
+        sym = spec.symbol
+        if kind == "years":
+            newest = self.store.period_bounds(sym)["newest"]
+            if newest is None:
+                return base
+            return max(base, validate.first_period_after(validate.years_cut(newest, n), newest,
+                                                         str(spec.frequency or "")))
+        else:
+            row = self.store.conn.execute(
+                "SELECT MIN(period_start) FROM (SELECT DISTINCT period_start FROM observation WHERE series_id=?"
+                " ORDER BY period_start DESC LIMIT ?)", (sym, int(n))).fetchone()
+        first = row[0] if row else None
+        if not first:
+            return base
+        return max(base, timeutil.as_date(first))
+
     def plan(self, spec: SeriesSpec, now: int, events_cache: Optional[dict] = None) -> Optional[SeriesPlan]:
         if spec.derivation:
             return None
@@ -359,8 +395,7 @@ class Scheduler:
                 return live
         # quiet (current event satisfied, nothing due now): weekly reconcile
         last_rec = ops.get("last_reconcile_at") or ops.get("last_backfill_at") or facts.last_success_at or 0
-        years = RECONCILE_YEARS_DAILY if cur.is_daily(key, spec.frequency) else RECONCILE_YEARS
-        start = date(timeutil.et_date(now).year - years, 1, 1)
+        start = self.reconcile_start(spec, now, daily=cur.is_daily(key, spec.frequency))
         rec_due = max(int(last_rec) + RECONCILE_EVERY_S, int(la or 0) + RECONCILE_RETRY_S)
         rec = SeriesPlan(sym, adapter, rec_due, "history", "reconcile", "weekly reconcile", start=start)
         if live is not None and (rec.due_at > now or live.due_at - now < RECONCILE_QUIET_BEFORE_S):

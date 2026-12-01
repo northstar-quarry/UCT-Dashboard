@@ -203,3 +203,107 @@ def repair_note(claims: List[Mapping[str, str]], vocabulary: Optional[Mapping[st
              for c in claims if c["ticker"] in vocabulary]
     return ("; ".join(parts) + ". Read it (list it in data: [...] and read it with bar.data), build what the member "
             "asked with it, and never say UCT does not have it.")
+
+
+
+# ── markets UCT serves no bars for (2026-12-01, capability sweep S270 / S271) ────────────────────────────────────────
+#: A currency pair, written as one word or with a slash ("EURUSD", "EUR/USD"): no US listing is six letters.
+_CURRENCIES = ("USD", "EUR", "GBP", "JPY", "CHF", "AUD", "CAD", "NZD", "CNY", "CNH", "HKD", "SEK", "NOK", "MXN", "SGD",
+               "ZAR", "INR", "KRW")
+_FOREX = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(_CURRENCIES) + r")\s?/?\s?(" + "|".join(_CURRENCIES)
+                    + r")(?![A-Za-z0-9])", re.I)
+#: A futures contract's own price: a root with a continuation mark or the word futures ("ES futures", "/NQ", "ES1!",
+#: "CL=F"), or a market named with futures ("S&P futures", "crude oil futures").
+_FUTURES_ROOTS = r"(?:ES|NQ|YM|RTY|MES|MNQ|MYM|M2K|CL|GC|SI|NG|HG|ZB|ZN|ZF|ZT|ZC|ZS|ZW|6E|6J|6B|6A|6C|BTC|ETH)"
+_FUTURES = re.compile(
+    r"(?<![A-Za-z0-9])/" + _FUTURES_ROOTS + r"\b|\b" + _FUTURES_ROOTS + r"(?:1!|=F)|\b" + _FUTURES_ROOTS
+    + r"\s+(?:futures?|contracts?)\b|\b(?:e-?mini|micro)\s+(?:s&p|nasdaq|dow|russell)\b"
+    r"|\b(?:s&p(?:\s*500)?|nasdaq(?:\s*100)?|dow|russell(?:\s*2000)?|crude(?:\s+oil)?|oil|gold|silver|copper|natural\s+gas|"
+    r"treasury|bond|grain|corn|wheat|soybean|currency|index|bitcoin)\s+futures\b", re.I)
+#: The CFTC positioning UCT does hold for futures (`mi_positioning`): a request about IT is served, never refused.
+_POSITIONING = re.compile(r"\b(?:cot|commitments?\s+of\s+traders|positioning|commercials?|large\s+spec\w*|"
+                          r"small\s+spec\w*|net\s+long|net\s+short)\b", re.I)
+
+
+def unheld_markets(text: Any) -> List[Dict[str, str]]:
+    """``[{what, kind}]``: each market a request (or a question's choice) names whose PRICE UCT serves no bars for: a
+    currency pair or a futures contract. A request about the futures' COT positioning names none (UCT holds it)."""
+    s = str(text or "")
+    if _POSITIONING.search(s):
+        return []
+    out: List[Dict[str, str]] = []
+    for m in _FOREX.finditer(s):
+        if m.group(1).upper() != m.group(2).upper():
+            out.append({"what": (m.group(1) + m.group(2)).upper(), "kind": "a currency pair"})
+    for m in _FUTURES.finditer(s):
+        out.append({"what": m.group(0).strip(), "kind": "a futures contract"})
+    seen, kept = set(), []
+    for o in out:
+        if o["what"].lower() not in seen:
+            seen.add(o["what"].lower())
+            kept.append(o)
+    return kept
+
+
+def market_refusal(markets: List[Mapping[str, str]], vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> str:
+    """UCT's sentence for a request whose market it serves no bars for: what, why, and what UCT does hold instead."""
+    vocabulary = reads() if vocabulary is None else vocabulary
+    named = ", ".join(f"{m['what']} ({m['kind']})" for m in markets[:3])
+    cot = sum(1 for r in vocabulary.values() if r.get("family") == "mi_positioning")
+    held = (f" UCT does hold the CFTC's weekly Commitments of Traders positioning for futures contracts ({cot} series, "
+            "commercials and large and small speculators), if that is what you want to chart." if cot else "")
+    return (f"UCT does not serve price bars for {named}: a formula reads US stocks and ETFs (and UCT's own data "
+            f"series), not currency or futures prices, so nothing was built.{held}")
+
+
+# ── a stand-in for data nobody holds (2026-12-01, capability sweep cluster 10: S265, S266, S273, S274) ──────────────
+#: ONE RULE PER DATA FAMILY, the same in every lane: (id, the words that ask for it, what does not exist here, the
+#: standard stand-in or None). A stand-in is built only where the family has one, always NAMED as an estimate, and the
+#: reply always carries the line "This does not: <what is not there>". A family with no stand-in is refused by name.
+IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
+    ("order_flow",
+     r"\btick(?:-by-tick)?\s+(?:data|volume|by\s+tick)\b|\b(?:cumulative|volume|buy(?:ing)?|sell(?:ing)?|order)\s+delta\b|"
+     r"\bdelta\s+volume\b|\bbid[\s/-]*(?:and\s+|vs\.?\s+|versus\s+)?ask\b|\bfootprint\b|\border[\s-]*flow\b|"
+     r"\btime\s*(?:&|and)\s*sales\b|\baggressor\b",
+     "real bid and ask, tick-by-tick trades or volume at each price inside a bar (UCT reads each bar's open, high, low, "
+     "close and volume)",
+     "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum"),
+    ("order_book",
+     r"\blevel\s*(?:2|ii|two)\b|\border\s*book\b|\bmarket\s+depth\b|\bdepth\s+of\s+market\b|\bresting\s+orders\b",
+     "the order book (Level 2 depth)", None),
+    ("future",
+     r"\bpredict(?:s|ed|ing|ion|ions)?\b|\bforecast(?:s|ing)?\s+(?:the\s+|its\s+|a\s+)?(?:price|close|stock|move)\b|"
+     r"\bprice\s+forecast\b|\bwhere\s+(?:the\s+stock|it|the\s+price|price|[A-Z]{1,5})\s+will\s+be\b|"
+     r"\btomorrow(?:'|’)?s\s+(?:close|price|high|low|open)\b",
+     "a forecast of future prices (no data holds the future)",
+     "an expected range from recent volatility around the last close, named as a range and not a prediction"),
+)
+STAND_IN_RULE = (
+    "DATA NOBODY HOLDS HERE (one rule for every lane, per family; `uct_language_notes.impossible_data` names the family "
+    "a request asks for): order flow (tick data, bid and ask, delta, a footprint, time and sales) has ONE stand-in, each "
+    "bar's volume split by where it closed in its range; a forecast (predict, tomorrow's close, where the stock will "
+    "be) has ONE stand-in, an expected range from recent volatility around the last close; the order book (Level 2) "
+    "has none. Where the family has a stand-in, build THAT one only, name it and every line as an estimate or a range "
+    "(never as the real thing), and end the reply with 'This does not: <what is not there>.' Where it has none, build "
+    "nothing and say by name that UCT does not hold it. Never present a stand-in as the real data.")
+
+
+def impossible_asked(text: Any) -> List[Dict[str, Any]]:
+    """``[{id, real, stand_in}]``: each family of data nobody holds here that the request asks for."""
+    s = str(text or "")
+    return [{"id": fid, "real": real, "stand_in": stand_in}
+            for fid, rx, real, stand_in in IMPOSSIBLE_FAMILIES if re.search(rx, s, re.I)]
+
+
+#: A reply that already says what a stand-in does not do.
+_THIS_DOES_NOT = re.compile(r"\bthis\s+does\s+not\b", re.I)
+
+
+def with_stand_in_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
+    """The reply of a BUILT answer to a request for data nobody holds, with UCT's "This does not: ..." line when the
+    lane's own reply does not say one."""
+    text = str(reply or "").strip()
+    if not families or _THIS_DOES_NOT.search(text):
+        return text
+    missing = "; ".join(f["real"] for f in families)
+    return (text + " " if text else "") + f"This does not: {missing}."

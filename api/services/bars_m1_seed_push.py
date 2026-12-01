@@ -59,7 +59,8 @@ def maybe_push(first, rest=(), now: float | None = None) -> bool:
             seen.add(s)
             out.append(s)
     _state["last_at"] = t
-    threading.Thread(target=_post, args=(out[:MAX_SYMBOLS],), daemon=True, name="m1-seed-push").start()
+    from api.services import bars_cpu_pin as _cpu_pin      # spawned threads leave the serving CPU (census)
+    threading.Thread(target=_cpu_pin.bg(_post), args=(out[:MAX_SYMBOLS],), daemon=True, name="m1-seed-push").start()
     return True
 
 

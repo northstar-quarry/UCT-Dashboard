@@ -901,19 +901,69 @@ def test_g1_group_stats_the_grace_outlasts_the_producer_s_own_cadence():
     assert gs.FALLBACK_FAIL_HOLD_S > gs.FAIL_RETRY_S
 
 
-def test_moved_group_stats_another_process_s_build_reads_as_computing(gsm, monkeypatch):
-    gs, _, _ = gsm
+@pytest.fixture
+def other_builder():
+    """A LIVE second process on this host, and a way to write its build marker."""
     import json
-    p = gs._building_marker()
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w") as f:
-        json.dump({"pid": os.getpid() + 1, "started": time.time()}, f)
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+
+    def write(gs, pid=None, host=None, age=0.0):
+        p = gs._building_marker()
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as f:
+            json.dump({"pid": proc.pid if pid is None else pid, "host": gs._host() if host is None else host,
+                       "started": time.time() - age}, f)
+    yield write
+    proc.kill()
+    proc.wait(10)
+
+
+def test_moved_group_stats_another_process_s_build_reads_as_computing(gsm, monkeypatch, other_builder):
+    gs, _, _ = gsm
+    other_builder(gs)
     assert gs.get_group_stats("sector")["status"] == "not_built"          # unmoved: the marker is not read
     _on(monkeypatch, "group_stats_build")
     assert gs.get_group_stats("sector")["status"] == "computing"
-    with open(p, "w") as f:
-        json.dump({"pid": os.getpid() + 1, "started": time.time() - gs.BUILDING_MAX_S - 1}, f)
+    other_builder(gs, age=gs.BUILDING_MAX_S + 1)
     assert gs.get_group_stats("sector")["status"] == "not_built"          # a dead build's marker expires
+
+
+def test_n1_the_jobs_tick_never_builds_beside_another_process_s_build(gsm, monkeypatch, other_builder):
+    """Review of #3539, N1: the leader's G1 fallback is building when the jobs process comes back; the jobs process's
+    own tick (start_in_jobs -> scheduled_refresh) must not start a second build beside it."""
+    gs, _, tgs = gsm
+    _on(monkeypatch, "group_stats_build")
+    monkeypatch.setattr(js, "in_jobs_process", True)
+    started = []
+    monkeypatch.setattr(gs, "_start_job", lambda fallback=False: started.append(fallback))
+    monkeypatch.setattr(gs, "now_et", lambda: tgs.EVENING)
+    other_builder(gs)
+    gs.scheduled_refresh()
+    assert started == []                                                   # the other process builds this evening
+    other_builder(gs, age=gs.BUILDING_MAX_S + 1)
+    gs.scheduled_refresh()
+    assert started == [False]                                              # its marker expired: this tick builds
+
+
+def test_n1_a_marker_from_a_gone_container_or_a_dead_process_never_blocks_a_build(gsm, monkeypatch, other_builder):
+    gs, _, tgs = gsm
+    _on(monkeypatch, "group_stats_build")
+    monkeypatch.setattr(js, "in_jobs_process", True)
+    started = []
+    monkeypatch.setattr(gs, "_start_job", lambda fallback=False: started.append(fallback))
+    other_builder(gs, host="a-container-that-was-deployed-away")
+    assert gs.refresh_if_due(tgs.EVENING) is True                          # a deploy mid-build leaves its marker
+    monkeypatch.setattr(gs, "_pid_alive", lambda pid: False)
+    other_builder(gs)
+    assert gs.refresh_if_due(tgs.EVENING) is True and started == [False, False]   # a dead process's marker
+
+
+@pytest.mark.skipif(os.name == "nt", reason="signal 0 is POSIX's (os.kill(pid, 0) terminates on Windows)")
+def test_n1_pid_alive_tells_a_live_process_from_a_dead_one():
+    from api.services import group_stats as gs
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait(30)
+    assert gs._pid_alive(os.getpid()) is True and gs._pid_alive(proc.pid) is False
 
 
 def test_group_stats_the_jobs_ticks_are_the_leader_s_cron():

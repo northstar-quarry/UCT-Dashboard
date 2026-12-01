@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 from api.services import bars_sqlite as _sqlite
+from api.services import daily_ref_store as _daily_ref_store
 from api.services import massive
 from api.services.cache import cache
 # Reuse the shared scan helpers (ET clock, symbology, ETF set, tradability floor).
@@ -228,10 +229,18 @@ def _ensure_ipo_set() -> dict | None:
     """Today's recent-IPO set, kicking a background build if stale. None while building."""
     date = _session_date()
     with _LOCK:
-        if _state["date"] == date and _state["map"] is not None:
+        cutoff = _daily_ref_store.post_open_cutoff(_now_et())
+        if _state["date"] == date and _state["map"] is not None and (cutoff is None or _state["built_at"] >= cutoff):
             return _state["map"]
         if _state["building"]:
             return None
+        # ⭐ (2026-12-01) Today's set, kept on the volume by an earlier process (api/services/daily_ref_store.py): a
+        # deploy reloads it instead of re-asking the market inside the boot window (`ipo-scan-ref`, ~90% of a core).
+        kept = _daily_ref_store.load("ipo-scan-ref", date, built_after=cutoff)
+        if kept is not None and isinstance(kept["payload"].get("map"), dict):
+            _state.update(date=date, map=kept["payload"]["map"], built_at=kept["built_at"], building=False,
+                          sources=kept["payload"].get("sources") or {})
+            return _state["map"]
         _state["building"] = True
 
     def _job():
@@ -242,6 +251,8 @@ def _ensure_ipo_set() -> dict | None:
             m, src = {}, {}
         with _LOCK:
             _state.update(date=date, map=m, built_at=_time.time(), building=False, sources=src)
+        if m:
+            _daily_ref_store.save("ipo-scan-ref", date, {"map": m, "sources": src})
 
     threading.Thread(target=_job, daemon=True, name="ipo-scan-ref").start()
     return None

@@ -92,6 +92,13 @@ def _declared(date_iso):
     return [(date_iso, _RATIO)]
 
 
+def _apply_proven(ticker, declared_iso, tf="D"):
+    """A write the way the store gets one now: a caller hands repair_ticker the plan it proved (the vendor-proven
+    sweep, `split_repair_sweep`). A plan-less apply is detect-only (tests/test_split_repair_proven_only.py)."""
+    plan = rep.plan_repair(ticker, tf, splits=_declared(declared_iso))
+    return rep.repair_ticker(ticker, tf, splits=_declared(declared_iso), apply=True, plan=plan)
+
+
 def _lane_bars(ticker="DD", tf="D", n=5000):
     """Exactly what the alert lane sees — its own fetch, not a re-read."""
     return ev._fetch_bars_for_alert(ticker, tf, n)
@@ -133,7 +140,7 @@ class TestTheLaneGetsTheRightNumber:
 
     def test_repair_moves_the_alert_lanes_sma200_onto_the_true_series(self, fresh_db):
         bars, declared_iso, boundary = _plant_unadjusted_split()
-        rep.repair_ticker("DD", "D", splits=_declared(declared_iso), apply=True)
+        _apply_proven("DD", declared_iso)
         closes = [b["c"] for b in _lane_bars()]
         got = ic.compute_sma(closes, 200)[-1]
         expected = _sma(_truth(bars, boundary), 200)
@@ -145,7 +152,7 @@ class TestTheLaneGetsTheRightNumber:
         wrong trade size. It must move, and it must land on the true series."""
         bars, declared_iso, boundary = _plant_unadjusted_split()
         before = ic.compute_atr_raw(_lane_bars(), 14)[-1]
-        rep.repair_ticker("DD", "D", splits=_declared(declared_iso), apply=True)
+        _apply_proven("DD", declared_iso)
         after = ic.compute_atr_raw(_lane_bars(), 14)[-1]
         # An ATR whose window sits entirely after the boundary is unaffected by
         # the scale change, which is why the fixture's step is inside it.
@@ -165,7 +172,7 @@ class TestTheLaneGetsTheRightNumber:
         left to do."""
         from api.services.bars_fetch import _fmt_sqlite_bars
         _bars, declared_iso, _b = _plant_unadjusted_split()
-        rep.repair_ticker("DD", "D", splits=_declared(declared_iso), apply=True)
+        _apply_proven("DD", declared_iso)
         rows = bars_sqlite.get_bars("DD", "D", 5000)
         served = _fmt_sqlite_bars(rows, "D")           # no ticker ⇒ no sanitize
         assert [b["c"] for b in served] == [b["c"] for b in _lane_bars()]
@@ -183,7 +190,7 @@ class TestTheDeclaredDateIsNotTheBoundary:
         the DECLARED date would have multiplied the sessions already trading at
         the post-split scale by three — $150 into $450."""
         _bars, declared_iso, boundary = _plant_unadjusted_split()
-        rep.repair_ticker("DD", "D", splits=_declared(declared_iso), apply=True)
+        _apply_proven("DD", declared_iso)
         after = {b["t"]: b["c"] for b in _lane_bars()}
         for d in _sessions(boundary, _STEP_OFFSET + 1):
             assert after[int(d.strftime("%Y%m%d"))] == _POST
@@ -202,9 +209,9 @@ class TestTheDeclaredDateIsNotTheBoundary:
 class TestItCannotCorruptCorrectRows:
     def test_running_it_twice_writes_nothing_the_second_time(self, fresh_db):
         _bars, declared_iso, _b = _plant_unadjusted_split()
-        first = rep.repair_ticker("DD", "D", splits=_declared(declared_iso), apply=True)
+        first = _apply_proven("DD", declared_iso)
         snapshot = bars_sqlite.get_bars("DD", "D", 5000)
-        second = rep.repair_ticker("DD", "D", splits=_declared(declared_iso), apply=True)
+        second = _apply_proven("DD", declared_iso)
         assert first["written"] == _N_PRE and first["boundaries"]
         assert second["written"] == 0 and second["boundaries"] == []
         assert bars_sqlite.get_bars("DD", "D", 5000) == snapshot
@@ -213,7 +220,7 @@ class TestItCannotCorruptCorrectRows:
         _bars, declared_iso, boundary = _plant_unadjusted_split()
         key = int(boundary.strftime("%Y%m%d"))
         before = [r for r in bars_sqlite.get_bars("DD", "D", 5000) if r[0] >= key]
-        rep.repair_ticker("DD", "D", splits=_declared(declared_iso), apply=True)
+        _apply_proven("DD", declared_iso)
         after = [r for r in bars_sqlite.get_bars("DD", "D", 5000) if r[0] >= key]
         assert before == after
 
@@ -265,8 +272,9 @@ class TestTheWireIsNotCut:
     were once built, tested, green and connected to nothing. This goes RED when
     the HAND-OFF is cut while both components stay correct."""
 
-    def test_serving_a_chart_repairs_the_store_behind_it(self, fresh_db, monkeypatch):
-        from api.services.cache import cache
+    def test_serving_a_chart_checks_the_store_behind_it_and_never_writes(self, fresh_db, monkeypatch):
+        """⛔ (2026-12-01) the hand-off is DETECT-ONLY: re-planned over a repaired series it compounded a factor on
+        bars-api (NVDA M, AUOTY M, HPE M). It still runs on a detection (the wire is not cut), and it writes nothing."""
         bars, declared_iso, boundary = _plant_unadjusted_split()
         san._META_CACHE.set(san._META_KEY.format("DD"),
                   {"ipo": None, "splits": _declared(declared_iso)}, ttl=3600)
@@ -275,23 +283,19 @@ class TestTheWireIsNotCut:
         real = rep.repair_ticker
 
         def _sync(ticker, tf="D", **kw):
-            ran.append((ticker, tf))
+            ran.append((ticker, tf, kw.get("apply")))
             return real(ticker, tf, **kw)
 
         monkeypatch.setattr(rep, "repair_ticker", _sync)
-        # Run the hand-off inline so the assertion cannot race a worker thread.
         monkeypatch.setattr(san, "_warm_pool", _Inline())
-
+        before = bars_sqlite.get_bars("DD", "D", 5000)
         served = [dict(b) for b in bars]
         for b in served:
             b["t"] = f"{str(b['t'])[:4]}-{str(b['t'])[4:6]}-{str(b['t'])[6:8]}"
         san.sanitize_daily_bars("DD", served, "D")
 
-        assert ran, ("the serve path detected an unadjusted split and told the "
-                     "store NOTHING — the split-brain is back")
-        key = int(boundary.strftime("%Y%m%d"))
-        stored = {r[0]: r[4] for r in bars_sqlite.get_bars("DD", "D", 5000)}
-        assert stored[key - 100 if (key - 100) in stored else min(stored)] != _PRE_STORED
+        assert ran == [("DD", "D", False)], "the serve path detected a split and must CHECK (never write) the store"
+        assert bars_sqlite.get_bars("DD", "D", 5000) == before
 
     def test_a_clean_series_hands_off_nothing(self, fresh_db, monkeypatch):
         """The control: the hand-off must be caused by the DETECTION, not by
