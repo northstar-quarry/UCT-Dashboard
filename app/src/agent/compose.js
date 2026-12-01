@@ -192,6 +192,20 @@ export function emptyRefs(ops) {
   return null
 }
 
+/**
+ * AUDIT-1 Q2: would this pending plan hit executor.js's "mixed" rail at APPLY? A consumer that EXPANDS once its reference
+ * resolves (it will create widgets: widget.addCharts, study.openCharts) beside a change to another EXISTING target is
+ * refused there — so it is said now, and no card is offered for it.
+ */
+export function expandMixes(plan, ops) {
+  const expanders = new Set((ops || []).filter((o) => {
+    const c = getCapability(o?.action)
+    return !!c?.expand && Object.keys(c.inputs || {}).some(a => isRef(o.args?.[a]))
+  }).map(o => String(o.target)))
+  if (!expanders.size) return false
+  return (plan?.plans || []).some(p => !p.virtual && !expanders.has(String(p.ref)))
+}
+
 /** What will run, said before anything runs (for the proposal). */
 export function pendingLines(ops, host = null) {
   const lines = []
@@ -243,6 +257,7 @@ export async function resolveRefs(ops, host) {
     if (res?.summary && !lines.includes(res.summary)) lines.push(res.summary)
   }
   let empty = false
+  const provenance = []
   const out = []
   for (const op of ops) {
     // a kept answer (any `keeps` query) was answered when the request was proposed: never answered again at Apply
@@ -250,6 +265,7 @@ export async function resolveRefs(ops, host) {
     const cap = getCapability(op?.action)
     let args = op.args
     let trusted = false
+    let tag = null                                      // AUDIT-1 Q1: the model-isolated result this op's values came from
     const asked = {}                                    // arg → the `top` the member asked for
     for (const [arg, type] of Object.entries(cap?.inputs || {})) {
       const v = args?.[arg]
@@ -271,12 +287,14 @@ export async function resolveRefs(ops, host) {
       const picked = list.slice(0, v.top ?? MAX_TOP)
       if (!picked.length) empty = true
       args = { ...args, [arg]: picked }
+      // a source that says its values are PROVENANCE-tracked (a kept study result): the op and what it used are tagged
+      if (res?.provenance) { tag = v.from; provenance.push({ alias: v.from, items: picked }) }
       asked[arg] = v.top
       trusted = true
     }
-    out.push(trusted ? { ...op, args, trusted: true, asked } : op)
+    out.push(trusted ? { ...op, args, trusted: true, asked, ...(tag ? { provenance: tag } : {}) } : op)
   }
-  return { ok: true, empty, ops: out, lines, outputs }
+  return { ok: true, empty, ops: out, lines, outputs, provenance }
 }
 
 /**
@@ -299,7 +317,7 @@ export function expandOps(ops) {
     // `fromExpand` groups the ops one request stands for (the planner's op budget
     // counts the REQUEST, not its expansion); `trusted` carries over (symbols that
     // came from UCT's own Screener / saved list are not looked up again).
-    out.push(...r.ops.map(o => inheritStep({ ...o, fromExpand: k, ...(op.trusted ? { trusted: true } : {}) }, [op])))
+    out.push(...r.ops.map(o => inheritStep({ ...o, fromExpand: k, ...(op.trusted ? { trusted: true } : {}), ...(op.provenance ? { provenance: op.provenance } : {}) }, [op])))
     if (r.line) lines.push(r.line)
     if (r.proposal) proposal.push(r.proposal)
   }

@@ -16,16 +16,26 @@
 // (undoTurn) reverts every applied step of the last v2 turn, newest first, through the existing group Undo.
 // ISOLATION: a local-only / isolated result is never sent back as a value (`isolated: true`, result null) — the
 // server strips again (L6). The v1 path is untouched: useAgent takes this module only when the config says so.
-import { manifestFor, refreshContext, buildContext, getCapability, normalizeArgs, MANIFEST_VERSION } from './capabilities'
+import { manifestFor, refreshContext, buildContext, getCapability, getOutputSource, normalizeArgs, MANIFEST_VERSION } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 import { agentTurnV2, agentResumeV2, agentStepResult } from './agentClient'
-import { bindSourceRefs } from './compose'
+import { bindSourceRefs, refsOf } from './compose'
 import { translateRefs, withModelRefs, BARE_ACK, scopeChartOps } from './useAgent'
 import { screenModelOps, explicitIndicatorCreate } from './capabilities/indicatorAuthoring'
 import { routingV2Active } from './nlm1/flag'
 import { snapshotInstances, addedInstance, readBackStepPlan } from './nlm1/stepPlans'
 import { indicatorEditsRef, chartOfIndicatorEdits } from './capabilities/indicatorEdits'
 import { studyRefsOf } from './studyRefs'
+
+// ⛔ AUDIT-1 Q5 (research-to-execution): planner v2 never offers a `v1Only` capability (study.openCharts) and never runs a
+// step that references a `v1Only` source (a kept study result): its step results go back to the model as text.
+export const V1_ONLY_STEP = "That can't run in this planner: a study's results can feed changes only in UCT Agent's standard planner."
+export const offeredInV2 = (c) => !getCapability(c?.name)?.v1Only
+export function v1OnlyProblem(op) {
+  if (getCapability(op?.action)?.v1Only) return V1_ONLY_STEP
+  for (const r of refsOf([op])) if (getOutputSource(r.ref.from)?.v1Only) return V1_ONLY_STEP
+  return null
+}
 
 const STEP_STATUS = {
   applied: 'done', noop: 'done', 'applied-unsaved': 'done', answered: 'query', proposed: 'proposed', failed: 'failed',
@@ -321,7 +331,7 @@ export function createStepRunner() {
     for (const ev of evs) {
       if (!getCapability(ev.action)?.query) active.changeSteps += 1
       let op = withSources({ action: ev.action, target: ev.target, args: ev.args || {} }, active.sources)
-      let argProblem = argRefProblem(op, active.refMap)
+      let argProblem = v1OnlyProblem(op) || argRefProblem(op, active.refMap)
       if (!argProblem && active.stepRefs) { const b = bindInstanceRef(op, active.refMap); if (b.refusal) argProblem = b.refusal; else op = b.op }
       if (argProblem) {
         out.set(ev.id, { status: 'refused', refusal: argProblem })
@@ -453,7 +463,7 @@ export function createStepRunner() {
     async send({ text, voice, manageIndicators, pending }, deps) {
       const { host, capCtx, memoryRef, conversationRef, mark } = deps
       paused = null
-      const full = manifestFor({ ...capCtx, manageIndicators })
+      const full = manifestFor({ ...capCtx, manageIndicators }).filter(offeredInV2)
       await refreshContext(1500, { host })
       mark?.('context:refreshed')
       const { context, refMap } = buildContext(host, { ...capCtx, message: text })

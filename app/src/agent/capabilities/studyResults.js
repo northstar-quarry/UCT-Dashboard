@@ -61,9 +61,11 @@ export function keepStudyResult(name, table, plan = null) {
 const summaryOf = (name) => (name === LAST ? 'From your last study’s results, in the order shown' : `From your study’s results (“${name}”), in the order shown`)
 const EMPTY = 'That study has no results to use'
 
+export function studySource(name) { return sourceFor(name) }
 function sourceFor(name) {
   return {
     ref: name, type: [SYMBOLS, STUDY_ROWS],
+    v1Only: true,                       // AUDIT-1 Q5: planner v2 never references a kept result (steps.js)
     available: () => armed() === true && kept.has(name),
     empty: () => !(kept.get(name)?.rows || []).length,
     emptyText: EMPTY,
@@ -71,9 +73,10 @@ function sourceFor(name) {
     resolve(_host, type) {
       const e = kept.get(name)
       if (!e || armed() !== true) throw new Error(`“${name}” isn't a result I can use any more — ask again`)
-      if (type === STUDY_ROWS) return { items: e.rows.map(r => ({ ...r })), count: e.rows.length, summary: summaryOf(name) }
+      // provenance: what this hands over is model-isolated — the writes it feeds are tagged (studyProvenance.js)
+      if (type === STUDY_ROWS) return { items: e.rows.map(r => ({ ...r })), count: e.rows.length, summary: summaryOf(name), provenance: true }
       const symbols = [...new Set(e.rows.map(r => r.symbol).filter(Boolean))]
-      return { symbols, count: symbols.length, summary: summaryOf(name) }
+      return { symbols, count: symbols.length, summary: summaryOf(name), provenance: true }
     },
   }
 }

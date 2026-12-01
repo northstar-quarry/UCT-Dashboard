@@ -49,7 +49,8 @@ import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
-import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs, emptyRefs } from './compose'
+import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs, emptyRefs, expandMixes } from './compose'
+import { studyBoardBefore, noteStudyWrites } from './studyProvenance'
 import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/on2Switch.test.js).
@@ -638,6 +639,8 @@ function aliasNames(ops) {
 // charts the same request just added (the adds fit in empty space, so nothing was gridded).
 // ⛔ THE HONEST PARTIAL RECEIPT (11-14, BUG B): a follow-up step runs only after the step before it LANDED (its receipt is
 // above), so its refusal never opens with "I didn't change anything" — it says the change above stands and this part didn't run
+// the "mixed" rail's sentence when part of the request needs a card (said at validate AND at Apply: AUDIT-1 Q2)
+export const MIXED_NEEDS_APPROVAL = 'adding new widgets and changing existing ones in one request only works when both parts can run straight away, and part of this one needs your approval first. Ask in two steps: the new widgets first, then the change to the ones you already have.'
 export const PARTIAL_LEAD = 'The change above went through, but I didn’t do the next part:'
 // …and a follow-up the rails HOLD (a card to approve, a question to answer — #1247's state rail) is said as waiting, after
 // the change above that went through: never as nothing changed, never as done
@@ -1430,7 +1433,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         if (!x.ok) { refuse(`${x.reason}.`); return }
         allOps = x.ops
         if (x.expanded) expansion = x
-        composed = { lines: r.lines }
+        composed = { lines: r.lines, provenance: r.provenance || [] }
       }
     }
     const producers = composing && !composed ? consumedProducers(allOps) : []
@@ -1585,9 +1588,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           mark('split', why.parts.map(p => p.side).join('+'))
           return { split: why.parts }
         }
-        const text = why?.text || `I didn't change anything: ${why === 'needs-approval'
-          ? 'adding new widgets and changing existing ones in one request only works when both parts can run straight away, and part of this one needs your approval first. Ask in two steps: the new widgets first, then the change to the ones you already have.'
-          : plan.refusals[0].reason}`
+        const text = why?.text || `I didn't change anything: ${why === 'needs-approval' ? MIXED_NEEDS_APPROVAL : plan.refusals[0].reason}`
         refusalPush(text)
         record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
         return
@@ -1646,6 +1647,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
     }
     if (composing && !composed) {
+      // ⛔ AUDIT-1 Q2: never a card Apply must refuse — a macro that will CREATE widgets once its reference resolves
+      // (widget.addCharts, study.openCharts) beside a change to an existing target is the "mixed" rail's case at Apply
+      if (expandMixes(plan, allOps)) {
+        const text = `I didn't change anything: ${MIXED_NEEDS_APPROVAL}`
+        refusalPush(text)
+        record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
+        return
+      }
       const pid = nid()
       pendingRef.current = { kind: 'proposal', id: pid, ops: [...allOps, ...deferred], epoch: boardEpoch(host, [...allOps, ...deferred]),
         binding: approvalBinding(plan, host), expiresAt: Date.now() + PROPOSAL_TTL_MS, words: turnWords(member) }
@@ -1696,6 +1705,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     if (boardEpoch(host, ops) != null) {
       writeLocal(AGENT_INFLIGHT_KEY, JSON.stringify({ sig, lines: (wholly ? expansion.lines : plan.lines).slice(0, 4), at: Date.now() }))
     }
+    // ⛔ AUDIT-1 Q1: a write fed by a model-isolated STUDY result is tagged once it lands (studyProvenance.js: redacted from
+    // every model-bound context) and its records are LOCAL (the server's history door never replays them to a model)
+    const studyBefore = composed?.provenance?.length ? studyBoardBefore(host) : null
+    const studyLocal = studyBefore ? { local: true } : {}
     mark('commit:start')
     let res, saved
     let saying = null                      // the receipt already on screen, while its save is out (id)
@@ -1706,6 +1719,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       noteBeforeRows(memoryRef.current, plan)
       res = await commitPlan(host, plan, { env, ctx: capCtx, ...L().commitHooks() })
       mark('commit:end')
+      if (studyBefore) noteStudyWrites(host, studyBefore, ops, composed.provenance)
       if (res.ok && wholly) {
         res.lines = expansion.lines
         if (res.undo) res.undo.lines = expansion.lines
@@ -1766,11 +1780,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             }
             patchItem(id, s.ok ? { saving: false, undoId: res.undo?.id || null, notes: receiptNotes() } : unsaved(s.reason))
             // this request's own conversation, and past record(): that feeds the tap of whatever step is running by now
-            agentRecord({ conversationId, member: null, outcome: s.ok ? `Saved after a wait: ${lines.join(' · ')}` : `${lines.join(' · ')} · NOT SAVED (${s.reason})`, outcomeData: { kind: 'save-late', ok: !!s.ok, actions, ...(s.ok ? {} : { reason: s.reason }) }, telemetry: { path, actions, voice, ...(s.ok ? {} : { refused: true }) } })
+            agentRecord({ conversationId, member: null, outcome: s.ok ? `Saved after a wait: ${lines.join(' · ')}` : `${lines.join(' · ')} · NOT SAVED (${s.reason})`, outcomeData: { kind: 'save-late', ok: !!s.ok, actions, ...(s.ok ? {} : { reason: s.reason }), ...studyLocal }, telemetry: { path, actions, voice, ...(s.ok ? {} : { refused: true }) } })
           }
         } else if (saying) patchItem(saying, unsaved(saved.reason))
         else push({ role: 'receipt', lines, ...unsaved(saved.reason) })
-        const row = record({ member, outcome: `${lines.join(' · ')} · NOT SAVED (${saved.reason})`, outcomeData: { kind: 'applied-unsaved', actions, lines, reason: saved.reason }, telemetry: { path, disposition: 'apply', actions, voice, refused: true } })
+        const row = record({ member, outcome: `${lines.join(' · ')} · NOT SAVED (${saved.reason})`, outcomeData: { kind: 'applied-unsaved', actions, lines, reason: saved.reason, ...studyLocal }, telemetry: { path, disposition: 'apply', actions, voice, refused: true } })
         // (the row above names a new chat: read after it, so the late row joins that conversation whatever is open by then)
         if (settleLate) Promise.all([saved.late, row.catch(() => {}).then(() => conversationRef.current)]).then(([s, c]) => settleLate(s, c))
         // it landed on this screen, so it IS the last change — with no Undo of its own (F1)
@@ -1791,7 +1805,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       watchChartFaults(plannedChartRefs(plan, res), { receiptId, undoId: res.undo?.id || null, startedAt: commitStartedAt, label: shown?.length === 1 ? shown[0].label : null, actions })
       if (saying) patchItem(saying, { undoId: res.undo?.id || null })
       else if (!holdForAdd) push({ id: receiptId, role: 'receipt', lines, undoId: res.undo?.id || null, charts: shown, ...(namePart ? { namePart: true } : {}), notes: receiptNotes(afterNote) })
-      record({ member, outcome: lines.join(' · '), outcomeData: { kind: 'applied', actions, lines }, telemetry: { path, disposition: 'apply', actions, voice } })
+      record({ member, outcome: lines.join(' · '), outcomeData: { kind: 'applied', actions, lines, ...studyLocal }, telemetry: { path, disposition: 'apply', actions, voice } })
       // ⭐ GATE C session memory: what was ACTUALLY committed (targets as chart refs) — "do the same on the
       // right one", "put a 20 EMA on it" resolve from here (agent/references.js), re-validated on use
       // with ITS Undo entry (pushed above only when the save was confirmed): a correction reverses
@@ -1808,7 +1822,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const onScreen = res.failed.some(f => f.onScreen)
       refusalPush(text, { onScreen })
       const gates = res.failed.map(f => f.gate).filter(Boolean)            // diagnostics only, never shown
-      record({ member, outcome: [res.lines.join(' · '), text].filter(Boolean).join(' · '), outcomeData: { kind: onScreen ? 'applied-unsaved' : 'failed', actions, ...(onScreen ? { reason: 'not-saved' } : {}), ...(gates.length ? { gates } : {}) }, telemetry: { path, refused: true, actions, voice } })
+      record({ member, outcome: [res.lines.join(' · '), text].filter(Boolean).join(' · '), outcomeData: { kind: onScreen ? 'applied-unsaved' : 'failed', actions, ...(onScreen ? { reason: 'not-saved' } : {}), ...(gates.length ? { gates } : {}), ...studyLocal }, telemetry: { path, refused: true, actions, voice } })
     }
   }, [host, push, patchItem, record, capCtx, withdrawPending])
 

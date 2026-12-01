@@ -1123,12 +1123,17 @@ export function createdTickers(ops) {
 /** The symbols a final board would show once too often: per symbol, created > (displayed-compatible ? 0 : 1) + copies. */
 export function duplicatesIn(fin, words, host) {
   const by = new Map()
-  // research-to-execution (study.openCharts "open SPY charts at those dates"): new charts of one symbol that EACH jump to a
-  // DIFFERENT past date are different views, never copies of each other or of a chart already shown — they are not counted
-  // here. Any other new chart (no date, or two on the same date) is counted exactly as before.
-  const dated = fin.createdTf.filter(c => c.at != null)
-  const distinct = (S) => { const ds = dated.filter(c => c.symbol === S).map(c => c.at); return ds.length > 1 && new Set(ds).size === ds.length }
-  for (const c of fin.createdTf) { if (c.at != null && distinct(c.symbol)) continue; const k = `${c.symbol}`; by.set(k, [...(by.get(k) || []), c]) }
+  // research-to-execution (study.openCharts "open SPY charts at those dates"; AUDIT-1 Q4): the NEW charts of one symbol
+  // are different views — not counted here — ONLY when there are at least two, EVERY one of them jumps to a date (a missing
+  // date never makes two charts different), the dates are all DIFFERENT (the same symbol at the same date is a duplicate),
+  // and no chart already on the board shows that symbol (its date is unknown). Anything else is counted exactly as before.
+  const exempt = new Set()
+  for (const S of new Set(fin.createdTf.map(c => c.symbol))) {
+    const cs = fin.createdTf.filter(c => c.symbol === S)
+    const ds = cs.map(c => c.at)
+    if (cs.length > 1 && ds.every(d => d != null) && new Set(ds).size === ds.length && !fin.kept.some(k => k.symbol === S)) exempt.add(S)
+  }
+  for (const c of fin.createdTf) { if (exempt.has(c.symbol)) continue; const k = `${c.symbol}`; by.set(k, [...(by.get(k) || []), c]) }
   const shownCount = Object.fromEntries([...by.keys()].map(S => [S, displayedAs(host, S, by.get(S)[0].tf).length]))
   const copies = readCopyIntent(words, [...by.keys()], shownCount)
   const kept = keptCharts(words, host)

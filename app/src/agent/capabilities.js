@@ -33,6 +33,7 @@ const PROVIDERS = new Map()
 // same numbers; tests/test_uct_agent_contract.py and agentContracts.test.js hold both to it).
 import { isTimeframeEnum, parseTimeframe } from './capabilities/timeframeWords'
 import MANIFEST_CONTRACT from './contract/manifest.contract.json'
+import { redactStudyContext } from './studyProvenance'
 export { MANIFEST_CONTRACT }
 export const MANIFEST_VERSION = MANIFEST_CONTRACT.manifestVersion
 
@@ -480,7 +481,9 @@ export function buildContext(host, ctx = {}) {
     if (typeof p.compact !== 'function' || sections[p.key] === undefined) continue
     try { sections[p.key] = p.compact(sections[p.key]) } catch { /* keep the full section */ }
   }
-  return { context: sections, refMap }
+  // ⛔ AUDIT-1 Q1 (research-to-execution): what a model-isolated STUDY put on the board (tagged charts / list entries, the
+  // dates it gave) never reaches a model through any section — every model-bound context is built here (studyProvenance.js)
+  return { context: redactStudyContext(sections, host), refMap }
 }
 
 /** The client's context budget, under the server's hard cap (MAX_CONTEXT_BYTES = 24000). */
