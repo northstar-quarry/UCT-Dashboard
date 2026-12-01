@@ -9836,14 +9836,14 @@
    "name": "Intraday Intensity Index",
    "aliases": [
     "intraday intensity index",
-    "intraday intensity"
+    "intraday intensity per bar"
    ],
    "placement": "pane",
    "params": [],
    "outputs": [
     {
      "key": "iii",
-     "label": "Intraday Intensity Index",
+     "label": "Intraday Intensity (per bar)",
      "type": "value",
      "formula": "(2 * close - high - low) / (high - low) * volume",
      "says": "where the close sits in the bar's range (-1 to 1), times the bar's volume",
@@ -9947,6 +9947,208 @@
      "maths": "sha256:2853e2a00904a63e11b6522f3de5231c0df670d750211f561a7372125889cca1",
      "since": "2026-11-26",
      "why": "first entry"
+    }
+   ]
+  },
+  {
+   "id": "intraday_intensity_percent",
+   "name": "Intraday Intensity %",
+   "aliases": [
+    "intraday intensity",
+    "intraday intensity %",
+    "intraday intensity percent",
+    "intraday intensity pct"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "length",
+     "label": "Length",
+     "default": 21,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "iip",
+     "label": "Intraday Intensity % (21)",
+     "type": "value",
+     "formula": "100 * sum(high == low ? 0 : (2 * close - high - low) / (high - low) * volume, {length}) / sum(volume, {length})",
+     "says": "the per-bar intraday intensity summed over N bars, as a percent of all volume in those bars (-100 to 100)",
+     "sites": {
+      "length": [
+       [
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        1
+       ]
+      ]
+     },
+     "tree": {
+      "type": "op",
+      "name": "/",
+      "args": [
+       {
+        "type": "op",
+        "name": "*",
+        "args": [
+         {
+          "type": "num",
+          "value": 100
+         },
+         {
+          "type": "call",
+          "name": "sum",
+          "args": [
+           {
+            "type": "op",
+            "name": "?:",
+            "args": [
+             {
+              "type": "op",
+              "name": "==",
+              "args": [
+               {
+                "type": "series",
+                "name": "high"
+               },
+               {
+                "type": "series",
+                "name": "low"
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 0
+             },
+             {
+              "type": "op",
+              "name": "*",
+              "args": [
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "-",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "*",
+                      "args": [
+                       {
+                        "type": "num",
+                        "value": 2
+                       },
+                       {
+                        "type": "series",
+                        "name": "close"
+                       }
+                      ]
+                     },
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "series",
+                "name": "volume"
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 21
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "call",
+        "name": "sum",
+        "args": [
+         {
+          "type": "series",
+          "name": "volume"
+         },
+         {
+          "type": "num",
+          "value": 21
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::intraday_intensity_percent",
+    "published": {
+     "by": "John Bollinger",
+     "url": "https://interactivebrokers.co.uk/en/software/tws.bak/usersguidebook/technicalanalytics/intradayintensitypercent.htm",
+     "sources": [
+      {
+       "title": "Interactive Brokers TWS users' guide: Intraday Intensity Percent",
+       "url": "https://interactivebrokers.co.uk/en/software/tws.bak/usersguidebook/technicalanalytics/intradayintensitypercent.htm",
+       "kind": "vendor documentation"
+      },
+      {
+       "title": "Technical Analysis of Stocks & Commodities: Bollinger's normalized Intraday Intensity",
+       "url": "https://technical.traders.com/tradersonline/display.asp?art=521",
+       "kind": "reference"
+      }
+     ],
+     "read": "2026-12-01",
+     "says": "II% = the 21-period sum of ((2 x close - high - low) / (high - low)) x volume, divided by the 21-period sum of volume, x 100 (Bollinger's normalized form of David Bostian's Intraday Intensity, from Bollinger on Bollinger Bands).",
+     "note": "Read 2026-12-01 through the search excerpts of both pages (each returned 403 to a direct fetch). A bar with no range (high equals low) has no intensity; it counts as 0 here, as Chaikin Money Flow does, and its volume stays in the total. Sources differ on the x 100; this follows the percent form."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:3a1a8464088e458ca5442e8c3b19e10ceb3198e90ebbc165ba0dd43f96c31de6",
+     "since": "2026-12-01",
+     "why": "first entry (capability re-sweep S086: the 21-bar normalised form)"
     }
    ]
   },

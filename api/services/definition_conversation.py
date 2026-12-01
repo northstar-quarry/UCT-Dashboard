@@ -577,6 +577,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:prior-as-current": (
         "the assistant labelled a line as an earlier day's or bar's value and drew the current bar's instead, so nothing "
         "was offered to apply"),
+    # ⭐⭐ (2026-12-01 re-sweep, S010) `check_signal_transitions`
+    "envelope:signal-every-bar": (
+        "the assistant marked a trade signal on every bar its condition held instead of the bar it became true, so "
+        "nothing was offered to apply"),
     "envelope:blend-weights": (
         "the assistant blended averages with weights that do not add up to one, which moves the line away from price, "
         "so nothing was offered to apply"),
@@ -975,6 +979,19 @@ READ_BACK_TIMING_RULE = (
     "\"from the next bar\"), that must be what your formula does, bar for bar. Each function's line in the function "
     "table says where it writes its value and which bars it reads: say what those lines make true of YOUR formula, "
     "and never describe a delay, a confirmation or a starting bar the formula does not have.\n")
+#: ⭐⭐ (2026-12-01 re-sweep, S010) "buy when all stacked" marked EVERY stacked bar. A trade signal marks the bar its
+#: condition BECOMES true; every bar it holds is the flip (`check_signal_transitions` holds it).
+SIGNAL_RULE = (
+    "A TRADE SIGNAL (\"buy when X\", \"sell when X\", \"go long when X\", \"entry when X\", \"signal when X\") marks the bar "
+    "X BECOMES true: X && !(offset 1 of X), or crossOver / crossUnder for a cross. Say in `assumptions` that it marks "
+    "the first bar, and offer every bar X holds as the flip in `reply`. Only words such as \"every bar\", \"while\" or "
+    "\"as long as\" mark every bar it holds. ")
+#: ⭐⭐ (2026-12-01 re-sweep, S084) a window the words leave open, where UCT has a standard, is never a question.
+STANDARD_WINDOWS_RULE = (
+    "A move or a 'biggest' with NO window named takes UCT's standard windows: a 'run' or 'move' of X% is the close X% "
+    "or more above the lowest low of the last 63 bars (about a quarter); the 'biggest' or 'highest' volume (or range) "
+    "is the highest of the last 63 bars. Say each window in `assumptions` and offer 21 and 126 bars as the flips in "
+    "`reply`.")
 STRICT_WORDS_RULE = (
     "A STRICT WORD STAYS STRICT INSIDE A FUNCTION: when the member's own test is strict (\"above\", \"below\", "
     "\"higher than\", \"lower than\") and a function's line in the function table admits an equal value on either "
@@ -1458,6 +1475,7 @@ CONVERSE_SYSTEM_PROMPT = (
     + STRICT_WORDS_RULE +
     "\"Volume above average\" with no length named is volume above its 50-bar simple average, UCT's usual: say so in `assumptions`. "
     "MARK EVERY BAR the condition is true on. Add \"only the first in N bars\" ONLY when the member says first, new signal, once, or not on every bar; a request for \"new 52 week highs\" marks every bar that makes one. "
+    + SIGNAL_RULE +       # ⭐⭐ (2026-12-01 re-sweep, S010) a trade signal is a transition
     "A DIVERGENCE between price and an oscillator is read from swing to swing (pivot lows or pivot highs of each). A formula here cannot hold that: say so (unsupported). Never substitute \"price at an N-bar low while the oscillator is above its own\". "
     "TIGHT CLOSES: THE MEMBER'S OWN WORDS DECIDE WHICH TEST. \"Within X% OF EACH OTHER\" (or \"of one another\", \"in a X% range\", \"spread\", \"all within X%\") is a SPREAD: the highest of the last N closes less the lowest, divided by the lowest, at most X% (highest(close, N) / lowest(close, N) - 1 <= X / 100). \"Each within X% of the close BEFORE it\" (or \"of the prior close\") is the step test: every one of the last N closes within X% of the close before it (N - 1 comparisons). Only the BARE term (\"three tight closes\", \"tight weekly closes\" with no comparison named) takes UCT's own reader (three weeks tight), which is the step test; say in `assumptions` which test you used. With no percent named use 1.5%, the Screener's own tolerance, and say so. "
     "kcUpper / kcLower are the EMA plus and minus the multiple times the EMA OF TRUE RANGE over the same length (Pine's ta.kc). Describe them as that, not as \"ATR\": Wilder's ATR is a different number. "
@@ -1512,8 +1530,8 @@ CONVERSE_SYSTEM_PROMPT = (
     "is Bollinger %B (20, 2); '<SYMBOL> on my chart' is that symbol's close as a line; 'new highs minus new lows' is the "
     "market's breadth line UCT publishes (its new 52-week highs minus its new 52-week lows); a 'quarterly open line' is "
     "the open of the quarter each bar is in; 'insider buying markers' mark each session of net insider buying above "
-    "zero; a crossover of three lengths is three plain averages. Ask only when no reading is standard and the choice "
-    "changes the maths.\n"
+    "zero; a crossover of three lengths is three plain averages. " + STANDARD_WINDOWS_RULE + " Ask only when no reading "
+    "is standard and the choice changes the maths.\n"
     # ⭐⭐ (2026-12-01, capability sweep S150 / S270 / S271)
     "  * EVERY CHOICE YOU OFFER IS BUILDABLE HERE: each choice of a question is something this door can build from data "
     "it reads (<uct_language_notes> and UCT DATA). Never offer a series UCT does not serve (a futures contract's or a "
@@ -2124,7 +2142,10 @@ def check_prior_reads(envelope: Mapping[str, Any], message: Any, chart: Any) -> 
     A tree that reads only the current bar draws today's value under yesterday's name."""
     if envelope.get("disposition") not in (None, "change"):
         return
-    below = below_a_day(message, chart)
+    # ⭐⭐ (2026-12-01 re-sweep, S257) ONE SOURCE FOR THE TIMEFRAME: a chart that states days is days, whatever the words
+    # say ("on 5 min chart" asked on a daily chart). The browser gates the change on THIS chart and the daily-read mend
+    # reads the same, so the read this repair asks for is the one that passes.
+    below = not _states_days(chart) and below_a_day(message, chart)
     for where, words, tree in _labelled_outputs(envelope):
         if not _PRIOR_WORDS.search(words) or tree is None or reads_an_earlier_value(tree):
             continue
@@ -2288,6 +2309,30 @@ def check_stop_resets(envelope: Mapping[str, Any], message: Any = None) -> None:
                     "(use the member's multiple and length).")
 
 
+LOOKBACK_GUARD = "budget:lookback"
+#: ⭐⭐ (2026-12-01 re-sweep, S097) ONE COMMON START, IN A FORM THE DOOR ACCEPTS. The first loaded bar's value, carried to
+#: every bar: a running total that adds the value on the first bar only. It reaches no bars back (no lookback cap) and
+#: depends on no later bar (it does not repaint). The anchor this replaced, valuewhen(barindex == lastbarindex - N, ...),
+#: is refused by the repaint lint (`lastbarindex` reaches forward), and valuewhen(isfirst, close, 5000) by the lookback
+#: cap: two repairs the next gate refused. Held by `tests/test_door_rerun_gates_dec1.py`, which runs it through the gates.
+FIRST_BAR_START = "cum(isfirst ? close : 0)"
+FIRST_BAR_START_RULE = (
+    f"A common start is ONE bar for every line, the first loaded bar: {FIRST_BAR_START} is that bar's close on every "
+    "bar (for another symbol the same with sym(IWM, close) in place of close); rebased = 100 * close / that. Say in "
+    "`reply` that the start is the first bar loaded on the chart, so it moves if more or less history is loaded.")
+
+
+def lookback_repair() -> str:
+    """What the model is told when a formula reaches past the lookback cap (`ast_budget.DEFAULT_BUDGET`, the engine's
+    own, held at compute too): keep every length within it, and "from the start" is `FIRST_BAR_START`, which `check_rolling_base`
+    and the repaint lint both accept, so the repair of one gate is never refused by the next (S097)."""
+    from api.services import ast_budget
+    cap = int(ast_budget.DEFAULT_BUDGET["maxLookback"])
+    return (f"No formula here reads more than {cap} bars back: keep every length at most {cap}. A start at the first "
+            f"loaded bar is never a window (valuewhen(isfirst, x, 5000) reaches past the cap). {FIRST_BAR_START_RULE} "
+            "Never accum(x, self, n) as the start: that is a different start on every bar.")
+
+
 def check_rolling_base(envelope: Mapping[str, Any]) -> None:
     """ONE COMMON START IS ONE BAR. `accum(x, self, n)` is x as it stood n bars before EACH bar (its body changes
     nothing), so "rebased to 100 at the start" divided every bar by a different close (S097)."""
@@ -2302,12 +2347,8 @@ def check_rolling_base(envelope: Mapping[str, Any]) -> None:
                 raise _Refused(
                     "envelope:rolling-base",
                     f"{where}: accum(x, self, n) never changes after its seed, so it is x as it stood n bars before "
-                    "EACH bar: every bar is measured from a different start (a rolling n-bar change), not from one. A "
-                    "common start is ONE bar for every line: the bar N bars before the newest, "
-                    "valuewhen(barindex == lastbarindex - N, close, N + 1), and for another symbol the same with "
-                    "sym(IWM, close) as the source; rebased = 100 * close / that. Bars before the start are blank. "
-                    "Say in `reply` which bar the start is (N bars before the latest, about a year at N = 252 on a "
-                    "daily chart), and keep N within the window a formula may read.")
+                    "EACH bar: every bar is measured from a different start (a rolling n-bar change), not from one. "
+                    + FIRST_BAR_START_RULE)
 
 
 def check_event_windows(envelope: Mapping[str, Any], message: Any) -> None:
@@ -2377,9 +2418,53 @@ def check_price_over_company_total(envelope: Mapping[str, Any]) -> None:
                     "(market capitalisation over the figure), or divide the figure by the shares first.")
 
 
+#: The words of a trade signal ("buy when ...", "sell if ...", "go long when ...", "signal when ...").
+_SIGNAL_ASK = re.compile(r"\b(?:buy|sell|long|short|entry|enter|exit|signal)s?\b[^.?!]{0,40}?\b(?:when|if|once|on)\b",
+                         re.I)
+#: Words that ask for every bar the condition holds.
+_EVERY_BAR_ASK = re.compile(r"\bevery\s+bar\b|\beach\s+bar\b|\ball\s+bars\b|\bwhile\b|\bas\s+long\s+as\b|"
+                            r"\bthe\s+whole\s+time\b|\bbars?\s+where\b", re.I)
+_SIGNAL_LABEL = re.compile(r"\b(?:buy|sell|long|short|entry|exit|signal)s?\b", re.I)
+_BOOL_OPS = frozenset({">", "<", ">=", "<=", "==", "!=", "&&", "||", "!"})
+_TRANSITION_CALLS = frozenset({"crossOver", "crossUnder", "barssince", "rising", "falling", "change", "valuewhen"})
+
+
+def _marks_a_transition(tree: Any) -> bool:
+    """Does a condition compare with an earlier bar (an offset of 1 or more, a cross, a bars-since)?"""
+    for node in _walk(tree):
+        if node.get("type") == "offset" and isinstance(node.get("value"), (int, float)) and node["value"] >= 1:
+            return True
+        if node.get("type") == "call" and node.get("name") in _TRANSITION_CALLS:
+            return True
+    return False
+
+
+def check_signal_transitions(envelope: Mapping[str, Any], message: Any) -> None:
+    """⭐⭐ (2026-12-01 re-sweep, S010) A TRADE SIGNAL MARKS THE BAR ITS CONDITION BECOMES TRUE. "triple ema crossover ...
+    with buy when all stacked" drew the arrow on EVERY stacked bar. A line called a buy / sell / entry / signal, asked
+    for with "<signal> when X" and no "every bar", whose condition never looks at the bar before, is refused with the
+    transition as its repair."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    words = message if isinstance(message, str) else ""
+    if not _SIGNAL_ASK.search(words) or _EVERY_BAR_ASK.search(words):
+        return
+    for where, label, tree in _labelled_outputs(envelope):
+        if (not _SIGNAL_LABEL.search(label) or not isinstance(tree, Mapping) or tree.get("type") != "op"
+                or tree.get("name") not in _BOOL_OPS or _marks_a_transition(tree)):
+            continue
+        raise _Refused(
+            "envelope:signal-every-bar",
+            f"{where}: the line is called {label!r}, a trade signal, and its condition marks EVERY bar it holds. "
+            "A signal marks the bar its condition BECOMES true: X && !(offset 1 of X) (crossOver / crossUnder for a "
+            "cross). Build that, say in `assumptions` that it marks the first bar, and offer every bar X holds as "
+            "the flip in `reply`.")
+
+
 def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any) -> None:
     """The checks above, in one call at the door."""
     check_prior_reads(envelope, message, chart)
+    check_signal_transitions(envelope, message)
     check_blend_weights(envelope)
     check_stop_resets(envelope, message)
     check_rolling_base(envelope)
@@ -2721,6 +2806,29 @@ def _nodes_in_daily_reads(tree: Any) -> set:
         inside = under or ast_interpret.is_daily_read(node)
         for a in node.get("args") or []:
             stack.append((a, inside))
+    return out
+
+
+CURRENT_READ_NOTE = ("{words} is UCT's current value only: it is drawn on the latest session, and past bars stay blank, "
+                     "so nothing on them is marked or shaded.")
+
+
+def current_read_notes(envelope: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-12-01 re-sweep, S184) a change that reads a CURRENT-only value ("highlight the 5 days before earnings"
+    on the days-to-next-earnings read) shades no past window, and the member is told so by the door, once per read."""
+    if envelope.get("disposition") != "change":
+        return []
+    data = formula_data_reads()
+    seen: List[str] = []
+    for _where, tree in _trees_of(envelope):
+        for node in _walk(tree):
+            v = node.get("value")
+            if node.get("type") == "sym" and isinstance(v, str) and (data.get(v) or {}).get("current") and v not in seen:
+                seen.append(v)
+    out = []
+    for t in seen:
+        words = str(data[t].get("words") or t).split(" (")[0]
+        out.append({"text": CURRENT_READ_NOTE.format(words=words[:1].upper() + words[1:])[:ASSUMPTION_MAX_CHARS]})
     return out
 
 
@@ -3154,26 +3262,93 @@ def check_intraday_reads(envelope: Mapping[str, Any], chart: Any) -> None:
 MEND_DAILY_READ_ON_DAYS = "daily-read-on-days"
 
 
+def _states_days(chart: Any) -> bool:
+    """Does the chart STATE a timeframe of a day or longer? (Then its bars are days or longer, whatever the words say:
+    the change is applied, and the browser gates it, on THIS chart.)"""
+    tf = chart.get("tf") if isinstance(chart, Mapping) else None
+    return str(tf) in ("D", "1D", "W", "1W", "M", "1M")
+
+
+def _is_daily_read(node: Any) -> bool:
+    return (isinstance(node, Mapping) and node.get("type") == "tf" and str(node.get("value")) == "D"
+            and isinstance(node.get("args"), list) and len(node["args"]) == 1)
+
+
 def mend_daily_read_on_days(candidate: Any, chart: Any) -> Tuple[Any, bool]:
-    """``(envelope, mended)``: on a daily chart, every `tf(x, D)` node replaced by its child ``x``."""
+    """``(envelope, mended)``: on a daily chart, every `tf(x, D)` node replaced by its child ``x``.
+
+    ⭐⭐ (2026-12-01 re-sweep, S257) ...except a daily read that IS a line called an earlier day's value ("Yesterday's
+    close" = tf(close, D), written for "a 5 min chart" while the chart is daily): on a daily chart the last finished day
+    is the bar before, so it (and the same read anywhere else in the change) becomes ``x[1]``, the answer
+    `envelope:prior-as-current` asks for on this chart, never the current bar under yesterday's name."""
     tf = chart.get("tf") if isinstance(chart, Mapping) else None
     if str(tf) not in ("D", "1D") or not isinstance(candidate, Mapping):
         return candidate, False
     hits = [0]
+    prior = {json.dumps(tree, sort_keys=True) for _where, words, tree in _labelled_outputs(candidate)
+             if _PRIOR_WORDS.search(words) and _is_daily_read(tree)}
 
     def unwrap(node: Any) -> Any:
         if isinstance(node, list):
             return [unwrap(x) for x in node]
         if not isinstance(node, Mapping):
             return node
-        if (node.get("type") == "tf" and str(node.get("value")) == "D" and isinstance(node.get("args"), list)
-                and len(node["args"]) == 1):
+        if _is_daily_read(node):
             hits[0] += 1
+            if json.dumps(node, sort_keys=True) in prior:
+                return {"type": "offset", "value": 1, "args": [unwrap(node["args"][0])]}
             return unwrap(node["args"][0])
         return {k: unwrap(v) for k, v in node.items()}
 
     work = unwrap(copy.deepcopy(dict(candidate)))
     return (work, True) if hits[0] else (candidate, False)
+
+
+#: ⭐⭐ (2026-12-01 re-sweep, S020) AN OVER-LONG ASSUMPTION IS SHORTENED, NEVER A REFUSAL. The Minervini template's second
+#: attempt was right and was lost to `envelope:schema` because one assumption listed all eight criteria in 416
+#: characters (the schema allows 300). The limit is the schema's own, read here, never typed.
+ASSUMPTION_MAX_CHARS: int = int(json.loads(_raw_schema_text())["$defs"]["assumption"]["properties"]["text"]["maxLength"])
+MEND_ASSUMPTION_LENGTH = "assumption-length"
+
+
+def _shortened(text: str, limit: int) -> str:
+    """``text`` cut to at most ``limit`` characters: at its last whole sentence that fits, else its last whole word,
+    with an ellipsis."""
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    stop = max(head.rfind(". "), head.rfind("; "))
+    if stop >= limit // 2:
+        return head[:stop + 1] if head[stop] == "." else head[:stop].rstrip() + "."
+    cut = head[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:")
+    return cut + "…"
+
+
+def mend_assumption_lengths(candidate: Any) -> Tuple[Any, bool]:
+    """``(envelope, mended)``: every assumption whose text is over the schema's limit, shortened to fit."""
+    if not isinstance(candidate, Mapping) or not isinstance(candidate.get("assumptions"), list):
+        return candidate, False
+    changed = False
+    out = []
+    for a in candidate["assumptions"]:
+        if isinstance(a, Mapping) and isinstance(a.get("text"), str) and len(a["text"]) > ASSUMPTION_MAX_CHARS:
+            a = {**a, "text": _shortened(a["text"], ASSUMPTION_MAX_CHARS)}
+            changed = True
+        out.append(a)
+    return ({**candidate, "assumptions": out}, True) if changed else (candidate, False)
+
+
+DAYS_CHART_NOTE = ("Built for this chart, whose bars are days: the previous day is the bar before. Your words name a "
+                   "chart below a day; on one, the previous day is read as the last finished day instead, so ask again "
+                   "on that chart.")
+
+
+def days_chart_notes(envelope: Mapping[str, Any], message: Any, chart: Any, unwrapped: bool) -> List[Dict[str, Any]]:
+    """(S257) The member's words name a chart below a day and the chart they asked on is daily, and the door built the
+    daily chart's read: said, once, so the reply's "every 5-minute bar" is never the only sentence they read."""
+    if not unwrapped or envelope.get("disposition") != "change" or not _states_days(chart):
+        return []
+    return [{"text": DAYS_CHART_NOTE}] if below_a_day(message, None) else []
 
 
 def user_turn(message: str, notes: Mapping[str, Any], view: Mapping[str, Any],
@@ -3353,9 +3528,16 @@ def _benchmark_open(understood: Mapping[str, Any], words: str) -> bool:
     return not conversation_preflight.named_tickers(words, {"sym": understood.get("chart_sym")})
 
 
+#: ⭐⭐ (2026-12-01 re-sweep, S212) "new highs minus new lows" is UCT's published breadth line (its 52-week window is
+#: built into the counts): no window to ask about, and no lookback note or flips beside the read.
+_BREADTH_HIGHS_LOWS = re.compile(r"\bnew\s+highs?\s*(?:minus|less|-|vs\.?|versus|over|to)\s*(?:new\s+)?lows?\b|"
+                                 r"\bnet\s+new\s+highs?\b|\bhighs?\s+minus\s+lows?\b|\bhigh[\s-]+low\s+(?:index|line)\b",
+                                 re.I)
+
+
 def _breakout_open(understood: Mapping[str, Any], words: str, numbers: Any) -> bool:
     """A breakout or a new high, with no number and nothing named that it breaks out of."""
-    if not _BREAKOUT_WORD.search(words) or _BREAKOUT_SETTLED.search(words) or numbers:
+    if not _BREAKOUT_WORD.search(words) or _BREAKOUT_SETTLED.search(words) or numbers or _BREADTH_HIGHS_LOWS.search(words):
         return False
     return not (understood.get("named") or understood.get("withheld"))
 
@@ -3479,11 +3661,13 @@ def open_acronyms(understood: Mapping[str, Any]) -> List[str]:
     return found
 
 
-def door_question(understood: Mapping[str, Any], view: Any) -> Optional[str]:
+def door_question(understood: Mapping[str, Any], view: Any, terse_ok: bool = False) -> Optional[str]:
     """The ONE question the door asks before building, or None. Only for a NEW indicator and only
     for a request to build: a question from the member is answered, and beside an indicator already
-    on the chart the assistant reads the chart (under the rules it is handed)."""
-    if understood.get("advisory"):
+    on the chart the assistant reads the chart (under the rules it is handed). ``terse_ok`` (the standard defaults
+    only): a request that is a question by its trailing '?' alone ("rs line slope up 20 days?", S101) counts as one
+    to build, so a setting with a standard is filled, never asked by the assistant."""
+    if understood.get("advisory") and not (terse_ok and understood.get("terse_question")):
         return None
     if isinstance(view, Mapping) and isinstance(view.get("definition"), Mapping):
         return None
@@ -3607,7 +3791,7 @@ def remembered_defaults(message: str, understood: Dict[str, Any], view: Any, cha
     if memory is None:
         return message, understood, used
     for _ in clarify_registry():
-        asking = door_question(understood, view)
+        asking = door_question(understood, view, terse_ok=True)
         if asking is None:
             break
         question, kept = clarify_registry()[asking], memory.choice(asking)
@@ -3803,7 +3987,7 @@ def standard_defaults(message: str, understood: Dict[str, Any], view: Any,
     So the order is: a remembered choice, then the member's habit, then UCT's standard."""
     used: List[Tuple[str, str]] = []
     for _ in clarify_registry():
-        asking = door_question(understood, view)
+        asking = door_question(understood, view, terse_ok=True)
         if asking is None:
             break
         question = clarify_registry()[asking]
@@ -4221,6 +4405,20 @@ def _view_trees(view: Any) -> List[Any]:
     return [o.get("tree") for o in outputs or [] if isinstance(o, Mapping)]
 
 
+#: ⭐⭐ (2026-12-01 re-sweep, S029) WHAT A NAMED FORMULA IS MATCHED AS. Both attempts at the Schaff Trend Cycle copied the
+#: checked tree EXACTLY and were refused: the library's tree is written with the Pine-parity twin (`stochPine`), and the
+#: match read only the patch's tree as its house name (`house_tree`: `stoch`), so the library's own formula could never
+#: hold. A built tree is now matched as written AND as its house name. (A term added around the checked formula, such
+#: as a `+ 0 * ...` warm-up term, never stopped the match: the checked formula is found anywhere inside the tree; the
+#: repair note now also tells the model not to add one.)
+
+
+def named_readings(tree: Any) -> List[Any]:
+    """The readings of a built tree a library formula is matched against: as written, and as its house name."""
+    house = house_tree(tree)
+    return [tree] if house == tree else [tree, house]
+
+
 def check_named(envelope: Mapping[str, Any], view: Any, named: Any) -> None:
     """⛔ NEVER APPROXIMATED. The member named a library indicator, so a patch that brings a formula
     in must hold that indicator's checked formula (`named_indicators.output_in`: equal in shape
@@ -4235,8 +4433,8 @@ def check_named(envelope: Mapping[str, Any], view: Any, named: Any) -> None:
     inputs = sorted(declared_inputs(envelope, view))
     existing = _view_trees(view)
     for e in named:
-        if (named_indicators.held([house_tree(t) for t in trees], e, inputs)       # a twin read as the library's name
-                or named_indicators.held([house_tree(t) for t in existing], e, inputs)):
+        if (named_indicators.held([r for t in trees for r in named_readings(t)], e, inputs)   # as written, or as house
+                or named_indicators.held([r for t in existing for r in named_readings(t)], e, inputs)):
             continue
         at = named_indicators.defaults(e)
         formulas = "; ".join(f"{o['key']} = {named_indicators.formula_at(o['formula'], at)}" for o in e["outputs"])
@@ -4248,6 +4446,8 @@ def check_named(envelope: Mapping[str, Any], view: Any, named: Any) -> None:
             f"the member named {e['name']}, which UCT builds to ONE checked formula, and no formula in this "
             f"patch holds it. Copy the `tree` given for it in uct_language_notes.matched_terms exactly "
             f"({formulas}). Only these numbers may differ, and only to the member's own: {numbers}. "
+            "Add NOTHING the formula above does not hold: no extra `+ 0 * ...` warm-up term, no extra factor or offset "
+            "(the engine already leaves the warm-up blank). "
             "If the member wants something this formula cannot be, emit no ops and say so in `note`.",
             member=e["name"])
 
@@ -4276,8 +4476,9 @@ def _named_outputs(envelope: Mapping[str, Any], view: Any, named: Any) -> List[T
         if not isinstance(key, str):
             continue
         for e in named:
-            got = next((g for g in (named_indicators.output_in(house_tree(tree), e, o, inputs) for o in e["outputs"])
-                        if g is not None), None)                     # (a twin read as the library's house name)
+            got = next((g for r in named_readings(tree) for g in (named_indicators.output_in(r, e, o, inputs)
+                                                                  for o in e["outputs"])
+                        if g is not None), None)                     # (as written, or a twin read as the house name)
             if got is not None:
                 found.append((key, e, got))
                 break
@@ -5779,7 +5980,10 @@ def _check_tree(where: str, tree: Any, inputs: frozenset = frozenset()) -> None:
     try:
         check_budget(tree, None)
     except (BudgetExceeded, TableRefusal) as exc:
-        raise _Refused(exc.guard, f"{where}: {exc}") from exc
+        detail = f"{where}: {exc}"
+        if exc.guard == LOOKBACK_GUARD:
+            detail += " " + lookback_repair()
+        raise _Refused(exc.guard, detail) from exc
     verdict = ast_lint.lint_repaint(tree)
     if verdict["mode"] == "repaints":
         raise _Refused("lint:repaint", f"{where}: {'; '.join(verdict['reasons'])}")
@@ -7993,6 +8197,7 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
         notes["member_names"] = [{"name": n, "rule": MEMBER_NAME_RULE} for n in member_names]
     return {"refusal": None, "request_text": request_text, "notes": notes,
             "advisory": advisory, "other_sym": other_sym, "discussed": discussed,
+            "terse_question": conversation_preflight.is_terse_question(message),
             "not_understood": not_understood, "unavailable": unavailable,
             "terms": understanding.get("terms") or [], "named": named, "own_words": own_words,
             "withheld": withheld_in(understanding.get("terms")),
@@ -8253,7 +8458,8 @@ def mend_unbuildable_choices(candidate: Any) -> Tuple[Any, List[Dict[str, str]]]
                 continue
             kept = []
             for c in q["choices"]:
-                markets = data_catalogue.unheld_markets(c) if isinstance(c, str) else []
+                markets = ((data_catalogue.unheld_markets(c) + data_catalogue.unreadable_indexes(c))   # (S150 re-sweep)
+                           if isinstance(c, str) else [])
                 if markets:
                     dropped += markets
                 else:
@@ -8737,6 +8943,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         # BEFORE `mend`: an operator named after a function is a schema error, and `mend` leaves those alone
         candidate, respelled = mend_operator_named_function(candidate)
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart)   # a daily read on a daily chart is the value
+        candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
         try:
             candidate, mended = mend(candidate, view)
         except _Refused as inlined:                # the inlined form is over its cap: answered by name, nothing built
@@ -8750,6 +8957,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_OPERATOR_FUNCTION]
         if unwrapped_daily:
             mended = list(mended) + [MEND_DAILY_READ_ON_DAYS]
+        if cut_assumptions:
+            mended = list(mended) + [MEND_ASSUMPTION_LENGTH]
         if unheld_choices:
             mended = list(mended) + [MEND_UNHELD_CHOICE]
         if mended:
@@ -8782,6 +8991,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = _with_door_notes(envelope, named_notes(envelope, view, named))
             envelope = _with_door_notes(envelope, own_words_notes(envelope, own_words))
             envelope = _with_door_notes(envelope, withheld_notes(envelope, withheld))
+            envelope = _with_door_notes(envelope, days_chart_notes(envelope, message, chart, unwrapped_daily))
+            envelope = _with_door_notes(envelope, current_read_notes(envelope))    # a current-only read shades no past (S184)
             envelope = _with_door_notes(envelope, lengths_read_notes(envelope, understood_turn.get("lengths_read"))
                                         + read_as_notes(envelope, understood_turn.get("read_as")))
             if envelope.get("disposition") == "change":

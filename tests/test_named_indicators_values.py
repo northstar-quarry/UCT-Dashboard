@@ -826,6 +826,14 @@ def iii_reference(bars):
     return [(2 * b["c"] - b["h"] - b["l"]) / (b["h"] - b["l"]) * b["v"] if b["h"] != b["l"] else NAN for b in bars]
 
 
+def iip_reference(bars, length=21):
+    """Bollinger's Intraday Intensity % (2026-12-01 re-sweep, S086): the N-bar sum of (2c - h - l) / (h - l) * v over the
+    N-bar sum of volume, times 100; a bar with no range counts 0 (its volume stays in the total)."""
+    ii = [0.0 if b["h"] == b["l"] else (2 * b["c"] - b["h"] - b["l"]) / (b["h"] - b["l"]) * b["v"] for b in bars]
+    top, bottom = rolling_sum(ii, length), rolling_sum(col(bars, "v"), length)
+    return [100.0 * t / v if ok(t) and ok(v) and v else NAN for t, v in zip(top, bottom)]
+
+
 def cog_reference(bars, length=10):
     """TradingView's pine_cog, as its loop reads: -sum(source[i] * (i + 1)) / sum(source), i = 0 .. length - 1."""
     c = col(bars, "c")
@@ -874,6 +882,7 @@ REFERENCES = {
     "least_squares_moving_average": {"lsma": lsma_reference},
     "center_of_gravity": {"cog": cog_reference},
     "intraday_intensity_index": {"iii": iii_reference},
+    "intraday_intensity_percent": {"iip": iip_reference},
     "ichimoku_cloud": {"conversion": ichimoku_conversion, "base": ichimoku_base, "span_a": ichimoku_span_a, "span_b": ichimoku_span_b},
     "double_exponential_moving_average": {"dema": dema},
     "triple_exponential_moving_average": {"tema": tema},
@@ -922,7 +931,7 @@ OTHER = {
     "pocket_pivot": {},                                   # its numbers are the detector's: none is a setting
     "true_range": {}, "williams_variable_accumulation_distribution": {}, "symmetrically_weighted_moving_average": {},
     "least_squares_moving_average": {"length": 14},
-    "intraday_intensity_index": {},
+    "intraday_intensity_index": {}, "intraday_intensity_percent": {"length": 14},
     "center_of_gravity": {"length": 7},
     "ichimoku_cloud": {"conversion": 7, "base": 22, "span_b": 44, "ahead": 26},     # 26: the published shift
     "double_exponential_moving_average": {"length": 21},
