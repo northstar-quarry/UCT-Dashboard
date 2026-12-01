@@ -28179,6 +28179,41 @@
     "BIOA",
     "SBLK"
    ]
+  },
+  {
+   "id": "cloud/46583714904-1/ACT-smooth-m9",
+   "at": "2026-12-01T05:37:16+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MDB",
+    "SCHL",
+    "NEU",
+    "TALO",
+    "CBIO",
+    "ORGO",
+    "AMD",
+    "GNL",
+    "NE",
+    "VMC",
+    "OYSE",
+    "AQST",
+    "KTB"
+   ],
+   "reused": [
+    "MDB",
+    "SCHL",
+    "NEU",
+    "TALO",
+    "CBIO",
+    "ORGO",
+    "AMD",
+    "GNL",
+    "NE",
+    "VMC",
+    "OYSE",
+    "AQST",
+    "KTB"
+   ]
   }
  ]
 }
