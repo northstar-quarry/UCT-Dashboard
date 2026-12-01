@@ -30148,6 +30148,28 @@
    "reused": [
     "SPY"
    ]
+  },
+  {
+   "id": "cloud/46729141331-1/ACT-lzo-tr-on",
+   "at": "2026-12-01T19:47:05+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SPY"
+   ],
+   "reused": [
+    "SPY"
+   ]
+  },
+  {
+   "id": "cloud/46729141331-1/ACT-lzo-tr-off",
+   "at": "2026-12-01T19:47:05+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SPY"
+   ],
+   "reused": [
+    "SPY"
+   ]
   }
  ]
 }
