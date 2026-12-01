@@ -29000,6 +29000,41 @@
     "BIIB",
     "SLDB"
    ]
+  },
+  {
+   "id": "cloud/46639925355-1/ACT-score-m9h-ab",
+   "at": "2026-12-01T11:52:26+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GLNG",
+    "GXO",
+    "BAX",
+    "TMTS",
+    "FCRS",
+    "SQM",
+    "SGP",
+    "FBP",
+    "APTV",
+    "NWS",
+    "EGP",
+    "EFSC",
+    "DAO"
+   ],
+   "reused": [
+    "GLNG",
+    "GXO",
+    "BAX",
+    "TMTS",
+    "FCRS",
+    "SQM",
+    "SGP",
+    "FBP",
+    "APTV",
+    "NWS",
+    "EGP",
+    "EFSC",
+    "DAO"
+   ]
   }
  ]
 }
