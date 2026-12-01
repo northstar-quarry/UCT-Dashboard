@@ -27969,6 +27969,41 @@
     "BKTI",
     "XPOF"
    ]
+  },
+  {
+   "id": "cloud/46569345292-1/ACT-smooth-m1",
+   "at": "2026-12-01T03:37:51+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CUZ",
+    "NTSK",
+    "SPB",
+    "ZGN",
+    "GLNG",
+    "VLRS",
+    "NTLA",
+    "UGP",
+    "BROS",
+    "PRM",
+    "PWP",
+    "BW",
+    "MSGS"
+   ],
+   "reused": [
+    "CUZ",
+    "NTSK",
+    "SPB",
+    "ZGN",
+    "GLNG",
+    "VLRS",
+    "NTLA",
+    "UGP",
+    "BROS",
+    "PRM",
+    "PWP",
+    "BW",
+    "MSGS"
+   ]
   }
  ]
 }
