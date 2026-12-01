@@ -27794,6 +27794,41 @@
     "AIP",
     "SAP"
    ]
+  },
+  {
+   "id": "cloud/46554456881-1/ACT-score-m1",
+   "at": "2026-12-01T01:40:07+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ELVR",
+    "SM",
+    "PCTY",
+    "OPTX",
+    "DXPE",
+    "PTCT",
+    "MAMA",
+    "RCL",
+    "VRRM",
+    "QS",
+    "CAVA",
+    "BBOT",
+    "ALL"
+   ],
+   "reused": [
+    "ELVR",
+    "SM",
+    "PCTY",
+    "OPTX",
+    "DXPE",
+    "PTCT",
+    "MAMA",
+    "RCL",
+    "VRRM",
+    "QS",
+    "CAVA",
+    "BBOT",
+    "ALL"
+   ]
   }
  ]
 }
