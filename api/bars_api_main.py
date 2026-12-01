@@ -259,6 +259,10 @@ async def _lifespan(app: FastAPI):
     # started below runs on the OTHER CPUs (`background_spawning`), so the C work in the jobs stays parallel.
     from api.services import bars_cpu_pin
     bars_cpu_pin.claim_serving(_DATA_DIR)
+    # The vendor's trade-condition rules (fix 4, 2026-11-30): this service classifies prints (halfday_gap, spike_repair)
+    # and never loaded the live table; one background GET per process, the recorded table until it lands.
+    from api.services import trade_conditions as _tc
+    _tc.start_background_load()
     # ⭐ SEVERAL PROCESSES (BARS_API_WORKERS > 1, capacity-500): one LEADER runs everything below, exactly as the
     # single process did; every other process is a FOLLOWER that only serves reads (api/services/bars_api_roles.py
     # says why each piece must stay single). Unset / 1 = "solo": the same work, in the same order, as before.
@@ -481,7 +485,11 @@ def _build_app() -> FastAPI:
                 "threads": threading.active_count(), "rss_mb": _rss_mb(),
                 "role": bars_api_roles.role(), "pid": os.getpid(), "workers": bars_api_roles.workers(),
                 "swap_refused": bars_api_roles.SWAP_REFUSALS[0], "cpu": _cpu_pin(),
-                "reloads": dict(bars_api_roles.RELOADS)}
+                "reloads": dict(bars_api_roles.RELOADS), "trade_rules": _trade_rules_source()}
+
+    def _trade_rules_source():
+        from api.services import trade_conditions
+        return trade_conditions.rules_source()
 
     def _warm_state():
         from api.services import bars_boot_warm
@@ -578,6 +586,30 @@ def _build_app() -> FastAPI:
         # whole coverage view and replaces a file, which would stall every request this process holds.
         await anyio.to_thread.run_sync(bars_api_roles.publish_view)
         return out
+
+    # ⭐ Every thread's Python stack (2026-12-01: the settle sat in a futex wait for 1.5 h and nothing could say on which
+    # lock). Read-only; service bearer; the LEADER's (a follower forwards it, unless ?local=1 asks for its own).
+    @app.get("/internal/threads-dump")
+    def bars_threads_dump(request: Request, cpu: float = 0.0, local: int = 0,
+                          _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles
+        if bars_api_roles.role() == "follower" and not local:
+            code, out = bars_api_roles.forward_to_leader("GET", f"/internal/threads-dump?{request.url.query}", b"",
+                                                         request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="text/plain")
+        from api import debug_dump_router
+        return Response(content=debug_dump_router.render_threads(cpu), media_type="text/plain")
+
+    # The settle's own stop (2026-12-01): the workers finish the series they hold and take no more; the pass then
+    # records itself stopped. Service bearer; the LEADER's.
+    @app.post("/internal/live-settle/stop")
+    def live_settle_stop(request: Request, _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles, bars_live_store
+        if bars_api_roles.role() == "follower":
+            code, out = bars_api_roles.forward_to_leader("POST", "/internal/live-settle/stop", b"",
+                                                         request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        return bars_live_store.settle_stop()
 
     @app.get("/internal/live-status")
     def live_bars_status(request: Request, _svc: dict = Depends(require_bars_service)):

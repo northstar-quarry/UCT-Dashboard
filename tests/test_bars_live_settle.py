@@ -289,3 +289,119 @@ def test_the_check_time_is_taken_per_ticker_just_before_its_fetch(env, monkeypat
     bls.settle_pass(_AFTER)                   # sorted: QQQ first, then SPY
     assert round(_row(sq, "SPY", "5", _ts(15, 45))[2], 6) == round(corrected[k]["h"], 6), (
         "the settle's SPY write carried the pass start's check and was dropped as older than the mid-pass seal")
+
+
+# ── 2026-12-01: a settle never holds running=true for ever (finally, a stop, a stale-run timeout) ─────────────────
+def test_the_running_flag_is_cleared_when_the_pass_raises(env, monkeypatch):
+    def _boom(now=None):
+        bls._settle.update(running=True, started_at=1.0, finished_at=None)
+        raise RuntimeError("the pass died")
+    monkeypatch.setattr(bls, "_settle_pass", _boom)
+    with pytest.raises(RuntimeError):
+        bls.settle_pass(_AFTER)
+    assert bls._settle["running"] is False and bls._settle["ended"] == "error" and bls._settle["finished_at"]
+
+
+def _blocking_settle(monkeypatch, release):
+    import threading
+    started = threading.Event()
+    started.calls = []
+
+    def _one(sym, tf, lo, hi, keep_got=None):
+        started.calls.append(sym)
+        started.set()
+        release.wait(10)
+        return 0, 0, 0, False, 0.0
+    monkeypatch.setattr(bls, "_settle_one", _one)
+    with bls._lock:
+        bls._covered5.update({"AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH"})
+    monkeypatch.setattr(bls, "SETTLE_WORKERS", 2)
+    return started
+
+
+def test_a_stop_ends_the_pass_after_the_series_in_hand(env, monkeypatch):
+    import threading
+    release = threading.Event()
+    started = _blocking_settle(monkeypatch, release)
+    out = {}
+    t = threading.Thread(target=lambda: out.update(c=bls.settle_pass(_AFTER)))
+    t.start()
+    assert started.wait(10)
+    assert bls.settle_stop()["stopping"] is True
+    release.set()
+    t.join(10)
+    assert bls._settle["running"] is False and bls._settle["ended"] == "stopped"
+    assert len(started.calls) <= 2                              # the workers took no series after the stop
+    assert bls._settle.get("done_ymd") is None                 # a stopped pass never marks the day done
+    assert bls.settle_stop()["stopping"] is False               # nothing left to stop
+
+
+def test_a_stuck_pass_times_out_instead_of_holding_running(env, monkeypatch):
+    import threading
+    import time as _t
+    release = threading.Event()                                 # never set: the workers stay blocked
+    _blocking_settle(monkeypatch, release)
+    monkeypatch.setattr(bls, "SETTLE_MAX_S", 0.3)
+    t0 = _t.monotonic()
+    bls.settle_pass(_AFTER)
+    assert _t.monotonic() - t0 < 5
+    assert bls._settle["running"] is False and bls._settle["ended"] == "timeout"
+    release.set()
+
+
+def test_bars_api_serves_the_leaders_thread_dump_and_a_settle_stop():
+    import inspect
+    from api import bars_api_main, debug_dump_router
+    src = inspect.getsource(bars_api_main)
+    assert '@app.get("/internal/threads-dump")' in src and '@app.post("/internal/live-settle/stop")' in src
+    assert "forward_to_leader(\"GET\", f\"/internal/threads-dump?" in src
+    text = debug_dump_router.render_threads(0)
+    assert text.startswith("process uptime:") and "threads:" in text
+
+
+
+# ── review of #3535: S1 the leader serves both routes, S2 a stop ends a STUCK pass, S3 a freed worker takes nothing ──
+def test_the_leaders_handler_serves_the_dump_and_the_stop(monkeypatch):
+    import http.server
+    import json as _json
+    import threading
+    import urllib.request
+    from api.services import bars_api_roles
+    monkeypatch.setattr(bars_api_roles, "leader_token", lambda: "tok")
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), bars_api_roles._LeaderHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        req = urllib.request.Request(base + "/internal/threads-dump?cpu=9", headers={"X-Bars-Leader-Token": "tok"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            text = r.read().decode()
+            assert r.status == 200 and r.headers["Content-Type"].startswith("text/plain")
+        assert "threads:" in text and "cpu window: 5.00s" in text           # the window clamped to 5 s
+        req = urllib.request.Request(base + "/internal/live-settle/stop", data=b"", method="POST",
+                                     headers={"X-Bars-Leader-Token": "tok"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            assert r.status == 200 and _json.loads(r.read())["stopping"] is False
+    finally:
+        srv.shutdown()
+
+
+def test_a_stop_ends_a_STUCK_pass_within_the_grace(env, monkeypatch):
+    import threading
+    import time as _t
+    release = threading.Event()                                 # never set before the stop: the workers stay stuck
+    started = _blocking_settle(monkeypatch, release)
+    monkeypatch.setattr(bls, "SETTLE_STOP_GRACE_S", 0.5)
+    out = {}
+    t = threading.Thread(target=lambda: out.update(c=bls.settle_pass(_AFTER)))
+    t.start()
+    assert started.wait(10)
+    t0 = _t.monotonic()
+    assert bls.settle_stop()["stopping"] is True
+    t.join(10)
+    assert not t.is_alive() and _t.monotonic() - t0 < 5
+    assert bls._settle["running"] is False and bls._settle["ended"] == "stopped"
+    # S3: the stuck workers free themselves after their pass ended: they take NOTHING more
+    taken = len(started.calls)
+    release.set()
+    _t.sleep(0.5)
+    assert len(started.calls) == taken

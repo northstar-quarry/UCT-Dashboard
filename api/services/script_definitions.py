@@ -6,9 +6,9 @@ well formed, its handle, its repaint stamp.
 
 * ⛔ ITS DATA IS THE FORMULA VOCABULARY ONLY (``compute.data``: ids of ``definition_conversation.formula_data_reads``),
   read point in time through the formula lane in the browser; any other id is refused here, before it is stored.
-* ⛔ ALERTS AND SCANS DO NOT RUN IT YET (no server sandbox): ``alert_user_series`` / the scan sweep key on
-  ``compute.kind == "ast"``, so a script document is never swept; the doors that bind one refuse it by name
-  (``SERVER_LANE_REFUSAL``).
+* ⭐⭐ ALERTS (2026-11-29) AND SCANS (2026-11-30) RUN IT on the server, in QuickJS, with the chart's own prelude
+  (``script_server_lane``; a scan's door is ``screener/scan_script.script_scan_spec``). A host without the binding refuses
+  it by name; ``SERVER_LANE_REFUSAL`` is the older sentence of that refusal.
 """
 from __future__ import annotations
 
@@ -64,10 +64,18 @@ def validate(definition: dict) -> None:
     if not isinstance(data, list) or not all(isinstance(d, str) for d in data):
         raise ValueError("compute.data: a list of UCT data read ids")
     from api.services import definition_conversation as dc
-    known = dc.formula_data_reads()
-    unknown = [d for d in data if d not in known]
+    unknown = [d for d in data if not dc.script_data_read_known(d)]
     if unknown:
         raise ValueError(f"compute.data: {', '.join(unknown[:5])} is not a UCT data read")
+    # ⭐⭐ (2026-11-30, gap #1) the other symbols / higher timeframes it declares: SHAPE only (`defSchema.js`'s twin);
+    # which ones can be read is refused by name where it is computed (`script_server_lane.read_refusal`)
+    for key in ("symbols", "timeframes"):
+        names = compute.get(key)
+        if names is None:
+            continue
+        if (not isinstance(names, list) or len(names) > 64
+                or not all(isinstance(n, str) and n.strip() and len(n) <= 16 for n in names)):
+            raise ValueError(f"compute.{key}: a list of names (at most 64, each at most 16 characters)")
     plots = definition.get("plots")
     if not isinstance(plots, list) or not plots or not all(isinstance(p, dict) and p.get("key") for p in plots):
         raise ValueError("plots: a JavaScript indicator declares at least one plot, each with its output key")

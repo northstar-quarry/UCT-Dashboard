@@ -156,6 +156,7 @@ from api.services import definition_record
 from api.services import pine_runtime_client
 from api.services import runtime_definitions
 from api.services.screener import scan_runtime
+from api.services.screener import scan_script
 from api.services import scan_definition
 from api.services.nyse_calendar import (
     NYSE_EARLY_CLOSES_YYYYMMDD,
@@ -1513,6 +1514,8 @@ def _scannable_handle(definition: Any) -> str:
     of ``scan_runtime.runtime_scan_spec``. Raises ``scan_definition.ScanRefused``."""
     if runtime_definitions.is_runtime(definition):
         return scan_runtime.runtime_scan_spec(definition)["def_hash"]
+    if scan_script.is_script(definition):
+        return scan_script.script_scan_spec(definition)["def_hash"]
     return scan_definition.assert_scannable(definition)["def_hash"]
 
 
@@ -1522,6 +1525,8 @@ def _result_handle(definition: Any) -> str:
     from api.services import user_definitions
     if runtime_definitions.is_runtime(definition):
         return scan_runtime.runtime_scan_spec(definition)["def_hash"]
+    if scan_script.is_script(definition):
+        return scan_script.script_scan_spec(definition)["def_hash"]
     return user_definitions.result_identity(definition)
 
 
@@ -2105,6 +2110,183 @@ def _runtime_client() -> "pine_runtime_client.PineRuntimeClient":
     return pine_runtime_client.client_from_env()
 
 
+# --------------------------------------------------------------------------- #
+# ⭐⭐ (2026-11-30) THE SCRIPT LANE: a JavaScript indicator as a scan
+# --------------------------------------------------------------------------- #
+class ScriptBudget:
+    """The wall budget the script documents of ONE run share (`scan_script.SWEEP_BUDGET_GUARD`). Created by the
+    caller that knows the run (`run_sweep`: the night's; `_evaluate_script` itself for a single run), read between
+    symbols, never inside one (a symbol's run is bounded by `script_server_lane.TIME_LIMIT_S`)."""
+
+    def __init__(self, seconds: float, clock: Any = time.monotonic) -> None:
+        self.seconds = float(seconds)
+        self._timer = clock
+        self._ends = clock() + self.seconds
+        #: symbols withheld under the budget across the run (the sweep's receipt counts them)
+        self.withheld = 0
+
+    def spent(self) -> bool:
+        return self._timer() >= self._ends
+
+
+#: the script lane's per-symbol bars: the alert lane's and the chart's window (`bars_window.HISTORY_WINDOW_BARS`,
+#: never a shorter one: a script's state and recursive averages run from its first bar, so a shorter window would
+#: answer a different number than the alert and the chart on the same symbol)
+SCRIPT_SCAN_BARS = HISTORY_WINDOW_BARS
+
+
+def _evaluate_script(definition: Any, tf: str, *, universe: Optional[Sequence[str]], as_of: Optional[Any],
+                     limits: Any, mode: str, tick: Optional[int],
+                     budget: Optional[ScriptBudget] = None) -> dict:
+    """``evaluate_one`` for a JavaScript indicator: the same envelope and the same four outcomes, each symbol's column
+    the ALERT LANE'S (`alert_user_series._make_script_value_fn`, the chart's prelude in QuickJS on the store's bars),
+    read on the run's own confirmed bar.
+
+    * ⛔ a symbol the script refuses (`script:runtime`, `script:deadline`, a read it cannot supply) is NOT COMPUTABLE
+      with the script's own guard in its detail: the script's answer on that symbol, counted in the receipt;
+    * ⛔ a symbol the BUDGET did not reach is WITHHELD under `script:sweep-budget`, named per symbol (listed up to the
+      envelope's cap, counted always), and a nightly run with any such symbol files NO receipt: it is ours, not the
+      script's, and a receipt would describe part of the universe as all of it. The document leads the next night;
+    * ⛔ the live cycle does not run a script (closed bars only), and a scan reads daily bars (`tf`)."""
+    from api.services import alert_user_series as aus
+    from api.services import script_server_lane as ssl
+    try:
+        spec = scan_script.script_scan_spec(definition)
+    except scan_definition.ScanRefused as exc:
+        raise ScanRunRefused("not-scannable", str(exc)) from exc
+    def_hash, plot = spec["def_hash"], spec["plot"]
+    tf_code = scan_store._normalise_tf(tf)
+    if tf_code != DEFAULT_TF:
+        raise ScanRunRefused("tf", _wrong_tf_reason(tf_code))
+    if mode == LIVE:
+        raise ScanRunRefused(
+            "cadence",
+            "a JavaScript indicator is evaluated on CLOSED daily bars by the nightly sweep and on demand; re-running "
+            "it every five minutes would return the nightly answer while implying new information arrived")
+    session = int(scan_store._normalise_as_of(as_of if as_of is not None else expected_session()))
+    if universe is None:
+        universe = snapshot_builder._load_universe()
+    universe = [str(x).strip().upper() for x in (universe or []) if str(x).strip()]
+    if not universe:
+        raise ScanRunRefused(
+            "no-universe",
+            "the sweep was handed no symbols. An empty universe produces an empty "
+            "hit list that is indistinguishable from a quiet market.")
+    kept, limit_withheld, limit_reason = _apply_limits(universe, limits)
+    if budget is None:
+        budget = ScriptBudget(scan_script.ON_DEMAND_BUDGET_S if mode == ON_DEMAND else scan_script.sweep_budget_s())
+    # the alert lane's own value function, built once per document (its declared reads are built here too)
+    fn = aus._make_script_value_fn(def_hash, plot, definition)
+
+    hits: list = []
+    hit_rows: list = []
+    unanswered: list = []
+    budget_listed: list = []
+    evaluated = answered = dropped = not_computable = budget_withheld = 0
+
+    def note(sym: str, reason: str, detail: Optional[str] = None) -> None:
+        if len(unanswered) < _DROPPED_LISTED_MAX:
+            unanswered.append({"ticker": sym, "reason": reason, **({"detail": detail} if detail else {})})
+
+    for sym in kept:
+        if budget.spent():
+            budget_withheld += 1
+            budget.withheld += 1
+            if len(budget_listed) < _DROPPED_LISTED_MAX:
+                budget_listed.append({"ticker": sym, "guard": scan_script.SWEEP_BUDGET_GUARD,
+                                      "sentence": "the JavaScript budget (%.0f s) ran out before this symbol"
+                                                  % budget.seconds})
+            continue
+        evaluated += 1
+        bars = _read_bars(sym, tf_code, SCRIPT_SCAN_BARS)
+        if not bars:
+            dropped += 1
+            note(sym, "no-bars")
+            continue
+        index = _last_confirmed_index(bars, session)
+        if index is None:
+            dropped += 1
+            note(sym, "stale-bars", f"newest bar {bars[-1].get('t')!r}")
+            continue
+        rows = list(bars[:index + 1])
+        try:
+            column = fn.column(rows, None, tf_code)
+        except ssl.ScriptRefused as exc:
+            not_computable += 1
+            note(sym, NOT_COMPUTABLE_REASON, f"{exc.guard}: {exc.sentence}"[:160])
+            continue
+        except AssertionError as exc:
+            not_computable += 1
+            note(sym, NOT_COMPUTABLE_REASON, f"{ssl.GUARD_RUN}: {exc}"[:160])
+            continue
+        value = column[-1] if column else None
+        odd = next((x for x in column if x is not None and x not in (0.0, 1.0)), None)
+        if odd is not None:
+            not_computable += 1
+            note(sym, NOT_COMPUTABLE_REASON, f"plot `{plot}` is not a 0/1 condition (it holds {odd!r})")
+            continue
+        if value is None:
+            not_computable += 1
+            note(sym, NOT_COMPUTABLE_REASON, f"plot `{plot}` is na on the as-of bar")
+            continue
+        answered += 1
+        if value == 1.0:
+            hits.append(sym)
+            hit_rows.append({"symbol": sym, "value": 1.0, "bar_time": rows[-1].get("t")})
+
+    withheld = limit_withheld + budget_withheld
+    _assert_coverage_closes(evaluated=evaluated, answered=answered, dropped=dropped,
+                            not_computable=not_computable, withheld=withheld, universe=len(universe))
+    line = (f"script scan {def_hash[:30]}: evaluated {evaluated} of {len(universe)} (answered {answered}, "
+            f"dropped {dropped}, not computable {not_computable})")
+    if budget_withheld:
+        line += (f"; WITHHELD {budget_withheld} ({scan_script.SWEEP_BUDGET_GUARD}: the JavaScript budget of "
+                 f"{budget.seconds:.0f} s ran out) -- a withheld symbol is not a non-hit")
+    persisted = False
+    if mode == NIGHTLY and not budget_withheld and not limit_withheld:
+        scan_store.record_hits(def_hash, tf_code, session, hits, values={r["symbol"]: r["value"] for r in hit_rows})
+        scan_store.record_coverage(
+            def_hash, tf_code, session, evaluated=evaluated, answered=answered, dropped=dropped,
+            not_computable=not_computable, dropped_symbols=unanswered[:_DROPPED_LISTED_MAX],
+            freshness=ast_freshness.UNKNOWN)
+        persisted = True
+    if budget_withheld:
+        log.warning("[scan] %s -- %s", line,
+                    "NO receipt filed; it leads the next night" if mode == NIGHTLY else "nothing is written in this mode")
+    guards = {scan_script.SWEEP_BUDGET_GUARD: budget_withheld} if budget_withheld else {}
+    return {
+        "def_hash": def_hash,
+        "rev": (definition.get("compute") or {}).get("rev"),
+        "tf": tf_code,
+        "as_of": session,
+        "freshness": ast_freshness.UNKNOWN,
+        "cadence": None,
+        "snapshot_date": None,
+        "hits": hits,
+        "evaluated": evaluated,
+        "answered": answered,
+        "dropped": dropped,
+        "stale_excluded": 0,
+        "not_computable": not_computable,
+        "withheld": withheld,
+        "withheld_reason": (limit_reason if limit_withheld else
+                            (scan_script.SWEEP_BUDGET_GUARD if budget_withheld else None)),
+        "script_withheld": budget_withheld,
+        "script_withheld_guards": guards,
+        "script_withheld_symbols": budget_listed,
+        "coverage_line": line,
+        "dropped_symbols": unanswered,
+        "dropped_listed": len(unanswered),
+        "truncated": len(unanswered) < (dropped + not_computable),
+        "recorded": 0,
+        "record_refused": 0,
+        "hit_rows": hit_rows,
+        "mode": mode,
+        "tick": tick,
+        "persisted": persisted,
+    }
+
+
 def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
                  universe: Optional[Sequence[str]] = None,
                  as_of: Optional[Any] = None,
@@ -2112,7 +2294,8 @@ def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
                  mode: str = NIGHTLY,
                  snapshot: Optional[Mapping[str, Any]] = None,
                  tick: Optional[int] = None,
-                 prev_session: Optional[int] = None) -> dict:
+                 prev_session: Optional[int] = None,
+                 script_budget: Optional["ScriptBudget"] = None) -> dict:
     """Run one scan definition over the universe and STATE ITS OWN COVERAGE.
 
     Returns::
@@ -2184,6 +2367,10 @@ def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
         # W5-T14: a stored runtime document is evaluated by the service.
         return _evaluate_runtime(definition, tf, universe=universe, as_of=as_of,
                                  limits=limits, mode=mode, tick=tick)
+    if scan_script.is_script(definition):
+        # ⭐⭐ (2026-11-30) a JavaScript indicator: the alert lane's own script column per symbol, under a wall budget
+        return _evaluate_script(definition, tf, universe=universe, as_of=as_of, limits=limits, mode=mode,
+                                tick=tick, budget=script_budget)
 
     try:
         spec = scan_definition.assert_scannable(definition)
@@ -2328,9 +2515,16 @@ def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
     # ⛔ AND THE TICKERS ARE THE ONES THE TREE NAMES, not the whole declared list.
     # A definition that names no benchmark loads none, so this costs a scan that
     # does not use `sym` exactly nothing.
-    symbol_series = {}
+    market_series = {}
     short_benchmarks = []
+    # ⭐⭐ (2026-11-30) THE PER-SYMBOL DATA READS (a company's filing figures, its sector / industry / theme record):
+    # placed on EACH symbol's own bars inside the loop below, from what UCT already holds (`ast_data_supply.SweepSupply`);
+    # a symbol whose figures are not held is that row's named refusal, counted in `data_reads`.
+    from api.services import ast_data_supply as _fds
+    per_symbol = _fds.SweepSupply(ast_interpret.symbols_named(tree))
     for ticker in sorted(ast_interpret.symbols_named(tree)):
+        if str(ticker).strip().upper() in per_symbol.tickers:
+            continue
         if str(ticker) in ast_interpret._formula_data_reads():
             # ⭐⭐ E106 Unit 8 -- a UCT data read (breadth, Market Indicators): ONE series for the whole market, placed
             # by the server's twin of the chart's supply (`ast_data_supply`), keyed as the store keys a day and
@@ -2341,10 +2535,10 @@ def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
             if series is None:
                 series = ast_data_supply.DataSeries()
                 short_benchmarks.append("%s (%s)" % (ticker, (refused.get(str(ticker).upper()) or ("", "not in hand"))[1]))
-            symbol_series[ticker] = series
+            market_series[ticker] = series
             continue
         series = _read_bars(ticker, tf_code, want)
-        symbol_series[ticker] = series
+        market_series[ticker] = series
         # ⚠️ A BENCHMARK WITH TOO LITTLE HISTORY IS NAMED, NOT SILENTLY EMPTY.
         # Measured 2026-08-27, the local store held SPY/QQQ/IWM/DIA three sessions
         # staler than the sector SPDRs beside them, so this is not hypothetical:
@@ -2454,6 +2648,17 @@ def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
                 _unanswered(sym, "stale-bars", detail=f"newest bar {newest!r}")
                 dropped += 1
                 continue
+
+            symbol_series = market_series
+            if per_symbol:
+                # ⭐⭐ (2026-11-30) placed on THESE bars by the alert lane's own functions; one read not in hand and the
+                # row is NOT COMPUTABLE by its code, never evaluated with a hole read as a number
+                got, why = per_symbol.for_symbol(sym, bars)
+                if why is not None:
+                    _unanswered(sym, NOT_COMPUTABLE_REASON, detail=f"{why[0]}: {why[1]}"[:400])
+                    not_computable += 1
+                    continue
+                symbol_series = {**market_series, **got}
 
             # ⭐ THE ORDER IS DELIBERATE: THE SPECIFIC ANSWER FIRST. A tree can
             # fail BOTH questions below -- a `vwap()` tree on a symbol holding
@@ -2673,6 +2878,7 @@ def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
     _assert_coverage_closes(evaluated=evaluated, answered=answered,
                             dropped=dropped, not_computable=not_computable,
                             withheld=withheld, universe=len(universe))
+    per_symbol.close()
 
     truncated = len(unanswered) < (dropped + not_computable)
 
@@ -2748,6 +2954,9 @@ def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
         "mode": mode,
         "tick": tick,
         "persisted": persisted,
+        # ⭐⭐ (2026-11-30) the per-symbol data reads' account (`SweepSupply.summary`): every row they could not serve
+        # is in `not_computable` with its code, and counted here by code, with the first sentence of each
+        **({"data_reads": per_symbol.summary()} if per_symbol else {}),
     }
 
 
@@ -2872,11 +3081,19 @@ def _without_known_refusals(definitions: Sequence[Any], tf_code: str) -> list:
     return kept
 
 
+#: `_sweep_tier`'s three tiers, in sweep order
+TREE_TIER, RUNTIME_TIER, SCRIPT_TIER = 0, 1, 2
+
+
 def _sweep_tier(item: tuple) -> int:
     """The FIRST key of the sweep's order: ``0`` for a member's tree definition, ``1``
     for a runtime document (`runtime_definitions.is_runtime`, the one authority on the
-    kind). See `_resume_order`: runtime documents never go ahead of trees."""
-    return 1 if runtime_definitions.is_runtime(item[1]) else 0
+    kind), ``2`` for a JavaScript indicator (`scan_script.is_script`). See `_resume_order`:
+    runtime documents never go ahead of trees, and (2026-11-30) a script document, which
+    costs minutes of this pod's own compute under its own budget, never goes ahead of either."""
+    if runtime_definitions.is_runtime(item[1]):
+        return RUNTIME_TIER
+    return SCRIPT_TIER if scan_script.is_script(item[1]) else TREE_TIER
 
 
 def _resolve_entries(definitions: Sequence[Any], on_refused: Any = None) -> tuple:
@@ -2978,9 +3195,9 @@ def _sweep_entries(entries: Sequence[tuple], *, evaluate: Any, stop_reason: Any,
         if stopped:
             unswept = [h for h, _ in entries[position:]]
             break
-        if evaluate_group is not None and _sweep_tier(entries[position]):
+        if evaluate_group is not None and _sweep_tier(entries[position]) == RUNTIME_TIER:
             end = position
-            while end < n and _sweep_tier(entries[end]):
+            while end < n and _sweep_tier(entries[end]) == RUNTIME_TIER:
                 end += 1
             group = entries[position:end]
             outcomes, stopped = evaluate_group([d for _, d in group], stop_reason)
@@ -3094,6 +3311,8 @@ def run_sweep(definitions: Sequence[Any], tf: str = DEFAULT_TF, *,
 
     # ⭐ PHASE 2 -- SWEEP UNDER THE CLOCK.
     totals = {"hits": 0, "recorded": 0, "stale_excluded": 0}
+    # ⭐⭐ (2026-11-30) the night's JavaScript budget, shared by every script document of this run
+    script_budget = ScriptBudget(scan_script.sweep_budget_s())
 
     def _tally(out) -> None:
         totals["hits"] += len(out["hits"])
@@ -3109,7 +3328,7 @@ def run_sweep(definitions: Sequence[Any], tf: str = DEFAULT_TF, *,
             # ⭐ THE SWEEP'S OWN INSTANT, so `evaluate_one` never reads a clock
             # and the bar-close tri-state is DERIVED rather than assumed. Without
             # it every CLOCK_REALTIME column in every nightly scan blanks.
-            tick=int(started.timestamp())),
+            tick=int(started.timestamp()), script_budget=script_budget),
         # ⭐ the runtime documents, as ONE group: each symbol's bars read and encoded once
         evaluate_group=lambda definitions, stop: _evaluate_runtime_group(
             definitions, tf, universe=universe, as_of=session, limits=None, mode=NIGHTLY,
@@ -3136,6 +3355,10 @@ def run_sweep(definitions: Sequence[Any], tf: str = DEFAULT_TF, *,
              session, len(definitions), len(seen), swept, refused, duplicate,
              len(unswept), stopped_early, hit_rows, recorded,
              totals["stale_excluded"], elapsed, deadline.isoformat())
+    if script_budget.withheld:
+        log.warning("[scan] %s x%d: the night's JavaScript budget (%.0f s) ran out; those symbols are WITHHELD by "
+                    "name (no receipt filed for their documents, which lead the next night)",
+                    scan_script.SWEEP_BUDGET_GUARD, script_budget.withheld, script_budget.seconds)
     if stopped_early:
         log.warning(
             "[scan] sweep STOPPED EARLY on its wall-clock budget (%s): %s of %s "
@@ -3157,6 +3380,9 @@ def run_sweep(definitions: Sequence[Any], tf: str = DEFAULT_TF, *,
             "unswept_listed": len(unswept[:_DROPPED_LISTED_MAX]),
             "unswept_reason": UNSWEPT_REASON if stopped_early else None,
             "stopped_early": stopped_early,
+            # ⭐⭐ (2026-11-30) symbols the night's JavaScript budget did not reach, named in each document's envelope
+            "script_budget_withheld": script_budget.withheld,
+            "script_budget_s": script_budget.seconds,
             "deadline": deadline.isoformat(),
             "elapsed_seconds": elapsed}
 
@@ -3606,6 +3832,10 @@ def definitions_to_sweep() -> list:
                     not_admitted[refused[0]] = not_admitted.get(refused[0], 0) + 1
                     continue
                 definition = scan_runtime.runtime_scan_doc(row)
+            elif scan_script.is_script(definition):
+                # ⭐⭐ (2026-11-30) a JavaScript indicator is handed on; `script_scan_spec` refuses it BY NAME at
+                # resolution (counted `refused`, remembered) when it is not scannable, as a tree's door does
+                pass
             elif not isinstance(compute, dict) or compute.get("kind") != scan_definition.AST_KIND:
                 continue
             # ⭐⭐ DEDUPED BY MATHS **AND SEMANTICS** (owner decision A). The row's

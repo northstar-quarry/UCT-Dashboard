@@ -99,7 +99,8 @@ describe('train e96: a knob script with a daily read is bound first, then routed
     const code = stripComments(fs.readFileSync(path.resolve(__dirname, '../binder.js'), 'utf8'))
     const calls = code.match(/dailyReadSupplyFor\([^)]*\)/g) || []
     expect(calls.length, 'the binder asks the supply once').toBe(1)
-    expect(calls[0]).toBe('dailyReadSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {})')
+    // E107 (2026-11-30) added a sixth argument (the UCT data its daily reads name); the inputs stay the fifth
+    expect(calls[0], 'the supply is asked with the instance inputs: inst.inputs || {}').toMatch(/^dailyReadSupplyFor\(def, frameMap, ctx\.sym, ctx\.tf, inst\.inputs \|\| \{\}[,)]/)
     expect(code).toMatch(/registry\.computeFor\(def, calcBars, inst\.inputs,/)
   })
 

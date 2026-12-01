@@ -392,7 +392,7 @@ function computeBase(snapshot, view, tf, vtid) {
 
 /**
  * snapshot → series. `view`: { tf, showExtended, heikinAshi, replayIndex (null = off),
- * replayCutoff ('YYYY-MM-DD' | null), sessionCandle ({curTime, extAgg, extPrice} | null —
+ * replayCutoff ('YYYY-MM-DD' | null), sessionCandle ({curTime, extAgg, extPrice, session} | null —
  * pass only when StockChart's sessionCandleActive && sessionExtReady hold) }.
  */
 export function toSeries(snapshot, view = {}) {

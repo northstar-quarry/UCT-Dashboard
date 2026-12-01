@@ -159,23 +159,30 @@ def _reads_formula_data(tree: Any) -> bool:
 
 def formula_data_sweep_refusal(tree: Any) -> Optional[str]:
     """⭐⭐ E106 Unit 8 -- the sentence for the first UCT data read in ``tree`` a sweep cannot read, or None. A sweep
-    reads UCT's own series (breadth, regime, sentiment, the Market Indicators library: one series for the whole market,
-    placed by ``ast_data_supply`` exactly as the chart places it); a company's figures, a symbol's options or short
-    documents, earnings, dividends and splits stay refused by name (``ast_data_supply.lane_refusal``)."""
+    reads UCT's own series (breadth, regime, sentiment, the Market Indicators library, UCT's volume breadth: one series
+    for the whole market, placed by ``ast_data_supply`` exactly as the chart places it) and, ⭐⭐ (2026-11-30), per
+    symbol, a company's filing figures and its sector / industry / theme record, from what UCT already holds
+    (``ast_data_supply.SweepSupply``); a symbol's options or short documents, earnings, dividends and splits, a
+    member's private series, and a formula mixing a UCT series with a financial document stay refused by name
+    (``ast_data_supply.sweep_refusal``)."""
     from api.services import ast_data_supply
-    data = ast_interpret._formula_data_reads()
+    why = ast_data_supply.sweep_refusal(_sym_values(tree))
+    return why[1] if why else None
+
+
+def _sym_values(tree: Any) -> list:
+    """Every ``sym`` node's ticker in ``tree``, in walk order. Iterative."""
+    out: list = []
     stack = [tree]
     while stack:
         node = stack.pop()
         if isinstance(node, dict):
-            if node.get("type") == "sym" and str(node.get("value")) in data:
-                why = ast_data_supply.lane_refusal(node.get("value"), "D", sweep=True)
-                if why:
-                    return why[1]
+            if node.get("type") == "sym" and node.get("value") is not None:
+                out.append(str(node.get("value")))
             stack.extend(v for v in node.values() if isinstance(v, (dict, list)))
         elif isinstance(node, list):
             stack.extend(node)
-    return None
+    return out
 
 
 def _reads_intraday_timeframe(tree: Any) -> bool:
@@ -563,6 +570,13 @@ def assert_scannable(definition: Any) -> dict:
                 document) a value that depends on the absolute ``bar_index``.
     """
     compute = _compute_of(definition)
+    from api.services import script_definitions
+    if script_definitions.is_script(definition):
+        # ⭐⭐ (2026-11-30) A JAVASCRIPT INDICATOR IS SCANNABLE: one plot, evaluated per symbol by the alert lane's own
+        # script column (`scan_evaluator._evaluate_script`); its door is `scan_script.script_scan_spec`, the same
+        # `{def_hash, yields, scalars}` (+ `plot`), refusing by the same closed gates.
+        from api.services.screener import scan_script
+        return scan_script.script_scan_spec(definition)
     if compute.get("kind") != AST_KIND:
         raise ScanRefused(
             "kind",

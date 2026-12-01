@@ -27,7 +27,9 @@ from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by 
 ROOT = Path(__file__).resolve().parents[1]
 I2 = {"UCT_US10Y_YIELD", "UCT_US2Y_YIELD", "UCT_US10Y2Y_SPREAD", "UCT_FED_FUNDS_RATE", "UCT_CPI_YOY",
       "UCT_UNEMPLOYMENT_RATE", "UCT_INITIAL_CLAIMS"}
-OWN = {"MY:OWN_ENTRIES", "MY:OWN_EXITS", "MY:OWN_SHARES", "MY:OWN_ALERTS", "MY:OWN_AVG_R", "MY:OWN_AVG_R_<SETUP>"}
+OWN = {"MY:OWN_ENTRIES", "MY:OWN_EXITS", "MY:OWN_SHARES", "MY:OWN_ALERTS", "MY:OWN_AVG_R", "MY:OWN_AVG_R_<SETUP>",
+       # ⭐ (2026-11-30, gap #8) the member's own watchlist breadth
+       "MY:OWN_WL_A20", "MY:OWN_WL_A50", "MY:OWN_WL_A200", "MY:OWN_WL_A50_<LIST>"}
 DAILY = {"sym": "AAPL", "tf": "D"}
 
 
@@ -84,12 +86,13 @@ def test_a_new_economic_field_reaches_the_prompt_with_no_edit_to_it(monkeypatch)
     assert "UCT_PPI_YOY" in script_conversation.formula_only_data_line()
 
 
-def test_the_js_lane_is_handed_the_macro_series_and_told_own_data_is_a_formulas():
+def test_the_js_lane_is_handed_the_macro_series_and_the_own_data_with_its_limits():
+    # (2026-12-01) the member's own series are read with bar.data on their own chart, under the catalog's limits
     from api.services import script_js_conversation as js
     text = js._request_text("plot something", DAILY)
     for r in dc.macro_data_reads():
         assert r["ticker"] in text
-    assert "MY:OWN_ENTRIES" in text and "never inside a script" in text
+    assert "MY:OWN_ENTRIES" in text and dc.own_data_turn_notes()["own_data_limits"] in text
 
 
 def test_a_real_turn_hands_the_assistant_both_lists(conv, clean_env, model):

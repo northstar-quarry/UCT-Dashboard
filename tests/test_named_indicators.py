@@ -214,7 +214,10 @@ def test_what_the_library_claims_about_tradingview_is_what_was_graded():
                 "least_squares_moving_average", "center_of_gravity", "intraday_intensity_index")
     for graded in BUILTIN4:
         assert ni.tiers(ENTRIES[graded])[2] and "equal to TradingView" in ni.member_sentence(ENTRIES[graded], ni.defaults(ENTRIES[graded])), graded
-    assert sum(1 for g in grade.values() if g is None) == 7 and len(grade) == 38 + len(BUILTIN4)
+    # (2026-11-30) the Schaff Trend Cycle: not a TradingView built-in, no capture; it claims nothing about TradingView
+    assert grade["schaff_trend_cycle"] is None and "TradingView" not in ni.member_sentence(
+        ENTRIES["schaff_trend_cycle"], ni.defaults(ENTRIES["schaff_trend_cycle"]))
+    assert sum(1 for g in grade.values() if g is None) == 8 and len(grade) == 39 + len(BUILTIN4)
     assert not ni.tiers(ENTRIES["mcginley_dynamic"])[2] and "TradingView" not in ni.member_sentence(ENTRIES["mcginley_dynamic"], {})
     assert ni.tiers(ENTRIES["connors_rsi"])[2] and ni.tiers(ENTRIES["vortex_indicator"])[2]
 

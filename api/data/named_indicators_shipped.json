@@ -99,6 +99,9 @@
   "price_volume_trend": {
    "1": "sha256:63416f369155d19169a378b6d342551a12a20dd31a14520604cb0c2b64d94edb"
   },
+  "schaff_trend_cycle": {
+   "1": "sha256:35a2fe74410b0dc568350570b2a58190544620a6062a0d75e4a88d0dc27add9b"
+  },
   "squeeze_momentum": {
    "1": "sha256:bcbe0ed27cb47a7a75aac0ce6b172e1e158dc8bdc1a6619db3780edde9e7f911"
   },

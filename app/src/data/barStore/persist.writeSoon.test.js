@@ -158,7 +158,7 @@ describe("a warm answer's write waits for the debounce and idle", () => {
     ]
     const records = () => {
       const out = {}
-      for (const [key, rec] of fakeDb._rows()) if (key.startsWith('EQL_')) out[key] = { bars: rec.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]), lastT: rec.lastT }
+      for (const [key, rec] of fakeDb._records()) if (key.startsWith('EQL_')) out[key] = { bars: rec.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]), lastT: rec.lastT }
       return out
     }
     // today's path: written at each answer
@@ -186,10 +186,10 @@ describe("a warm answer's write waits for the debounce and idle", () => {
       [(reg) => reg.dispatch(k, { type: ACTION.REST_DELTA, key: k, payload: { ticker: 'EQL', tf: '5', bars: ALL.slice(-1), since: ALL[ALL.length - 2].t } }), true],
       [(reg) => reg.dispatch(k, { type: ACTION.SCROLL_BACK, key: k, payload: { bars: ALL.slice(0, -3999) } }), false],
     ]
-    const tailRec = () => [...fakeDb._rows()].find(([key]) => key === 'EQL_5')?.[1]?.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v])
+    const tailRec = () => [...fakeDb._records()].find(([key]) => key === 'EQL_5')?.[1]?.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v])
     const readBack = () => {
       const byT = new Map()
-      for (const [key, rec] of fakeDb._rows()) if (key.startsWith('EQL_')) for (const b of rec.bars) byT.set(b.t, [b.t, b.o, b.h, b.l, b.c, b.v])
+      for (const [key, rec] of fakeDb._records()) if (key.startsWith('EQL_')) for (const b of rec.bars) byT.set(b.t, [b.t, b.o, b.h, b.l, b.c, b.v])
       return [...byT.values()].sort((a, b) => a[0] - b[0])
     }
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW)

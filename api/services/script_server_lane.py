@@ -5,9 +5,23 @@ A JavaScript indicator (``compute.kind == "script"``) computed for alerts and sc
 binding (the same engine family the chart's wasm build is), so one source answers on both hosts.
 
 * ⛔ The same limits as the chart: a time limit and a memory ceiling; a script past either is refused by name.
-* ⛔ ITS DATA READS ARE NOT SERVED HERE (``compute.data``): the formula lane's server evaluators refuse data reads where
-  they are computed, and a script reading one is refused the same way, by name, never run on empty data.
+* ⭐⭐ (2026-12-01) ITS UCT DATA READS (``compute.data``, ``bar.data(id)``) ARE SERVED, AS THE FORMULA LANE'S: each id is
+  ONE ordinary formula tree, ``sym(<id>, close)``, computed by the caller (``alert_user_series._make_value_fn``, the
+  server's data supply placing it point in time on the alert's own bars) and handed to the run as ``IN.data``; a read
+  that lane refuses refuses the script by its own gate. ⛔ The member's own series (``MY:OWN_*``) are private and never
+  read by alerts, scans or backtests: refused here by name (``GUARD_OWN_DATA``), never run on empty data.
 * ⛔ A host without the binding refuses every script document by name (``available``), never computes it another way.
+* ⭐⭐ (2026-11-30, gap #1) ITS OTHER SYMBOLS AND HIGHER TIMEFRAMES (``compute.symbols`` / ``compute.timeframes``) ARE
+  SERVED, AS THE FORMULA LANE'S. The declaration is refused whole by name first (``read_refusal``: the shared
+  other-symbol guard ``alert_user_series.cross_symbol_refusal`` and the timeframes of ``crossContext.json``); each read
+  the script asks for is ONE ordinary formula tree (``read_tree``: ``sym('SPY', close)``, ``tf(close, 'W')``,
+  ``sym('XLK', tf(close, 'W'))``), the chart's own (``jsLane/scriptReads.js::readTree``), computed by the caller's
+  reader (``alert_user_series._make_value_fn`` on the store's bars) and handed to the sandbox through ``__uctHostRead``.
+* ⭐⭐ (2026-11-30, gap #2) ITS DRAWINGS ARE THE CHART'S ONLY. A colour by bar, a fill's colour, a background and a
+  candle's colour are NUMBERS in the run's columns (the packed colour word the chart paints), so an alert reads them
+  like any value. Labels, boxes, lines and tables are never a column: ``run`` returns them apart (``drawings``), with
+  ``DRAWINGS_NOTE``, and nothing an alert reads is built from them. The run gets the same caps as the chart's
+  (``drawingBounds.json``) and every drawing refusal by the same name (``UCT-REFUSED[<guard>]``).
 """
 from __future__ import annotations
 
@@ -19,14 +33,25 @@ from typing import Any, Dict, List, Mapping, Optional
 
 PRELUDE_PATH = (pathlib.Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine"
                 / "jsLane" / "prelude.js")
+#: ⭐⭐ (gap #2) the drawing caps, the chart's own file (``jsSandbox.js::DRAWING_CAPS`` reads it too)
+DRAWING_BOUNDS_PATH = PRELUDE_PATH.parent / "drawingBounds.json"
+#: what an alert or a scan says of a script's drawings: they are on the chart, never a value
+DRAWINGS_NOTE = ("its labels, boxes, lines and tables are drawn on the chart only; alerts and scans read the script's "
+                 "numbers (its lines, and its colours as numbers), never its drawings")
 TIME_LIMIT_S = 2
 MEMORY_BYTES = 64 * 1024 * 1024
 MAX_BARS = 5000
 
 GUARD_UNAVAILABLE = "script:server-unavailable"
 GUARD_DATA = "script:server-data"
+#: ⭐⭐ (2026-12-01) a script reading the member's own series (``member_own_data.REFUSALS``' code): never on the server
+GUARD_OWN_DATA = "own-data:private"
 GUARD_RUN = "script:runtime"
 GUARD_DEADLINE = "script:deadline"
+#: a declared timeframe outside ``crossContext.json::scriptTimeframes`` (``scriptReads.js::SCRIPT_TIMEFRAME_GUARD``)
+GUARD_TIMEFRAME = "script:timeframe"
+#: the source declares a symbol or timeframe the stored document does not supply (``SCRIPT_READS_UNDECLARED_GUARD``)
+GUARD_READS_UNDECLARED = "script:reads-undeclared"
 
 
 class ScriptRefused(Exception):
@@ -53,46 +78,236 @@ def prelude() -> str:
     return text[start:end]
 
 
+@functools.lru_cache(maxsize=1)
+def drawing_caps() -> Dict[str, int]:
+    """``{maxDrawings, maxTableCells, maxTextChars}`` (``drawingBounds.json``), handed to every run as ``IN.caps``."""
+    bounds = json.loads(DRAWING_BOUNDS_PATH.read_text(encoding="utf-8"))
+    return {k: int(bounds[k]) for k in ("maxDrawings", "maxTableCells", "maxTextChars")}
+
+
+def prelude_refusal(message: str) -> Optional[tuple]:
+    """``(guard, sentence)`` of a refusal the prelude raised by name (``UCT-REFUSED[<guard>] <sentence>``), or None."""
+    at = message.find("UCT-REFUSED[")
+    end = message.find("] ", at) if at >= 0 else -1
+    if at < 0 or end < 0:
+        return None
+    return message[at + 12:end], message[end + 2:].strip()
+
+
+def _cross_context() -> Mapping[str, Any]:
+    from api.services import conversation_preflight
+    return conversation_preflight.cross_context()
+
+
+def _names(v: Any) -> List[str]:
+    out: List[str] = []
+    for x in v if isinstance(v, list) else []:
+        if isinstance(x, str) and x.strip() and x.strip().upper() not in out:
+            out.append(x.strip().upper())
+    return out
+
+
+def script_reads(definition: Mapping[str, Any]) -> tuple:
+    """``(symbols, timeframes)`` the document declares, upper-cased, without repeats (``scriptReads.js::scriptReadsOf``)."""
+    compute = definition.get("compute") or {}
+    return _names(compute.get("symbols")), _names(compute.get("timeframes"))
+
+
+def read_key(sym: str, tf: str, field: str) -> str:
+    return f"{sym or ''}|{tf or ''}|{field}"
+
+
+def read_plan(symbols: List[str], timeframes: List[str]) -> List[tuple]:
+    """Every ``(key, sym, tf, field)`` a declaration supplies (``scriptReads.js::scriptReadPlan``, the same order)."""
+    fields = list(_cross_context()["scriptReadFields"])
+    out: List[tuple] = []
+
+    def add(sym: str, tf: str) -> None:
+        for field in fields:
+            out.append((read_key(sym, tf, field), sym, tf, field))
+    for sym in symbols:
+        add(sym, "")
+        for tf in timeframes:
+            add(sym, tf)
+    for tf in timeframes:
+        add("", tf)
+    return out
+
+
+def read_tree(sym: str, tf: str, field: str) -> Dict[str, Any]:
+    """One read as the formula lane's tree (``scriptReads.js::readTree``): ``sym`` outside ``tf``, except a daily read
+    (``D``), which holds the other symbol (``tf(sym('SPY', close), 'D')``, the formula lane's own placement)."""
+    node: Dict[str, Any] = {"type": "series", "name": field}
+    if tf == "D":
+        if sym:
+            node = {"type": "sym", "value": sym, "args": [node]}
+        return {"type": "tf", "value": tf, "args": [node]}
+    if tf:
+        node = {"type": "tf", "value": tf, "args": [node]}
+    if sym:
+        node = {"type": "sym", "value": sym, "args": [node]}
+    return node
+
+
+def read_refusal(definition: Mapping[str, Any]) -> Optional[ScriptRefused]:
+    """Why the declared reads cannot be supplied at all, by the shared guard's name, or None."""
+    symbols, timeframes = script_reads(definition)
+    if symbols:
+        from api.services import alert_user_series as aus
+        code = aus.cross_symbol_refusal(symbols)
+        if code == aus.OTHER_SYMBOL_FAN_OUT:
+            return ScriptRefused(code, "it reads %d other symbols (%s); one indicator may read at most %d"
+                                 % (len({aus.store_ticker(t) for t in symbols}), ", ".join(sorted(symbols)),
+                                    int(_cross_context()["maxOtherSymbols"])))
+        if code is not None:
+            return ScriptRefused(code, "it declares %s, a spelling the bar store cannot hold or that also names a "
+                                 "market index" % ", ".join(symbols))
+    allowed = list(_cross_context()["scriptTimeframes"])
+    bad = [t for t in timeframes if t not in allowed]
+    if bad:
+        return ScriptRefused(GUARD_TIMEFRAME, "it declares the timeframe %s; a JavaScript indicator reads %s"
+                             % (", ".join(bad), " or ".join(allowed)))
+    return None
+
+
 def refusal_of(definition: Mapping[str, Any]) -> Optional[ScriptRefused]:
     """Why a server lane cannot run this script document, or None."""
     if not available():
         return ScriptRefused(GUARD_UNAVAILABLE, "this server cannot run a JavaScript indicator")
-    data = (definition.get("compute") or {}).get("data") or []
-    if data:
-        return ScriptRefused(GUARD_DATA, "it reads UCT data (" + ", ".join(map(str, data[:3])) + "), which alerts and "
-                             "scans do not compute yet; it still draws on the chart")
+    why = read_refusal(definition)
+    if why is not None:
+        return why
+    from api.services import member_own_data
+    own = [str(d) for d in (definition.get("compute") or {}).get("data") or [] if member_own_data.is_door_ticker(d)]
+    if own:
+        return ScriptRefused(GUARD_OWN_DATA, f"it {member_own_data.REFUSALS[GUARD_OWN_DATA]} (" + ", ".join(own[:3])
+                             + "), which is private: never read by alerts, scans or backtests; it still draws on your "
+                             "own chart")
     return None
 
 
-def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-    """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]}}``.
-    Raises ``ScriptRefused`` by name."""
+#: ⭐⭐ (gap #1) how many runs a script may take to name the reads it asks for (``run``): each round supplies what the
+#: previous one asked; past it every declared read is supplied at once for the last run
+MAX_READ_ROUNDS = 3
+#: the reader a round installs in the sandbox, over the reads already computed (no call into Python: the binding refuses
+#: a host call while a time limit is set). A key it does not hold is recorded in ``__uctNeed`` and answered with nothing.
+_ROUND_READER = ("var __uctNeed = []; var __uctData = %s; "
+                 "function __uctHostRead(k) { k = String(k); "
+                 "if (Object.prototype.hasOwnProperty.call(__uctData, k)) return JSON.stringify(__uctData[k]); "
+                 "__uctNeed.push(k); return '{}'; }")
+
+
+def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
+        reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
+    "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
+    ``reads`` (gap #1): ``{"symbols", "timeframes", "read": key -> {"v": [...]} | {"guard", "message"}}``, the declared
+    reads this run supplies and the reader of one (``read_key``). The ``quickjs`` binding cannot call into Python while a
+    time limit is set, so the reads are supplied in ROUNDS: a run records each read it asks for and does not hold yet,
+    those are computed (only those: never the whole declared set unless the rounds run out) and the script runs again,
+    every run under the same limits. A read the reader refuses (or one the script did not declare) stops the run under
+    its own guard. ``data_columns`` (2026-12-01): ``{id: [value|None per bar]}``, each declared UCT data read as the formula lane
+    computed it on these bars (``bar.data``). Raises ``ScriptRefused`` by name."""
     import quickjs
     if not isinstance(source, str) or not source.strip():
         raise ScriptRefused(GUARD_RUN, "the indicator has no source")
     rows = list(bars or [])[-MAX_BARS:]
-    ctx = quickjs.Context()
-    ctx.set_memory_limit(MEMORY_BYTES)
-    ctx.set_time_limit(TIME_LIMIT_S)
-    try:
-        ctx.eval(prelude())
-        ctx.eval(source)
-        payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
-                   "inputs": dict(inputs or {}), "data": {}}
-        out = ctx.eval(f"__run({json.dumps(payload)})")
-    except quickjs.JSException as exc:
-        msg = str(exc)
-        if "interrupted" in msg.lower():
-            raise ScriptRefused(GUARD_DEADLINE, f"the script ran past {TIME_LIMIT_S} s and was stopped") from exc
-        raise ScriptRefused(GUARD_RUN, msg[:300]) from exc
+    supplied = None
+    allowed: List[str] = []
+    if reads is not None and callable(reads.get("read")):
+        supplied = {"symbols": list(reads.get("symbols") or []), "timeframes": list(reads.get("timeframes") or [])}
+        allowed = [k for k, *_ in read_plan(supplied["symbols"], supplied["timeframes"])]
+    data: Dict[str, Any] = {}
+
+    def supply(key: str) -> None:
+        if key not in allowed:
+            raise ScriptRefused(GUARD_READS_UNDECLARED, f"the script asked for a read it does not declare ({key})")
+        try:
+            ans = reads["read"](key)
+        except ScriptRefused:
+            raise
+        except Exception as exc:  # noqa: BLE001 -- a reader's failure is the run's named refusal
+            ans = {"guard": getattr(exc, "guard", None) or GUARD_RUN, "message": str(exc)[:300]}
+        if not isinstance(ans, Mapping) or not isinstance(ans.get("v"), list):
+            raise ScriptRefused(str((ans or {}).get("guard") or GUARD_RUN),
+                                str((ans or {}).get("message") or f"the read {key} could not be computed")[:300])
+        data[key] = {"v": ans["v"]}
+
+    payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
+               "inputs": dict(inputs or {}), "caps": drawing_caps(),
+               "data": {str(k): list(v)[-len(rows):] if rows else [] for k, v in (data_columns or {}).items()},
+               **({"reads": supplied} if supplied is not None else {})}
+    for rnd in range(MAX_READ_ROUNDS + 1):
+        if supplied is not None and rnd == MAX_READ_ROUNDS:
+            for key in allowed:                      # the rounds ran out: every declared read, once, for the last run
+                if key not in data:
+                    supply(key)
+        ctx = quickjs.Context()
+        ctx.set_memory_limit(MEMORY_BYTES)
+        ctx.set_time_limit(TIME_LIMIT_S)
+        failure = None
+        out = None
+        try:
+            if supplied is not None:
+                ctx.eval(_ROUND_READER % json.dumps(data))
+            ctx.eval(prelude())
+            ctx.eval(source)
+            out = ctx.eval(f"__run({json.dumps(payload)})")
+        except quickjs.JSException as exc:
+            failure = exc
+        need: List[str] = []
+        if supplied is not None:
+            try:
+                need = list(dict.fromkeys(json.loads(ctx.eval("JSON.stringify(__uctNeed)"))))
+            except Exception:  # noqa: BLE001 -- a context that cannot answer asked for nothing more
+                need = []
+        if need:
+            for key in need:
+                supply(str(key))
+            continue
+        if failure is not None:
+            msg = str(failure)
+            if "interrupted" in msg.lower():
+                raise ScriptRefused(GUARD_DEADLINE, f"the script ran past {TIME_LIMIT_S} s and was stopped") from failure
+            named = prelude_refusal(msg)
+            if named is not None:
+                raise ScriptRefused(named[0], named[1][:300]) from failure
+            if "UCT-READS-UNDECLARED:" in msg:
+                raise ScriptRefused(GUARD_READS_UNDECLARED,
+                                    msg.split("UCT-READS-UNDECLARED:", 1)[1].strip()[:300]) from failure
+            raise ScriptRefused(GUARD_RUN, msg[:300]) from failure
+        break
+    else:
+        raise ScriptRefused(GUARD_RUN, "the script kept asking for reads it had already been given")
     parsed = json.loads(out)
     cols = {}
     for k, col in (parsed.get("columns") or {}).items():
         cols[k] = [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]
-    return {"meta": parsed.get("meta") or {}, "columns": cols}
+    drawings = parsed.get("drawings") if isinstance(parsed.get("drawings"), list) else []
+    return {"meta": parsed.get("meta") or {}, "columns": cols,
+            "drawings": {"count": len(drawings),
+                         "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
+                         "note": DRAWINGS_NOTE if drawings else None}}
+
+
+#: ⛔⛔ (2026-11-30) the bar store keys a DATE bar (D/W/M) by its ``YYYYMMDD`` integer (``bars_sqlite``) and an intraday
+#: bar by unix seconds. Read as seconds, 20260226 was 1970-08-23 to every script reading ``bar.time``/``bar.session``.
+#: The same range rule ``alert_user_series._wire_time`` uses for the runtime lane's date bars.
+_YMD_MIN, _YMD_MAX = 19000101, 99991231
 
 
 def _ms(t: Any) -> Optional[float]:
+    """A bar's time as the prelude reads it (``bar.time``: ms since 1970, UTC), exactly the chart's
+    (``jsSandbox.js::barTimeMs``): a date bar at UTC midnight of its trading date (the chart's ``Date.parse('YYYY-MM-DD')``),
+    an intraday bar at its own instant."""
+    if isinstance(t, bool):
+        return None
+    if isinstance(t, int) and _YMD_MIN <= t <= _YMD_MAX:
+        from datetime import datetime, timezone
+        try:
+            return datetime(t // 10000, (t // 100) % 100, t % 100, tzinfo=timezone.utc).timestamp() * 1000.0
+        except ValueError:
+            return None
     if isinstance(t, (int, float)):
         return float(t) * (1000.0 if t < 1e11 else 1.0)          # seconds or milliseconds since 1970
     if isinstance(t, str):

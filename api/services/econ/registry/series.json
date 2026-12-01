@@ -14926,10 +14926,16 @@
     "frequency": "M",
     "week_anchor": "",
     "units": {
-      "raw": "Index 2017=100",
+      "raw": "Index 2022=100",
       "display": "index",
       "fmt": "num1",
-      "scale": 1
+      "scale": 1,
+      "rebase": {
+        "from": "Index 2017=100",
+        "to": "Index 2022=100",
+        "since": "2026-11-24",
+        "evidence": "Fed G.17 annual revision 2026-11-24: FRB_g17_xml.zip (members dated 2026-11-24) IP_MARKET_GROUPS/IP.B50001.S UNIT 'Index:_2022_100', downloaded 2026-11-30 and parsed with the adapter's own parse_sdmx_zip; production refused every G.17 capture from 2026-11-24 17:00 UTC ('identity: unit Index:_2022_100 does not match registry Index 2017=100'). Values in the new base are a different series of numbers: the whole history is re-acquired in the new base by one full-history pull (validate.check_rebase / scheduler rebase plan), never mixed with the 2017-base history."
+      }
     },
     "seasonal_adjustment": "SA",
     "history_start": "1919-01",
@@ -15016,10 +15022,16 @@
     "frequency": "M",
     "week_anchor": "",
     "units": {
-      "raw": "Index 2017=100",
+      "raw": "Index 2022=100",
       "display": "index",
       "fmt": "num1",
-      "scale": 1
+      "scale": 1,
+      "rebase": {
+        "from": "Index 2017=100",
+        "to": "Index 2022=100",
+        "since": "2026-11-24",
+        "evidence": "Fed G.17 annual revision 2026-11-24: FRB_g17_xml.zip (members dated 2026-11-24) IP_MAJOR_INDUSTRY_GROUPS/IP.GMF.S UNIT 'Index:_2022_100', downloaded 2026-11-30 and parsed with the adapter's own parse_sdmx_zip; production refused every G.17 capture from 2026-11-24 17:00 UTC (the shared G.17 request failed on USINDPRO's unit). Values in the new base are a different series of numbers: the whole history is re-acquired in the new base by one full-history pull (validate.check_rebase / scheduler rebase plan), never mixed with the 2017-base history."
+      }
     },
     "seasonal_adjustment": "SA",
     "history_start": "1972-01",

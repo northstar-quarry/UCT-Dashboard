@@ -21,10 +21,14 @@ def test_a_server_without_the_binding_refuses_by_name(monkeypatch):
     assert why is not None and why.guard == ssl.GUARD_UNAVAILABLE
 
 
-def test_a_script_reading_uct_data_is_refused_on_the_server_by_name(monkeypatch):
+def test_a_script_reading_uct_data_is_served_but_the_members_own_series_is_refused_by_name(monkeypatch):
+    # ⭐⭐ (2026-12-01) UCT data is the formula lane's read on the server too (`alert_user_series._script_data_fns`)
     monkeypatch.setattr(ssl, "available", lambda: True)
-    why = ssl.refusal_of({"compute": {"kind": "script", "source": "x", "data": ["EV-FRV-Q0"]}})
-    assert why is not None and why.guard == ssl.GUARD_DATA and "EV-FRV-Q0" in why.sentence
+    assert ssl.refusal_of({"compute": {"kind": "script", "source": "x", "data": ["EV-FRV-Q0"]}}) is None
+    # ⛔ the member's own series is private: never read by alerts, scans or backtests
+    why = ssl.refusal_of({"compute": {"kind": "script", "source": "x", "data": ["EV-FRV-Q0", "MY:OWN_ENTRIES"]}})
+    assert why is not None and why.guard == ssl.GUARD_OWN_DATA and "MY:OWN_ENTRIES" in why.sentence
+    assert "never read by alerts, scans or backtests" in why.sentence
 
 
 @pytest.fixture
@@ -61,7 +65,7 @@ def test_an_alert_arms_on_a_script_documents_plot_and_reads_its_newest_value(qjs
     definition = {"compute": {"kind": "script", "source": "indicator({ outputs: { a: {} }, compute(bar) { return { a: bar.ta.sma('close', 2) } } })"},
                   "plots": [{"key": "a", "style": "line"}], "inputs": []}
     assert aus._gate_lane({"def_id": "u_a1a1a1a1a1a1", "definition": definition}) is definition
-    fns = aus._admit_script_definition({"def_id": "u_a1a1a1a1a1a1"}, "u_a1a1a1a1a1a1", definition, BARS, {})
+    fns, _note = aus._admit_script_definition({"def_id": "u_a1a1a1a1a1a1"}, "u_a1a1a1a1a1a1", definition, BARS, {})
     (address, fn), = fns
     assert address == "u_a1a1a1a1a1a1.a" and fn(BARS, {}) == 16.5
     assert fn.column(BARS, {})[:2] == [None, 10.5]

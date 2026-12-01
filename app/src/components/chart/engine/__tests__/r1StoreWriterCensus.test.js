@@ -189,6 +189,21 @@ describe('R1 — the series-write sites of StockChart (candle AND volume, per me
     expect(applyDataMethods(ast)).toEqual(['setData', 'update'])
   })
 
+  // ⛔ (review of #3497, N1) `_applyData`'s append path writes only the new rows of a series, measured against what it last
+  // handed that series (appliedDataRef). A direct setData anywhere else replaces what the series holds, so the record must
+  // go with it (`forgetAppliedData`), or the next roll diffs against rows the series no longer holds.
+  it('a direct set forgets: every candle / volume setData outside updateChart calls forgetAppliedData', () => {
+    for (const ref of ['candleSeriesRef', 'volumeSeriesRef']) {
+      const direct = seriesWriteSites(ref).filter((s) => s.site.endsWith(':setData') && !s.site.startsWith('updateChart:'))
+      expect(direct.length, `${ref}: non-vacuity, the direct sites are found`).toBeGreaterThan(0)
+      for (const s of direct) {
+        const n = (s.text.match(/\.setData\(/g) || []).length
+        const f = (s.text.match(/forgetAppliedData\(/g) || []).length
+        expect(f, `${ref} ${s.site} (lines ${s.lines}): each setData forgets first`).toBeGreaterThanOrEqual(n)
+      }
+    }
+  })
+
   it('the store paint writes ONLY with update() (never setData) and reads the store\'s developing bar', () => {
     const paint = seriesWriteSites('candleSeriesRef').find((s) => s.site === 'storeDevPaint:update')
     expect(paint.text).not.toMatch(/\.setData\(/)

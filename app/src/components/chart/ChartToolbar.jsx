@@ -1,6 +1,7 @@
 // app/src/components/chart/ChartToolbar.jsx — TradingView-style horizontal drawing toolbar + settings panel
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useContext, forwardRef, useImperativeHandle, lazy, Suspense, Fragment } from 'react'
 import { createPortal } from 'react-dom'
+import { BoardVisibilityContext, whileBoardShown } from './boardVisibility'
 import { CHART_DEFAULTS, PRESETS, mergeChartSettings } from './chartDefaults'
 import { keepIndicatorState } from './indicatorPreservation'
 import { legendModeOf, nextLegendMode } from './legendMode'
@@ -1085,16 +1086,27 @@ function barCloseText(periodSec, nowMs = Date.now()) {
   const rem = periodSec - (nowSec % periodSec)
   return `${String(Math.floor(rem / 60)).padStart(2, '0')}:${String(rem % 60).padStart(2, '0')}`
 }
-function BarCloseCountdown({ periodSec }) {
+export function BarCloseCountdown({ periodSec }) {
   // (2026-11-29, zero shifts) the first value is in the FIRST render: it used to appear after the paint (a passive
   // effect's first tick), the span growing from nothing and moving the buttons after it
   const [countdown, setCountdown] = useState(() => barCloseText(periodSec))
+  // ⚡ (2026-12-01, rig pageswitch-away 46559305653: a kept board behind another page still re-rendered this every second)
+  // A CLOCK OF A HIDDEN BOARD DOES NOT TICK (boardVisibility: intervals and clocks stand down while hidden). Shown again,
+  // the first tick runs in a task of its own (never inside the show's or a flip's task), then every second as before.
+  const vis = useContext(BoardVisibilityContext)
   useEffect(() => {
     const tick = () => setCountdown(barCloseText(periodSec))
-    tick()
-    const id = setInterval(tick, 1000)
-    return () => clearInterval(id)
-  }, [periodSec])
+    // the effect's own start ticks at once, as before; a start told by a SHOW ticks in a task of its own
+    let mounting = true
+    const stop = whileBoardShown(vis, () => {
+      const t0 = mounting ? null : setTimeout(tick, 0)
+      if (mounting) tick()
+      const id = setInterval(tick, 1000)
+      return () => { if (t0 != null) clearTimeout(t0); clearInterval(id) }
+    })
+    mounting = false
+    return stop
+  }, [periodSec, vis])
   if (!countdown) return null
   return (
     <span className={styles.countdown} title="Time until bar closes">

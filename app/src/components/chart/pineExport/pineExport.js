@@ -27,7 +27,7 @@
 // `computeHeadless` output bar by bar; `pineExportCheck.js` runs the same check in the browser before the
 // script is shown. That is a check against UCT's Pine engine, never a claim about TradingView.
 
-import { TABLE, FORMULA_DATA_READS } from '../engine/ast/parse'
+import { TABLE, formulaDataReadOf } from '../engine/ast/parse'
 import { isBarPriceTree } from '../engine/ast/interpret'
 import { outputTreeOf } from '../engine/outputType'
 import { settingsOf } from '../builder/authoring/derivedSettings'
@@ -499,8 +499,8 @@ function emitNode(n, segs, cx, scope) {
         const what = n.type === 'sym' ? `\`${String(n.value)}\`` : `a \`${n.type}\` node`
         if (n.type === 'sym') {
           const t = String(n.value).trim().toUpperCase()
-          if (own(FORMULA_DATA_READS, t)) {
-            refuse(what, `is a UCT data read (${FORMULA_DATA_READS[t].family || 'UCT data'}); Pine has no such series`)
+          if (formulaDataReadOf(t)) {
+            refuse(what, `is a UCT data read (${formulaDataReadOf(t).family || 'UCT data'}); Pine has no such series`)
           }
           if (isMemberSeriesTicker(t)) refuse(what, 'is a member series held by UCT; Pine has no such series')
         }

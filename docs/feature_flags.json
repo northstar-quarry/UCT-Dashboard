@@ -2590,6 +2590,7 @@
       "owner": "Pine track 4 (the data indicators need), unit F1a",
       "note": "A STAGE, read per request in api/services/pine_financial.py::stage() by GET /api/pine/financial/{ticker} (api/routers/pine_financial.py): a chart symbol's figures from SEC filings (UCT's point-in-time fundamentals store) for Pine's request.financial, served as UCT data and never graded as TradingView's. UNSET or admins = signed-in admins only (dark for members). all (or 1/true/on) = every paid member; set only when the engine's request.financial supply (F1b) ships, and the assistant is handed request.financial only at all. off, or any unknown value = nobody (404, fail closed). Members get 404 while dark, so the route is not an oracle. Rails: tests/test_pine_financial.py. ARMED 2026-11-24 00:34Z (coordinator, after engine 95 served): set to `all` on web (railway variables --skip-deploys, read back, web redeployed). Paid members can now read the route. The engine capability (request-earnings / request-financial / request-breadth in api/data/pine_runtime_allowlist.json) is still NOT admitted: admission needs its graded evidence. Rollback: set it to `admins` (dark again) and redeploy web."
     },
+    "PINE_FINANCIAL_SWEEP_WARM_ENABLED": {"status": "dark", "since": "2026-11-30", "where": [], "default": "unset (off)", "values": ["1"], "note": "DARK (owner decision: when to arm). api/services/pine_financial_warm.py. On the WORKER, read at boot (api/worker_main.py) and per pass: exactly '1' starts one daemon thread that, every 12 h, reads each scan-universe symbol's published fundamentals artifact ONCE (pine_financial._read_store: R2, never SEC, never a vendor), keeps the FILINGS fields of pine_financial.build_fields, and uploads one gzipped copy per symbol to R2 (pine_financial/sweep-filings/v1/), PINE_FINANCIAL_SWEEP_WARM_SPACING_S apart (default 1 s: ~3,700 symbols in about 1-1.5 h). On WEB, read per symbol by the scan sweep (ast_data_supply._held_document): '1' lets a filings scan read the warmed copy when it is fresher than the held chart copy (cached under <DATA_DIR>/pine_financial_sweep), so a symbol nobody opened on a chart stops refusing data-read:not-held. Arm on the worker FIRST, read its /health `pine_financial_sweep_warm` until a pass is `idle` with warmed ~ symbols, then on web. Unset on both = exactly the behaviour before (held copies only). It never runs the full pine_financial.refresh (whose options / short / Form 4 / earnings reads would fan out to vendors over the universe) and never writes where a chart reads."},
     "PINE_SUPPORT_REPORTS_ENABLED": {
       "status": "armed",
       "where": [
@@ -3727,6 +3728,16 @@
       "last_changed": "2026-11-12T22:38:00Z",
       "note": "GT (2026-10-02): runtimePaneEnabled() now needs BOTH this build flag AND the per-member server permission pine_runtime_pane_enabled (PINE_RUNTIME_STAGE, read per request, default off), latched per tab; building with this ON while the stage is off changes nothing for anyone. The flip order and rollback are in docs/pine/runtime-pane-switch-on-plan.md, section GT operator steps. Production builds receive it as a Railway build arg on web: Dockerfile.web declares ARG VITE_PINE_RUNTIME_PANE_ENABLED and passes it to npm run build; a Railway variable set on web reaches the build ONLY because of that ARG (tests/test_dockerfile_vite_build_args.py), and setting it triggers a rebuild. PREVIOUS NOTE: May a member pane draw a script through the per-bar RUNTIME lane when the columnar lane refuses it for a structural reason? Read in ONE place, app/src/components/chart/engine/runtimePaneGate.js::runtimePaneEnabled, as `=== '1'`; a build with no import.meta.env fails CLOSED. Its two readers are memberPaneDefinition (the router) and nativeRegistry.validateUserDefinitions (the install door, which refuses a compute.kind 'runtime' document while it is off). ⛔ IT IS OFF. What arming it changes for a member: a pasted script whose EVERY host refusal carries route 'runtime' (today: two `var`s that each read the other before setting their own) is PREVIEWED in the member pane instead of refused, with a 'Drawn bar by bar' disclosure and NO 'Add this script to my chart' button — the server store accepts compute.kind 'ast' only, so it cannot be saved, alerted on or screened. Measured reach 2026-09-28 over corpus/committed + tests/fixtures/{pine,pine_oos,member}, both objects-only states: ONE script routes and draws — inside-bar-range-mother-candle-breakoutbreakdown-with-volume-confirmat, whose two plotshape columns then match its TradingView capture on all 632 RDDT 1D bars (runtimePaneRoute.vendor.test.js); three more are refused only for coupled latches but read barstate/another timeframe, so the route is DECLINED (no linter on this lane to state their repaint behaviour) and they keep the host refusal: volatility-coil-edge-bullbyte, 03-rsi-directional-momentum-scanner, high_engagement__23-sweep-reversal-map-plus-herman. Nothing a member has already saved changes. Arming is a Railway variable plus a rebuild (a build constant) and an owner decision."
     },
+    "VITE_REACT_PROFILING": {
+      "status": "dark",
+      "where": [],
+      "owner": "owner",
+      "railway_value": "UNSET",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web)",
+      "baked_measured_on": "not measured (declared 2026-11-30 with the read)",
+      "last_changed": "never set",
+      "note": "A MEASURING INSTRUMENT, never a production setting: '1' builds react-dom's profiling build (vite.config.js aliases react-dom/client to react-dom/profiling and keeps function names) and installs lib/reactProfHook.js, which names every component a commit renders, its render ms and why (props, hooks, context, parent). Set only by the speed rig's build_env on a B-side candidate; recording starts only on window.__uctReactProf.start() (or localStorage uct.reactProf = '1'). Unset, the build is unchanged."
+    },
     "VITE_REALTIME_BARS": {
       "status": "dark",
       "where": [
@@ -3975,6 +3986,24 @@
       "default": "unset (1: the single web process, byte-identical to before)",
       "where": [],
       "note": "DARK until the leader/follower topology is measured on Railway (web capacity, 2026-11-29). >1 runs N web processes on one socket: ONE leader runs the whole lifespan and the loopback hand-off port (WEB_LEADER_PORT, default 18998), the others are followers that answer only web_follower_proxy.FOLLOWER_ROUTES and stream everything else to the leader. Takes effect only on the serve_dual start path (WEB_PRIVATE_LISTEN_ENABLED=1, which is how web starts in production). Memory-clamped: 1 + (container limit - WEB_LEADER_RESERVE_MB 26624) // WEB_FOLLOWER_BUDGET_MB 2048, at most 8 (4 in a 32 GB container). uvicorn's own WEB_CONCURRENCY is never read on this path. Revert: delete the variable AND redeploy web (a delete does not restart it)."
+    },
+    "SCAN_SCRIPT_SWEEP_BUDGET_S": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/screener/scan_script.py (sweep_budget_s(), read once per nightly sweep by scan_evaluator.run_sweep)",
+      "kind": "config",
+      "status": "armed",
+      "default": "unset (1200: twenty minutes of the night for every JavaScript-indicator scan together)",
+      "where": [],
+      "note": "The wall budget the night's JavaScript-indicator scans share (2026-11-30). A script costs ~25 us per bar per symbol (127 ms on 5,000 bars), so one document over the ~3,700-symbol universe is minutes. A symbol the budget did not reach is WITHHELD by name (script:sweep-budget), counted in the document's envelope and the sweep's receipt (script_budget_withheld), and its document files no receipt that night and leads the next. 0 withholds every script symbol; a negative value reads as 0."
+    },
+    "PINE_FINANCIAL_SWEEP_WARM_SPACING_S": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/pine_financial_warm.py (spacing_s(), read once per warm pass on the worker)",
+      "kind": "config",
+      "status": "dark",
+      "default": "unset (1.0 s between symbols)",
+      "where": [],
+      "note": "The pause between two symbols of the worker's filings warm (PINE_FINANCIAL_SWEEP_WARM_ENABLED). Each symbol is one R2 read of its fundamentals artifact and one R2 upload; raise it to slow the pass."
     },
     "CONVERSE_ADMIN_CAP_DAILY": {
       "repo": "uct-dashboard",

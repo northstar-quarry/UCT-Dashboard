@@ -74,7 +74,7 @@
 // `compute.ast` is not expressible without a parser, and D-A1 rules that there is
 // exactly ONE. A second comparison written here by hand would be a second
 // grammar, which is the thing that ruling exists to prevent.
-import { FORMULA_DATA_READS } from './ast/parse.js'
+import { FORMULA_DATA_READS, formulaDataReadOf, OWN_DATA_READ_TICKER } from './ast/parse.js'
 import { astHash, KEY_RE } from './ast/parse'
 // ⭐ THE THIRD IMPORT, ADDED WITH THE TC2000 READER, AND IT REPLACES A DIRECT
 // `parseFormula` CALL RATHER THAN ADDING A SECOND ONE.
@@ -860,9 +860,22 @@ function validateCompute(compute, errors, inputScope, meta) {
 function validateScriptCompute(compute, errors) {
   if (!isNonEmptyString(compute.source)) errors.push(`compute.source: a script document's JavaScript, got ${fmt(compute.source)}`)
   else if (compute.source.length > 60000) errors.push('compute.source: a script is at most 60000 characters')
+  // ⭐⭐ (2026-12-01) a read of the vocabulary as a formula spells it (another symbol's `EV-FRA-D0@NVDA` too:
+  // `formulaDataReadOf`), or one of the member's own series (`MY:OWN_*`, private: refused off their own charts by name)
   if (compute.data !== undefined) {
-    if (!Array.isArray(compute.data) || !compute.data.every((d) => isNonEmptyString(d) && Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, d))) {
-      errors.push(`compute.data: a list of UCT data read ids (the formula vocabulary), got ${fmt(compute.data)}`)
+    const known = (d) => isNonEmptyString(d) && (Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, d)
+      || formulaDataReadOf(d) !== null || OWN_DATA_READ_TICKER.test(d))
+    if (!Array.isArray(compute.data) || !compute.data.every(known)) {
+      errors.push(`compute.data: a list of UCT data read ids (the formula vocabulary, or your own MY:OWN_* series), got ${fmt(compute.data)}`)
+    }
+  }
+  // ⭐⭐ (2026-11-30, gap #1) the other symbols and higher timeframes it declares: SHAPE only here (a list of names); which
+  // ones can be read (the fetch budget, the store's spellings, the timeframes) is refused by name where it is computed
+  // (`jsLane/scriptReads.js::scriptReadRefusal`), so a saved document over the budget is drawn as a named refusal
+  for (const k of ['symbols', 'timeframes']) {
+    if (compute[k] === undefined) continue
+    if (!Array.isArray(compute[k]) || compute[k].length > 64 || !compute[k].every((d) => isNonEmptyString(d) && d.length <= 16)) {
+      errors.push(`compute.${k}: a list of names (at most 64, each at most 16 characters), got ${fmt(compute[k])}`)
     }
   }
 }

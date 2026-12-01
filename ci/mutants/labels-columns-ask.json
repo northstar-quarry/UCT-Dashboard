@@ -1,0 +1,177 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "fix/indicator-labels-columns-ask (live check 2026-11-30). LABELS: a member's indicator column is named by the indicator's full name (cut only at a word, never mid-word; never the legend chip's 12-character shortName), each output by its plot's own label (the key only when there is none), two indicators of one name told apart, and the cells carry the catalog's label; the pickers group a many-output indicator. 422: a malformed POST /columns is refused naming the field, never a 200 of empty cells; an unreadable key is refused by name. TYPED ASK: Create Indicator recognises 'what does my <saved indicator> say on <TICKER>' and answers it with definition.valueOn's own answer path. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "L1",
+   "mutant": "PY: the legend chip's shortName named the column again (ATR Extensio)",
+   "file": "api/services/indicator_columns.py",
+   "from": "    for k in (\"name\", \"shortName\"):",
+   "to": "    for k in (\"shortName\", \"name\"):",
+   "rail": "python -m pytest tests/test_indicator_column_labels.py -q -p no:cacheprovider",
+   "expectRed": "test_the_column_name_is_the_indicators_name_never_the_legend_chips_abbreviation"
+  },
+  {
+   "id": "L2",
+   "mutant": "PY: a long name cut mid-word",
+   "file": "api/services/indicator_columns.py",
+   "from": "    kept = s[:cut] if cut > 0 else s.split(\" \", 1)[0]",
+   "to": "    kept = s[:limit - 1]",
+   "rail": "python -m pytest tests/test_indicator_column_labels.py -q -p no:cacheprovider",
+   "expectRed": "test_a_name_that_fits_is_whole_and_a_long_one_is_cut_at_a_word_never_mid_word"
+  },
+  {
+   "id": "L3",
+   "mutant": "PY: the plot's own label not read (the raw key: Uncharted: out2)",
+   "file": "api/services/indicator_columns.py",
+   "from": "        said = next((\" \".join(str(p.get(k)).split()) for k in (\"label\", \"title\")",
+   "to": "        said = next((\" \".join(str(p.get(k)).split()) for k in (\"title\",)",
+   "rail": "python -m pytest tests/test_indicator_column_labels.py -q -p no:cacheprovider",
+   "expectRed": "test_an_output_is_named_by_its_plots_label_and_by_its_key_only_when_there_is_none"
+  },
+  {
+   "id": "L4",
+   "mutant": "PY: two indicators of one name not told apart",
+   "file": "api/services/indicator_columns.py",
+   "from": "        if len(same) == 1:",
+   "to": "        if True:",
+   "rail": "python -m pytest tests/test_indicator_column_labels.py -q -p no:cacheprovider",
+   "expectRed": "test_two_indicators_with_one_name_say_when_each_was_saved"
+  },
+  {
+   "id": "L5",
+   "mutant": "PY: the cells' label told apart from fewer indicators than the catalog's (only the ones asked)",
+   "file": "api/services/indicator_columns.py",
+   "from": "        names = display_names(live)",
+   "to": "        names = {}",
+   "rail": "python -m pytest tests/test_indicator_column_labels.py -q -p no:cacheprovider",
+   "expectRed": "test_the_catalog_and_the_cells_carry_one_label_grouped_and_told_apart"
+  },
+  {
+   "id": "L6",
+   "mutant": "PY: an unreadable column key silently dropped",
+   "file": "api/services/indicator_columns.py",
+   "from": "            shown = str(key)[:80]",
+   "to": "            continue",
+   "rail": "python -m pytest tests/test_indicator_column_labels.py -q -p no:cacheprovider",
+   "expectRed": "test_an_unreadable_key_is_refused_by_name_never_dropped"
+  },
+  {
+   "id": "C1",
+   "mutant": "PY: an unknown body field ignored again (symbols for syms: a 200 of empty cells)",
+   "file": "api/routers/user_definitions.py",
+   "from": "    model_config = ConfigDict(extra=\"forbid\")",
+   "to": "    model_config = ConfigDict(extra=\"ignore\")",
+   "rail": "python -m pytest tests/test_indicator_column_labels.py -q -p no:cacheprovider",
+   "expectRed": "extra_forbidden"
+  },
+  {
+   "id": "C2",
+   "mutant": "PY: syms defaulted to nothing again",
+   "file": "api/routers/user_definitions.py",
+   "from": "    syms: list[str] = Field(min_length=1, max_length=2000)",
+   "to": "    syms: list[str] = Field(default_factory=list, max_length=2000)",
+   "rail": "python -m pytest tests/test_indicator_column_labels.py -q -p no:cacheprovider",
+   "expectRed": "test_a_malformed_column_request_is_a_422_naming_the_field_never_empty_cells"
+  },
+  {
+   "id": "A1",
+   "mutant": "PY: the door never recognises a saved-value question (the assistant's refusal again)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    asked_value = saved_value_ask(message) if accepts_saved_value(accepts) and image is None else None",
+   "to": "    asked_value = None",
+   "rail": "python -m pytest tests/test_door_saved_indicator_value.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FINDING_a_browser_that_answers_one_gets_the_doors_hand_off_with_no_model_call"
+  },
+  {
+   "id": "A2",
+   "mutant": "PY: the hand-off sent to a browser that never said it answers one",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return isinstance(accepts, list) and ACCEPTS_SAVED_VALUE in accepts",
+   "to": "    return True",
+   "rail": "python -m pytest tests/test_door_saved_indicator_value.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_any_other_browser_gets_the_assistants_turn_as_before"
+  },
+  {
+   "id": "A3",
+   "mutant": "PY: 'my indicator' / 'my formula' read as a saved indicator's name",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if all(w in _SAVED_VALUE_NOT_NAMES for w in name.lower().split()):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_door_saved_indicator_value.py -q -p no:cacheprovider",
+   "expectRed": "test_anything_else_is_left_to_the_assistant"
+  },
+  {
+   "id": "J1",
+   "mutant": "JS: the table header cuts the label itself again (slice(0, 13): ATR Extensio...)",
+   "file": "app/src/pages/watchlist/indicatorColumns.js",
+   "from": "    const short = (col && typeof col.short === 'string' && col.short) || label",
+   "to": "    const short = label.length > 14 ? `${label.slice(0, 13)}…` : label",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/pages/watchlist/indicatorColumns.test.js",
+   "expectRed": "never cut here mid-word"
+  },
+  {
+   "id": "J2",
+   "mutant": "JS: the Compass answer reads no shown name from the catalog (two Oops Reversal, indistinguishable)",
+   "file": "app/src/agent/capabilities/definitionValue.js",
+   "from": "    if (c && typeof c.def_id === 'string' && typeof c.indicator === 'string' && c.indicator) shown[c.def_id] = c.indicator",
+   "to": "    if (false) shown[c.def_id] = c.indicator",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/agent/agentDefinitionValue.test.js",
+   "expectRed": "so the member can say which one"
+  },
+  {
+   "id": "J3",
+   "mutant": "JS: the ambiguity refusal lists the bare names again",
+   "file": "app/src/agent/capabilities/definitionValue.js",
+   "from": "  if (pick.length > 1) return { ok: false, reason: 'ambiguous', names: pick.map((r) => r.shown || r.name) }",
+   "to": "  if (pick.length > 1) return { ok: false, reason: 'ambiguous', names: pick.map((r) => r.name) }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/agent/agentDefinitionValue.test.js",
+   "expectRed": "so the member can say which one"
+  },
+  {
+   "id": "J4",
+   "mutant": "JS: the wire picker lists every output flat again (no optgroup)",
+   "file": "app/src/components/wire/WireIndicatorStrip.jsx",
+   "from": "    if (c && c.output && c.indicator) {",
+   "to": "    if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/wire/WireIndicatorStrip.test.jsx",
+   "expectRed": "optgroup"
+  },
+  {
+   "id": "J5",
+   "mutant": "JS: the catalog hook drops the output's own label",
+   "file": "app/src/hooks/useIndicatorColumns.js",
+   "from": "    ...(typeof c.output === 'string' && c.output ? { output: c.output } : {}),",
+   "to": "    ...({}),",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/wire/WireIndicatorStrip.test.jsx",
+   "expectRed": "a many-output indicator is one optgroup under its name"
+  },
+  {
+   "id": "J6",
+   "mutant": "JS: every window says it answers a saved value (the UCT Agent door and the builder box too)",
+   "file": "app/src/components/chart/builder/authoring/converseClient.js",
+   "from": "      ...(gateCtx && gateCtx.answersSavedValues === true ? [ACCEPTS_SAVED_VALUE] : [])],",
+   "to": "      ...[ACCEPTS_SAVED_VALUE]],",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/savedValueAnswer.test.js",
+   "expectRed": "only a window that says it answers one"
+  },
+  {
+   "id": "J7",
+   "mutant": "JS: the hand-off ignored (the door's placeholder sentence shown as the answer)",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "  if (turn.outcome === OUTCOMES.ANSWER && res && res.savedValue) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/savedValueAnswer.test.js",
+   "expectRed": "line for line"
+  },
+  {
+   "id": "J8",
+   "mutant": "JS: the dock answers with something other than the H15 capability",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "  return answerValue({ indicator, ticker })",
+   "to": "  return 'I can not open your saved indicator.'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/savedValueAnswer.test.js",
+   "expectRed": "the H15 capability itself answers"
+  }
+ ]
+}

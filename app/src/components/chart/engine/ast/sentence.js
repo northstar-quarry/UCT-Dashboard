@@ -94,7 +94,7 @@
 // this file has, it is the only one, and `sentence.test.js` measures it by
 // rendering through a manifest whose keys were rebuilt in reverse order.
 
-import { TABLE, NODE_TYPES, RECURRENCE_BINDINGS, MULTI_STATES, TICKER_SHAPE, INTRADAY_HTF_CODES, FORMULA_DATA_READS, OWN_DATA_READ_TICKER } from './parse.js'
+import { TABLE, NODE_TYPES, RECURRENCE_BINDINGS, MULTI_STATES, TICKER_SHAPE, INTRADAY_HTF_CODES, formulaDataReadOf, OWN_DATA_READ_TICKER } from './parse.js'
 
 // --------------------------------------------------------------------------- //
 // the refusals
@@ -1138,7 +1138,8 @@ function renderSym(node, rules, inputs, depth, path, trace) {
   const ticker = String(node.value)
   // ⭐⭐ E106 — A DATA READ (`FORMULA_DATA_READS`): its value is the series' close, said in its own words; any other
   // field of it keeps the plain form, so nothing is said that the vocabulary does not state
-  const data = FORMULA_DATA_READS[ticker]
+  // ⭐⭐ (2026-11-30) or one read for another symbol (`EV-FRA-D0@NVDA`), said of that symbol (`formulaDataReadOf`)
+  const data = formulaDataReadOf(ticker)
   const child = node.args[0]
   if (data && child && child.type === 'series' && child.name === 'close') {
     trace.push({ path, rule: 'sym:data' })

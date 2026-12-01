@@ -1,5 +1,5 @@
 // app/src/components/chart/SymbolSearch.jsx — Clickable symbol badge + centered symbol-search modal
-import { useState, useRef, useEffect, useCallback, useMemo, forwardRef, useImperativeHandle } from 'react'
+import { memo, useState, useRef, useEffect, useCallback, useMemo, forwardRef, useImperativeHandle } from 'react'
 import { createPortal } from 'react-dom'
 import CompanyLogo from '../CompanyLogo'
 import uctMark from '../intro/assets/compass-mark.webp'
@@ -644,4 +644,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   )
 })
 
-export default SymbolSearch
+// ⚡ (2026-11-30, the 40 ms flip program) memo: its identity row re-rendered it on every ChartPane render (13 a flip),
+// 123 of 133 times with props shallow-EQUAL to the last (the React profile build, lib/reactProfHook.js). Its own state
+// (the open dropdown, the typed query) re-renders it as before.
+export default memo(SymbolSearch)
