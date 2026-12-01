@@ -803,7 +803,32 @@ def cog_reference(bars, length=10):
     return out
 
 
+def _schaff_stage(z, cycle, factor):
+    """One Schaff stage, as published (Sierra Chart's Fast %K then Fast %D), CARRIED from the first bar: %K is where z
+    sits in its own `cycle`-bar range, 0 to 100 (where the range is not above zero, the bar before's %K, and 0 before
+    any); %D starts at the first %K and moves toward each %K by `factor`."""
+    hi, lo = highest(z, cycle), lowest(z, cycle)
+    out, k_prev, d_prev = [], None, None
+    for i in range(len(z)):
+        if not (ok(hi[i]) and ok(lo[i])):
+            out.append(NAN)
+            continue
+        k = (z[i] - lo[i]) / (hi[i] - lo[i]) * 100 if hi[i] - lo[i] > 0 else (k_prev if k_prev is not None else 0.0)
+        k_prev = k
+        d_prev = k if d_prev is None else d_prev + factor * (k - d_prev)
+        out.append(d_prev)
+    return out
+
+
+def schaff_trend_cycle(bars, fast=23, slow=50, cycle=10, factor=0.5):
+    """Schaff Trend Cycle: the MACD (exponential averages of the close), then two Schaff stages over it."""
+    c = col(bars, "c")
+    macd = [a - b if ok(a) and ok(b) else NAN for a, b in zip(ema(c, fast), ema(c, slow))]
+    return _schaff_stage(_schaff_stage(macd, cycle, factor), cycle, factor)
+
+
 REFERENCES = {
+    "schaff_trend_cycle": {"stc": schaff_trend_cycle},
     "pocket_pivot": {"pocket_pivot": pocket_pivot},
     "true_range": {"tr": tr_reference},
     "williams_variable_accumulation_distribution": {"wvad": wvad_reference},
@@ -853,6 +878,7 @@ REFERENCES = {
 
 #: Other numbers for the second pass: each inside the parameter's own range, none a default.
 OTHER = {
+    "schaff_trend_cycle": {"fast": 12, "slow": 26, "cycle": 14},
     "pocket_pivot": {},                                   # its numbers are the detector's: none is a setting
     "true_range": {}, "williams_variable_accumulation_distribution": {}, "symmetrically_weighted_moving_average": {},
     "least_squares_moving_average": {"length": 14},
@@ -1162,3 +1188,122 @@ def test_the_ichimoku_spans_are_drawn_25_bars_after_the_bar_they_are_worked_out_
     assert set(out) == {"conversion", "base", "span_a", "span_b"}
     note = e["evidence"]["published"].get("note") or ""
     assert "LAGGING SPAN IS LEFT OUT" in note and "25" in note
+
+
+# ── ⭐ 2026-11-30 -- SCHAFF TREND CYCLE: two running stages, each bounded, equal to the stages carried from bar one ──
+
+def _stc_tree(**numbers):
+    (o,) = ENTRIES["schaff_trend_cycle"]["outputs"]
+    return ni.tree_at(o, numbers) if numbers else o["tree"]
+
+
+def _trend_then_walk(seed):
+    """A walk, then 120 sessions rising 1% a day, then a walk again: in the rise the MACD makes a new high every bar,
+    so the first stage reads 100 on every bar, its smoothing reaches 100 exactly, and the second stage's range is
+    ZERO for a stretch: the published hold (the bar before's value) is what is drawn there."""
+    bars = _walk(seed, n=760)
+    for i in range(250, 370):
+        c = bars[i - 1]["c"] * 1.01
+        bars[i] = {**bars[i], "o": c * 0.999, "h": c * 1.002, "l": c * 0.998, "c": c}
+    return bars
+
+
+def _nodes(node):
+    if isinstance(node, dict):
+        yield node
+        for a in node.get("args") or []:
+            yield from _nodes(a)
+
+
+def _copy_with(tree, change):
+    """A deep copy of `tree` with `change(node)` applied to every node (it edits in place)."""
+    out = json.loads(json.dumps(tree))
+    for n in list(_nodes(out)):
+        change(n)
+    return out
+
+
+def test_the_schaff_trend_cycle_is_written_without_a_running_value_and_its_factor_is_a_3_bar_average():
+    """The door lets the assistant write ONE running value and never one inside another (a ruling); each Schaff stage's
+    %D is `prev + 0.5 * (K - prev)`, which IS the exponential average whose weight is 2 / (3 + 1). So the entry holds no
+    `accum` at all, and every %D is `ema(..., 3)`."""
+    tree = _stc_tree()
+    names = [n.get("name") for n in _nodes(tree) if n.get("type") == "call"]
+    assert "accum" not in names and not any(str(x).startswith("accum") for x in names)
+    smoothings = [n for n in _nodes(tree) if n.get("type") == "call" and n.get("name") == "ema"
+                  and n["args"][1] == {"type": "num", "value": 3}]
+    assert len({json.dumps(s, sort_keys=True) for s in smoothings}) == 2          # the two %D stages
+    assert 2 / (3 + 1) == 0.5
+
+
+def test_the_schaff_trend_cycle_equals_the_stages_carried_from_the_first_bar_on_every_bar_it_draws():
+    """Not only the settled tail: on EVERY bar the engine draws, the value is the published recursion carried from the
+    first bar, at its defaults, at a short cycle and at other MACD lengths, and it draws every bar from its first on."""
+    for bars in (_bars(11), _bars(29), _trend_then_walk(5)):
+        for numbers in ({}, {"cycle": 3}, {"fast": 12, "slow": 26, "cycle": 14}):
+            got = _engine(_stc_tree(**numbers), bars)
+            want = schaff_trend_cycle(bars, **numbers)
+            drawn = [i for i, v in enumerate(got) if ok(v)]
+            assert drawn and drawn == list(range(drawn[0], len(bars))), numbers
+            for i in drawn:
+                assert ok(want[i]) and math.isclose(got[i], want[i], rel_tol=1e-9, abs_tol=1e-9), (numbers, i, got[i], want[i])
+    # CONTROL: the published recursion with another factor is another number (0.5 is what the 3-bar average is)
+    bars = _bars(11)
+    got, other = _engine(_stc_tree(), bars), schaff_trend_cycle(bars, factor=0.6)
+    assert any(ok(g) and ok(o) and not math.isclose(g, o, abs_tol=1e-6) for g, o in zip(got, other))
+
+
+def _flat_second_stage(bars):
+    c = col(bars, "c")
+    macd = [a - b if ok(a) and ok(b) else NAN for a, b in zip(ema(c, 23), ema(c, 50))]
+    first = _schaff_stage(macd, 10, 0.5)
+    hi, lo = highest(first, 10), lowest(first, 10)
+    return [i for i in range(len(bars)) if ok(hi[i]) and hi[i] - lo[i] == 0]
+
+
+def test_the_zero_range_hold_is_exercised_and_is_what_is_drawn():
+    """In the trend the second stage's range is zero for a stretch LONGER than the 30 bars `valuewhen` reads back: the
+    hold is drawn while the last %K is within reach, and past it the smoothed first stage (which such a flat range pins
+    at the held value) is. Both equal the published recursion."""
+    bars = _trend_then_walk(5)
+    flat = _flat_second_stage(bars)
+    runs, run = [], 0
+    for i in range(len(bars)):
+        run = run + 1 if i in set(flat) else 0
+        runs.append(run)
+    assert max(runs) > 30, max(runs)
+    got, want = _engine(_stc_tree(), bars), schaff_trend_cycle(bars)
+    held = [i for i in flat if ok(got[i])]
+    assert len(held) >= 30
+    assert all(math.isclose(got[i], want[i], rel_tol=1e-9, abs_tol=1e-9) for i in held)
+    # CONTROL: 0 where a range is zero (no hold) is another number on those bars
+    def no_hold(n):
+        if n.get("type") == "call" and n.get("name") == "valuewhen":
+            cond, src = n["args"][0], n["args"][1]
+            n.clear()
+            n.update({"type": "op", "name": "?:", "args": [cond, src, {"type": "num", "value": 0}]})
+    other = _engine(_copy_with(_stc_tree(), no_hold), bars)
+    assert any(ok(other[i]) and not math.isclose(other[i], want[i], abs_tol=1e-6) for i in held)
+    # CONTROL: past the 30 bars, 0 instead of the smoothed first stage is another number too
+    def no_fallback(n):
+        if (n.get("type") == "call" and n.get("name") == "nz" and n["args"][0].get("name") == "valuewhen"
+                and n["args"][1].get("type") != "num"):
+            n["args"][1] = {"type": "num", "value": 0}
+    other = _engine(_copy_with(_stc_tree(), no_fallback), bars)
+    assert other != got and any(ok(other[i]) and not math.isclose(other[i], want[i], abs_tol=1e-6) for i in held)
+
+
+def test_CONTROL_without_its_guards_the_stages_draw_numbers_the_published_recursion_does_not():
+    """The ranges read `nz(..., 0)` so a window over a warm-up is never a partial window; the guards (`0 * sum(sum(MACD,
+    cycle), cycle)[160]` and `0 * sum(sum(first stage %K, cycle), 120)`, as far back as the stages reach) keep every bar
+    whose stages would read that 0, or a %K not held, from being drawn. Without them those bars draw other numbers."""
+    bars = _bars(11)
+    tree = _stc_tree()
+    assert tree["name"] == "+" and tree["args"][0]["name"] == "+" and tree["args"][0]["args"][0]["name"] == "ema"
+    unguarded = tree["args"][0]["args"][0]
+    got, raw, want = _engine(tree, bars), _engine(unguarded, bars), schaff_trend_cycle(bars)
+    first = next(i for i, v in enumerate(got) if ok(v))
+    early = [i for i in range(first) if ok(raw[i])]
+    assert early and any(not (ok(want[i]) and math.isclose(raw[i], want[i], abs_tol=1e-9)) for i in early)
+    assert first == 49 + 160 + 2 * (10 - 1)              # the MACD's first bar (ema 50) plus the stages' reach
+

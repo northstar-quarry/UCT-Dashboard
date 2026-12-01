@@ -9776,6 +9776,5911 @@
      "why": "first entry"
     }
    ]
+  },
+  {
+   "id": "schaff_trend_cycle",
+   "name": "Schaff Trend Cycle",
+   "aliases": [
+    "schaff trend cycle",
+    "schaff trend cycle indicator"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "fast",
+     "label": "Fast length",
+     "default": 23,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "slow",
+     "label": "Slow length",
+     "default": 50,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "cycle",
+     "label": "Cycle length",
+     "default": 10,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "stc",
+     "label": "STC",
+     "type": "value",
+     "formula": "ema(nz(valuewhen(highest(nz(ema(valuewhen(highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) > 0, (nz((ema(close, {fast}) - ema(close, {slow})), 0) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) / (highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) * 100, 30), 3), 0), {cycle}) - lowest(nz(ema(valuewhen(highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) > 0, (nz((ema(close, {fast}) - ema(close, {slow})), 0) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) / (highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) * 100, 30), 3), 0), {cycle}) > 0, (nz(ema(valuewhen(highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) > 0, (nz((ema(close, {fast}) - ema(close, {slow})), 0) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) / (highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) * 100, 30), 3), 0) - lowest(nz(ema(valuewhen(highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) > 0, (nz((ema(close, {fast}) - ema(close, {slow})), 0) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) / (highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) * 100, 30), 3), 0), {cycle})) / (highest(nz(ema(valuewhen(highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) > 0, (nz((ema(close, {fast}) - ema(close, {slow})), 0) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) / (highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) * 100, 30), 3), 0), {cycle}) - lowest(nz(ema(valuewhen(highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) > 0, (nz((ema(close, {fast}) - ema(close, {slow})), 0) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) / (highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) * 100, 30), 3), 0), {cycle})) * 100, 30), nz(ema(valuewhen(highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) > 0, (nz((ema(close, {fast}) - ema(close, {slow})), 0) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) / (highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) * 100, 30), 3), 0)), 3) + 0 * sum(sum((ema(close, {fast}) - ema(close, {slow})), {cycle}), {cycle})[160] + 0 * sum(sum(valuewhen(highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) > 0, (nz((ema(close, {fast}) - ema(close, {slow})), 0) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) / (highest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle}) - lowest(nz((ema(close, {fast}) - ema(close, {slow})), 0), {cycle})) * 100, 30), {cycle}), 120)",
+     "says": "where the MACD sits in its own recent range, 0 to 100, found twice and smoothed each time",
+     "tree": {
+      "type": "op",
+      "name": "+",
+      "args": [
+       {
+        "type": "op",
+        "name": "+",
+        "args": [
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "call",
+            "name": "nz",
+            "args": [
+             {
+              "type": "call",
+              "name": "valuewhen",
+              "args": [
+               {
+                "type": "op",
+                "name": ">",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "call",
+                    "name": "highest",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "nz",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "ema",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "valuewhen",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": ">",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "-",
+                              "args": [
+                               {
+                                "type": "call",
+                                "name": "highest",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "nz",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "-",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 23
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 50
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 0
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 10
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "call",
+                                "name": "lowest",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "nz",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "-",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 23
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 50
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 0
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 10
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 0
+                             }
+                            ]
+                           },
+                           {
+                            "type": "op",
+                            "name": "*",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "/",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "nz",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "-",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 23
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 50
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 0
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "call",
+                                  "name": "lowest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "highest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "call",
+                                  "name": "lowest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 100
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 30
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 3
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 0
+                       }
+                      ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 10
+                     }
+                    ]
+                   },
+                   {
+                    "type": "call",
+                    "name": "lowest",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "nz",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "ema",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "valuewhen",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": ">",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "-",
+                              "args": [
+                               {
+                                "type": "call",
+                                "name": "highest",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "nz",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "-",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 23
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 50
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 0
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 10
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "call",
+                                "name": "lowest",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "nz",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "-",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 23
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 50
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 0
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 10
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 0
+                             }
+                            ]
+                           },
+                           {
+                            "type": "op",
+                            "name": "*",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "/",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "nz",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "-",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 23
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 50
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 0
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "call",
+                                  "name": "lowest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "highest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "call",
+                                  "name": "lowest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 100
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 30
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 3
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 0
+                       }
+                      ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 10
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 0
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "*",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "/",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "-",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "nz",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "ema",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "valuewhen",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": ">",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "-",
+                              "args": [
+                               {
+                                "type": "call",
+                                "name": "highest",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "nz",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "-",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 23
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 50
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 0
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 10
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "call",
+                                "name": "lowest",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "nz",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "-",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 23
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 50
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 0
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 10
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 0
+                             }
+                            ]
+                           },
+                           {
+                            "type": "op",
+                            "name": "*",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "/",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "nz",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "-",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 23
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "call",
+                                      "name": "ema",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 50
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 0
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "call",
+                                  "name": "lowest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "highest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "call",
+                                  "name": "lowest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 100
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 30
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 3
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 0
+                       }
+                      ]
+                     },
+                     {
+                      "type": "call",
+                      "name": "lowest",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "nz",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "ema",
+                          "args": [
+                           {
+                            "type": "call",
+                            "name": "valuewhen",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": ">",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "highest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "call",
+                                  "name": "lowest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "num",
+                                "value": 0
+                               }
+                              ]
+                             },
+                             {
+                              "type": "op",
+                              "name": "*",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "/",
+                                "args": [
+                                 {
+                                  "type": "op",
+                                  "name": "-",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "call",
+                                    "name": "lowest",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "nz",
+                                      "args": [
+                                       {
+                                        "type": "op",
+                                        "name": "-",
+                                        "args": [
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 23
+                                           }
+                                          ]
+                                         },
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 50
+                                           }
+                                          ]
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 0
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 10
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "op",
+                                  "name": "-",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "highest",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "nz",
+                                      "args": [
+                                       {
+                                        "type": "op",
+                                        "name": "-",
+                                        "args": [
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 23
+                                           }
+                                          ]
+                                         },
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 50
+                                           }
+                                          ]
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 0
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 10
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "call",
+                                    "name": "lowest",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "nz",
+                                      "args": [
+                                       {
+                                        "type": "op",
+                                        "name": "-",
+                                        "args": [
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 23
+                                           }
+                                          ]
+                                         },
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 50
+                                           }
+                                          ]
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 0
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 10
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "num",
+                                "value": 100
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 30
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 3
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 0
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 10
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "-",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "highest",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "nz",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "ema",
+                          "args": [
+                           {
+                            "type": "call",
+                            "name": "valuewhen",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": ">",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "highest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "call",
+                                  "name": "lowest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "num",
+                                "value": 0
+                               }
+                              ]
+                             },
+                             {
+                              "type": "op",
+                              "name": "*",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "/",
+                                "args": [
+                                 {
+                                  "type": "op",
+                                  "name": "-",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "call",
+                                    "name": "lowest",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "nz",
+                                      "args": [
+                                       {
+                                        "type": "op",
+                                        "name": "-",
+                                        "args": [
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 23
+                                           }
+                                          ]
+                                         },
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 50
+                                           }
+                                          ]
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 0
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 10
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "op",
+                                  "name": "-",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "highest",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "nz",
+                                      "args": [
+                                       {
+                                        "type": "op",
+                                        "name": "-",
+                                        "args": [
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 23
+                                           }
+                                          ]
+                                         },
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 50
+                                           }
+                                          ]
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 0
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 10
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "call",
+                                    "name": "lowest",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "nz",
+                                      "args": [
+                                       {
+                                        "type": "op",
+                                        "name": "-",
+                                        "args": [
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 23
+                                           }
+                                          ]
+                                         },
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 50
+                                           }
+                                          ]
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 0
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 10
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "num",
+                                "value": 100
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 30
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 3
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 0
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 10
+                       }
+                      ]
+                     },
+                     {
+                      "type": "call",
+                      "name": "lowest",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "nz",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "ema",
+                          "args": [
+                           {
+                            "type": "call",
+                            "name": "valuewhen",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": ">",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                 {
+                                  "type": "call",
+                                  "name": "highest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "call",
+                                  "name": "lowest",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "num",
+                                    "value": 10
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "num",
+                                "value": 0
+                               }
+                              ]
+                             },
+                             {
+                              "type": "op",
+                              "name": "*",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "/",
+                                "args": [
+                                 {
+                                  "type": "op",
+                                  "name": "-",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "nz",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "-",
+                                      "args": [
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 23
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "call",
+                                        "name": "ema",
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "close"
+                                         },
+                                         {
+                                          "type": "num",
+                                          "value": 50
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 0
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "call",
+                                    "name": "lowest",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "nz",
+                                      "args": [
+                                       {
+                                        "type": "op",
+                                        "name": "-",
+                                        "args": [
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 23
+                                           }
+                                          ]
+                                         },
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 50
+                                           }
+                                          ]
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 0
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 10
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "op",
+                                  "name": "-",
+                                  "args": [
+                                   {
+                                    "type": "call",
+                                    "name": "highest",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "nz",
+                                      "args": [
+                                       {
+                                        "type": "op",
+                                        "name": "-",
+                                        "args": [
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 23
+                                           }
+                                          ]
+                                         },
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 50
+                                           }
+                                          ]
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 0
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 10
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "call",
+                                    "name": "lowest",
+                                    "args": [
+                                     {
+                                      "type": "call",
+                                      "name": "nz",
+                                      "args": [
+                                       {
+                                        "type": "op",
+                                        "name": "-",
+                                        "args": [
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 23
+                                           }
+                                          ]
+                                         },
+                                         {
+                                          "type": "call",
+                                          "name": "ema",
+                                          "args": [
+                                           {
+                                            "type": "series",
+                                            "name": "close"
+                                           },
+                                           {
+                                            "type": "num",
+                                            "value": 50
+                                           }
+                                          ]
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "num",
+                                        "value": 0
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "num",
+                                      "value": 10
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "num",
+                                "value": 100
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 30
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 3
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 0
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 10
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 100
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 30
+               }
+              ]
+             },
+             {
+              "type": "call",
+              "name": "nz",
+              "args": [
+               {
+                "type": "call",
+                "name": "ema",
+                "args": [
+                 {
+                  "type": "call",
+                  "name": "valuewhen",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": ">",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "-",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "highest",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "nz",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "-",
+                            "args": [
+                             {
+                              "type": "call",
+                              "name": "ema",
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "close"
+                               },
+                               {
+                                "type": "num",
+                                "value": 23
+                               }
+                              ]
+                             },
+                             {
+                              "type": "call",
+                              "name": "ema",
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "close"
+                               },
+                               {
+                                "type": "num",
+                                "value": 50
+                               }
+                              ]
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 0
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 10
+                         }
+                        ]
+                       },
+                       {
+                        "type": "call",
+                        "name": "lowest",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "nz",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "-",
+                            "args": [
+                             {
+                              "type": "call",
+                              "name": "ema",
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "close"
+                               },
+                               {
+                                "type": "num",
+                                "value": 23
+                               }
+                              ]
+                             },
+                             {
+                              "type": "call",
+                              "name": "ema",
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "close"
+                               },
+                               {
+                                "type": "num",
+                                "value": 50
+                               }
+                              ]
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 0
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 10
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 0
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "*",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "/",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "-",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "nz",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "-",
+                            "args": [
+                             {
+                              "type": "call",
+                              "name": "ema",
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "close"
+                               },
+                               {
+                                "type": "num",
+                                "value": 23
+                               }
+                              ]
+                             },
+                             {
+                              "type": "call",
+                              "name": "ema",
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "close"
+                               },
+                               {
+                                "type": "num",
+                                "value": 50
+                               }
+                              ]
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 0
+                           }
+                          ]
+                         },
+                         {
+                          "type": "call",
+                          "name": "lowest",
+                          "args": [
+                           {
+                            "type": "call",
+                            "name": "nz",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "-",
+                              "args": [
+                               {
+                                "type": "call",
+                                "name": "ema",
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "close"
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 23
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "call",
+                                "name": "ema",
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "close"
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 50
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 0
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 10
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "op",
+                        "name": "-",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "highest",
+                          "args": [
+                           {
+                            "type": "call",
+                            "name": "nz",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "-",
+                              "args": [
+                               {
+                                "type": "call",
+                                "name": "ema",
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "close"
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 23
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "call",
+                                "name": "ema",
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "close"
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 50
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 0
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 10
+                           }
+                          ]
+                         },
+                         {
+                          "type": "call",
+                          "name": "lowest",
+                          "args": [
+                           {
+                            "type": "call",
+                            "name": "nz",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "-",
+                              "args": [
+                               {
+                                "type": "call",
+                                "name": "ema",
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "close"
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 23
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "call",
+                                "name": "ema",
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "close"
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 50
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 0
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 10
+                           }
+                          ]
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 100
+                     }
+                    ]
+                   },
+                   {
+                    "type": "num",
+                    "value": 30
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 3
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 0
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 3
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "num",
+            "value": 0
+           },
+           {
+            "type": "offset",
+            "value": 160,
+            "args": [
+             {
+              "type": "call",
+              "name": "sum",
+              "args": [
+               {
+                "type": "call",
+                "name": "sum",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "call",
+                    "name": "ema",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     },
+                     {
+                      "type": "num",
+                      "value": 23
+                     }
+                    ]
+                   },
+                   {
+                    "type": "call",
+                    "name": "ema",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     },
+                     {
+                      "type": "num",
+                      "value": 50
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 10
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 10
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "*",
+        "args": [
+         {
+          "type": "num",
+          "value": 0
+         },
+         {
+          "type": "call",
+          "name": "sum",
+          "args": [
+           {
+            "type": "call",
+            "name": "sum",
+            "args": [
+             {
+              "type": "call",
+              "name": "valuewhen",
+              "args": [
+               {
+                "type": "op",
+                "name": ">",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "call",
+                    "name": "highest",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "nz",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "-",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "ema",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "close"
+                           },
+                           {
+                            "type": "num",
+                            "value": 23
+                           }
+                          ]
+                         },
+                         {
+                          "type": "call",
+                          "name": "ema",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "close"
+                           },
+                           {
+                            "type": "num",
+                            "value": 50
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 0
+                       }
+                      ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 10
+                     }
+                    ]
+                   },
+                   {
+                    "type": "call",
+                    "name": "lowest",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "nz",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "-",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "ema",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "close"
+                           },
+                           {
+                            "type": "num",
+                            "value": 23
+                           }
+                          ]
+                         },
+                         {
+                          "type": "call",
+                          "name": "ema",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "close"
+                           },
+                           {
+                            "type": "num",
+                            "value": 50
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 0
+                       }
+                      ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 10
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 0
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "*",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "/",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "-",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "nz",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "-",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "ema",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "close"
+                           },
+                           {
+                            "type": "num",
+                            "value": 23
+                           }
+                          ]
+                         },
+                         {
+                          "type": "call",
+                          "name": "ema",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "close"
+                           },
+                           {
+                            "type": "num",
+                            "value": 50
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 0
+                       }
+                      ]
+                     },
+                     {
+                      "type": "call",
+                      "name": "lowest",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "nz",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "-",
+                          "args": [
+                           {
+                            "type": "call",
+                            "name": "ema",
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "close"
+                             },
+                             {
+                              "type": "num",
+                              "value": 23
+                             }
+                            ]
+                           },
+                           {
+                            "type": "call",
+                            "name": "ema",
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "close"
+                             },
+                             {
+                              "type": "num",
+                              "value": 50
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 0
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 10
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "-",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "highest",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "nz",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "-",
+                          "args": [
+                           {
+                            "type": "call",
+                            "name": "ema",
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "close"
+                             },
+                             {
+                              "type": "num",
+                              "value": 23
+                             }
+                            ]
+                           },
+                           {
+                            "type": "call",
+                            "name": "ema",
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "close"
+                             },
+                             {
+                              "type": "num",
+                              "value": 50
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 0
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 10
+                       }
+                      ]
+                     },
+                     {
+                      "type": "call",
+                      "name": "lowest",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "nz",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "-",
+                          "args": [
+                           {
+                            "type": "call",
+                            "name": "ema",
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "close"
+                             },
+                             {
+                              "type": "num",
+                              "value": 23
+                             }
+                            ]
+                           },
+                           {
+                            "type": "call",
+                            "name": "ema",
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "close"
+                             },
+                             {
+                              "type": "num",
+                              "value": 50
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 0
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 10
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 100
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 30
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 10
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 120
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {
+      "fast": [
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+       ]
+      ],
+      "slow": [
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1
+       ]
+      ],
+      "cycle": [
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        1
+       ],
+       [
+        0,
+        1,
+        1,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        1,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::schaff_trend_cycle",
+    "published": {
+     "by": "Doug Schaff",
+     "url": "https://www.sierrachart.com/index.php?page=doc/StudiesReference.php&ID=473",
+     "sources": [
+      {
+       "title": "Sierra Chart studies reference: Schaff Trend Cycle",
+       "url": "https://www.sierrachart.com/index.php?page=doc/StudiesReference.php&ID=473",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-11-30",
+     "says": "MACD of the close (exponential averages); Fast %K over n bars, (Z - lowest) / (highest - lowest), and where the range is not above zero the bar before's value; Fast %D moves the prior value toward %K by a factor v, starting at the first %K; the same %K and %D again over that; the result is the STC.",
+     "note": "The page states no default numbers; 23 and 50 for the MACD, a cycle of 10 and a factor of 0.5 are Schaff's own (coordinator ruling 2026-11-30). The factor is not a setting: a %D step of 0.5 is exactly a 3-bar exponential average (2 / (3 + 1)), which is how each %D is written, so no running value is needed. Where a range is not above zero the %K is the one at the latest bar it was, read back up to 30 bars (`valuewhen`); a second-stage range flat for longer reads the smoothed first stage there, which such a flat range pins at the held value; a first-stage range flat that long withholds the next 120 bars. Each range reads the MACD's and the first stage's warm-up as 0, and a guard withholds every bar whose stages reach back that far, so every bar drawn is the published recursion carried from the first bar (tests/test_named_indicators_values.py). Values are 0 to 100."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:181dbcc9a5e2d09456a0e06190ff90191683e788e06ba81d253086b4e9002b3c",
+     "since": "2026-11-30",
+     "why": "first entry (was held: both stages are written without a running value, each %D a 3-bar exponential average)"
+    }
+   ]
   }
  ],
  "held": [
@@ -9830,18 +15735,6 @@
     "name": "UCT RS Rating",
     "what": "the stock's RS Rating, 1 to 99, session by session on daily charts"
    },
-   "since": "2026-11-18"
-  },
-  {
-   "id": "schaff_trend_cycle",
-   "name": "Schaff Trend Cycle",
-   "aliases": [
-    "schaff trend cycle",
-    "schaff trend cycle indicator"
-   ],
-   "why": "Its published form has two stochastic stages, each smoothed with a value carried from the bar before. A formula here cannot carry those, and no page that states the calculation was read.",
-   "describe": "where the MACD sits in its own 10-bar range, 0 to 100, smoothed",
-   "needs_script": "its published form has two stochastic stages",
    "since": "2026-11-18"
   },
   {

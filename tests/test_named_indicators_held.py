@@ -56,8 +56,10 @@ def test_the_held_names_and_what_each_carries():
     # and (2026-11-19) every built-in on the Indicators list that nothing else answers by name: `builtin_*`
     # (tests/test_built_in_names_census.py holds which, and why each)
     assert {i for i in HELD if not i.startswith("builtin_")} == {
-        "ttm_squeeze", "mansfield_relative_strength", "rs_rating", "rs_phases", "schaff_trend_cycle",
+        "ttm_squeeze", "mansfield_relative_strength", "rs_rating", "rs_phases",
         "session_vwap_bands", "heikin_ashi"}
+    # (2026-11-30) the Schaff Trend Cycle is a checked library entry now (tests/test_named_indicators_values.py)
+    assert "schaff_trend_cycle" in {e["id"] for e in ni.entries()}
     assert all(ni.built_in(HELD[i]) is not None for i in HELD if i.startswith("builtin_"))
     built = {e["id"] for e in ni.entries()}
     built_aliases = {a for e in ni.entries() for a in e["aliases"]}
