@@ -6993,6 +6993,15 @@ async def lifespan(app: FastAPI):
         if not _light_skip("bars-prewarm"):
             threading.Thread(target=run_prewarmer_forever, daemon=True, name="prewarm").start()
 
+    # The members' tracked symbols for the WORKER (api/services/member_list.py): only this tier's auth.db is live, so it
+    # publishes the list to R2 every 10 min; the worker's prewarm and deep-history warm read it there.
+    try:
+        from api.services import jobs_split as _js_ml, member_list as _member_list
+        if _js_ml.leader_runs("member_list_publish"):        # WEB_JOBS_MOVED may hand it to the jobs process
+            _member_list.start_publisher()
+    except Exception as e:  # noqa: BLE001
+        print(f"[startup] member list publisher start error (non-fatal): {e}")
+
     # Slow background backfill: warm the ticker_meta disk cache for every
     # cap_universe ticker so /api/ticker-search autocomplete shows company
     # names for any ticker, not just ones previously viewed. Skips already-
@@ -11691,6 +11700,8 @@ async def lifespan(app: FastAPI):
             _js.on_handback(_js_oim.JOB_NAME, _js_oim.start_on_leader)
             _js.on_handback(_js_gs.JOB_NAME, _js_gs.start_on_leader)
             _js.on_handback(_js_news.PERCOMPANY_JOB, _js_news.start_percompany_on_leader)
+            from api.services import member_list as _js_ml2
+            _js.on_handback("member_list_publish", _js_ml2.start_publisher)
             if _js.start_handback_watch():
                 print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
         except Exception as e:  # noqa: BLE001

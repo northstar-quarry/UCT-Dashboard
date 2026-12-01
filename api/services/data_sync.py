@@ -1477,6 +1477,43 @@ def get_hotset() -> list:
     return []
 
 
+# The members' tracked symbols (watchlists + tags), published by WEB (its auth.db is the live one) for the worker,
+# whose own auth.db is a stale copy (api/services/member_list.py, 2026-12-01).
+_MEMBER_LISTS_KEY = "member_lists.json"
+
+
+def put_member_lists(symbols: list) -> bool:
+    """Publish the members' tracked symbols to R2 ({symbols, at, n}). Best-effort."""
+    client = _client()
+    bucket = _bucket()
+    if not (client and bucket) or not symbols:
+        return False
+    try:
+        syms = sorted({str(t).upper() for t in symbols if t})
+        body = json.dumps({"symbols": syms, "at": time.time(), "n": len(syms)}).encode()
+        client.put_object(Bucket=bucket, Key=_MEMBER_LISTS_KEY, Body=body, ContentType="application/json")
+        return True
+    except Exception as e:
+        logger.warning(f"[data_sync] put_member_lists failed (non-fatal): {e}")
+        return False
+
+
+def get_member_lists() -> Optional[dict]:
+    """The published member list ({symbols, at, n}), or None when R2 cannot answer (never an empty list as an answer)."""
+    client = _client()
+    bucket = _bucket()
+    if not (client and bucket):
+        return None
+    try:
+        resp = client.get_object(Bucket=bucket, Key=_MEMBER_LISTS_KEY)
+        data = json.loads(resp["Body"].read())
+        if isinstance(data, dict) and isinstance(data.get("symbols"), list):
+            return data
+    except Exception:
+        pass
+    return None
+
+
 def sync_if_newer() -> Optional[str]:
     """Pull latest snapshot from remote IF it's newer than what we have locally.
 

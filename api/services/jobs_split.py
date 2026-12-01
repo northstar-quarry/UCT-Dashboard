@@ -46,6 +46,12 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "GRP / GRPS's evening build (40-46% of a core on the leader, 1,349 s of CPU): it writes group_stats_v1.json "
         "atomically, every other process re-reads that file when its (mtime, size) changes, and the leader builds "
         "only as the G1 fallback once the jobs process is PRODUCER_GRACE_S overdue or marked a failure"),
+    # 2026-12-01: the members' watchlists/tags published to R2 for the worker (its own auth.db is a stale copy).
+    # Its only output is an R2 object the WORKER reads; nothing on web's request path reads it.
+    "member_list_publish": (
+        "api.services.member_list:start_publisher",
+        "the member list for the worker: one auth.db query every 10 min, written to R2 (member_lists.json); no "
+        "reader on web's request path, so any process that can read auth.db (the same volume) may run it"),
     "company_news_percompany": (
         "api.services.news.ingest:start_percompany_in_jobs",
         "the per-company SEC + tweet-store news sweep (every 20 min): it writes only company_news.db (SQLite, "
