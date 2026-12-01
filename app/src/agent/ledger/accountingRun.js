@@ -22,6 +22,7 @@ import { registerAccounting, ledgerFor, _wordsOf } from './ledger.js'
 import { currentTurnId } from '../trace'
 import { canRun as canRunRow, accountingBlock } from './accounting.js'
 import { accountingView } from './accountingView.js'
+import { segmentSpans } from './stepTargets.js'
 
 // ── this module's side table: row id → { labels, reasons, remainder, shadow } (the last few rows only) ──
 const SIDE = new Map()
@@ -200,7 +201,9 @@ function accountingNow(row0) {
   const side = sideOf(row0.id)
   const row = { ...row0, remainder: [...(row0.remainder || []), ...side.remainder] }
   const w = _wordsOf(row0.id) ?? undefined
-  const block = accountingBlock(row, w)
+  // (criterion F) the typed words of ONE clause: an NLM-1 reading of them into several steps is one part of the request
+  const oneClause = typeof w === 'string' && w.trim() ? (() => { try { return segmentSpans(w).length <= 1 } catch { return false } })() : false
+  const block = accountingBlock(row, w, { oneClause })
   if (!block) { side.view = { shown: false }; return null }
   const view = accountingView(block, w ?? null, row, labelsFor(row, side), side.reasons)
   side.view = { shown: true, final: block.final, counts: block.counts, templates: block.lines.map(l => l.template), remainder: block.remainder.length, text: view.text }
