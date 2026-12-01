@@ -1276,8 +1276,21 @@ export async function runActs(ctx) {
     // __rigClockMark is the page time it returns (scoreboard.py `profile_base`)
     const profMark = await run('(function __rigClockMark(){const a=performance.now();while(performance.now()-a<25){}return a})()')
     const p1 = await plot('flip-chart'); const p2 = await plot('flip-chart-2')
-    const rows = async () => run(`(()=>{const R=(document.querySelector('[data-board-current]')||document);return [...R.querySelectorAll('[data-watch-sym]')].filter((e)=>e.getBoundingClientRect().width>0&&!__inHidden(e)).map((e)=>{const b=e.getBoundingClientRect();return {s:e.getAttribute('data-watch-sym').toUpperCase(),x:b.x+b.width/2,y:b.y+b.height/2}})})()`)
+    // ⛔ (2026-12-01, owner-board ABBA 46656883809: 33 of 40 clicks NEVER CORRECT) a row is a click target only if the
+    // point the rig presses IS that row (elementFromPoint): the owner's list is a 5-row-high widget, so most of its rows sit
+    // below the list's own scroll clip with a non-zero rect, and the press landed on whatever was drawn there instead
+    const rows = async () => run(`(()=>{const R=(document.querySelector('[data-board-current]')||document);return [...R.querySelectorAll('[data-watch-sym]')].filter((e)=>e.getBoundingClientRect().width>0&&!__inHidden(e)).map((e)=>{const b=e.getBoundingClientRect();const x=b.x+b.width/2,y=b.y+b.height/2;const h=document.elementFromPoint(x,y);return {s:e.getAttribute('data-watch-sym').toUpperCase(),x,y,hit:!!(h&&(h===e||e.contains(h)))}}).filter((r)=>r.hit)})()`)
     const cur = () => run(`window.__sc.drawn('flip-chart').sym`)
+    // ⛔ (2026-12-01, owner-board ABBA 46656883809: arrow p50 701 ms vs the owner's 104-272) --arm-list=1: the list is made
+    // the board's ACTIVE list first, by a press on its first row (not graded), as the owner does before he walks it. Without
+    // it no list widget owns the arrows, the first handler that knows the symbol takes them, and on the owner's board that
+    // is the linked Themes widget as soon as the symbol is in a theme (BHC): the walk left the list for the theme's members
+    // (PRGO, COLL, NBIX...), rows no neighbour frame had prepared, 1-2 s each
+    if (arg('arm-list', '') === '1') {
+      const r0 = (await rows())[0]
+      if (r0) { await clickAt(r0.x, r0.y); await sleep(3000) }
+      console.log(`arm-list: ${r0 ? 'pressed ' + r0.s : 'NO hittable row'}`)
+    }
     for (let rep = 0; rep < REP; rep++) {
       // 1) SYMBOL FLIP by arrow (the chart focused), 20
       for (let n = 0; n < 20; n++) { const from = await cur(); await focusChart(); await one('flip: arrow', { kind: 'sym', from }, () => key('ArrowDown', 'ArrowDown', 40), 4000); await sleep(400) }
