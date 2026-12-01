@@ -29175,6 +29175,41 @@
     "MRSH",
     "CX"
    ]
+  },
+  {
+   "id": "cloud/46655326834-1/ACT-score-owner-ab",
+   "at": "2026-12-01T13:25:00+00:00",
+   "source": "cloud",
+   "tickers": [
+    "XNET",
+    "MTSI",
+    "SIFY",
+    "KSS",
+    "AMD",
+    "FLNC",
+    "LUXE",
+    "LULU",
+    "IMVT",
+    "RDAG",
+    "CRESY",
+    "NUTX",
+    "RDVT"
+   ],
+   "reused": [
+    "XNET",
+    "MTSI",
+    "SIFY",
+    "KSS",
+    "AMD",
+    "FLNC",
+    "LUXE",
+    "LULU",
+    "IMVT",
+    "RDAG",
+    "CRESY",
+    "NUTX",
+    "RDVT"
+   ]
   }
  ]
 }
