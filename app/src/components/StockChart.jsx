@@ -2,6 +2,7 @@
 // Optimized: chart instance reuse, O(n) HVC, memoized data transforms
 // ⭐⭐ the script lane's sandbox, installed for the chart (never in a worker's graph)
 import './chart/engine/jsLane/install.js'
+import useDelisted from '../hooks/useDelisted'
 import { anchorHistoryDone } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
@@ -9798,6 +9799,9 @@ function StockChartBody({
   // Honest settled empty-state for a symbol the provider genuinely doesn't carry
   // (a real 200 no_data), so it reads "no data" rather than spinning forever.
   const showNoData = _serverNoData && !showFatalError
+  // A delisted symbol's intraday answer (`reason: 'delisted'`, ODP 2026-12-01): its registry record names the date.
+  // Asked for only while that sentence shows (a null key asks nothing).
+  const delistedNote = useDelisted(showNoData && data?.reason === 'delisted' ? sym : null)
   const showWarmingTimedOut = _warmingTimedOut && !showNoData
 
   // Real-time price streaming. Under BARSTORE through the quiet hook (`liveQuietOpts` above): a publish renders
@@ -21643,6 +21647,10 @@ function StockChartBody({
               <span data-testid="chart-empty-window">{data?.dated
                 ? <>No {tfLabel(resolvedTf)} bars for {sym} at this date. Pick a later date or another timeframe.</>
                 : <>No {tfLabel(resolvedTf)} bars for {sym} yet.</>}</span>
+            ) : data?.reason === 'delisted' ? (
+              <span data-testid="chart-delisted-intraday">
+                {sym} was delisted{delistedNote?.delisted_date ? ` on ${delistedNote.delisted_date}` : ''}. Intraday bars are not kept for delisted symbols. Its history is on D, W and M.
+              </span>
             ) : data?.reason === 'timeframe_not_carried' ? (
               // A currency pair (BTCUSD): the server answers this for a timeframe it does not
               // serve. The symbol IS carried, so the sentence below would be untrue.
