@@ -7261,6 +7261,28 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
     # labels the result as the member's own formula (`own_words_notes`).
     named, unchecked = named_in(understanding.get("terms"))
     own_words: List[Dict[str, Any]] = []
+    # ⭐ 2026-11-30 -- A HELD NAME WHOSE HOUSE DEFINITION IS A CHART TWIN IS NO LONGER HELD ("Add the Mansfield RS"): the
+    # name means UCT's ONE formula for it (`named_indicators.house_term`, the Screener column's twin, proved equal to the
+    # column by `tests/test_chart_twins_parity.py`), so the turn goes on with that term in place of the name and the
+    # assistant is handed the house formula (`_matched_term`). A browser that can add the built-in that draws the same
+    # column is still offered it in one tap (`house_built_in`). A member who adds their own numbers or rule beside the
+    # name ("versus QQQ over 52 weeks") is handled by the house term's own rule (keep the shape with their number, or
+    # build their rule and say how it differs: `_matched_term`), so a description does not bring the hold back (the
+    # door's own standard benchmark question, answered "the S&P 500", is such a description). A question about it is
+    # discussed as before.
+    house_built_in = None
+    if unchecked and not advisory:
+        housed = [u for u in unchecked if named_indicators.house_term(u["entry"])]
+        if housed and len(housed) == len(unchecked):
+            from api.services import ast_table
+            lifted = {u["entry"]["id"]: named_indicators.house_term(u["entry"]) for u in housed}
+            understanding = {**understanding, "terms": [
+                {**t, "section": ast_table.SCALARS_SECTION, "name": lifted[t.get("name")]}
+                if isinstance(t, Mapping) and t.get("section") == named_indicators.SECTION and t.get("name") in lifted
+                else t for t in understanding.get("terms") or []]}
+            first = housed[0]["entry"]
+            house_built_in = first if named_indicators.built_in(first) is not None else None
+            named, unchecked = named_in(understanding.get("terms"))
     if unchecked and not advisory:
         if not described_in_own_words(plain, chart):
             first = unchecked[0]["entry"]
@@ -7298,6 +7320,8 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
             "not_understood": not_understood, "unavailable": unavailable,
             "terms": understanding.get("terms") or [], "named": named, "own_words": own_words,
             "withheld": withheld_in(understanding.get("terms")),
+            # ⭐ 2026-11-30 -- the built-in that draws a lifted house term's column, offered in one tap where it can be
+            **({"house_built_in": house_built_in} if house_built_in is not None else {}),
             "member_names": list(member_names or []),
             # the chart's own symbol: naming it is not naming something to compare WITH
             "chart_sym": chart.get("sym") if isinstance(chart, Mapping) else None}
@@ -7312,6 +7336,23 @@ def refused_attempts(refusals: Any) -> List[Dict[str, Any]]:
         if isinstance(gate, str) and gate in REFUSALS and isinstance(r.get("attempt"), int):
             out.append({"attempt": r["attempt"], "gate": gate})
     return out
+
+
+def house_term_tickers(terms: Any) -> List[str]:
+    """The symbols the house formulas of a turn's terms read (`chart_twins.house_formula`): "Mansfield RS" reads SPY."""
+    out = set()
+    for t in terms or []:
+        name = t.get("name") if isinstance(t, Mapping) else None
+        tree = chart_twins.house_formula(name) if isinstance(name, str) else None
+        if tree is not None:
+            out.update(scope_tickers([("house", tree)]))
+    return sorted(out)
+
+
+def _offers_house_built_in(understood: Mapping[str, Any], can_add: Any) -> bool:
+    """Does this browser get the one-tap offer of the built-in that draws a lifted house term's column?"""
+    pointer = understood.get("house_built_in")
+    return pointer is not None and (named_indicators.built_in(pointer) or {}).get("indicator") in (can_add or ())
 
 
 def door_answers_by_name(message: Any, chart: Any, can_add: Any = frozenset()) -> bool:
@@ -7334,7 +7375,8 @@ def door_answers_by_name(message: Any, chart: Any, can_add: Any = frozenset()) -
                 return True
         understood = understand_turn(message, chart)
         if understood.get("refusal") is None:
-            return False
+            # ⭐ 2026-11-30 -- a lifted house term (Mansfield RS) is answered by name only where its built-in is offered
+            return _offers_house_built_in(understood, can_add)
         if understood.get("built_in") is not None:
             return True
         held = [named_indicators.entry(i) for i in understood.get("held") or []]
@@ -7589,6 +7631,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                         "not_understood": understood_turn["not_understood"],
                         "unavailable": understood_turn["unavailable"],
                         "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+    if understood_turn["refusal"] is None and _offers_house_built_in(understood_turn, can_add):
+        offered = _door_offer(understood_turn["house_built_in"], revision, view, trace,
+                              {"not_understood": understood_turn["not_understood"],
+                               "unavailable": understood_turn["unavailable"]}, None, message)
+        if offered is not None:
+            return offered
     if understood_turn["refusal"] is not None:
         trace["named_held"] = understood_turn.get("held") or []
         pointer = understood_turn.get("built_in")
@@ -7636,6 +7684,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     withheld = understood_turn.get("withheld") or []
     acronyms = by_acronym(understood_turn.get("terms"))
     asked_symbols = without_acronyms(message, acronyms)        # what the ticker readers read
+    # ⭐ 2026-11-30 -- a house term whose formula reads a benchmark ("Mansfield RS": the close over SPY's) names that
+    # symbol by its definition: the member asked for the term, so its house formula's benchmark is asked for too
+    house_syms = house_term_tickers(understood_turn.get("terms"))
+    if house_syms:
+        asked_symbols = f"{asked_symbols} {' '.join(house_syms)}"
     # ⭐ L5 -- WORKED EXAMPLES (`worked_examples.py`): for a NEW indicator, the nearest one or two of
     # UCT's own checked builds ride along INSIDE <uct_language_notes> (data, by the instructions' own
     # rule; the cached instruction block is untouched). Dark for members; an admin turn can ask.

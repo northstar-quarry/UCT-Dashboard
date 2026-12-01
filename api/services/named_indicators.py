@@ -307,6 +307,18 @@ def their_number(message: Any, e: Mapping[str, Any], can_add: bool) -> Optional[
     return said + (", and it is not a formula to build here." if can_add else f". Look for {b['name']} in the Indicators list.")
 
 
+def house_term(e: Any) -> Optional[str]:
+    """⭐ 2026-11-30 -- the Screener column whose chart twin IS this held name's house definition (`chart_twins.TWINS`,
+    held equal to the column by `tests/test_chart_twins_parity.py`), or None. A held name with one is not held on the
+    chart door: a request for it builds that formula (`definition_conversation.understand_turn`). One authority: the
+    twin; this entry carries no formula of its own."""
+    column = e.get("house_term") if isinstance(e, Mapping) else None
+    if not isinstance(column, str) or not column:
+        return None
+    from api.services import chart_twins            # noqa: PLC0415 -- the twins are the authority, read where asked
+    return column if chart_twins.twin_of(column) is not None else None
+
+
 def needs_script(e: Any) -> Optional[str]:
     """Why a held name can only be a script (its published form is more than a formula holds), or None."""
     because = e.get("needs_script") if isinstance(e, Mapping) else None

@@ -9801,8 +9801,9 @@
     "mansfield relative strength indicator",
     "uct mansfield rs"
    ],
-   "why": "The Screener has a column of this name. A chart formula for it belongs with the Screener's columns (chart_twins), proved equal to that column; until then there is no checked chart formula.",
+   "why": "The Screener has a column of this name, and its chart formula is that column's twin (chart_twins `mansfield`, proved equal to the column by tests/test_chart_twins_parity.py). The name is not held on the chart door: a request for it builds the twin (house_term), and this library holds no second formula for it.",
    "describe": "the price divided by SPY, as a percent above or below its own 200-day average",
+   "house_term": "mansfield",
    "built_in": {
     "indicator": "rsMansfield",
     "name": "UCT Mansfield RS",

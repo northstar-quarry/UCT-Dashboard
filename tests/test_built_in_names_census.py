@@ -72,6 +72,10 @@ def reading(conv, words):
         if u.get("built_in"):
             return "offer", u["built_in"]["id"]
         return "refused", refusal.get("gate")
+    # (2026-11-30) a built-in name whose house definition is a chart twin is built where it is not offered, and
+    # offered where it can be (`house_built_in`)
+    if u.get("house_built_in"):
+        return "offer", u["house_built_in"]["id"]
     named = [e["id"] for e in (u.get("named") or [])]
     if named:
         return "library", named[0]
