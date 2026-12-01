@@ -29894,6 +29894,41 @@
     "TRDA",
     "MMI"
    ]
+  },
+  {
+   "id": "cloud/46704363661-1/ACT-score-owner-noarm-ab",
+   "at": "2026-12-01T17:37:19+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PLTK",
+    "LNC",
+    "PDLB",
+    "CEG",
+    "BAC",
+    "ALF",
+    "EVRG",
+    "NOV",
+    "AUTL",
+    "ASND",
+    "COLD",
+    "UAMY",
+    "NAGE"
+   ],
+   "reused": [
+    "PLTK",
+    "LNC",
+    "PDLB",
+    "CEG",
+    "BAC",
+    "ALF",
+    "EVRG",
+    "NOV",
+    "AUTL",
+    "ASND",
+    "COLD",
+    "UAMY",
+    "NAGE"
+   ]
   }
  ]
 }
