@@ -306,9 +306,15 @@ export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegme
       // (AUDIT-1, 12-01) the one-click "Apply as I read it" never moves an op OFF a chart the member's words name ONTO a chart its
       // step reaches by the CLICK alone (every grounding of that step is method 'click'): the click is not words, and a re-aim it
       // alone chose is the wrong-chart write this check exists to stop. Such a crossing → a card (the plan as the model made it,
-      // for approval), never the remap.
+      // for approval), never the remap. A step whose OWN words point at the click ("make this chart weekly") chose it in words: not
+      // the click alone (stepTargets.test "click-agree crossed" stays asked).
       const wordNamed = (() => { try { return chartsNamedBy(changeWordsOf(String(ctx.message || '')), Array.isArray(ctx.live) ? ctx.live : [], ctx.sel || null) } catch { return new Set() } })()
-      const clickOnly = (id) => { const g = (grounded.get(id) || []).filter(t => t.ref && t.method !== 'unresolved'); return g.length > 0 && g.every(t => t.method === 'click') }
+      const stepById = new Map((steps || []).map(s => [s.id, s]))
+      const clickOnly = (id) => {
+        const g = (grounded.get(id) || []).filter(t => t.ref && t.method !== 'unresolved')
+        const st = stepById.get(id)
+        return g.length > 0 && g.every(t => t.method === 'click') && !(st?.span && pointsAtClick(slice(ctx.message, st.span)))
+      }
       const clickMove = wrong.some(w => clickOnly(w.step) && w.chart !== ctx.sel && wordNamed.has(w.chart))
       if (clickMove) hits.clickMove = true
       if (single && plain && !clickMove) {
