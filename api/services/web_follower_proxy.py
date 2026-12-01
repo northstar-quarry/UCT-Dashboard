@@ -102,6 +102,10 @@ FOLLOWER_ROUTES: dict[str, str] = {
     "/api/chart-markers/{ticker}": "the same handler as /api/chart/markers/{ticker}: HIT-ONLY, else hands off",
     "/api/research/snapshot/{sym}": "HIT-ONLY: peek_snapshot (memory, then a FRESH fund_snapshots row); stale or "
                                     "missing hands off (the leader serves stale and schedules the rebuild)",
+    "/api/bars-history/{ticker}": "PROXY-ONLY: require_bars_access (DB) + a plain stock's sealed history from the bars "
+                                  "worker (async httpx, this process's own breaker and history limiter); a currency "
+                                  "pair, a market indicator, breadth, a Pine seed or a worker failure hands off (the "
+                                  "leader composes those from its stores / serves the shallow fallback)",
     "/api/signature/columns": "HIT-ONLY: require_paid (DB) + an RS answer already built (rs_provider peek mode: memory, "
                               "then the shared rs_store, the leader's own TTL / age bounds); a miss, a bars read or a "
                               "non-RS definition hands off (the leader computes)",
@@ -132,8 +136,6 @@ NOT_ON_FOLLOWER: dict[str, str] = {
     # ── 2026-11-30 audit of the next most-requested GETs (web-front's logs, the open): stay on the leader ──
     "/api/r/chart-settings": "_check_token's _rate_limit counts hits in an in-process list: a follower would double "
                              "the render routes' per-minute budget",
-    "/api/bars-history/{ticker}": "the history proxy's circuit breaker is per process, and breadth / indicator / "
-                                  "crypto series are composed from leader-held stores and warm caches",
 }
 
 #: ⭐ THE LONG-LIVED FEEDS: GET event streams that never end on their own. Only THESE end at the shutdown signal
