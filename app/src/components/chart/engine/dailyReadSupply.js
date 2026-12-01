@@ -30,6 +30,8 @@ import { bindConstsFor } from './ast/bind'
 // ⭐⭐ E107 — UCT data reads inside a daily read, placed on the daily bars (`dataReadsOnDailyBars`)
 import { formulaDataReadOf } from './ast/parse.js'
 import { dataReadsOnDailyBars } from './otherSymbols'
+// ⭐⭐ (2026-12-01) a JavaScript indicator's declared reads are the formula lane's trees (`jsLane/scriptReads.js`)
+import { scriptReadTrees } from './jsLane/scriptReads.js'
 
 /** The document as the binding at `inputs` draws it (its knob arms pruned; a knob test reads inputs only), or the saved
  *  document when no inputs are given. */
@@ -38,10 +40,14 @@ function boundAt(def, inputs) {
   return boundDocument(def, bindConstsFor({ inputs }))
 }
 
-/** Every tree a stored formula document holds: its one tree, or its per-plot trees. */
+/** Every tree a stored formula document holds: its one tree, or its per-plot trees. ⭐⭐ (2026-12-01) A JavaScript
+ *  indicator holds none of its own; its declared reads ARE formula trees (`scriptReadTrees`: `tf(close, 'D')`,
+ *  `tf(sym('SPY', close), 'D')`), so `bar.tf('D')` on a chart below a day is supplied the symbol's daily bars by exactly
+ *  this module, and shows the last FINISHED day, never today's forming one. */
 function treesOf(def) {
   const c = def && def.compute
   if (!c || typeof c !== 'object') return []
+  if (c.kind === 'script') return scriptReadTrees(def)
   const out = []
   if (c.ast && typeof c.ast === 'object') out.push(c.ast)
   if (c.trees && typeof c.trees === 'object') for (const k of Object.keys(c.trees)) out.push(c.trees[k])

@@ -64,8 +64,7 @@ def validate(definition: dict) -> None:
     if not isinstance(data, list) or not all(isinstance(d, str) for d in data):
         raise ValueError("compute.data: a list of UCT data read ids")
     from api.services import definition_conversation as dc
-    known = dc.formula_data_reads()
-    unknown = [d for d in data if d not in known]
+    unknown = [d for d in data if not dc.script_data_read_known(d)]
     if unknown:
         raise ValueError(f"compute.data: {', '.join(unknown[:5])} is not a UCT data read")
     # ⭐⭐ (2026-11-30, gap #1) the other symbols / higher timeframes it declares: SHAPE only (`defSchema.js`'s twin);

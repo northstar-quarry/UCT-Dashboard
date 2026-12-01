@@ -44,7 +44,7 @@
 //     and the exchange rule are the ordinary ones. Any other punctuated spelling
 //     keeps its refusal (`other-symbol:class-share`).
 
-import { FORMULA_DATA_READS, formulaDataReadOf } from './ast/parse.js'
+import { FORMULA_DATA_READS, formulaDataReadOf, OWN_DATA_READ_TICKER } from './ast/parse.js'
 // ⭐⭐ (2026-11-30, gap #1) a JavaScript indicator's declared symbols are fetched as a formula's are; one fetch budget
 import { scriptFetchSymbols } from './jsLane/scriptReads.js'
 import { distinctStoreTickers, OTHER_SYMBOL_BUDGET, OTHER_SYMBOL_FAN_OUT } from './crossSymbolCode.js'
@@ -1361,10 +1361,24 @@ export function staticPlotRefusalsOf(def) {
   return out
 }
 
+/** ⭐⭐ (2026-12-01) A JAVASCRIPT INDICATOR'S DECLARED UCT DATA READS (`compute.data`, read with `bar.data(id)`), each an
+ *  id the save gates accepted (`defSchema.js`, `script_definitions.py`): a read of the formula vocabulary
+ *  (`formulaDataReadOf`, another symbol's `EV-FRA-D0@NVDA` included) or one of the member's own series
+ *  (`OWN_DATA_READ_TICKER`). Each is supplied as the formula lane's own `sym(<id>, close)` (`scriptColumns.js`), so it is
+ *  listed, fetched and decided here exactly as a formula's is. `[]` for any other document. */
+export function scriptDataReadsOf(def) {
+  const c = def && def.compute
+  if (!c || c.kind !== 'script' || !Array.isArray(c.data)) return []
+  const ids = c.data.filter((t) => typeof t === 'string').map((t) => t.trim().toUpperCase())
+  return [...new Set(ids.filter((t) => formulaDataReadOf(t) !== null || OWN_DATA_READ_TICKER.test(t)))].sort()
+}
+
 /** Every ticker a document's trees read through a `sym` node — plots, object
  *  trees and graph nodes alike. Iterative (a deep tree must not overflow). */
 export function symTickersOf(def) {
   const out = new Set()
+  // ⭐⭐ (2026-12-01) and its declared UCT data reads, each the formula lane's `sym(<id>, close)`
+  for (const t of scriptDataReadsOf(def)) out.add(t)
   // ⭐⭐ (2026-11-30, gap #1) A JAVASCRIPT INDICATOR'S DECLARED SYMBOLS (`compute.symbols`): it holds no tree, and its reads
   // are the formula lane's own `sym` reads (`jsLane/scriptReads.js`), so they are listed, fetched and decided here as a
   // formula's are. A declaration refused as a whole (over the fetch budget, a spelling the store cannot hold) lists none.
@@ -1438,9 +1452,11 @@ export function isPineOriginDoc(def) {
  *  an ordinary formula) is still refused by name below, never fetched. */
 export const FORMULA_DATA_READS_META = 'formulaDataReads'
 export function formulaDataReadsOf(def) {
-  if (!def || isPineOriginDoc(def) || !def.meta || !Array.isArray(def.meta[FORMULA_DATA_READS_META])) return []
+  // ⭐⭐ (2026-12-01) a JavaScript indicator's declared data reads were vouched by its save gates (`scriptDataReadsOf`)
+  const script = def && def.compute && def.compute.kind === 'script'
+  if (!def || isPineOriginDoc(def) || (!script && (!def.meta || !Array.isArray(def.meta[FORMULA_DATA_READS_META])))) return []
   const inTree = new Set(symTickersOf(def))
-  return [...new Set(def.meta[FORMULA_DATA_READS_META].map(String))]
+  return [...new Set((script ? scriptDataReadsOf(def) : def.meta[FORMULA_DATA_READS_META]).map(String))]
     // ⭐ Unit 2: a `bars` read (UCT's own breadth series) is fetched like any symbol; only a supplied read is vouched
     // ⭐⭐ (2026-11-30) and a read of another symbol (`EV-FRA-D0@NVDA`, `formulaDataReadOf`) is vouched the same way
     .filter((t) => formulaDataReadOf(t) !== null && formulaDataReadOf(t).venue !== 'bars' && inTree.has(t)).sort()

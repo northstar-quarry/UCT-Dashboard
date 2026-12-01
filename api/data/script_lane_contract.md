@@ -97,9 +97,12 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   Booleans are stored as 1 / 0.
 - `bar.state`: one object kept from bar to bar, for running values: `bar.state.hi = Math.max(bar.state.hi ?? bar.high,
   bar.high)`. It is never reset by UCT; reset it yourself on the event that restarts it.
-- `bar.data(id)`: a UCT data read on this bar (see the request's `data_reads`), or `null` where UCT did not know it yet.
-  Every id you read must be in `data`. Each value is the one UCT knew ON THAT BAR (a filing appears on the bar it became
-  public); never assume a value is known earlier.
+- `bar.data(id)`: a UCT data read on this bar, or `null` where UCT did not know it yet. The ids are the ones the
+  request lists as served on this chart (a company's financials and earnings, another symbol's earnings reports as
+  `'EV-FRA-D0@NVDA'`, UCT breadth and universe series, economic and FRED series) and, on the member's own chart, their
+  own journal series (`'MY:OWN_*'`, private to them). Every id you read must be in `data`. Each value is the one UCT knew
+  ON THAT BAR (a filing appears on the bar it became public); never assume a value is known earlier. Each is the very
+  value a formula's `sym(id, close)` shows on this chart; a read this chart does not serve stops the indicator by name.
 
 - `bar.symbol(ticker, src = 'close', tf)`: another symbol's value on this bar (`src` is `'open'`, `'high'`, `'low'`,
   `'close'`, `'volume'`, `'hl2'`, `'hlc3'` or `'ohlc4'`), aligned to this chart's own session, or `null` on a bar that
@@ -109,6 +112,9 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
 - `bar.tf(code, src = 'close')`: this chart's own symbol on the LAST CLOSED period of a higher timeframe ({{SCRIPT_TIMEFRAMES}}): on
   every daily bar of a week, `bar.tf('W', 'close')` is the PREVIOUS week's close, never the week still forming. `null`
   until the first period has closed. Every code must be in `timeframes`; it must be above the chart's own timeframe.
+  {{SCRIPT_DAILY_CODES}} is read on a chart below a day: on every bar of a session it is the LAST FINISHED day (yesterday's
+  close on today's bars), never today's forming day. {{SCRIPT_INTRADAY_CODES}} are read on a chart below a day whose
+  minutes divide the code: the last CLOSED bucket of the session grid.
 - To use helpers on these values (an average of a ratio), name them with `bar.set` first:
   `bar.set('rs', s === null ? null : bar.close / s)` then `bar.ta.sma('rs', 50)`.
 
