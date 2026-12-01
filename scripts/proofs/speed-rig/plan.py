@@ -218,6 +218,8 @@ ACT_PASSES = [
     # screenshots) and Options Flow -> Breadth (pending requests and visible busy elements at 2 / 5 / 10 / 20 s)
     ("diag-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=diag", "--one-run=B", "--run-timeout-s=600"], 13, 0, True),
     ("score-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=score", "--one-run=B", "--run-timeout-s=1500", "--light-sampler=1"], 13, 0, True),
+    # (2026-12-01, the owner-shaped scoreboard) the same 40 ms scoreboard on the nine-chart board + list
+    ("score-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--pattern=score", "--one-run=B", "--run-timeout-s=1800", "--light-sampler=1"], 13, 0, True),
     # (2026-12-01, step 5.1) arrow flips on the scoreboard board with Chromium traces + invalidation tracking: who forces layout in the key task
     ("trace-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),
     ("trace-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),
