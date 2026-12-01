@@ -28144,6 +28144,41 @@
     "ALC",
     "KMPR"
    ]
+  },
+  {
+   "id": "cloud/46578665587-1/ACT-trace-m1",
+   "at": "2026-12-01T04:55:19+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BBCQ",
+    "VCYT",
+    "PECO",
+    "CNTA",
+    "FTDR",
+    "FANG",
+    "EH",
+    "AVAH",
+    "YMM",
+    "VMC",
+    "KEP",
+    "BIOA",
+    "SBLK"
+   ],
+   "reused": [
+    "BBCQ",
+    "VCYT",
+    "PECO",
+    "CNTA",
+    "FTDR",
+    "FANG",
+    "EH",
+    "AVAH",
+    "YMM",
+    "VMC",
+    "KEP",
+    "BIOA",
+    "SBLK"
+   ]
   }
  ]
 }
