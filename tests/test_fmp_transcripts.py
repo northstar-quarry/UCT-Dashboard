@@ -56,14 +56,16 @@ def test_segment_falls_back_to_single_when_unstructured():
 
 # ── Real-transcript segmentation rails ────────────────────────────────────────
 #
-# These fixtures are VERBATIM excerpts of live FMP transcripts, captured
-# 2026-08-08, not hand-written strings. Both defects below were invisible to the
-# synthetic single-line blobs above — which is exactly why they shipped: the
-# synthetic case is the one the old regex was written against.
+# These fixtures are SYNTHETIC multi-line excerpts (tests/fixtures/
+# _generate_transcript_fixtures.py) that reproduce the STRUCTURE of the live FMP
+# transcripts the defects were found on 2026-08-08: line-anchored turns, a
+# credentialed name with a comma, a 'Thanks.' line directly above a repeat
+# speaker. No vendor transcript text is committed. Both defects below were
+# invisible to the single-line blobs above.
 
 
 def test_a_speaker_name_containing_a_comma_still_opens_a_turn():
-    """DIS Q&A is moderated by 'Benjamin Daniel Swinburne, C.F.A.'.
+    """The Q&A excerpt is moderated by 'Avery Quinn Example, C.F.A.' (synthetic).
 
     The comma+credential is the whole point: the old boundary allowed only
     spaces between name words, so this speaker never matched, his turns merged
@@ -74,12 +76,12 @@ def test_a_speaker_name_containing_a_comma_still_opens_a_turn():
     segs = ft._segment(_FIXTURES["DIS_2026Q3_qa_excerpt"])
     speakers = [s["speaker"] for s in segs]
 
-    assert "Benjamin Daniel Swinburne, C.F.A." in speakers
+    assert "Avery Quinn Example, C.F.A." in speakers
     # …and he must open his OWN turn, not be swallowed into the operator's text.
-    ben = next(s for s in segs if s["speaker"] == "Benjamin Daniel Swinburne, C.F.A.")
+    ben = next(s for s in segs if s["speaker"] == "Avery Quinn Example, C.F.A.")
     assert ben["content"].startswith("Good morning, everyone")
-    assert "Benjamin" not in segs[0]["content"], "operator turn absorbed the next speaker"
-    assert speakers == ["Operator", "Benjamin Daniel Swinburne, C.F.A.", "Josh D’Amaro"]
+    assert "Avery" not in segs[0]["content"], "operator turn absorbed the next speaker"
+    assert speakers == ["Operator", "Avery Quinn Example, C.F.A.", "Jordan D’Synthwell"]
 
 
 def test_a_speaker_name_never_absorbs_the_previous_turns_trailing_words():
@@ -96,9 +98,9 @@ def test_a_speaker_name_never_absorbs_the_previous_turns_trailing_words():
     for sp in speakers:
         assert "\n" not in sp, f"speaker name spans a line break: {sp!r}"
         assert not sp.startswith("Thanks"), f"previous turn's words glued on: {sp!r}"
-    # Tim Cook speaks three times in this excerpt — as ONE identity, not two.
-    assert speakers.count("Tim Cook") == 3
-    assert "Kevan Parekh" in speakers
+    # Morgan Lee speaks three times in this excerpt — as ONE identity, not two.
+    assert speakers.count("Morgan Lee") == 3
+    assert "Riley Park" in speakers
 
 
 def test_a_one_line_blob_still_segments_by_sentence_boundary():

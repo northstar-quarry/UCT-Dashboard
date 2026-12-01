@@ -122,9 +122,9 @@ def oracle(day: str):
 def test_a_vintage_is_placed_at_the_end_of_its_day_new_york_time():
     rows = F.alfred_vintages(FIX["observations"]["observations"], "D")
     first = rows[0]
-    assert first["ps"] == "2026-11-02" and first["v"] == 2.95
+    assert first["ps"] == "2026-11-02" and first["v"] == 1.01
     assert datetime.fromtimestamp(first["t"], ET) == datetime(2026, 11, 3, 23, 59, 59, tzinfo=ET)
-    assert [r["v"] for r in rows if r["ps"] == "2026-11-06"] == [None, 3.02]      # '.' is a gap, never 0
+    assert [r["v"] for r in rows if r["ps"] == "2026-11-06"] == [None, 5.01]      # '.' is a gap, never 0
 
 
 def test_every_bar_is_what_alfred_shows_was_known_and_no_revision_is_early(env):
@@ -133,17 +133,17 @@ def test_every_bar_is_what_alfred_shows_was_known_and_no_revision_is_early(env):
     b = _bars()
     got = {x["t"]: x["c"] for x in b["bars"]}
     assert got, b
-    assert got == {"2026-11-04": 2.95, "2026-11-05": 3.01, "2026-11-06": 3.10, "2026-11-11": 2.99,
-                   "2026-11-12": 2.99}
+    assert got == {"2026-11-04": 1.01, "2026-11-05": 2.01, "2026-11-06": 3.01, "2026-11-11": 6.01,
+                   "2026-11-12": 6.01}
     for day, v in got.items():                                   # each bar is the independent oracle's value
         assert oracle(day) == v, day
-    # ⛔ the newest period's revision (3.08, ALFRED day 2026-11-06) is never on a date before the session after it,
-    # and the OLDER period's revision (2.97) is never the series' value at all
-    assert 2.97 not in got.values()
+    # ⛔ the newest period's revision (3.02, ALFRED day 2026-11-06) is never on a date before the session after it,
+    # and the OLDER period's revision (1.02) is never the series' value at all
+    assert 1.02 not in got.values()
     for day, v in got.items():
-        if v == 3.08:
+        if v == 3.02:
             assert day > "2026-11-06"
-    # ALFRED published 2026-11-06 as missing: the session it became known is a HOLE, never 3.05 carried
+    # ALFRED published 2026-11-06 as missing: the session it became known is a HOLE, never 4.01 carried
     assert "2026-11-09" not in got and "2026-11-10" not in got
     assert min(got) == "2026-11-04"                              # nothing before the first vintage's next session
     assert b["freshness"]["historyBasis"] == "published" and "ALFRED" in b["freshness"]["historyFrom"]
@@ -169,7 +169,7 @@ def test_a_series_without_alfred_history_begins_the_day_uct_recorded_it(env):
     b = _bars(now=NOW + 86400)
     rec = datetime.fromtimestamp(NOW, ET).date().isoformat()
     # everything was learned at NOW (after the 11-12 close): drawn from the NEXT session on, never before it
-    assert [x["t"] for x in b["bars"]] == ["2026-11-13"] and b["bars"][0]["c"] == 2.99
+    assert [x["t"] for x in b["bars"]] == ["2026-11-13"] and b["bars"][0]["c"] == 6.01
     assert "first recorded" in b["history"] and rec in b["history"]
     rows = env["store"].vintages(F.store_id(SID))
     assert {r.available_at for r in rows} == {NOW} and {r.available_method for r in rows} == {"detected"}
