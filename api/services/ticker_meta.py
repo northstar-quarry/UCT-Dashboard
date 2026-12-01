@@ -11,7 +11,10 @@ In-memory TTLCache + disk-persisted JSON under /data, 24h TTL. Never raises
 import json
 import logging
 import os
+import threading
 import time
+import zlib
+from concurrent.futures import ThreadPoolExecutor
 
 from api.services import yf_util
 from api.services.cache import TTLCache
@@ -21,6 +24,15 @@ from api.services import fmp_client as _fmp_client
 _logger = logging.getLogger(__name__)
 _mem = TTLCache()
 _TTL = 86400  # 24h
+#: ⭐ (2026-12-01) THE DISK ROW'S FRESHNESS IS SPREAD PER TICKER: 24 h + a fixed 0-12 h share from the ticker's
+#: crc32. Every row used to expire at exactly 24 h, and a universe warmed in one pass (median row age 23.6 h on
+#: 2026-12-01 03:24Z, 3,638 of 3,639 rows) expired inside one hour: every member read then paid the whole vendor
+#: chain on the leader at once. The share is derived from the NAME, never random, so a row's expiry is stable
+#: across restarts and processes and the rows already on disk spread at once, with no rewrite.
+_TTL_JITTER_S = 12 * 3600
+#: A row past its freshness is still SERVED for up to this long while ONE bounded background refresh rebuilds
+#: it (name / sector / industry / exchange change rarely; a day-old answer beats a 10 s wait behind a vendor).
+_STALE_SERVE_S = 7 * 86400
 _CACHE_DIR = os.path.join(os.environ.get("DATA_DIR", "/data"), "ticker_meta_cache")
 
 
@@ -35,18 +47,78 @@ def _disk_path(ticker: str) -> str:
 _DISK_VERSION = 2
 
 
-def _disk_get(ticker: str):
+def _fresh_s(ticker: str) -> int:
+    """How long `ticker`'s disk row is fresh: 24 h plus the ticker's own fixed share of 0-12 h."""
+    return _TTL + zlib.crc32((ticker or "").encode("utf-8")) % _TTL_JITTER_S
+
+
+def _disk_read(ticker: str):
+    """(row without the `_` keys, age seconds) for a current-version row of any age, or None."""
     try:
         p = _disk_path(ticker)
-        if time.time() - os.path.getmtime(p) > _TTL:
-            return None
+        age = time.time() - os.path.getmtime(p)
         with open(p, "r", encoding="utf-8") as fh:
             row = json.load(fh)
     except Exception:
         return None
     if not isinstance(row, dict) or row.get("_v") != _DISK_VERSION:
         return None
-    return {k: v for k, v in row.items() if not k.startswith("_")}
+    return {k: v for k, v in row.items() if not k.startswith("_")}, age
+
+
+def _disk_get(ticker: str):
+    """The FRESH disk row (see `_fresh_s`), or None."""
+    got = _disk_read(ticker)
+    if got is None or got[1] > _fresh_s(ticker):
+        return None
+    return got[0]
+
+
+def _disk_get_stale(ticker: str):
+    """A row past its freshness but inside `_STALE_SERVE_S`, or None. Never a fresh row (that is `_disk_get`)."""
+    got = _disk_read(ticker)
+    if got is None or not (_fresh_s(ticker) < got[1] <= _STALE_SERVE_S):
+        return None
+    return got[0]
+
+
+#: The background refreshes of stale rows: TWO workers for the whole process, deduped per ticker, and a cap on
+#: what may wait (a cold wave never queues thousands of vendor chains; a dropped one is asked again by the next
+#: read of the still-stale row).
+_REFRESH_WORKERS = 2
+_REFRESH_MAX_PENDING = 256
+_REFRESH_POOL = ThreadPoolExecutor(max_workers=_REFRESH_WORKERS, thread_name_prefix="ticker-meta-refresh")
+_refresh_inflight: set = set()
+_refresh_lock = threading.Lock()
+
+
+def _submit_refresh(fn) -> None:
+    """The one seam that leaves the request thread. Late-bound so a test can replace it."""
+    _REFRESH_POOL.submit(fn)
+
+
+def _kick_refresh(ticker: str) -> bool:
+    """Start ONE background rebuild of `ticker`'s row; True if one was queued."""
+    with _refresh_lock:
+        if ticker in _refresh_inflight or len(_refresh_inflight) >= _REFRESH_MAX_PENDING:
+            return False
+        _refresh_inflight.add(ticker)
+
+    def _run():
+        try:
+            _fetch_meta(ticker)
+        except Exception as e:                                   # noqa: BLE001
+            _logger.info("ticker_meta background refresh failed for %s: %s", ticker, e)
+        finally:
+            with _refresh_lock:
+                _refresh_inflight.discard(ticker)
+    try:
+        _submit_refresh(_run)
+    except Exception:
+        with _refresh_lock:
+            _refresh_inflight.discard(ticker)
+        return False
+    return True
 
 
 def _disk_put(ticker: str, data: dict, src: dict | None = None) -> None:
@@ -252,11 +324,24 @@ def _base_meta(ticker: str) -> dict:
     if not ticker:
         return {"name": None, "sector": None, "industry": None}
 
-    key = f"tmeta_{ticker}"
     hit = _peek_base(ticker)
     if hit is not None:
         return hit
 
+    # ⭐ SERVE STALE, REFRESH IN THE BACKGROUND (2026-12-01): a row past its freshness answers now, held in
+    # memory for an hour, while one bounded refresh rebuilds it. The vendor chain runs on the request path
+    # only for a ticker with no row at all (or one older than `_STALE_SERVE_S`).
+    stale = _disk_get_stale(ticker)
+    if stale is not None and "exchange" in stale:
+        _mem.set(f"tmeta_{ticker}", stale, ttl=3600)
+        _kick_refresh(ticker)
+        return stale
+    return _fetch_meta(ticker)
+
+
+def _fetch_meta(ticker: str) -> dict:
+    """The provider chain for one ticker; writes memory + disk when anything answered. Never raises."""
+    key = f"tmeta_{ticker}"
     # ⭐ LICENSED FIRST (pass 2, 2026-11-28): FMP profile + Massive ticker details. Yahoo
     # (register T-73, class X) is read only when they leave a field empty, and fills only that
     # field; the FMP gap leg and Finnhub below stay as the last fallbacks, unchanged.
