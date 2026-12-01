@@ -21,10 +21,14 @@ def test_a_server_without_the_binding_refuses_by_name(monkeypatch):
     assert why is not None and why.guard == ssl.GUARD_UNAVAILABLE
 
 
-def test_a_script_reading_uct_data_is_refused_on_the_server_by_name(monkeypatch):
+def test_a_script_reading_uct_data_is_served_but_the_members_own_series_is_refused_by_name(monkeypatch):
+    # ⭐⭐ (2026-12-01) UCT data is the formula lane's read on the server too (`alert_user_series._script_data_fns`)
     monkeypatch.setattr(ssl, "available", lambda: True)
-    why = ssl.refusal_of({"compute": {"kind": "script", "source": "x", "data": ["EV-FRV-Q0"]}})
-    assert why is not None and why.guard == ssl.GUARD_DATA and "EV-FRV-Q0" in why.sentence
+    assert ssl.refusal_of({"compute": {"kind": "script", "source": "x", "data": ["EV-FRV-Q0"]}}) is None
+    # ⛔ the member's own series is private: never read by alerts, scans or backtests
+    why = ssl.refusal_of({"compute": {"kind": "script", "source": "x", "data": ["EV-FRV-Q0", "MY:OWN_ENTRIES"]}})
+    assert why is not None and why.guard == ssl.GUARD_OWN_DATA and "MY:OWN_ENTRIES" in why.sentence
+    assert "never read by alerts, scans or backtests" in why.sentence
 
 
 @pytest.fixture
