@@ -2681,6 +2681,221 @@ def _settle_loop() -> None:
             _log.warning("[bars-live] settle loop error: %s", e)
 
 
+# ── ⭐ THE PREMARKET RE-HEAL (2026-12-01, lead GO: "the cheap guard"). The 12-01 full reseal reconcile replaced 1,876 1m
+# rows in 294 symbols at 04:00-04:05 ET on every day from 11-16 to 11-27: in those minutes the stored (AM) bar was far
+# thinner than the vendor's historical one (KORU 11-18 04:01: stored v 40,409 l 7.00, vendor v 1,900,088 l 6.73), and
+# until the night's settle a member reads the thin bar. So on a trading day, at each of REHEAL_SLOTS (ET; once per slot
+# per day, the done set kept on disk beside the seed files), every 1m-covered ticker's 1m and every 5m-covered ticker's
+# 5m is re-read from the vendor's aggregates from the extended open (04:00) to the slot, and a row is replaced ONLY when
+# it differs MATERIALLY (the settle's `_material`: SETTLE_VOL_REL / SETTLE_VOL_ABS, prices at PRICE_DP).
+#   * Undo-logged: each replaced row's stored values go to the reseal undo log FIRST (`reseal_backfill._log_changes`,
+#     reason "pm-reheal"; a bucket the store lacked logs as "insert"), so `restore_changes` brings any of it back. A full
+#     log stops the pass (nothing unlogged is written).
+#   * Never deletes a row. Never writes the FORMING minute: a bucket is written only when it ended at or before both the
+#     slot and REHEAL_LAG_S before the read (a just-closed bucket is still filling at the vendor).
+#   * Paced by the settle's own token bucket (`_settle_take`, SETTLE_BUCKET_SHARE of the Massive bucket); one pass at a
+#     time; REHEAL_MAX_S caps a pass.
+#   * YIELDS to the settle (`_settle["running"]`, `_settle_gate`) and to a reseal backfill / cleanup run: it does not
+#     start while one runs, and its workers stop taking series when one starts (the slot is then retried while its
+#     start window is open, never marked done).
+#   * A vendor answer on another split basis is never written row by row (`reseal_backfill.split_basis`, as the settle).
+#   * Today's 15m/30m/60m are derived on read from the live 5m (`bars_fetch._live_derive_on_read`); a stored derived
+#     series is re-derived by the night's settle.
+# Kill switch: BARS_LIVE_REHEAL_ENABLED=0. Counters: status()["reheal"].
+REHEAL_ENABLED = os.environ.get("BARS_LIVE_REHEAL_ENABLED", "1") == "1"
+#: (slot minute of the ET day, the last minute it may still START): 04:30, 06:00, 09:00, 09:35
+REHEAL_SLOTS = ((4 * 60 + 30, 5 * 60 + 55), (6 * 60, 8 * 60 + 55), (9 * 60, 9 * 60 + 30), (9 * 60 + 35, 9 * 60 + 50))
+REHEAL_LAG_S = int(os.environ.get("BARS_LIVE_REHEAL_LAG_S", "120"))
+REHEAL_WORKERS = max(1, int(os.environ.get("BARS_LIVE_REHEAL_WORKERS", "3")))
+REHEAL_MAX_S = float(os.environ.get("BARS_LIVE_REHEAL_MAX_S", str(25 * 60)))
+_REHEAL_FILE = "live_reheal_done.json"
+_REHEAL_COUNTS = ("series", "answered", "failed", "rows_replaced", "rows_immaterial", "rows_forming_skipped",
+                  "split_basis_skipped", "undo_logged", "vendor_calls")
+_reheal: dict = {"running": False, "day": None, "slot": None, "slots_done": [], "passes": 0, "yielded": 0,
+                 "skipped_busy": 0, "ended": None, "started_at": None, "finished_at": None, "last": None,
+                 **{k: 0 for k in _REHEAL_COUNTS}}
+_reheal_gate = threading.Lock()
+
+
+def _reheal_busy() -> Optional[str]:
+    """Why the re-heal must not run now (the settle, a reseal backfill / cleanup), or None."""
+    if _settle.get("running") or _settle_gate.locked():
+        return "settle"
+    try:
+        from api.services import reseal_backfill, reseal_cleanup
+        if reseal_backfill.running() or reseal_cleanup.running():
+            return "reseal"
+    except ImportError:  # no reseal module: nothing to yield to
+        pass
+    return None
+
+
+def _reheal_done_load(ymd: int) -> set:
+    st = _json_load(_REHEAL_FILE, {}) or {}
+    try:
+        return {int(x) for x in st.get("slots", [])} if int(st.get("ymd") or 0) == ymd else set()
+    except (TypeError, ValueError, AttributeError):
+        return set()
+
+
+def _reheal_done_add(ymd: int, slot: int) -> None:
+    done = _reheal_done_load(ymd) | {int(slot)}
+    _json_save(_REHEAL_FILE, {"ymd": ymd, "slots": sorted(done), "at": time.time()})
+    _reheal["slots_done"] = sorted(done)
+
+
+def reheal_due(now: datetime) -> Optional[int]:
+    """The slot (minute of the ET day) a re-heal pass is due for at `now`, or None: a trading day, inside the slot's
+    start window, not yet done today."""
+    if not (REHEAL_ENABLED and enabled()):
+        return None
+    from api.services import bars_fetch
+    d = now.astimezone(_ET)
+    if not bars_fetch._is_trading_day_ymd(d):
+        return None
+    m = d.hour * 60 + d.minute
+    ymd = int(d.strftime("%Y%m%d"))
+    for slot, last in REHEAL_SLOTS:
+        if slot <= m <= last:
+            return None if slot in _reheal_done_load(ymd) else slot
+    return None
+
+
+def _reheal_one(sym: str, tf: str, lo: int, hi: int) -> dict:
+    """Re-read `sym`'s `tf` [lo, hi) and replace the MATERIALLY different CLOSED buckets, undo-logged first."""
+    from api.services import bars_sqlite
+    from api.services import reseal_backfill as rb
+    step = 60 * int(tf)
+    _settle_take()
+    checked_at = _now_wall()
+    out = {"answered": False, "replaced": 0, "immaterial": 0, "forming": 0, "split": 0, "logged": 0}
+    got = [b for b in _fetch(sym, int(tf), lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
+    if not got:
+        return out                                     # nothing answered: the stored rows stand
+    out["answered"] = True
+    closed_by = min(hi, int(checked_at) - REHEAL_LAG_S)  # the forming bucket (and a just-closed one) is never written
+    stored = _stored_rows(sym, tf, lo, hi)
+    diff = []
+    for b in got:
+        if int(b["t"]) + step > closed_by:
+            out["forming"] += 1
+            continue
+        r = stored.get(int(b["t"]))
+        if _material(b, r):
+            diff.append(b)
+        elif not _same_exact(b, r):
+            out["immaterial"] += 1
+    if diff and rb.split_basis([(stored.get(int(b["t"])), b) for b in diff if stored.get(int(b["t"])) is not None]):
+        out["split"] = len(diff)
+        _log.warning("[bars-live] reheal %s tf=%s: %d diffs on a split's basis, not written", sym, tf, len(diff))
+        diff = []
+    if diff:
+        out["logged"] = rb._log_changes(sym, tf, stored, [int(b["t"]) for b in diff], "pm-reheal")  # FIRST
+        bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
+        out["replaced"] = len(diff)
+    return out
+
+
+def reheal_pass(slot: int, now: Optional[datetime] = None) -> dict:
+    """One re-heal pass for `slot` (minute of the ET day) of `now`'s day. Never two at once; refuses while busy."""
+    if not _reheal_gate.acquire(blocking=False):
+        return {"refused": "a re-heal pass is running"}
+    try:
+        return _reheal_pass_gated(slot, now)
+    finally:
+        _reheal_gate.release()
+
+
+def _reheal_pass_gated(slot: int, now: Optional[datetime]) -> dict:
+    from api.services import bars_fetch
+    from api.services import reseal_backfill as rb
+    d = (now or datetime.now(_ET)).astimezone(_ET)
+    ymd = int(d.strftime("%Y%m%d"))
+    busy = _reheal_busy()
+    if busy:
+        _reheal["skipped_busy"] += 1
+        return {"refused": busy}
+    lo, _hi = bars_fetch._session_window(d, "eth")
+    hi = int(datetime(d.year, d.month, d.day, slot // 60, slot % 60, tzinfo=_ET).timestamp())
+    with _lock:                                   # 1m first: the minutes a member's first paint reads
+        work = [(s_, "1") for s_ in sorted(_covered1)] + [(s_, "5") for s_ in sorted(_covered5)]
+    counts = {k: 0 for k in _REHEAL_COUNTS}
+    counts["series"] = len(work)
+    _reheal.update(running=True, day=ymd, slot=slot, started_at=time.time(), finished_at=None, ended=None)
+    pos, guard, ended = [0], threading.Lock(), ["done"]
+    deadline = time.monotonic() + REHEAL_MAX_S
+
+    def _worker() -> None:
+        while True:
+            if ended[0] != "done":
+                return
+            why = _reheal_busy()
+            if why:
+                ended[0] = f"yielded to {why}"
+                return
+            if time.monotonic() > deadline:
+                ended[0] = "timed out"
+                return
+            with guard:
+                if pos[0] >= len(work):
+                    return
+                sym, tf = work[pos[0]]
+                pos[0] += 1
+            try:
+                r = _reheal_one(sym, tf, lo, hi)
+            except rb.UndoLogFull:                   # nothing unlogged is ever written: the pass stops
+                with guard:
+                    counts["failed"] += 1
+                ended[0] = "undo log full"
+                return
+            except Exception as e:  # noqa: BLE001 - one series failing never ends the pass
+                _log.warning("[bars-live] reheal %s tf=%s failed: %s", sym, tf, e)
+                with guard:
+                    counts["vendor_calls"] += 1
+                    counts["failed"] += 1
+                continue
+            with guard:
+                counts["vendor_calls"] += 1
+                counts["answered"] += int(r["answered"])
+                counts["rows_replaced"] += r["replaced"]
+                counts["rows_immaterial"] += r["immaterial"]
+                counts["rows_forming_skipped"] += r["forming"]
+                counts["split_basis_skipped"] += r["split"]
+                counts["undo_logged"] += r["logged"]
+
+    try:
+        threads = [threading.Thread(target=_cpu_pin.bg(_worker), daemon=True, name=f"bars-live-reheal-{i}")
+                   for i in range(min(REHEAL_WORKERS, max(1, len(work))))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        _reheal["running"] = False
+    for k in _REHEAL_COUNTS:                       # running totals since start; `last` is this pass
+        _reheal[k] = (counts[k] if k == "series" else _reheal[k] + counts[k])
+    _reheal.update(passes=_reheal["passes"] + 1, ended=ended[0], finished_at=time.time(),
+                   last=dict(counts, ended=ended[0], slot=slot, day=ymd))
+    if ended[0].startswith("yielded"):
+        _reheal["yielded"] += 1                  # retried while the slot's start window is open
+    else:                                         # done, timed out or a full log: not run again today
+        _reheal_done_add(ymd, slot)
+    _log.info("[bars-live] reheal %s slot %02d:%02d %s: %s", ymd, slot // 60, slot % 60, ended[0], counts)
+    return dict(counts, ended=ended[0], slot=slot, day=ymd)
+
+
+def _reheal_loop() -> None:
+    while True:
+        time.sleep(30)
+        try:
+            now = datetime.now(_ET)
+            slot = reheal_due(now)
+            if slot is not None:
+                reheal_pass(slot, now)
+        except Exception as e:  # noqa: BLE001
+            _log.warning("[bars-live] reheal loop error: %s", e)
+
+
 def start() -> None:
     global _threads_started
     if _threads_started:
@@ -2700,6 +2915,8 @@ def start() -> None:
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-live] settle marker read failed: %s", e)
     threading.Thread(target=_cpu_pin.bg(_settle_loop), daemon=True, name="bars-live-settle").start()
+    if REHEAL_ENABLED:
+        threading.Thread(target=_cpu_pin.bg(_reheal_loop), daemon=True, name="bars-live-reheal").start()
     how = _start_daily()
     _log.info("[bars-live] started (enabled=%s, 1m=%s, daily poll in %s)", enabled(), enabled1(), how)
 
@@ -2717,6 +2934,7 @@ def status() -> dict:
         s["proof_unnamed_batches"] = _late["unnamed_batches"]
         s["live_late_s"] = LIVE_LATE_S
         s["settle"] = dict(_settle, enabled=SETTLE_ENABLED)
+        s["reheal"] = dict(_reheal, enabled=REHEAL_ENABLED, slots_done=list(_reheal.get("slots_done") or []))
         if enabled1():
             m1 = {k: v for k, v in _s1.items() if k != "m1_last_push_mono"}
             m1.update(covered1=len(_covered1), gap1_pending=len(_gap1_from),
@@ -2778,4 +2996,6 @@ def _reset_for_tests() -> None:
         _settle.update(done_ymd=None, running=False, tickers=0, changed_tickers=0, rows_replaced=0, rows_immaterial=0,
                        seals_touched=0,
                        rows_vendor_lacks=0, derived_rows=0, failed=0, started_at=None, finished_at=None)
+        _reheal.update(running=False, day=None, slot=None, slots_done=[], passes=0, yielded=0, skipped_busy=0,
+                       ended=None, started_at=None, finished_at=None, last=None, **{k: 0 for k in _REHEAL_COUNTS})
     _m1_wakeup.clear()
