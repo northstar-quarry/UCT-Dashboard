@@ -28965,6 +28965,41 @@
     "LUMN",
     "DCI"
    ]
+  },
+  {
+   "id": "cloud/46638379113-1/ACT-score-m9h",
+   "at": "2026-12-01T11:43:23+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RDWR",
+    "VVX",
+    "EWTX",
+    "CNA",
+    "STRA",
+    "FLR",
+    "S",
+    "USFD",
+    "ASND",
+    "AFG",
+    "CSL",
+    "BIIB",
+    "SLDB"
+   ],
+   "reused": [
+    "RDWR",
+    "VVX",
+    "EWTX",
+    "CNA",
+    "STRA",
+    "FLR",
+    "S",
+    "USFD",
+    "ASND",
+    "AFG",
+    "CSL",
+    "BIIB",
+    "SLDB"
+   ]
   }
  ]
 }
