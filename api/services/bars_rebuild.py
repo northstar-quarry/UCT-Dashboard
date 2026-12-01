@@ -47,6 +47,11 @@ MANIFEST_KEY = PREFIX + "manifest.json"
 #: Added to a rebuilt series' served history_rev, once per manifest version (a different scale from
 #: bars_identity's, so the two epochs never cancel or collide).
 EPOCH_STEP = 10_000_000
+#: ⭐ (2026-12-01) added ONCE to every rebuilt series' epoch: the worker (web's /api/bars-history origin) served the
+#: STORED rows of rebuilt tickers until it loaded the rebuild (DHR 2023-01-05 = 37.1524 against 226.236), and a
+#: browser keeps a history it holds until `history_rev` rises. Below EPOCH_STEP, so retiring a ticker (its rev rises
+#: by at least one) still raises its epoch. Never lower it. Rail: tests/test_rebuilt_history_refetch.py.
+WORKER_FIX_EPOCH = 5_000_000
 #: One manifest read per interval (a few hundred bytes); series are fetched only when new. A widened or
 #: narrowed rollout reaches every pod within this, with no deploy.
 SYNC_EVERY_S = 15 * 60
@@ -250,7 +255,7 @@ def history_epoch(ticker: str, tf: str) -> int:
     # must not label them with the newer history (a browser would keep them as the new history).
     if series(ticker) is None:
         return 0
-    return _rev(sym) * EPOCH_STEP
+    return _rev(sym) * EPOCH_STEP + WORKER_FIX_EPOCH
 
 
 def status() -> dict:
