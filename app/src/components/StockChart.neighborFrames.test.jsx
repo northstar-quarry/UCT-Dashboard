@@ -117,6 +117,7 @@ async function switchOnce(on) {
     nf: await import('./chart/neighborFrames'),
     store: (await import('../data/barStore/index')).getBarStore(),
     chartKeyFor: (await import('./chart/useBarSnapshotBars')).chartKeyFor,
+    rp: await import('./chart/renderPlan'),
   }))
   M.nf.__setNeighborFramesForTests(on)
   M.nf.__resetNeighborFramesStatsForTests()
@@ -129,14 +130,16 @@ async function switchOnce(on) {
   if (on) M.nf.publishScanNeighbors('AAA', ['BBB'], [])
   await wait(on ? 2500 : 200)
   S.rec = true
+  const sc0 = M.rp.lwcSafeStats().scanned
   view.rerender(<M.StockChart sym="BBB" tf="D" backgroundWarm={false} settingsOverride={SETTINGS} onSettingsPersist={noop} />)
   await wait(600)
   S.rec = false
+  const scanned = M.rp.lwcSafeStats().scanned - sc0
   const stats = JSON.parse(JSON.stringify(M.nf.neighborFramesStats()))
   cleanup()
   M.store.registry.release(key)
   M.nf.__setNeighborFramesForTests(null)
-  return { log: S.log.slice(), stats }
+  return { log: S.log.slice(), stats, scanned }
 }
 
 describe('the real chart: a prepared switch hands the renderer what a computed switch does', () => {
@@ -162,6 +165,19 @@ describe('the real chart: a prepared switch hands the renderer what a computed s
     expect(on.stats.switchPrepared).toBeGreaterThanOrEqual(1)
     expect(on.stats.switches.some((x) => x.startsWith('BBB:D:P:'))).toBe(true)
     expect(off.stats.switchPrepared).toBe(0)
+  })
+
+  // ⚡ (2026-12-01, the 9-chart flip) the per-bar arrays the switch hands (here the candles and the volume) were checked
+  // drawable when they were prepared: the switch scans none of their rows (renderPlan.lwcSafeData). The candles reach it
+  // as the filed array itself (copied only when a writer writes: StockChart ohlcData).
+  it('S1 the prepared switch does not scan the prepared per-bar arrays again', () => {
+    const n = BARS.BBB.length
+    expect(off.scanned, 'NON-VACUITY: the computed switch scans its arrays').toBeGreaterThanOrEqual(2 * n)
+    expect(on.scanned, `prepared switch scanned ${on.scanned} rows, computed ${off.scanned}`).toBeLessThanOrEqual(off.scanned - 2 * n)
+  })
+
+  it('S2 ...nor the indicator points the binder prepared (frozen and checked in idle time)', () => {
+    expect(on.scanned, `prepared switch scanned ${on.scanned} rows, computed ${off.scanned}`).toBeLessThanOrEqual(Math.floor(off.scanned / 10))
   })
 
   it('every series was handed the same data, in the same order', () => {

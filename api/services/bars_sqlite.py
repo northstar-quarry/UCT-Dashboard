@@ -1929,6 +1929,56 @@ def prune_before(tickers, tf: str, before_ts: int, *, chunk: int = 100) -> int:
     return total
 
 
+def retain_before(ticker: str, tf: str, before_ts: int, *, max_rows: int = 20000, lock_warn_ms: float = 250.0) -> dict:
+    """A RETENTION trim (bars-api's own 1m retention, `bars_live_store` RETAIN1; review of #3595, 2 and 6): delete
+    `ticker`'s `tf` rows older than `before_ts`, at most `max_rows` per write transaction (oldest first, so every
+    transaction is itself a prefix trim), each holding the write lock only for its own chunk (a hold over
+    `lock_warn_ms` is logged).
+
+    ⭐ SEALS ARE KEPT WHEN THE TRIM IS ENTIRELY BELOW THEM. `prune_before` bumps with `deleted=True`, which NULLs
+    `sealed_through` / `verified_through` and moves `proof_floor` (every proof of the series invalid), so a trimmed
+    series would have to be re-proven by a provider read before its tail is served as sealed again. A prefix trim
+    that leaves every row at or above `before_ts` untouched changes nothing those proofs vouch for when they reach
+    at or past `before_ts`: such a series gets a HISTORY bump only (rev and history_rev move, history_changed_from
+    NULL so a holder re-reads, proofs kept). A series whose seal or verified mark is BELOW `before_ts` (its proven
+    rows are among those deleted) is bumped as a delete, exactly as `prune_before`.
+    {rows, chunks, kept_seals, max_hold_ms}."""
+    import logging as _lg
+    tk, tfu, cut = str(ticker).upper(), str(tf), int(before_ts)
+    out = {"rows": 0, "chunks": 0, "kept_seals": None, "max_hold_ms": 0.0}
+    step = max(1, int(max_rows))
+    while True:
+        t0 = time.perf_counter()
+        with _WRITE_LOCK:
+            c = _conn()
+            nth = c.execute("SELECT ts FROM ohlcv WHERE ticker=? AND tf=? AND ts<? ORDER BY ts LIMIT 1 OFFSET ?",
+                            (tk, tfu, cut, step)).fetchone()
+            bound = cut if nth is None else int(nth[0])     # this chunk: rows below `bound` (at most `step` of them)
+            cur = c.execute("DELETE FROM ohlcv WHERE ticker=? AND tf=? AND ts<?", (tk, tfu, bound))
+            n = int(cur.rowcount or 0)
+            if n:
+                m = c.execute("SELECT sealed_through, verified_through FROM series_meta WHERE ticker=? AND tf=?",
+                              (tk, tfu)).fetchone()
+                proven = [x for x in (m or ()) if x is not None]
+                keep = all(float(x) >= cut for x in proven)
+                if keep:
+                    bump_series_revs(c, [(tk, tfu)], history=True, changed_from=None)
+                else:
+                    bump_series_revs(c, [(tk, tfu)], deleted=True, deleted_from=None)
+                out["kept_seals"] = keep if out["kept_seals"] is None else (out["kept_seals"] and keep)
+            c.commit()
+            _committed(c)
+        held = (time.perf_counter() - t0) * 1000.0
+        out["max_hold_ms"] = max(out["max_hold_ms"], round(held, 1))
+        if held > lock_warn_ms:
+            _lg.getLogger(__name__).warning("[bars] retain_before %s tf=%s: %d rows held the write lock %.0f ms",
+                                            tk, tfu, n, held)
+        out["rows"] += n
+        out["chunks"] += 1 if n else 0
+        if nth is None or not n:
+            return out
+
+
 def iter_tickers(conn: sqlite3.Connection):
     """Yield each distinct ticker in ohlcv, in order, by seeking the primary key.
 

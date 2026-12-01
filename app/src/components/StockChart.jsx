@@ -11231,8 +11231,13 @@ function StockChartBody({
       if (!__heavy.displayBars) return []
       // ⭐ the per-bar candles (`chartDerived.ohlcBaseOf`; filed per array with the switch on) — and the
       // tail below writes into a COPY, so a filed base is never changed under its other readers.
-      const arr = _nfRecipes ? deriveOhlcBase(__heavy.displayBars, _nfRecipes).slice()
+      // ⚡ (2026-12-01, the 9-chart flip: a full copy of every chart's candles in the press's task) COPIED ON THE FIRST
+      // WRITE ONLY: the filed base is handed as it is when nothing below writes (a regular-hours intraday chart, the
+      // common case); a write (the preview candle, a seed, a repair) copies it first, as `.slice()` always did.
+      let arr = _nfRecipes ? deriveOhlcBase(__heavy.displayBars, _nfRecipes)
         : ohlcBaseOf(__heavy.displayBars, canvasTheme === 'sunrise', adjustTime)
+      let owned = !_nfRecipes
+      const own = () => { if (!owned) { arr = arr.slice(); owned = true } return arr }
       // Paint the pre-market preview candle (the appended last bar) in the user's
       // chosen up/down candle color (owner ask — was a muted white). "Up" = the
       // pre-market price sits above the prior RTH close (net-change basis, what a
@@ -11250,7 +11255,7 @@ function StockChartBody({
         // body color when no distinct border/wick is set or on bold/Model-Book looks.
         const borCol = userCandleColors ? (isUp ? (cs.candles.upBorder || bodyCol) : (cs.candles.downBorder || bodyCol)) : bodyCol
         const wickCol = userCandleColors ? (isUp ? (cs.candles.upWick || bodyCol) : (cs.candles.downWick || bodyCol)) : bodyCol
-        arr[i] = { ...c, color: bodyCol, borderColor: borCol, wickColor: wickCol }
+        own()[i] = { ...c, color: bodyCol, borderColor: borCol, wickColor: wickCol }
       }
       // Load-anchor whitespace seed (candle series ONLY — filteredBars is untouched, so the live
       // writers / indicators / crosshair never see it). See _developingBarISO: on a cold first
@@ -11276,7 +11281,7 @@ function StockChartBody({
             const _seed = _resolveDailyTodaySeed()
             const _frontier = _slots[_slots.length - 1]
             for (const _iso of _slots) {
-              arr.push((_iso === _frontier && _seed && _seed.t === _iso)
+              own().push((_iso === _frontier && _seed && _seed.t === _iso)
                 ? { time: adjustTime(_iso), open: _seed.o, high: _seed.h, low: _seed.l, close: _seed.c }
                 : { time: adjustTime(_iso) })
             }
@@ -11298,7 +11303,7 @@ function StockChartBody({
             const _i = arr.length - 1
             const _cur = arr[_i]
             if (_seed && _cur && _cur.time === adjustTime(_seed.t) && _cur.open !== undefined) {
-              arr[_i] = {
+              own()[_i] = {
                 ..._cur,
                 high: Math.max(_cur.high, _seed.h),
                 low: Math.min(_cur.low, _seed.l),
@@ -11329,7 +11334,7 @@ function StockChartBody({
               }
             } catch { /* fall back to whitespace */ }
           }
-          arr.push(_pt || { time: adjustTime(_dev) })
+          own().push(_pt || { time: adjustTime(_dev) })
         }
       }
       return arr

@@ -1456,6 +1456,15 @@ def _clean_syms(xs) -> list:
 def set_member_seed(symbols, source: str = "web") -> dict:
     """The member list (watchlists, tags, boards, scan results), most relevant first: kept on disk and queued now."""
     syms = _clean_syms(symbols)[:SEED1_MAX]
+    if not syms:
+        # ⛔ (review of #3595, 1) an EMPTY push never replaces a held non-empty list: the 1m retention keeps every
+        # member name by this file, and a failed read upstream must not read as "members track nothing"
+        held = _clean_syms((_json_load("live_1m_seed_members.json", {}) or {}).get("symbols"))
+        if held:
+            _member_guard["empty_refused"] += 1
+            _log.warning("[bars-live] 1m seed: an EMPTY member list from %s was refused; the held %d stand",
+                         source, len(held))
+            return {"members": 0, "queued": 0, "refused": "empty", "held": len(held)}
     _json_save("live_1m_seed_members.json", {"symbols": syms, "source": str(source)[:40], "at": time.time()})
     with _lock:
         n = _enqueue_seed_locked(syms, front=True)
@@ -2673,6 +2682,300 @@ def resume_cut_pass(now: Optional[datetime] = None) -> Optional[dict]:
     return None
 
 
+# ── ⭐ THE 1m RETENTION (2026-12-01). bars-api keeps every 1m row it writes, and the 1m epoch pre-cover seed (#3578,
+# #3580) adds up to ~1,500 covered tickers a day (~1.4M rows, ~50-60 MB a day). The worker's `ffseed_onemin.retention`
+# never reaches this store: deltas merge INSERT-only. So once a night, after the day's settle is done (`_settle
+# ["done_ymd"]`, outside the extended session, once per settled day: the day kept on disk beside the seed files), every
+# ticker holding 1m here that is NOT in the keep set has its 1m older than the RETAIN1_SESSIONS-th newest trading
+# session's 04:00 ET trimmed (`bars_sqlite.retain_before`: a prefix trim in capped chunks, `history_rev` moves).
+#   * ⛔ DEFAULT OFF, AND A DRY RUN WHEN ON (review of #3595, 5): BARS_LIVE_RETAIN1_ENABLED=1 runs the nightly pass;
+#     while BARS_LIVE_RETAIN1_DRY_RUN is not "0" it only COUNTS (no write lock): keep / candidates / rows below the
+#     cutoff per ticker, into status()["retain1"]["dry"] (and `live_1m_retain_dry.json` in full).
+#   * ⛔ FAILS CLOSED (review, 1): the pass refuses (`skipped_unsafe`, with the reason) unless the member list file is
+#     present, parseable, non-empty and written within RETAIN1_MEMBERS_MAX_AGE_S (36 h), the covered-history file is
+#     readable, and the hot set is the volume's recorded one (never `bars_boot_warm.DEFAULT_HOT`'s fallback). And an
+#     EMPTY member push never replaces a non-empty list (`set_member_seed`, logged and counted).
+#   * THE KEEP SET is never trimmed: 1m-covered now (and queued / repairing / in the seed), the hot set, the member
+#     list, and every ticker in `live_1m_cov_hist.json` within the last RETAIN1_RECENT_SESSIONS sessions.
+#   * AT LEAST max(10, DEPTH1_DAYS) SESSIONS are kept (RETAIN1_SESSIONS is floored there).
+#   * NEVER INSIDE A MEMBER-VISIBLE WINDOW: a 1m chart's first paint fetches up to FIRST_PAINT_MAX (1,199) bars
+#     (`app/src/utils/barsBackfill.js`, under `bars_fetch._DEEP_REQUEST_THRESHOLD`); a thin ticker's cutoff is never
+#     above its 1,199th-newest row.
+#   * SEALS KEPT (review, 2): a trim entirely below a series' seal and verified mark bumps history only, its proofs
+#     kept (`retain_before`); one that reaches its proven rows is bumped as a delete.
+#   * The "full history fetched" marker of each trimmed (T, "1") is cleared (review, 3): the persisted row
+#     (`histfull_marker`) and this process's memory key. ⚠ Another process' memory key lives out its TTL (6 h); the
+#     persisted marker also stops vouching on its own once the series' first row moved (`histfull_marker.held`).
+#   * YIELDS to the settle and a reseal backfill / cleanup: never starts while one runs, and stops between tickers when
+#     one starts (the night is then retried, never marked done).
+#   * Bounded (review, 6 and 7): RETAIN1_MAX_ROWS rows per write transaction (a hold over RETAIN1_LOCK_WARN_MS is
+#     logged), RETAIN1_PAUSE_S between tickers, and a deadline of min(start + RETAIN1_MAX_S, the next 04:00 ET).
+# Counters: status()["retain1"].
+RETAIN1_ENABLED = os.environ.get("BARS_LIVE_RETAIN1_ENABLED", "0") == "1"
+RETAIN1_DRY_RUN = os.environ.get("BARS_LIVE_RETAIN1_DRY_RUN", "1") != "0"
+RETAIN1_SESSIONS = max(10, DEPTH1_DAYS, int(os.environ.get("BARS_LIVE_RETAIN1_SESSIONS", "10")))
+RETAIN1_RECENT_SESSIONS = int(os.environ.get("BARS_LIVE_RETAIN1_RECENT_SESSIONS", "5"))
+RETAIN1_FIRST_PAINT_ROWS = 1199                      # barsBackfill.FIRST_PAINT_MAX: a 1m chart's deepest first paint
+RETAIN1_HOT_N = 500                                  # the hot set's size as the seed reads it (`build_seed1`)
+RETAIN1_MEMBERS_MAX_AGE_S = float(os.environ.get("BARS_LIVE_RETAIN1_MEMBERS_MAX_AGE_S", str(36 * 3600)))
+RETAIN1_MAX_ROWS = max(1, int(os.environ.get("BARS_LIVE_RETAIN1_MAX_ROWS", "20000")))
+RETAIN1_LOCK_WARN_MS = float(os.environ.get("BARS_LIVE_RETAIN1_LOCK_WARN_MS", "250"))
+RETAIN1_PAUSE_S = float(os.environ.get("BARS_LIVE_RETAIN1_PAUSE_S", "0.05"))
+RETAIN1_MAX_S = float(os.environ.get("BARS_LIVE_RETAIN1_MAX_S", str(45 * 60)))
+RETAIN1_DRY_TOP = 200                                # tickers listed in status (the full list goes to the file)
+_RETAIN1_FILE = "live_1m_retain_done.json"
+_RETAIN1_DRY_FILE = "live_1m_retain_dry.json"
+_retain1: dict = {"running": False, "done_ymd": None, "day": None, "cutoff": None, "dry_run": None, "candidates": 0,
+                  "kept": 0, "thin_kept_deeper": 0, "trimmed_tickers": 0, "rows_deleted": 0, "rows_below_cutoff": 0,
+                  "seals_kept": 0, "seals_reset": 0, "markers_cleared": 0, "max_hold_ms": 0.0, "passes": 0,
+                  "yielded": 0, "skipped_busy": 0, "skipped_unsafe": 0, "unsafe_why": None, "ended": None,
+                  "started_at": None, "finished_at": None, "dry": None}
+_retain1_gate = threading.Lock()
+_member_guard = {"empty_refused": 0}
+
+
+def _retain1_busy() -> Optional[str]:
+    """Why the retention must not run now (the settle, a reseal backfill / cleanup), or None."""
+    if _settle.get("running") or _settle_gate.locked():
+        return "settle"
+    try:
+        from api.services import reseal_backfill, reseal_cleanup
+        if reseal_backfill.running() or reseal_cleanup.running():
+            return "reseal"
+    except ImportError:  # no reseal module: nothing to yield to
+        pass
+    return None
+
+
+def _retain1_done() -> int:
+    """The last settled day a pass of THIS mode finished (a dry night is not done for an armed pass)."""
+    if _retain1["done_ymd"] is None:
+        st = _json_load(_RETAIN1_FILE, {}) or {}
+        try:
+            _retain1["done_ymd"] = int(st.get("ymd") or 0)
+            _retain1["done_dry"] = bool(st.get("dry_run"))
+        except (TypeError, ValueError, AttributeError):
+            _retain1["done_ymd"], _retain1["done_dry"] = 0, False
+    if _retain1.get("done_dry") and not RETAIN1_DRY_RUN:
+        return 0
+    return int(_retain1["done_ymd"] or 0)
+
+
+def _next_0400(d: datetime) -> float:
+    """The next 04:00 ET after `d` (unix s): a pass never runs into a session's load."""
+    nxt = d.replace(hour=4, minute=0, second=0, microsecond=0)
+    if nxt <= d:
+        nxt = (d + timedelta(days=1)).replace(hour=4, minute=0, second=0, microsecond=0)
+    return nxt.timestamp()
+
+
+def retain1_due(now: datetime) -> Optional[int]:
+    """The settled day a retention pass is due for at `now`, or None: the settle has finished a day this pass has not
+    trimmed for, nothing is settling, and the clock is outside that day's extended session (night)."""
+    if not (RETAIN1_ENABLED and enabled()):
+        return None
+    done = int(_settle.get("done_ymd") or 0)
+    if not done or done <= _retain1_done() or _settle.get("running"):
+        return None
+    from api.services import bars_fetch
+    d = now.astimezone(_ET)
+    m = d.hour * 60 + d.minute
+    if bars_fetch._is_trading_day_ymd(d) and 4 * 60 <= m < bars_fetch._ext_close_minutes(int(d.strftime("%Y%m%d"))):
+        return None                                   # never during a session's load
+    return done
+
+
+def retain1_cutoff(ymd: int) -> int:
+    """04:00 ET of the RETAIN1_SESSIONS-th newest trading session ending with `ymd` (unix s): rows before it may go."""
+    from api.services import bars_fetch
+    d, left = datetime.strptime(str(ymd), "%Y%m%d"), RETAIN1_SESSIONS
+    last = d
+    for _ in range(RETAIN1_SESSIONS * 3 + 30):
+        if bars_fetch._is_trading_day_ymd(d):
+            last = d
+            left -= 1
+            if left <= 0:
+                break
+        d -= timedelta(days=1)
+    return int(datetime(last.year, last.month, last.day, 4, 0, tzinfo=_ET).timestamp())
+
+
+def retain1_keep(ymd: int) -> tuple[Optional[set], Optional[str]]:
+    """(the tickers whose 1m is never trimmed, None) or (None, why it is UNSAFE to decide): fails closed."""
+    import json as _j
+    from api.services import bars_boot_warm
+    try:
+        with open(_seed_file("live_1m_seed_members.json"), encoding="utf-8") as f:
+            mf = _j.load(f)
+    except FileNotFoundError:
+        return None, "member list missing"
+    except (OSError, ValueError):
+        return None, "member list unreadable"
+    if not isinstance(mf, dict):
+        return None, "member list unreadable"
+    members = _clean_syms(mf.get("symbols"))
+    if not members:
+        return None, "member list empty"
+    try:
+        age = time.time() - float(mf.get("at"))
+    except (TypeError, ValueError):
+        return None, "member list undated"
+    if age > RETAIN1_MEMBERS_MAX_AGE_S:
+        return None, f"member list {age / 3600:.1f} h old"
+    try:
+        with open(_seed_file("live_1m_cov_hist.json"), encoding="utf-8") as f:
+            hist = _j.load(f)
+        if not isinstance(hist, dict):
+            raise ValueError
+    except (OSError, ValueError):
+        return None, "covered history unreadable"
+    hot, source = bars_boot_warm.hot_tickers(RETAIN1_HOT_N)
+    if source != "hotset":
+        return None, f"hot set is the {source} list"
+    with _lock:
+        keep = set(_covered1) | set(_queued1) | set(_repairing1) | set(_seed1)
+    keep |= set(_clean_syms(hot)) | set(members)
+    keep |= set(_recent_covered(RETAIN1_RECENT_SESSIONS, int(ymd)))
+    return {s.upper() for s in keep}, None
+
+
+def _retain1_candidates(cutoff: int) -> list:
+    """Tickers holding any 1m row before `cutoff` (one PK seek per ticker, no write lock)."""
+    from api.services import bars_sqlite
+    c = bars_sqlite._conn()
+    out = []
+    for t in bars_sqlite.iter_tickers(c):
+        if c.execute("SELECT 1 FROM ohlcv WHERE ticker=? AND tf='1' AND ts<? LIMIT 1", (t, int(cutoff))).fetchone():
+            out.append(str(t).upper())
+    return out
+
+
+def _retain1_floor(sym: str) -> Optional[int]:
+    """The ts of `sym`'s RETAIN1_FIRST_PAINT_ROWS-th newest 1m row (None: it holds fewer)."""
+    from api.services import bars_sqlite
+    r = bars_sqlite._conn().execute("SELECT ts FROM ohlcv WHERE ticker=? AND tf='1' ORDER BY ts DESC LIMIT 1 OFFSET ?",
+                                    (sym, RETAIN1_FIRST_PAINT_ROWS - 1)).fetchone()
+    return None if r is None else int(r[0])
+
+
+def _retain1_clear_marker(sym: str) -> bool:
+    """Forget the "full history fetched" marker of (sym, "1"): the persisted row and this process' memory key."""
+    from api.services import bars_sqlite
+    hit = False
+    try:
+        from api.services.cache import cache as _cache
+        key = f"histfull_{sym}_1"
+        if _cache.get(key) is not None:
+            hit = True
+        _cache.invalidate(key)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from api.services import histfull_marker as _hfm
+        with bars_sqlite._WRITE_LOCK:
+            c = bars_sqlite._conn()
+            n = c.execute(f"DELETE FROM {_hfm.TABLE} WHERE ticker=? AND tf='1'", (sym,)).rowcount
+            c.commit()
+            bars_sqlite._committed(c)
+        hit = hit or bool(n)
+    except Exception:  # noqa: BLE001 - no marker table: nothing persisted
+        pass
+    return hit
+
+
+def retain1_pass(ymd: int, now: Optional[datetime] = None) -> dict:
+    """One retention pass for the settled day `ymd` (a dry run while RETAIN1_DRY_RUN). Never two at once."""
+    if not _retain1_gate.acquire(blocking=False):
+        return {"refused": "a retention pass is running"}
+    try:
+        return _retain1_pass_gated(ymd, (now or datetime.now(_ET)).astimezone(_ET))
+    finally:
+        _retain1_gate.release()
+
+
+def _retain1_pass_gated(ymd: int, now: datetime) -> dict:
+    from api.services import bars_sqlite
+    busy = _retain1_busy()
+    if busy:
+        _retain1["skipped_busy"] += 1
+        return {"refused": busy}
+    keep, why = retain1_keep(ymd)
+    if keep is None:
+        _retain1["skipped_unsafe"] += 1
+        _retain1["unsafe_why"] = why
+        _log.warning("[bars-live] retain1 %s refused (fails closed): %s", ymd, why)
+        return {"refused": "unsafe", "why": why}
+    dry = RETAIN1_DRY_RUN
+    cutoff = retain1_cutoff(ymd)
+    _retain1.update(running=True, day=ymd, cutoff=cutoff, dry_run=dry, unsafe_why=None, started_at=time.time(),
+                    finished_at=None, ended=None)
+    counts = {"candidates": 0, "kept": 0, "thin_kept_deeper": 0, "trimmed_tickers": 0, "rows_deleted": 0,
+              "rows_below_cutoff": 0, "seals_kept": 0, "seals_reset": 0, "markers_cleared": 0, "max_hold_ms": 0.0}
+    per: dict = {}
+    ended = "done"
+    try:
+        cands = _retain1_candidates(cutoff)
+        counts["candidates"] = len(cands)
+        todo = [s_ for s_ in cands if s_ not in keep]
+        counts["kept"] = len(cands) - len(todo)
+        deadline = min(time.time() + RETAIN1_MAX_S, _next_0400(now))
+        for s_ in todo:
+            why_b = _retain1_busy()
+            if why_b:
+                ended = f"yielded to {why_b}"
+                break
+            if time.time() > deadline:
+                ended = "timed out"
+                break
+            floor = _retain1_floor(s_)
+            cut = cutoff
+            if floor is not None and floor < cutoff:
+                cut = floor                           # a thin ticker: its first-paint rows reach past the cutoff
+                counts["thin_kept_deeper"] += 1
+            if dry:
+                n = bars_sqlite._conn().execute("SELECT COUNT(*) FROM ohlcv WHERE ticker=? AND tf='1' AND ts<?",
+                                                (s_, cut)).fetchone()[0]
+                per[s_] = int(n)
+                counts["rows_below_cutoff"] += int(n)
+                continue
+            r = bars_sqlite.retain_before(s_, "1", cut, max_rows=RETAIN1_MAX_ROWS, lock_warn_ms=RETAIN1_LOCK_WARN_MS)
+            if r["rows"]:
+                counts["trimmed_tickers"] += 1
+                counts["rows_deleted"] += r["rows"]
+                counts["seals_kept" if r["kept_seals"] else "seals_reset"] += 1
+                counts["markers_cleared"] += int(_retain1_clear_marker(s_))
+            counts["max_hold_ms"] = max(counts["max_hold_ms"], r["max_hold_ms"])
+            if RETAIN1_PAUSE_S > 0:
+                time.sleep(RETAIN1_PAUSE_S)
+    finally:
+        _retain1["running"] = False
+    if dry:
+        top = dict(sorted(per.items(), key=lambda kv: -kv[1])[:RETAIN1_DRY_TOP])
+        _retain1["dry"] = {"day": ymd, "cutoff": cutoff, "keep": len(keep), "candidates": counts["candidates"],
+                           "to_trim": len(per), "rows_below_cutoff": counts["rows_below_cutoff"], "top": top}
+        _json_save(_RETAIN1_DRY_FILE, {"day": ymd, "cutoff": cutoff, "keep": sorted(keep), "per_ticker": per,
+                                       "at": time.time()})
+    _retain1.update(counts, passes=_retain1["passes"] + 1, ended=ended, finished_at=time.time())
+    if ended.startswith("yielded"):
+        _retain1["yielded"] += 1
+    else:
+        _retain1["done_ymd"], _retain1["done_dry"] = int(ymd), dry
+        _json_save(_RETAIN1_FILE, {"ymd": int(ymd), "at": time.time(), "ended": ended, "dry_run": dry, **counts})
+    _log.info("[bars-live] retain1 %s cutoff %s %s%s: %s", ymd, cutoff, ended, " (dry run)" if dry else "", counts)
+    return dict(counts, ended=ended, day=ymd, cutoff=cutoff, dry_run=dry)
+
+
+def _retain1_loop() -> None:
+    while True:
+        time.sleep(120)
+        try:
+            day = retain1_due(datetime.now(_ET))
+            if day is not None:
+                retain1_pass(day)
+        except Exception as e:  # noqa: BLE001
+            _log.warning("[bars-live] retain1 loop error: %s", e)
+
+
 def _settle_loop() -> None:
     while True:
         time.sleep(60)
@@ -3027,6 +3330,8 @@ def start() -> None:
             load_checkpoint()
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] checkpoint read failed: %s", e)
+    if RETAIN1_ENABLED:
+        threading.Thread(target=_cpu_pin.bg(_retain1_loop), daemon=True, name="bars-live-retain1").start()
     threading.Thread(target=_cpu_pin.bg(_backfill_loop), daemon=True, name="bars-live-backfill").start()
     if enabled1():
         threading.Thread(target=_cpu_pin.bg(_m1_loop), daemon=True, name="bars-live-1m").start()
@@ -3049,6 +3354,8 @@ def status() -> dict:
         s["gap_pending"] = len(_gap_from)
         s["b0_stream_tickers"] = len(_b0_stream)
         s["daily_seen"] = len(_daily_seen)
+        s["retain1"] = dict(_retain1, enabled=RETAIN1_ENABLED, dry_run_mode=RETAIN1_DRY_RUN, sessions=RETAIN1_SESSIONS,
+                            member_empty_refused=_member_guard["empty_refused"])
         s["checkpoint"] = {k: v for k, v in _ckpt.items() if k != "last_mono"}
         s["late_rows"] = _late["rows"]
         s["proof_refused_tickers"] = _late["refused_tickers"]
@@ -3112,6 +3419,12 @@ def _reset_for_tests() -> None:
                            members_covered_10m=None, hist_dirty=False, hist_loaded=False)
         for own in _own_last.values():
             own.clear()
+        _retain1.update(running=False, done_ymd=None, done_dry=False, day=None, cutoff=None, dry_run=None,
+                        candidates=0, kept=0, thin_kept_deeper=0, trimmed_tickers=0, rows_deleted=0,
+                        rows_below_cutoff=0, seals_kept=0, seals_reset=0, markers_cleared=0, max_hold_ms=0.0,
+                        passes=0, yielded=0, skipped_busy=0, skipped_unsafe=0, unsafe_why=None, ended=None,
+                        started_at=None, finished_at=None, dry=None)
+        _member_guard.update(empty_refused=0)
         _late.update(rows=0, refused_tickers=0, unnamed_batches=0)
         _settle_bucket.update(tokens=None, at=None)
         _settle.update(done_ymd=None, running=False, tickers=0, changed_tickers=0, rows_replaced=0, rows_immaterial=0,
