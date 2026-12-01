@@ -1677,8 +1677,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     }
     if (!plan.changed) {
       const text = plan.noops.length ? `Nothing to change — ${plan.noops.join(' · ')}.` : 'Nothing to change.'
-      // (criterion F) held by runCompound: only when THIS call changed nothing and nothing deferred runs after it
-      if (Array.isArray(holdNoop) && !deferred.length) holdNoop.push(text)
+      // (criterion F) held by runCompound, whose ONE run-level decision (heldNotesSaid) says it unless the reading ran to its end
+      // and changed the board — whichever step (or this call's own deferred follow-ups) made that change
+      if (Array.isArray(holdNoop)) holdNoop.push(text)
       else push({ role: 'outcome', text })
       record({ member, outcome: text, outcomeData: { kind: 'noop', actions }, telemetry: { path, disposition: 'apply', actions, voice } })
       if (deferred.length) return { followUps: landDeferred(deferred, {}, {}, suggested === 'approved') }
@@ -2798,7 +2799,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       lastActionsRef.current = r.ops.map(o => o.action)
       const kinds = []
       tapRef.current = kinds
-      // (criterion F) the step's OWN execute holds its note only when that call changed nothing (no follow-up runs after it)
+      // (criterion F) the step's OWN execute holds its "Nothing to change" note (never a split part's or a follow-up's: holdNoop is not passed on)
       try { await execute(r.ops, { path: 'fast', mode: 'apply', member, voice, noDuplicates: true, holdNoop: holdNoops ? heldNoopNotes : null }) } finally { tapRef.current = null }
       const landed = kinds.includes('applied') || kinds.includes('noop')
       const off = kinds.filter(k => k !== 'applied' && k !== 'noop')
@@ -2806,6 +2807,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         // ⭐ PHASE 3 acceptance: a step of the whole workspace the member chose that needs their approval (replacing the
         // board, creating the layout) — the rest waits on THAT card and runs when they approve it (approve())
         if (step.resume && off.length && off.every(k => k === 'proposed') && pendingRef.current?.kind === 'proposal') {
+          // (criterion F, AUDIT-2 order NIT) a run that WAITS says its held notes (heldNotesSaid: it did not run to its end) — here,
+          // BEFORE its "When you approve…" sentence, in master's order (the finally then has nothing left to say)
+          for (const t of heldNoopNotes.splice(0)) push({ role: 'outcome', text: t })
           const rest = steps.slice(i + 1)
           if (rest.length) {
             pendingRef.current = { ...pendingRef.current, then: { steps: rest, grid: r.grid || null, working, member, voice } }
