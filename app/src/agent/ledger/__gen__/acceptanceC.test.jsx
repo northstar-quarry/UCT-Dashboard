@@ -112,7 +112,10 @@ describe('acceptance C (shadow): every crossed plan is caught; ideal plans get n
       expect(o.orphans).toBe(0)
       if (row.variant === 'crossed') {
         // caught: T0 already asks, or PR2a would ask / card / decline — never a silent wrong write once `on`
-        expect(o.asked || pr2aHit, JSON.stringify(o)).toBe(true)
+        // (M1 fix A, 11-30) …or the crossed plan never reaches the board: the v2 instant reader reads the words itself, clause by
+        // clause, the model is never asked and nothing wrong is written (that row's old 'catch' was T3 counted on the ideal
+        // instant reading — a false positive the reader's own per-clause items remove)
+        expect(o.asked || pr2aHit || (!o.modelAsked && !o.wrongWrite), JSON.stringify(o)).toBe(true)
       } else {
         expect([o.pr2a.T1, o.pr2a.T2], JSON.stringify(o)).toEqual([null, null])     // no new question on an ideal plan
       }
