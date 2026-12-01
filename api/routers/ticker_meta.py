@@ -2,7 +2,7 @@ import logging
 
 from fastapi import APIRouter, Response
 
-from api.services import reference_cache
+from api.services import reference_cache, route_lanes
 
 from pydantic import BaseModel
 
@@ -13,7 +13,15 @@ _logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+# ⭐ (2026-12-01) The two per-symbol routes below are ASYNC wrappers over the unchanged sync bodies: each body runs on
+# the `reference` lane, single-flighted per symbol (api/services/route_lanes.py), never on the shared default pool
+# where the 50-member load test queued it behind every slow read. The sync functions stay callable as before.
 @router.get("/api/ticker-meta/{ticker}")
+async def ticker_meta_route(ticker: str, response: Response = None):
+    t = (ticker or "").upper()
+    return await route_lanes.serve("reference", ("ticker-meta", t), ticker_meta, response=response, ticker=t)
+
+
 def ticker_meta(ticker: str, response: Response = None):
     try:
         meta = get_ticker_meta(ticker.upper())
@@ -64,6 +72,11 @@ def ticker_meta_batch(body: TickerMetaBatchIn):
 
 
 @router.get("/api/ticker-ipo/{ticker}")
+async def ticker_ipo_route(ticker: str, response: Response = None):
+    t = (ticker or "").upper()
+    return await route_lanes.serve("reference", ("ticker-ipo", t), ticker_ipo, response=response, ticker=t)
+
+
 def ticker_ipo(ticker: str, response: Response = None):
     """Official first-listing day (YYYY-MM-DD) or null. Powers the chart's
     first-bar 'IPO' badge: the badge shows only when the earliest loaded bar is at
