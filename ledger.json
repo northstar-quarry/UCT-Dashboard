@@ -27829,6 +27829,41 @@
     "BBOT",
     "ALL"
    ]
+  },
+  {
+   "id": "cloud/46556510790-1/ACT-pageswitch-away-1m",
+   "at": "2026-12-01T01:56:26+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TRIP",
+    "FUN",
+    "BATRK",
+    "IGIC",
+    "TMTS",
+    "LOMA",
+    "FCEL",
+    "XOM",
+    "NVMI",
+    "SLRC",
+    "KURA",
+    "SSL",
+    "IDT"
+   ],
+   "reused": [
+    "TRIP",
+    "FUN",
+    "BATRK",
+    "IGIC",
+    "TMTS",
+    "LOMA",
+    "FCEL",
+    "XOM",
+    "NVMI",
+    "SLRC",
+    "KURA",
+    "SSL",
+    "IDT"
+   ]
   }
  ]
 }
