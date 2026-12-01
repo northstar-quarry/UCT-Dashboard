@@ -163,6 +163,18 @@ def macro_data_reads() -> List[Dict[str, Any]]:
             for t, r in sorted(formula_data_reads().items()) if r.get("field") in macro]
 
 
+#: The family the formula vocabulary gives a FRED series (`formula_data_reads_uct._fred_reads`).
+FRED_FAMILY = "fred"
+
+
+def fred_data_reads() -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-11-30) THE FRED SERIES A FORMULA READS BY ID (UCT's FRED list, `econ/fred.SERIES`), DERIVED from the
+    formula vocabulary (family ``fred``), never listed here: a series added to the list reaches the door's prompt with no
+    edit to the prompt. ``[{ticker, means, charts}]``; ``means`` is the series' own words, before its placement rule."""
+    return [{"ticker": t, "means": str(r.get("words") or "").split(" (FRED series ")[0], "charts": list(r.get("charts") or [])}
+            for t, r in sorted(formula_data_reads().items()) if r.get("family") == FRED_FAMILY]
+
+
 def own_data_turn_notes() -> Dict[str, Any]:
     """⭐⭐ (2026-11-30) THE MEMBER'S OWN JOURNAL SERIES (G14), as the door's prompt is handed them: every read
     ``member_own_data.door_reads`` derives from its catalog, and their limits (``member_own_data.LIMITS``), said once."""
@@ -208,7 +220,8 @@ def _scope_defs() -> Dict[str, Any]:
         "sym": wrapper("sym", {"anyOf": [{"type": "string", "pattern": cc["tickerPattern"]},
                                          {"type": "string", "enum": sorted(formula_data_reads())},
                                          {"type": "string", "enum": member_own_data.door_tickers()},
-                                         {"type": "string", "pattern": member_own_data.AVG_R_SETUP_TICKER_RE.pattern}]}),
+                                         {"type": "string", "pattern": member_own_data.AVG_R_SETUP_TICKER_RE.pattern},
+                                         {"type": "string", "pattern": member_own_data.WL_LIST_TICKER_RE.pattern}]}),
         # ⭐⭐ U-DAILY (e96) -- and D, the last finished day, on a chart below a day only (``check_daily_reads``)
         # ⭐⭐ E101 INTRADAY-HTF (2026-11-28) -- and 30 / 60 / 120 / 240 minutes, the last closed bucket, on a chart below a
         # day whose minutes divide the code (``check_intraday_reads``)
@@ -574,8 +587,10 @@ REFUSALS: Mapping[str, str] = {
     "unsupported:symbol-ambiguous": (
         "those letters also name a market index or commodity outside UCT's bar store, "
         "so which instrument they mean can't be settled"),
+    # ⭐⭐ (2026-11-30, gap #1) the number is the bounds file's (12, the fetch budget), never restated here
     "unsupported:symbol-count": (
-        "an indicator made here may read at most two other symbols"),
+        "an indicator made here may read at most %d other symbols"
+        % int(json.loads(CROSS_CONTEXT_PATH.read_text(encoding="utf-8"))["maxOtherSymbols"])),
     "unsupported:timeframe": (
         "a formula can read the weekly or monthly timeframe inside it, and no other"),
     "unsupported:symbol-unasked": (
@@ -931,6 +946,12 @@ DAY_LENGTH_CHOICE_RULE = (
     "A ticker ending `B1` is the figure for the quarter before the latest one and `B4` the same quarter a year earlier, "
     "each as UCT knew it on that bar, so growth versus a year ago is sym(\"EV-FRV-Q0\", close) / sym(\"EV-FRV-QB4\", close) - 1; "
     "never reach back to an earlier period with a bar offset (a bar offset counts chart bars, not quarters). "
+    # ⭐ fundamentals depth (2026-11-30) -- deeper offsets, fiscal years, and the measures a member names
+    "`B1` to `B8` reach one to eight quarters back (`QB2` two quarters before the latest, `QB8` two years); a ticker "
+    "ending `Y0` is the latest FISCAL YEAR as its 10-K reported it and `YB1` to `YB3` the fiscal years before it, never "
+    "a quarter. If `uct_language_notes.data_recipes` lists a measure the member named (CANSLIM C or A, EPS growth "
+    "accelerating, margin expansion, return on equity), build it as that recipe's `formula` and say in `reply` what it "
+    "means (its `means`), never another definition of it. "
     # ⭐⭐ E106 Units 5-7 (2026-11-29) -- current levels, and the data a formula cannot read, by name
     "A read whose `means` says it is the CURRENT level only is compared with this bar's values; never read its past "
     "values (no bar offset, window or cross over it). If `uct_language_notes.data_reads_refused` lists UCT data, a "
@@ -941,10 +962,17 @@ DAY_LENGTH_CHOICE_RULE = (
     "`uct_language_notes.data_reads_macro` lists the market-wide economic series (Treasury yields, the federal funds "
     "rate, CPI, unemployment, jobless claims), read the same way: each value is placed POINT IN TIME, on the session "
     "its release became known (its `means` says when), never on the day or month it describes. "
+    # ⭐⭐ (2026-11-30) FRED by series id (`fred_data_reads`, derived from the vocabulary)
+    "`uct_language_notes.data_reads_fred` lists the FRED series UCT reads by id (the St. Louis Fed's series, ticker "
+    "`FRED:<ID>`), read as `sym(<ticker>, close)`: each value is placed on the session after the day ALFRED shows it "
+    "was published, never a later revision on an earlier date. When the member names a FRED series by its id or by "
+    "what it measures (the high-yield credit spread is `FRED:BAMLH0A0HYM2`), use its listed ticker; a FRED id not "
+    "listed there is not a formula read yet: build nothing in its place and say in the reply that UCT's FRED list "
+    "does not include it. "
     "`uct_language_notes.own_data_reads` lists the member's OWN journal series (their entries, exits, shares held, "
-    "alerts and average R), read as `sym(<ticker>, close)`; a ticker with `<SETUP>` is written with the setup's name "
-    "in capitals, other characters `_` (MY:OWN_AVG_R_VCP). Use them only when the member asks for their own trades, "
-    "positions, alerts or R, and say their limits (`uct_language_notes.own_data_limits`) in the reply: they are "
+    "alerts and average R, and their watchlists' breadth), read as `sym(<ticker>, close)`; a ticker with `<SETUP>` or "
+    "`<LIST>` is written with the setup's or list's name in capitals, other characters `_` (MY:OWN_AVG_R_VCP). Use them "
+    "only when the member asks for their own trades, positions, alerts, R or watchlists, and say their limits (`uct_language_notes.own_data_limits`) in the reply: they are "
     "daily-chart reads only, and an indicator that reads one is private and can never be shared. ")
 
 #: ⭐ 2026-11-23 -- THE SAME FACT, WHERE THE FIRST ATTEMPT READS IT. `WHICH_BAR_EXIT` reached the assistant only in a
@@ -1963,6 +1991,13 @@ _DATA_SYNONYMS = {
     "breadth": frozenset({"breadth", "advancing", "declining"}), "sentiment": frozenset({"survey", "sentiment"}),
     "dividend": frozenset({"dividend"}), "dividends": frozenset({"dividend"}), "split": frozenset({"split"}),
     "splits": frozenset({"split"}), "fcf": frozenset({"free", "cash", "flow"}), "equity": frozenset({"equity"}),
+    # ⭐ fundamentals depth (2026-11-30)
+    "roe": frozenset({"return", "equity"}), "canslim": frozenset({"earnings", "per", "share", "fiscal"}),
+    "profit": frozenset({"net", "income"}), "income": frozenset({"income"}), "margins": frozenset({"margin"}),
+    "annual": frozenset({"fiscal", "year"}), "yearly": frozenset({"fiscal", "year"}),
+    "accelerating": frozenset({"earnings", "per", "share", "quarters"}),
+    "acceleration": frozenset({"earnings", "per", "share", "quarters"}),
+    "debt": frozenset({"liabilities"}), "assets": frozenset({"assets"}), "liabilities": frozenset({"liabilities"}),
 }
 
 
@@ -1988,7 +2023,9 @@ def data_refused_notes(message: Any) -> List[Dict[str, str]]:
     out: List[Dict[str, str]] = []
     refused = (cat.families().get("financial") or {}).get("fieldsRefused") or {}
     for name, spec in sorted(refused.items()):
-        if not isinstance(spec, Mapping) or not spec.get("formulaOnly"):
+        # ⭐ fundamentals depth (2026-11-30): any refused id that names the words that ask for it (`asked`), a Pine id
+        # included (DEBT_TO_EQUITY), not only a formula's own
+        if not isinstance(spec, Mapping) or not (spec.get("formulaOnly") or spec.get("asked")):
             continue
         if any(re.search(rf"\b{re.escape(p)}\b", text) for p in spec.get("asked") or []):
             out.append({"what": name, "why": str(spec.get("why")), "unblock": str(spec.get("unblock"))})
@@ -2017,16 +2054,23 @@ DATA_GAPS: Tuple[Dict[str, Any], ...] = (
     {"id": "economic_data", "label": "economic data beyond what a formula reads (GDP, payrolls, PPI, retail sales, PMI)",
      "econ": True,
      "asked": ("ppi", "gdp", "nonfarm payrolls", "payrolls", "retail sales", "pmi", "ism")},
-    {"id": "open_interest", "label": "open interest (options or futures contracts outstanding)", "econ": False,
-     "asked": ("open interest",)},
+    # ⭐⭐ E108 (2026-11-30) open interest, analyst ratings / price targets / upgrades / downgrades, 13F institutional
+    # ownership and the news SENTIMENT left this table: `pine_financial_more` (and the news store's sentiment) serve them
+    # to a formula, and the rail below would catch a row still calling them missing. What the headlines or posts SAY
+    # (their text) is still no read.
     {"id": "news_text", "label": "news headlines and social posts (what the headlines or posts say)", "econ": False,
-     "asked": ("headlines", "headline sentiment", "news sentiment", "tweets", "twitter", "social media", "reddit",
-               "stocktwits")},
-    {"id": "analyst_ratings", "label": "analyst ratings and price targets", "econ": False,
-     "asked": ("analyst rating", "analyst ratings", "price target", "price targets", "upgrades", "downgrades",
-               "analyst estimates revisions")},
-    {"id": "institutional_ownership", "label": "institutional ownership (fund holdings and 13F filings)",
-     "econ": False, "asked": ("institutional ownership", "institutional holdings", "13f", "fund holdings")},
+     "asked": ("headlines", "tweets", "twitter", "social media", "reddit", "stocktwits")},
+    # ⭐⭐ (2026-11-30, gaps #5 + #8) what the sector / industry / theme reads do NOT hold (`universe_pit.READS` serves
+    # a stock's own sector fund, its group's rank and its group's breadth, point in time)
+    {"id": "group_index", "label": ("an industry or theme price index, or a stock's list of peers (UCT reads a stock's "
+                                    "own sector fund, its industry group's rank and its sector's, industry's or "
+                                    "theme's breadth)"), "econ": False,
+     "asked": ("industry index", "theme index", "group index", "peer group", "peer list", "peers", "peer stocks")},
+    {"id": "exchange_volume_breadth", "label": ("an exchange's own up and down volume, TICK or TRIN (NYSE's or "
+                                                "Nasdaq's official figures; UCT reads its own over its breadth "
+                                                "universe)"), "econ": False,
+     "asked": ("nyse up volume", "nyse down volume", "nasdaq up volume", "nasdaq down volume", "nyse tick",
+               "tick index", "nyse trin", "official up volume")},
 )
 DATA_GAP_IDS = frozenset(g["id"] for g in DATA_GAPS)
 DATA_GAP_SOURCES_MAX = 3
@@ -2114,20 +2158,34 @@ def data_gap_filed(result: Dict[str, Any], filed: bool) -> None:
     gap["said"] = data_gap_sentence(gaps, gap.get("sources") or [], bool(filed))
 
 
+#: ⭐⭐ E107 (U-DAILY) -- what a turn on a chart below a day is told about the data reads it may use there.
+DATA_READS_BELOW_A_DAY = (
+    "On this chart below a day, a UCT data read (financials, earnings, dividends, splits, NYSE and Nasdaq breadth) is "
+    "read ONLY inside the last finished day, tf(sym(<ticker>, close), 'D'): each bar shows the value of the last "
+    "finished day, never today's before it is final. A current level (GEX walls, dark-pool zones, max pain, the next "
+    "earnings report), UCT's own breadth series and your own series are not read on this chart")
+
+
 def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     """⭐⭐ E106 -- what a turn is told about the UCT data a formula may read: the reads served on THIS chart that the
     request's own words point at (at most ``DATA_READS_PER_TURN``, ranked by shared words), and every family's count;
     or, on a chart below a day, that the data reads are served on daily, weekly and monthly charts."""
     code = _data_chart_code(chart)
+    where = None
     if code is None:
-        if isinstance(chart, Mapping) and chart.get("tf"):
+        if isinstance(chart, Mapping) and ast_interpret.is_below_a_day(chart.get("tf")):
+            # ⭐⭐ E107 (U-DAILY) -- below a day, the reads served on a daily chart, each read inside the last finished day
+            code, where = "D", DATA_READS_BELOW_A_DAY
+        elif isinstance(chart, Mapping) and chart.get("tf"):
             return {"data_reads_inside": [], "data_reads_where": "UCT data reads (financials, earnings, dividends, "
                     "splits, breadth) are served on daily, weekly and monthly charts, not on this one"}
-        return {}
+        else:
+            return {}
     every = [{"ticker": t, "means": r["words"], "family": r.get("family")}
-             for t, r in sorted(formula_data_reads().items()) if code in r["charts"]]
+             for t, r in sorted(formula_data_reads().items()) if code in r["charts"]
+             and (where is None or (r.get("venue") != "bars" and not r.get("current")))]
     if not every:
-        return {}
+        return {"data_reads_inside": [], "data_reads_where": where} if where else {}
     asked = _data_tokens(message)
     for w in list(asked):
         asked = asked | _DATA_SYNONYMS.get(w, frozenset())
@@ -2146,6 +2204,8 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     scored.sort(key=lambda x: (x[0], x[1]))
     here = [{"ticker": r["ticker"], "means": r["means"]} for _, _, r in scored[:DATA_READS_PER_TURN]]
     out: Dict[str, Any] = {"data_families": _data_families(every)}
+    if where:
+        out["data_reads_where"] = where
     if here:
         out["data_reads_inside"] = here
     # ⭐⭐ (2026-11-30) the market-wide economic series, every turn (derived: `macro_data_reads`), whatever the words
@@ -2153,6 +2213,16 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
              if code in (formula_data_reads().get(r["ticker"]) or {}).get("charts", ())]
     if macro:
         out["data_reads_macro"] = macro
+    # ⭐⭐ (2026-11-30) and the FRED series by id, every turn (derived: `fred_data_reads`), whatever the words
+    fred = [{"ticker": r["ticker"], "means": r["means"]} for r in fred_data_reads() if code in r["charts"]]
+    if fred:
+        out["data_reads_fred"] = fred
+    # ⭐ fundamentals depth (2026-11-30): a measure the member names (CANSLIM C / A, EPS acceleration, margin
+    # expansion, ROE), as its formula over these reads; derived, handed only when every read it names is served here
+    from api.services import formula_data_recipes
+    recipes = formula_data_recipes.recipes_for(message, formula_data_reads(), code)
+    if recipes:
+        out["data_recipes"] = recipes
     return out
 
 
@@ -2164,25 +2234,56 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
     data = formula_data_reads()
     code = _data_chart_code(chart)
     words = {"D": "daily", "W": "weekly", "M": "monthly"}
+    below = ast_interpret.is_below_a_day(chart.get("tf") if isinstance(chart, Mapping) else None)
     for where, tree in _trees_of(envelope):
+        # ⭐⭐ E107 (U-DAILY) -- on a chart below a day, a data read INSIDE a daily read (`tf` of D) is computed on daily
+        # bars and shown as the last finished day, so it is read as on a daily chart; the browser gate holds the same rule
+        in_daily = _nodes_in_daily_reads(tree) if below else set()
         for node in _walk(tree):
             if node.get("type") != "sym":
                 continue
+            daily = False
             if _own_ticker(node.get("value")):
-                # ⭐⭐ (2026-11-30) the member's own journal series are daily (`member_own_data.LIMITS`)
+                # ⭐⭐ (2026-11-30) the member's own journal series are daily (`member_own_data.LIMITS`); never placed
+                # through a daily read below a day (its door answers a daily chart's own symbol only)
                 entry = {"words": f"your own series {node['value']}", "charts": ["D"]}
             elif node.get("value") in data:
                 entry = data[node["value"]]
+                daily = id(node) in in_daily and entry.get("venue") != "bars"
             else:
                 continue
-            if code in entry["charts"]:
+            if ("D" if daily else code) in entry["charts"]:
                 continue
             said = chart.get("tf") if isinstance(chart, Mapping) and chart.get("tf") else None
+            hint = (" Inside the last finished day it is read on daily bars." if daily else
+                    " On a chart below a day, read it inside the last finished day: tf(<the read>, 'D')."
+                    if below and not _own_ticker(node.get("value")) and "D" in entry["charts"]
+                    and entry.get("venue") != "bars" else "")
             raise _Refused(
                 "envelope:data-read-placement",
                 f"{where}: sym {node['value']} ({entry['words']}) is served on a "
                 f"{', '.join(words[c] for c in entry['charts'])} chart, and this chart is "
-                f"{said if said else 'not said'}. Build it for a chart it is served on, or without that read.")
+                f"{said if said else 'not said'}.{hint} Build it for a chart it is served on, or without that read.")
+
+
+def _nodes_in_daily_reads(tree: Any) -> set:
+    """⭐⭐ E107 -- the ids of every node strictly inside a daily read (`tf` of D). The browser twin is
+    ``applyPatch.js::nodesInDailyReads``."""
+    out: set = set()
+    stack: List[Tuple[Any, bool]] = [(tree, False)]
+    while stack:
+        node, under = stack.pop()
+        if isinstance(node, list):
+            stack.extend((n, under) for n in node)
+            continue
+        if not isinstance(node, Mapping):
+            continue
+        if under:
+            out.add(id(node))
+        inside = under or ast_interpret.is_daily_read(node)
+        for a in node.get("args") or []:
+            stack.append((a, inside))
+    return out
 
 
 def current_read_past_use(tree: Any) -> Optional[Tuple[str, str]]:
@@ -2680,7 +2781,19 @@ _BENCHMARK_WORD = re.compile(
     r"the (?:market|index))", re.I)
 #: A comparison the choices cannot answer (a sector, an industry, its peers), and the oscillator
 #: whose name merely holds the words: neither is this question's.
-_BENCHMARK_NOT_OURS = re.compile(r"\b(?:sector|industry|group|peers?|theme|relative strength index)\b", re.I)
+_BENCHMARK_NOT_OURS = re.compile(r"\b(?:group|peers?|relative strength index)\b", re.I)
+#: ⭐⭐ (2026-11-30, gaps #5 + #8) A comparison with the stock's OWN sector, industry or theme is no longer "not ours":
+#: it is a data read UCT serves point in time (`universe_pit.READS`: `SECTOR:ETF`, `INDUSTRY:RANK`, `THEME:A50`, ...),
+#: handed to the turn by its words (`data_reads_inside`). It still settles the question (SPY / QQQ cannot answer it),
+#: now because the read exists: DERIVED from the vocabulary, so a word whose reads leave it goes back to being asked.
+_GROUP_READ_WORDS = (("sector", "SECTOR:"), ("industry", "INDUSTRY:"), ("theme", "THEME:"))
+
+
+def _group_read_named(words: str) -> bool:
+    """Do the words name the stock's own sector, industry or theme, for which the vocabulary serves a read?"""
+    reads = formula_data_reads()
+    return any(re.search(rf"\b{w}s?\b", words, re.I) and any(t.startswith(prefix) for t in reads)
+               for w, prefix in _GROUP_READ_WORDS)
 #: Words that ask for a breakout.
 _BREAKOUT_WORD = re.compile(r"\b(?:break(?:s|ing)?[ -]?outs?|broke out|new highs?|new lows?)\b", re.I)
 #: What a breakout is FROM, or the span it is over, said in words: then the level is that thing's.
@@ -2692,7 +2805,7 @@ _BREAKOUT_SETTLED = re.compile(
 
 def _benchmark_open(understood: Mapping[str, Any], words: str) -> bool:
     """Relative strength, or a comparison with the market, and no symbol to compare with."""
-    if not _BENCHMARK_WORD.search(words) or _BENCHMARK_NOT_OURS.search(words):
+    if not _BENCHMARK_WORD.search(words) or _BENCHMARK_NOT_OURS.search(words) or _group_read_named(words):
         return False
     if understood.get("named") or understood.get("withheld") or understood.get("other_sym"):
         return False
@@ -6672,6 +6785,83 @@ def _as_it_stood(live: Any) -> Any:
     return [] if isinstance(live, list) else {}
 
 
+# ⭐ 2026-11-30 (live check) -- A QUESTION ABOUT A SAVED INDICATOR'S VALUE ON A TICKER IS ANSWERED, NOT REFUSED.
+#
+# "What does my saved indicator ATR Extension say on NVDA" typed into Create Indicator reached the assistant, which can
+# only build and explain the indicator in front of it, and the member read an honest "I can't open your saved
+# indicator". The answer exists: the H15 capability `definition.valueOn` (`app/src/agent/capabilities/definitionValue.js`)
+# reads G11's server cells for that indicator on that ticker, with its refusals and its proof line. This door only
+# RECOGNISES the question and hands its two words (the indicator, the ticker) to the browser, which answers with that
+# capability's own answer path. ⛔ Nothing is computed, resolved or said about the value here: one answer path.
+#
+# ⛔ A CLOSED-FORM READER, AS `vwap_bands_ask` IS: the whole message must be the question ("what does / what's / what is
+# my [saved] [indicator] <name> say / read / show / reading on|for <TICKER>"), with "my" in it. Anything else goes on
+# to the assistant exactly as before, so the reader can be wrong one way only: by not answering. No model call, and it
+# is NOT a Compass routing phrase (the phrase freeze, 2026-11-28, is the planner's; this is the Create Indicator door).
+# ⛔ ONLY FOR A BROWSER THAT SAYS IT ANSWERS ONE (`ACCEPTS_SAVED_VALUE` in `accepts`): any other gets what it always got.
+ACCEPTS_SAVED_VALUE = "saved_value"
+SAVED_VALUE_MAX_CHARS = 160
+SAVED_VALUE_NAME_MAX = 80
+_SAVED_VALUE_ASK = re.compile(
+    r"^\s*(?:what|what's|whats|what’s|how)\s+(?:(?:does|do|is|are)\s+)?my\s+"
+    r"(?:saved\s+)?(?:(?:indicator|script|formula)\s+)?(?:called\s+|named\s+)?"
+    r"[\"'“‘]?(?P<name>[^\"”’?\n]+?)[\"'”’]?\s+"
+    r"(?:(?:say|says|saying|read|reads|reading|show|shows|showing|value|at|give|giving|look|looks|looking)"
+    r"(?:\s+like)?\s+)?(?:on|for)\s+"
+    r"\$?(?P<ticker>[A-Za-z][A-Za-z0-9.\-]{0,9})\s*(?:today|now|right\s+now)?\s*[?.!]*\s*$",
+    re.I)
+#: Words a "ticker" slot catches that name no ticker ("on it", "on this chart"): the reader stands aside for them.
+_SAVED_VALUE_NOT_TICKERS = frozenset(
+    "it this that these them here there chart today now me us the a an my your daily weekly".split())
+#: A "name" made only of these words names no saved indicator ("my indicator", "my formula look like"): it is about
+#: the indicator being built, the assistant's to answer.
+_SAVED_VALUE_NOT_NAMES = frozenset(
+    "indicator indicators script formula study one it this that current new working line plot look looks like say "
+    "says show shows read reads value saved custom own".split())
+
+
+def saved_value_ask(message: Any) -> Optional[Dict[str, str]]:
+    """``{indicator, ticker}`` when the WHOLE message asks what one of the member's saved indicators reads on one
+    ticker; else None (the turn goes on to the assistant as before). The words are the member's, unresolved."""
+    if not isinstance(message, str) or not message.strip() or len(message) > SAVED_VALUE_MAX_CHARS:
+        return None
+    m = _SAVED_VALUE_ASK.match(message)
+    if not m:
+        return None
+    name = " ".join(m.group("name").split()).strip(" \"'“”‘’")
+    ticker = m.group("ticker").strip(".-")
+    if not name or len(name) > SAVED_VALUE_NAME_MAX or not ticker or ticker.lower() in _SAVED_VALUE_NOT_TICKERS:
+        return None
+    if all(w in _SAVED_VALUE_NOT_NAMES for w in name.lower().split()):
+        return None
+    return {"indicator": name, "ticker": ticker.upper()}
+
+
+def accepts_saved_value(accepts: Any) -> bool:
+    """Did the browser say it answers a saved indicator's value (`definition.valueOn`)? A list holding that word."""
+    return isinstance(accepts, list) and ACCEPTS_SAVED_VALUE in accepts
+
+
+def saved_value_turn(asked: Mapping[str, str], view: Any) -> Optional[Dict[str, Any]]:
+    """The door's answer to a saved-value question: an ``answer`` that changes nothing, carrying ``saved_value`` for
+    the browser to answer with the capability's own path. Its ``reply`` only says what is being read (the browser
+    shows the capability's answer in its place). None when the view cannot carry an answer (the turn goes on)."""
+    revision = view.get("revision") if isinstance(view, Mapping) else None
+    if type(revision) is not int or revision < 0:
+        return None
+    said = f"Reading your saved indicator “{asked['indicator']}” on {asked['ticker']}."
+    answer = {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "answer", "reply": said}
+    try:
+        answer = check_envelope(answer, revision, view)
+    except _Refused:
+        logger.exception("[converse] the door's own saved-value answer did not pass the door")
+        return None
+    return {"ok": True, "disposition": "answer", "reply": said, "turn": "saved_value", "envelope": answer,
+            "answered_by": "door", "saved_value": {"indicator": asked["indicator"], "ticker": asked["ticker"]},
+            "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
 def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
              snippets: Any = None, chart: Any = None, admin: bool = False,
              conversation_id: Any = None, examples: Any = False,
@@ -6721,10 +6911,18 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     trace: Dict[str, Any] = {}
     cap_usd = conversation_cap_usd(admin=admin)
     started = time.monotonic()
+    # ⭐ 2026-11-30 -- "what does my <saved indicator> say on <TICKER>": the door hands it to the browser's
+    # `definition.valueOn` answer (`saved_value_turn`), with no model call; any other turn goes on as before.
+    asked_value = saved_value_ask(message) if accepts_saved_value(accepts) and image is None else None
+    door_value = saved_value_turn(asked_value, view) if asked_value is not None else None
+    if door_value is not None:
+        trace["saved_value"] = True
     # ⭐ One interactive AI call in flight per member, shared with /propose
     # (`dc.interactive_slot`): a concurrent turn is refused and spends nothing.
     with dc.interactive_slot(user_id) as free:
-        if free:
+        if door_value is not None:
+            result = door_value
+        elif free:
             cancelled = threading.Event()
             def formula_turn():
                 return _converse_turn(message, user_id=user_id, view=view, authoring=authoring,
@@ -6749,9 +6947,10 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 result = _refusal(TIMEOUT_GATE)
         else:
             result = {"ok": False, "gate": "rate:busy", "reason": dc.REFUSALS["rate:busy"]}
-    if asks_for_strategy(message):
-        result = with_strategy_sentence(result)                        # the door's sentence, never "no strategy tester"
-    result = with_data_gap(result, message)                            # ⭐⭐ H3: data a formula cannot read, by name
+    if door_value is None:                                             # (a value question builds nothing)
+        if asks_for_strategy(message):
+            result = with_strategy_sentence(result)                    # the door's sentence, never "no strategy tester"
+        result = with_data_gap(result, message)                        # ⭐⭐ H3: data a formula cannot read, by name
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
     latency_ms = int((time.monotonic() - started) * 1000)

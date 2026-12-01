@@ -1,0 +1,168 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "E108: open interest, analyst actions and consensus, 13F ownership, news sentiment and the earnings report session readable by a formula, point in time. An analyst action is never on its own date's session (time of day not held); a day no nightly pass read is a gap, never 0; a consensus is known from the first close after its fetch; a 13F snapshot is never known before its quarter's filing deadline nor before UCT took it, and the aggregator is asked at most once a day; the news sentiment weights each item; the options log's put / call ratio is put over call; H3 never calls a served read missing.",
+ "mutants": [
+  {
+   "id": "E108-1",
+   "mutant": "the put / call ratio is inverted (call over put)",
+   "file": "api/services/pine_financial_more.py",
+   "from": "            v = round(p / c, 4) if c and p is not None else None",
+   "to": "            v = round(c / p, 4) if p and c is not None else None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k put_call_ratio",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-2",
+   "mutant": "the put open interest reads the calls",
+   "file": "api/services/pine_financial_more.py",
+   "from": "            v = p",
+   "to": "            v = c",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k unlogged_one_is_a_gap",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-3",
+   "mutant": "an analyst action is placed on its own date's session (its time of day is not held: look-ahead)",
+   "file": "api/services/pine_financial_more.py",
+   "from": "        kf = pf.known_from(u._after_day(d))",
+   "to": "        kf = pf.known_from(u._close_instant(d))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k never_on_it",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-4",
+   "mutant": "a day no nightly pass read counts as 0 (unknown read as none)",
+   "file": "api/services/pine_financial_more.py",
+   "from": "                sums[kf] = None",
+   "to": "                sums[kf] = 0",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k did_not_read_is_a_gap",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-5",
+   "mutant": "a first session that also counts unread days is served as a count",
+   "file": "api/services/pine_financial_more.py",
+   "from": "        if kf is not None and kf == pf.known_from(u._after_day(past)):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k also_counts_unread_days",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-6",
+   "mutant": "a pass that ran before the store began recording counts as a read",
+   "file": "api/services/pine_financial_more.py",
+   "from": "        if f is None or f < began:",
+   "to": "        if f is None:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k before_the_store_began",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-7",
+   "mutant": "a consensus observation is placed a day before it was fetched",
+   "file": "api/services/pine_financial_more.py",
+   "from": "        kf = pf.known_from(f) if f is not None else None",
+   "to": "        kf = pf.known_from(f - 86400) if f is not None else None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k first_close_after_it_was_fetched",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-8",
+   "mutant": "a 13F snapshot is known before its quarter's filing deadline",
+   "file": "api/services/pine_financial_more.py",
+   "from": "        t = max(f, u._after_day(deadline))",
+   "to": "        t = f",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k never_known_before_its_filing_deadline",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-9",
+   "mutant": "the 13F aggregator is asked on every refresh (not at most once a day)",
+   "file": "api/services/pine_financial_more.py",
+   "from": "        if not c.execute(\"SELECT 1 FROM thirteenf_pit WHERE symbol=? AND fetch_day=?\", (s, day)).fetchone():",
+   "to": "        if True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k at_most_once_a_day",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-10",
+   "mutant": "the news sentiment ignores each item's sentiment (it reads the count)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "            w = 1 if weights is None else (weights[i] if i < len(weights) else 0)",
+   "to": "            w = 1",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k weights_each_item",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-11",
+   "mutant": "a bearish headline counts as bullish",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "SENTIMENT_WEIGHT = {\"bullish\": 1, \"bearish\": -1}",
+   "to": "SENTIMENT_WEIGHT = {\"bullish\": 1, \"bearish\": 1}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k sentiment_in_order",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-12",
+   "mutant": "the E108 stores are never read",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "                    (\"more\", lambda: _more().read_all(sym))):",
+   "to": "                    (\"more\", lambda: {})):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k read_all_rides",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-13",
+   "mutant": "the E108 fields are never dispatched to their stores",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "    if kind in _more().MORE_STORES:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k build_fields_serves",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-14",
+   "mutant": "H3 calls a served read missing again (news sentiment back in the gap table)",
+   "file": "api/services/definition_conversation.py",
+   "from": "     \"asked\": (\"headlines\", \"tweets\", \"twitter\", \"social media\", \"reddit\", \"stocktwits\")},",
+   "to": "     \"asked\": (\"headlines\", \"news sentiment\", \"tweets\", \"twitter\", \"social media\", \"reddit\", \"stocktwits\")},",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ask_for_missing_data.py -k no_gap_family",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-15",
+   "mutant": "a past report's session is placed on its own date's session (look-ahead: an after-the-close report)",
+   "file": "api/services/pine_financial_more.py",
+   "from": "        t = u._after_day(d)",
+   "to": "        t = u._close_instant(d)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k past_report_session",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-16",
+   "mutant": "a report dated the read's own day counts as a past report",
+   "file": "api/services/pine_financial_more.py",
+   "from": "        if d is None or d >= today:",
+   "to": "        if d is None or d > today:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k past_report_session",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-17",
+   "mutant": "another symbol's calendar rows are read as this symbol's",
+   "file": "api/services/pine_financial_more.py",
+   "from": "        if isinstance(r, dict) and str(r.get(\"symbol\") or \"\").upper() == s and _uct()._day(r.get(\"date\")):",
+   "to": "        if isinstance(r, dict) and _uct()._day(r.get(\"date\")):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k symbols_own_rows",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-18",
+   "mutant": "the earnings calendar's report session is no longer cleared for member display",
+   "file": "api/services/provider_licensing_class.py",
+   "from": "        \"LA\", \"The earnings calendar's report session (`hour`: before the open / after the close) of a symbol's next and \"",
+   "to": "        \"U\", \"The earnings calendar's report session (`hour`: before the open / after the close) of a symbol's next and \"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k cleared_by_a_licensing_row",
+   "expectRed": "assert"
+  }
+ ]
+}

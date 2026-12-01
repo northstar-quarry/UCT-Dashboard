@@ -24,8 +24,8 @@
    "id": "U8-3",
    "mutant": "a stale financial reading is drawn on the day it goes stale",
    "file": "api/services/ast_data_supply.py",
-   "from": "              and days[i] >= p[\"staleFrom\"]):",
-   "to": "              and days[i] > p[\"staleFrom\"]):",
+   "from": "        elif not gaps and stale_from[cur] is not None and days[i] >= stale_from[cur]:",
+   "to": "        elif not gaps and stale_from[cur] is not None and days[i] > stale_from[cur]:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
    "expectRed": "test_place_financial_is_the_charts_placement_by_hand"
   },

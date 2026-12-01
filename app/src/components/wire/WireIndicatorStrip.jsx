@@ -19,6 +19,25 @@ import styles from './WireIndicatorStrip.module.css'
 export const MEMBER_KEY = /^ind:u_[0-9a-f]{12}\.[A-Za-z][A-Za-z0-9_]*$/
 const storeKey = (userId) => `uct.wire.indicator.${userId}`
 
+/** The picker's entries in catalog order: a one-output indicator as one option, a many-output one as an `<optgroup>`
+ *  under its name holding each output's own label (the catalog's `indicator` / `output`, `indicator_columns.
+ *  labels_for`). An entry that carries neither stays one option under its full label. Pure. */
+export function pickerGroups(entries) {
+  const out = []
+  const byIndicator = new Map()
+  for (const c of entries || []) {
+    if (c && c.output && c.indicator) {
+      const id = c.defId || c.indicator
+      let g = byIndicator.get(id)
+      if (!g) { g = { label: c.indicator, options: [] }; byIndicator.set(id, g); out.push(g) }
+      g.options.push({ key: c.key, label: c.output })
+    } else if (c) {
+      out.push({ key: c.key, label: c.label })
+    }
+  }
+  return out
+}
+
 function readChoice(userId) {
   try { return window.localStorage.getItem(storeKey(userId)) || null } catch { return null }
 }
@@ -43,7 +62,11 @@ export default function WireIndicatorStrip({ syms }) {
       <div className={styles.head}>
         <span className={styles.title}>Your indicator on today&rsquo;s picks</span>
         <select className={styles.select} value={chosen.key} onChange={(e) => pick(e.target.value)} aria-label="Your indicator">
-          {mine.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+          {pickerGroups(mine).map((g) => (g.options
+            ? <optgroup key={`g:${g.options[0].key}`} label={g.label}>
+                {g.options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+              </optgroup>
+            : <option key={g.key} value={g.key}>{g.label}</option>))}
         </select>
         <span className={styles.note}>Private to you · newest closed daily bar</span>
       </div>

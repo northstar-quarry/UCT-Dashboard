@@ -1,5 +1,5 @@
 {
-  "_": "P1 shared fixture: the browser gate (evaluability.js, lane \"alert\") vs the server authority (alert_user_series._gate_lane + plot_admissions). Written by a generator from evaluability.js; tests/test_p1_truth_core.py drives the server over every case, p1.core.truth.test.js the browser. P2 (owner policy 7): `scalar` is PER OUTPUT -- 'multi plain + scalar :: a' and 'multi scalar + plain :: b' were deliberately moved from refused/scalar to supported (the scalar plot itself stays refused). PHASE 5: the alert lane SUPPLIES another symbol (alert_user_series._symbol_bars): a servable, unambiguous `sym` (at most 2 tickers) is supported; an ambiguous spelling is other-symbol:ambiguous and more than two is other-symbol:fan-out (withheld, per plot). UIE PHASE 6 (OPEN-FINDINGS-2026-10 §1): an `hlines` plot is a level-line GUIDE, refused for ITSELF at gate `presentation` (per plot) — 'rsi + level lines (v2) :: rsi' is supported (it was refused/plot with every sibling), and a v1 document's guide no longer arms on the scan tree's number. ENGINE 55: a `tf_merge` read (Pine's look-ahead-off request as TradingView merges it) is refused at gate `withheld`, code `request:htf-newest-unconfirmed`: the newest finished bar an alert reads is withheld. ALERT TF_MERGE (2026-11-19, option A): a plot whose every merge is read only through a literal `x[k]`, k >= 1 (no other request, forward call or moved offset on the way) is admitted; those shapes and the ones still refused are railed by tests/fixtures/ast/alert_tf_merge_history.json, and the direct read here stays refused.",
+  "_": "P1 shared fixture: the browser gate (evaluability.js, lane \"alert\") vs the server authority (alert_user_series._gate_lane + plot_admissions). Written by a generator from evaluability.js; tests/test_p1_truth_core.py drives the server over every case, p1.core.truth.test.js the browser. P2 (owner policy 7): `scalar` is PER OUTPUT -- 'multi plain + scalar :: a' and 'multi scalar + plain :: b' were deliberately moved from refused/scalar to supported (the scalar plot itself stays refused). PHASE 5: the alert lane SUPPLIES another symbol (alert_user_series._symbol_bars): a servable, unambiguous `sym` (at most 12 tickers since 2026-11-30, the fetch budget) is supported; an ambiguous spelling is other-symbol:ambiguous and more than twelve is other-symbol:fan-out (withheld, per plot). UIE PHASE 6 (OPEN-FINDINGS-2026-10 §1): an `hlines` plot is a level-line GUIDE, refused for ITSELF at gate `presentation` (per plot) — 'rsi + level lines (v2) :: rsi' is supported (it was refused/plot with every sibling), and a v1 document's guide no longer arms on the scan tree's number. ENGINE 55: a `tf_merge` read (Pine's look-ahead-off request as TradingView merges it) is refused at gate `withheld`, code `request:htf-newest-unconfirmed`: the newest finished bar an alert reads is withheld. ALERT TF_MERGE (2026-11-19, option A): a plot whose every merge is read only through a literal `x[k]`, k >= 1 (no other request, forward call or moved offset on the way) is admitted; those shapes and the ones still refused are railed by tests/fixtures/ast/alert_tf_merge_history.json, and the direct read here stays refused.",
   "cases": [
     {
       "name": "plain close > 100 :: value",
@@ -1041,7 +1041,7 @@
       }
     },
     {
-      "name": "sym three tickers fan-out :: value",
+      "name": "sym thirteen tickers fan-out :: value",
       "definition": {
         "id": "u_0000000000a2",
         "name": "u_0000000000a2",
@@ -1055,7 +1055,7 @@
         "compute": {
           "kind": "ast",
           "fn": "u_0000000000a2",
-          "source": "sym('SPY', close) + sym('QQQ', close) + sym('IWM', close)",
+          "source": "sym('SPY', close) + sym('QQQ', close) + sym('IWM', close) + sym('XLK', close) + sym('XLF', close) + sym('XLE', close) + sym('XLV', close) + sym('XLI', close) + sym('XLY', close) + sym('XLP', close) + sym('XLU', close) + sym('XLB', close) + sym('XLC', close)",
           "ast": {
             "type": "op",
             "name": "+",
@@ -1065,18 +1065,178 @@
                 "name": "+",
                 "args": [
                   {
-                    "type": "sym",
-                    "value": "SPY",
+                    "type": "op",
+                    "name": "+",
                     "args": [
                       {
-                        "type": "series",
-                        "name": "close"
+                        "type": "op",
+                        "name": "+",
+                        "args": [
+                          {
+                            "type": "op",
+                            "name": "+",
+                            "args": [
+                              {
+                                "type": "op",
+                                "name": "+",
+                                "args": [
+                                  {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                      {
+                                        "type": "op",
+                                        "name": "+",
+                                        "args": [
+                                          {
+                                            "type": "op",
+                                            "name": "+",
+                                            "args": [
+                                              {
+                                                "type": "op",
+                                                "name": "+",
+                                                "args": [
+                                                  {
+                                                    "type": "op",
+                                                    "name": "+",
+                                                    "args": [
+                                                      {
+                                                        "type": "op",
+                                                        "name": "+",
+                                                        "args": [
+                                                          {
+                                                            "type": "sym",
+                                                            "value": "SPY",
+                                                            "args": [
+                                                              {
+                                                                "type": "series",
+                                                                "name": "close"
+                                                              }
+                                                            ]
+                                                          },
+                                                          {
+                                                            "type": "sym",
+                                                            "value": "QQQ",
+                                                            "args": [
+                                                              {
+                                                                "type": "series",
+                                                                "name": "close"
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      },
+                                                      {
+                                                        "type": "sym",
+                                                        "value": "IWM",
+                                                        "args": [
+                                                          {
+                                                            "type": "series",
+                                                            "name": "close"
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  },
+                                                  {
+                                                    "type": "sym",
+                                                    "value": "XLK",
+                                                    "args": [
+                                                      {
+                                                        "type": "series",
+                                                        "name": "close"
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "type": "sym",
+                                                "value": "XLF",
+                                                "args": [
+                                                  {
+                                                    "type": "series",
+                                                    "name": "close"
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          },
+                                          {
+                                            "type": "sym",
+                                            "value": "XLE",
+                                            "args": [
+                                              {
+                                                "type": "series",
+                                                "name": "close"
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "type": "sym",
+                                        "value": "XLV",
+                                        "args": [
+                                          {
+                                            "type": "series",
+                                            "name": "close"
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "type": "sym",
+                                    "value": "XLI",
+                                    "args": [
+                                      {
+                                        "type": "series",
+                                        "name": "close"
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "sym",
+                                "value": "XLY",
+                                "args": [
+                                  {
+                                    "type": "series",
+                                    "name": "close"
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "type": "sym",
+                            "value": "XLP",
+                            "args": [
+                              {
+                                "type": "series",
+                                "name": "close"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "sym",
+                        "value": "XLU",
+                        "args": [
+                          {
+                            "type": "series",
+                            "name": "close"
+                          }
+                        ]
                       }
                     ]
                   },
                   {
                     "type": "sym",
-                    "value": "QQQ",
+                    "value": "XLB",
                     "args": [
                       {
                         "type": "series",
@@ -1088,7 +1248,7 @@
               },
               {
                 "type": "sym",
-                "value": "IWM",
+                "value": "XLC",
                 "args": [
                   {
                     "type": "series",

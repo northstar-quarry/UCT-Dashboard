@@ -48,7 +48,7 @@ import { TF_MERGE_NEWEST_CODE, SCOPE_TYPES } from './ast/interpret'
 import { TABLE } from './ast/parse'
 import { readAt } from './paramLiteral'
 import { boundAtInputs } from './knobBind.js'
-import CROSS from '../builder/authoring/crossContext.json'
+import { crossSymbolCode, OTHER_SYMBOL_BUDGET } from './crossSymbolCode.js'
 
 export const STATUS = Object.freeze({ SUPPORTED: 'supported', REFUSED: 'refused', DISCLOSED: 'disclosed' })
 
@@ -315,19 +315,10 @@ function alertTreeOf(compute, key) {
   return { tree: compute.ast }
 }
 
-const TICKER_RE = new RegExp(CROSS.tickerPattern)
-const AMBIGUOUS = new Set(CROSS.ambiguousBare)
-const storeKey = (t) => { const m = /^([A-Z]{1,5})\.([A-Z])$/.exec(t); return m ? `${m[1]}-${m[2]}` : t }
-
 /** ⭐ PHASE 5 — why the alert lane cannot supply these tickers, or null (it can).
- *  Twin of `alert_user_series.cross_symbol_refusal`. */
-export function crossSymbolAlertCode(tickers) {
-  if (!tickers.length) return null
-  if (tickers.some((t) => !TICKER_RE.test(t))) return 'other-symbol:unservable'
-  if (tickers.some((t) => AMBIGUOUS.has(t))) return 'other-symbol:ambiguous'
-  if (new Set(tickers.map(storeKey)).size > CROSS.maxOtherSymbols) return 'other-symbol:fan-out'
-  return null
-}
+ *  Twin of `alert_user_series.cross_symbol_refusal`. ⭐⭐ (2026-11-30) the ONE guard every browser reader asks
+ *  (`crossSymbolCode.js`: the chart's fetch budget and the JavaScript lane's declared reads too). */
+export const crossSymbolAlertCode = crossSymbolCode
 
 /** The alert lane's per-plot gates (`_make_value_fn`), in its order. */
 function alertPlotRefusal(compute, key) {
@@ -375,7 +366,7 @@ const ALERT_SENTENCE = {
   presentation: 'These are level lines — a guide drawn at fixed values, not a value that moves — so there is '
     + 'nothing for an alert to watch. Alert on the indicator\'s own line instead (for example, RSI crossing above 70).',
   withheld: 'It reads a series the alert lane is never handed (a timeframe below the chart, or another '
-    + 'symbol it cannot load: an ambiguous spelling, or more than two), or a weekly or monthly value whose newest '
+    + `symbol it cannot load: an ambiguous spelling, or more than ${OTHER_SYMBOL_BUDGET}), or a weekly or monthly value whose newest `
     + 'finished bar is not known until the next session, so an alert on it would arm and never fire.',
 }
 

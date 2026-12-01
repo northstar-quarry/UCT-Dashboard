@@ -257,10 +257,26 @@ function computeDeltaFrom(st) {
   // A live gap (below) must be re-read: the delta starts no later than its first missing bucket.
   return (finite(st.liveGapFrom) && (d == null || st.liveGapFrom < d)) ? st.liveGapFrom : d
 }
+// ⭐ PERF (2026-11-30, noon profiles of run 46466791058, one live chart: this walk 0.9 s of CPU a minute) the walk back
+// to the newest sealed row runs on EVERY action (finalize), live ticks included, and on a copy whose newest rows are live
+// (unsealed) it walked every one of them, `_inSpans` per row. Its answer depends only on the rows (a frozen array: same
+// identity, same rows), the sealed spans and the bucket grid (key, tf, grid), so it is kept per rows array: a tick that
+// moves only the developing bar reads it back in O(1).
+const _heldWalk = new WeakMap()   // frozen bars array -> { spans, key, tf, grid, i }
+/** (tests) rows the walk has visited, a counter the O(1) rail reads (reducer.deltaWalk.test.js) */
+export const _deltaWalkStats = { rows: 0 }
+function _firstUnsealedAfterSealed(st) {
+  const bars = st.bars
+  const c = _heldWalk.get(bars)
+  if (c && c.spans === st.sealedSpans && c.key === st.key && c.tf === st.tf && c.grid === st.grid) return c.i
+  let i = bars.length
+  while (i > 0 && !_isSealed(st, bars[i - 1])) { i--; _deltaWalkStats.rows++ }
+  if (Object.isFrozen(bars)) _heldWalk.set(bars, { spans: st.sealedSpans, key: st.key, tf: st.tf, grid: st.grid, i })
+  return i
+}
 function _deltaFromHeld(st) {
   const bars = st.bars
-  let i = bars.length
-  while (i > 0 && !_isSealed(st, bars[i - 1])) i--
+  const i = _firstUnsealedAfterSealed(st)
   if (i < bars.length) return bars[i].t
   if (st.developing) return st.developing.t
   return bars.length ? bars[bars.length - 1].t : null
@@ -992,6 +1008,7 @@ function applyRest(state, action, ctx, kind) {
       const nb = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym })
       dev = nb.kind === 'drop' ? null : fromChartDev(nb.bar, devIn.rev, DEV_SRC.SERVER)
     } else if (devIn.t === dev.t) {
+      const shown = dev   // the forming bar as painted before this answer
       if (dev.src === DEV_SRC.LOCAL && !dev.ticked) {
         // A forming bar RESTORED from the caches is a copy taken while the bucket was forming
         // (its close is as old as the copy), not a live observation. The server's answer takes
@@ -1027,6 +1044,18 @@ function applyRest(state, action, ctx, kind) {
           const merged = asOf != null && finite(dev.tradeTs) ? { ...m.bar, tradeTs: finite(devIn.tradeTs) ? Math.max(dev.tradeTs, devIn.tradeTs) : dev.tradeTs } : m.bar
           dev = fromChartDev(merged, Math.max(revOf(dev.rev), revOf(devIn.rev)), DEV_SRC.SERVER)
         }
+      }
+      // ⛔ (2026-11-30, close wave run 46506762396: a 5m forming candle's high FELL mid-bucket on NVDA and AEHR) S4 — A
+      // FORMING BAR'S HIGH NEVER FALLS AND ITS LOW NEVER RISES WHILE IT FORMS. A bar live prints have touched (a tick
+      // folded in: `ticked`, `provisional`, or opened by a tick) has painted those extremes; an answer for the same bucket
+      // is a snapshot that can lag them (the edge's cached tail, a provider aggregate a few seconds behind), and merging it
+      // rebuilt the extremes from the answer's (I7: a fallback print is not authoritative), so the candle shrank back. The
+      // painted extremes stand until the bucket closes (its final / sealed row is the server's truth); they are stamped
+      // authoritative so a later frame merges from them, never below them.
+      if (dev && shown && (shown.ticked || shown.provisional || shown.src === DEV_SRC.TICK)
+          && (dev.h < shown.h || dev.l > shown.l)) {
+        const h = Math.max(dev.h, shown.h), l = Math.min(dev.l, shown.l)
+        dev = Object.freeze({ ...dev, h, l, authHigh: h, authLow: l })
       }
       // The server answered for this very bucket: a restored (LOCAL) forming bar is now its.
       if (dev && dev.src === DEV_SRC.LOCAL) dev = Object.freeze({ ...dev, src: DEV_SRC.SERVER })

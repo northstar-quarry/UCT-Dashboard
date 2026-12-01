@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useId, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoardVisibilityContext, boardHiddenNow, useLayerBoard, whileBoardShown } from '../../../components/chart/boardVisibility'
 import { useNavigate } from 'react-router-dom'
 import { isHiddenDeskKey } from '../deskKeyGate'
@@ -29,6 +29,7 @@ import { whenFirstChartPainted } from '../../../lib/firstChartPaint'
 import { noteTfPress, habitualTfs } from '../../../components/chart/tfHabit'
 import { TF_ORDER } from '../../../components/chart/keyboardShortcuts'
 import { viewCacheTf, resolveShowExtended } from '../../../utils/viewSession'
+import { makeLayerSink } from './layerSinks'
 import { fetchTf } from '../../../components/chart/timeframes'
 import { getBarStore } from '../../../data/barStore/index'
 import { chartKeyFor } from '../../../components/chart/useBarSnapshotBars'
@@ -1053,42 +1054,26 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   storedNowRef.current = activeStoredSettings
   const dbBeforeSessionRef = useRef(null)
   dbBeforeSessionRef.current = db.extOn ? db.beforeSession : null
-  const [layerSinks] = useState(() => [0, 1, 2].map(() => ({ forced: null, front: null })))
   const persistRef = useRef(persistActiveSettings)
   persistRef.current = persistActiveSettings
-  const sinkFor = (i) => {
-    if (!db.extOn) return persistActiveSettings
-    // (review LOW) a PINNED hidden layer draws the settings of before the press too: its writes keep the session
-    const forced = db.exts?.[i] != null || !!db.pins?.[i]
-    const isFront = i === db.front
-    const holder = layerSinks[i]
-    if (forced) {
-      if (!holder.forced) {
-        holder.forced = (next) => {
-          const cur = storedNowRef.current
-          const out = { ...(next || {}) }
-          out.extendedHoursShading = !!extNowRef.current
-          if (cur && Object.prototype.hasOwnProperty.call(cur, 'preset')) out.preset = cur.preset
-          else delete out.preset
-          persistRef.current(out)
-        }
-      }
-      return holder.forced
-    }
-    if (isFront) {
-      if (!holder.front) {
-        holder.front = (next) => {
-          try {
-            const before = dbBeforeSessionRef.current
-            if (before && next && resolveShowExtended(next) !== !!extNowRef.current) before(resolveShowExtended(next))
-          } catch { /* the press is decided as it is */ }
-          persistRef.current(next)
-        }
-      }
-      return holder.front
-    }
-    return persistActiveSettings
-  }
+  // ⚡ (2026-11-30, the 40 ms flip program) ONE write sink per widget for the pane's life, calling the newest one: the pane is
+  // memo'd on its props (ChartPane samePaneProps), and `persistActiveSettings` changes identity with the settings it
+  // writes, which re-rendered every layer's pane (the React profile: `props:onStore` on a third of a flip's pane renders).
+  // The pane only calls it on a write (useChartSurfaceSettings), so the newest one is always the one called.
+  const [persistStable] = useState(() => (next) => persistRef.current(next))
+  // ⚡ (2026-11-30, run 46535445065: `props:onStore` still on 32 of a flip sweep's 89 pane renders) and ONE sink per
+  // LAYER: its role (forced, pinned, front, other) is read at the call from the role the last commit gave it
+  // (layerSinks.js), so a flip or a session press hands no pane a new function. Written in the commit, never in render: a
+  // render that never commits cannot change the role a write is made with.
+  const sinkRoleRef = useRef({ extOn: false, front: 0, exts: null, pins: null })
+  // (an INSERTION effect: it runs in the commit before any layout effect, the panes' own included, so a write made in a
+  // pane's layout effect of this commit already reads this commit's role)
+  useInsertionEffect(() => { sinkRoleRef.current = { extOn: !!db.extOn, front: db.front, exts: db.exts, pins: db.pins } })
+  const [layerSinks] = useState(() => {
+    const w = { persist: persistRef, stored: storedNowRef, ext: extNowRef, before: dbBeforeSessionRef, showsExtended: resolveShowExtended }
+    return [0, 1, 2].map((i) => makeLayerSink(i, sinkRoleRef, w))
+  })
+  const sinkFor = (i) => layerSinks[i]
 
   // ⭐ THE PANE, rendered once (one pane) or per layer (the double buffer, chart/useDoubleBuffer.js): every prop the
   // same for both layers except the symbol, the ref and the crosshair subscription (each layer's own handle gates it).
@@ -1106,7 +1091,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           allowEconomic
           chartFeatures={chartFeatures}
           stored={layerIdx != null && db.stores ? db.stores[layerIdx] : activeStoredSettings}
-          onStore={layerIdx != null ? sinkFor(layerIdx) : persistActiveSettings}
+          onStore={layerIdx != null ? sinkFor(layerIdx) : persistStable}
           chartId={paneChartId}
           chartsTheme={chartsTheme}
           onApplyThemeAll={applyThemeToAllCharts}

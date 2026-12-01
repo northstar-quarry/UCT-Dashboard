@@ -38,7 +38,8 @@ BUILD_FILES = (
     "services/pine_runtime/Dockerfile",
     "nixpacks.toml",
     "railway.json",
-    "railway.econ.json",
+    # (2026-11-30) railway.econ.json is NOT here: since 1268d60242 it names no build (econ-ingest is a
+    # Python service whose stored builder is RAILPACK with no build command), so it has no frontend heap
     ".github/workflows/notebook-bytes.yml",
 )
 

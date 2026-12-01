@@ -42,19 +42,25 @@ export const REFUSALS = Object.freeze({
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9%]+/g, ' ').trim()
 
-/** The member's words → one of their indicators. `rows`: `[{def_id, name, shortName}]`. Pure.
- *  Exact name / short name / id first; else every word inside a name. Two candidates → `ambiguous`, never a pick. */
+/** The member's words → one of their indicators. `rows`: `[{def_id, name, shortName, shown?}]`. Pure.
+ *  `shown` is the name the server's column catalog shows for it (`indicator_columns.display_names`: two indicators
+ *  with one name each say when they were saved), so the member can say which one and an `ambiguous` refusal lists
+ *  names they can tell apart.
+ *  Exact shown name / name / short name / id first; else every word inside a name. Two candidates → `ambiguous`,
+ *  never a pick. */
 export function resolveIndicator(words, rows) {
   const q = norm(words)
   if (!q) return { ok: false, reason: 'noIndicator' }
   const list = (Array.isArray(rows) ? rows : []).filter((r) => r && r.def_id)
-  const exact = list.filter((r) => r.def_id === String(words).trim() || norm(r.name) === q || (r.shortName && norm(r.shortName) === q))
+  const shownExact = list.filter((r) => r.shown && norm(r.shown) === q)
+  const exact = shownExact.length ? shownExact
+    : list.filter((r) => r.def_id === String(words).trim() || norm(r.name) === q || (r.shortName && norm(r.shortName) === q))
   const pick = exact.length ? exact : list.filter((r) => {
-    const hay = ` ${norm(r.name)} ${norm(r.shortName)} `
+    const hay = ` ${norm(r.name)} ${norm(r.shortName)} ${norm(r.shown)} `
     return q.split(' ').every((w) => hay.includes(` ${w} `) || hay.includes(` ${w}`))
   })
   if (pick.length === 1) return { ok: true, row: pick[0] }
-  if (pick.length > 1) return { ok: false, reason: 'ambiguous', names: pick.map((r) => r.name) }
+  if (pick.length > 1) return { ok: false, reason: 'ambiguous', names: pick.map((r) => r.shown || r.name) }
   return { ok: false, reason: 'notFound' }
 }
 
@@ -128,25 +134,37 @@ export async function answerValue(args) {
   if (!TICKER.test(sym)) return REFUSALS.noSymbol(rawSym)
   const list = await deps.readRows()
   if (!list || !list.ok) return list && list.status === 402 ? REFUSALS.paid() : REFUSALS.unreadable(list && list.status)
-  const named = list.rows.filter((r) => r && r.def_id).map((r) => ({ ...nameRow(r.def_id, r.definition), definition: r.definition }))
+  // the server's column catalog: which outputs are columns, and the name each indicator SHOWS (one place for both,
+  // `indicator_columns.catalog_for`), read before the words are resolved so two of one name can be told apart
+  const cat = await deps.readCatalog()
+  if (!cat || !cat.ok) return cat && cat.status === 402 ? REFUSALS.paid() : REFUSALS.unreadable(cat && cat.status)
+  const shown = {}
+  for (const c of cat.columns) {
+    if (c && typeof c.def_id === 'string' && typeof c.indicator === 'string' && c.indicator) shown[c.def_id] = c.indicator
+  }
+  const named = list.rows.filter((r) => r && r.def_id).map((r) => ({
+    ...nameRow(r.def_id, r.definition), ...(shown[r.def_id] ? { shown: shown[r.def_id] } : {}), definition: r.definition,
+  }))
   const hit = resolveIndicator(words, named)
   if (!hit.ok) return hit.reason === 'ambiguous' ? REFUSALS.ambiguous(words, hit.names) : REFUSALS[hit.reason](words)
   const row = hit.row
-  const cat = await deps.readCatalog()
-  if (!cat || !cat.ok) return cat && cat.status === 402 ? REFUSALS.paid() : REFUSALS.unreadable(cat && cat.status)
+  const name = row.shown || row.name
   const prefix = `ind:${row.def_id}.`
   const outputs = cat.columns.filter((c) => c && typeof c.key === 'string' && c.key.startsWith(prefix))
-  if (!outputs.length) return REFUSALS.noOutputs(row.name)
+  if (!outputs.length) return REFUSALS.noOutputs(name)
   const columns = await deps.readColumns(outputs.map((o) => o.key), sym)
-  // the catalog labels a many-output indicator's columns `<short name>: <title>` (`indicator_columns._label_of`)
-  const lead = `${row.shortName || row.name}: `
+  // each output's own label is the catalog's `output` (`indicator_columns.labels_for`); a server that predates it
+  // labelled a many-output indicator's columns `<name>: <output>`, read the old way
+  const leads = [`${row.shortName || row.name}: `, `${name}: `]
   const labelled = outputs.map((o) => {
+    if (typeof o.output === 'string' && o.output) return { key: o.key, label: o.output }
     const label = String(o.label || '')
-    return { key: o.key, label: (label.startsWith(lead) ? label.slice(lead.length) : label) || o.key }
+    const lead = leads.find((l) => label.startsWith(l))
+    return { key: o.key, label: (lead ? label.slice(lead.length) : label) || o.key }
   })
   let proof = null
   try { proof = await deps.proofWords(getDefinition(row.def_id) || row.definition) } catch { proof = null }
-  return answerFrom({ name: row.name, sym, outputs: labelled, columns, proof })
+  return answerFrom({ name, sym, outputs: labelled, columns, proof })
 }
 
 let registered = false
