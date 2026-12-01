@@ -1,5 +1,6 @@
 {
-  "_": "CONSTRUCTED, NOT RECORDED (2026-11-30): no FRED API key exists on any UCT service or this machine (names checked), so this slice is built from FRED's DOCUMENTED response shapes (https://fred.stlouisfed.org/docs/api/fred/series.html and .../series_observations.html: `seriess[]`; `observations[]` of {realtime_start, realtime_end, date, value}, a missing value written '.'; an error as {error_code, error_message}). The values are illustrative, NOT ICE BofA's published figures. It exercises the cases the vintage placement must get right: a revision of an OLDER period (2026-11-02: 2.95 then 2.97), a revision of the NEWEST period (2026-11-04: 3.10 then 3.08), a value first published as missing then filled (2026-11-06), and a vintage published on a weekend (2026-11-07 for 2026-11-06's fill is moved to Monday). Replace with a recorded slice once FRED_API_KEY is set (fetch with a generic User-Agent).",
+  "_": "SYNTHETIC (regenerated 2026-12-01 by _generate.py): built from FRED's DOCUMENTED response shapes (https://fred.stlouisfed.org/docs/api/fred/series.html and .../series_observations.html). Every value is an illustrative placeholder (9N.0k), NOT a published ICE BofA / FRED figure, and nothing here was recorded from any API. See _generate.py for the vintage cases it exercises.",
+  "_synthetic": true,
   "series": {
     "realtime_start": "2026-11-30",
     "realtime_end": "2026-11-30",
@@ -8,17 +9,17 @@
         "id": "BAMLH0A0HYM2",
         "realtime_start": "2026-11-30",
         "realtime_end": "2026-11-30",
-        "title": "ICE BofA US High Yield Index Option-Adjusted Spread",
-        "observation_start": "1996-12-31",
-        "observation_end": "2026-11-27",
+        "title": "SYNTHETIC fixture series (shape of a FRED BAML index row)",
+        "observation_start": "2026-11-02",
+        "observation_end": "2026-11-09",
         "frequency": "Daily, Close",
         "frequency_short": "D",
         "units": "Percent",
         "units_short": "%",
         "seasonal_adjustment": "Not Seasonally Adjusted",
         "seasonal_adjustment_short": "NSA",
-        "last_updated": "2026-11-30 08:41:03-06",
-        "popularity": 90
+        "last_updated": "2026-11-30 08:00:00-06",
+        "popularity": 1
       }
     ]
   },
@@ -36,19 +37,70 @@
     "offset": 0,
     "limit": 100000,
     "observations": [
-      {"realtime_start": "2026-11-03", "realtime_end": "2026-11-04", "date": "2026-11-02", "value": "2.95"},
-      {"realtime_start": "2026-11-05", "realtime_end": "9999-12-31", "date": "2026-11-02", "value": "2.97"},
-      {"realtime_start": "2026-11-04", "realtime_end": "9999-12-31", "date": "2026-11-03", "value": "3.01"},
-      {"realtime_start": "2026-11-05", "realtime_end": "2026-11-05", "date": "2026-11-04", "value": "3.10"},
-      {"realtime_start": "2026-11-06", "realtime_end": "9999-12-31", "date": "2026-11-04", "value": "3.08"},
-      {"realtime_start": "2026-11-06", "realtime_end": "9999-12-31", "date": "2026-11-05", "value": "3.05"},
-      {"realtime_start": "2026-11-07", "realtime_end": "2026-11-09", "date": "2026-11-06", "value": "."},
-      {"realtime_start": "2026-11-10", "realtime_end": "9999-12-31", "date": "2026-11-06", "value": "3.02"},
-      {"realtime_start": "2026-11-10", "realtime_end": "9999-12-31", "date": "2026-11-09", "value": "2.99"}
+      {
+        "realtime_start": "2026-11-03",
+        "realtime_end": "2026-11-04",
+        "date": "2026-11-02",
+        "value": "91.01"
+      },
+      {
+        "realtime_start": "2026-11-05",
+        "realtime_end": "9999-12-31",
+        "date": "2026-11-02",
+        "value": "91.02"
+      },
+      {
+        "realtime_start": "2026-11-04",
+        "realtime_end": "9999-12-31",
+        "date": "2026-11-03",
+        "value": "92.01"
+      },
+      {
+        "realtime_start": "2026-11-05",
+        "realtime_end": "2026-11-05",
+        "date": "2026-11-04",
+        "value": "93.01"
+      },
+      {
+        "realtime_start": "2026-11-06",
+        "realtime_end": "9999-12-31",
+        "date": "2026-11-04",
+        "value": "93.02"
+      },
+      {
+        "realtime_start": "2026-11-06",
+        "realtime_end": "9999-12-31",
+        "date": "2026-11-05",
+        "value": "94.01"
+      },
+      {
+        "realtime_start": "2026-11-07",
+        "realtime_end": "2026-11-09",
+        "date": "2026-11-06",
+        "value": "."
+      },
+      {
+        "realtime_start": "2026-11-10",
+        "realtime_end": "9999-12-31",
+        "date": "2026-11-06",
+        "value": "95.01"
+      },
+      {
+        "realtime_start": "2026-11-10",
+        "realtime_end": "9999-12-31",
+        "date": "2026-11-09",
+        "value": "96.01"
+      }
     ]
   },
   "errors": {
-    "unknown": {"error_code": 400, "error_message": "Bad Request.  The series does not exist."},
-    "no_alfred": {"error_code": 400, "error_message": "Bad Request.  The series does not exist in ALFRED but may exist in FRED."}
+    "unknown": {
+      "error_code": 400,
+      "error_message": "Bad Request.  The series does not exist."
+    },
+    "no_alfred": {
+      "error_code": 400,
+      "error_message": "Bad Request.  The series does not exist in ALFRED but may exist in FRED."
+    }
   }
 }

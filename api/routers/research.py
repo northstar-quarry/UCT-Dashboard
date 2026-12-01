@@ -7,7 +7,7 @@ import time
 
 from concurrent.futures import ThreadPoolExecutor
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Response
 
 from api.middleware.auth_middleware import require_admin, get_current_user
 from api.services import boot_probe
@@ -594,19 +594,19 @@ def research_snapshot_batch(tickers: list[str] = Body(..., embed=True),
 
 
 @router.get("/api/research/snapshot/{sym}")
-async def research_snapshot_route(sym: str = Depends(sym_path)):
+async def research_snapshot_route(sym: str = Depends(sym_path), response: Response = None):
     """`research_snapshot` on the `reference` lane, single-flighted per symbol (api/services/route_lanes.py)."""
     from api.services import route_lanes
 
     def body(response=None, sym=sym):
-        return research_snapshot(sym)
+        return research_snapshot(sym, response=response)
 
     def follower(response=None, sym=sym):
-        return research_snapshot_follower(sym)
-    return await route_lanes.serve_split("reference", ("research-snapshot", sym), body, follower)
+        return research_snapshot_follower(sym, response=response)
+    return await route_lanes.serve_split("reference", ("research-snapshot", sym), body, follower, response=response)
 
 
-def research_snapshot_follower(sym: str):
+def research_snapshot_follower(sym: str, response=None):
     """The follower's answer: a FRESH snapshot only (`peek_snapshot`), through the same tail as `research_snapshot`;
     a stale or missing one is the leader's, which serves stale and schedules the rebuild."""
     from api.services import route_lanes
@@ -614,10 +614,10 @@ def research_snapshot_follower(sym: str):
     got = peek_snapshot(sym)
     if got is None:
         return route_lanes.HAND_OFF
-    return research_snapshot(sym, _get=lambda _s: got)
+    return research_snapshot(sym, _get=lambda _s: got, response=response)
 
 
-def research_snapshot(sym: str, _get=None):
+def research_snapshot(sym: str, _get=None, response=None):
     """Consolidated ratings + key fundamentals for the glanceable snapshot card."""
     try:
         snap = (_get or get_snapshot)(sym)
@@ -631,6 +631,12 @@ def research_snapshot(sym: str, _get=None):
                  and not snap.get("sector")
                  and snap.get("composite") is None
                  and not any(v is not None for v in (snap.get("metrics") or {}).values()))
+        if isinstance(snap, dict) and not empty:
+            # ⭐ (2026-12-01) A snapshot with an identity or numbers is keepable for a few minutes: by the member's
+            # browser and, for an entitled member, by the edge's shared cache (edge/bars-edge-router/reference.js).
+            # An empty one (a provider that has not answered, or not a ticker) is never kept.
+            from api.services import reference_cache
+            reference_cache.allow(response, reference_cache.RESEARCH_SNAPSHOT_S)
         return mark_if_empty(snap, sym, empty)
     except Exception as exc:
         _logger.warning("research snapshot failed for %s: %s", sym, exc)

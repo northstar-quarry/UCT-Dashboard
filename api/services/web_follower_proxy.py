@@ -102,6 +102,16 @@ FOLLOWER_ROUTES: dict[str, str] = {
     "/api/chart-markers/{ticker}": "the same handler as /api/chart/markers/{ticker}: HIT-ONLY, else hands off",
     "/api/research/snapshot/{sym}": "HIT-ONLY: peek_snapshot (memory, then a FRESH fund_snapshots row); stale or "
                                     "missing hands off (the leader serves stale and schedules the rebuild)",
+    "/api/signature/columns": "HIT-ONLY: require_paid (DB) + an RS answer already built (rs_provider peek mode: memory, "
+                              "then the shared rs_store, the leader's own TTL / age bounds); a miss, a bars read or a "
+                              "non-RS definition hands off (the leader computes)",
+    "/api/signature/columns-batch": "HIT-ONLY, ALL OR NOTHING: every ask an already built RS answer (peek mode), else "
+                                    "the WHOLE batch hands off: a follower never answers a partial or stale set",
+    "/api/live-prices": "HIT-ONLY: get_current_user (DB) + every ticker's row from the shared quote store "
+                        "(api/services/shared_quotes.py), written by the LEADER when it fetched them, within the same "
+                        "15 s its own cache keeps them; kill cookies + no-store as the leader sets them. A 400, a "
+                        "breadth pseudo-ticker or any missing / stale row hands off: the leader fetches (one "
+                        "_MASSIVE_SEM), publishes, and runs the price-alert check (alerts never run on a follower)",
     "/api/single-stock-etfs/{symbol}": "require_paid (DB) + ss.read_family: a read-only SQLite read every time, no "
                                        "_LOOKUP_CACHE (so no rebuild lag) and no self-heal; unreadable hands off",
 }
@@ -111,8 +121,6 @@ FOLLOWER_ROUTES: dict[str, str] = {
 NOT_ON_FOLLOWER: dict[str, str] = {
     "/api/maintenance": "returns api.main._MAINTENANCE_MODE, a module global the admin toggle sets on the leader",
     "/api/alerts": "the ephemeral alert feed is an in-process cache written by the leader's engines and pushes",
-    "/api/live-prices": "REST-on-miss per-ticker cache + _MASSIVE_SEM per process, and it fires price alerts whose in-app "
-                        "bell lands in THIS process's alert cache; breadth quotes read a cache only the leader warms",
     "/api/breadthpack/manifest": "breadth_pack._state is built in memory by the leader's breadth warmer",
     "/api/breadthpack/{version}/{idx}": "the same in-memory breadth_pack state",
     "/api/user-definitions": "definition_recheck._NOTICES is a no-TTL memo invalidated only by the leader's recheck job",
@@ -415,6 +423,12 @@ async def _hand_off(scope, receive, send, port, disconnected: asyncio.Event, is_
         headers.append((HANDED_HEADER, b"1"))
     has_body = any(k.lower() == b"content-length" and v.strip() not in (b"", b"0") for k, v in headers)
     has_body = has_body or any(k.lower() == b"transfer-encoding" for k, _ in scope.get("headers", ()))
+    if handed:
+        # ⛔ (review of #3542, N1) A hand-off re-sends a GET the follower ALREADY ran: whatever body it carried was
+        # either read there or never will be, so re-streaming it from `receive` would wait for the client to
+        # disconnect. The leader gets the request without a body (these are bodiless GET reads).
+        has_body = False
+        headers = [(k, v) for k, v in headers if k.lower() != b"content-length"]
     body_done = asyncio.Event()
 
     async def body():

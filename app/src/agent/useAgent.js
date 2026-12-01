@@ -63,10 +63,11 @@ import './ledger/items'
 import { inheritStep } from './ledger/inherit'
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, heldNotesSaid, undoTarget, withStepParents } from './ledger/accountingRun.js'
-import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
+import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
+import { studyArmed } from './capabilities/study'   // Research S4-3 option B: the armed-admin gate for v1's outside-budget study.*
 // the Terminal data waves, in their own chunk, after the config (builtins.js no longer imports them: the Notebook byte budget)
 import { loadTerminalWaves } from './terminalWavesLoader'
 import { routingEnabled, routingNames, GROUPS as ROUTE_GROUPS, wordsSelect } from './routing'
@@ -3536,7 +3537,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         }
       }
       if (!nl1) { // ── the legacy routed request: unchanged (not re-indented) ──
-      const full = manifestFor({ ...capCtx, manageIndicators })
+      // ⭐ option B (11-30): `full` = v1's budgeted pool (never an outside-budget domain); `outside` (study.*, an armed admin
+      // only) is appended AFTER the budgeted selection by `route` below: it never takes a slot another capability would get
+      const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators }), { armed: studyArmed() })
       // limit = the server's per-request maximum; budget = what one routed request may carry.
       // Gate B (0C): the member's live names and the lexicon's typo readings route too (routing.js)
       const routeOpts = { enabled: routingEnabled(), pendingActions: p?.kind === 'proposal' ? p.ops.map(o => o.action) : [], recentActions: lastActionsRef.current, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,
@@ -3548,7 +3551,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const askedGroups = carryAsked && askedGroupsRef.current ? askedGroupsRef.current : []
       askedGroupsRef.current = null
       if (askedGroups.length) routeOpts.after = askedGroups
-      const route = pickRouter()
+      const router = pickRouter()
+      const route = (m, t, o, x) => withOutsideBudget(router(m, t, o, x), outside, MANIFEST_CONTRACT.limits.maxCapabilities)
       let routed = route(full, text, routeOpts)
       lastRoutedRef.current = routed.routing ? routed.routing.selected : null
       mark('route', routed.routing ? `${routed.manifest.length}/${full.length}` : 'full')

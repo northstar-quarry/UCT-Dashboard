@@ -33,6 +33,8 @@ from typing import Any, Awaitable, Callable
 LANES: dict[str, int] = {
     "reference": 16,
     "live_prices": 12,
+    # The chart's server columns (/api/signature/columns, /columns-batch): warm-ahead batches, some cold computes.
+    "signature": 8,
 }
 
 _limiters: dict = {}

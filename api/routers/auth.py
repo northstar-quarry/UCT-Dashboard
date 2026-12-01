@@ -3640,7 +3640,8 @@ def _upsert_preference(req: SetPreferenceRequest, user: dict, ph: "save_timing.P
         if req.base_version is not None:
             try:
                 res = workspace_doc_store.write_pref_checked(
-                    user["id"], req.key, req.value, base_version=req.base_version, prefs_reader=get_user_preferences)
+                    user["id"], req.key, req.value, base_version=req.base_version, prefs_reader=get_user_preferences,
+                    ph=ph)
                 ph.mark("doc_checked")
             except workspace_doc_store.VersionConflict as exc:
                 raise HTTPException(status_code=409, detail={

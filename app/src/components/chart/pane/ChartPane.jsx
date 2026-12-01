@@ -4,6 +4,7 @@ import {
 import { LayerFrontFocusContext } from '../layerPaint'
 import { samePaneProps } from './samePaneProps'
 import { HIDDEN_LAYER_SELECTOR } from '../boardLayer'
+import { useLayerBoard, boardHiddenNow } from '../boardVisibility'
 import useHistoryUserId from '../useHistoryUserId'
 import { recordIndicatorChange } from '../indicatorHistoryStore'
 import { anyLabelFor as indicatorLabelFor } from '../indicatorCatalog'
@@ -925,7 +926,14 @@ function ChartPane({
   // rename); a reserved room is fixed-width, so the name landing in it needs none
   const ladderLabelKey = ladderLabelKeyOf(hdr.titleMode, nameReserved, headerLabel)
   const ladderContent = `${sym}|${hdr.titleMode}|${ladderLabelKey}|${infoSig}|${visibleTfs.length}`
+  // ⚡ (2026-12-01, the owner's session: 3.9 s of forced layout in the ladder's frame callback, 7.4 s more in commits) the
+  // layer this pane sits on (a double-buffer layer, a kept board): hidden, its header fit reads layout only in idle time,
+  // or on the show, before the paint (useRowLadder `hiddenNow`)
+  const ladderBoard = useLayerBoard()
+  const [ladderHidden] = useState(() => () => boardHiddenNow(ladderBoard))
   useRowLadder({
+    hiddenNow: ladderHidden,
+    subscribeVisibility: ladderBoard ? ladderBoard.subscribe : null,
     // (2026-11-29) not before the pane's width is read (the mount's own layout effect, below): a fit at an unknown width was
     // a whole climb of forced layouts thrown away by the measured one
     on: oneRowMode && paneWidth != null,

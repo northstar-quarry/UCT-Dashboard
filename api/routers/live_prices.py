@@ -773,8 +773,51 @@ async def live_prices_route(
     the shared default pool, the 50-member load test's polls held those tokens while every other sync route and
     dependency queued behind them (64/64 borrowed, 327 waiting). On its own lane a poll that waits holds a
     live-prices slot only. Server code keeps calling `get_live_prices` directly, unchanged."""
-    from api.services import route_lanes
+    from api.services import route_lanes, web_roles
+    if web_roles.is_follower():
+        body = await route_lanes.run("live_prices", live_prices_follower, tickers=tickers, response=response)
+        if body is route_lanes.HAND_OFF:
+            from api.services import web_follower_proxy
+            return web_follower_proxy.hand_off_response()
+        return body
     return await route_lanes.run("live_prices", get_live_prices, tickers=tickers, user=user, response=response)
+
+
+def _share_fetched(fetched: dict) -> None:
+    """The LEADER publishes the rows it just fetched (and cached for `_CACHE_TTL`) to the container's shared quote
+    store, so a follower can answer the next polls of them (api/services/shared_quotes.py). Only a leader: in the
+    single process nobody else reads it. Never raises."""
+    if not fetched:
+        return
+    try:
+        from api.services import shared_quotes, web_roles
+        if web_roles.role() == "leader":
+            shared_quotes.put_many(fetched)
+    except Exception:
+        pass
+
+
+def live_prices_follower(tickers: str, response: Response = None):
+    """A FOLLOWER's answer to a poll: ONLY when every ticker has a row the leader fetched within `_CACHE_TTL`, the
+    same rows the leader's per-ticker cache holds, in the same order, with the same kill cookies and no-store. Anything
+    else is the leader's (route_lanes.HAND_OFF): a bad request (its 400s), a breadth pseudo-ticker (a cache only the
+    leader warms), a missing or stale row (the leader fetches, publishes and runs the alert check)."""
+    from api.services import route_lanes, shared_quotes
+    raw_list = [t.strip().upper() for t in (tickers or "").split(",") if t.strip()]
+    if not raw_list or len(raw_list) > _MAX_TICKERS:
+        return route_lanes.HAND_OFF
+    unique = list(dict.fromkeys(raw_list))
+    from api.services import breadth_symbols as _breadth_syms
+    if any(_breadth_syms.is_breadth_symbol(t) for t in unique):
+        return route_lanes.HAND_OFF
+    rows = shared_quotes.get_fresh(unique, _CACHE_TTL)
+    if rows is None:
+        return route_lanes.HAND_OFF
+    if response is not None:
+        from api.routers.auth import set_kill_cookies_when_killed
+        set_kill_cookies_when_killed(response)
+        response.headers["Cache-Control"] = "no-store"
+    return rows
 
 
 def get_live_prices(
@@ -877,6 +920,7 @@ def get_live_prices(
                         for tk, val in fetched.items():
                             cache.set(_px_key(tk), val, ttl=_CACHE_TTL)
                             result[tk] = val
+                        _share_fetched(fetched)
                 # if not acquired within the wait: serve whatever the cache gave
                 # us rather than piling another call onto a saturated upstream.
             finally:

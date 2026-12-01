@@ -291,10 +291,11 @@ describe('⭐ reached by the announcement the app really makes', () => {
     usedWeekly()
     armed()
     paint('rsLine', 'D')
-    warmSymbols(['R1', 'R2', 'R3', 'R4'], 'D', { priority: true })           // three go out, R4 waits as a near row
-    expect(serverWarmStats()).toMatchObject({ active: ACTIVE_MAX_NEAR, queued: 1, near: 1 })
+    // (2026-12-01, the warm's budget) a press's next PRESS_NEAR rows go at once; R4 waits as a background row
+    warmSymbols(['R1', 'R2', 'R3', 'R4'], 'D', { priority: true })           // three go out, R4 waits (background)
+    expect(serverWarmStats()).toMatchObject({ active: ACTIVE_MAX_NEAR, queued: 1, near: 0 })
     prefetchAllTimeframes('NVDA')
-    expect(serverWarmStats()).toMatchObject({ active: ACTIVE_MAX_NEAR, queued: 2, near: 2 })
+    expect(serverWarmStats()).toMatchObject({ active: ACTIVE_MAX_NEAR, queued: 2, near: 1 })
   })
 
   it('a timeframe a chart on the board really draws keeps its place in the queue, as before', async () => {

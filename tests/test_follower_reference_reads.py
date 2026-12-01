@@ -218,7 +218,7 @@ SPLIT = ("/api/ticker-meta/{ticker}", "/api/ticker-ipo/{ticker}", "/api/chart/ma
 def test_the_split_routes_are_follower_routes_and_nothing_else_lists_them():
     for t in SPLIT:
         assert t in wfp.FOLLOWER_ROUTES and t not in wfp.NOT_ON_FOLLOWER, t
-    assert "/api/live-prices" in wfp.NOT_ON_FOLLOWER
+    assert "HIT-ONLY" in wfp.FOLLOWER_ROUTES["/api/live-prices"]
 
 
 # ── the hand-off through the real middleware ──────────────────────────────────

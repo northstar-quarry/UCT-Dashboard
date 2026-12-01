@@ -560,13 +560,8 @@ class TestSourceOrderAndCost:
         assert fs.get_statements("")["error"] == "ticker required"
 
     def test_a_refresh_that_fails_keeps_the_last_good_copy(self, env, monkeypatch):
-        class _Now:                       # the refresh runs before get_statements returns
-            def __init__(self, target, name=None, daemon=None):
-                self.target = target
-
-            def start(self):
-                self.target()
-        monkeypatch.setattr(fs, "threading", types.SimpleNamespace(Thread=_Now))
+        # the refresh runs before get_statements returns (it rides the bounded lane, 2026-12-01)
+        monkeypatch.setattr(fs._REFRESH_LANE, "kick", lambda key, job: (job(), True)[1])
         load_aapl(env, yahoo=True)
         last_good = {"ticker": "AAPL", "income": {"annual": [], "quarterly": []},
                      "meta": {"source": "Yahoo Finance", "retrieved_at": 1.0}}
@@ -730,10 +725,10 @@ class TestStoredCopyFreshness:
         case = CASES["WMT"]
         env.feed.load("WMT", case["annual"], case["quarterly"])
         fs._schedule_refresh("WMT")
-        import threading
-        for t in threading.enumerate():
-            if t.name == "stmts-refresh-WMT":
-                t.join(10)
+        import time
+        deadline = time.time() + 10          # the refresh runs on the bounded lane's worker (2026-12-01)
+        while time.time() < deadline and ("WMT" in fs._refreshing or not env.store.puts):
+            time.sleep(0.02)
         assert "WMT" not in fs._refreshing
         assert [(s, t) for _, s, _, t in env.store.puts] == [("WMT", fs._QUIET_TTL)]
 

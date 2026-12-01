@@ -1,7 +1,7 @@
 // app/src/components/chart/ChartToolbar.jsx — TradingView-style horizontal drawing toolbar + settings panel
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useContext, forwardRef, useImperativeHandle, lazy, Suspense, Fragment } from 'react'
 import { createPortal } from 'react-dom'
-import { BoardVisibilityContext, whileBoardShown } from './boardVisibility'
+import { BoardVisibilityContext, whileBoardShown, boardHiddenNow } from './boardVisibility'
 import { CHART_DEFAULTS, PRESETS, mergeChartSettings } from './chartDefaults'
 import { keepIndicatorState } from './indicatorPreservation'
 import { legendModeOf, nextLegendMode } from './legendMode'
@@ -911,6 +911,7 @@ function FavoriteDrawingsMenu({ tools, hidden, favorites, onToggleHidden, onTogg
 function FloatingFavoritesToolbar({ tools, favorites, activeTool, onSelect, pos, onMove, colors, boundsRef }) {
   const favTools = favorites.map(id => tools.find(t => t.id === id)).filter(Boolean)
   const elRef = useRef(null)
+  const boardVis = useContext(BoardVisibilityContext)
   // Final fixed-screen coords (computed from the container rect in a layout effect
   // — never by reading refs during render, which isn't reactive). Null until first
   // measured, so we render the bar invisibly for one frame instead of at (0,0).
@@ -949,9 +950,33 @@ function FloatingFavoritesToolbar({ tools, favorites, activeTool, onSelect, pos,
       setBox({ left: cr.left + relX, top: cr.top + relY, relX, relY, maxX, maxY })
     }
     measure()
-    const bump = () => measure()
-    window.addEventListener('scroll', bump, true)
+    // ⚡ (2026-12-01, the owner's session: many panes, 1-2 s of lag while flipping) the bar re-measures ONLY when its chart
+    // can have moved, once per frame, and never while its layer is hidden. It listened to EVERY scroll in the page
+    // (capture) and read the container's rect at each one: a flip scrolls the list to its row, and every chart pane on the
+    // board, the double buffer's hidden ones included, forced a layout (and rendered its bar) for a scroll that moved
+    // none of them. A scroll counts when its target holds the chart (the page, an ancestor scroller); a hidden layer
+    // re-measures when it is shown.
+    let raf = 0
+    let owed = false
+    const hidden = () => boardHiddenNow(boardVis)
+    const schedule = () => {
+      if (hidden()) { owed = true; return }
+      if (raf) return
+      raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => { raf = 0; if (hidden()) { owed = true; return } measure() }) : 0
+      if (!raf) measure()
+    }
+    const onScroll = (e) => {
+      const t = e && e.target
+      const c = boundsRef?.current
+      if (c && t && t.nodeType === 1 && t !== document.documentElement && t !== document.body && typeof t.contains === 'function' && !t.contains(c)) return
+      schedule()
+    }
+    const bump = () => schedule()
+    window.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', bump)
+    const unShown = boardVis && typeof boardVis.subscribe === 'function'
+      ? boardVis.subscribe(() => { if (owed && !hidden()) { owed = false; schedule() } })
+      : null
     let ro = null
     const cont = boundsRef?.current
     if (cont && typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(bump); ro.observe(cont) }
@@ -976,12 +1001,14 @@ function FloatingFavoritesToolbar({ tools, favorites, activeTool, onSelect, pos,
       mo.observe(gridItem, { attributes: true, attributeFilter: ['style'] })
     }
     return () => {
-      window.removeEventListener('scroll', bump, true)
+      window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', bump)
+      if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf)
+      if (unShown) unShown()
       if (ro) ro.disconnect()
       if (mo) mo.disconnect()
     }
-  }, [boundsRef, pos, favTools.length])
+  }, [boundsRef, pos, favTools.length, boardVis])   // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!favTools.length) return null
 
