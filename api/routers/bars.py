@@ -2448,6 +2448,14 @@ async def get_bars_history(
         return _econ_refusal(ticker)
     if is_fred_symbol(ticker):
         return _fred_refusal(ticker)
+    # ⭐ (2026-12-01) ON A WEB FOLLOWER this route answers ONLY the plain proxied case: a stock's sealed history from the
+    # bars worker's deep store, through this process's own breaker and limiter (both per process by design: a follower
+    # holding its own breaker is harmless). Everything composed from leader-held stores (a currency pair, a market
+    # indicator, breadth, a Pine seed) and the shallow fallback when the worker fails are the LEADER's: handed to it
+    # unchanged (web_follower_proxy hand-off). The leader keeps serving every case exactly as before.
+    from api.services import web_roles as _web_roles
+    if _web_roles.is_follower():
+        return await _bars_history_on_follower(ticker, request, _access, tf, bars, v, d)
     # A currency pair (see routers/crypto.py): for an admitted caller this route answers the
     # pair's settled bars from the web pod's own held series, uncached, and is never proxied.
     from api.routers import crypto as _crypto
@@ -2489,6 +2497,22 @@ async def get_bars_history(
                                 accept_encoding)
     return await _history_thread(_serve_and_pack, request.headers.get("accept-encoding", ""),
                                  request.headers.get("if-none-match", ""))
+
+
+async def _bars_history_on_follower(ticker, request, _access, tf, bars, v, d):
+    """The follower's `/api/bars-history` (see `get_bars_history`): the worker's answer for a plain stock, else the
+    leader's (the hand-off marker)."""
+    from api.services import web_follower_proxy
+    from api.routers import crypto as _crypto
+    origin = os.environ.get("BARS_HISTORY_ORIGIN_URL", "").rstrip("/")
+    plain = (origin and os.environ.get("BARS_HISTORY_PROXY_ENABLED", "0") == "1"
+             and not _crypto.serves(ticker, _access) and not _is_market_indicator(ticker)
+             and not _is_breadth_symbol(ticker) and not _is_pine_seed(ticker))
+    if plain:
+        resp = await _history_via_proxy(ticker, tf, bars, v, d, origin)
+        if resp is not None:
+            return await _history_thread(gzip_with_length, resp, request.headers.get("accept-encoding", ""))
+    return web_follower_proxy.hand_off_response()
 
 
 # ⭐⭐ A LENGTH, OR CACHE RESERVE NEVER KEEPS IT (2026-11-19). Cloudflare's Cache Reserve (the
