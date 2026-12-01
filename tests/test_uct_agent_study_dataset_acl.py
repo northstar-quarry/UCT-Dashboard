@@ -139,6 +139,53 @@ def test_an_unlisted_dataset_is_refused_by_the_loaders_and_resolvers(monkeypatch
     assert e.value.code == "dataset_unavailable"
 
 
+# ── (b2) an UNREGISTERED dataset id is refused with the exact reason "unknown dataset" ──────────────────────────
+
+def _without(monkeypatch, missing: str) -> None:
+    """The real catalog minus one dataset, which stays LISTED: an id the list names but the catalog does not register."""
+    full = catalog.registry()
+    r = catalog.CatalogRegistry()
+    for i in full.ids():
+        if i != missing:
+            r.register(full.get(i))
+    catalog._reset_for_test(r)
+    _list(monkeypatch, *full.ids())
+
+
+def test_an_unregistered_dataset_is_refused_as_unknown_by_the_one_check(monkeypatch):
+    _list(monkeypatch, "nope.dataset", "breadth.daily")
+    assert catalog.dataset_refusal("nope.dataset") == "unknown dataset"
+    assert catalog.dataset_refusal("nope.dataset", gates=False) == "unknown dataset"
+    assert catalog.resolve("nope.dataset") is None
+    assert P.access_refusal({"op": "read_periods", "args": {"ds": "nope.dataset"}}) == "unknown dataset"
+
+
+def test_an_unregistered_dataset_is_refused_as_unknown_by_study_run(monkeypatch):
+    _without(monkeypatch, "screener.snapshot")
+    plan = _plan({"id": "n1", "op": "scan.run", "args": {"text": "price above 10"}})
+    assert P.validate(plan)[1] == {"code": "dataset_unavailable", "detail": "step n1: unknown dataset"}
+    out = _read(skinds.RUN_KIND, plan)
+    assert out["status"] == "refused" and out["notes"] and "unknown dataset" in out["notes"][0], out.get("notes")
+
+
+def test_an_unregistered_dataset_is_refused_as_unknown_by_study_explain(monkeypatch):
+    _without(monkeypatch, "screener.snapshot")
+    assert skinds.explain_precheck({"name": "big caps"}) == "unknown dataset"
+    direct = skinds._explain({"name": "big caps"}, {"user_id": ME, "role": "admin"})
+    assert direct["status"] == "refused" and direct["notes"] == ["unknown dataset"]
+    out = _read(skinds.EXPLAIN_KIND, {"name": "big caps"})
+    assert out["status"] == "refused" and out["notes"] and "unknown dataset" in out["notes"][0], out.get("notes")
+
+
+def test_an_unregistered_dataset_is_refused_as_unknown_by_describe(monkeypatch):
+    _list(monkeypatch, "nope.dataset", "breadth.daily")
+    assert catalog.describe(["nope.dataset"]).get("refusal") == "unknown dataset"
+    assert _read(skinds.KIND, {"ids": ["nope.dataset"]})["data"].get("refusal") == "unknown dataset"
+    _without(monkeypatch, "price.daily")                     # listed by name, not registered
+    assert catalog.describe(["price.daily"]).get("refusal") == "unknown dataset"
+    assert "price.daily" not in [d["id"] for d in catalog.describe()["datasets"]]
+
+
 # ── (c) unset under an armed study: nothing is runnable ───────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("raw", [None, "", " , "])

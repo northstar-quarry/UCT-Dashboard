@@ -374,7 +374,7 @@ def describe(ids: Optional[list] = None, match: Optional[str] = None) -> dict:
     if not ids:
         return _fit({"datasets": [{"id": i, "grain": reg.get(i).grain, "title": reg.get(i).title,
                                    "available": available(reg.get(i))} for i in listed]})
-    unknown = [i for i in ids if i not in listed]
+    unknown = [i for i in ids if i not in listed or dataset_refusal(i, gates=False)]   # the one check (list only)
     if unknown:
         return {"refusal": "unknown dataset", "nearest": difflib.get_close_matches(unknown[0], listed, n=3, cutoff=0.5)}
     return _fit({"datasets": [dataset_view(reg.get(i), match) for i in ids]})
