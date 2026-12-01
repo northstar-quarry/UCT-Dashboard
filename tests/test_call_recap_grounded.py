@@ -86,7 +86,7 @@ class TestGroundItems:
         # Attribution is derived from where the text actually sits.
         real = _seg(BEN)["content"][:90]
         out = g.ground_items(
-            [{"topic": "x", "quote": real, "speaker": "Hugh Johnston"}], SEGMENTS)
+            [{"topic": "x", "quote": real, "speaker": "Drew Wrongname"}], SEGMENTS)
         assert out[0]["speaker"] == BEN
         assert SEGMENTS[out[0]["segment"]]["speaker"] == BEN
 
