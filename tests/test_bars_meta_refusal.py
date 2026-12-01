@@ -53,7 +53,7 @@ def test_an_honest_empty_answer_is_NOT_a_refusal(monkeypatch):
     _fmp(monkeypatch, {"/stable/profile": [{"ipoDate": "2000-01-01"}],
                        "/stable/splits": []})            # asked; there are none
     meta = san._fetch_meta("ZZTEST")
-    assert meta == {"ipo": "2000-01-01", "splits": []}
+    assert meta == {"ipo": "2000-01-01", "splits": [], "spinoffs": []}
 
 
 def test_a_refused_PROFILE_call_is_only_a_soft_degradation(monkeypatch):
