@@ -18,7 +18,8 @@
 //      nothing while both charts share the anchor (the anchor frames the switch before any lock)
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
-  flipDecision, viewParity, mirrorFrameFor, acquireShadow, shadowsHeld, MAX_SHADOWS, shadowBudget, __setShadowBudgetForTests, SHADOWS_8GB, SHADOWS_4GB, MAX_SHADOWS_KEY, doubleBufferOn, __setDoubleBufferForTests, DOUBLE_BUFFER_KEY,
+  flipDecision, viewParity, mirrorFrameFor, acquireShadow, shadowsHeld, MAX_SHADOWS, shadowBudget, __setShadowBudgetForTests, SHADOWS_8GB, SHADOWS_4GB, MAX_SHADOWS_KEY,
+  shadowsSuspended, subscribeShadowSuspend, __resetShadowSuspendForTests, SHADOW_HIDDEN_RELEASE_MS, heapUnderPressure, doubleBufferOn, __setDoubleBufferForTests, DOUBLE_BUFFER_KEY,
   TOUCH_TIER_QUERY, nextShadowSym,
 } from './doubleBuffer'
 import * as nf from './neighborFrames'
@@ -300,5 +301,40 @@ describe('F2b (2026-12-01) the shadow budget follows the device memory', () => {
     expect(shadowBudget()).toBe(4)
     __setShadowBudgetForTests(null); localStorage.setItem(MAX_SHADOWS_KEY, '0')
     expect(acquireShadow({}, {})).toBe(null)
+  })
+})
+
+describe('F2c (2026-12-01) the shadows are given back on a long-hidden tab and none is taken under heap pressure', () => {
+  afterEach(() => { vi.useRealTimers(); __resetShadowSuspendForTests(); delete document.hidden; delete performance.memory })
+  const setHidden = (v) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')) }
+  it('hidden SHADOW_HIDDEN_RELEASE_MS: suspended (subscribers told); shown again: not', () => {
+    vi.useFakeTimers()
+    const told = []
+    const off = subscribeShadowSuspend(() => told.push(shadowsSuspended()))
+    expect(shadowsSuspended()).toBe(false)
+    setHidden(true)
+    vi.advanceTimersByTime(SHADOW_HIDDEN_RELEASE_MS - 10)
+    expect(shadowsSuspended(), 'released before the tab was hidden long enough').toBe(false)
+    vi.advanceTimersByTime(20)
+    expect(shadowsSuspended()).toBe(true)
+    setHidden(false)
+    expect(shadowsSuspended()).toBe(false)
+    expect(told).toEqual([true, false])
+    off()
+  })
+  it('a short hide never suspends', () => {
+    vi.useFakeTimers()
+    setHidden(true); vi.advanceTimersByTime(60_000); setHidden(false)
+    vi.advanceTimersByTime(SHADOW_HIDDEN_RELEASE_MS)
+    expect(shadowsSuspended()).toBe(false)
+  })
+  it('no NEW shadow past SHADOW_HEAP_PRESSURE of the heap limit; a held one stays held', () => {
+    const board = {}, a = {}
+    expect(typeof acquireShadow(board, a)).toBe('function')
+    Object.defineProperty(performance, 'memory', { configurable: true, get: () => ({ usedJSHeapSize: 90, jsHeapSizeLimit: 100 }) })
+    expect(heapUnderPressure()).toBe(true)
+    expect(acquireShadow(board, {}), 'a shadow was taken under heap pressure').toBe(null)
+    Object.defineProperty(performance, 'memory', { configurable: true, get: () => ({ usedJSHeapSize: 50, jsHeapSizeLimit: 100 }) })
+    expect(typeof acquireShadow(board, {})).toBe('function')
   })
 })

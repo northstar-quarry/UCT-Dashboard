@@ -339,6 +339,25 @@ describe('useDoubleBuffer', () => {
     expect(h.result.current.syms).toEqual(['AAA', 'BBB'])
   })
 
+  it('H6d (2026-12-01) a tab hidden SHADOW_HIDDEN_RELEASE_MS gives the shadow back and drops the hidden pane; shown, it returns', async () => {
+    const board = createBoardVisibility({ layer: true })
+    const h = mount({ parentVis: board })
+    report(h.result, 0, 'AAA')
+    await idle()
+    expect(db.shadowsHeld(board)).toBe(1)
+    const setHidden = (v) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')) }
+    try {
+      act(() => { setHidden(true) })
+      act(() => { vi.advanceTimersByTime(db.SHADOW_HIDDEN_RELEASE_MS + 10) })
+      expect(db.shadowsHeld(board), 'the long-hidden tab kept its shadow').toBe(0)
+      await idle()
+      expect(h.result.current.syms[1]).toBe(null)
+      act(() => { setHidden(false) })
+      await idle()
+      expect(db.shadowsHeld(board)).toBe(1)
+    } finally { delete document.hidden; db.__resetShadowSuspendForTests() }
+  })
+
   it("H6b (delta 2, D2-1) a show before the hide's idle drop keeps the shadow pane", async () => {
     const board = createBoardVisibility({ layer: true })
     const h = mount({ parentVis: board })
