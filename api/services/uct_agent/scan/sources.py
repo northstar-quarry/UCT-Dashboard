@@ -44,6 +44,20 @@ def read_saved(user_id: Any, screen_id: Optional[int] = None):
         raise
 
 
+def _order(params: dict) -> Optional[dict]:
+    """H-b: an order asked for ON a saved screen's run (`sort` or `rank` beside `saved_id`), or None. The Screener
+    applies it in SQL over EVERY match before the row cap, so "run my screen, ranked by X" is one scan whose top rows
+    are the top of the whole screen, never a re-ranking of a truncated page. One order at a time, as in refine."""
+    sort, rank = params.get("sort"), params.get("rank")
+    if sort is None and rank is None:
+        return None
+    if sort is not None and rank is not None:
+        raise scan_spec.SpecError("a weighted rank sets the order, so it can't also be sorted: say which one you want")
+    # the field catalog and the hidden list decide, exactly as for a hand-written spec
+    checked = scan_spec.validate({"sort": sort} if sort is not None else {"rank": rank})
+    return {"sort": checked["sort"]} if sort is not None else {"rank": checked["rank"]}
+
+
 def _which(params: dict) -> str:
     given = [k for k in _SOURCES if params.get(k) not in (None, "")]
     if len(given) != 1:
@@ -68,10 +82,9 @@ def precheck(params: Any) -> Optional[str]:
                 int(p["saved_id"])
             except (TypeError, ValueError):
                 raise scan_spec.SpecError("a saved screen id is a number") from None
-            # an order beside the id is checked by the spec's own rules (F-16 included, `sort.then` too)
-            order = {k: p[k] for k in ("sort", "rank") if p.get(k) is not None}
-            if order:
-                scan_spec.validate(order)
+            # a bad or hidden order is refused before admission, spending nothing: _order validates it by the spec's own
+            # rules (F-16 and #3204's `sort.then` included) — the same check master's precheck ran on {sort, rank}
+            _order(p)
         else:
             t = p["text"]
             if not isinstance(t, str) or not t.strip():
@@ -96,10 +109,17 @@ def resolve(params: dict, user_id: Any) -> tuple[dict, dict]:
             sid = int(params["saved_id"])
         except (TypeError, ValueError):
             raise scan_spec.SpecError("a saved screen id is a number") from None
+        order = _order(params)
         rec = read_saved(user_id, sid)
         if not rec:
             raise scan_spec.SpecError("you have no saved screen with that id")
-        return scan_spec.validate(rec.get("spec")), {"source": "saved", "id": rec.get("id"), "name": rec.get("name")}
+        origin = {"source": "saved", "id": rec.get("id"), "name": rec.get("name")}
+        saved = rec.get("spec")
+        if order and isinstance(saved, dict):
+            # the saved screen's criteria, with the asked-for order in place of its own (sort clears rank and back)
+            saved = {**{k: v for k, v in saved.items() if k not in ("sort", "rank")}, **order}
+            origin["order"] = order
+        return scan_spec.validate(saved), origin
 
     text = params["text"]
     if not isinstance(text, str) or not text.strip():

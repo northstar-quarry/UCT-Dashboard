@@ -749,6 +749,18 @@ const fieldsIn = (spec) => [...new Set([...(spec.filters || []).flatMap(f => [f.
 // ⛔ A ranked screen drops a row missing a ranked value (ranking.py): the count is said, never a quieter market.
 const rankNotes = (receipt) => (receipt?.excluded_incomplete ? [`${Number(receipt.excluded_incomplete).toLocaleString()} more matched but ${receipt.excluded_incomplete === 1 ? 'is' : 'are'} missing a ranked value, so ${receipt.excluded_incomplete === 1 ? 'it was' : 'they were'} left out of the rank`] : [])
 
+/** H-b: an order asked for on a saved screen's run → { sort: {key, dir} | null } | { error }. Checked like a screen's own
+ *  sort (hidden fields refused with the F-16 sentence; only a number field from the catalog). */
+function savedOrder(sortField, sortDir) {
+  if (!sortField) return { sort: null }
+  if (isHidden(sortField)) return { error: refusalFor([sortField]).replace(/\.$/, '') }
+  const f = fieldOf(sortField)
+  if (!f || f.provider || f.type === 'list') return { error: `the Screener has no field “${sortField}” to sort by` }
+  return { sort: { key: f.key, dir: sortDir === 'asc' ? 'asc' : 'desc' } }
+}
+/** A saved screen's spec with the asked-for order in place of its own (a sort clears a rank). */
+const withOrder = (spec, sort) => (sort ? { ...spec, sort, rank: null } : spec)
+
 /** Run a wire spec through the engine: the real count + the first `show` rows. */
 async function runSpec(spec, { show = SHOW_DEFAULT, name = null, savedId = null, notes: extra = [] } = {}) {
   const hidden = hiddenRefusal(spec)                      // SC-1 §2d: refused, never stripped
@@ -813,7 +825,7 @@ const servesKind = (kind) => serverServesScan() && (serverDataKinds() || []).inc
 const usesGateway = (spec) => servesKind('screen.run') && !(spec?.post || []).length
 
 /** One `screen.run` through the gateway → the answer text/table, or a refusal sentence. */
-async function runViaGateway(spec, { show = SHOW_DEFAULT, name = null, savedId = null, notes: extra = [] } = {}) {
+async function runViaGateway(spec, { show = SHOW_DEFAULT, name = null, savedId = null, notes: extra = [], order = null } = {}) {
   const hidden = hiddenRefusal(spec)                      // SC-1 §2d: refused, never stripped
   if (hidden) return `I didn't run ${name ? `“${name}”` : 'it'}: ${hidden}.`
   // the member's open turn (trace.js: ONE per message / panel action) — the server's budget key; never minted
@@ -823,7 +835,7 @@ async function runViaGateway(spec, { show = SHOW_DEFAULT, name = null, savedId =
   const shown = Math.min(SHOW_MAX, Math.max(1, show))
   const own = savedId && /^\d+$/.test(String(savedId))
   const params = own
-    ? { saved_id: Number(savedId), limit: shown }
+    ? { saved_id: Number(savedId), limit: shown, ...(order || {}) }
     : { spec: { filters: (spec.filters || []).map(f => wireOf(f)), sort: spec.sort || DEFAULT_SORT, ...(spec.rank ? { rank: spec.rank } : {}), ...(spec.logic ? { logic: spec.logic } : {}), columns: ['ticker', 'company', 'price', 'chg_pct_1d', ...keys] }, limit: shown }
   const t0 = Date.now()
   const env = await readData('screen.run', params, { purpose: 'answer', turnId })
@@ -863,7 +875,8 @@ async function runViaGateway(spec, { show = SHOW_DEFAULT, name = null, savedId =
   return {
     text: `${head}${what}.${showing}${notes.length ? ` ${notes.map(n => `${n}.`).join(' ')}` : ''}`,
     table: rows.length && !unrankable ? { columns, rows: rows.map(x => Object.fromEntries(columns.map(col => [col.key, col.key === 'ticker' ? x.ticker : fmt(col.key, x[col.key])]))) } : null,
-    link: openLinkFor(spec, own ? String(savedId) : null),
+    // a re-ordered saved screen opens as its spec (the saved link would show the saved order)
+    link: openLinkFor(spec, own && !order ? String(savedId) : null),
   }
 }
 
@@ -1313,20 +1326,31 @@ export function registerScreenerCapabilities() {
     target: 'screener', query: true, surfaces: ['*'],
     summary: 'Run one of the member\'s saved screens (or a UCT starter screen) and show the real matches.',
     hints: 'target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). '
-      + 'as: name its RESULT when a later op in the same request uses its stocks; else null.',
-    args: { type: 'object', properties: { screen: { type: 'string' }, show: { type: ['integer', 'null'] }, as: { type: ['string', 'null'] }, }, required: ['screen', 'show', 'as'], additionalProperties: false },
+      + 'as: name its RESULT when a later op in the same request uses its stocks; else null. '
+      + 'sort_field/sort_dir: an order the member asks for on THIS run ("ranked by 3-month change", "top 4 by ADR"), a key from `fields`; the Screener orders EVERY match by it before any row is shown or handed on. null keeps the screen\'s own order. '
+      + 'Never rank the shown rows yourself: they are the first rows of the screen\'s order, not the top by another field.',
+    args: { type: 'object', properties: { screen: { type: 'string' }, show: { type: ['integer', 'null'] }, as: { type: ['string', 'null'] }, sort_field: { type: ['string', 'null'] }, sort_dir: { type: ['string', 'null'], enum: ['asc', 'desc', null] } }, required: ['screen', 'show', 'as', 'sort_field', 'sort_dir'], additionalProperties: false },
+    // H-b: the order arrived after the first shape; older plans and fast paths read as the screen's own order
+    absentAsNull: ['sort_field', 'sort_dir'],
+    // (AUDIT, minimal + evidence) only the shape the model was SEEN to send for an order (W1.1 R-01 / LT-3, live: a nested
+    // {sort:{field,dir}} with "descending"); normalizeArgs (capabilities.js) maps it to sort_field / sort_dir, and the
+    // server only ever receives { sort } (runViaGateway). Any other name stays off-schema and is refused, never guessed.
+    argAliases: { sort_field: ['sort.field'], sort_dir: ['sort.dir'] },
+    coerce: { sort_dir: { descending: 'desc', ascending: 'asc' } },
     produces: SYMBOLS,
     describeProduce({ screen }) {
       const s = cache.saved && resolveSaved(cache.saved, screen).s
       const label = s ? `“${s.name}”` : String(screen).startsWith(BY_NAME) ? `“${String(screen).slice(BY_NAME.length)}”` : String(screen)
       return `Run your screen ${label} — fresh when you apply`
     },
-    async produce({ screen }) {
+    async produce({ screen, sort_field: sortField = null, sort_dir: sortDir = null }) {
       await loadMeta()
       const lib = await loadSaved()
       const { s, why } = resolveSaved(lib, screen)
       if (!s) throw new Error(why || "that saved screen isn't there any more")
-      return produceSymbols({ filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }, { name: s.name, savedId: s.kind === 'yours' ? s.id : null })
+      const o = savedOrder(sortField, sortDir)
+      if (o.error) throw new Error(o.error)
+      return produceSymbols(withOrder({ filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }, o.sort), { name: s.name, savedId: s.kind === 'yours' ? s.id : null })
     },
     fast: ({ raw }) => {
       const m = /^(?:run|open|show(?: me)?|load) (?:my |the )?(.+?)(?: screen| scan)?[.!]?$/i.exec(String(raw).trim())
@@ -1344,16 +1368,19 @@ export function registerScreenerCapabilities() {
       const one = f.kind === 'fuzzy' ? all.filter(s => s.name === f.name) : []
       return one.length === 1 ? { screen: one[0].id, show: null, as: null } : null
     },
-    async answer(_snap, { screen, show }) {
+    async answer(_snap, { screen, show, sort_field: sortField = null, sort_dir: sortDir = null }) {
       try { await metaWithin() } catch { return META_UNAVAILABLE }
       let lib
       try { lib = await loadSaved() } catch (e) { return `I couldn't run it: ${e?.message || 'your screens could not be read'}.` }
       const { s, why } = resolveSaved(lib, screen)
       if (!s) return why ? `${why}.` : "I couldn't find that saved screen."
-      const sspec = { filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }
+      const o = savedOrder(sortField, sortDir)
+      if (o.error) return `I didn't run “${s.name}”: ${o.error}.`
+      // H-b: an asked-for order goes to the Screener WITH the screen, so the engine orders every match before the cut
+      const sspec = withOrder({ filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }, o.sort)
       // the member's OWN screen is run by id (the server resolves it among THEIR screens only); a starter by its spec
-      if (usesGateway(sspec)) return runViaGateway(sspec, { show: show || SHOW_DEFAULT, name: s.name, savedId: s.kind === 'yours' ? s.id : null })
-      return runSpec({ filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }, { show: show || SHOW_DEFAULT, name: s.name, savedId: s.kind === 'yours' ? s.id : null })
+      if (usesGateway(sspec)) return runViaGateway(sspec, { show: show || SHOW_DEFAULT, name: s.name, savedId: s.kind === 'yours' ? s.id : null, order: o.sort ? { sort: o.sort } : null })
+      return runSpec(sspec, { show: show || SHOW_DEFAULT, name: s.name, savedId: s.kind === 'yours' && !o.sort ? s.id : null })
     },
   })
 

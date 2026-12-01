@@ -2159,7 +2159,7 @@
    "domain": "screener",
    "target": "screener",
    "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-   "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null.",
+   "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. sort_field/sort_dir: an order the member asks for on THIS run (\"ranked by 3-month change\", \"top 4 by ADR\"), a key from `fields`; the Screener orders EVERY match by it before any row is shown or handed on. null keeps the screen's own order. Never rank the shown rows yourself: they are the first rows of the screen's order, not the top by another field.",
    "args": {
     "type": "object",
     "properties": {
@@ -2177,12 +2177,31 @@
        "string",
        "null"
       ]
+     },
+     "sort_field": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "sort_dir": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "asc",
+       "desc",
+       null
+      ]
      }
     },
     "required": [
      "screen",
      "show",
-     "as"
+     "as",
+     "sort_field",
+     "sort_dir"
     ],
     "additionalProperties": false
    },
@@ -2190,8 +2209,20 @@
    "reversible": true,
    "undo": "none",
    "query": true,
-   "argAliases": null,
-   "coerce": null,
+   "argAliases": {
+    "sort_field": [
+     "sort.field"
+    ],
+    "sort_dir": [
+     "sort.dir"
+    ]
+   },
+   "coerce": {
+    "sort_dir": {
+     "descending": "desc",
+     "ascending": "asc"
+    }
+   },
    "defaults": null,
    "defaultsWhen": null,
    "shape": null

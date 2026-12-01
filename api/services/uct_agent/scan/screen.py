@@ -229,9 +229,25 @@ def run(params: dict, ctx: dict) -> dict:
     rows = _project((out.get("rows") or [])[:scan_spec.ROW_CAP], fields)
     snap = out.get("snapshot") or {}
     notes += _coverage_notes(cov) + unknowns.notes(keep, unknown) + _live_note(snap.get("live"))
-    if spec.get("sort") == scan_spec.DEFAULT_SORT:
-        notes.append(scan_spec.DEFAULT_ORDER_NOTE)
     total = int(out.get("total") or 0)
+    if origin.get("order"):
+        # H-b: said, so the order is never mistaken for the saved screen's own, and never for a re-ranked page
+        o = origin["order"]
+        rec = out.get("rank") or {}
+        if o.get("rank") and rec:
+            # a ranked screen drops a row missing a ranked value (ranking.py): the sentence counts what was RANKED
+            ranked, matched = int(rec.get("ranked") or 0), int(rec.get("matched_filters") or 0)
+            left = max(matched - ranked, 0)
+            notes.append(f"Ordered by the weighted rank asked for: {ranked} of the saved screen's {matched} matches "
+                         f"were ranked before any row was cut"
+                         + (f"; {left} more matched but {'is' if left == 1 else 'are'} missing a ranked value, so "
+                            f"{'it was' if left == 1 else 'they were'} left out." if left else "."))
+        else:
+            what = (f"{o['sort']['key']} ({'lowest' if o['sort'].get('dir') == 'asc' else 'highest'} first)"
+                    if o.get("sort") else "the weighted rank asked for")
+            notes.append(f"Ordered by {what} across all {total} matches of the saved screen, before any row was cut.")
+    elif spec.get("sort") == scan_spec.DEFAULT_SORT:
+        notes.append(scan_spec.DEFAULT_ORDER_NOTE)
     if total > len(rows):
         notes.append(f"Showing {len(rows)} of {total} matches.")
     data = {"spec": spec, "rows": rows, "total_matches": total, "fields": [f for f in fields if f != "ticker"],
