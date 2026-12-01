@@ -28580,6 +28580,41 @@
     "SCCO",
     "MRTN"
    ]
+  },
+  {
+   "id": "cloud/46616699258-1/ACT-score-m9",
+   "at": "2026-12-01T09:32:41+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CNR",
+    "CCK",
+    "WTFC",
+    "UHS",
+    "ALVO",
+    "PLAY",
+    "FMX",
+    "NGEN",
+    "NCLH",
+    "VTOL",
+    "GERN",
+    "ARDX",
+    "SAR"
+   ],
+   "reused": [
+    "CNR",
+    "CCK",
+    "WTFC",
+    "UHS",
+    "ALVO",
+    "PLAY",
+    "FMX",
+    "NGEN",
+    "NCLH",
+    "VTOL",
+    "GERN",
+    "ARDX",
+    "SAR"
+   ]
   }
  ]
 }
