@@ -2044,14 +2044,29 @@ def check_daily_reads(envelope: Mapping[str, Any], message: Any, chart: Any) -> 
 _PRIOR_WORDS = re.compile(
     r"\b(?:prev(?:ious)?|prior|yesterday'?s?|pd[hlc])\b|\blast\s+(?:finished\s+|completed\s+|full\s+)?(?:day|session|bar)\b",
     re.I)
-#: Calls that read a value from an earlier bar (besides an offset `x[n]` and a higher-timeframe read `tf(...)`).
-_PAST_CALLS = frozenset({"valuewhen", "valuewhenOccurrence", "barsAgo", "accum", "accum2", "accum3", "accum4",
-                         "pivothigh", "pivotlow", "highest", "lowest", "change", "crossOver", "crossUnder"})
-#: The smoothings a blend of one chain is made of (T3, DEMA, TEMA: each the same smoothing applied k times).
-_CHAIN_SMOOTHINGS = frozenset({"ema", "sma", "wma", "rma"})
-#: The distances a trailing stop is set by.
-_STOP_DISTANCES = frozenset({"atr", "atrPine", "stdev"})
+#: (Which calls look back and which take a source and a period is read off the closed table, never listed here: a
+#: module that hand-lists indicators is an enumeration site, `enumerationSites.test.js`.)
+_SESSION_LOOKBACK = "session"
+_SOURCE_PERIOD = ("source", "period")
 _SELF = "self"
+
+
+def _table_function(name: Any) -> Mapping[str, Any]:
+    from api.services import ast_table
+    got = (ast_table.TABLE.get("functions") or {}).get(name) if isinstance(name, str) else None
+    return got if isinstance(got, Mapping) else {}
+
+
+def _looks_back(name: Any) -> bool:
+    """Does this function read bars before the current one (a window, a running value, an event's value)? A read of
+    today's session so far does not: it is the current day."""
+    lookback = _table_function(name).get("lookback")
+    return lookback is not None and lookback != _SESSION_LOOKBACK
+
+
+def _source_and_period(name: Any) -> bool:
+    """Does this function take a source and a period, and nothing else (an average of a series over n bars)?"""
+    return tuple(_table_function(name).get("argRoles") or ()) == _SOURCE_PERIOD
 #: The library entry a trailing stop is repaired toward (its formula is the repair's example, never restated here).
 ATR_STOP_ENTRY = "atr_trailing_stop"
 _AFTER_EVENT = re.compile(r"\b(\d{1,3})\s+(?:trading\s+)?(?:days?|sessions?|bars?)\s+after\b", re.I)
@@ -2070,7 +2085,7 @@ def reads_an_earlier_value(tree: Any) -> bool:
             return True
         if kind in ("tf", "tf_live"):
             return True
-        if kind == "call" and node.get("name") in _PAST_CALLS:
+        if kind == "call" and _looks_back(node.get("name")):
             return True
     return False
 
@@ -2157,7 +2172,7 @@ def _chain_of(node: Any) -> Optional[Tuple[str, Any, str, int]]:
     """(smoothing, length, source, depth) when `node` is one smoothing applied `depth` times to one source with one
     length (`ema(ema(close, 5), 5)` is ("ema", 5, close, 2)), else None."""
     depth, cur, fn, length = 0, node, None, None
-    while (isinstance(cur, Mapping) and cur.get("type") == "call" and cur.get("name") in _CHAIN_SMOOTHINGS
+    while (isinstance(cur, Mapping) and cur.get("type") == "call" and _source_and_period(cur.get("name"))
            and len(cur.get("args") or []) == 2 and (fn is None or cur.get("name") == fn)):
         n = _constant(cur["args"][1])
         if n is None or (length is not None and n != length):
@@ -2206,13 +2221,16 @@ def _accum_nodes(tree: Any) -> List[Mapping[str, Any]]:
 
 
 def _ratchets_on_a_distance(body: Any) -> bool:
-    """Does the body keep `max(self, x)` / `min(self, x)` with x set by a stop distance (ATR, a standard deviation)?"""
+    """Does the body keep `max(self, x)` / `min(self, x)` with x a DISTANCE from price (price plus or minus a measured
+    amount, `close - 3 * atr(...)`)? A running high, `max(self, close)` or `max(self, highest(high, 20))`, is not one."""
     for node in _walk(body):
         args = node.get("args") or []
         if (node.get("type") == "call" and node.get("name") in ("max", "min") and len(args) == 2
                 and any(_is_self(a) for a in args)):
             other = args[1] if _is_self(args[0]) else args[0]
-            if any(n.get("type") == "call" and n.get("name") in _STOP_DISTANCES for n in _walk(other)):
+            offset = any(n.get("type") == "op" and n.get("name") in ("+", "-") and len(n.get("args") or []) == 2
+                         for n in _walk(other))
+            if offset and any(n.get("type") == "call" for n in _walk(other)):
                 return True
     return False
 
