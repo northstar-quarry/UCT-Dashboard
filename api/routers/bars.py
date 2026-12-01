@@ -2007,6 +2007,15 @@ def _kick_history_backfill(sym: str, tf: str) -> None:
         pass
 
 
+def _rebuild_vouches(sym: str) -> bool:
+    """`bars_rebuild.vouches`, False when it cannot be asked (an answer nobody vouches for is not cached)."""
+    try:
+        from api.services import bars_rebuild as _reb
+        return _reb.vouches(sym)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
                        v: str = "", d: str = "", if_none_match: str = "", partial: bool = False):
     """Core serving logic for edge-cacheable SEALED history — SHARED by the web route
@@ -2039,6 +2048,7 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
     # it and lets Cloudflare cache it. An un-warmed symbol serves whatever depth is stored
     # (the client's live /api/bars tail still covers the recent range) — never a fetch.
     sym = (ticker or "").strip().upper()
+    unvouched = False
     try:
         from api.services import breadth_symbols as _bsym
         if _bsym.is_breadth_symbol(sym):
@@ -2069,6 +2079,9 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
             # PURE read — no fetch, no write; cut at an unproven gap like /api/bars (`read_newest`)
             rows = _bars_fetch.read_newest(sym, tfu, bars)
             all_bars = _fmt_sqlite_bars(rows, tfu, sym) if rows else []
+            # ⛔ (2026-12-01) an answer this process cannot vouch for is never cached (`bars_rebuild.vouches`): the
+            # worker served the STORED rows of rebuilt tickers, immutable for a year at the edge.
+            unvouched = not _rebuild_vouches(sym)
             # ⛔⛔ (2026-11-28) A SHALLOW STORE IS NOT A WHOLE HISTORY. An un-warmed symbol "serves whatever depth is
             # stored", and that answer was stamped sealed + immutable for a year: the client held a short D/W/M
             # history as the complete one (a short chart; `historyComplete` read complete). Until the store is KNOWN
@@ -2111,6 +2124,15 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
         out.headers["Cache-Control"] = "no-store"
         out.headers["X-Bars-History"] = "partial"
         out.headers["Server-Timing"] = f'bars;desc="history-fallback";dur={len(sealed)}'
+        return out
+    if unvouched:
+        # ⛔ (2026-12-01) the rebuilt history is switched on and THIS process has not loaded it (or not this ticker's
+        # series): the body may be the stored rows the rebuild replaces on every other pod. Served (the chart still
+        # draws), never cached: the next ask returns to the origin, which serves the rebuilt history once loaded.
+        # Rail: tests/test_worker_rebuild_load.py.
+        out.headers["Cache-Control"] = "no-store"
+        out.headers["X-Bars-History"] = "unvouched"
+        out.headers["Server-Timing"] = f'bars;desc="history-unvouched";dur={len(sealed)}'
         return out
     # Cache policy:
     #  • d matches the CURRENT sealed boundary  → IMMUTABLE, ~1 year. Safe because the date

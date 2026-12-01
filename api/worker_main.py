@@ -1337,6 +1337,16 @@ def main():
         _bars_corrections.start_background_sync()
     except Exception as e:
         log.warning(f"bars-corrections sync failed to start (non-fatal): {e}")
+    # ⛔ The rebuilt deep daily history (bars_rebuild), as on bars-api and web: THIS process answers
+    # /api/bars-history (web's BARS_HISTORY_ORIGIN_URL) and builds the daily pack, both through
+    # sanitize_daily_bars. Without it they served the STORED rows of every rebuilt ticker (2026-12-01: DHR
+    # 2023-01-05 = 37.1524 here, 226.236 on bars-api). Loads the volume copy at once, then syncs from the
+    # bars bucket. BARS_REBUILD_SERVE=0 = off. Rail: tests/test_worker_rebuild_load.py.
+    try:
+        from api.services import bars_rebuild as _bars_rebuild
+        _bars_rebuild.start_background_sync()
+    except Exception as e:
+        log.warning(f"bars-rebuild sync failed to start (non-fatal): {e}")
     try:
         from api.services.barspack import start_barspack_builder
         start_barspack_builder()
