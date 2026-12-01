@@ -28685,6 +28685,41 @@
     "GLIBA",
     "DASH"
    ]
+  },
+  {
+   "id": "cloud/46622931295-1/ACT-score-m9",
+   "at": "2026-12-01T10:09:33+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SA",
+    "CUB",
+    "GPK",
+    "NXT",
+    "PSNY",
+    "MMYT",
+    "KOD",
+    "MSC",
+    "TBPH",
+    "RZLV",
+    "WLK",
+    "NWSA",
+    "TECK"
+   ],
+   "reused": [
+    "SA",
+    "CUB",
+    "GPK",
+    "NXT",
+    "PSNY",
+    "MMYT",
+    "KOD",
+    "MSC",
+    "TBPH",
+    "RZLV",
+    "WLK",
+    "NWSA",
+    "TECK"
+   ]
   }
  ]
 }
