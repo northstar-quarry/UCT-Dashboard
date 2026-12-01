@@ -2970,7 +2970,20 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (ctx.sym !== lastSyncSym) {
         nfCount(was ? 'switchPrepared' : 'switchUnprepared')
         const ms = typeof performance !== 'undefined' ? Math.round(performance.now() - nfT0) : 0
-        nfLogSwitch([ctx.sym, ctx.tf, was ? 'P' : 'U', `h${nfHits}`, `m${nfMisses - nfHits}`, ms].join(':'))
+        // (diag) an unprepared switch: nothing prepared at all, a prepared array of the SAME row's start (another revision),
+        // or only other rows
+        let why = ''
+        if (!was) {
+          if (!preparedCols.size) { why = 'none'; nfCount('switchNoneHeld') }
+          else {
+            const t0 = bars[0]?.t, tn = bars[bars.length - 1]?.t
+            let same = null
+            for (const k of preparedCols.keys()) if (k[0]?.t === t0) { same = k; break }
+            if (same) { why = `rev:${same.length}/${bars.length}:${same[same.length - 1]?.t === tn ? 'sameEnd' : 'otherEnd'}`; nfCount('switchOtherArray') }
+            else { why = 'rows'; nfCount('switchOtherRows') }
+          }
+        }
+        nfLogSwitch([ctx.sym, ctx.tf, was ? 'P' : 'U', `h${nfHits}`, `m${nfMisses - nfHits}`, ms, why].join(':'))
       }
     }
     if (nf) lastSyncSym = ctx.sym
