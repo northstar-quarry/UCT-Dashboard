@@ -29719,6 +29719,41 @@
     "TDW",
     "IRM"
    ]
+  },
+  {
+   "id": "cloud/46682393041-1/ACT-score-owner-ab",
+   "at": "2026-12-01T15:48:00+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SBH",
+    "SNAP",
+    "ECG",
+    "TTC",
+    "HCI",
+    "ROL",
+    "ATAT",
+    "GNRC",
+    "WTS",
+    "VTR",
+    "NVGS",
+    "ENIC",
+    "MAKO"
+   ],
+   "reused": [
+    "SBH",
+    "SNAP",
+    "ECG",
+    "TTC",
+    "HCI",
+    "ROL",
+    "ATAT",
+    "GNRC",
+    "WTS",
+    "VTR",
+    "NVGS",
+    "ENIC",
+    "MAKO"
+   ]
   }
  ]
 }
