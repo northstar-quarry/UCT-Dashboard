@@ -133,6 +133,8 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('criterion F · `on` keeps a simp
       const m = await replay({ board: 'ONE', steps: [{ say: 'put NVDA on the weekly' }] }, `M14 ${mode}`)
       expect(transcriptText()).not.toMatch(/Nothing to change/)
       expect(transcriptText()).not.toMatch(/Already showing NVDA/)
+      // (AUDIT-2 NIT 2, 12-01) one typed clause is one request: no aggregate "All 2 steps done." — its receipt says it
+      expect(transcriptText()).not.toMatch(/steps done/)
       expect(blocks()).toHaveLength(0)
       expect(refusals()).toHaveLength(0)
       expect(receiptsNow().length, 'the change has its receipt').toBeGreaterThan(0)
@@ -156,7 +158,17 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('criterion F · `on` keeps a simp
       expect(said).toMatch(/Nothing to change/)
       expect(said).toMatch(/Already showing NVDA/)
       expect(said).toMatch(/Already Weekly/)
+      expect(said, 'nothing changed: the aggregate is kept (the same decision as the notes)').toMatch(/All 2 steps done\./)
       expect(chartsOf(m.board).map(w => m.h.charts.read(w.id)?.tf)).toEqual(['W'])
+    }, 60000)
+    // (AUDIT-2 NIT 2 control) a genuine two-clause request, typed as two clauses, keeps its aggregate under off / shadow
+    it(`(NIT2 control) "Put RSI under price and make it a little taller" under ${mode}: "All 2 steps done." is said`, async () => {
+      fresh(mode)
+      const p = setupPanel()
+      const { say } = p.mount(...ONE())
+      await say('Put RSI under price and make it a little taller')
+      expect(transcriptText()).toMatch(/All 2 steps done\./)
+      expect(blocks()).toHaveLength(0)
     }, 60000)
     // (R3, every mode) TWO typed clauses, one the member explicitly asked for already so: its note is SAID
     it(`(R3) "put NVDA on the weekly; add rsi" when NVDA is already weekly, under ${mode}: "Nothing to change" is said, rsi added`, async () => {
@@ -165,6 +177,7 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('criterion F · `on` keeps a simp
       const said = transcriptText().split('put NVDA on the weekly; add rsi').at(-1)
       expect(said).toMatch(/Nothing to change/)
       expect(said).toMatch(/Already Weekly/)
+      expect(said, 'two typed clauses: the aggregate is kept').toMatch(/All \d+ steps done\./)
       expect(blocks()).toHaveLength(0)
       expect(m.p.brief(m.board, chartsOf(m.board)[0].id)).toContain('rsi(14)')
     }, 60000)
