@@ -28615,6 +28615,41 @@
     "ARDX",
     "SAR"
    ]
+  },
+  {
+   "id": "cloud/46618675492-1/ACT-score-m9",
+   "at": "2026-12-01T09:42:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "JKHY",
+    "OTEX",
+    "ABAT",
+    "RMNI",
+    "PRLB",
+    "OLED",
+    "KE",
+    "BKE",
+    "CW",
+    "ODFL",
+    "WS",
+    "NNN",
+    "ONON"
+   ],
+   "reused": [
+    "JKHY",
+    "OTEX",
+    "ABAT",
+    "RMNI",
+    "PRLB",
+    "OLED",
+    "KE",
+    "BKE",
+    "CW",
+    "ODFL",
+    "WS",
+    "NNN",
+    "ONON"
+   ]
   }
  ]
 }
