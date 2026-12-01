@@ -1199,3 +1199,14 @@ def test_NT_the_reconcile_plan_counts_no_trades_apart_from_read_failures(rbenv):
     assert (t["no_trades"], t["read_failed"]) == (1, 1), t
     by = {r["series"]: r for r in p["series"]}
     assert by["DEAD:5"] == {"series": "DEAD:5", "no_trades": True} and by["GAP:5"]["error"] == "empty"
+
+
+
+def test_NT_a_window_holding_only_v0_carries_is_no_trades_too(rbenv):
+    """CCII:5 / DV / FERA:5 on 11-30: after the seal the store holds only zero-volume carries, the vendor nothing."""
+    sq, vendor = rbenv
+    _dead(sq, vendor, "CRY")
+    k = int(STALE) + 3600
+    sq.put_bars("CRY", "5", [{"t": k, "o": 9.0, "h": 9.0, "l": 9.0, "c": 9.0, "v": 0}])   # a carry inside the window
+    out = rb.run(NOW)
+    assert out.get("no_trades") == 1 and out["failed"] == 0, out
