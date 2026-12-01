@@ -2369,6 +2369,13 @@ def _mark_history_complete(ticker: str, tf: str, bars: int | None = None) -> Non
             depth = prev
         cache.set(key, depth, ttl=21600)
     except Exception:
+        return
+    # ⭐ (2026-12-01) AND IN bars.db, so a restart and every other process of the pod see it (histfull_marker: 14
+    # bars-api processes each re-ran the full deep vendor fetch after every deploy).
+    try:
+        from api.services import histfull_marker as _hfm
+        _hfm.record(ticker, tf, depth)
+    except Exception:
         pass
 
 
@@ -2383,6 +2390,16 @@ def _history_complete(ticker: str, tf: str, bars: int | None = None) -> bool:
         v = cache.get(f"histfull_{ticker}_{tf}")
     except Exception:
         return False
+    if v is None:
+        # (2026-12-01) not in this process' memory: the persisted marker (histfull_marker), adopted for its time left
+        try:
+            from api.services import histfull_marker as _hfm
+            h = _hfm.held(ticker, tf)
+            if h is not None:
+                v = h[0]
+                cache.set(f"histfull_{ticker}_{tf}", v, ttl=max(1, int(h[1])))
+        except Exception:
+            v = None
     if v is True:                          # pre-depth marker still in a live cache
         return bars is None
     if not isinstance(v, int) or isinstance(v, bool):

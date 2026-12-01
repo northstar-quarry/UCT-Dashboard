@@ -30,8 +30,30 @@ import { isIntradayTf } from '../../data/barStore/types'
 export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 /** The touch tier: one chart, a phone's memory. No shadow there (owner ruling, 2026-11-27). */
 export const TOUCH_TIER_QUERY = '(max-width: 1024px), (pointer: coarse)'
-/** The most shadows a board holds (each one a second chart's canvases, ~25-40 MB at DPR 2). */
+/** The most shadows a board holds where the device does not say its memory (each one a second chart's canvases, ~25-40 MB
+ *  at DPR 2). */
 export const MAX_SHADOWS = 2
+/** ⭐ (2026-12-01, the 9-chart board: two of nine widgets flipped, the other seven paid the whole switch in the press's task)
+ *  THE BOARD'S SHADOW BUDGET FOLLOWS THE DEVICE'S MEMORY (navigator.deviceMemory, which Chrome caps at 8): 8 GB or more
+ *  holds up to SHADOWS_8GB, 4 GB SHADOWS_4GB, less (or a browser that does not say) MAX_SHADOWS. The touch tier holds none
+ *  (doubleBufferOn). localStorage `uct.maxShadows` = 0..9 sets it for that browser (the rig's measurement). Read once per
+ *  page load. */
+export const SHADOWS_8GB = 9
+export const SHADOWS_4GB = 3
+export const MAX_SHADOWS_KEY = 'uct.maxShadows'
+let _budget = null
+export function shadowBudget() {
+  if (_budget !== null) return _budget
+  try {
+    const v = typeof localStorage !== 'undefined' ? localStorage.getItem(MAX_SHADOWS_KEY) : null
+    if (v !== null && v !== '' && /^\d$/.test(v)) return (_budget = Number(v))
+  } catch { /* storage refused: the device's */ }
+  let mem = null
+  try { mem = typeof navigator !== 'undefined' ? navigator.deviceMemory : null } catch { mem = null }
+  return (_budget = !Number.isFinite(mem) ? MAX_SHADOWS : mem >= 8 ? SHADOWS_8GB : mem >= 4 ? SHADOWS_4GB : MAX_SHADOWS)
+}
+/** Tests: set the budget (null re-reads). */
+export function __setShadowBudgetForTests(n) { _budget = n === null || n === undefined ? null : n }
 
 let _flag = null
 /** Is the double buffer on for this page load? Off on the touch tier, under the server's chart-speed kill, or with
@@ -53,13 +75,13 @@ export function __setDoubleBufferForTests(v) { _flag = v === null || v === undef
 // ─── the board's shadow budget ─────────────────────────────────────────────────────────────────────────────────
 const _held = new WeakMap()   // scope (an object: the board's group store) -> Set of owners holding a shadow
 const _NO_SCOPE = {}
-/** Take one of the board's MAX_SHADOWS shadows for `owner`. Returns the release, or null when the board has none
+/** Take one of the board's shadows (shadowBudget) for `owner`. Returns the release, or null when the board has none
  *  left (that chart stays single-buffered). Taking it again for the same owner returns a release too. */
 export function acquireShadow(scope, owner) {
   const s = scope && typeof scope === 'object' ? scope : _NO_SCOPE
   let set = _held.get(s)
   if (!set) { set = new Set(); _held.set(s, set) }
-  if (!set.has(owner) && set.size >= MAX_SHADOWS) return null
+  if (!set.has(owner) && set.size >= shadowBudget()) return null
   set.add(owner)
   return () => { set.delete(owner) }
 }
