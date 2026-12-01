@@ -424,6 +424,15 @@ _rs_evidence_state = {k: None for k in _RS_EVIDENCE_HEALTH_KEYS}
 _rs_evidence_state_lock = threading.Lock()
 
 
+def _pine_financial_warm_health() -> dict:
+    """The `pine_financial_sweep_warm` health key: off / running / idle / failed, the passes and the last pass."""
+    try:
+        from api.services import pine_financial_warm
+        return pine_financial_warm.health()
+    except Exception as e:  # noqa: BLE001 -- health must answer
+        return {"state": "unreadable", "error": type(e).__name__}
+
+
 def _rs_evidence_health() -> dict:
     """The `rs_evidence` health key: the latest pass, every field None before one."""
     with _rs_evidence_state_lock:
@@ -1001,6 +1010,7 @@ def _build_app() -> FastAPI:
             # UCT RS evidence job (unit 2b-02): the latest nightly pass, every
             # field None while RS_EVIDENCE_ENABLED is off or before the first run.
             "rs_evidence": _rs_evidence_health(),
+            "pine_financial_sweep_warm": _pine_financial_warm_health(),
             # Chart-data synthetic monitor (P0a): last cycle, open alerts, age.
             "chart_monitor": _chart_monitor_health(),
         }
@@ -1286,6 +1296,13 @@ def main():
         _start_rs_evidence_pass()
     except Exception as e:
         log.warning(f"rs evidence pass failed to start (non-fatal): {e}")
+    # The scan universe's company-filings copy (2026-11-30): dark unless PINE_FINANCIAL_SWEEP_WARM_ENABLED=1 here; one daemon
+    # thread, one symbol at a time, uploading each copy for the web sweep (`pine_financial_warm`).
+    try:
+        from api.services import pine_financial_warm
+        pine_financial_warm.start_worker_warm()
+    except Exception as e:  # noqa: BLE001 -- a warm that cannot start never stops the worker booting
+        log.warning(f"pine financial sweep warm failed to start (non-fatal): {e}")
     _start_memwatch()
     # OBSERVE ONLY (2026-11-06): one [memobs] line per 10 min -- RSS vs page cache and the suspect structures'
     # sizes, so a memory limit is chosen from a measured trading day. Reads only; MEM_OBSERVE_ENABLED=0 stops it.
