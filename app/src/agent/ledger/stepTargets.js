@@ -25,6 +25,10 @@ import { parseTimeframe } from '../capabilities/timeframeWords'
 import { CHART_TIMEFRAMES } from '../capabilities/chart'
 
 const ANAPHOR = /\b(?:it|its|that\s+(?:chart|one|ticker|stock|symbol|name)|them|those)\b/i
+// "…on the other chart", "…to my other chart" — the DESTINATION named by contrast with the chart the request is anchored on. Only
+// after a destination preposition: "make it look like the other chart" names a SOURCE (the anchor is still what is written), and
+// "the other one" is as often an indicator or a line as a chart — both stay with the readers below.
+const OTHER_CHART = /\b(?:to|on|onto|into|in)\s+(?:the|my|your|that)\s+other\s+(?:chart|cell)\b/i
 const CHART_WORD = /\b(?:chart|charts|one|ones|cell|pane|left|right|top|bottom|upper|lower|middle|first|second|third|fourth|last)\b/i
 const slice = (message, span) => (span ? String(message || '').slice(span.start, span.end) : '')
 const ref = (kind, r, method, extra = {}) => ({ kind, ref: r, quote: null, method, ...extra })
@@ -51,6 +55,18 @@ export function groundSpan(span, ctx = {}) {
     // pronoun's clause, and ONLY when that step grounds to EXACTLY ONE chart (or one placeholder of a chart it creates). 0 or 2+
     // fall through to the click / subject / set chain: never a pick among them. The click outranks the conversation's memory (S6).
     if (sel && pointsAtClick(text) && !wordsNameASet(text)) return [ref('chart', sel, 'click')]
+    // (criterion F, 11-30) "…on the other chart" / "…to my other chart" names the chart that is NOT the one the request is anchored on — the
+    // click, else the chart of the step right before it, else the conversation's subject. It is never that anchor: a pronoun in the
+    // same words ("put IT on the other chart too") is the thing moved, not the chart. Exactly one other chart → that chart; otherwise
+    // the existing chain decides (AUDIT R2: never unresolved here — an unjudged write would loosen the wrong-chart check).
+    if (OTHER_CHART.test(text) && !wordsNameASet(text)) {
+      const prev = [...(ctx.before?.entries?.() || [])].pop()
+      const prevOne = prev ? prev[1].filter(t => t.ref && t.method !== 'unresolved') : []
+      const anchor = sel || (prevOne.length === 1 ? prevOne[0].ref : null) || (ctx.subject && live.some(c => c.ref === ctx.subject) ? ctx.subject : null)
+      const others = anchor ? live.filter(c => c.ref !== anchor) : []
+      if (others.length === 1) return [ref('chart', others[0].ref, 'named')]
+      // (AUDIT R2) no anchor, or 2+ other charts: NOT unresolved (never judged) — the chain below, as before this rule
+    }
     const anaphor = ANAPHOR.test(text)
     if (anaphor) {
       const prev = [...(ctx.before?.entries?.() || [])].pop()

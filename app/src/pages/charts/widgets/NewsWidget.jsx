@@ -11,7 +11,7 @@
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useWorkspace } from '../WorkspaceContext'
+import { useLinkedSym } from '../WorkspaceContext'
 import { ChartHostOverlayContext } from './chartHostOverlay'
 import usePreferences from '../../../hooks/usePreferences'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
@@ -89,8 +89,9 @@ export default function NewsWidget({
   // would drop callouts onto the user's real charts).
   frozenEvents = null, readOnly = false, journalDoor = true,
 }) {
-  const { groupSyms } = useWorkspace()
-  const sym = groupSyms?.[color] || null
+  // (2026-12-01, the owner's board) the group's symbol AFTER the charts paint (WorkspaceContext.useLinkedSym): this widget
+  // re-renders and refetches behind the charts' frame, never inside the press's task
+  const sym = useLinkedSym(color) || null
   // A host that reads one feed per row it steps through (the screener) PEEKS: it shows what is
   // already written and never starts a generation (useNewsCatalysts). The door that generates is
   // the research page's Catalysts tab, linked from the empty state.

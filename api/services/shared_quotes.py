@@ -109,6 +109,30 @@ def _checkpoint(c, p: str, now: float) -> None:
                  "[shared-quotes] wal=%d bytes after checkpoint %s", size, tuple(busy) if busy else None)
 
 
+def get_fresh_aged(tickers: list, max_age_s: float, now: Optional[float] = None) -> Optional[tuple]:
+    """({ticker: row}, {ticker: age s}) in `tickers` order when EVERY ticker has a row written within `max_age_s`;
+    None otherwise (as `get_fresh`). Never raises."""
+    p = path()
+    if not p or not tickers or not os.path.exists(p):
+        return None
+    now = time.time() if now is None else now
+    try:
+        with closing(sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=2.0)) as c:
+            got, ages = {}, {}
+            for i in range(0, len(tickers), 500):
+                part = tickers[i:i + 500]
+                q = "SELECT tk, row, at FROM quotes WHERE tk IN (%s)" % ",".join("?" * len(part))
+                for tk, row, at in c.execute(q, part):
+                    if now - at <= max_age_s:
+                        got[tk], ages[tk] = row, now - at
+        if len(got) != len(set(tickers)):
+            return None
+        return {tk: json.loads(got[tk]) for tk in tickers}, {tk: ages[tk] for tk in tickers}
+    except Exception as e:                                        # noqa: BLE001
+        _log.debug("shared quotes read failed: %s", e)
+        return None
+
+
 def get_fresh(tickers: list, max_age_s: float, now: Optional[float] = None) -> Optional[dict]:
     """{ticker: row} in `tickers` order when EVERY ticker has a row written within `max_age_s`; None otherwise (a
     missing, stale or unreadable row, or the store disabled). Never raises."""

@@ -166,3 +166,50 @@ def test_the_follower_start_passes_no_pre_read(monkeypatch):
                         type("T", (), {"start": lambda self: None})())
     bw.start(None, pre_read=False)
     assert started and started[0][2] is False
+
+
+# ── the pre-read yields to the store's writer (2026-12-01) ─────────────────────────────
+# Measured 2026-12-01 15:44Z: on the fresh pod the first live pushes held the store write lock 29-32 s (slow push
+# 40.2 s, rows=4546 m1=14800) while the leader's pre-read ran (51 s, 1.54M rows); same-size pushes on the old pod held
+# it 1.5-4 s; member reads' tail repairs waited up to 30.8 s behind it. Both share a volume capped at 3,000 IOPS.
+
+def test_the_pre_read_pauses_while_the_store_writer_holds_its_lock(monkeypatch, reads):
+    busy = iter([True, True, True])
+    monkeypatch.setattr(bw, "_writer_busy", lambda: next(busy, False))
+    slept = []
+    monkeypatch.setattr(bw.time, "sleep", lambda s: slept.append(s))
+    st = bw.run(None)
+    assert slept.count(bw.WRITER_POLL_S) == 3, "the pass read on while the writer held the lock"
+    assert st["writer_waits"] == 3
+    assert st["tickers"] == len(bw.DEFAULT_HOT), "a writer pause must not cost the pass its tickers"
+
+
+def test_a_writer_that_never_lets_go_still_ends_the_pass_at_its_budget(monkeypatch, reads):
+    now = [0.0]
+
+    def clock():
+        now[0] += 1.0
+        return now[0]
+    monkeypatch.setattr(bw, "_writer_busy", lambda: True)
+    polls = []
+
+    def sleep(s):
+        polls.append(s)
+        assert len(polls) < 1000, "unbounded writer wait"
+    monkeypatch.setattr(bw.time, "sleep", sleep)
+    monkeypatch.setattr(bw, "WARM_BUDGET_S", 60.0)
+    st = bw.run(None, clock=clock)
+    assert st["done"] is True and str(st["skipped"]).startswith("budget"), st["skipped"]
+    assert st["writer_waits"] > 0, "the pass never reached the writer wait: the rail proves nothing"
+
+
+def test_the_writer_check_reads_the_stores_own_write_lock(monkeypatch):
+    from api.services import bars_sqlite
+
+    class L:
+        def __init__(self, v): self.v = v
+        def locked(self): return self.v
+    monkeypatch.setattr(bars_sqlite, "_WRITE_LOCK", L(True))
+    assert bw._writer_busy() is True
+    monkeypatch.setattr(bars_sqlite, "_WRITE_LOCK", L(False))
+    assert bw._writer_busy() is False

@@ -21,6 +21,40 @@ from api.services import bg_lane as _bg_lane
 
 _logger = logging.getLogger(__name__)
 
+
+#: A store write longer than this logs its phases (`[bars-write-phases]`).
+WRITE_PHASES_LOG_MS = float(os.environ.get("BARS_WRITE_PHASES_LOG_MS", "1000") or 1000)
+
+
+class WritePhases:
+    """Times the phases of one store write and logs them when the whole took longer than WRITE_PHASES_LOG_MS.
+
+    ⭐ WHY (2026-12-01, fresh bars-api pod 17:41:45-17:42:09Z): `bars_live_store.save_checkpoint` held the write lock
+    24,086 ms for ONE row and a live push 25,695 ms, while the boot pre-read had already paused 39 s for the writer.
+    `begin`/`insert` long = SQLite waiting on its own lock or reading cold pages; `commit` long = the volume's fsync.
+    Observation only: nothing here changes what is written or when. Logged after the lock is released by the caller
+    when possible; a log line never blocks a writer for long (stdout)."""
+
+    def __init__(self, what: str, clock=time.perf_counter):
+        self._what, self._clock = what, clock
+        self._t0 = self._last = clock()
+        self._parts: list = []
+
+    def mark(self, name: str) -> None:
+        now = self._clock()
+        self._parts.append((name, now - self._last))
+        self._last = now
+
+    def done(self) -> None:
+        try:
+            total = (self._last - self._t0) * 1000.0
+            if total < WRITE_PHASES_LOG_MS:
+                return
+            _logger.warning("[bars-write-phases] %s total=%dms %s", self._what, total,
+                            " ".join(f"{n}={d * 1000.0:.0f}ms" for n, d in self._parts))
+        except Exception:  # noqa: BLE001 - observation only
+            pass
+
 _DB_PATH = os.path.join(os.environ.get("DATA_DIR", "/data"), "bars.db")
 _local = threading.local()
 
@@ -246,6 +280,15 @@ def _conn() -> sqlite3.Connection:
         # The WAL FILE shrinks back to 64 MB after a burst (2026-11-30: 118-157 MB high-water files on bars-api, every
         # frame long since checkpointed). Size only: when and how often SQLite checkpoints is unchanged.
         c.execute(f"PRAGMA journal_size_limit={_JOURNAL_SIZE_LIMIT}")
+        # (2026-12-01, flag, default OFF) a writer's COMMIT stops running SQLite's automatic WAL checkpoint.
+        # #3610 measured commit=1,360-2,222 ms on every put_bars_many inside the store write lock (bars-api 19:09-19:11Z);
+        # in WAL + synchronous=NORMAL a commit does not fsync, but the commit that grows the WAL past
+        # wal_autocheckpoint (1000 pages) checkpoints it in place. bars_wal_checkpointer already does that work off the
+        # write path (PASSIVE / 20 s, TRUNCATE past its high-water mark), so with BARS_SQLITE_AUTOCHECKPOINT_OFF=1 the
+        # writers leave it there. Never while that checkpointer is disabled: the WAL must always have one.
+        if (os.environ.get("BARS_SQLITE_AUTOCHECKPOINT_OFF", "0") == "1"
+                and os.environ.get("BARS_WAL_CHECKPOINT_ENABLED", "1") == "1"):
+            c.execute("PRAGMA wal_autocheckpoint=0")
         if _multiprocess_tier():
             # ⛔ Several processes on one file (review of #2962, H1). A connection still on a REPLACED file shares
             # the -wal/-shm NAMES with the new one; closing it as "the last connection" of its (old) inode would
@@ -3997,12 +4040,16 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
     for attempt in range(3):
         c, began = None, False
         try:
+            _ph = WritePhases(f"put_bars_many tf={tf} rows={len(rows) + len(snapped_rows)}")
             with _WRITE_LOCK:
+                _ph.mark("lock")
                 c = _conn()
                 began = _begin_immediate(c)              # the judgement and the write: one transaction
+                _ph.mark("begin")
                 _kinds: dict = {}
                 _hist = _min_merge(_history_keys(c, tf, rows, kinds=_kinds),
                                    _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
+                _ph.mark("hist")
                 c.executemany(
                     "INSERT OR REPLACE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
                     rows,
@@ -4012,10 +4059,14 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
                         "INSERT OR IGNORE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
                         snapped_rows,
                     )
+                _ph.mark("insert")
                 bump_series_revs(c, {(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows},
                                  history=_hist, changed_from=_hist, change_kind=_kinds)
+                _ph.mark("bump")
                 c.commit()
                 _committed(c)
+                _ph.mark("commit")
+            _ph.done()
             _track({(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows})
             return len(rows) + len(snapped_rows)
         except sqlite3.OperationalError as e:

@@ -74,6 +74,21 @@ export const HEDGE_METHODS = new Set(["GET", "HEAD"]);
 // Never for other methods (they never hedge either), and a deliberate 503 shed is an answer, not a failure.
 export const BARS_BREAKER_MS = 20000;
 
+// ⭐⭐ AN OPEN BREAKER STILL PROBES THE TIER WHEN WEB IS SLOW (2026-12-01, measured on production).
+// The 15:36Z merge redeployed web AND bars-api. web's new pod swapped at 15:42:49Z; bars-api's at 15:43:58Z, with
+// no tier for 7 s (15:43:58.6 SIGTERM -> 15:44:05.6 serving). Those 7 s opened the breaker in every isolate that
+// read, and for the next 20 s each window sent chart reads to web ONLY, while web's leader was 60-90 s into its own
+// boot (event-loop lag 1.3-1.8 s, the leader's /api/bars p50 2.5 s and p95 10 s that minute in its request_timing
+// row). The member saw `x-bars-edge: web-breaker` at 3-11 s on CAKE/KFRC/HCKT 5m and ATKR D while the restarted
+// tier was already answering most reads in 90-300 ms. An open breaker could only reach the tier when web FAILED,
+// never when web was merely slow, and a web win re-opened it.
+// Now: web is asked first, as before; if it has not answered within BARS_BREAKER_PROBE_MS the tier is ALSO asked,
+// and the first good answer is served (`X-Bars-Edge: tier-probe`). A tier that answers first CLOSES the breaker
+// (it is back, and faster than web), so the isolate's next reads take the normal tier path. A probe that fails or
+// is out-waited changes nothing: web's answer is served under the open window as before. A warm web answers well
+// inside the probe delay, so a real tier outage costs no extra tier request.
+export const BARS_BREAKER_PROBE_MS = 400;
+
 /** One breaker per isolate (best effort: isolates do not share it). `now` is injectable for the rails. */
 export function makeTierBreaker(now = () => Date.now()) {
   let openUntil = 0;
@@ -91,6 +106,13 @@ export function makeTierBreaker(now = () => Date.now()) {
         opens += 1;
         try { console.log(JSON.stringify({ evt: "tier_breaker_open", reason, ms })); } catch (_e) { /* never */ }
       }
+    },
+    /** The tier answered a probe before web: it is back, stop sending reads past it. */
+    close(reason = "tier-probe") {
+      if (now() >= openUntil) return;
+      openUntil = 0;
+      failed = false;
+      try { console.log(JSON.stringify({ evt: "tier_breaker_close", reason })); } catch (_e) { /* never */ }
     },
     get opens() { return opens; },
     reset() { openUntil = 0; failed = false; },
@@ -125,21 +147,91 @@ export function hedgeFor(pathname) {
  */
 export async function routeToTier(fetchImpl, tierUrl, webUrl, opts,
                                   { timeoutMs = BARS_TIMEOUT_MS, hedgeMs = BARS_HEDGE_MS,
-                                    breaker = TIER_BREAKER, historyRev = false, tierHeaders = {} } = {}) {
+                                    breaker = TIER_BREAKER, historyRev = false, tierHeaders = {},
+                                    probeMs = BARS_BREAKER_PROBE_MS } = {}) {
   const hedgeable = HEDGE_METHODS.has(String(opts.method || "GET").toUpperCase());
   if (hedgeable && breaker && breaker.isOpen(historyRev)) {
-    try {
-      const r = await fetchImpl(webUrl, { ...opts });
-      if (r.status < 500) {
-        const out = new Response(r.body, r);
-        out.headers.set("X-Bars-Edge", "web-breaker");
-        return out;
-      }
-      try { await r.body?.cancel(); } catch (_e) { /* nothing to release */ }
-    } catch (_e) { /* web failing too: the tier is the only answer left */ }
+    const viaBreaker = await breakerRead(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, breaker, tierHeaders, probeMs });
+    if (viaBreaker) return viaBreaker;
+    // web failing (and no probe answer): the tier is the only answer left
     return routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev, tierHeaders });
   }
   return routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev, tierHeaders });
+}
+
+/** The web request for a tier read: it says it is the edge's fallback (`x-bars-edge-fallback: 1`, 2026-12-01), so web
+ *  never proxies it back to the tier it just left (api/routers/bars.py get_bars) and answers under a short wait budget. */
+export const WEB_FALLBACK_HEADER = "x-bars-edge-fallback";
+function webOptsFor(opts, signal) {
+  const h = new Headers(opts.headers || {});
+  h.set(WEB_FALLBACK_HEADER, "1");
+  return { ...opts, headers: h, signal };
+}
+
+/** The tier request: the tier-only origin secret (S1) rides on it alone; the web request gets `opts` untouched. */
+function tierOptsFor(opts, tierHeaders, signal) {
+  const tierOpts = { ...opts, signal };
+  if (tierHeaders && Object.keys(tierHeaders).length) {
+    const h = new Headers(opts.headers || {});
+    for (const [k, v] of Object.entries(tierHeaders)) h.set(k, v);
+    tierOpts.headers = h;
+  }
+  return tierOpts;
+}
+
+/**
+ * A read while the breaker is open: web first; the tier too once web has taken `probeMs` (BARS_BREAKER_PROBE_MS).
+ * Returns web's answer (`web-breaker`), the tier's (`tier-probe`, and the breaker closes), or null when web failed
+ * and no probe answered (the caller then takes the normal tier path, which still falls back to web).
+ * Only a real tier answer (< 500) wins the race: a deliberate shed is not a reason to leave a pending web answer.
+ */
+async function breakerRead(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, breaker, tierHeaders, probeMs }) {
+  const webAc = new AbortController();
+  const tierAc = new AbortController();
+  let tierTimer = null;
+  let openProbe;
+  const probeGate = new Promise((res) => { openProbe = res; });
+  const probeTimer = setTimeout(() => openProbe(), probeMs);
+
+  const webP = fetchImpl(webUrl, webOptsFor(opts, webAc.signal)).then(async (r) => {
+    if (r.status < 500) return { src: "web", r };
+    try { await r.body?.cancel(); } catch (_e) { /* nothing to release */ }
+    throw new Error("web " + r.status);
+  });
+  let webFailed = false;
+  webP.catch(() => { webFailed = true; });
+
+  const tierP = probeGate.then(async () => {
+    if (webFailed) throw new Error("web failed first: the normal tier path answers");
+    tierTimer = setTimeout(() => tierAc.abort(), timeoutMs);
+    const r = await fetchImpl(tierUrl, tierOptsFor(opts, tierHeaders, tierAc.signal));
+    if (r.status < 500) return { src: "tier", r };
+    try { await r.body?.cancel(); } catch (_e) { /* nothing to release */ }
+    throw new Error("bars-api " + r.status);
+  });
+  // web failing before the probe started: stop waiting for the delay, the caller asks the tier itself
+  webP.catch(() => { clearTimeout(probeTimer); openProbe(); });
+
+  let won = null;
+  try {
+    won = await Promise.any([webP, tierP]);
+  } catch (_e) {
+    won = null;
+  }
+  clearTimeout(probeTimer);
+  if (tierTimer) clearTimeout(tierTimer);
+  if (!won) { tierAc.abort(); return null; }
+  if (won.src === "web") {
+    tierAc.abort();
+    const out = new Response(won.r.body, won.r);
+    out.headers.set("X-Bars-Edge", "web-breaker");
+    return out;
+  }
+  webAc.abort();
+  breaker.close("tier-probe");
+  const out = new Response(won.r.body, won.r);
+  out.headers.set("X-Bars-Edge", "tier-probe");
+  return out;
 }
 
 async function routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev, tierHeaders = {} }) {
@@ -166,7 +258,7 @@ async function routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs,
     return { src: "tier", r };
   })();
   tierP.catch(() => { why = "web-fallback"; openWeb(); });   // a tier failure asks web now
-  const webP = webGate.then(() => fetchImpl(webUrl, { ...opts, signal: webAc.signal }))
+  const webP = webGate.then(() => fetchImpl(webUrl, webOptsFor(opts, webAc.signal)))
     .then((r) => ({ src: "web", r }));
 
   let won;

@@ -20,7 +20,7 @@
  * text, OLED → black canvas + light text).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useWorkspace } from '../WorkspaceContext'
+import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import usePreferences from '../../../hooks/usePreferences'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import useMobileSWR from '../../../hooks/useMobileSWR'
@@ -137,7 +137,10 @@ const MIN_PREM_OPTS = [
 export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
   // One-directional link on click (→ chart follows). For per-symbol SCOPE we also
   // READ the linked color group's symbol so the tape follows the chart.
-  const { groupSyms, setGroupSym } = useWorkspace() || {}
+  const { setGroupSym } = useWorkspace() || {}
+  // (2026-12-01, the owner's board) the group's symbol AFTER the charts paint (WorkspaceContext.useLinkedSym): this widget
+  // re-renders and refetches behind the charts' frame, never inside the press's task
+  const linkedSym = useLinkedSym(color)
   const goToSym = useCallback((sym) => {
     if (sym && setGroupSym) setGroupSym(color, sym.toUpperCase())
   }, [setGroupSym, color])
@@ -185,7 +188,7 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
   }, [settings])
 
   // ── which symbol does per-symbol scope follow? ──
-  const symForScope = scope === 'symbol' ? String(groupSyms?.[color] || '').toUpperCase() : ''
+  const symForScope = scope === 'symbol' ? String(linkedSym || '').toUpperCase() : ''
 
   // ── data source keyed by (scope, symbol, lead) ──
   const swrKey = useMemo(() => {

@@ -4,7 +4,7 @@
 // Fake timers + a mocked request; the server answers from the simulated clock.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork, barsUrl, DAILY_POLL_MS, deltaWithinBudget, barsCountFor } from './network'
+import { createNetwork, barsUrl, DAILY_POLL_MS, deltaWithinBudget, barsCountFor, SHOWN_HEDGE_MS } from './network'
 import { keyOf } from './types'
 import { bucketStartUnix } from '../../components/chart/barTime'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
@@ -171,7 +171,9 @@ describe('S9 one request per key; abort; gen', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(d.fn).toHaveBeenCalledTimes(2)                     // one per key
     for (let i = 0; i < 5; i++) { w.net.kick(a); w.net.fetchOnce(a); w.net.scrollBack(a) }
-    await vi.advanceTimersByTimeAsync(5000)
+    // (2026-12-01) inside SHOWN_HEDGE_MS: past it, a shown key's unanswered first request is hedged by ONE more
+    // (network.shownHedge SH1-SH3: never more than two); kicks, one-shots and scroll-backs never add one
+    await vi.advanceTimersByTimeAsync(SHOWN_HEDGE_MS - 100)
     const forA = () => d.fn.mock.calls.filter(([u]) => keyOfUrl(u) === 'AAA')
     expect(forA().length).toBe(1)
     expect(w.net.inflight(a)).toBe(1)
