@@ -276,7 +276,24 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                          "note": DRAWINGS_NOTE if drawings else None}}
 
 
+#: ⛔⛔ (2026-11-30) the bar store keys a DATE bar (D/W/M) by its ``YYYYMMDD`` integer (``bars_sqlite``) and an intraday
+#: bar by unix seconds. Read as seconds, 20260226 was 1970-08-23 to every script reading ``bar.time``/``bar.session``.
+#: The same range rule ``alert_user_series._wire_time`` uses for the runtime lane's date bars.
+_YMD_MIN, _YMD_MAX = 19000101, 99991231
+
+
 def _ms(t: Any) -> Optional[float]:
+    """A bar's time as the prelude reads it (``bar.time``: ms since 1970, UTC), exactly the chart's
+    (``jsSandbox.js::barTimeMs``): a date bar at UTC midnight of its trading date (the chart's ``Date.parse('YYYY-MM-DD')``),
+    an intraday bar at its own instant."""
+    if isinstance(t, bool):
+        return None
+    if isinstance(t, int) and _YMD_MIN <= t <= _YMD_MAX:
+        from datetime import datetime, timezone
+        try:
+            return datetime(t // 10000, (t // 100) % 100, t % 100, tzinfo=timezone.utc).timestamp() * 1000.0
+        except ValueError:
+            return None
     if isinstance(t, (int, float)):
         return float(t) * (1000.0 if t < 1e11 else 1.0)          # seconds or milliseconds since 1970
     if isinstance(t, str):
