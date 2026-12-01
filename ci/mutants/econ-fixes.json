@@ -1,0 +1,123 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "2026-11-30 economic-data fixes: (1) a funding lapse moves a backfilled row's TIME, never its PIT class (backfill_timing.pit_for), stored rows are re-classed append-only (ingest.reclassify_backfill) and derived series follow (derive._reconcile), so NSA CPI Sep-2025..Feb-2026 are U and CPI YoY Sep-2026 is readable by a formula, while Oct-2026 (Oct-2025 never published) is a gap read by name; (2) a declared index rebase (Fed G.17 to 2022=100) is written only as a full-history pull in the new base; (3) econ-ingest's stored Railway settings are checked against railway.econ.json.",
+ "mutants": [
+  {
+   "id": "E1",
+   "mutant": "a back-cast period keeps the registry's U",
+   "file": "api/services/econ/backfill_timing.py",
+   "from": "        return PitClass.LATEST_BACKFILL.value, f\"PIT L: {bc[1]}\"",
+   "to": "        return pit, \"\"",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_backfill_timing.py",
+   "expectRed": "test_backcast_and_rebased_history_is_not_pit_safe"
+  },
+  {
+   "id": "E2",
+   "mutant": "a funding lapse forces L again (the 2026-11-30 bug)",
+   "file": "api/services/econ/backfill_timing.py",
+   "from": "        # ⛔ the class is NOT touched here (module doc, step 4): a lapse delays a release, it does",
+   "to": "        pit = PitClass.LATEST_BACKFILL.value",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_backfill_timing.py",
+   "expectRed": "test_lapse_places_late_and_keeps_the_registry_class"
+  },
+  {
+   "id": "E3",
+   "mutant": "stored backfill rows are never re-classed",
+   "file": "api/services/econ/ingest.py",
+   "from": "        if want != pit:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_reclass_and_rebase.py",
+   "expectRed": "test_reclass_makes_nsa_cpi_U"
+  },
+  {
+   "id": "E4",
+   "mutant": "a class-only derived correction reuses the original release key (skipped as identical)",
+   "file": "api/services/econ/derive.py",
+   "from": "            key = f\"{key}#pit-{want[2]}-{n_at_t.get(t, 0) + 1}\"",
+   "to": "            pass",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_reclass_and_rebase.py",
+   "expectRed": "test_reclass_makes_nsa_cpi_U"
+  },
+  {
+   "id": "E5",
+   "mutant": "derive compares values only, so a re-classed input never moves the derived class",
+   "file": "api/services/econ/derive.py",
+   "from": "        if same_value and s_cur[2] == want[2]:",
+   "to": "        if same_value:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_reclass_and_rebase.py",
+   "expectRed": "test_reclass_makes_nsa_cpi_U"
+  },
+  {
+   "id": "E6",
+   "mutant": "the formula reads the LOWER release at one instant (the corrected class never decides)",
+   "file": "api/services/pine_financial_econ.py",
+   "from": "        if k not in at or rid > at[k][2]:",
+   "to": "        if k not in at or rid < at[k][2]:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/test_pine_financial_econ.py",
+   "expectRed": "test_a_class_correction_at_the_same_instant_is_the_vintage_in_force"
+  },
+  {
+   "id": "E7",
+   "mutant": "an L gap is dropped, so a never-published month goes stale silently",
+   "file": "api/services/pine_financial_econ.py",
+   "from": "        if v is not None and pit not in PIT_SAFE:",
+   "to": "        if pit not in PIT_SAFE:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/test_pine_financial_econ.py",
+   "expectRed": "test_a_gap_is_read_whatever_its_class"
+  },
+  {
+   "id": "E8",
+   "mutant": "a pending rebase accepts a latest-mode payload (new-base months next to old-base history)",
+   "file": "api/services/econ/validate.py",
+   "from": "    if mode == \"history\" and start is None and end is None:",
+   "to": "    if True:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_reclass_and_rebase.py",
+   "expectRed": "test_a_pending_rebase_refuses_every_payload_but_the_full_history"
+  },
+  {
+   "id": "E9",
+   "mutant": "the revision window still bounds a declared rebase (the full history is refused as a mutation)",
+   "file": "api/services/econ/validate.py",
+   "from": "    if not pending:",
+   "to": "    if True:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_reclass_and_rebase.py",
+   "expectRed": "test_a_pending_rebase_refuses_every_payload_but_the_full_history"
+  },
+  {
+   "id": "E10",
+   "mutant": "a rebase is never pending",
+   "file": "api/services/econ/validate.py",
+   "from": "    return int(oldest.available_at) < timeutil.et_to_utc(str(rb[\"since\"]), \"00:00\")",
+   "to": "    return False",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_reclass_and_rebase.py",
+   "expectRed": "test_a_pending_rebase_refuses_every_payload_but_the_full_history"
+  },
+  {
+   "id": "E11",
+   "mutant": "the scheduler keeps polling latest mode while a rebase is pending",
+   "file": "api/services/econ/scheduler.py",
+   "from": "        if facts.latest_period is not None and self._rebase_pending(spec):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_reclass_and_rebase.py",
+   "expectRed": "test_the_scheduler_plans_the_full_history_pull_while_a_rebase_is_pending"
+  },
+  {
+   "id": "E12",
+   "mutant": "the registry accepts a rebase whose new base is not units.raw",
+   "file": "api/services/econ/registry.py",
+   "from": "            if rb.get(\"to\") != u.get(\"raw\"):",
+   "to": "            if False:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_reclass_and_rebase.py",
+   "expectRed": "test_the_registry_refuses_a_rebase_block_that_does_not_name_both_bases"
+  },
+  {
+   "id": "E13",
+   "mutant": "econ-ingest drops out of the stored-settings check",
+   "file": "tools/railway_stored_settings.py",
+   "from": "    \"econ-ingest\": \"railway.econ.json\",",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/test_railway_stored_settings.py",
+   "expectRed": "test_the_three_services_built_from_a_file_are_listed"
+  }
+ ]
+}

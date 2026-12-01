@@ -87,8 +87,8 @@
    "id": "DOOR-2",
    "mutant": "the own-data list is a hand-written subset, not the catalogue",
    "file": "api/services/member_own_data.py",
-   "from": "        ticker = f\"MY:{AVG_R}_<SETUP>\" if name == \"OWN_AVG_R_SETUP\" else f\"MY:{name}\"",
-   "to": "        ticker = f\"MY:{AVG_R}_<SETUP>\" if name == \"OWN_AVG_R_SETUP\" else (f\"MY:{name}\" if name in CHART_SCOPED or name == AVG_R else \"MY:OWN_ENTRIES\")",
+   "from": "        ticker = (f\"MY:{AVG_R}_<SETUP>\" if name == \"OWN_AVG_R_SETUP\" else \"MY:OWN_WL_A50_<LIST>\" if name == WL_LIST",
+   "to": "        ticker = (f\"MY:{AVG_R}_<SETUP>\" if name == \"OWN_AVG_R_SETUP\" else \"MY:OWN_WL_A50_<LIST>\" if name == WL_LIST else \"MY:OWN_ENTRIES\" if name not in CHART_SCOPED and name != AVG_R and not name.startswith(\"OWN_WL\")",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_vocabulary_derived.py",
    "expectRed": "new_own_series"
   },

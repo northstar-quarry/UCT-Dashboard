@@ -11569,6 +11569,12 @@ async def lifespan(app: FastAPI):
 
             def _oi_market_warm_job():
                 from api.services.options_analytics import oi_market as _oim_w
+                from api.services import jobs_split as _js_w
+                # The jobs move-out, stage 2: the jobs process builds the lists when WEB_JOBS_MOVED names
+                # them; the leader builds them again only after a hand-back (asked at run time, not at boot).
+                if not _js_w.leader_runs(_oim_w.JOB_NAME):
+                    print("[scheduler] OIC market list warm: in the jobs process")
+                    return
                 print(f"[scheduler] OIC market list warm: {_oim_w.warm()}")
 
             def _insider_market_warm_job():
@@ -11695,6 +11701,16 @@ async def lifespan(app: FastAPI):
                   "registered job(s) will not run")
         else:
             _scheduler.start()
+        # The jobs move-out, stage 2 (api/services/jobs_split.py): the leader watches for a jobs process that is
+        # gone and takes its tasks back. Nothing when WEB_JOBS_MOVED names no task.
+        try:
+            from api.services import jobs_split as _js
+            from api.services.options_analytics import oi_market as _js_oim
+            _js.on_handback(_js_oim.JOB_NAME, _js_oim.start_on_leader)
+            if _js.start_handback_watch():
+                print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
+        except Exception as e:  # noqa: BLE001
+            print(f"[startup] jobs hand-back watch failed (non-fatal): {e}")
         _boot_mark("S10266")
         print("[startup] COT scheduler running -- Fridays at 3:50 PM ET (retries 4:15, 4:45); daily catchup at 6 PM ET")
         _boot_mark("S10267")
@@ -12459,11 +12475,38 @@ def build_json():
     )
 
 
+_VOLUME_WIRE_DATE: dict = {"mtime": None, "date": None}
+
+
+def _volume_wire_date():
+    """The wire's date from the volume copy the push writes (`/data/wire_data.json`), memoised on its mtime: what a
+    web FOLLOWER answers in `/api/health` (its process cache never holds the wire; the leader's does). Never raises."""
+    try:
+        from api.services.engine import PERSISTENT_WIRE_DATA_FILE
+        mt = os.path.getmtime(PERSISTENT_WIRE_DATA_FILE)
+        if _VOLUME_WIRE_DATE["mtime"] != mt:
+            with open(PERSISTENT_WIRE_DATA_FILE, encoding="utf-8") as f:
+                _VOLUME_WIRE_DATE.update(mtime=mt, date=(json.load(f) or {}).get("date"))
+        return _VOLUME_WIRE_DATE["date"]
+    except Exception:  # noqa: BLE001 - a health answer never fails on its wire date
+        return None
+
+
 @app.get("/api/health")
 def health():
+    """⭐ (2026-11-30) A web FOLLOWER answers this itself (`web_follower_proxy.FOLLOWER_ROUTES`): measured, the leader's
+    answer waited up to 1-5 s for the GIL behind its ~200 background threads, so the banner and the monitors read a
+    busy leader as a slow site. Every field describes the PROCESS that answered (`web.role`/`web.pid` say which);
+    `wire_date` comes from the volume copy when this process's cache does not hold the wire."""
     from api.services.cache import cache
+    from api.services import web_roles as _wr
     wire = cache.get("wire_data")
     wire_date = wire.get("date") if wire else None
+    follower = _wr.role() == "follower"
+    if follower or not wire_date:
+        # N1 (review of #3466): on a follower the newer of its cached and the volume's date (the push rewrites both).
+        vol = _volume_wire_date()
+        wire_date = max((d for d in (wire_date, vol) if d), default=None)
     # ⛔ ONE dict literal: tests/test_desktop_contract.py reads this function's returned keys by AST.
     return {
         "status": "ok",
@@ -12483,7 +12526,17 @@ def health():
         "bg_lane": _bg_lane_stats(),
         # web in several processes: which process answered and how many there are (the single process: no key).
         **_web_process_health(),
+        # A follower answers this (review of #3466, F1/F2): what its BACKGROUND ping last saw of the leader, and the
+        # leader's own boot / bg_lane (they replace this process's, with their age).
+        **_follower_leader_health(follower),
     }
+
+
+def _follower_leader_health(follower: bool) -> dict:
+    if not follower:
+        return {}
+    from api.services import web_follower
+    return {"leader": web_follower.leader_view(), **web_follower.leader_values()}
 
 
 def _web_process_health() -> dict:
@@ -12660,6 +12713,7 @@ def health_cache(_admin: dict = Depends(require_admin)):
 
 from api import debug_dump_router as _debug_dump_router
 app.include_router(_debug_dump_router.router)
+app.include_router(_debug_dump_router.internal_router)   # GET /internal/leader-latency (PUSH_SECRET)
 app.include_router(terminal_next_reports.router)
 # TERM-007/017 + X-15: the Wednesday measurement window, read-only (require_admin).
 from api.routers import measurement_window as _measurement_window_router  # noqa: E402

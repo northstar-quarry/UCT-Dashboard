@@ -100,6 +100,7 @@ export const PERSIST_SLICE_MS = 8
 export const PERSIST_SLICE_CHECK_ROWS = 32
 const _nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
 const _yieldTask = () => new Promise((r) => setTimeout(r, 0))
+const _pageHidden = () => { try { return typeof document !== 'undefined' && document.hidden === true } catch { return false } }
 /** The fingerprint copies written before `hk` (2026-11-29) carry: the values' string form. Read only to verify such a
  *  copy (a member's store keeps working across the deploy, nothing is re-fetched); never written. */
 export function rowHashLegacy(b) {
@@ -606,11 +607,13 @@ export function createPersist({
   async function _put(key, s, startedAt, { sync = false } = {}) {
     const p = parseKey(key)
     // ⚡ (2026-11-30) sliced: the encode of a deep series yields to the page every ~PERSIST_SLICE_MS (encodeForPersist);
-    // a flush (the page going away) encodes at once, so its writes start before the page is gone
-    const { rows, meta } = sync ? _encodeSync(s) : await encodeForPersist(s)
+    // a flush (the page going away) encodes at once, so its writes start before the page is gone; so does a write while
+    // the page is HIDDEN (2026-11-30): no input can arrive to yield to, and each yield is a timer a hidden tab throttles
+    const { rows, meta } = (sync || _pageHidden()) ? _encodeSync(s) : await encodeForPersist(s)
     const opts = { startedAt, meta }
     IO.memPutMonotonic(p.sym, p.cacheTf, rows, opts)
-    await IO.idbPutMonotonic(p.sym, p.cacheTf, rows, opts)
+    // `returnRows: false`: nothing here reads the stored series back, so a chunked write reads only what its merge needs
+    await IO.idbPutMonotonic(p.sym, p.cacheTf, rows, { ...opts, returnRows: false })
     // The deep-history segment: only for a series deeper than the capped tail record, and only
     // when its history grew past the segment or the tail is about to outrun it.
     if (isIntradayTf(p.tf) && rows.length > TAIL_ENTRY_MAX_BARS) {
@@ -619,7 +622,8 @@ export function createPersist({
       // cache, and a whole 20,000-row series is a large structured clone on every growth.
       const seg = rows.length > HIST_PERSIST_MAX_BARS ? rows.slice(-HIST_PERSIST_MAX_BARS) : rows
       if (!h || seg[0].t < h.first || historyLagsTail(h.last, rows)) {
-        const out = await IO.idbPutHistory(p.sym, p.cacheTf, seg, { meta: histStamp(s) })
+        // (2026-11-30) `returnRows: false`: only the stored bounds come back (a chunked segment reads no stored row)
+        const out = await IO.idbPutHistory(p.sym, p.cacheTf, seg, { meta: histStamp(s), returnRows: false })
         if (out?.length) _noteHist(key, out)
       }
     }

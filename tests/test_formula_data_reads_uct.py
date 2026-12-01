@@ -10,7 +10,10 @@ def test_the_committed_file_is_the_registry():
     tickers = {r["ticker"] for r in reads}
     from api.services.market_indicators import registry as mi
     published = {x.id for x in mi.SERIES.values() if x.status == "published"}
-    assert tickers == set(breadth_symbols.SYMBOLS) | published         # both registries, nothing else
+    from api.services.econ import fred
+    fred_ids = {f"FRED:{s}" for s in fred.SERIES}                       # ⭐ (2026-11-30) UCT's FRED list
+    from api.services import universe_pit                                # ⭐ (2026-11-30) sector / industry / theme / volume
+    assert tickers == set(breadth_symbols.SYMBOLS) | published | fred_ids | set(universe_pit.READS)   # the four registries
     assert all(r["venue"] == "bars" for r in reads)
     by = {r["ticker"]: r for r in reads}
     assert by["UCTHS"]["charts"] == ["D"] and by["COT:ES:COMM"]["charts"] == ["D", "W"]

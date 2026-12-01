@@ -20,6 +20,7 @@ def _clean(monkeypatch, tmp_path):
     monkeypatch.delenv(js.ENV_ON, raising=False)
     monkeypatch.delenv(js.ENV_MOVED, raising=False)
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(js, "in_jobs_process", False)
     js._release_for_tests()
     yield
     js._release_for_tests()
@@ -46,8 +47,8 @@ def movable(monkeypatch):
 
 
 # ── dark by default ─────────────────────────────────────────────────────────────────────────────────────────────
-def test_stage_1_moves_nothing():
-    assert js.MOVABLE == {}
+def test_movable_is_exactly_the_two_stage_2_tasks():
+    assert set(js.MOVABLE) == {"flow_conviction_refresh", "options_oi_market"}
 
 
 def test_unset_it_is_dark_and_the_leader_runs_everything(movable):
@@ -68,14 +69,24 @@ def test_one_authority_a_task_runs_in_exactly_one_process(movable, monkeypatch):
     assert js.jobs_runs("demo") and not js.leader_runs("demo")
 
 
-def test_an_unknown_name_stays_on_the_leader_loudly(movable, monkeypatch, caplog):
+def test_an_unknown_name_stays_on_the_leader_loudly(movable, monkeypatch):
     import logging
-    caplog.set_level(logging.WARNING)
-    monkeypatch.setenv(js.ENV_ON, "1")
-    monkeypatch.setenv(js.ENV_MOVED, "nosuch,demo")
-    assert js.moved() == ["demo"] and js.leader_runs("nosuch")
-    js.moved()
-    assert sum("names 'nosuch'" in r.getMessage() for r in caplog.records) == 1   # said once, not per call
+    records = []
+
+    class _Keep(logging.Handler):                            # on the module's own logger: an earlier suite's logging
+        def emit(self, record):                              # setup (propagate off) cannot hide the line
+            records.append(record.getMessage())
+    h = _Keep(logging.WARNING)
+    js._log.addHandler(h)
+    monkeypatch.setattr(js._log, "disabled", False)
+    try:
+        monkeypatch.setenv(js.ENV_ON, "1")
+        monkeypatch.setenv(js.ENV_MOVED, "nosuch,demo")
+        assert js.moved() == ["demo"] and js.leader_runs("nosuch")
+        js.moved()
+    finally:
+        js._log.removeHandler(h)
+    assert sum("names 'nosuch'" in m for m in records) == 1   # said once, not per call
 
 
 def test_every_movable_starter_resolves(movable):
@@ -178,17 +189,20 @@ def test_the_supervisor_restarts_with_backoff_and_gives_up(monkeypatch):
     sup = serve_dual.JobsSupervisor([], ctx=ctx).start()
     sup._thread.join(5)
     assert sup.gave_up is True and ctx.log.count("start") == 3
+    assert os.path.exists(js.gaveup_path())                  # the leader's watch reads it
 
 
 def test_the_child_stop_fits_inside_the_graceful_drain():
     from api.services import web_roles
-    assert serve_dual.JOBS_STOP_S <= web_roles.GRACEFUL_SHUTDOWN_S
+    # the supervisor sees the signal within its 0.5 s poll, then terminate -> JOBS_STOP_S -> kill -> JOBS_KILL_JOIN_S
+    assert serve_dual.JOBS_STOP_S + serve_dual.JOBS_KILL_JOIN_S + 0.5 <= web_roles.GRACEFUL_SHUTDOWN_S
 
 
 def test_serve_dual_starts_the_supervisor_with_the_shared_signal_list():
     src = inspect.getsource(serve_dual.main)
     assert "jobs = start_jobs_supervisor(signalled)" in src
-    assert src.count("jobs.stop(0.0)") == 2                  # both exits; never a wait after the server returns
+    assert src.count("jobs.finish(signalled[0] if signalled else None)") == 2     # both exits, measured from the signal
+    assert "jobs.stop(" not in src
 
 
 def test_a_supervisor_started_after_the_shutdown_signal_starts_nothing():
@@ -201,6 +215,483 @@ def test_a_supervisor_started_after_the_shutdown_signal_starts_nothing():
 def test_a_jobs_process_that_cannot_take_the_lock_starts_nothing(movable, monkeypatch):
     monkeypatch.setenv(js.ENV_ON, "1")
     monkeypatch.setenv(js.ENV_MOVED, "demo")
-    monkeypatch.setattr(js, "take_lock", lambda path=None: False)
+    monkeypatch.setattr(js, "take_lock", lambda path=None, wait_s=0.0: False)
     assert jobs_main.run(threading.Event()) == jobs_main.EXIT_LOCK_HELD
     assert _STARTED == []
+
+
+# ══ stage 2 (review of #3480): S1 the hand-back, S2 the parent's death, S3 the join, the readers, the budget ═══════
+def _on(monkeypatch, moved="demo"):
+    monkeypatch.setenv(js.ENV_ON, "1")
+    monkeypatch.setenv(js.ENV_MOVED, moved)
+
+
+def _holder(path):
+    """A second process that holds the jobs lock until killed (a live jobs process)."""
+    code = ("import sys, time; sys.path.insert(0, %r); from api.services import jobs_split as js; "
+            "print(js.take_lock(%r), flush=True); time.sleep(60)") % (os.getcwd(), path)
+    p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    assert p.stdout.readline().strip() == "True"
+    return p
+
+
+# ── S1: a moved task never stays off ────────────────────────────────────────────────────────────────────────────
+def test_a_child_killed_five_times_hands_its_task_back_to_the_leader(movable, monkeypatch):
+    _on(monkeypatch)
+    monkeypatch.setattr(serve_dual, "JOBS_BACKOFF_S", (0.01, 0.01, 0.01))
+    js.on_handback("demo", _test_starter)
+    ctx = _FakeCtx(life_s=0.0)                               # dies at once, every time
+    sup = serve_dual.JobsSupervisor([], ctx=ctx).start()
+    sup._thread.join(5)
+    assert sup.gave_up and ctx.log.count("start") == serve_dual.JOBS_MAX_QUICK_EXITS == 5
+    assert _STARTED == [] and js.leader_runs("demo")          # the readers fall back at once; the start is the watch's
+    assert js.watch_once({}) is True                          # the leader's next look
+    assert _STARTED == ["started"]
+    assert js.leader_runs("demo") and not js.jobs_runs("demo")
+    assert js.watch_once({}) is True and _STARTED == ["started"]   # started once, not per look
+
+
+def test_after_a_hand_back_no_jobs_process_runs_the_task_beside_the_leader(movable, monkeypatch):
+    _on(monkeypatch)
+    js.on_handback("demo", _test_starter)
+    js.mark_gave_up("test")
+    assert js.watch_once({}) is True and _STARTED == ["started"]
+    # the leader HOLDS the lock now: another process cannot take it, even waiting
+    code = ("import sys; sys.path.insert(0, %r); from api.services import jobs_split as js; "
+            "print(js.take_lock(%r, wait_s=0.3))") % (os.getcwd(), js.lock_path())
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == "False", out.stderr
+    # a jobs process started now names nothing to run, and the supervisor starts none
+    assert jobs_main.run(threading.Event()) == jobs_main.EXIT_NOT_NEEDED and _STARTED == ["started"]
+    ctx = _FakeCtx(life_s=None)
+    serve_dual.JobsSupervisor([], ctx=ctx).start()._thread.join(5)
+    assert ctx.log == []
+
+
+def test_a_free_lock_is_taken_back_only_once_it_stayed_free(movable, monkeypatch):
+    _on(monkeypatch)
+    js.on_handback("demo", _test_starter)
+    state: dict = {}
+    assert js.watch_once(state, now=1000.0) is False                       # a boot or a restart backoff
+    assert js.watch_once(state, now=1000.0 + js.HANDBACK_FREE_S - 1) is False
+    assert _STARTED == []
+    assert js.watch_once(state, now=1000.0 + js.HANDBACK_FREE_S) is True
+    assert _STARTED == ["started"] and os.path.exists(js.handback_path())
+
+
+def test_the_free_window_outlasts_every_restart_gap():
+    assert js.HANDBACK_FREE_S >= max(serve_dual.JOBS_BACKOFF_S) + 30
+
+
+def test_a_held_lock_is_never_taken_back(movable, monkeypatch):
+    _on(monkeypatch)
+    js.on_handback("demo", _test_starter)
+    p = _holder(js.lock_path())
+    try:
+        state = {"free_since": 0.0}
+        assert js.watch_once(state, now=1e9) is False and state["free_since"] is None   # held: the clock restarts
+        assert js.take_over("test") is False                   # even asked directly
+        assert _STARTED == [] and not js.handed_back()
+    finally:
+        p.kill()
+        p.wait(10)
+
+
+def test_a_jobs_child_that_finds_the_lock_held_is_not_restarted(movable, monkeypatch):
+    class _HeldCtx(_FakeCtx):
+        def Process(self, target, name):
+            p = super().Process(target, name)
+            p.exitcode = jobs_main.EXIT_LOCK_HELD
+            return p
+    ctx = _HeldCtx(life_s=0.0)
+    sup = serve_dual.JobsSupervisor([], ctx=ctx).start()
+    sup._thread.join(5)
+    assert ctx.log.count("start") == 1 and sup.gave_up
+
+
+def test_a_new_deploy_clears_the_hand_back(movable, monkeypatch):
+    _on(monkeypatch)
+    js.mark_gave_up("the last deploy")
+    seen = []
+
+    class _Sup:
+        def __init__(self, signalled):
+            seen.append(js.handed_back())
+
+        def start(self):
+            return self
+    monkeypatch.setattr(serve_dual, "JobsSupervisor", _Sup)
+    assert serve_dual.start_jobs_supervisor([]) is not None
+    assert seen == [False] and js.jobs_runs("demo")
+
+
+def test_the_watch_runs_only_when_a_task_is_moved(movable, monkeypatch):
+    assert js.start_handback_watch() is False
+
+
+def test_each_process_produces_only_its_own_side(movable, monkeypatch):
+    _on(monkeypatch)
+    assert not js.produces_here("demo") and js.produces_here("other")      # the leader / a follower
+    monkeypatch.setattr(js, "in_jobs_process", True)
+    assert js.produces_here("demo") and not js.produces_here("other")      # the jobs process
+
+
+def test_main_wires_the_watch_and_the_oi_boot_warm_guard():
+    import pathlib
+    src = pathlib.Path("api/main.py").read_text(encoding="utf-8")
+    assert "_js.start_handback_watch()" in src
+    assert "_js.on_handback(_js_oim.JOB_NAME, _js_oim.start_on_leader)" in src
+    assert "if not _js_w.leader_runs(_oim_w.JOB_NAME):" in src
+
+
+# ── S2: the jobs process dies with its parent ──────────────────────────────────────────────────────────────────
+def test_the_jobs_process_stops_when_its_parent_dies():
+    import multiprocessing
+    parent = multiprocessing.get_context("spawn").Process(target=time.sleep, args=(60,))
+    parent.start()
+    stop = threading.Event()
+    jobs_main._watch_parent(stop, parent.sentinel)
+    assert not stop.wait(0.3)
+    parent.kill()
+    assert stop.wait(10)
+    parent.join(5)
+
+
+def test_the_parent_watch_is_armed_before_any_task_starts(movable, monkeypatch):
+    _on(monkeypatch)
+    order = []
+    monkeypatch.setattr(jobs_main, "_die_with_parent", lambda stop: order.append("armed"))
+    monkeypatch.setattr(jobs_main, "_private_tmp", lambda: None)
+    monkeypatch.setattr(js, "MOVABLE", {"demo": ("tests.test_web_jobs_process:_order_starter", "t")})
+    _ORDER[:] = []
+    stop = threading.Event()
+    t = threading.Thread(target=lambda: jobs_main.run(stop))
+    t.start()
+    for _ in range(100):
+        if _ORDER:
+            break
+        time.sleep(0.02)
+    stop.set()
+    t.join(5)
+    assert order == ["armed"] and _ORDER == ["started"]
+    assert js.in_jobs_process is True                         # its readers produce what it took
+
+
+_ORDER: list = []
+
+
+def _order_starter():
+    _ORDER.append("started")
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="PR_SET_PDEATHSIG is Linux's")
+def test_pdeathsig_is_set_on_linux():
+    assert jobs_main._pdeathsig() is True
+
+
+def test_pdeathsig_is_a_no_op_elsewhere():
+    if not sys.platform.startswith("linux"):
+        assert jobs_main._pdeathsig() is False
+
+
+# ── S3: serve_dual's main waits for the child's stop, inside the drain ──────────────────────────────────────────
+class _StubbornProc(_FakeProc):
+    def terminate(self):
+        self.log.append("terminate")                          # ignores SIGTERM
+
+
+def test_finish_kills_a_child_that_outlives_its_stop(monkeypatch):
+    monkeypatch.setattr(serve_dual, "JOBS_STOP_S", 0.3)
+    monkeypatch.setattr(serve_dual, "JOBS_KILL_JOIN_S", 0.05)
+    ctx = _FakeCtx(life_s=None)
+    sup = serve_dual.JobsSupervisor([], ctx=ctx)
+    sup.proc = _StubbornProc(None, ctx.log)
+    sup.proc.start()
+    t0 = time.monotonic()
+    sup.finish(time.monotonic())
+    assert sup.proc.killed and time.monotonic() - t0 < 2.0
+
+
+def test_finish_waits_for_the_supervisor_s_stop_not_zero(monkeypatch):
+    signalled = []
+    ctx = _FakeCtx(life_s=None)
+    sup = serve_dual.JobsSupervisor(signalled, ctx=ctx).start()
+    time.sleep(0.1)
+    signalled.append(time.monotonic())
+    sup.finish(signalled[0])
+    assert not sup._thread.is_alive()                         # joined, not abandoned
+    assert ctx.log == ["start", "terminate"] and not ctx.procs[0].killed
+
+
+def test_finish_after_the_budget_never_waits(monkeypatch):
+    ctx = _FakeCtx(life_s=None)
+    sup = serve_dual.JobsSupervisor([], ctx=ctx)
+    t0 = time.monotonic()
+    sup.finish(time.monotonic() - 100)                        # long past JOBS_STOP_S: the thread never started
+    assert time.monotonic() - t0 < 0.5
+
+
+# ── the readers: what the producer PERSISTS, never a second producer ─────────────────────────────────────────────
+@pytest.fixture
+def board(monkeypatch, tmp_path):
+    from api import flow_summary as fs
+    monkeypatch.setattr(fs, "_BOARD_FILE", str(tmp_path / "board.json"))
+    monkeypatch.setattr(fs, "_BOARD", None)
+    monkeypatch.setattr(fs, "_disk_seen_mtime", 0.0)
+    computed = []
+
+    def _compute():
+        computed.append(1)
+        return (time.time(), "2026-11-30", [{"ticker": "HERE"}])
+    monkeypatch.setattr(fs, "_compute_board", _compute)
+    monkeypatch.setattr(fs, "_kick_background_refresh", lambda: computed.append("kick"))
+    return fs, computed
+
+
+def _write_board(fs, at, ticker):
+    import json
+    with open(fs._BOARD_FILE, "w") as f:
+        json.dump({"at": at, "date": "2026-11-30", "items": [{"ticker": ticker}]}, f)
+
+
+def test_moved_the_board_request_reads_the_producer_s_file(board, monkeypatch):
+    fs, computed = board
+    _on(monkeypatch, "flow_conviction_refresh")
+    monkeypatch.setattr(fs, "_BOARD", (time.time() - 90, "2026-11-30", [{"ticker": "OLD"}]))   # stale in memory
+    _write_board(fs, time.time() - 5, "JOBS")
+    assert fs.get_top_conviction(5)["items"] == [{"ticker": "JOBS"}]
+    assert computed == []                                     # no compute, no background refresh here
+
+
+def test_moved_a_quiet_producer_falls_back_to_computing_here(board, monkeypatch):
+    fs, computed = board
+    _on(monkeypatch, "flow_conviction_refresh")
+    _write_board(fs, time.time() - fs.PRODUCER_STALE_S - 5, "DEAD")
+    fs.get_top_conviction(5)
+    assert computed == ["kick"]                               # served the old board, refreshing here: never a dead tile
+
+
+def test_unmoved_the_board_request_is_unchanged(board, monkeypatch):
+    fs, computed = board
+    monkeypatch.setattr(fs, "_BOARD", (time.time() - 90, "2026-11-30", [{"ticker": "OLD"}]))
+    _write_board(fs, time.time() - 5, "JOBS")
+    assert fs.get_top_conviction(5)["items"] == [{"ticker": "OLD"}] and computed == ["kick"]
+
+
+def _import_flow_summary(env_extra, tmp_path):
+    env = {**os.environ, "DATA_DIR": str(tmp_path), "FLOW_DB_PATH": str(tmp_path / "none.db"),
+           "FLOW_CONVICTION_CACHE_FILE": str(tmp_path / "b.json"), "FLOW_CONVICTION_WARMER": "1"}
+    env.pop(js.ENV_ON, None)
+    env.pop(js.ENV_MOVED, None)
+    env.update(env_extra)
+    code = "import sys; sys.path.insert(0, %r); from api import flow_summary as fs; print(fs._WARMER_STARTED)" % os.getcwd()
+    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, env=env)
+
+
+def test_moved_the_leader_and_followers_do_not_start_the_warmer(tmp_path):
+    out = _import_flow_summary({js.ENV_ON: "1", js.ENV_MOVED: "flow_conviction_refresh"}, tmp_path)
+    assert out.stdout.strip().splitlines()[-1] == "False", out.stderr
+    out = _import_flow_summary({}, tmp_path)
+    assert out.stdout.strip().splitlines()[-1] == "True", out.stderr
+
+
+@pytest.fixture
+def oi_seed(tmp_path, monkeypatch):
+    from api.services.options_analytics import oi_change as oic
+    from api.services.options_analytics import oi_market as oim
+    from api.services.research import options_screener as osc
+    from tests.test_options_oi_change import Seed
+    s = Seed(tmp_path)
+    monkeypatch.setattr(osc, "_store_override", s.store)
+    monkeypatch.setenv("OI_MARKET_PERSIST_DIR", str(tmp_path / "oim"))
+    oic.reset()
+    oim.reset()
+    yield s
+    oic.reset()
+    oim.reset()
+
+
+def test_moved_the_oic_market_request_never_scans_and_serves_the_persisted_lists(oi_seed, monkeypatch):
+    from api.services.options_analytics import oi_market as oim
+    from tests.test_options_oi_market import ready, two_days
+    two_days(oi_seed)
+    built = ready()                                         # the producer's build, persisted
+    oim.reset()                                              # the leader: nothing held
+    _on(monkeypatch, "options_oi_market")
+    monkeypatch.setattr(oim, "build", lambda pair: pytest.fail("the leader scanned a moved task"))
+    out = oim.market_change()
+    assert out["status"] == "ok" and out["rows"] == built["rows"] and oim.builds_started == 0
+    import shutil
+    shutil.rmtree(os.environ["OI_MARKET_PERSIST_DIR"])
+    oim.reset()
+    assert oim.market_change()["status"] == "computing" and oim.builds_started == 0     # waits for the producer
+
+
+def test_moved_the_jobs_process_builds_the_oic_market_lists(oi_seed, monkeypatch):
+    from api.services.options_analytics import oi_market as oim
+    from tests.test_options_oi_market import ready, two_days
+    two_days(oi_seed)
+    _on(monkeypatch, "options_oi_market")
+    monkeypatch.setattr(js, "in_jobs_process", True)
+    assert ready()["status"] == "ok" and oim.builds_started == 1
+
+
+def test_every_movable_starter_s_import_closure_is_clean():
+    mods = sorted({st.split(":")[0] for st, _ in js.MOVABLE.values()})
+    code = ("import sys; sys.path.insert(0, %r); import api.jobs_main; " % os.getcwd()
+            + "".join("import %s; " % m for m in mods)
+            + "import api.services.research.options_screener; "
+            "bad = [m for m in ('api.main', 'api.massive_stream', 'api.services.bar_stream', "
+            "'api.services.realtime_stream', 'api.services.ingest_runtime', 'api.services.live_chain_stream') "
+            "if m in sys.modules]; print(bad)")
+    env = {**os.environ, "FLOW_CONVICTION_WARMER": "0"}
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=180, env=env)
+    assert out.stdout.strip().splitlines()[-1] == "[]", (out.stdout, out.stderr)
+
+
+# ── the budget: the jobs interpreter is charged against the container while it runs ─────────────────────────────
+def test_the_memory_ceiling_counts_the_jobs_process(movable, monkeypatch):
+    from api.services import web_roles
+    monkeypatch.setattr(web_roles, "_mem_limit_cache", [32 << 30])
+    monkeypatch.setattr(web_roles, "LEADER_RESERVE_MB", 26624)
+    monkeypatch.setattr(web_roles, "FOLLOWER_BUDGET_MB", 2048)
+    monkeypatch.setattr(web_roles, "JOBS_BUDGET_MB", 1024)
+    assert web_roles.memory_ceiling() == 4                  # dark: unchanged
+    _on(monkeypatch)
+    assert web_roles.jobs_budget_mb() == 1024
+    assert web_roles.memory_ceiling() == 3                  # 1 + (32768 - 26624 - 1024) // 2048
+
+
+# ══ review of #3484: G2 (one board, several writers), G1 (the OIC list never stays `computing`), followers ══════════
+def test_each_board_writer_has_its_own_temp_name(board, monkeypatch):
+    fs, _ = board
+    seen = []
+    real_replace = os.replace
+
+    def _spy(src, dst):
+        seen.append(src)
+        return real_replace(src, dst)
+    monkeypatch.setattr(fs.os, "replace", _spy)
+    fs._persist_board((time.time(), "2026-11-30", [{"ticker": "A"}]))
+    assert seen == [f"{fs._BOARD_FILE}.tmp-{os.getpid()}"]
+    assert fs._load_board_from_disk()[2] == [{"ticker": "A"}]
+
+
+def test_a_failed_board_write_leaves_no_temp_file_and_the_old_board(board, monkeypatch):
+    fs, _ = board
+    _write_board(fs, 123.0, "OLD")
+    monkeypatch.setattr(fs.json, "dump", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    fs._persist_board((time.time(), "2026-11-30", [{"ticker": "NEW"}]))
+    assert not os.path.exists(f"{fs._BOARD_FILE}.tmp-{os.getpid()}")
+    assert fs._load_board_from_disk()[2] == [{"ticker": "OLD"}]
+
+
+def test_a_torn_board_file_reads_as_none_never_raises(board):
+    fs, computed = board
+    with open(fs._BOARD_FILE, "w") as f:
+        f.write('{"at": 1700000000, "date": "2026-11-30", "items": [{"tick')
+    assert fs._load_board_from_disk() is None
+    assert fs._disk_board_if_newer(None) is None
+
+
+def test_moved_a_follower_serves_its_stale_board_and_never_computes(board, monkeypatch):
+    fs, computed = board
+    _on(monkeypatch, "flow_conviction_refresh")
+    monkeypatch.setattr(fs, "_is_follower", lambda: True)
+    _write_board(fs, time.time() - fs.PRODUCER_STALE_S - 5, "DEAD")
+    assert fs.get_top_conviction(5)["items"] == [{"ticker": "DEAD"}]
+    assert computed == []                                     # only the leader falls back
+
+
+def _oi_moved_leader(monkeypatch):
+    from api.services.options_analytics import oi_market as oim
+    _on(monkeypatch, "options_oi_market")
+    monkeypatch.setattr(js, "in_jobs_process", False)
+    return oim
+
+
+def _pair_ready():
+    from api.services.options_analytics import oi_change as oic
+    oic.oi_change("AAA", wait_s=10)                           # the per-stock pair, held
+
+
+def _wait_built(oim):
+    for _ in range(200):
+        out = oim.market_change()
+        if out["status"] != "computing":
+            return out
+        time.sleep(0.02)
+    raise AssertionError("never built")
+
+
+def test_g1_a_producer_that_never_persists_is_taken_over_after_the_grace(oi_seed, monkeypatch):
+    from tests.test_options_oi_market import two_days
+    two_days(oi_seed)
+    _pair_ready()
+    oim = _oi_moved_leader(monkeypatch)
+    clock = [1000.0]
+    monkeypatch.setattr(oim.time, "monotonic", lambda: clock[0])
+    assert oim.market_change()["status"] == "computing" and oim.builds_started == 0     # the pair appears
+    clock[0] += oim.PRODUCER_GRACE_S - 1
+    assert oim.market_change()["status"] == "computing" and oim.builds_started == 0     # still within the grace
+    clock[0] += 1
+    oim.market_change()
+    assert oim.builds_started == 1                                                      # the leader builds it
+    assert _wait_built(oim)["status"] == "ok"
+    oim.market_change()
+    assert oim.builds_started == 1                                                      # single-flight, once
+
+
+def test_g1_a_jobs_side_failure_marker_ends_the_wait_at_once(oi_seed, monkeypatch):
+    from tests.test_options_oi_market import two_days
+    two_days(oi_seed)
+    _pair_ready()
+    oim = _oi_moved_leader(monkeypatch)
+    from api.services.options_analytics import oi_change as oic
+    pair = oic._pair(None, 0.0)
+    oim._mark_jobs_failure(oim._key(pair), "RuntimeError")
+    oim.market_change()
+    assert oim.builds_started == 1
+    assert _wait_built(oim)["status"] == "ok"
+
+
+def test_g1_a_marker_for_another_pair_changes_nothing(oi_seed, monkeypatch):
+    from tests.test_options_oi_market import two_days
+    two_days(oi_seed)
+    _pair_ready()
+    oim = _oi_moved_leader(monkeypatch)
+    oim._mark_jobs_failure(("1999-01-04", "1998-12-31"), "RuntimeError")
+    assert oim.market_change()["status"] == "computing" and oim.builds_started == 0
+
+
+def test_g1_the_jobs_process_marks_a_failed_build_and_clears_it_on_success(oi_seed, monkeypatch):
+    from tests.test_options_oi_market import two_days
+    from api.services.options_analytics import oi_change as oic
+    from api.services.options_analytics import oi_market as oim
+    two_days(oi_seed)
+    _pair_ready()
+    _on(monkeypatch, "options_oi_market")
+    monkeypatch.setattr(js, "in_jobs_process", True)
+    pair = oic._pair(None, 0.0)
+    real_build = oim.build
+    monkeypatch.setattr(oim, "build", lambda p: (_ for _ in ()).throw(RuntimeError("scan failed")))
+    oim._build_bg(pair)
+    assert oim._jobs_failed(oim._key(pair))
+    monkeypatch.setattr(oim, "build", real_build)
+    oim._build_bg(pair)
+    assert not oim._jobs_failed(oim._key(pair)) and not os.path.exists(oim._failure_marker())
+
+
+def test_g1_a_torn_failure_marker_is_not_a_failure(oi_seed, monkeypatch):
+    from api.services.options_analytics import oi_market as oim
+    p = oim._failure_marker()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f:
+        f.write('{"session": "2026-11-3')
+    assert oim._jobs_failed(("2026-11-30", "2026-11-27")) is False
+
+
+def test_g1_the_grace_outlasts_the_producer_s_own_cadence():
+    from api.services.options_analytics import oi_change as oic
+    from api.services.options_analytics import oi_market as oim
+    assert oim.PRODUCER_GRACE_S > max(oim.JOBS_FIRST_S + oim.JOBS_LOOP_S, oic.RECHECK_S)

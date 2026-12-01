@@ -101,13 +101,18 @@ _REAL_GS_BUILD = GS.build
 def _hold_groups(mp, positioning=None):
     reads = []
 
-    def build():
+    # `_run_build` passes its own keywords to `build` (2026-11-30, #3523: `capture=` for the point-in-time record);
+    # they are forwarded, so the stand-in follows the service's call however it grows.
+    def build(**kw):
         return _REAL_GS_BUILD(EVENING, read_closes=lambda s: reads.append(s) or {"status": "ok", "closes": PRICES[s]},
                               read_artifact=None, symbols=list(PRICES), groups=MAP, pause=lambda s: None, yield_s=0.0,
                               fund_on=False, positioning=positioning or (lambda sg: GP.build(
                                   sg, short_reader=lambda: T_GP.SHORT, insider_reader=lambda: T_GP.INSIDER,
-                                  nport_reader=lambda syms: T_GP.NPORT)))
+                                  nport_reader=lambda syms: T_GP.NPORT)), **kw)
     mp.setattr(GS, "build", build)
+    # No real store (this file's rule): the evening's point-in-time record (`universe_pit`) is not what these tests
+    # read, and its volume leg reads stores of its own, so the hold path's recorder is stood in, clearing as it does.
+    mp.setattr(GS, "_record_point_in_time", lambda answer, capture: capture.clear())
     GS._run_build(threading.Event())                                    # the service's own hold path, on this thread
     assert GS.held_answer()[1] == "held"
     return reads

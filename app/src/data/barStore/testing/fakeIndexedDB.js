@@ -4,12 +4,25 @@
 // timers, so suites with fake timers still progress), values are structured-cloned on put
 // and get like the real thing. Never imported by product code.
 
+// A key range (IDBKeyRange.bound): the fake's own, installed as `globalThis.IDBKeyRange` when the engine has none.
+export const FakeKeyRange = {
+  bound(lower, upper, lowerOpen = false, upperOpen = false) {
+    return { lower, upper, lowerOpen, upperOpen, includes(k) { return (lowerOpen ? k > lower : k >= lower) && (upperOpen ? k < upper : k <= upper) } }
+  },
+  lowerBound(lower, open = false) { return { lower, lowerOpen: open, includes(k) { return open ? k > lower : k >= lower } } },
+}
+const isRange = (k) => !!k && typeof k === 'object' && typeof k.includes === 'function'
 const clone = (v) => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)))
 const later = (fn) => Promise.resolve().then(fn)
 
 export function createFakeIndexedDB() {
   const dbs = new Map()   // name → { version, stores: Map<name, {keyPath, rows: Map}> }
   let puts = 0
+  let gets = 0
+  let rowsRead = 0
+  const readLog = []
+  const putLog = []
+  const txLog = []   // every readwrite transaction: the keys it put, in order
 
   function makeDb(rec) {
     const db = {
@@ -18,29 +31,57 @@ export function createFakeIndexedDB() {
       deleteObjectStore(n) { rec.stores.delete(n) },
       close() {},
       onversionchange: null,
-      transaction(name) {
+      transaction(name, mode = 'readonly') {
         const st = rec.stores.get(name)
         if (!st) throw new Error(`no store ${name}`)
         let pending = 0
         let finished = false
         const tx = { oncomplete: null, onerror: null, onabort: null }
-        const settle = () => { if (pending === 0 && !finished) { finished = true; later(() => tx.oncomplete?.()) } }
+        // readwrite transactions on the store run one after another, as the real engine schedules them: a readwrite
+        // transaction's requests wait until the one created before it has completed
+        let gate = null
+        let release = () => {}
+        const txRec = mode === 'readwrite' ? { puts: [] } : null
+        if (txRec) txLog.push(txRec)
+        if (mode === 'readwrite') {
+          gate = rec.rwTail || null
+          rec.rwTail = new Promise((r) => { release = r })
+        }
+        let open = !gate
+        const opening = gate ? gate.then(() => { open = true }) : null
+        const settle = () => { if (pending === 0 && !finished) { finished = true; release(); later(() => tx.oncomplete?.()) } }
         const request = (fn) => {
           const req = { result: undefined, onsuccess: null, onerror: null }
           pending++
-          later(() => {
+          const run = () => {
             req.result = fn()
             try { req.onsuccess?.({ target: req }) } finally { pending--; settle() }
-          })
+          }
+          if (opening && !open) opening.then(() => later(run)); else later(run)
           return req
         }
         tx.objectStore = () => ({
-          get: (k) => request(() => (st.rows.has(k) ? clone(st.rows.get(k)) : undefined)),
-          put: (v) => request(() => { puts++; st.rows.set(v[st.keyPath], clone(v)); return v[st.keyPath] }),
-          delete: (k) => request(() => { st.rows.delete(k) }),
-          getAllKeys: () => request(() => [...st.rows.keys()]),
+          get: (k) => request(() => {
+            gets++
+            if (!st.rows.has(k)) return undefined
+            const v = clone(st.rows.get(k))
+            const n = Array.isArray(v?.bars) ? v.bars.length : 0
+            rowsRead += n
+            readLog.push({ key: k, rows: n })
+            return v
+          }),
+          put: (v) => request(() => { puts++; putLog.push(v[st.keyPath]); if (txRec) txRec.puts.push(v[st.keyPath]); st.rows.set(v[st.keyPath], clone(v)); return v[st.keyPath] }),
+          delete: (k) => request(() => {
+            if (isRange(k)) { for (const key of [...st.rows.keys()]) if (k.includes(key)) st.rows.delete(key) } else st.rows.delete(k)
+          }),
+          getAllKeys: (range, count) => request(() => {
+            let keys = [...st.rows.keys()].sort()
+            if (isRange(range)) keys = keys.filter((x) => range.includes(x))
+            return count ? keys.slice(0, count) : keys
+          }),
         })
-        later(settle)
+        if (opening) opening.then(() => later(settle))
+        else later(settle)
         return tx
       },
     }
@@ -64,7 +105,29 @@ export function createFakeIndexedDB() {
     /** Test helpers. */
     _rows(name = 'uct_bars_v1', store = 'bars') { return dbs.get(name)?.stores.get(store)?.rows ?? new Map() },
     _clear() { for (const rec of dbs.values()) for (const st of rec.stores.values()) st.rows.clear() },
+    /** The store's LOGICAL records: a layout 2 manifest with its chunks' rows assembled as `bars` (chunk records left
+     *  out), every other record as it is. What a reader sees, whatever the layout. */
+    _records(name = 'uct_bars_v1', store = 'bars') {
+      const rows = dbs.get(name)?.stores.get(store)?.rows ?? new Map()
+      const out = new Map()
+      for (const [k, v] of rows) {
+        if (/#\d+(\.[0-9a-z]+)?$/.test(String(k))) continue
+        if (v && v.layout === 2 && Array.isArray(v.chunks) && !Array.isArray(v.bars)) {
+          const bars = [].concat(...v.chunks.map((c) => rows.get(`${k}#${String(c.id).padStart(9, '0')}${c.g ? `.${c.g}` : ''}`)?.bars || []))
+          out.set(k, { ...v, bars })
+        } else out.set(k, v)
+      }
+      return out
+    },
     _puts() { return puts },
+    /** Every readwrite transaction so far, with the keys each put (in order). */
+    _txLog() { return txLog },
+    /** Records put so far, not counting layout 2 chunk records (`<key>#<id>`): one per write of a series. */
+    _recordPuts() { return putLog.filter((k) => !/#\d+(\.[0-9a-z]+)?$/.test(String(k))).length },
+    _gets() { return gets },
+    /** Bar rows deserialized by every `get` so far (a record's `bars` length), and the per-get log. */
+    _rowsRead() { return rowsRead },
+    _readLog() { return readLog },
   }
   return api
 }
@@ -73,5 +136,6 @@ export function createFakeIndexedDB() {
 export function installFakeIndexedDB() {
   const fake = createFakeIndexedDB()
   globalThis.indexedDB = fake
+  if (typeof globalThis.IDBKeyRange === 'undefined') globalThis.IDBKeyRange = FakeKeyRange
   return fake
 }

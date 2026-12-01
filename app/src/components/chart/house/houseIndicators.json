@@ -3368,7 +3368,7 @@
           },
           "then": {
            "t": "lit",
-           "s": "\u00e2\u20ac\u201d"
+           "s": "\u2014"
           },
           "else": {
            "t": "cat",
@@ -3463,7 +3463,7 @@
           },
           "then": {
            "t": "lit",
-           "s": "\u00e2\u20ac\u201d"
+           "s": "\u2014"
           },
           "else": {
            "t": "cat",
@@ -8764,6 +8764,3299 @@
      }
     ]
    }
+  },
+  {
+   "slug": "eps_sales_growth_4q",
+   "starter": "L20",
+   "name": "EPS and Sales Growth (4Q)",
+   "summary": "EPS and sales growth for each of the last four quarters, each against the same quarter a year earlier, in a small table.",
+   "definition": {
+    "schemaVersion": 1,
+    "id": "house_eps_sales_growth_4q",
+    "version": 1,
+    "objects": {
+     "programVersion": 1,
+     "regs": [
+      {
+       "id": "r0",
+       "family": "table"
+      }
+     ],
+     "colls": [],
+     "ops": [
+      {
+       "k": "create",
+       "family": "table",
+       "site": "s1",
+       "into": "r0",
+       "when": null,
+       "once": true,
+       "props": {
+        "position": {
+         "v": "const",
+         "value": "top_right"
+        },
+        "columns": {
+         "v": "const",
+         "value": 3
+        },
+        "rows": {
+         "v": "const",
+         "value": 5
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 0
+       },
+       "row": {
+        "v": "const",
+        "value": 0
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "lit",
+          "s": "Quarter"
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 1
+       },
+       "row": {
+        "v": "const",
+        "value": 0
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "lit",
+          "s": "EPS growth"
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 2
+       },
+       "row": {
+        "v": "const",
+        "value": 0
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "lit",
+          "s": "Sales growth"
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 0
+       },
+       "row": {
+        "v": "const",
+        "value": 1
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "lit",
+          "s": "Latest quarter"
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 1
+       },
+       "row": {
+        "v": "const",
+        "value": 1
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "if",
+          "cond": {
+           "v": "tree",
+           "tree": 1
+          },
+          "then": {
+           "t": "lit",
+           "s": "\u2014"
+          },
+          "else": {
+           "t": "cat",
+           "args": [
+            {
+             "t": "num",
+             "tree": 0,
+             "fmt": "0.0"
+            },
+            {
+             "t": "lit",
+             "s": "%"
+            }
+           ]
+          }
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 2
+       },
+       "row": {
+        "v": "const",
+        "value": 1
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "if",
+          "cond": {
+           "v": "tree",
+           "tree": 3
+          },
+          "then": {
+           "t": "lit",
+           "s": "\u2014"
+          },
+          "else": {
+           "t": "cat",
+           "args": [
+            {
+             "t": "num",
+             "tree": 2,
+             "fmt": "0.0"
+            },
+            {
+             "t": "lit",
+             "s": "%"
+            }
+           ]
+          }
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 0
+       },
+       "row": {
+        "v": "const",
+        "value": 2
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "lit",
+          "s": "1 quarter before"
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 1
+       },
+       "row": {
+        "v": "const",
+        "value": 2
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "if",
+          "cond": {
+           "v": "tree",
+           "tree": 5
+          },
+          "then": {
+           "t": "lit",
+           "s": "\u2014"
+          },
+          "else": {
+           "t": "cat",
+           "args": [
+            {
+             "t": "num",
+             "tree": 4,
+             "fmt": "0.0"
+            },
+            {
+             "t": "lit",
+             "s": "%"
+            }
+           ]
+          }
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 2
+       },
+       "row": {
+        "v": "const",
+        "value": 2
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "if",
+          "cond": {
+           "v": "tree",
+           "tree": 7
+          },
+          "then": {
+           "t": "lit",
+           "s": "\u2014"
+          },
+          "else": {
+           "t": "cat",
+           "args": [
+            {
+             "t": "num",
+             "tree": 6,
+             "fmt": "0.0"
+            },
+            {
+             "t": "lit",
+             "s": "%"
+            }
+           ]
+          }
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 0
+       },
+       "row": {
+        "v": "const",
+        "value": 3
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "lit",
+          "s": "2 quarters before"
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 1
+       },
+       "row": {
+        "v": "const",
+        "value": 3
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "if",
+          "cond": {
+           "v": "tree",
+           "tree": 9
+          },
+          "then": {
+           "t": "lit",
+           "s": "\u2014"
+          },
+          "else": {
+           "t": "cat",
+           "args": [
+            {
+             "t": "num",
+             "tree": 8,
+             "fmt": "0.0"
+            },
+            {
+             "t": "lit",
+             "s": "%"
+            }
+           ]
+          }
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 2
+       },
+       "row": {
+        "v": "const",
+        "value": 3
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "if",
+          "cond": {
+           "v": "tree",
+           "tree": 11
+          },
+          "then": {
+           "t": "lit",
+           "s": "\u2014"
+          },
+          "else": {
+           "t": "cat",
+           "args": [
+            {
+             "t": "num",
+             "tree": 10,
+             "fmt": "0.0"
+            },
+            {
+             "t": "lit",
+             "s": "%"
+            }
+           ]
+          }
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 0
+       },
+       "row": {
+        "v": "const",
+        "value": 4
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "lit",
+          "s": "3 quarters before"
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 1
+       },
+       "row": {
+        "v": "const",
+        "value": 4
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "if",
+          "cond": {
+           "v": "tree",
+           "tree": 13
+          },
+          "then": {
+           "t": "lit",
+           "s": "\u2014"
+          },
+          "else": {
+           "t": "cat",
+           "args": [
+            {
+             "t": "num",
+             "tree": 12,
+             "fmt": "0.0"
+            },
+            {
+             "t": "lit",
+             "s": "%"
+            }
+           ]
+          }
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      },
+      {
+       "k": "cell",
+       "target": {
+        "r": "reg",
+        "id": "r0"
+       },
+       "col": {
+        "v": "const",
+        "value": 2
+       },
+       "row": {
+        "v": "const",
+        "value": 4
+       },
+       "when": null,
+       "lastBarOnly": true,
+       "props": {
+        "text": {
+         "v": "text",
+         "node": {
+          "t": "if",
+          "cond": {
+           "v": "tree",
+           "tree": 15
+          },
+          "then": {
+           "t": "lit",
+           "s": "\u2014"
+          },
+          "else": {
+           "t": "cat",
+           "args": [
+            {
+             "t": "num",
+             "tree": 14,
+             "fmt": "0.0"
+            },
+            {
+             "t": "lit",
+             "s": "%"
+            }
+           ]
+          }
+         }
+        },
+        "text_color": {
+         "v": "color",
+         "node": {
+          "c": "lit",
+          "hex": "chart.fg_color"
+         }
+        },
+        "text_size": {
+         "v": "const",
+         "value": "small"
+        }
+       }
+      }
+     ],
+     "trees": [
+      {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FED-QB4",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FED-Q0",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FED-QB4",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "call",
+       "name": "na",
+       "args": [
+        {
+         "type": "op",
+         "name": "?:",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "sym",
+             "value": "EV-FED-QB4",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "op",
+             "name": "-",
+             "args": [
+              {
+               "type": "op",
+               "name": "/",
+               "args": [
+                {
+                 "type": "sym",
+                 "value": "EV-FED-Q0",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                },
+                {
+                 "type": "sym",
+                 "value": "EV-FED-QB4",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 1
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 100
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "/",
+           "args": [
+            {
+             "type": "num",
+             "value": 0
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FRV-QB4",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FRV-Q0",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FRV-QB4",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "call",
+       "name": "na",
+       "args": [
+        {
+         "type": "op",
+         "name": "?:",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "sym",
+             "value": "EV-FRV-QB4",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "op",
+             "name": "-",
+             "args": [
+              {
+               "type": "op",
+               "name": "/",
+               "args": [
+                {
+                 "type": "sym",
+                 "value": "EV-FRV-Q0",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                },
+                {
+                 "type": "sym",
+                 "value": "EV-FRV-QB4",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 1
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 100
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "/",
+           "args": [
+            {
+             "type": "num",
+             "value": 0
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FED-QB5",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FED-QB1",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FED-QB5",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "call",
+       "name": "na",
+       "args": [
+        {
+         "type": "op",
+         "name": "?:",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "sym",
+             "value": "EV-FED-QB5",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "op",
+             "name": "-",
+             "args": [
+              {
+               "type": "op",
+               "name": "/",
+               "args": [
+                {
+                 "type": "sym",
+                 "value": "EV-FED-QB1",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                },
+                {
+                 "type": "sym",
+                 "value": "EV-FED-QB5",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 1
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 100
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "/",
+           "args": [
+            {
+             "type": "num",
+             "value": 0
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FRV-QB5",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FRV-QB1",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FRV-QB5",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "call",
+       "name": "na",
+       "args": [
+        {
+         "type": "op",
+         "name": "?:",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "sym",
+             "value": "EV-FRV-QB5",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "op",
+             "name": "-",
+             "args": [
+              {
+               "type": "op",
+               "name": "/",
+               "args": [
+                {
+                 "type": "sym",
+                 "value": "EV-FRV-QB1",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                },
+                {
+                 "type": "sym",
+                 "value": "EV-FRV-QB5",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 1
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 100
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "/",
+           "args": [
+            {
+             "type": "num",
+             "value": 0
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FED-QB6",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FED-QB2",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FED-QB6",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "call",
+       "name": "na",
+       "args": [
+        {
+         "type": "op",
+         "name": "?:",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "sym",
+             "value": "EV-FED-QB6",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "op",
+             "name": "-",
+             "args": [
+              {
+               "type": "op",
+               "name": "/",
+               "args": [
+                {
+                 "type": "sym",
+                 "value": "EV-FED-QB2",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                },
+                {
+                 "type": "sym",
+                 "value": "EV-FED-QB6",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 1
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 100
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "/",
+           "args": [
+            {
+             "type": "num",
+             "value": 0
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FRV-QB6",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FRV-QB2",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FRV-QB6",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "call",
+       "name": "na",
+       "args": [
+        {
+         "type": "op",
+         "name": "?:",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "sym",
+             "value": "EV-FRV-QB6",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "op",
+             "name": "-",
+             "args": [
+              {
+               "type": "op",
+               "name": "/",
+               "args": [
+                {
+                 "type": "sym",
+                 "value": "EV-FRV-QB2",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                },
+                {
+                 "type": "sym",
+                 "value": "EV-FRV-QB6",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 1
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 100
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "/",
+           "args": [
+            {
+             "type": "num",
+             "value": 0
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FED-QB7",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FED-QB3",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FED-QB7",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "call",
+       "name": "na",
+       "args": [
+        {
+         "type": "op",
+         "name": "?:",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "sym",
+             "value": "EV-FED-QB7",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "op",
+             "name": "-",
+             "args": [
+              {
+               "type": "op",
+               "name": "/",
+               "args": [
+                {
+                 "type": "sym",
+                 "value": "EV-FED-QB3",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                },
+                {
+                 "type": "sym",
+                 "value": "EV-FED-QB7",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 1
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 100
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "/",
+           "args": [
+            {
+             "type": "num",
+             "value": 0
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FRV-QB7",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FRV-QB3",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FRV-QB7",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "call",
+       "name": "na",
+       "args": [
+        {
+         "type": "op",
+         "name": "?:",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "sym",
+             "value": "EV-FRV-QB7",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "op",
+             "name": "-",
+             "args": [
+              {
+               "type": "op",
+               "name": "/",
+               "args": [
+                {
+                 "type": "sym",
+                 "value": "EV-FRV-QB3",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                },
+                {
+                 "type": "sym",
+                 "value": "EV-FRV-QB7",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 1
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 100
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "/",
+           "args": [
+            {
+             "type": "num",
+             "value": 0
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "compute": {
+     "kind": "ast",
+     "fn": "sha256:9c6fecb3eead6ed66649603267cf56aa1693f55ed2f3781b2a7546bc2346ef3c",
+     "rev": 1,
+     "ast": {
+      "type": "op",
+      "name": "?:",
+      "args": [
+       {
+        "type": "op",
+        "name": ">",
+        "args": [
+         {
+          "type": "sym",
+          "value": "EV-FED-QB4",
+          "args": [
+           {
+            "type": "series",
+            "name": "close"
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 0
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "*",
+        "args": [
+         {
+          "type": "op",
+          "name": "-",
+          "args": [
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "sym",
+              "value": "EV-FED-Q0",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               }
+              ]
+             },
+             {
+              "type": "sym",
+              "value": "EV-FED-QB4",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 1
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 100
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "num",
+          "value": 0
+         },
+         {
+          "type": "num",
+          "value": 0
+         }
+        ]
+       }
+      ]
+     },
+     "source": "sym('EV-FED-QB4', close) > 0 ? (sym('EV-FED-Q0', close) / sym('EV-FED-QB4', close) - 1) * 100 : 0 / 0",
+     "trees": {
+      "epsLatest": {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FED-QB4",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FED-Q0",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FED-QB4",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      "epsPrior": {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FED-QB5",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FED-QB1",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FED-QB5",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      "epsTwoBack": {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FED-QB6",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FED-QB2",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FED-QB6",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      "epsThreeBack": {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FED-QB7",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FED-QB3",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FED-QB7",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      "salesLatest": {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FRV-QB4",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FRV-Q0",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FRV-QB4",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      "salesPrior": {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FRV-QB5",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FRV-QB1",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FRV-QB5",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      "salesTwoBack": {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FRV-QB6",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FRV-QB2",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FRV-QB6",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      },
+      "salesThreeBack": {
+       "type": "op",
+       "name": "?:",
+       "args": [
+        {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FRV-QB7",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "*",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "op",
+             "name": "/",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FRV-QB3",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "sym",
+               "value": "EV-FRV-QB7",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 100
+          }
+         ]
+        },
+        {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "num",
+           "value": 0
+          },
+          {
+           "type": "num",
+           "value": 0
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "treesHash": "sha256:4fcf7dc0a48d33b6b7549be5fa18da87f6d4b58b8ac5d9046cef312df64bf171",
+     "scanPlot": "epsLatest",
+     "sources": {
+      "epsLatest": "sym('EV-FED-QB4', close) > 0 ? (sym('EV-FED-Q0', close) / sym('EV-FED-QB4', close) - 1) * 100 : 0 / 0",
+      "epsPrior": "sym('EV-FED-QB5', close) > 0 ? (sym('EV-FED-QB1', close) / sym('EV-FED-QB5', close) - 1) * 100 : 0 / 0",
+      "epsTwoBack": "sym('EV-FED-QB6', close) > 0 ? (sym('EV-FED-QB2', close) / sym('EV-FED-QB6', close) - 1) * 100 : 0 / 0",
+      "epsThreeBack": "sym('EV-FED-QB7', close) > 0 ? (sym('EV-FED-QB3', close) / sym('EV-FED-QB7', close) - 1) * 100 : 0 / 0",
+      "salesLatest": "sym('EV-FRV-QB4', close) > 0 ? (sym('EV-FRV-Q0', close) / sym('EV-FRV-QB4', close) - 1) * 100 : 0 / 0",
+      "salesPrior": "sym('EV-FRV-QB5', close) > 0 ? (sym('EV-FRV-QB1', close) / sym('EV-FRV-QB5', close) - 1) * 100 : 0 / 0",
+      "salesTwoBack": "sym('EV-FRV-QB6', close) > 0 ? (sym('EV-FRV-QB2', close) / sym('EV-FRV-QB6', close) - 1) * 100 : 0 / 0",
+      "salesThreeBack": "sym('EV-FRV-QB7', close) > 0 ? (sym('EV-FRV-QB3', close) / sym('EV-FRV-QB7', close) - 1) * 100 : 0 / 0"
+     }
+    },
+    "meta": {
+     "name": "EPS and Sales Growth (4Q)",
+     "shortName": "EPS Growth",
+     "category": "Custom",
+     "description": "((((the latest quarterly diluted earnings per share (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))) divided by (the quarterly diluted earnings per share a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release)))) minus 1) times 100) when (1 when (the quarterly diluted earnings per share a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))) is greater than 0 and 0 otherwise) is not zero, no value when it is zero, and nothing while it is unknown",
+     "tags": [
+      "custom"
+     ],
+     "tier": "premium",
+     "repaint": "non-repainting",
+     "freshness": "live",
+     "formulaDataReads": [
+      "EV-FED-Q0",
+      "EV-FED-QB1",
+      "EV-FED-QB2",
+      "EV-FED-QB3",
+      "EV-FED-QB4",
+      "EV-FED-QB5",
+      "EV-FED-QB6",
+      "EV-FED-QB7",
+      "EV-FRV-Q0",
+      "EV-FRV-QB1",
+      "EV-FRV-QB2",
+      "EV-FRV-QB3",
+      "EV-FRV-QB4",
+      "EV-FRV-QB5",
+      "EV-FRV-QB6",
+      "EV-FRV-QB7"
+     ]
+    },
+    "placement": {
+     "target": "price"
+    },
+    "inputs": [
+     {
+      "key": "color",
+      "type": "color",
+      "label": "Color",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "lineWidth",
+      "type": "int",
+      "label": "Line width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "epsPriorColor",
+      "type": "color",
+      "label": "1 quarter before colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "epsPriorWidth",
+      "type": "int",
+      "label": "1 quarter before width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "epsTwoBackColor",
+      "type": "color",
+      "label": "2 quarters before colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "epsTwoBackWidth",
+      "type": "int",
+      "label": "2 quarters before width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "epsThreeBackColor",
+      "type": "color",
+      "label": "3 quarters before colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "epsThreeBackWidth",
+      "type": "int",
+      "label": "3 quarters before width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "salesLatestColor",
+      "type": "color",
+      "label": "Latest quarter colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "salesLatestWidth",
+      "type": "int",
+      "label": "Latest quarter width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "salesPriorColor",
+      "type": "color",
+      "label": "1 quarter before colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "salesPriorWidth",
+      "type": "int",
+      "label": "1 quarter before width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "salesTwoBackColor",
+      "type": "color",
+      "label": "2 quarters before colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "salesTwoBackWidth",
+      "type": "int",
+      "label": "2 quarters before width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "salesThreeBackColor",
+      "type": "color",
+      "label": "3 quarters before colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "salesThreeBackWidth",
+      "type": "int",
+      "label": "3 quarters before width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     }
+    ],
+    "plots": [
+     {
+      "key": "epsLatest",
+      "label": "Latest quarter",
+      "style": "line",
+      "color": "$color",
+      "width": "$lineWidth",
+      "role": "primary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true
+     },
+     {
+      "key": "epsPrior",
+      "label": "1 quarter before",
+      "style": "line",
+      "color": "$epsPriorColor",
+      "width": "$epsPriorWidth",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true
+     },
+     {
+      "key": "epsTwoBack",
+      "label": "2 quarters before",
+      "style": "line",
+      "color": "$epsTwoBackColor",
+      "width": "$epsTwoBackWidth",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true
+     },
+     {
+      "key": "epsThreeBack",
+      "label": "3 quarters before",
+      "style": "line",
+      "color": "$epsThreeBackColor",
+      "width": "$epsThreeBackWidth",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true
+     },
+     {
+      "key": "salesLatest",
+      "label": "Latest quarter",
+      "style": "line",
+      "color": "$salesLatestColor",
+      "width": "$salesLatestWidth",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true
+     },
+     {
+      "key": "salesPrior",
+      "label": "1 quarter before",
+      "style": "line",
+      "color": "$salesPriorColor",
+      "width": "$salesPriorWidth",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true
+     },
+     {
+      "key": "salesTwoBack",
+      "label": "2 quarters before",
+      "style": "line",
+      "color": "$salesTwoBackColor",
+      "width": "$salesTwoBackWidth",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true
+     },
+     {
+      "key": "salesThreeBack",
+      "label": "3 quarters before",
+      "style": "line",
+      "color": "$salesThreeBackColor",
+      "width": "$salesThreeBackWidth",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true
+     }
+    ]
+   }
+  },
+  {
+   "slug": "flat_base_box",
+   "starter": "L14",
+   "name": "Flat Base Box (5 to 30 Weeks)",
+   "summary": "A box around the longest 5 to 30 week stretch whose high stays under 15% above its low, with the pivot line at its top.",
+   "definition": {
+    "schemaVersion": 1,
+    "id": "house_flat_base_box",
+    "version": 1,
+    "compute": {
+     "kind": "script",
+     "fn": "script:house_flat_base_box",
+     "rev": 1,
+     "source": "indicator({\n  name: 'Flat Base Box (5 to 30 Weeks)',\n  pane: 'price',\n  inputs: {},\n  data: [],\n  outputs: {\n    pivot: { type: 'value', label: 'Pivot (top of the base)' },\n    baseLow: { type: 'value', label: 'Bottom of the base' },\n    baseBars: { type: 'value', label: 'Sessions in the base' },\n  },\n  compute(bar) {\n    // A flat base: the LONGEST run of 5 to 30 weeks (25 to 150 daily sessions, 5 sessions a week) ending on this bar\n    // whose highest high is less than 15% above its lowest low. Daily charts only: on any other chart no base is drawn,\n    // and a note in the top right says so.\n    const MIN = 25\n    const MAX = 150\n    const st = bar.state\n    const day = 86400000\n    if (bar.isFirst) { st.gap = Infinity; st.n = 0; st.inBase = false }\n    bar.set('t', bar.time)\n    const prev = bar.past('t', 1)\n    if (prev !== null) st.gap = Math.min(st.gap, bar.time - prev)\n    const daily = !!bar.session && bar.session.minute === null && st.gap <= day * 1.5\n    if (bar.isLast && !daily) bar.table('note', 'top_right', [['Flat Base Box: daily charts only']])\n    if (!daily) return { pivot: null, baseLow: null, baseBars: null }\n    // the window grows back from this bar; its range only widens, so the first bar that breaks it ends the search\n    let hh = bar.high\n    let ll = bar.low\n    let len = 0\n    let top = null\n    let bottom = null\n    if (hh < ll * 1.15) {\n      for (let k = 1; k < MAX; k++) {\n        const h = bar.past('high', k)\n        const l = bar.past('low', k)\n        if (h === null || l === null) break\n        const nh = Math.max(hh, h)\n        const nl = Math.min(ll, l)\n        if (!(nh < nl * 1.15)) break\n        hh = nh\n        ll = nl\n        if (k + 1 >= MIN) { len = k + 1; top = hh; bottom = ll }\n      }\n    }\n    if (len === 0) {\n      st.inBase = false\n      return { pivot: null, baseLow: null, baseBars: null }\n    }\n    // one box and its pivot line per base: a new id when a base starts, the same id while it lasts\n    if (!st.inBase) {\n      st.inBase = true\n      st.n += 1\n      if (st.n > 100) { bar.remove('base' + (st.n - 100)); bar.remove('pivot' + (st.n - 100)) }\n    }\n    const left = bar.index - len + 1\n    bar.box('base' + st.n, left, top, bar.index, bottom, { border: '#2962ff', bg: '#2962ff1a' })\n    bar.line('pivot' + st.n, left, top, bar.index, top, { color: '#f23645', width: 2 })\n    return { pivot: top, baseLow: bottom, baseBars: len }\n  },\n})\n",
+     "data": []
+    },
+    "meta": {
+     "name": "Flat Base Box (5 to 30 Weeks)",
+     "shortName": "Flat Base Box",
+     "category": "Custom",
+     "description": "A flat base is the longest stretch of 5 to 30 weeks (25 to 150 daily sessions) ending on a bar whose highest high is less than 15% above its lowest low. The box frames it and the red line at its top is the pivot. Daily charts only.",
+     "tags": [
+      "custom",
+      "javascript"
+     ]
+    },
+    "placement": {
+     "target": "price"
+    },
+    "inputs": [],
+    "plots": [
+     {
+      "key": "pivot",
+      "label": "Pivot (top of the base)",
+      "style": "line",
+      "hidden": true
+     },
+     {
+      "key": "baseLow",
+      "label": "Bottom of the base",
+      "style": "line",
+      "hidden": true
+     },
+     {
+      "key": "baseBars",
+      "label": "Sessions in the base",
+      "style": "line",
+      "hidden": true
+     }
+    ]
+   }
   }
  ],
  "starters": {
@@ -8870,15 +12163,6 @@
     "ask": "A small table in the top right with the last four quarters of earnings growth and sales growth for this stock."
    }
   ],
-  "refused": [
-   {
-    "id": "L14",
-    "why": "Not published. The base is the LONGEST stretch of 5 to 30 weeks whose high-to-low range stays under 15%, and finding it is a search over every window length that this engine cannot settle before the chart runs (the Pine door refuses it by name: a running result reassigned inside a loop); a box framing past bars is also not a shape a formula indicator draws. A fixed 5-week band would be a different indicator, so none is published in its place. (UCT's own Flat Base stays in the set; it is a different definition.)"
-   },
-   {
-    "id": "L20",
-    "why": "Not published. Quarterly earnings and sales figures can be read point in time (UCT's filing reads, 2026-11-29), but only the latest quarter, the one before it and the same quarter a year earlier; the three earlier quarters' growth would have to be rebuilt from report dates, and no real filings fixture exists to check those numbers against, so it is not published unverified."
-   }
-  ]
+  "refused": []
  }
 }

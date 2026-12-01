@@ -355,7 +355,7 @@ def warm_bars_endpoint(payload: dict = Body(...), user: dict = Depends(require_b
     tf = str(payload.get("tf") or "D")
     if not ticker:
         raise HTTPException(status_code=400, detail="ticker required")
-    if is_econ_symbol(ticker):          # never warm an economic series (no bars exist)
+    if is_econ_symbol(ticker) or is_fred_symbol(ticker) or is_universe_symbol(ticker):   # no store bars exist
         return {"ok": True, "kicked": False}
     if tf not in _SNAPWARM_TFS:
         raise HTTPException(status_code=400, detail="unsupported tf")
@@ -439,6 +439,47 @@ def _econ_refusal(ticker: str) -> JSONResponse:
         "ticker": (ticker or "").strip().upper(), "bars": [],
         "error": "economic series are served by /api/econ"})
     resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def is_fred_symbol(ticker) -> bool:
+    """⭐ (2026-11-30) A FRED identity (`FRED:<ID>`): served by THIS pod from the econ service's published ALFRED
+    vintages (`api/services/fred_series.py`), point in time; never the stock bars path, the tier or bars.db."""
+    from api.services import fred_series as _fred
+    return _fred.is_fred_ticker(ticker)
+
+
+def _fred_refusal(ticker: str) -> JSONResponse:
+    """A door that cannot serve a FRED series (the tier, the sealed history) answers so by name, never an empty 200."""
+    resp = JSONResponse(status_code=404, content={
+        "ticker": (ticker or "").strip().upper(), "bars": [],
+        "error": "FRED series are served by /api/bars/FRED:<ID> on the web pod"})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _fred_response(ticker, tf, bars):
+    """`/api/bars/FRED:<ID>`: the series as UCT knew it on each session (`fred_series.build_bars`)."""
+    from api.services import fred_series as _fred
+    resp = JSONResponse(content=_fred.build_bars(ticker, tf if isinstance(tf, str) else "D",
+                                                 bars if isinstance(bars, int) else 5000))
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+def is_universe_symbol(ticker) -> bool:
+    """⭐ (2026-11-30, gaps #5 + #8) A sector / industry / theme or volume breadth read (`SECTOR:ETF@AAPL`, `VOL:TRIN`):
+    served by THIS pod from the evening's point-in-time record (`api/services/universe_pit.py`); never the tier, never
+    a provider, never bars.db under that name."""
+    from api.services import universe_pit as _up
+    return _up.is_ticker(ticker)
+
+
+def _universe_response(ticker, tf, bars):
+    from api.services import universe_pit as _up
+    resp = JSONResponse(content=_up.build_bars(ticker, tf if isinstance(tf, str) else "D",
+                                               bars if isinstance(bars, int) else 5000))
+    resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
@@ -805,6 +846,12 @@ async def get_bars(
         return _econ_refusal(ticker)
     if is_theme_index_symbol(ticker):   # ⛔ same place, same reason -- see is_theme_index_symbol
         return _theme_index_refusal(ticker, tf)
+    if is_fred_symbol(ticker):          # ⭐ (2026-11-30) FRED by id: this pod, point in time, before proxy/provider
+        _resp, _ms = await _bars_thread(False, _fred_response, ticker, tf, bars)
+        return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
+    if is_universe_symbol(ticker):      # ⭐ (2026-11-30) sector / industry / theme / volume breadth, from this pod's record
+        _resp, _ms = await _bars_thread(False, _universe_response, ticker, tf, bars)
+        return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
     if not isinstance(session, str):    # called in-process: the Query() default object
         session = ""
     # A currency pair (BTCUSD), dark behind CRYPTO_BARS_ENABLED: served by THIS pod from
@@ -1259,6 +1306,8 @@ def serve_bars(
     tf = _ctf
     if is_econ_symbol(ticker):          # the tier + in-process callers enter here, not via get_bars
         return _econ_refusal(ticker)
+    if is_fred_symbol(ticker):          # the tier holds no FRED series: said by name, never an empty 200
+        return _fred_refusal(ticker)
     if is_theme_index_symbol(ticker):   # the Worker sends /api/bars/* straight to the tier: it enters here
         return _theme_index_refusal(ticker, tf)
     _bars_fetch.set_request_interactive(not warm)
@@ -1968,6 +2017,8 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
     never a provider fetch/write (that write-storm is the 2026-08-31 OOM class)."""
     if is_econ_symbol(ticker):
         return _econ_refusal(ticker)
+    if is_fred_symbol(ticker):
+        return _fred_refusal(ticker)
     tfu = (tf or "D").upper()
 
     def _no_store(resp):
@@ -2395,6 +2446,8 @@ async def get_bars_history(
     See docs/superpowers/specs/2026-08-31-edge-deep-history."""
     if is_econ_symbol(ticker):
         return _econ_refusal(ticker)
+    if is_fred_symbol(ticker):
+        return _fred_refusal(ticker)
     # A currency pair (see routers/crypto.py): for an admitted caller this route answers the
     # pair's settled bars from the web pod's own held series, uncached, and is never proxied.
     from api.routers import crypto as _crypto

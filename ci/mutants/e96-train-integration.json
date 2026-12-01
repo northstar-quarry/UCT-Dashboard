@@ -78,8 +78,8 @@
       "id": "TJ9",
       "mutant": "the binder asks the supply without the instance's inputs (the saved document)",
       "file": "app/src/components/chart/engine/binder.js",
-      "from": "dailyReadSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {})",
-      "to": "dailyReadSupplyFor(def, frameMap, ctx.sym, ctx.tf)",
+      "from": "dailyReadSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {},",
+      "to": "dailyReadSupplyFor(def, frameMap, ctx.sym, ctx.tf, {},",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/dailyReadKnobBind.test.js",
       "expectRed": "inst.inputs || {}"
     },

@@ -1291,9 +1291,20 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // (review of #3064) unmounted: this list's families give up their urgent rows (its own only)
   useEffect(() => () => { releaseUrgent(_urgentRef.current, URGENT_WARM) }, [])
   hubGroupRef.current = hubGroup
+  // ⚡ (2026-11-30, the 40 ms flip program) A HUB SYMBOL SET FROM OUTSIDE (a chart's search, another list) SELECTS ITS ROW IN
+  // THE RENDER THAT SHOWS IT, not in an effect after it: an effect's setState was a second render and commit of this
+  // whole page. Adjusting state during render re-runs only this body before the commit. Same rule as before: a new hub symbol is selected,
+  // whatever `selectedSym` is now (it is not a dependency, so a row picked here is never undone by an old hub symbol).
+  const [seenHubSym, setSeenHubSym] = useState(hubSym)
+  if (hubSym !== seenHubSym) {
+    setSeenHubSym(hubSym)
+    if (hubSym && hubSym !== selectedSym) setSelectedSym(hubSym)
+  }
+  // ...but the MOUNT's hub symbol is still selected in an effect, one commit after the list first renders: the selection
+  // scroll (below) then finds its row mounted (a review returning deep in the list: Watchlists.reviewreturn)
   useEffect(() => {
     if (hubSym && hubSym !== selectedSym) setSelectedSym(hubSym)
-  }, [hubSym]) // intentionally do NOT depend on selectedSym (avoid feedback loop)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- the mount's symbol only; later ones are adjusted in render
 
   // Group mode: member sym → its group name (UPPERCASE, matching scanGroups keys + row syms).
   const memberToGroup = useMemo(() => {
@@ -2231,6 +2242,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         // there from drawing every row is the handoff's settle rule (useSymbolHandoff), and the board's
         // setGroupSym decides the switch in this press (hooks/handoffGroups.js): one render, one frame.
         navPendingRef.current = { sym: nextSym, base: selectedSym }
+        // ⛔ (2026-11-30, measured) BOTH STAY IN THE TRANSITION. The row set outside it (so the list would render once
+        // with the board's symbol) rendered the list, and every effect its selection keys, INSIDE the key task: the
+        // board's store write is decided by the handoff (hooks/handoffGroups.js), not in this press, and two flips in
+        // eight A/B runs took 223 ms in the keydown alone (run 46510973886).
         startTransition(() => {
           if (nextSym !== selectedSym) setSelectedSym(nextSym)
           setHubSym(nextSym)   // always re-assert so this widget wins the color group

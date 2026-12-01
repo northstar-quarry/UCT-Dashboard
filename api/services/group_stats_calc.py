@@ -322,27 +322,39 @@ def near_high(close: float, high: float) -> bool:
     return share.denominator * Fraction(repr(close)) >= share.numerator * Fraction(repr(high))
 
 
+def prefix_sums(vals) -> list:
+    """The running sums `above_average` reads: `pre[i]` is the sum of the first `i` closes."""
+    pre = [0.0] * (len(vals) + 1)
+    for i in range(len(vals)):
+        pre[i + 1] = pre[i] + vals[i]
+    return pre
+
+
+def above_average(vals, pre, i: Optional[int], w: int) -> Optional[bool]:
+    """Is close `i` above the plain average of the `w` closes ending at it (that close included)? None with fewer than
+    `w` closes. ONE definition: the group breadth (`stock_breadth`), the recorded industry / theme shares and a
+    member's watchlist breadth (`universe_pit`, `member_own_data`) all ask it."""
+    if i is None or i < w - 1:
+        return None
+    c = vals[i]
+    d = c * w - (pre[i + 1] - pre[i + 1 - w])
+    # the running sums carry binary rounding (a stock flat at 7.77 read "above" its own average); inside that
+    # rounding the sign of (w x close - the window's sum) is taken exactly: fsum of exact doubles rounds correctly
+    if abs(d) > 1e-15 * (i + 2) * (abs(pre[i + 1]) + abs(c) * w):
+        return d > 0
+    return math.fsum([c] * w + [-v for v in vals[i + 1 - w:i + 1]]) > 0
+
+
 def stock_breadth(days, vals, targets: dict, line_days) -> dict:
     """One stock's answers. `targets`: {label: session ordinal} (now, week, month); `line_days`: the line's
     sessions. Returns {label: {above20, above50, above200, near_high, new_high, new_low, move}, 'line':
     [above50 per line session]}, each answer True / False / None (None = no close that session, or not
     enough closes for the measure). `move` is +1 / 0 / -1 against the previous stored close."""
     pos = {d: i for i, d in enumerate(days)}
-    n = len(vals)
-    pre = [0.0] * (n + 1)
-    for i in range(n):
-        pre[i + 1] = pre[i] + vals[i]
+    pre = prefix_sums(vals)
 
     def above(i: int, w: int) -> Optional[bool]:
-        if i is None or i < w - 1:
-            return None
-        c = vals[i]
-        d = c * w - (pre[i + 1] - pre[i + 1 - w])
-        # the running sums carry binary rounding (a stock flat at 7.77 read "above" its own average); inside that
-        # rounding the sign of (w x close - the window's sum) is taken exactly: fsum of exact doubles rounds correctly
-        if abs(d) > 1e-15 * (i + 2) * (abs(pre[i + 1]) + abs(c) * w):
-            return d > 0
-        return math.fsum([c] * w + [-v for v in vals[i + 1 - w:i + 1]]) > 0
+        return above_average(vals, pre, i, w)
 
     def at(i: Optional[int]) -> dict:
         if i is None:

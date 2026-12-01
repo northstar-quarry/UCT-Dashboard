@@ -53,12 +53,21 @@ describe('S1 — the NOOP', () => {
   })
 })
 
-describe('S9 — the flag: off / shadow only, the lower side wins, read per request', () => {
-  it('on is unreachable on both sides', () => {
-    expect(ACCEPTED_MODES).toEqual(['off', 'shadow'])
-    _setLedgerTestMode('on'); expect(ledgerMode()).toBe('off')
-    _setLedgerTestMode(null)
-    localStorage.setItem(LEDGER_KEY, 'on'); expect(ledgerMode()).toBe('off')
+describe('S9 / ON-2 — the flag: off / shadow / on, the lower side wins, read per request', () => {
+  it('on needs BOTH sides: the browser key alone, or with a server that said shadow or nothing, is never on', async () => {
+    expect(ACCEPTED_MODES).toEqual(['off', 'shadow', 'on'])
+    localStorage.setItem(LEDGER_KEY, 'on'); expect(ledgerMode()).toBe('off')          // no config answer (a member: absent)
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({}), { status: 200 }))
+    await client.loadAgentConfig(); expect(ledgerMode()).toBe('off')                    // the server never said ledger
+    client._resetAgentConfig()
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ ledger: 'shadow' }), { status: 200 }))
+    await client.loadAgentConfig(); expect(ledgerMode()).toBe('shadow')                 // capped by the server
+    client._resetAgentConfig()
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ ledger: 'on' }), { status: 200 }))
+    await client.loadAgentConfig(); expect(ledgerMode()).toBe('on')                     // the armed admin only
+    localStorage.setItem(LEDGER_KEY, 'ON'); expect(ledgerMode()).toBe('on')             // the key is read case-blind
+    localStorage.setItem(LEDGER_KEY, 'enforce'); expect(ledgerMode()).toBe('off')       // an unknown key is off
+    _setLedgerTestMode('bogus'); expect(ledgerMode()).toBe('off')                       // the seam is capped too
   })
   it('min(browser, server): the browser key alone is off until the server says shadow', async () => {
     localStorage.setItem(LEDGER_KEY, 'shadow')
@@ -72,7 +81,7 @@ describe('S9 — the flag: off / shadow only, the lower side wins, read per requ
     globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ ledger: 'on' }), { status: 200 }))
     await client.loadAgentConfig()
     localStorage.setItem(LEDGER_KEY, 'shadow')
-    expect(ledgerMode()).toBe('off')                       // a server 'on' is not accepted in PR1
+    expect(ledgerMode()).toBe('shadow')                    // ON-2: a server 'on' with a browser 'shadow' is shadow (min)
   })
   it('the mode is decided once at open: a key change mid-request does not change the open row', () => {
     _setLedgerTestMode('shadow')
