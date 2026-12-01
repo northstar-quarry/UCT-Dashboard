@@ -1,10 +1,10 @@
 {
-  "master_sha": "8b31dc7b2228db0153f164271e43e9451a60bd18",
-  "gate_run_id": null,
-  "gate_conclusion": null,
-  "promoted": "8b31dc7b2228db0153f164271e43e9451a60bd18",
-  "production_head_after": "8b31dc7b2228db0153f164271e43e9451a60bd18",
+  "master_sha": "5a93f9439c6b00229593c95710ddb00b2840bf93",
+  "gate_run_id": "46691764346",
+  "gate_conclusion": "success",
+  "promoted": "5a93f9439c6b00229593c95710ddb00b2840bf93",
+  "production_head_after": "5a93f9439c6b00229593c95710ddb00b2840bf93",
   "held_by_freeze": false,
   "decision": "PROMOTE",
-  "ts": "2026-12-01T15:36:43.215460Z"
+  "ts": "2026-12-01T16:52:31.523552Z"
 }
