@@ -104,6 +104,10 @@ def test_a_journal_ask_the_formula_lane_declines_tries_javascript_and_NEVER_pine
     order.clear()
     lane(monkeypatch, order, js={"ok": True, "turn": "js", "reply": "Your journal can only be read by a formula."})
     assert route("my stop levels from my trades", formula) == declined and "pine" not in order
+    # and a browser that runs no JavaScript: the formula lane's decline is the answer, no other lane is asked
+    order.clear()
+    lane(monkeypatch, order, js_open=False)
+    assert route("my stop levels from my trades", formula) == declined and order == ["formula"]
 
 
 THE_LANES_SAID = [
