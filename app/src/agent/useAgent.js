@@ -62,7 +62,7 @@ import './ledger/targetCheck'
 import './ledger/items'
 import { inheritStep } from './ledger/inherit'
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
-import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, withStepParents } from './ledger/accountingRun.js'
+import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, heldNotesSaid, undoTarget, withStepParents } from './ledger/accountingRun.js'
 import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -2702,7 +2702,19 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const referentsAtStart = whole ? memoryRef.current.snapshotReferents() : null
     let working = working0
     let done = 0
+    // (criterion F, owner 11-30) under `on`, in an NLM-1 reading of ONE typed clause a step that changes nothing is an implied
+    // part ("put NVDA" of "put NVDA on the weekly" while NVDA is showing): its "Nothing to change" note is held. At the end of the
+    // run (accountingRun.heldNotesSaid) it is dropped ONLY when the reading ran to its end and changed the board (this request's
+    // Undo entries); a run that stopped or waits, or changed nothing, says it, as on master; a reading taken back (fallBack) is
+    // handed to the planner whole and says none. A reading of TWO or more typed clauses says every note (AUDIT R3: the block's
+    // "Done:" line never says a clause was already so). Off / shadow: as before (aggregateSaid).
+    const holdNoops = whole && oneClauseWords(saidRef.current) && !aggregateSaid(ledgerOwner.current)
+    const heldNoopNotes = []
+    let ranToEnd = false
+    let fellBack = false
+    const changedBoard = () => { const ids = undoRef.current.map(e => e.id); return ids.length !== idsAtStart.length || ids.some((id, k) => id !== idsAtStart[k]) }
     const fallBack = async () => {
+      fellBack = true
       mark('nlm1:whole-fallback', String(done))
       const fresh = undoRef.current.map(e => e.id).filter(id => !idsAtStart.includes(id))
       if (!fresh.length) {
@@ -2733,16 +2745,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       record({ member, outcome: text, outcomeData: { kind: 'compound-takeback-failed', left: left.length, of: fresh.length }, telemetry: { path: 'fast', refused: true, voice } })
       return { done: true, takebackFailed: true }
     }
-    // (criterion F, owner 11-30) under `on`, in an NLM-1 reading of ONE typed clause a step that changes nothing is an implied
-    // part ("put NVDA" of "put NVDA on the weekly" while NVDA is showing): its "Nothing to change" note is held, and said only
-    // when no step of the reading changed anything, or the run stops or waits (then it is said, as on master). A reading of TWO or
-    // more typed clauses says every note (AUDIT R3: the block's "Done:" line never says a clause was already so). Off / shadow: as before.
-    const holdNoops = whole && oneClauseWords(saidRef.current) && !aggregateSaid(ledgerOwner.current)
-    const heldNoopNotes = []
-    let changedAny = false
-    const sayHeldNoops = () => { for (const t of heldNoopNotes.splice(0)) push({ role: 'outcome', text: t }) }
     const stop = (i, why) => {
-      sayHeldNoops()
       L().assign(stepIds?.[i] ?? null, 'step-refused')                                                  // M1 PR3: the step it stopped AT
       reasonStep(ledgerOwner.current, stepIds?.[i] ?? null, why)
       const rest = steps.slice(i).map(s => `“${s.text}”`)
@@ -2753,8 +2756,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       record({ member, outcome: text, outcomeData: { kind: 'compound-stopped', step: i, of: steps.length }, telemetry: { path: 'fast', refused: true, voice } })
     }
     let prevIds = null                        // the Undo entries the step before committed (null = no step yet)
+    let prevFrom = null                       // (criterion F) the step those entries came from — what an Undo step takes back
     const stepIds = L().seed(compoundSeeds(steps, { whole }))
     if (whole) labelSteps(ledgerOwner.current, stepIds, steps.map(s => (s.text ? `“${s.text}”` : null)))                    // M1 PR3: an NLM-1 reading's step is said by its own clause
+    try {
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i]
       L().enter(stepIds?.[i] ?? null)
@@ -2770,15 +2775,16 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         else for (const id of [...prevIds].reverse()) { ok = await doUndo(id, { member: null, voice, about }); if (!ok) break }
         if (!ok) { stop(i, lastUndoRef.current === 'unsaved' ? 'that Undo put things back but couldn’t be saved (see above)' : 'that Undo didn’t go through (see above)'); return }
         done += 1
-        changedAny = true
+        if (prevIds) undoTarget(ledgerOwner.current, stepIds?.[i] ?? null, prevFrom)            // (criterion F) the step it took back
         prevIds = []
+        prevFrom = stepIds?.[i] ?? null
         continue
       }
       const idsBefore = undoRef.current.map(e => e.id)
       const chartRefsBefore = (() => { try { return (host?.charts?.list?.() || []).map(c => c.ref) } catch { return [] } })()
       const r = readStepRef.current(step, working)
       if (whole && stepUnread(r)) return await fallBack()
-      if (r.noop) { if (r.note) { if (holdNoops) heldNoopNotes.push(r.note); else push({ role: 'outcome', text: r.note }) } L().assign(stepIds?.[i] ?? null, 'step-noop'); done += 1; prevIds = []; continue }
+      if (r.noop) { if (r.note) { if (holdNoops) heldNoopNotes.push(r.note); else push({ role: 'outcome', text: r.note }) } L().assign(stepIds?.[i] ?? null, 'step-noop'); done += 1; prevIds = []; prevFrom = stepIds?.[i] ?? null; continue }
       if (r.note) push({ role: 'outcome', text: r.note })
       if (r.say || !r.ops?.length) { stop(i, String(r.say || 'there was nothing to do there').replace(/[.]+$/, '')); return }
       if (r.ops.length > MAX_STEP_OPS) { stop(i, `that step would make ${r.ops.length} changes, and UCT makes at most ${MAX_STEP_OPS} in one step`); return }
@@ -2799,7 +2805,6 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         // ⭐ PHASE 3 acceptance: a step of the whole workspace the member chose that needs their approval (replacing the
         // board, creating the layout) — the rest waits on THAT card and runs when they approve it (approve())
         if (step.resume && off.length && off.every(k => k === 'proposed') && pendingRef.current?.kind === 'proposal') {
-          sayHeldNoops()
           const rest = steps.slice(i + 1)
           if (rest.length) {
             pendingRef.current = { ...pendingRef.current, then: { steps: rest, grid: r.grid || null, working, member, voice } }
@@ -2816,8 +2821,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         return
       }
       done += 1
-      if (kinds.includes('applied')) changedAny = true
       prevIds = undoRef.current.map(e => e.id).filter(id => !idsBefore.includes(id))
+      prevFrom = stepIds?.[i] ?? null
       // review t4 M5: a grid that ADDED the charts beside others showing the same tickers ("Add 4 more") — the rest goes on the
       // NEW charts only (the charts that were already there are never the target)
       if (r.grid) {
@@ -2826,13 +2831,16 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         working = step.fresh && added.length ? added : showing
       }
     }
-    if (!changedAny) sayHeldNoops()                    // (criterion F) nothing changed: the held notes are what is said
+    ranToEnd = true
     // one step ("put rsi underneath"): its own receipt says it all
     if (steps.length > 1 && aggregateSaid(ledgerOwner.current)) push({ role: 'agent', text: `All ${steps.length} steps done.` })
     // ⭐ NLM-1 D2 (dark): every step of ONE request is ONE Undo group — "undo" takes the whole request back, newest first
     // (doUndo's group path: each entry's own exact Undo and checks). Off: each step keeps its own entry, as before.
     if (routingV2Active()) groupFresh(idsAtStart)
     return { done: true }
+    } finally {
+      if (heldNoopNotes.length && heldNotesSaid({ ranToEnd, changed: changedBoard(), fellBack })) for (const t of heldNoopNotes.splice(0)) push({ role: 'outcome', text: t })
+    }
   }, [host, execute, push, record, doUndo, doUndoOne, undoIds])
   runCompoundRef.current = runCompound
   // PLANNER v2: the runner reads the CURRENT closures on every call (never captured when the panel opened)

@@ -12,7 +12,8 @@ import { chartsOf, refusals, receiptsNow, proposalsNow } from '../qa/capabilityR
 import { pinClock } from '../qa/capabilityRegression/testing/clock'
 import { setupPanel, ONE } from '../testing/panelHarness'
 import { ledgerCensus, _resetLedger } from './ledger.js'
-import { accountingSide, _clearAccountingSide } from './accountingRun.js'
+import { accountingSide, _clearAccountingSide, heldNotesSaid } from './accountingRun.js'
+import { requestParts } from './accounting.js'
 import { _setLedgerTestMode } from './flag.js'
 import { groundSpan, checkSteps } from './stepTargets'
 
@@ -123,6 +124,16 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('criterion F · `on` keeps a simp
     expect(proposalsNow().length + pushes('question'), 'a card or a question instead').toBeGreaterThan(0)
   }, 90000)
 
+  // (AUDIT-2 M14) the hold is `on` only: off and shadow say "Nothing to change — Already showing NVDA" exactly as master does
+  for (const mode of ['off', 'shadow']) {
+    it(`(M14) "put NVDA on the weekly" under ${mode}: the "Already showing NVDA" note is said, as on master`, async () => {
+      fresh(mode)
+      await replay({ board: 'ONE', steps: [{ say: 'put NVDA on the weekly' }] }, `M14 ${mode}`)
+      expect(transcriptText()).toMatch(/Nothing to change — Already showing NVDA/)
+      expect(blocks()).toHaveLength(0)
+    }, 60000)
+  }
+
   // (AUDIT R1 · Mi) ONE clause, NOTHING changes: the held notes are what the member is told — never silence
   it('(ii) "put NVDA on the weekly" when NVDA is ALREADY weekly, under `on`: the member is told nothing changed', async () => {
     fresh('on')
@@ -185,6 +196,11 @@ describe('criterion F · groundSpan: "the other chart" as a destination', () => 
     const res = checkSteps([{ id: 's1', span: { start: 0, end: msg.length }, spanSource: 'whole', ops: [{ action: 'x', target: 'c1' }] }], { message: msg, live, pickedRefs: ['c2'] }, { writtenOf })
     expect(res.hits.T1).toBe('card')
   })
+  it('(M9) ONE chart and no anchor: the rule steps aside — the chain’s own "only" grounding, never a pick of "every other"', () => {
+    const one = [{ ref: 'c1', symbol: 'QQQ' }]
+    const msg = 'put it on the other chart too'
+    expect(groundSpan({ start: 0, end: msg.length }, { message: msg, live: one }).map(t => [t.ref, t.method])).toEqual([['c1', 'only']])
+  })
   it('a SOURCE ("look like the other chart") and "the other one" are not this rule: the pronoun keeps the subject', () => {
     expect(g('make it look like the other chart', { subject: 'c1' })).toEqual([['c1', 'pronoun']])
     expect(g('make it green and the other one red', { subject: 'c1' })).toEqual([['c1', 'pronoun']])
@@ -212,5 +228,29 @@ describe('criterion F · control: a genuine 2-clause request keeps its accountin
     const items = [...b[0].querySelectorAll('[data-testid="agent-accounting-summary"], li')].map(n => n.textContent)
     expect(items).toEqual(['All 2 steps done.', 'Done: “Put RSI under price”.', 'Done: “make it a little taller”.'])
   }, 60000)
+})
+
+// ── (AUDIT-2 M12 + R1) the held notes' one decision, and (AUDIT-1) the Undo fold's adjacency ──
+describe('criterion F · the held notes and the Undo fold (pure)', () => {
+  it('heldNotesSaid: dropped ONLY when the reading ran to its end AND changed the board; a stop / wait says them; a fallback says none', () => {
+    expect(heldNotesSaid({ ranToEnd: true, changed: true, fellBack: false })).toBe(false)
+    expect(heldNotesSaid({ ranToEnd: true, changed: false, fellBack: false })).toBe(true)      // Mi / M11: nothing changed
+    expect(heldNotesSaid({ ranToEnd: false, changed: true, fellBack: false })).toBe(true)      // M12: stopped (or waits) after a change
+    expect(heldNotesSaid({ ranToEnd: false, changed: false, fellBack: false })).toBe(true)
+    expect(heldNotesSaid({ ranToEnd: false, changed: false, fellBack: true })).toBe(false)
+  })
+  const done = (cause) => ({ outcome: 'done', cause, kinds: [cause === 'undone' ? 'undo' : 'applied'] })
+  const top = { steps: [
+    { id: 's1', kind: 'write', spanSource: 'compound', span: { start: 0, end: 5 }, outcome: done('applied') },
+    { id: 's2', kind: 'write', spanSource: 'compound', span: { start: 6, end: 10 }, outcome: done('applied') },
+    { id: 's3', kind: 'undo', spanSource: 'compound', span: { start: 11, end: 15 }, outcome: done('undone') },
+  ] }
+  it('an Undo folds into the step RIGHT before it only when it took back THAT step', () => {
+    expect(requestParts(top, { undid: new Map([['s3', 's2']]) }).map(s => s.id)).toEqual(['s1', 's2'])
+  })
+  it('an Undo of an EARLIER, non-adjacent step is a part of its own (not folded)', () => {
+    expect(requestParts(top, { undid: new Map([['s3', 's1']]) }).map(s => s.id)).toEqual(['s1', 's2', 's3'])
+    expect(requestParts(top, {}).map(s => s.id)).toEqual(['s1', 's2', 's3'])      // no record: never folded
+  })
 })
 })
