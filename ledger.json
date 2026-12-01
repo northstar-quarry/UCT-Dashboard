@@ -29789,6 +29789,41 @@
     "FET",
     "EPAM"
    ]
+  },
+  {
+   "id": "cloud/46691306632-1/ACT-score-owner-ab",
+   "at": "2026-12-01T16:32:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RRX",
+    "WILC",
+    "ALC",
+    "STAA",
+    "FOXF",
+    "KCHV",
+    "PDM",
+    "IVR",
+    "COSO",
+    "R",
+    "GH",
+    "HMC",
+    "CBRE"
+   ],
+   "reused": [
+    "RRX",
+    "WILC",
+    "ALC",
+    "STAA",
+    "FOXF",
+    "KCHV",
+    "PDM",
+    "IVR",
+    "COSO",
+    "R",
+    "GH",
+    "HMC",
+    "CBRE"
+   ]
   }
  ]
 }
