@@ -166,3 +166,66 @@ def test_wrong_basis_weekly_rows_are_rebuilt_from_the_rewritten_daily(store, no_
     got = _closes("WKB", "W")
     last = max(want)
     assert all(abs(got[k] / want[k][3] - 1) < 1e-6 for k in want if k != last)
+
+
+# ── review fixes ────────────────────────────────────────────────────────────
+def test_B1_a_symbol_is_all_or_nothing_a_failed_W_restores_the_written_D(store, no_rebuild):
+    truth = _truth()
+    _put("AON", {"D": _raw(truth), "W": _wm(_raw(truth), "W"), "M": _wm(truth, "M")})
+    before = {tf: _closes("AON", tf) for tf in ("D", "W", "M")}
+    p = dbr.plan_symbol("AON", **_kw(truth))
+    assert p["counts"]["D"] and p["counts"]["W"]
+
+    def repair(sym, tf, **k):
+        if tf == "W":
+            raise RuntimeError("disk full")
+        return bsr.repair_ticker(sym, tf, **k)
+
+    out = dbr.start(["AON"], [p["digest"]], now=ET_NIGHT, repair=repair, **_kw(truth))
+    assert out["failed"] == 1 and not out["written"] and "rolled-back:W" in out["refused"][0]
+    assert {tf: _closes("AON", tf) for tf in ("D", "W", "M")} == before
+
+
+def test_B1_a_timeframe_not_applied_in_full_also_rolls_back(store, no_rebuild):
+    truth = _truth()
+    _put("AON", {"D": _raw(truth), "W": _wm(_raw(truth), "W"), "M": _wm(truth, "M")})
+    before = _closes("AON")
+    p = dbr.plan_symbol("AON", **_kw(truth))
+
+    def repair(sym, tf, **k):
+        if tf == "W":
+            return {"applied": False, "written": 0, "skipped": "disabled"}
+        return bsr.repair_ticker(sym, tf, **k)
+
+    out = dbr.start(["AON"], [p["digest"]], now=ET_NIGHT, repair=repair, **_kw(truth))
+    assert "rolled-back:W:not-applied" in out["refused"][0]
+    assert _closes("AON") == before
+
+
+def test_B2_a_row_off_in_its_high_or_its_volume_is_planned(store, no_rebuild):
+    truth = _truth()
+    st = dict(truth)
+    ks = sorted(k for k in truth if k >= SPIN)
+    o, h, l, c, v = st[ks[3]]
+    st[ks[3]] = (o, h * 1.05, l, c, v)               # the close agrees, the high does not
+    o, h, l, c, v = st[ks[5]]
+    st[ks[5]] = (o, h, l, c, int(v * 1.03))          # volume 3% off
+    o, h, l, c, v = st[ks[7]]
+    st[ks[7]] = (o, h, l, c, int(v * 1.01))          # volume 1% off: within tolerance
+    _put("FLD", {"D": st, "W": _wm(truth, "W"), "M": _wm(truth, "M")})
+    p = dbr.plan_symbol("FLD", **_kw(truth))
+    planned = {b["t"] for b in p["rows"]["D"]}
+    assert ks[3] in planned and ks[5] in planned and ks[7] not in planned
+
+
+def test_N1_todays_row_is_never_planned(store, no_rebuild):
+    truth = _truth()
+    last = max(truth)
+    st = dict(truth)
+    o, h, l, c, v = st[last]
+    st[last] = (o * 0.9, h * 0.9, l * 0.9, c * 0.9, v)   # the developing session differs from the vendor's snapshot
+    _put("TDY", {"D": st, "W": _wm(truth, "W"), "M": _wm(truth, "M")})
+    kw = {**_kw(truth), "today": dbr._iso(last)}
+    assert last in _closes("TDY")                      # the control: the row IS stored and IS off the vendor's
+    p = dbr.plan_symbol("TDY", **kw)
+    assert last not in {b["t"] for b in p["rows"]["D"]}

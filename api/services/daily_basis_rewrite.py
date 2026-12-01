@@ -43,6 +43,7 @@ _ET = ZoneInfo("America/New_York")
 TOL = 0.005
 WM_PROOF_TOL = 0.02
 PRE_STEP_TOL = 0.015
+VOL_TOL = 0.02
 MAX_PAGES = 6
 #: writes refused between these ET times on a weekday (the regular session, with a margin)
 _SESSION = (dtime(9, 20), dtime(16, 20))
@@ -68,6 +69,20 @@ def vendor_bars(sym: str, frm: str, to: str) -> dict:
             return out
         url = f"{nxt}{'&' if '?' in nxt else '?'}apiKey={cli._api_key}"
     raise RuntimeError("vendor daily answer longer than MAX_PAGES")
+
+
+def _off(row, vb) -> bool:
+    """(review B2) Is a stored row off the vendor's bar: any of o/h/l/c by more than TOL, or the volume by more than
+    VOL_TOL (a row whose volume is unknown on either side is judged on its prices)."""
+    for x, y in zip(row[:4], vb[:4]):
+        if x is None or not y or abs(float(x) / float(y) - 1.0) > TOL:
+            return True
+    sv, vv = row[4], vb[4]
+    if sv is None or vv is None:
+        return False
+    if not vv:
+        return bool(sv)
+    return abs(float(sv) / float(vv) - 1.0) > VOL_TOL
 
 
 def _iso(k: int) -> str:
@@ -176,11 +191,13 @@ def plan_symbol(sym: str, *, vendor: Optional[Callable] = None, vendor_agg: Opti
         out["status"] = "no-vendor"
         return out
     vf = min(v)
-    rows = {}
-    for k, vb in v.items():
-        s = stored.get(k)
-        if s and s[3] and abs(float(s[3]) / vb[3] - 1.0) > TOL:
-            rows[k] = vb
+    # N1: today's row is the developing session's; it is never planned (nor proven)
+    today_k = int(today.replace("-", ""))
+    v = {k: vb for k, vb in v.items() if k < today_k}
+    if not v:
+        out["status"] = "no-vendor"
+        return out
+    rows = {k: vb for k, vb in v.items() if k in stored and _off(stored[k], vb)}
     pre = sorted(k for k in stored if k < vf)
     out.update(vendor_first=vf, stored_rows=len(stored), pre_vendor_rows=len(pre), pre_vendor="none")
     if pre:
@@ -188,7 +205,7 @@ def plan_symbol(sym: str, *, vendor: Optional[Callable] = None, vendor_agg: Opti
         if reb is not None:
             reb_rows, f = reb
             for k in pre:
-                if k in reb_rows and stored[k] and abs(float(stored[k][3]) / reb_rows[k][3] - 1.0) > TOL:
+                if k in reb_rows and _off(stored[k], reb_rows[k]):
                     rows[k] = reb_rows[k]
             out.update(pre_vendor="rebuild", pre_factor=f,
                        pre_vendor_unmatched=sum(1 for k in pre if k not in reb_rows))
@@ -206,7 +223,7 @@ def plan_symbol(sym: str, *, vendor: Optional[Callable] = None, vendor_agg: Opti
         else:
             out["pre_vendor"] = "unproven"
     post = {k: rows.get(k, s) for k, s in stored.items()}
-    off_after = sum(1 for k, vb in v.items() if k in post and abs(float(post[k][3]) / vb[3] - 1.0) > TOL)
+    off_after = sum(1 for k, vb in v.items() if k in post and _off(post[k], vb))
     d_last = max(stored)
     out["rows"]["D"] = [_bar(k, r) for k, r in sorted(rows.items())]
     proof = {"D": {"compared": sum(1 for k in v if k in post), "off": off_after}}
@@ -260,7 +277,10 @@ def start(symbols: Sequence[str], digests: Sequence[str], *, now: Optional[datet
         if p.get("digest") not in approved:
             res["refused"].append(f"{p['sym']}:digest-not-approved:{p.get('digest')}")
             continue
-        done = []
+        # ⛔ ALL OR NOTHING PER SYMBOL (review B1): D, W and M are one basis. A timeframe that fails (raises, or is not
+        # applied in full) after another was written undoes the written ones (compare-and-set, newest first), and the
+        # symbol is reported refused: a member never gets a rewritten daily beside an old-basis weekly.
+        done, written, failed = [], [], None
         for tf in ("D", "W", "M"):
             rows = p["rows"][tf]
             if not rows:
@@ -268,12 +288,29 @@ def start(symbols: Sequence[str], digests: Sequence[str], *, now: Optional[datet
             try:
                 r = repair(p["sym"], tf, apply=True, plan={"rows": rows, "scanned": len(rows),
                                                             "boundaries": [["split-only-rewrite", p["digest"]]]})
-                res["written"].append(f"{p['sym']}:{tf}:{r.get('written', 0)}:{r.get('undo_at_ms')}")
-                if r.get("written"):
-                    done.append(tf)
             except Exception as e:  # noqa: BLE001
-                res["failed"] += 1
-                _log.warning("[daily-basis-rewrite] %s tf=%s failed: %s", p["sym"], tf, type(e).__name__)
+                failed = f"{tf}:{type(e).__name__}"
+                break
+            if r.get("undo_at_ms") is not None:
+                written.append((tf, r.get("undo_at_ms"), r.get("written", 0)))
+            if not r.get("applied") or int(r.get("written") or 0) < len(rows):
+                failed = f"{tf}:not-applied:{r.get('skipped') or r.get('written')}"
+                break
+            done.append(tf)
+        if failed:
+            res["failed"] += 1
+            undone = []
+            for tf, at, _n in reversed(written):
+                try:
+                    u = bsr.undo_repair(p["sym"], tf, at)
+                    undone.append(f"{tf}:{u.get('restored')}")
+                except Exception as e:  # noqa: BLE001
+                    undone.append(f"{tf}:undo-failed:{type(e).__name__}")
+            res["refused"].append(f"{p['sym']}:rolled-back:{failed}:undone={','.join(undone)}")
+            _log.warning("[daily-basis-rewrite] %s rolled back (%s): %s", p["sym"], failed, undone)
+            done = [tf for tf, _a, _n in written]          # their served caches still name the written rows
+        else:
+            res["written"].extend(f"{p['sym']}:{tf}:{n}:{at}" for tf, at, n in written)
         if done:
             try:
                 from api.services import intraday_split_heal as _ish
@@ -285,6 +322,12 @@ def start(symbols: Sequence[str], digests: Sequence[str], *, now: Optional[datet
 
 if __name__ == "__main__":
     import sys
+    # the vendor URL carries the key: every log line of this process goes through the app's redaction
+    try:
+        from api.services import log_redaction as _lr
+        _lr.install()
+    except Exception:  # noqa: BLE001
+        pass
     cmd, syms = sys.argv[1], [s for s in sys.argv[2].split(",") if s]
     try:
         from api.services import bars_rebuild as _R
