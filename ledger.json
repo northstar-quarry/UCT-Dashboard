@@ -29684,6 +29684,41 @@
     "EPC",
     "GTN"
    ]
+  },
+  {
+   "id": "cloud/46674897989-1/ACT-live-m9-open",
+   "at": "2026-12-01T15:29:11+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AEO",
+    "AGL",
+    "IREN",
+    "TROW",
+    "IVVD",
+    "BALY",
+    "LEU",
+    "GPK",
+    "VST",
+    "CLOV",
+    "TYRA",
+    "TDW",
+    "IRM"
+   ],
+   "reused": [
+    "AEO",
+    "AGL",
+    "IREN",
+    "TROW",
+    "IVVD",
+    "BALY",
+    "LEU",
+    "GPK",
+    "VST",
+    "CLOV",
+    "TYRA",
+    "TDW",
+    "IRM"
+   ]
   }
  ]
 }
