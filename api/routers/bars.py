@@ -355,7 +355,7 @@ def warm_bars_endpoint(payload: dict = Body(...), user: dict = Depends(require_b
     tf = str(payload.get("tf") or "D")
     if not ticker:
         raise HTTPException(status_code=400, detail="ticker required")
-    if is_econ_symbol(ticker) or is_fred_symbol(ticker):   # never warm an economic series (no bars exist)
+    if is_econ_symbol(ticker) or is_fred_symbol(ticker) or is_universe_symbol(ticker):   # no store bars exist
         return {"ok": True, "kicked": False}
     if tf not in _SNAPWARM_TFS:
         raise HTTPException(status_code=400, detail="unsupported tf")
@@ -463,6 +463,22 @@ def _fred_response(ticker, tf, bars):
     from api.services import fred_series as _fred
     resp = JSONResponse(content=_fred.build_bars(ticker, tf if isinstance(tf, str) else "D",
                                                  bars if isinstance(bars, int) else 5000))
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+def is_universe_symbol(ticker) -> bool:
+    """⭐ (2026-11-30, gaps #5 + #8) A sector / industry / theme or volume breadth read (`SECTOR:ETF@AAPL`, `VOL:TRIN`):
+    served by THIS pod from the evening's point-in-time record (`api/services/universe_pit.py`); never the tier, never
+    a provider, never bars.db under that name."""
+    from api.services import universe_pit as _up
+    return _up.is_ticker(ticker)
+
+
+def _universe_response(ticker, tf, bars):
+    from api.services import universe_pit as _up
+    resp = JSONResponse(content=_up.build_bars(ticker, tf if isinstance(tf, str) else "D",
+                                               bars if isinstance(bars, int) else 5000))
     resp.headers["Cache-Control"] = "no-cache"
     return resp
 
@@ -832,6 +848,9 @@ async def get_bars(
         return _theme_index_refusal(ticker, tf)
     if is_fred_symbol(ticker):          # ⭐ (2026-11-30) FRED by id: this pod, point in time, before proxy/provider
         _resp, _ms = await _bars_thread(False, _fred_response, ticker, tf, bars)
+        return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
+    if is_universe_symbol(ticker):      # ⭐ (2026-11-30) sector / industry / theme / volume breadth, from this pod's record
+        _resp, _ms = await _bars_thread(False, _universe_response, ticker, tf, bars)
         return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
     if not isinstance(session, str):    # called in-process: the Query() default object
         session = ""

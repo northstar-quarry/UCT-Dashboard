@@ -260,7 +260,7 @@ export const MEMBER_SERIES_TICKER = /^MY:[A-Z][A-Z0-9_]{0,23}$/
  *  `AVG_R_SETUP_TICKER_RE`; which names the member's journal answers is the server's). Read by the Create Indicator
  *  gate (`applyPatch.js`) and the read-back (`sentence.js`); `tests/test_door_vocabulary_derived.py` pins it against
  *  the server's catalogue. */
-export const OWN_DATA_READ_TICKER = /^MY:OWN_(ENTRIES|EXITS|SHARES|ALERTS|AVG_R(_[A-Z][A-Z0-9_]{0,13})?)$/
+export const OWN_DATA_READ_TICKER = /^MY:OWN_(ENTRIES|EXITS|SHARES|ALERTS|AVG_R(_[A-Z][A-Z0-9_]{0,13})?|WL_A(20|50|200)(_[A-Z][A-Z0-9_]{0,11})?)$/
 
 /** The clock names constant for ONE BINDING — read off the manifest.
  *
