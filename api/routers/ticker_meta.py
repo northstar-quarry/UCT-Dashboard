@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from api.services.ticker_meta import get_ticker_meta, peek_ticker_meta
 from api.services.ticker_ipo import get_ipo_date
+from api.services import ticker_ipo as _ticker_ipo
 
 _logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -19,12 +20,22 @@ router = APIRouter()
 @router.get("/api/ticker-meta/{ticker}")
 async def ticker_meta_route(ticker: str, response: Response = None):
     t = (ticker or "").upper()
-    return await route_lanes.serve("reference", ("ticker-meta", t), ticker_meta, response=response, ticker=t)
+    return await route_lanes.serve_split("reference", ("ticker-meta", t), ticker_meta, ticker_meta_follower,
+                                         response=response, ticker=t)
 
 
-def ticker_meta(ticker: str, response: Response = None):
+def ticker_meta_follower(ticker: str, response: Response = None):
+    """The follower's answer: the CACHED meta only (memory, then the fresh shared disk row), through the same tail
+    as `ticker_meta`; anything else is the leader's (route_lanes.HAND_OFF)."""
+    got = peek_ticker_meta(ticker.upper())
+    if got is None:
+        return route_lanes.HAND_OFF
+    return ticker_meta(ticker, response, _get=lambda _t: got)
+
+
+def ticker_meta(ticker: str, response: Response = None, _get=None):
     try:
-        meta = get_ticker_meta(ticker.upper())
+        meta = (_get or get_ticker_meta)(ticker.upper())
     except Exception:
         _logger.warning("ticker_meta endpoint error for %s", ticker, exc_info=True)
         return {"name": None, "sector": None, "industry": None}
@@ -74,7 +85,18 @@ def ticker_meta_batch(body: TickerMetaBatchIn):
 @router.get("/api/ticker-ipo/{ticker}")
 async def ticker_ipo_route(ticker: str, response: Response = None):
     t = (ticker or "").upper()
-    return await route_lanes.serve("reference", ("ticker-ipo", t), ticker_ipo, response=response, ticker=t)
+    return await route_lanes.serve_split("reference", ("ticker-ipo", t), ticker_ipo, ticker_ipo_follower,
+                                         response=response, ticker=t)
+
+
+def ticker_ipo_follower(ticker: str, response: Response = None):
+    """The follower's answer: a cached FINAL first-trade answer only (exactly what `get_ipo_date` returns for one);
+    a non-final or missing one is the leader's, which asks the vendor and kicks the resolve."""
+    hit = _ticker_ipo.peek(ticker)
+    if not (isinstance(hit, dict) and hit.get("first_trade_final") is True):
+        return route_lanes.HAND_OFF
+    reference_cache.allow(response, reference_cache.TICKER_IPO_FINAL_S)
+    return hit
 
 
 def ticker_ipo(ticker: str, response: Response = None):

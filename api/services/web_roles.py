@@ -302,6 +302,9 @@ def maintenance_on(now: Optional[float] = None) -> bool:
 # the app sees it.
 
 TOKEN_HEADER = b"x-web-leader-token"
+#: The scope key `LoopbackTokenGate` sets on a request that arrived on the leader's loopback port WITH the current
+#: token, i.e. a follower's hand-off and never a member's own connection (members reach only the public socket).
+LOOPBACK_SCOPE_KEY = "uct.web_loopback"
 _token_cache: dict = {}
 
 
@@ -365,7 +368,7 @@ class LoopbackTokenGate:
                                     (b"content-length", str(len(body)).encode())]})
             await send({"type": "http.response.body", "body": body, "more_body": False})
             return
-        await self.app(dict(scope, headers=rest), receive, send)
+        await self.app(dict(scope, headers=rest, **{LOOPBACK_SCOPE_KEY: True}), receive, send)
 
 
 # ── the leader's loopback port ──────────────────────────────────────────────────────────────────────────────

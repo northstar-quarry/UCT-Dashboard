@@ -600,13 +600,27 @@ async def research_snapshot_route(sym: str = Depends(sym_path)):
 
     def body(response=None, sym=sym):
         return research_snapshot(sym)
-    return await route_lanes.serve("reference", ("research-snapshot", sym), body)
+
+    def follower(response=None, sym=sym):
+        return research_snapshot_follower(sym)
+    return await route_lanes.serve_split("reference", ("research-snapshot", sym), body, follower)
 
 
-def research_snapshot(sym: str):
+def research_snapshot_follower(sym: str):
+    """The follower's answer: a FRESH snapshot only (`peek_snapshot`), through the same tail as `research_snapshot`;
+    a stale or missing one is the leader's, which serves stale and schedules the rebuild."""
+    from api.services import route_lanes
+    from api.services.research.snapshot import peek_snapshot
+    got = peek_snapshot(sym)
+    if got is None:
+        return route_lanes.HAND_OFF
+    return research_snapshot(sym, _get=lambda _s: got)
+
+
+def research_snapshot(sym: str, _get=None):
     """Consolidated ratings + key fundamentals for the glanceable snapshot card."""
     try:
-        snap = get_snapshot(sym)
+        snap = (_get or get_snapshot)(sym)
         # Wave-2 audit: a snapshot with no identity and no numbers, for a symbol that is not a
         # ticker, carries the additive `not_found` marker (api/services/symbol_presence.py).
         # The provider-failure branch below never does.
