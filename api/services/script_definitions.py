@@ -6,9 +6,9 @@ well formed, its handle, its repaint stamp.
 
 * ⛔ ITS DATA IS THE FORMULA VOCABULARY ONLY (``compute.data``: ids of ``definition_conversation.formula_data_reads``),
   read point in time through the formula lane in the browser; any other id is refused here, before it is stored.
-* ⛔ ALERTS AND SCANS DO NOT RUN IT YET (no server sandbox): ``alert_user_series`` / the scan sweep key on
-  ``compute.kind == "ast"``, so a script document is never swept; the doors that bind one refuse it by name
-  (``SERVER_LANE_REFUSAL``).
+* ⭐⭐ ALERTS (2026-11-29) AND SCANS (2026-11-30) RUN IT on the server, in QuickJS, with the chart's own prelude
+  (``script_server_lane``; a scan's door is ``screener/scan_script.script_scan_spec``). A host without the binding refuses
+  it by name; ``SERVER_LANE_REFUSAL`` is the older sentence of that refusal.
 """
 from __future__ import annotations
 

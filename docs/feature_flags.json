@@ -2590,6 +2590,7 @@
       "owner": "Pine track 4 (the data indicators need), unit F1a",
       "note": "A STAGE, read per request in api/services/pine_financial.py::stage() by GET /api/pine/financial/{ticker} (api/routers/pine_financial.py): a chart symbol's figures from SEC filings (UCT's point-in-time fundamentals store) for Pine's request.financial, served as UCT data and never graded as TradingView's. UNSET or admins = signed-in admins only (dark for members). all (or 1/true/on) = every paid member; set only when the engine's request.financial supply (F1b) ships, and the assistant is handed request.financial only at all. off, or any unknown value = nobody (404, fail closed). Members get 404 while dark, so the route is not an oracle. Rails: tests/test_pine_financial.py. ARMED 2026-11-24 00:34Z (coordinator, after engine 95 served): set to `all` on web (railway variables --skip-deploys, read back, web redeployed). Paid members can now read the route. The engine capability (request-earnings / request-financial / request-breadth in api/data/pine_runtime_allowlist.json) is still NOT admitted: admission needs its graded evidence. Rollback: set it to `admins` (dark again) and redeploy web."
     },
+    "PINE_FINANCIAL_SWEEP_WARM_ENABLED": {"status": "dark", "since": "2026-11-30", "where": [], "default": "unset (off)", "values": ["1"], "note": "DARK (owner decision: when to arm). api/services/pine_financial_warm.py. On the WORKER, read at boot (api/worker_main.py) and per pass: exactly '1' starts one daemon thread that, every 12 h, reads each scan-universe symbol's published fundamentals artifact ONCE (pine_financial._read_store: R2, never SEC, never a vendor), keeps the FILINGS fields of pine_financial.build_fields, and uploads one gzipped copy per symbol to R2 (pine_financial/sweep-filings/v1/), PINE_FINANCIAL_SWEEP_WARM_SPACING_S apart (default 1 s: ~3,700 symbols in about 1-1.5 h). On WEB, read per symbol by the scan sweep (ast_data_supply._held_document): '1' lets a filings scan read the warmed copy when it is fresher than the held chart copy (cached under <DATA_DIR>/pine_financial_sweep), so a symbol nobody opened on a chart stops refusing data-read:not-held. Arm on the worker FIRST, read its /health `pine_financial_sweep_warm` until a pass is `idle` with warmed ~ symbols, then on web. Unset on both = exactly the behaviour before (held copies only). It never runs the full pine_financial.refresh (whose options / short / Form 4 / earnings reads would fan out to vendors over the universe) and never writes where a chart reads."},
     "PINE_SUPPORT_REPORTS_ENABLED": {
       "status": "armed",
       "where": [
@@ -3985,6 +3986,24 @@
       "default": "unset (1: the single web process, byte-identical to before)",
       "where": [],
       "note": "DARK until the leader/follower topology is measured on Railway (web capacity, 2026-11-29). >1 runs N web processes on one socket: ONE leader runs the whole lifespan and the loopback hand-off port (WEB_LEADER_PORT, default 18998), the others are followers that answer only web_follower_proxy.FOLLOWER_ROUTES and stream everything else to the leader. Takes effect only on the serve_dual start path (WEB_PRIVATE_LISTEN_ENABLED=1, which is how web starts in production). Memory-clamped: 1 + (container limit - WEB_LEADER_RESERVE_MB 26624) // WEB_FOLLOWER_BUDGET_MB 2048, at most 8 (4 in a 32 GB container). uvicorn's own WEB_CONCURRENCY is never read on this path. Revert: delete the variable AND redeploy web (a delete does not restart it)."
+    },
+    "SCAN_SCRIPT_SWEEP_BUDGET_S": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/screener/scan_script.py (sweep_budget_s(), read once per nightly sweep by scan_evaluator.run_sweep)",
+      "kind": "config",
+      "status": "armed",
+      "default": "unset (1200: twenty minutes of the night for every JavaScript-indicator scan together)",
+      "where": [],
+      "note": "The wall budget the night's JavaScript-indicator scans share (2026-11-30). A script costs ~25 us per bar per symbol (127 ms on 5,000 bars), so one document over the ~3,700-symbol universe is minutes. A symbol the budget did not reach is WITHHELD by name (script:sweep-budget), counted in the document's envelope and the sweep's receipt (script_budget_withheld), and its document files no receipt that night and leads the next. 0 withholds every script symbol; a negative value reads as 0."
+    },
+    "PINE_FINANCIAL_SWEEP_WARM_SPACING_S": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/pine_financial_warm.py (spacing_s(), read once per warm pass on the worker)",
+      "kind": "config",
+      "status": "dark",
+      "default": "unset (1.0 s between symbols)",
+      "where": [],
+      "note": "The pause between two symbols of the worker's filings warm (PINE_FINANCIAL_SWEEP_WARM_ENABLED). Each symbol is one R2 read of its fundamentals artifact and one R2 upload; raise it to slow the pass."
     },
     "CONVERSE_ADMIN_CAP_DAILY": {
       "repo": "uct-dashboard",
