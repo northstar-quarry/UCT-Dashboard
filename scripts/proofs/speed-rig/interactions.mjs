@@ -1082,10 +1082,17 @@ export async function runActs(ctx) {
       await run('window.__awProbe.on=true;window.__awProbe.draws=0;window.__awProbe.drawsIn=0;window.__awProbe.raf=0;window.__awProbe.long.length=0;true')
       reqs.length = 0
       netOn = true
+      // a sampling CPU profile of the whole stay away (<out>.away.cpuprofile): any app function that runs while the board is
+      // hidden, by name once source-mapped (the hidden repaints' trigger runs in a task before the library's own frame)
+      await c.send('Profiler.enable').catch(() => {})
+      await c.send('Profiler.setSamplingInterval', { interval: 500 }).catch(() => {})
+      const awayProfAt = await run('performance.now()')
+      await c.send('Profiler.start').catch(() => {})
       const awayStart = Date.now()
       await sleep(AWAY_MS)
       netOn = false
       const awayEnd = Date.now()
+      try { const { profile } = await c.send('Profiler.stop'); writeFileSync(OUT.replace(/\.json$/, '') + '.away.cpuprofile', JSON.stringify(profile)) } catch { /* none */ }
       const probe = await run('(()=>{const A=window.__awProbe;A.on=false;return {draws:A.draws,drawsIn:A.drawsIn,raf:A.raf,long:A.long.slice(0,200),rafStacks:A.stacks.slice(0,40),drawStacks:A.drawStacks.slice(0,20)}})()')
       // the return: the first frame on /charts, and 2 s later
       // the first frame on /charts (`first`) and the first frame whose charts have their debug handles (`firstHandles`: the
@@ -1105,7 +1112,7 @@ export async function runActs(ctx) {
         const k = q.path.replace(/\?.*$/, '').replace(/\/[A-Z][A-Z0-9.\-]{0,9}(?=\/|$)/g, '/{SYM}')
         byPath[k] = (byPath[k] || 0) + 1
       }
-      acts.push({ i: ai++, kind, sub: `away ${AWAY_MS} ms on ${awayTo}`, from: 0, awayMs: awayEnd - awayStart, keyWall, before, first, firstHandles, later, probe,
+      acts.push({ i: ai++, kind, sub: `away ${AWAY_MS} ms on ${awayTo}`, from: 0, awayMs: awayEnd - awayStart, keyWall, awayProfAt, before, first, firstHandles, later, probe,
         requests: { total: reqs.length, byPath, sample: reqs.slice(0, 400) } })
       flush()
     }
