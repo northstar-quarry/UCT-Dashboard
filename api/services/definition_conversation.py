@@ -8345,7 +8345,12 @@ def with_held_data_said(result: Mapping[str, Any]) -> Dict[str, Any]:
         text = out.get(field)
         if not isinstance(text, str) or not text.strip():
             return out
-        fixed, claims = data_catalogue.corrected(text)
+        # (2026-12-01 re-sweep, S189 / S279) the reads the answer already reads get no "UCT does hold" line
+        built = json.dumps({"script": out.get("script"),
+                            "ops": (out.get("envelope") or {}).get("ops") if isinstance(out.get("envelope"), Mapping)
+                            else None}, default=str)
+        used = [t for _w, _rx, t in data_catalogue.CLAIMS if t in built]
+        fixed, claims = data_catalogue.corrected(text, reads_used=used)
         if not claims:
             return out
         out[field] = fixed
