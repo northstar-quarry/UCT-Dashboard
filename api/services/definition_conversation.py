@@ -1506,6 +1506,19 @@ CONVERSE_SYSTEM_PROMPT = (
     + ". Never a neighbouring shade: green is not teal. A colour the member did not name "
     "is your choice and needs no assumption.\n"
     "  * IRRELEVANT: anything the definition does not depend on. Never ask about it.\n"
+    # ⭐⭐ (2026-12-01, capability sweep: thirteen questions on requests with one standard reading)
+    "  * A STANDARD READING IS NOT A QUESTION. Where the words have one reading traders mean by default, build it, say "
+    "the reading in `assumptions`, and offer the other reading in one sentence of `reply`; never ask. For example: '%b' "
+    "is Bollinger %B (20, 2); '<SYMBOL> on my chart' is that symbol's close as a line; 'new highs minus new lows' is the "
+    "market's breadth line UCT publishes (its new 52-week highs minus its new 52-week lows); a 'quarterly open line' is "
+    "the open of the quarter each bar is in; 'insider buying markers' mark each session of net insider buying above "
+    "zero; a crossover of three lengths is three plain averages. Ask only when no reading is standard and the choice "
+    "changes the maths.\n"
+    # ⭐⭐ (2026-12-01, capability sweep S150 / S270 / S271)
+    "  * EVERY CHOICE YOU OFFER IS BUILDABLE HERE: each choice of a question is something this door can build from data "
+    "it reads (<uct_language_notes> and UCT DATA). Never offer a series UCT does not serve (a futures contract's or a "
+    "currency pair's price, the order book). When nothing buildable is left to offer, answer `unsupported` and say by "
+    "name what UCT does not hold.\n"
     "  * A TRADER TERM (a setup or pattern name) that `trader_terms` in <uct_language_notes> does not define and the "
     "member's words do not spell out is REQUIRED information: ask what it should mark. Never guess its meaning.\n"
     "  * A PICTURE (`picture` in <uct_language_notes>): build what the picture shows; every number you take from it is "
@@ -1525,7 +1538,7 @@ def system_prompt() -> str:
     prompt = CONVERSE_SYSTEM_PROMPT.replace(
         "{atr_trailing_stop}", named_indicators.formula_at(stop["outputs"][0]["formula"], named_indicators.defaults(stop)))
     return (prompt + dc.vocabulary_text(chart_table()) + "\n\nUCT DATA (each read as sym(<id>, close))\n"
-            + data_catalogue.index_text())
+            + data_catalogue.index_text() + "\n\n" + data_catalogue.STAND_IN_RULE)
 
 
 def system_blocks() -> List[Dict[str, Any]]:
@@ -2807,6 +2820,13 @@ _ADJUSTABLE_WORDS = re.compile(
     r"in (?:the|its) settings|as a setting|a setting)\b", re.I)
 #: a number a sentence says is adjustable; a timeframe ("the 15-minute chart") is a chart, never a setting
 _CLAIMED_NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)(?!\.?\d)(?!\s*-?\s*(?:minute|min\b|hour|hr\b|h\b|m\b|week chart|day chart))")
+#: ⭐⭐ (2026-12-01) where a sentence starts OFFERING something else, a number is an offer, not a claim about a setting
+_OFFER_WORDS = re.compile(r"\b(?:if\s+you(?:'|’)?(?:d|\s+would)?\s+(?:like|want|prefer|rather)|if\s+you\s+want|say\s+the\s+word|"
+                          r"just\s+(?:ask|say)|tell\s+me|let\s+me\s+know|i\s+can\s+(?:also\s+)?add|or\s+i\s+can|"
+                          r"would\s+you\s+like|instead\b|for\s+example|e\.g\.)", re.I)
+#: a number followed by a calendar span is a span, not a bar count a setting shows ("63 bars for 3 months"), and the
+#: first group of a thousands number ("10,000") is not a number of its own
+_NOT_A_SETTING_AFTER = re.compile(r"\s*-?\s*(?:calendar\s+)?(?:months?|weeks?|years?|quarters?)\b|,\d{3}\b", re.I)
 
 
 _GUARD_COMPARISONS = frozenset((">", ">=", "<", "<=", "==", "!="))
@@ -2886,17 +2906,16 @@ def _settable_numbers(trees: List[Any]) -> List[float]:
     return out
 
 
-def check_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> None:
-    """⭐⭐ (2026-11-29, hidden set H22 / H30 / H38) A NUMBER THE REPLY CALLS ADJUSTABLE IS A SETTING THE MEMBER WILL SEE.
-    The settings are the formula's own literals (``derivedSettings.js``), less those a running value owns. A count of
-    terms ("the 3 closes" of offsets 0, 1, 2) has no literal; a percent stored as a multiplier (0.2% as 0.998) shows
-    0.998. Either claim sends the member looking for a number that is not there, so the reply is refused with the
-    repair: say only what the settings will show, or say the number is fixed by the formula."""
+def _unshown_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> List[Tuple[str, str]]:
+    """``[(sentence, number)]``: each sentence of the reply that calls a number adjustable that no setting shows (the
+    first such number of each). ⭐⭐ (2026-12-01, capability sweep: eleven repair calls) A number the reply OFFERS ("tell
+    me if you want 1.5x", "I can add the usual 25 and 75 lines"), a thousands group ("10,000") and a calendar span
+    ("63 bars for 3 months") are not claims about a setting."""
     if envelope.get("disposition") not in (None, "change"):
-        return
+        return []
     reply = envelope.get("reply")
     if not isinstance(reply, str) or not reply.strip():
-        return
+        return []
     trees = [t for _w, t in _trees_of(envelope)]
     definition = view.get("definition") if isinstance(view, Mapping) else None
     declared: List[float] = []
@@ -2915,24 +2934,65 @@ def check_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> None:
             if isinstance(i, Mapping) and isinstance(i.get("default"), (int, float)):
                 declared.append(float(i["default"]))
     if not trees:
-        return
+        return []
     settable = _settable_numbers(trees) + declared
 
     def shown(n: float) -> bool:
         return any(abs(v - n) < 1e-9 or abs(v - n / 100.0) < 1e-9 for v in settable)
 
+    out: List[Tuple[str, str]] = []
     for sentence in re.split(r"(?<=[.!?;])\s+", reply):
         if not _ADJUSTABLE_WORDS.search(sentence):
             continue
-        for m in _CLAIMED_NUMBER.finditer(sentence):
-            n = float(m.group(1))
-            if not shown(n):
-                raise _Refused(
-                    "envelope:adjustable-claim",
-                    f"`reply` says {m.group(1)} is adjustable, but no setting of this indicator shows {m.group(1)}: the "
-                    "settings are the formula's own numbers (a count of terms or a percent written as a multiplier is not "
-                    "one, nor a number a running value owns). Say only what the settings will show (the number as the "
-                    "formula writes it), or say the number is fixed by the formula.")
+        offered = _OFFER_WORDS.search(sentence)
+        said = sentence[:offered.start()] if offered else sentence
+        for m in _CLAIMED_NUMBER.finditer(said):
+            if _NOT_A_SETTING_AFTER.match(said, m.end()) or re.search(r"\d,$", said[:m.start()]):
+                continue
+            if not shown(float(m.group(1))):
+                out.append((sentence, m.group(1)))
+                break
+    return out
+
+
+def check_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> None:
+    """⭐⭐ (2026-11-29, hidden set H22 / H30 / H38) A NUMBER THE REPLY CALLS ADJUSTABLE IS A SETTING THE MEMBER WILL SEE.
+    The settings are the formula's own literals (``derivedSettings.js``), less those a running value owns. A count of
+    terms ("the 3 closes" of offsets 0, 1, 2) has no literal; a percent stored as a multiplier (0.2% as 0.998) shows
+    0.998. Either claim sends the member looking for a number that is not there, so the reply is refused with the
+    repair: say only what the settings will show, or say the number is fixed by the formula. (A reply the door can mend
+    is mended first: ``mend_adjustable_claims``.)"""
+    for _sentence, number in _unshown_adjustable_claims(envelope, view)[:1]:
+        raise _Refused(
+            "envelope:adjustable-claim",
+            f"`reply` says {number} is adjustable, but no setting of this indicator shows {number}: the "
+            "settings are the formula's own numbers (a count of terms or a percent written as a multiplier is not "
+            "one, nor a number a running value owns). Say only what the settings will show (the number as the "
+            "formula writes it), or say the number is fixed by the formula.")
+
+
+#: The mend's name in `usage.mended`.
+MEND_ADJUSTABLE_CLAIM = "adjustable-claim-cut"
+
+
+def mend_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> Tuple[Mapping[str, Any], int]:
+    """⭐⭐ (2026-12-01, capability sweep: `envelope:adjustable-claim` sent eleven turns back for a second paid call, and
+    lost S029's Schaff Trend Cycle when that call failed) ``(envelope, n)``: the reply with each sentence that calls an
+    unshown number adjustable TAKEN OUT, so the member never reads the false claim and the turn needs no repair. Only
+    when what is left still says something (a reply made only of such sentences is left for the check to refuse). The
+    patch itself is untouched. Never raises (the envelope as it came)."""
+    try:
+        claims = _unshown_adjustable_claims(envelope, view)
+        if not claims:
+            return envelope, 0
+        cut = {sentence for sentence, _n in claims}
+        kept = " ".join(s for s in re.split(r"(?<=[.!?;])\s+", str(envelope.get("reply") or "")) if s not in cut).strip()
+        if not kept:
+            return envelope, 0
+        return {**envelope, "reply": kept}, len(cut)
+    except Exception:                              # noqa: BLE001 -- the check decides, as before
+        logger.exception("[converse] the adjustable-claim mend failed")
+        return envelope, 0
 
 
 # --------------------------------------------------------------------------- #
@@ -3366,6 +3426,10 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
     if not numbers and _NUMBER_WORD.search(words):
         numbers = ["named-in-words"]
     found = set()
+    # ⭐⭐ (2026-12-01, capability sweep S128) a trader term UCT defines ("ema crossback": the 9- and 20-bar EMA) brings
+    # its own averages, as a library entry does: no question about an average's kind or length
+    if any(h["term"].get("definition") and not h["term"].get("ask") for h in trader_terms.found(words)):
+        library = library or [{"id": "trader_term"}]
     # (a choice the member asks to PICK is theirs to make in the settings: never a question, `_PICK_*`)
     if bare and not kinds and not library and not _PICK_KIND.search(words):
         found.add("average_kind")
@@ -3966,6 +4030,95 @@ def named_in(terms: Any) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         else:
             unchecked.append({"entry": e, "wrote": t.get("matched_as")})
     return ready, unchecked
+
+
+#: ⭐⭐ (2026-12-01, capability sweep S010) A NAME THAT IS ALSO A COUNT OF AVERAGES. "triple ema crossover system 5 13 34
+#: with buy when all stacked" matched the Triple Exponential Moving Average, and the named-formula gate refused the three
+#: plain EMAs the member meant, so the turn ended in a question. With a crossover or a stack and as many lengths as the
+#: name counts, the words name that many plain averages: the library match is dropped and the reading is said.
+#: ``{library entry: (the spellings that are also a count, how many lengths make it a count)}``.
+LENGTHS_OVER_NAMES: Mapping[str, Tuple[Tuple[str, ...], int]] = {
+    "triple_exponential_moving_average": (("triple ema", "triple emas", "triple ma", "triple moving average"), 3),
+    "double_exponential_moving_average": (("double ema", "double emas", "double ma", "double moving average"), 2),
+}
+_STACK_WORDS = re.compile(r"\b(?:cross(?:es|ed|ing)?|crossovers?|stack(?:s|ed|ing)?|ribbons?|align(?:s|ed|ment)?|"
+                          r"fan(?:ned)?|above\s+(?:the\s+)?(?:other|middle|slow)|in\s+order)\b", re.I)
+_LENGTH_NUMBERS = re.compile(r"(?<![\w.])(\d{1,4})(?![\w.])")
+LENGTHS_NOT_A_NAME_RULE = (
+    "these words, with a crossover or a stack of the member's lengths, mean that many PLAIN exponential averages (one "
+    "per length the member wrote), not the indicator that shares the name. Build those, say in `assumptions` that the "
+    "words were read as separate averages, and offer the named indicator in one sentence of `reply`")
+
+
+def lengths_over_a_name(understanding: Mapping[str, Any], words: Any) -> Tuple[Mapping[str, Any], List[Dict[str, Any]]]:
+    """``(understanding, [{wrote, entry}])``: the planner's reading with each library match that the request's own
+    lengths and crossover words make a COUNT of averages taken out (`LENGTHS_OVER_NAMES`). Pure; never raises."""
+    try:
+        text = str(words or "")
+        if not _STACK_WORDS.search(text):
+            return understanding, []
+        lengths = {int(n) for n in _LENGTH_NUMBERS.findall(text) if int(n) > 1}
+        dropped: List[Dict[str, Any]] = []
+        kept = []
+        for t in understanding.get("terms") or []:
+            rule = LENGTHS_OVER_NAMES.get(t.get("name")) if isinstance(t, Mapping) else None
+            if (rule and t.get("section") == named_indicators.SECTION
+                    and str(t.get("matched_as") or "").lower() in rule[0] and len(lengths) >= rule[1]):
+                dropped.append({"wrote": t.get("matched_as"), "entry": t.get("name")})
+                continue
+            kept.append(t)
+        return ({**understanding, "terms": kept}, dropped) if dropped else (understanding, [])
+    except Exception:                              # noqa: BLE001 -- the planner's reading stands
+        return understanding, []
+
+
+def lengths_read_notes(envelope: Mapping[str, Any], lengths_read: Any) -> List[Dict[str, Any]]:
+    """The member's sentence when the door read a name as a count of averages: what was built and how to get the other."""
+    if not lengths_read or envelope.get("disposition") != "change":
+        return []
+    out = []
+    for r in lengths_read:
+        e = named_indicators.entry(r.get("entry")) or {}
+        out.append({"text": (f"“{r.get('wrote')}” with your lengths is read as separate exponential averages, one per "
+                             f"length. Ask for the {e.get('name') or 'named indicator'} to build that one instead.")
+                    [:named_indicators.SENTENCE_MAX]})
+    return out
+
+
+def held_read_as_checked(understanding: Mapping[str, Any], advisory: Any) -> Tuple[Mapping[str, Any], List[Dict[str, Any]]]:
+    """⭐⭐ (2026-12-01, capability sweep S049) ``(understanding, [{wrote, held, entry}])``: a HELD name whose entry says
+    which CHECKED library formula UCT reads it as (``checked_as``: "TTM Squeeze" is the Squeeze Momentum Indicator, the
+    Bollinger Bands inside the Keltner Channels with its momentum) names that entry instead, on an authoring turn. A
+    question about it is discussed as before. Pure; never raises."""
+    try:
+        if advisory:
+            return understanding, []
+        read_as: List[Dict[str, Any]] = []
+        terms = []
+        for t in understanding.get("terms") or []:
+            held = (named_indicators.entry(t.get("name"))
+                    if isinstance(t, Mapping) and t.get("section") == named_indicators.SECTION else None)
+            target = named_indicators.checked_as(held)
+            if target is not None:
+                read_as.append({"wrote": t.get("matched_as"), "held": held["id"], "entry": target["id"]})
+                t = {**t, "name": target["id"]}
+            terms.append(t)
+        return ({**understanding, "terms": terms}, read_as) if read_as else (understanding, [])
+    except Exception:                              # noqa: BLE001 -- the planner's reading stands
+        return understanding, []
+
+
+def read_as_notes(envelope: Mapping[str, Any], read_as: Any) -> List[Dict[str, Any]]:
+    """The member's sentence when a held name was built as the checked formula UCT reads it as."""
+    if not read_as or envelope.get("disposition") != "change":
+        return []
+    out = []
+    for r in read_as:
+        held, target = named_indicators.entry(r.get("held")) or {}, named_indicators.entry(r.get("entry")) or {}
+        out.append({"text": (f"“{r.get('wrote') or held.get('name')}” is built as UCT's checked {target.get('name')}: "
+                             f"{held.get('read_as_said') or held.get('describe')}. Describe your own rule to change it.")
+                    [:named_indicators.SENTENCE_MAX]})
+    return out
 
 
 #: ⭐ 2026-11-26 -- A BUILT-IN ASKED FOR WITH ITS LOOK CHANGED IS A REQUEST TO BUILD (coordinator's ruling). The fifty-set
@@ -5204,6 +5357,10 @@ def scope_tickers(trees: List[Tuple[str, Any]]) -> List[str]:
     for _, t in trees:
         for n in _walk(t):
             if n.get("type") != "sym" or not isinstance(n.get("value"), str):
+                continue
+            # ⭐⭐ (2026-12-01, capability sweep S259-S264) the member's OWN journal series (`MY:OWN_*`) is no other
+            # symbol: counted as one, every journal build was refused as reading a ticker the member never named
+            if _own_ticker(n["value"]):
                 continue
             if n["value"] not in data:
                 out.add(n["value"].strip().upper())
@@ -6712,7 +6869,9 @@ def _tool_input(msg: Any) -> Optional[dict]:
 #: (keys ``["args"]``; "Additional properties are not allowed ('args' was
 #: unexpected)") and the repair call re-emits the SAME envelope at the top level.
 #: 16 of 17 P3R turns paid that second ~15k-token call for nothing.
-INPUT_WRAPPERS: Tuple[str, ...] = ("args",)
+#: ⭐⭐ (2026-12-01, capability sweep S143) and the tool-use placeholder name itself: an emit_patch arrived as
+#: ``{"$PARAMETER_VALUE": {<the whole envelope>}}`` and paid a second call to be re-sent at the top level.
+INPUT_WRAPPERS: Tuple[str, ...] = ("args", "$PARAMETER_VALUE")
 
 
 @functools.lru_cache(maxsize=1)
@@ -7415,6 +7574,12 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     door_value = saved_value_turn(asked_value, view) if asked_value is not None else None
     if door_value is not None:
         trace["saved_value"] = True
+    else:
+        # ⭐⭐ (2026-12-01, capability sweep S270 / S271) a currency pair's or a futures contract's own price is answered
+        # BY NAME, with no model call: no lane can read it, and a question about what to draw from it offered nothing
+        door_value = unheld_market_turn(message, image)
+        if door_value is not None:
+            trace["unheld_market"] = True
     # ⭐ One interactive AI call in flight per member, shared with /propose
     # (`dc.interactive_slot`): a concurrent turn is refused and spends nothing.
     with dc.interactive_slot(user_id) as free:
@@ -7450,6 +7615,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
             result = with_strategy_sentence(result)                    # the door's sentence, never "no strategy tester"
         result = with_data_gap(result, message)                        # ⭐⭐ H3: data a formula cannot read, by name
         result = with_held_data_said(result)                           # ⭐⭐ never "UCT has no <data it holds>"
+        result = with_stand_in_said(result, message)                   # ⭐⭐ a stand-in always says what it is not
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
     latency_ms = int((time.monotonic() - started) * 1000)
@@ -7758,7 +7924,16 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
     # ⭐ ONLY THE NAME IS WITHHELD. With the member's own description of the rule beside it, the
     # turn goes on: the assistant is told to build that description and nothing else, and the door
     # labels the result as the member's own formula (`own_words_notes`).
+    # ⭐⭐ (2026-12-01, capability sweep S010) "triple ema crossover 5 13 34": a crossover of three lengths is three
+    # plain averages, never the one Triple Exponential Moving Average its words also spell
+    understanding, lengths_read = lengths_over_a_name(understanding, plain)
     named, unchecked = named_in(understanding.get("terms"))
+    # ⭐⭐ (2026-12-01, capability sweep S049) a held name UCT reads as one of its checked formulas (`checked_as`)
+    # (a member who describes their own rule beside the name gets exactly that, as before: `own_words`)
+    understanding, read_as = held_read_as_checked(
+        understanding, advisory or (unchecked and described_in_own_words(plain, chart)))
+    if read_as:
+        named, unchecked = named_in(understanding.get("terms"))
     own_words: List[Dict[str, Any]] = []
     # ⭐ 2026-11-30 -- A HELD NAME WHOSE HOUSE DEFINITION IS A CHART TWIN IS NO LONGER HELD ("Add the Mansfield RS"): the
     # name means UCT's ONE formula for it (`named_indicators.house_term`, the Screener column's twin, proved equal to the
@@ -7803,6 +7978,8 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
                                   "reason": named_indicators.way_forward(u["entry"])} for u in unchecked]
 
     notes = _language_notes(understanding)
+    if lengths_read:
+        notes["lengths_not_a_name"] = [{"wrote": r["wrote"], "rule": LENGTHS_NOT_A_NAME_RULE} for r in lengths_read]
     for term in notes["matched_terms"] if own_words else ():
         if term.get("rule") == NAMED_UNCHECKED_RULE:
             term["rule"] = NAMED_OWN_WORDS_RULE
@@ -7821,6 +7998,9 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
             "withheld": withheld_in(understanding.get("terms")),
             # ⭐ 2026-11-30 -- the built-in that draws a lifted house term's column, offered in one tap where it can be
             **({"house_built_in": house_built_in} if house_built_in is not None else {}),
+            # ⭐⭐ (2026-12-01) what the door read differently from the words' name, said in the read-back of a change
+            **({"lengths_read": lengths_read} if lengths_read else {}),
+            **({"read_as": read_as} if read_as else {}),
             "member_names": list(member_names or []),
             # the chart's own symbol: naming it is not naming something to compare WITH
             "chart_sym": chart.get("sym") if isinstance(chart, Mapping) else None}
@@ -7948,20 +8128,42 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # for a name UCT holds back: it is refused by name below, never written from memory because the verb was "draw".
     # (a method, drawing, chart type or data series the catalogue names goes to the script turn too: `sc.names_a_method`)
     # (a built-in with its look changed is the member's own: the script turn builds it, `customised_built_in`)
-    # ⭐ 2026-11-26 (coordinator ruling 1, step 2): a strategy request is WRITTEN as a strategy, on the script lane, first
-    if asks_for_strategy(words):
-        return script()
-    if customised_built_in(words, chart):
-        return script()
-    # ⭐⭐ (2026-12-01, capability sweep S194 / S195) a measure the formula lane holds a recipe for (a put/call ratio, the
-    # market cap, P/S) is built there first, even where the catalogue calls it a method: the script turn could only say
-    # UCT has no options data, and it has
-    if ((sc.wants_script(words) or sc.names_a_method(words)) and not door_answers_by_name(words, chart, can_add)
-            and not formula_lane_holds_recipe(words, chart)):
-        return script()
+    # ⭐⭐ (2026-12-01, capability sweep S259-S264) THE MEMBER'S OWN JOURNAL IS READ BY THE FORMULA LANE FIRST: a Pine
+    # script here cannot read it at all, so a "draw my ..." / "mark the days I bought" request never starts there
+    own = own_data_ask(words)
+
+    def handed_on(scripted: Dict[str, Any]) -> Dict[str, Any]:
+        # ⭐⭐ (2026-12-01) a lane that says the request's data is read "only by a formula" hands the turn to the formula
+        # lane, which reads it: its answer stands when it builds, and its own decline otherwise (never a type-in script)
+        if cancelled is not None and cancelled.is_set():
+            return scripted
+        if not says_formula_only(scripted):
+            return scripted
+        trace["handed_to_formula"] = True
+        return formula_turn()
+
+    if not own:
+        # ⭐ 2026-11-26 (coordinator ruling 1, step 2): a strategy request is WRITTEN as a strategy, on the script lane, first
+        if asks_for_strategy(words):
+            return handed_on(script())
+        if customised_built_in(words, chart):
+            return handed_on(script())
+        # ⭐⭐ (2026-12-01, capability sweep S194 / S195) a measure the formula lane holds a recipe for (a put/call ratio,
+        # the market cap, P/S) is built there first, even where the catalogue calls it a method: the script turn could
+        # only say UCT has no options data, and it has
+        if ((sc.wants_script(words) or sc.names_a_method(words)) and not door_answers_by_name(words, chart, can_add)
+                and not formula_lane_holds_recipe(words, chart)):
+            return handed_on(script())
     result = formula_turn()
     if cancelled is not None and cancelled.is_set():
         return result
+    if own:
+        # the formula lane built it, or said by name which journal fact UCT does not serve. Only the JavaScript lane also
+        # reads the journal (`script_data_read_known`); the Pine lane cannot, so it is never asked to stand one in
+        if result.get("disposition") != "unsupported" or not js_open:
+            return result
+        written = js()
+        return written if written.get("ok") and not says_formula_only(written) else result
     # a held name whose published form only a script holds (`needs_script`) was refused BY NAME, with
     # no assistant call: here it is written as a script instead, and the refusal stands if that fails
     by_name = (not result.get("ok")) and any(
@@ -7989,6 +8191,146 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if said_why(scripted):
         return scripted
     return result
+
+
+#: ⭐⭐ (2026-12-01, capability sweep S259-S264) A REQUEST ABOUT THE MEMBER'S OWN TRADES: one of their journal series by
+#: name (``MY:OWN_*``), or their own trades, entries, exits, positions, stops, R, win rate or cost basis in words.
+_OWN_DATA_ASK = re.compile(
+    r"\bMY:OWN_[A-Z0-9_]+"
+    r"|\bmy\s+(?:own\s+)?(?:(?:trade|trading)\s+)?(?:trades?|journal|entries|entry|exits?|positions?|buys?|sells?|"
+    r"stops?|stop[- ]levels?|stop[- ]loss(?:es)?|fills?|executions?|average\s+r|avg\.?\s+r|r[- ]multiples?|"
+    r"win[- ]?rate|cost[- ]basis|average\s+cost|avg\.?\s+cost|p\s*&\s*l|pnl|shares\s+held|holdings?)\b"
+    r"|\bI\s+(?:bought|sold|entered|exited|traded|shorted|took\s+(?:a\s+)?(?:trade|position))\b", re.I)
+#: ⭐⭐ (2026-12-01) a lane's sentence that says the request's data is read only by a formula ("can only be read by a
+#: formula, never from inside a script", "available only as a formula", "can't be read inside a script here").
+_FORMULA_ONLY = re.compile(
+    r"\bonly\s+(?:be\s+)?(?:read|readable|available|built|served)?\s*(?:by|as|in|from|through|with)\s+a\s+formula\b"
+    r"|\bread\s+by\s+a\s+formula\b|\bformula,?\s+never\s+(?:from\s+)?inside\s+a\s+script\b"
+    r"|\b(?:can(?:'|’)?t|cannot|can\s+not)\s+be\s+read\s+(?:from\s+)?(?:inside|in|from|by)\s+a\s+script\b"
+    r"|\ba\s+script\s+(?:here\s+)?(?:can(?:'|’)?t|cannot|can\s+not)\s+read\s+(?:your|the\s+member(?:'|’)?s)\s+"
+    r"(?:own\s+)?(?:trade\s+)?(?:journal|trades)\b", re.I)
+
+
+#: The gate a market UCT serves no bars for is refused under (a currency pair, a futures contract's price).
+UNHELD_MARKET_GATE = "unsupported:market-data"
+#: The mend's name in `usage.mended`: a question's choice that offered such a market was taken out.
+MEND_UNHELD_CHOICE = "unheld-market-choice"
+
+
+def unheld_market_turn(message: Any, image: Any = None) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-01, capability sweep S270 / S271) The door's own answer, with no model call, to a request to BUILD
+    from a market UCT serves no price bars for (``data_catalogue.unheld_markets``): refused by name, with what UCT does
+    hold instead. None for anything else (a question about it is the assistant's to answer). Never raises."""
+    from api.services import data_catalogue
+    try:
+        if image is not None or not isinstance(message, str) or conversation_preflight.is_advisory(message):
+            return None
+        markets = data_catalogue.unheld_markets(message)
+        if not markets:
+            return None
+        return {"ok": False, "gate": UNHELD_MARKET_GATE, "reason": data_catalogue.market_refusal(markets),
+                "disposition": "unsupported", "attempts": 0, "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0,
+                "not_understood": [], "unavailable": [{"phrase": m["what"], "reason": "no price bars"} for m in markets]}
+    except Exception:                              # noqa: BLE001 -- the ordinary turn decides
+        logger.exception("[converse] the unheld-market check failed")
+        return None
+
+
+def mend_unbuildable_choices(candidate: Any) -> Tuple[Any, List[Dict[str, str]]]:
+    """⭐⭐ (2026-12-01, capability sweep S150 / S270 / S271) ``(answer, markets)``: a question's choice that offers a
+    market UCT serves no bars for ("ES futures price plotted over the chart") is taken out before the member can pick
+    it. A question left with fewer than two choices keeps none (it is asked in words). ``markets`` lists what was taken
+    out; when EVERY choice of the answer was such a market, the caller refuses the turn by name instead of asking.
+    Never raises (the answer as it came)."""
+    from api.services import data_catalogue
+    try:
+        if not isinstance(candidate, dict) or candidate.get("disposition") != "clarify":
+            return candidate, []
+        out, dropped, questions = dict(candidate), [], []
+        for q in candidate.get("questions") or []:
+            if not isinstance(q, Mapping) or not isinstance(q.get("choices"), list):
+                questions.append(q)
+                continue
+            kept = []
+            for c in q["choices"]:
+                markets = data_catalogue.unheld_markets(c) if isinstance(c, str) else []
+                if markets:
+                    dropped += markets
+                else:
+                    kept.append(c)
+            q2 = dict(q)
+            if len(kept) >= 2:
+                q2["choices"] = kept
+            else:
+                q2.pop("choices", None)
+            questions.append(q2)
+        if not dropped:
+            return candidate, []
+        out["questions"] = questions
+        return out, dropped
+    except Exception:                              # noqa: BLE001
+        logger.exception("[converse] the choice check failed")
+        return candidate, []
+
+
+def every_choice_unheld(candidate: Any) -> bool:
+    """Did EVERY choice of a question answer offer a market UCT serves no bars for (nothing buildable was offered)?"""
+    from api.services import data_catalogue
+    if not isinstance(candidate, Mapping) or candidate.get("disposition") != "clarify":
+        return False
+    choices = [c for q in candidate.get("questions") or [] if isinstance(q, Mapping)
+               for c in (q.get("choices") or []) if isinstance(c, str)]
+    return bool(choices) and all(data_catalogue.unheld_markets(c) for c in choices)
+
+
+def with_stand_in_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-01, capability sweep cluster 10) A BUILT answer to a request for data nobody holds here (order flow, the
+    order book, the future: ``data_catalogue.IMPOSSIBLE_FAMILIES``) always says what it does NOT do, whichever lane built
+    it: the lane's own "This does not: ..." line, or UCT's. Anything else is unchanged. Returns a NEW result."""
+    from api.services import data_catalogue
+    out = dict(result)
+    try:
+        if out.get("ok") is not True or out.get("turn") not in ("patch", "script", "js"):
+            return out
+        if out.get("turn") == "patch" and out.get("disposition") != "change":
+            return out
+        families = data_catalogue.impossible_asked(message)
+        if not families:
+            return out
+        said = data_catalogue.with_stand_in_line(out.get("reply"), families)
+        if said != (out.get("reply") or "").strip():
+            out["reply"] = said
+            if isinstance(out.get("envelope"), Mapping) and "reply" in out["envelope"]:
+                out["envelope"] = {**out["envelope"], "reply": said}
+    except Exception:                              # noqa: BLE001 -- the reply as the lane wrote it
+        logger.exception("[converse] the stand-in line failed")
+        return dict(result)
+    return out
+
+
+#: What the formula turn is told when the member asks about their own trades: the journal series ARE readable here.
+OWN_DATA_REQUEST_RULE = (
+    "the member is asking about their OWN trades or journal. Build it from `own_data_reads` (read as sym(<ticker>, "
+    "close)): a session with an entry is sym('MY:OWN_ENTRIES', close) > 0 (a buy or a short opened that session), an "
+    "exit sym('MY:OWN_EXITS', close) > 0, the shares held sym('MY:OWN_SHARES', close), the average R "
+    "sym('MY:OWN_AVG_R', close). Never write a script or settings the member types their trades into, and never say "
+    "their journal cannot be read here: it can. What the journal does NOT serve as a series is each trade's PRICES "
+    "(entry, exit, stop, cost basis), its win or loss and its win rate. When the request needs one of those, build "
+    "nothing in its place: answer `unsupported` and say in `reply` which of those facts UCT does not serve, and name "
+    "the journal series it does read (entries, exits, shares held, alerts fired, average R) as what can be built")
+
+
+def own_data_ask(message: Any) -> bool:
+    """Does the request ask about the member's own journal, positions or trades (``MY:OWN_*``)?"""
+    return isinstance(message, str) and bool(_OWN_DATA_ASK.search(message))
+
+
+def says_formula_only(result: Any) -> bool:
+    """Does a lane's answer (its reply, or its decline's reason) say the request's data is read only by a formula?"""
+    if not isinstance(result, Mapping):
+        return False
+    text = " ".join(str(result.get(k) or "") for k in ("reply", "reason"))
+    return bool(_FORMULA_ONLY.search(text))
 
 
 def with_held_data_said(result: Mapping[str, Any]) -> Dict[str, Any]:
@@ -8130,6 +8472,13 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     message, overridden = house_terms.apply_overrides(message, memory, readings, MAX_MESSAGE_CHARS)
     if overridden:
         trace["house_overrides"] = [a["id"] for a in overridden]
+    # ⭐⭐ (2026-12-01, capability sweep S124) a term whose question has UCT's own house answer is built with it, said
+    # in the read-back and offered as flips, never asked (a question from the member is still the assistant's)
+    term_defaults: List[Dict[str, Any]] = []
+    if not conversation_preflight.is_advisory(message):
+        message, term_defaults = trader_terms.apply_defaults(message, trader_terms.found(message), MAX_MESSAGE_CHARS)
+        if term_defaults:
+            trace["term_defaults"] = [d["id"] for d in term_defaults]
     understood_turn = understand_turn(message, chart)
     try:                                           # the record's own reading: it never costs a turn
         refused_as_names = refused_names((understood_turn["refusal"] or understood_turn).get("not_understood"))
@@ -8246,6 +8595,15 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     if data_notes:
         notes = {**notes, **data_notes}
     notes = {**notes, **own_data_turn_notes()}                      # ⭐⭐ G14: the member's own journal series
+    if own_data_ask(message):
+        notes = {**notes, "own_data_request": OWN_DATA_REQUEST_RULE}  # ⭐⭐ (2026-12-01, S259-S264) build it from them
+        trace["own_data"] = True
+    from api.services import data_catalogue as _catalogue
+    impossible = _catalogue.impossible_asked(message)              # ⭐⭐ (2026-12-01) data nobody holds: ONE rule each
+    if impossible:
+        notes = {**notes, "impossible_data": [{"family": f["id"], "not_held": f["real"],
+                                               "stand_in": f["stand_in"] or "none: build nothing, say so by name"}
+                                              for f in impossible]}
     intraday_notes = intraday_turn_notes(chart)                     # ⭐⭐ E101: the minute codes this chart reads
     if intraday_notes:
         notes = {**notes, **intraday_notes}
@@ -8357,6 +8715,18 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             # shape only: the wrapper NAME and the attempt, never its content
             logger.info("[converse] unwrapped %r on attempt=%d", wrapper, attempts)
             trace.setdefault("input_wrapper", wrapper)
+        # ⭐⭐ (2026-12-01, capability sweep S270 / S271) a question whose every choice is a market UCT serves no bars for
+        # is no question: the turn is refused by name (no repair call); any other such choice is taken out
+        if every_choice_unheld(candidate):
+            from api.services import data_catalogue
+            markets = [m for q in candidate.get("questions") or [] if isinstance(q, Mapping)
+                       for c in q.get("choices") or [] if isinstance(c, str) for m in data_catalogue.unheld_markets(c)]
+            logger.info("[converse] every choice offered an unheld market on attempt=%d", attempts)
+            trace["unheld_market"] = True
+            return {"ok": False, "gate": UNHELD_MARKET_GATE, "reason": data_catalogue.market_refusal(markets),
+                    "disposition": "unsupported", **extra, "tokens": tokens, "cost_usd": round(cost_usd, 6),
+                    "attempts": attempts}
+        candidate, unheld_choices = mend_unbuildable_choices(candidate)
         # BEFORE `mend`: a choice over its limit is a schema error, and `mend` leaves a schema-invalid answer alone
         candidate, shortened = mend_choice_phrases(candidate, bars_phrases(message, chart))
         # BEFORE `mend`: an operator named after a function is a schema error, and `mend` leaves those alone
@@ -8375,6 +8745,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_OPERATOR_FUNCTION]
         if unwrapped_daily:
             mended = list(mended) + [MEND_DAILY_READ_ON_DAYS]
+        if unheld_choices:
+            mended = list(mended) + [MEND_UNHELD_CHOICE]
         if mended:
             # shape only: WHICH mends, never what they touched
             logger.info("[converse] mended %s on attempt=%d", ",".join(mended), attempts)
@@ -8389,6 +8761,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_current_reads(envelope)                      # a current level's past values are never read (E106 U7)
             check_formula_shapes(envelope, message, chart)     # five shapes that drew a wrong number (sweep 2026-12-01)
             check_unwired_inputs(envelope, view)               # a setting it adds is read by a formula (hidden set)
+            envelope, claims_cut = mend_adjustable_claims(envelope, view)   # a false "adjustable" sentence is cut
+            if claims_cut:
+                logger.info("[converse] mended %s on attempt=%d", MEND_ADJUSTABLE_CLAIM, attempts)
+                trace["mended"] = ",".join(x for x in (trace.get("mended"), MEND_ADJUSTABLE_CLAIM) if x)
             check_adjustable_claims(envelope, view)            # a number called adjustable is a setting (hidden set)
             if picture:
                 check_picture_numbers(envelope, message)       # a number from the picture is said (G1)
@@ -8401,11 +8777,13 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = _with_door_notes(envelope, named_notes(envelope, view, named))
             envelope = _with_door_notes(envelope, own_words_notes(envelope, own_words))
             envelope = _with_door_notes(envelope, withheld_notes(envelope, withheld))
+            envelope = _with_door_notes(envelope, lengths_read_notes(envelope, understood_turn.get("lengths_read"))
+                                        + read_as_notes(envelope, understood_turn.get("read_as")))
             if envelope.get("disposition") == "change":
                 envelope = _with_door_notes(envelope, as_before_notes(as_before) + standard_notes(standard_used)
                                             + house_terms.override_notes(overridden)           # G6: the member's own
                                             + trader_terms.door_notes(house_terms.without_applied(term_hits, overridden),
-                                                                      message))   # G4: what each word was read as
+                                                                      message, term_defaults))   # G4: each word's reading
             if replayed and envelope.get("ops") == replayed[0].get("ops"):
                 raise _Refused("envelope:replayed",
                                f"this is the patch the app already refused ({replayed[1]}); change it")
@@ -8481,7 +8859,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         # ⭐⭐ G5 -- each assumption the door made for this change, as the request that changes it (the browser's buttons)
         flips = house_terms.flips(asked_as, applied=overridden, used=list(standard_used) + list(as_before),
                                   registry=clarify_registry(), readings=readings,
-                                  max_chars=MAX_MESSAGE_CHARS) if envelope.get("disposition") == "change" else []
+                                  max_chars=MAX_MESSAGE_CHARS,
+                                  defaulted=term_defaults) if envelope.get("disposition") == "change" else []
         return {
             **({"flips": flips} if flips else {}),
             **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),

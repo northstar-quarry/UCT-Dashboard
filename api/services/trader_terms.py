@@ -78,7 +78,10 @@ def _patterns() -> List[tuple]:
     """(compiled phrase, term) pairs, the longest phrase first, so "tight weekly closes" wins over "tight closes"."""
     pairs = [(p, t) for t in terms() for p in t["phrases"]]
     pairs.sort(key=lambda pair: -len(pair[0]))
-    return [(re.compile(r"(?<![A-Za-z0-9])" + re.escape(p) + r"(?![A-Za-z0-9])", re.I), t) for p, t in pairs]
+    # (2026-12-01) `not_followed_by`: the words after which a phrase is part of another name ("the Squeeze Momentum")
+    return [(re.compile(r"(?<![A-Za-z0-9])" + re.escape(p) + r"(?![A-Za-z0-9])"
+                        + "".join(r"(?!\s+" + re.escape(w) + r"\b)" for w in t.get("not_followed_by") or ()), re.I), t)
+            for p, t in pairs]
 
 
 def found(words: Any) -> List[Dict[str, Any]]:
@@ -177,12 +180,83 @@ def firm_tree(t: Mapping[str, Any]) -> Optional[Any]:
         data = json.loads(CHECKED_PATH.read_text(encoding="utf-8"))
         entry = next((i for i in data.get("indicators") or [] if i.get("id") == src.get("id")), None)
         outs = (entry or {}).get("outputs") or []
+        if src.get("output"):
+            # (2026-12-01) one named output of a checked entry: the squeeze is the Squeeze Momentum's `squeeze_on`
+            return next((o.get("tree") for o in outs if o.get("key") == src.get("output")), None)
         return outs[0].get("tree") if len(outs) == 1 else None
     if src.get("kind") == "chart_twin":
         # ⭐ G6: a Screener column's per-bar twin (`chart_twins.TWINS`, held equal to the column by its parity test)
         from api.services import chart_twins
         return chart_twins.TWINS.get(src.get("column"))
     return None
+
+
+PLAYBOOKS_PATH = ROOT / "app" / "src" / "pages" / "modelbook" / "setupPlaybooks.js"
+
+
+def detector_constants(src: Mapping[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-01, capability sweep S109-S129) the constants a ``detector`` source cites, read from the house pattern
+    detector itself (``api/services/pattern_engine/detectors``), never restated: ``{name: value}`` of those it names."""
+    import importlib
+    module = importlib.import_module(str(src.get("module")))
+    return {name: getattr(module, name) for name in src.get("constants") or () if hasattr(module, name)}
+
+
+def playbook_text(setup: Any) -> str:
+    """The firm playbook's own block for one setup (``setupPlaybooks.js``), as text; "" when it has none."""
+    text = PLAYBOOKS_PATH.read_text(encoding="utf-8")
+    m = re.search(r"\n  '" + re.escape(str(setup)) + r"': \{(.*?)\n  \},", text, re.S)
+    return m.group(1) if m else ""
+
+
+def _source_numbers(src: Mapping[str, Any]) -> set:
+    """The numbers a ``detector`` or ``playbook`` source publishes (a fraction is also read as its percent)."""
+    out: set = set()
+    if src.get("kind") == "detector":
+        for v in detector_constants(src).values():
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                out.add(float(v))
+                if 0 < abs(v) < 1:
+                    out.add(round(float(v) * 100, 6))
+    elif src.get("kind") == "playbook":
+        out |= {float(n) for n in re.findall(r"(?<![\w.])(\d+(?:\.\d+)?)", playbook_text(src.get("setup")))}
+    return out
+
+
+def published_numbers(t: Mapping[str, Any]) -> set:
+    """Every number the artifact a term cites publishes (its tree's literals, or a detector's constants, or the playbook's
+    own numbers): what its definition may say. Used by ``tests/test_trader_terms.py``."""
+    src = t.get("source") or {}
+    out = _source_numbers(src) | _source_numbers(t.get("default_source") or {})
+    tree = firm_tree(t)
+
+    def go(n: Any) -> None:
+        if isinstance(n, Mapping):
+            if n.get("type") in ("num", "offset") and isinstance(n.get("value"), (int, float)):
+                out.add(float(n["value"]))
+            for a in n.get("args") or []:
+                go(a)
+    go(tree)
+    return out
+
+
+def apply_defaults(message: str, hits: List[Dict[str, Any]], max_chars: int = 10_000) -> tuple:
+    """⭐⭐ (2026-12-01, capability sweep S124) ``(message, [{id, wrote, choice}])``: a term whose question has a HOUSE
+    default (``default``, one of its own choices, cited to the house artifact that uses it: ``default_source``) is not
+    asked when the request leaves it open. The default choice is written into the request, as the member's answer would
+    be, and the read-back says it was UCT's (``door_notes``); the other choices are offered as flips."""
+    used: List[Dict[str, Any]] = []
+    for h in hits:
+        t = h["term"]
+        choice = t.get("default")
+        if not choice or choice not in ((t.get("ask") or {}).get("choices") or ()) or settled(t, message):
+            continue
+        joined = f"{message.strip().rstrip('.')}. {choice}"
+        if len(joined) > max_chars:
+            continue
+        message = joined
+        used.append({"id": t["id"], "wrote": h["wrote"], "choice": choice})
+    return message, used
 
 
 def definition_of(t: Mapping[str, Any], words: Any) -> Optional[str]:
@@ -221,16 +295,22 @@ def turn_notes(hits: List[Dict[str, Any]], words: Any, formula_for: Any = None) 
     return {"trader_terms": out, "unknown_trader_term_rule": UNKNOWN_TERM_RULE} if out else {}
 
 
-def door_notes(hits: List[Dict[str, Any]], words: Any) -> List[Dict[str, Any]]:
-    """The member's sentence for each term a change was built for: what the word was read as, and how to change it."""
+def door_notes(hits: List[Dict[str, Any]], words: Any, defaulted: Any = ()) -> List[Dict[str, Any]]:
+    """The member's sentence for each term a change was built for: what the word was read as, and how to change it.
+    ``defaulted`` lists the terms whose number was UCT's house default (``apply_defaults``), never the member's."""
     notes: List[Dict[str, Any]] = []
+    by_door = {d.get("id") for d in defaulted or () if isinstance(d, Mapping)}
     for h in hits:
         t = h["term"]
-        if (t.get("source") or {}).get("kind") == "checked_library":
+        src = t.get("source") or {}
+        if src.get("kind") == "checked_library" and src.get("id") == t["id"]:
             # the named library says it already ("Built to UCT's checked formula for ..."): one sentence, one authority
             continue
         said = definition_of(t, words)
-        if said and "{n}" not in (t.get("definition") or "") and member_number(words) is not None:
+        if said and t["id"] in by_door:
+            why = f" ({t['default_said']})" if t.get("default_said") else ""
+            text = f"“{h['wrote']}” is read as UCT's definition: {said}{why}. Pick another to change it."
+        elif said and "{n}" not in (t.get("definition") or "") and member_number(words) is not None:
             # the member gave their own number: what was built is theirs, and UCT's is said beside it
             text = (f"“{h['wrote']}” is built with the numbers you gave. UCT's definition is: {said}. "
                     "Describe your own rule to change it.")
