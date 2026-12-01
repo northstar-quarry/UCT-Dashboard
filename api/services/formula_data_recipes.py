@@ -29,6 +29,12 @@ def _pos(t: str) -> str:
     return f'sym("{t}", close) > 0'
 
 
+def _when(cond: str, value: str) -> str:
+    """The value where the condition holds, and no value (0 / 0) elsewhere: a ratio over a base that is not above zero
+    is not a number."""
+    return f"({cond}) ? {value} : 0 / 0"
+
+
 #: The quarterly EPS growth of the quarter k back versus the same quarter a year before it (k = 0 is the latest).
 def _qg(k: int) -> str:
     cur = "EV-FED-Q0" if k == 0 else f"EV-FED-QB{k}"
@@ -70,6 +76,61 @@ RECIPES: tuple = (
      "formula": 'sym("EV-FRE-T0", close)',
      "means": "return on equity in percent: trailing twelve months net income over the average of shareholders' equity "
               "at the period end and a year earlier (UCT's definition, which can differ from a vendor's)"},
+    # ⭐⭐ (2026-12-01, capability sweep S165 / S166 / S167 / S174 / S189 / S201): the valuation and ownership measures a
+    # member names, each over the chart's close and the filing reads. A COMPANY TOTAL (revenue, net income, free cash
+    # flow, equity) is never divided into a PRICE: price times shares is the company's value, and that is what it is
+    # compared with (S165 built close / total revenue, a tiny number labelled "per share").
+    {"id": "market_cap", "name": "market capitalisation",
+     "asked": ("market cap", "market capitalization", "market capitalisation", "marketcap"),
+     "formula": 'close * sym("EV-FSO-Q0", close)',
+     "means": "the close times the latest quarterly shares outstanding from the company's filings, in dollars (divide "
+              "by 1e9 for billions); the share count steps when a new filing becomes public"},
+    {"id": "price_to_sales", "name": "price to sales",
+     "asked": ("price to sales", "price/sales", "p/s", "price sales ratio", "ps ratio", "price to sales ratio"),
+     "formula": _when(_pos("EV-FRV-T0"), 'close * sym("EV-FSO-Q0", close) / sym("EV-FRV-T0", close)'),
+     "means": "market capitalisation (close times shares outstanding) over trailing twelve months revenue, the same as "
+              "the price over revenue per share; blank where revenue is not above zero"},
+    {"id": "price_to_earnings", "name": "price to earnings",
+     "asked": ("price to earnings", "p/e", "pe ratio", "p e ratio", "price earnings ratio", "trailing pe"),
+     "formula": _when(_pos("EV-FED-T0"), 'close / sym("EV-FED-T0", close)'),
+     "means": "the close over trailing twelve months diluted EPS; blank where EPS is not above zero"},
+    {"id": "price_to_book", "name": "price to book",
+     "asked": ("price to book", "p/b", "pb ratio", "price book ratio", "book value"),
+     "formula": _when(_pos("EV-FEQ-Q0"), 'close * sym("EV-FSO-Q0", close) / sym("EV-FEQ-Q0", close)'),
+     "means": "market capitalisation over the latest quarterly shareholders' equity (book value); blank where equity is "
+              "not above zero"},
+    {"id": "fcf_yield", "name": "free cash flow yield",
+     "asked": ("fcf yield", "free cash flow yield", "fcf yield percent"),
+     "formula": _when(_pos("EV-FSO-Q0"), '100 * sym("EV-FFC-T0", close) / (close * sym("EV-FSO-Q0", close))'),
+     "means": "trailing twelve months free cash flow over market capitalisation (close times shares outstanding), in "
+              "percent"},
+    {"id": "peg_trailing", "name": "PEG ratio on trailing growth",
+     "asked": ("peg", "peg ratio", "price earnings to growth"),
+     "formula": _when(f'{_pos("EV-FED-T0")} && {_pos("EV-FED-TB4")} && {_g("EV-FED-T0", "EV-FED-TB4")} > 0',
+                      f'(close / sym("EV-FED-T0", close)) / (100 * {_g("EV-FED-T0", "EV-FED-TB4")})'),
+     "means": "the trailing P/E over the year-over-year growth of trailing twelve months diluted EPS in percent. UCT holds "
+              "no analysts' forward growth estimates, so this is the TRAILING form and the reply must say so; blank "
+              "where either EPS or the growth is not above zero"},
+    {"id": "short_interest_pct_shares", "name": "short interest as a percent of shares outstanding",
+     "asked": ("short float", "short interest percent", "short interest % of float", "short interest of float",
+               "short interest as a percent", "short interest % of shares", "percent of float short"),
+     "formula": _when(_pos("EV-FSO-Q0"), '100 * sym("EV-FSI-D0", close) / sym("EV-FSO-Q0", close)'),
+     "means": "FINRA short interest over the latest shares outstanding, in percent. UCT holds no float (shares available "
+              "to trade), so this is of shares OUTSTANDING and the reply must say so"},
+    {"id": "institutional_ownership_pct", "name": "institutional ownership percent",
+     "asked": ("institutional ownership", "institutional ownership %", "13f ownership", "13f institutional ownership",
+               "institutions own", "percent held by institutions"),
+     "formula": _when(_pos("EV-FSO-Q0"), '100 * sym("EV-FHS-D0", close) / sym("EV-FSO-Q0", close)'),
+     "means": "the shares institutions hold from 13F filings over the latest shares outstanding, in percent"},
+    {"id": "put_call_stock", "name": "the stock's put/call ratio",
+     "asked": ("put call ratio", "put/call ratio", "put call", "put/call", "pcr"),
+     "formula": 'sym("EV-FOR-D0", close)',
+     "means": "the symbol's own put open interest over its call open interest, from UCT's options log (by open "
+              "interest, not by volume)"},
+    {"id": "put_call_market", "name": "the Cboe put/call ratio (market wide)",
+     "asked": ("cboe put call", "cboe put/call", "market put call", "total put call", "equity put call", "cboe pcr"),
+     "formula": 'sym("UCTPC", close)',
+     "means": "Cboe's put/call ratio as UCT records it each session (market wide, not the chart's symbol)"},
 )
 
 

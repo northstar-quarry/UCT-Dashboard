@@ -237,3 +237,19 @@ test('RL4 a bare Ctrl+Alt+J typed on another page answers nothing from the hidde
   expect(before, 'NON-VACUITY: the control toast went away').toBe(false)
   expect(document.body.textContent, 'the hidden workspace answered a key typed on another page').not.toContain('Hover a chart first')
 }, 15000)
+
+// ⛔ (2026-12-01, the owner-shaped scoreboard ACT-score-m9: both returns to /charts never "correct" in 10 s) THE RETURN PUTS
+// THE WIDGETS' ATTRIBUTES BACK. The route hide takes `data-widget-id` / `data-widget-type` off the board in front (D7,
+// onLayerHide: a lookup by them must find nothing of a hidden board), but the show set the handle 'visible' and never put
+// them back, and the slot does not re-render on a route show: after any page round trip no widget of /charts carried them
+// (agent/guide targets, MergedSeamOverlay, useWidgetMenuPlacement and every rig read find widgets by them).
+test('RL5 (red first) the return puts the widgets\' data-widget-id back', async () => {
+  const { hide } = await layerKept()
+  const ids = () => [...document.querySelectorAll('[data-widget-id]')].map((e) => e.getAttribute('data-widget-id')).sort()
+  const before = ids()
+  expect(before.length, 'NON-VACUITY: the board in front carries them').toBeGreaterThan(0)
+  await hide(true)
+  expect(ids(), 'a hidden board kept its widget attributes').toEqual([])
+  await hide(false)
+  expect(ids(), 'the return left the widgets without their data-widget-id').toEqual(before)
+})

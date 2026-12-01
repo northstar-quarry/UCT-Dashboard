@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Mapping, Optional
 from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
+from api.services import data_catalogue
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +85,11 @@ def _contract_values() -> Dict[str, str]:
 
 
 def system_blocks() -> List[Dict[str, Any]]:
-    return [{"type": "text", "text": contract(), "cache_control": {"type": "ephemeral"}}]
+    """The contract and the ONE data catalogue every lane reads (`data_catalogue.index_text`), as one cached block."""
+    from api.services import data_catalogue
+    text = (contract() + "\n\n## UCT data (each read with bar.data('<id>'), listed in data: [...])\n\n" + data_catalogue.index_text()
+            + "\n\n" + data_catalogue.STAND_IN_RULE)              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
+    return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
 _DATA_LIST_RX = re.compile(r"\bdata\s*:\s*\[([^\]]*)\]")
@@ -222,6 +227,23 @@ def _tool_use(msg: Any):
     return None, None
 
 
+def _not_built_texts(answer: Any) -> List[str]:
+    items = answer.get("not_built") if isinstance(answer, dict) else None
+    return [str(i) for i in items if isinstance(i, str)] if isinstance(items, list) else []
+
+
+def _with_repair(messages: List[dict], tool_use_id: Any, answer: Any, problem: str) -> List[dict]:
+    """The conversation with the model's answer and the door's repair note after it."""
+    if tool_use_id:
+        return messages + [
+            {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                               "input": answer or {}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                          "content": f"{problem} Return the whole corrected program."}]},
+        ]
+    return messages + [{"role": "user", "content": f"{problem} Use the {TOOL_NAME} tool."}]
+
+
 def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
     return {"ok": False, "gate": gate, "reason": reason or dc.REFUSALS.get(gate) or gate, **extra}
 
@@ -278,6 +300,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             tool_use_id, answer = _tool_use(msg)
             reply = answer.get("reply") if isinstance(answer, dict) else None
             reply = reply.strip()[:REPLY_MAX_CHARS] if isinstance(reply, str) else ""
+            # ⭐⭐ (2026-12-01, capability sweep S189 / S201 / S184 / S020) an answer that says UCT lacks a series it holds
+            # gets its repair while a call is left: the series, by id, and the order to build with it
+            claims = data_catalogue.false_claims(" ".join([reply] + _not_built_texts(answer)))
+            if claims and extra_state["attempts"] < MAX_CALLS:
+                trace["js"]["false_claim"] = claims[0]["ticker"]
+                messages = _with_repair(messages, tool_use_id, answer, "[js:data] " + data_catalogue.repair_note(claims))
+                continue
             if isinstance(answer, dict) and answer.get("disposition") == "unsupported":
                 trace["js"]["declined"] = True
                 return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
@@ -296,15 +325,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                                      "disposition": "answer", "reply": said},
                         "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
             trace["js"]["shape"] = problem
-            if tool_use_id:
-                messages = messages + [
-                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
-                                                       "input": answer or {}}]},
-                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
-                                                  "content": f"[js:shape] {problem}. Return the whole corrected program."}]},
-                ]
-            else:
-                messages = messages + [{"role": "user", "content": f"[js:shape] {problem}. Use the {TOOL_NAME} tool."}]
+            messages = _with_repair(messages, tool_use_id, answer, f"[js:shape] {problem}.")
         return _refused(SHAPE_GATE, "the assistant did not return a program the sandbox can run", **extra())
     except Exception:                                   # noqa: BLE001 -- NEVER raises out
         logger.exception("[converse:js] turn failed")

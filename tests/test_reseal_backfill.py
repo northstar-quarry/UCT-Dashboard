@@ -1158,3 +1158,55 @@ def test_a_vendor_split_row_with_ratio_0_is_not_listed(monkeypatch):
     out, fetched = rb._ticker_splits("ZRO")
     assert out == [("2026-03-02", 4.0)] and fetched
     rb._SPLITS_CACHE.clear()
+
+
+
+# ── 2026-12-01: an EMPTY vendor answer over a window the store holds nothing in is NO-TRADES, not a failed read ───────
+def _dead(sq, vendor, sym, rows_after_seal=False):
+    """A covered 5m series whose last stored rows end BEFORE its seal (a halted / delisted name), the vendor silent."""
+    end = (11, 0) if rows_after_seal else (9, 55)
+    base = _ts(4, 0, day=D1) - _ts(4, 0)                                  # on D1, the seal's day
+    sq.put_bars(sym, "5", [dict(r, t=r["t"] + base) for r in _rows(5, start=(4, 0), end=end)])
+    vendor["rows"][(sym, "5")] = []
+    with bls._lock:
+        bls._covered5.add(sym)
+    _seal(sq, sym, "5", STALE)
+
+
+def test_NT_an_empty_answer_with_nothing_stored_is_no_trades_not_failed(rbenv):
+    sq, vendor = rbenv
+    _dead(sq, vendor, "DEAD")
+    out = rb.run(NOW)
+    assert out.get("no_trades") == 1 and out["failed"] == 0, out
+    assert _state(sq) == {("DEAD", "5"): "no-trades"}
+    assert _sealed(sq, "DEAD") == STALE                                  # nothing sealed, nothing written
+
+
+def test_NT_an_empty_answer_over_STORED_rows_is_still_a_failed_read(rbenv):
+    sq, vendor = rbenv
+    _dead(sq, vendor, "GAP", rows_after_seal=True)
+    out = rb.run(NOW)
+    assert out["failed"] == 1 and not out.get("no_trades"), out
+    assert _state(sq) == {("GAP", "5"): "failed"}
+
+
+def test_NT_the_reconcile_plan_counts_no_trades_apart_from_read_failures(rbenv):
+    sq, vendor = rbenv
+    _dead(sq, vendor, "DEAD")
+    _dead(sq, vendor, "GAP", rows_after_seal=True)
+    p = rb.reconcile_plan(NOW)
+    t = p["totals"]
+    assert (t["no_trades"], t["read_failed"]) == (1, 1), t
+    by = {r["series"]: r for r in p["series"]}
+    assert by["DEAD:5"] == {"series": "DEAD:5", "no_trades": True} and by["GAP:5"]["error"] == "empty"
+
+
+
+def test_NT_a_window_holding_only_v0_carries_is_no_trades_too(rbenv):
+    """CCII:5 / DV / FERA:5 on 11-30: after the seal the store holds only zero-volume carries, the vendor nothing."""
+    sq, vendor = rbenv
+    _dead(sq, vendor, "CRY")
+    k = int(STALE) + 3600
+    sq.put_bars("CRY", "5", [{"t": k, "o": 9.0, "h": 9.0, "l": 9.0, "c": 9.0, "v": 0}])   # a carry inside the window
+    out = rb.run(NOW)
+    assert out.get("no_trades") == 1 and out["failed"] == 0, out

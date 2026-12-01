@@ -716,13 +716,16 @@ def _build_app() -> FastAPI:
 
     @app.post("/internal/split-repair/start")
     def split_repair_start(request: Request, symbols: str = Query(default=""), limit: int = Query(default=0, ge=0),
+                           digests: str = Query(default=""),
                            _svc: dict = Depends(require_bars_service)):
         fwd = _reseal(request, "POST", f"/internal/split-repair/start?{request.url.query}")
         if fwd is not None:
             return fwd
         from api.services import split_repair_sweep
         syms = [s.strip().upper() for s in symbols.split(",") if s.strip()]
-        return split_repair_sweep.start(syms or None, limit or None)
+        digs = [s.strip() for s in digests.split(",") if s.strip()]
+        # ?digests= from the plan: only those plans are written; a VENDOR-JUDGED plan is written only with its digest
+        return split_repair_sweep.start(syms or None, limit or None, digests=digs or None)
     # The intraday SPLIT HEAL DRIVER (api/services/split_heal_driver.py): GET = the last plan + run; POST plan
     # (read-only, background; ?symbols=A,B the canary, ?limit=), start (?symbols= &digests= from the plan: only those
     # series are written, by the heal's own apply_split_basis). Service bearer; always in the LEADER.

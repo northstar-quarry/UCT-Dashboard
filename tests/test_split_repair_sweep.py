@@ -174,7 +174,9 @@ def test_ok_a_raw_stretch_is_proven_repaired_and_undone_exactly(store, leader):
 
 def test_undetected_the_store_is_at_a_split_factor_but_the_detector_sees_no_boundary(store, leader):
 
-    """CRMX's class: the whole stored stretch at x4 with no visible cliff (the split predates the rows)."""
+    """CRMX's class: the whole stored stretch at x4 with no visible cliff (the split predates the rows). Since
+
+    2026-12-01 the VENDOR JUDGE plans it (every row at exactly x4 of the vendor), but never writes it unapproved."""
 
     days = _days(60)
 
@@ -184,13 +186,13 @@ def test_undetected_the_store_is_at_a_split_factor_but_the_detector_sees_no_boun
 
     p = srs.plan_symbol("CRM", splits=[(days[45].isoformat(), 4.0)], vendor=_vendor(truth))
 
-    assert p["status"] == "undetected" and p["proof"]["raw_now"] == len(_closes("CRM")) > 30
+    assert p["status"] == "ok" and p["judge"] == "vendor" and p["proof"]["raw_now"] == len(_closes("CRM")) > 30
 
     out = srs.run(["CRM"], plan_one=lambda s: p)
 
-    assert out["written"] == [] and out["refused"] == ["CRM:undetected"]
+    assert out["written"] == [] and out["refused"] == ["CRM:vendor-judged-unapproved"]
 
-    assert [r[1] for r in srs.refusals()] == ["CRM:undetected"]                     # kept for follow-up
+    assert [r[1] for r in srs.refusals()] == ["CRM:vendor-judged-unapproved"]       # kept for follow-up
 
 
 

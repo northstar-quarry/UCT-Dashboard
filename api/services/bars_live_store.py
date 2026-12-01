@@ -1663,12 +1663,13 @@ def _progress_clear(upto_ymd: int) -> None:
     d = os.environ.get("DATA_DIR", "/data")
     try:
         for name in os.listdir(d):
-            if name.startswith("live_settle_progress_") and name.endswith(".txt"):
-                try:
-                    if int(name[len("live_settle_progress_"):-4]) <= int(upto_ymd):
-                        os.remove(os.path.join(d, name))
-                except (ValueError, OSError):
-                    continue
+            for pre, suf in (("live_settle_progress_", ".txt"), ("live_settle_resume_", ".json")):
+                if name.startswith(pre) and name.endswith(suf):
+                    try:
+                        if int(name[len(pre):-len(suf)]) <= int(upto_ymd):
+                            os.remove(os.path.join(d, name))     # (and the day's auto-resume state: it is settled)
+                    except (ValueError, OSError):
+                        continue
     except OSError:
         pass
 
@@ -2349,6 +2350,122 @@ def spike_backfill_step(now: Optional[datetime] = None) -> Optional[dict]:
     return counts
 
 
+# ⭐ AUTO-RESUME A CUT PASS (2026-12-01): 11-30's settle was cut by three deploys (07:14, 07:35, 07:57Z) and each time a
+#    human re-POSTed the run route to resume it. A progress file for a PAST trading day means a pass for that day began
+#    and never finished (the file is removed once the day is settled), so the loop resumes it itself, through
+#    `settle_run_day`: every one of its refusals holds (the session window, a pass already running, the settle off).
+#    Oldest day first. TODAY's file is the loop's own `_settle_due` business.
+#  ⛔ BOUNDED, ACROSS RESTARTS (review of #3568, R1): each day's attempts live in `live_settle_resume_<ymd>.json` beside
+#    the progress file (temp + os.replace), with the progress file's size at the last attempt. An attempt COUNTS only when
+#    the progress file did not grow since the one before (a deploy that cuts a pass that is making progress costs
+#    nothing); after RESUME_MAX_ATTEMPTS such attempts the day is left alone and the log says loudly it needs a human.
+#    At most one attempt per RESUME_RETRY_S. (N1) a day the run route refuses for good ("not a trading day", "bad day")
+#    is marked dead and never retried. (N2) no resume STARTS inside RESUME_TODAY_GUARD_S before today's settle is due:
+#    today keeps priority.
+RESUME_RETRY_S = float(os.environ.get("BARS_LIVE_SETTLE_RESUME_RETRY_S", "1800"))
+RESUME_MAX_ATTEMPTS = int(os.environ.get("BARS_LIVE_SETTLE_RESUME_MAX", "6"))
+RESUME_TODAY_GUARD_S = float(os.environ.get("BARS_LIVE_SETTLE_RESUME_TODAY_GUARD_S", str(3 * 3600)))
+_RESUME_DEAD = ("not a trading day", "bad day")
+_resume_warned: set = set()
+
+
+def _pending_progress_days() -> list:
+    """The ymds of the progress files in DATA_DIR, oldest first."""
+    d = os.environ.get("DATA_DIR", "/data")
+    out = []
+    try:
+        for name in os.listdir(d):
+            if name.startswith("live_settle_progress_") and name.endswith(".txt"):
+                try:
+                    out.append(int(name[len("live_settle_progress_"):-4]))
+                except ValueError:
+                    continue
+    except OSError:
+        return []
+    return sorted(out)
+
+
+def _resume_path(ymd: int) -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), f"live_settle_resume_{int(ymd)}.json")
+
+
+def _resume_load(ymd: int) -> dict:
+    try:
+        with open(_resume_path(ymd), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _resume_save(ymd: int, state: dict) -> None:
+    p = _resume_path(ymd)
+    try:
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(state, f)
+        os.replace(p + ".tmp", p)
+    except OSError as e:  # the bound then holds for this process only (the in-memory copy below)
+        _log.warning("[bars-live] settle resume state %s not saved: %s", ymd, e)
+
+
+def _progress_size(ymd: int) -> int:
+    return len(_progress_load(ymd))
+
+
+def _today_has_priority(cur: datetime) -> bool:
+    """(N2) Inside RESUME_TODAY_GUARD_S before today's settle is due, or due and not yet settled."""
+    from api.services import bars_fetch
+    if not bars_fetch._is_trading_day_ymd(cur):
+        return False
+    ymd = int(cur.strftime("%Y%m%d"))
+    due = bars_fetch._ext_close_minutes(ymd) + SETTLE_AFTER_CLOSE_MIN
+    m = cur.hour * 60 + cur.minute
+    if m >= due:
+        return _settle.get("done_ymd") != ymd
+    return (due - m) * 60 <= RESUME_TODAY_GUARD_S
+
+
+def resume_cut_pass(now: Optional[datetime] = None) -> Optional[dict]:
+    """Resume the oldest past day whose pass was cut (its progress file remains). None when there is nothing to do;
+    else the run route's answer {"code", ...}."""
+    cur = (now or datetime.now(_ET)).astimezone(_ET)
+    today = int(cur.strftime("%Y%m%d"))
+    done = int(_settle.get("done_ymd") or 0)
+    for ymd in _pending_progress_days():
+        if ymd >= today or ymd == done:
+            continue
+        st = _resume_load(ymd)
+        if st.get("dead"):
+            continue
+        if int(st.get("attempts") or 0) >= RESUME_MAX_ATTEMPTS:
+            if ymd not in _resume_warned:
+                _resume_warned.add(ymd)
+                _log.error("[bars-live] settle %s NEEDS A HUMAN: %d resumes made no progress (progress %s series); "
+                           "POST /internal/live-settle/run?day=... after a look", ymd, st.get("attempts"),
+                           st.get("last_size"))
+            continue
+        if st.get("last_at") is not None and time.time() - float(st["last_at"]) < RESUME_RETRY_S:
+            continue
+        if _today_has_priority(cur):
+            return None                       # (N2) today first: no resume starts now
+        s = str(ymd)
+        code, body = settle_run_day(f"{s[:4]}-{s[4:6]}-{s[6:]}", now=cur)
+        if code == 202:
+            size = _progress_size(ymd)
+            stalled = st.get("last_size") is not None and size <= int(st["last_size"])
+            st.update(attempts=int(st.get("attempts") or 0) + (1 if stalled else 0), last_size=size, last_at=time.time())
+            _resume_save(ymd, st)
+            _log.warning("[bars-live] settle %s: a cut pass resumed on its own (%d series already settled; "
+                         "%d stalled attempts)", ymd, size, st["attempts"])
+        elif body.get("refused") in _RESUME_DEAD:
+            st.update(dead=True, why=body.get("refused"), last_at=time.time())
+            _resume_save(ymd, st)
+            _log.warning("[bars-live] settle %s: progress file for a day the run refuses for good (%s): not retried",
+                         ymd, body.get("refused"))
+        return {"code": code, **body}
+    return None
+
+
 def _settle_loop() -> None:
     while True:
         time.sleep(60)
@@ -2356,6 +2473,8 @@ def _settle_loop() -> None:
             now = datetime.now(_ET)
             if _settle_due(now):
                 settle_pass()
+            elif not _settle.get("running") and resume_cut_pass(now) is not None:
+                pass                                  # a cut past-day pass was (re)started, or is waiting its turn
             elif _halfday_backfill_due(now):
                 if halfday_backfill_step(now) is None:
                     spike_backfill_step(now)

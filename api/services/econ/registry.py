@@ -332,6 +332,20 @@ def validate_registry(entries: Optional[list] = None, *, attributions: Optional[
         rev = (e["revision"] or {}).get("type")
         if rev not in REVISION_TYPES:
             E(f"{sym}: revision.type {rev!r} invalid")
+        # an explicit window (validate.revision_window) overrides the type's default: a positive int, one of
+        # the two kinds, and only with the agency's policy cited, since it widens or narrows the mutation guard
+        rv = e["revision"] if isinstance(e["revision"], dict) else {}
+        wins = [k for k in ("window_periods", "window_years") if k in rv]
+        for k in wins:
+            v = rv[k]
+            if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+                E(f"{sym}: revision.{k} must be a positive integer")
+        if len(wins) > 1:
+            E(f"{sym}: revision declares both window_periods and window_years")
+        if wins and not str(rv.get("evidence_url") or "").startswith("https://"):
+            E(f"{sym}: revision.{wins[0]} without an agency evidence_url")
+        if wins and rev in ("none", "comprehensive"):
+            E(f"{sym}: revision.{wins[0]} contradicts revision.type {rev}")
         bc = (e["pit"] or {}).get("backfill_class")
         if bc not in pit_classes or bc not in ("U", "L"):
             E(f"{sym}: pit.backfill_class {bc!r} must be U or L")

@@ -52,9 +52,14 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
         startTransition(() => setIdleTick(tick))
       } })
       : forwardWhileShown(layer, cb, undefined, { idle: true })
-    const off = s.subscribe(key, f.cb, { depth, session: sessionRef.current, priority, wake: base ? 'base' : 'all' })
+    // ⭐ (2026-12-01) a hidden layer's subscription says so: the store keeps its key's DEPTH (the lake) for when it is
+    // shown, or a quiet moment (network `_owe`); its first answer comes as any other's. The layer's show / hide is told on.
+    const off = s.subscribe(key, f.cb, { depth, session: sessionRef.current, priority, wake: base ? 'base' : 'all', hidden: !!layer && boardHiddenNow(layer) })
     subRef.current = off
-    return () => { if (subRef.current === off) subRef.current = null; f.stop(); off() }
+    const offVis = layer && typeof layer.subscribe === 'function' && typeof off.setHidden === 'function'
+      ? layer.subscribe(() => { try { off.setHidden(boardHiddenNow(layer)) } catch { /* ignore */ } })
+      : null
+    return () => { if (subRef.current === off) subRef.current = null; if (offVis) offVis(); f.stop(); off() }
   }, [s, key, depth, priority, base, layer])
   useEffect(() => { subRef.current?.retune?.({ session }) }, [session])
   const get = useCallback(() => {

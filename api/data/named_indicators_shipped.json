@@ -7,6 +7,9 @@
   "aroon": {
    "1": "sha256:af6aecd607bbcb2af334e64d97864ea79a2aa5f0c00b9529a63e6f6ca68feec2"
   },
+  "atr_trailing_stop": {
+   "1": "sha256:5a895f0c60df50fbc077e261b4bdfcbd8b40bff149198c6ba30b08be20b5864e"
+  },
   "awesome_oscillator": {
    "1": "sha256:d3a7d34f7f6af22a37b9a5ced32cad2821a39c200724441650ed80636c57b15a"
   },
@@ -114,6 +117,9 @@
   "symmetrically_weighted_moving_average": {
    "1": "sha256:4ae050a112c43dda40d43295ab1f6bf08ad32f9081f447a3c4076eb42900aec7"
   },
+  "tillson_t3": {
+   "1": "sha256:88dcc91b15d9e022d9bf271086507fd57168521a4096b721a2c88d297e40af40"
+  },
   "triple_exponential_moving_average": {
    "1": "sha256:1932845b10f0ceca3ee8dab050f55506f64d6edf4ec143ee598b8701d9605a67"
   },
@@ -124,7 +130,8 @@
    "1": "sha256:5331acd458221d9b0007dcce7ced77b42ebffbfe8b1a6870be032c32c21d354a"
   },
   "true_strength_index": {
-   "1": "sha256:7cf1973b640a18b1f752299ff7e714f9acd10d60df476b4239ed482a1432c22e"
+   "1": "sha256:7cf1973b640a18b1f752299ff7e714f9acd10d60df476b4239ed482a1432c22e",
+   "2": "sha256:94c64c9a5c2e83832b12f5489aa97e8067fc406bcc1e0e6c6cd4d9465dca3c71"
   },
   "ulcer_index": {
    "1": "sha256:5c9af57ba4eb9439fca194524fd00ec892845cd90ce3de5c0bf64bad57794457"

@@ -3795,7 +3795,13 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       // `away` BEFORE the hide is told: what a board gives up for another board (its double buffer's shadow) it keeps
       v.away = true
       v.set('hidden')
-    } else { v.set('visible'); v.away = false }
+    } else {
+      v.set('visible'); v.away = false
+      // ⛔ (2026-12-01, ACT-score-m9: after a page round trip no widget of /charts carried data-widget-id) the hide took the
+      // widgets' attributes off the board in front (onLayerHide, D7) and the slot does not re-render on a route show: put
+      // them back here, in the commit that shows it (agent/guide targets, MergedSeamOverlay, the widget menus find by them)
+      setSlotWidgetAttrs(bodyRef.current?.querySelector?.('[data-board-current]'), true)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeHidden, routeLayer])
   // (2026-11-30) a shown workspace's board in front is never left 'hidden' by a route hide whose render was abandoned (a

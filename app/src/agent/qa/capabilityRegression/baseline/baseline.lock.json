@@ -7992,6 +7992,11 @@
    "digest": "936b8274f624215f",
    "gap": false,
    "mode": null
+  },
+  "GW-S4.study-catalog-then-run": {
+   "digest": "a4165ef50c27e376",
+   "gap": false,
+   "mode": null
   }
  },
  "collisions": {

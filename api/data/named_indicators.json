@@ -2111,6 +2111,14 @@
      "min": 1,
      "max": 5000,
      "integer": true
+    },
+    {
+     "key": "signal",
+     "label": "Signal length",
+     "default": 7,
+     "min": 1,
+     "max": 5000,
+     "integer": true
     }
    ],
    "outputs": [
@@ -2248,6 +2256,160 @@
        ]
       ]
      }
+    },
+    {
+     "key": "signal",
+     "label": "TSI signal",
+     "type": "value",
+     "formula": "ema(100 * ema(ema(close - close[1], {long}), {short}) / ema(ema(abs(close - close[1]), {long}), {short}), {signal})",
+     "says": "an EMA of the True Strength Index, the line it is read against",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "num",
+            "value": 100
+           },
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "op",
+                "name": "-",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 25
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 13
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "call",
+              "name": "abs",
+              "args": [
+               {
+                "type": "op",
+                "name": "-",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 25
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 13
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 7
+       }
+      ]
+     },
+     "sites": {
+      "long": [
+       [
+        0,
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        0,
+        1
+       ]
+      ],
+      "short": [
+       [
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        1,
+        1
+       ]
+      ],
+      "signal": [
+       [
+        1
+       ]
+      ]
+     }
     }
    ],
    "evidence": {
@@ -2265,11 +2427,16 @@
        "title": "Wikipedia: True strength index",
        "url": "https://en.wikipedia.org/wiki/True_strength_index",
        "kind": "reference"
+      },
+      {
+       "title": "TradingView help center: True Strength Index",
+       "url": "https://www.tradingview.com/support/solutions/43000592290-true-strength-index/",
+       "kind": "vendor documentation"
       }
      ],
      "read": "2026-11-18",
      "says": "PC = close - prior close; TSI = 100 x (13-period EMA of the 25-period EMA of PC) / (13-period EMA of the 25-period EMA of |PC|).",
-     "note": "No signal line: the sources read do not agree on its length."
+     "note": "No signal line: the sources read do not agree on its length. The signal line is an EMA of the TSI; TradingView's help page says it is usually a 7 to 12 bar EMA (read 2026-12-01), so its default here is 7, a setting."
     },
     "capture": {
      "id": "builtin-2026-11-18",
@@ -2279,7 +2446,7 @@
       "NYSE:RDDT 1D, 668 bars"
      ],
      "grade": "EQUAL",
-     "detail": "Equal on every bar both charts have a value for. TradingView also draws a 13-bar signal line; this entry has none."
+     "detail": "Equal on every bar both charts have a value for. TradingView also draws a 13-bar signal line; this entry has none. (The TSI line. The signal line, added in version 2, was not part of this capture.)"
     }
    },
    "versions": [
@@ -2288,6 +2455,12 @@
      "maths": "sha256:7cf1973b640a18b1f752299ff7e714f9acd10d60df476b4239ed482a1432c22e",
      "since": "2026-11-18",
      "why": "first entry"
+    },
+    {
+     "version": 2,
+     "maths": "sha256:94c64c9a5c2e83832b12f5489aa97e8067fc406bcc1e0e6c6cd4d9465dca3c71",
+     "since": "2026-12-01",
+     "why": "the signal line: an EMA of the TSI (TradingView's help page: usually a 7 to 12 bar EMA of the line), missing from version 1 (capability sweep S037)"
     }
    ]
   },
@@ -10535,6 +10708,1076 @@
      "why": "first entry (was held: both stages written without a running value: each %K the stochastic that keeps its last value where its range is zero, each %D a 3-bar exponential average)"
     }
    ]
+  },
+  {
+   "id": "tillson_t3",
+   "name": "Tillson T3 Moving Average",
+   "aliases": [
+    "tillson t3",
+    "t3 tillson",
+    "tillson t3 moving average",
+    "t3 moving average",
+    "t3 moving average tillson",
+    "tillson moving average",
+    "tillson t3 average",
+    "t3 average"
+   ],
+   "placement": "overlay",
+   "params": [
+    {
+     "key": "length",
+     "label": "Length",
+     "default": 5,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "vfactor",
+     "label": "Volume factor",
+     "default": 0.7,
+     "min": 0.01,
+     "max": 1,
+     "integer": false
+    }
+   ],
+   "outputs": [
+    {
+     "key": "t3",
+     "label": "T3",
+     "type": "value",
+     "formula": "ema(ema(ema((1 + {vfactor}) * (1 + {vfactor}) * (1 + {vfactor}) * close + ema(-3 * {vfactor} * (1 + {vfactor}) * (1 + {vfactor}) * close + ema(3 * {vfactor} * {vfactor} * (1 + {vfactor}) * close + ema(-({vfactor} * {vfactor} * {vfactor}) * close, {length}), {length}), {length}), {length}), {length}), {length})",
+     "says": "six EMAs chained one into the next, blended so the weights add up to one",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "call",
+        "name": "ema",
+        "args": [
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "op",
+            "name": "+",
+            "args": [
+             {
+              "type": "op",
+              "name": "*",
+              "args": [
+               {
+                "type": "op",
+                "name": "*",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "*",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "num",
+                      "value": 1
+                     },
+                     {
+                      "type": "num",
+                      "value": 0.7
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "num",
+                      "value": 1
+                     },
+                     {
+                      "type": "num",
+                      "value": 0.7
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "num",
+                    "value": 1
+                   },
+                   {
+                    "type": "num",
+                    "value": 0.7
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "series",
+                "name": "close"
+               }
+              ]
+             },
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "*",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "*",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "*",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "*",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "u-",
+                          "args": [
+                           {
+                            "type": "num",
+                            "value": 3
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 0.7
+                         }
+                        ]
+                       },
+                       {
+                        "type": "op",
+                        "name": "+",
+                        "args": [
+                         {
+                          "type": "num",
+                          "value": 1
+                         },
+                         {
+                          "type": "num",
+                          "value": 0.7
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "num",
+                        "value": 1
+                       },
+                       {
+                        "type": "num",
+                        "value": 0.7
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "call",
+                  "name": "ema",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "*",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "*",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "*",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "*",
+                            "args": [
+                             {
+                              "type": "num",
+                              "value": 3
+                             },
+                             {
+                              "type": "num",
+                              "value": 0.7
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 0.7
+                           }
+                          ]
+                         },
+                         {
+                          "type": "op",
+                          "name": "+",
+                          "args": [
+                           {
+                            "type": "num",
+                            "value": 1
+                           },
+                           {
+                            "type": "num",
+                            "value": 0.7
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "series",
+                        "name": "close"
+                       }
+                      ]
+                     },
+                     {
+                      "type": "call",
+                      "name": "ema",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "*",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "u-",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "*",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "*",
+                              "args": [
+                               {
+                                "type": "num",
+                                "value": 0.7
+                               },
+                               {
+                                "type": "num",
+                                "value": 0.7
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 0.7
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "series",
+                          "name": "close"
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 5
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "num",
+                    "value": 5
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 5
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 5
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 5
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 5
+       }
+      ]
+     },
+     "sites": {
+      "length": [
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        1
+       ]
+      ],
+      "vfactor": [
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::tillson_t3",
+    "published": {
+     "by": "Tim Tillson",
+     "url": "https://www.sierrachart.com/index.php?page=doc/StudiesReference.php&ID=150",
+     "sources": [
+      {
+       "title": "Sierra Chart Technical Studies Reference: T3",
+       "url": "https://www.sierrachart.com/index.php?page=doc/StudiesReference.php&ID=150",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-01",
+     "says": "EMA(1) to EMA(6) chained, each the EMA of the one before, with length n and multiplier v: T3 = -v^3 EMA(6) + 3v^2(1+v) EMA(5) - 3v(1+v)^2 EMA(4) + (1+v)^3 EMA(3).",
+     "note": "Written in its nested form: an EMA of a sum is the sum of the EMAs, so EMA(EMA(EMA(c4 x + EMA(c3 x + EMA(c2 x + EMA(c1 x))))) is exactly the published blend, with each setting in at most 12 places. The four weights add up to one for every v, so the line sits on price. The page read gives no default numbers: length 5 and volume factor 0.7 are the usual ones, and both are settings."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:88dcc91b15d9e022d9bf271086507fd57168521a4096b721a2c88d297e40af40",
+     "since": "2026-12-01",
+     "why": "first entry"
+    }
+   ],
+   "family": "average"
+  },
+  {
+   "id": "atr_trailing_stop",
+   "name": "ATR Trailing Stop",
+   "aliases": [
+    "atr trailing stop",
+    "atr trailing stops",
+    "atr trail stop",
+    "atr trailing stop loss",
+    "average true range trailing stop",
+    "average true range trailing stops",
+    "atr based trailing stop"
+   ],
+   "placement": "overlay",
+   "params": [
+    {
+     "key": "atr_length",
+     "label": "ATR length",
+     "default": 21,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "multiplier",
+     "label": "ATR multiplier",
+     "default": 3.0,
+     "min": 0.001,
+     "max": 1000,
+     "integer": false
+    }
+   ],
+   "outputs": [
+    {
+     "key": "stop",
+     "label": "ATR Trailing Stop",
+     "type": "value",
+     "formula": "accum(close - {multiplier} * atr(high, low, close, {atr_length}), close > self && close[1] > self ? max(self, close - {multiplier} * atr(high, low, close, {atr_length})) : close < self && close[1] < self ? min(self, close + {multiplier} * atr(high, low, close, {atr_length})) : close > self ? close - {multiplier} * atr(high, low, close, {atr_length}) : close + {multiplier} * atr(high, low, close, {atr_length}), 300)",
+     "says": "a stop a multiple of ATR from the close that only tightens while the trend holds and flips when a close crosses it",
+     "tree": {
+      "type": "call",
+      "name": "accum",
+      "args": [
+       {
+        "type": "op",
+        "name": "-",
+        "args": [
+         {
+          "type": "series",
+          "name": "close"
+         },
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "num",
+            "value": 3
+           },
+           {
+            "type": "call",
+            "name": "atr",
+            "args": [
+             {
+              "type": "series",
+              "name": "high"
+             },
+             {
+              "type": "series",
+              "name": "low"
+             },
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "num",
+              "value": 21
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "?:",
+        "args": [
+         {
+          "type": "op",
+          "name": "&&",
+          "args": [
+           {
+            "type": "op",
+            "name": ">",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "series",
+              "name": "self"
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": ">",
+            "args": [
+             {
+              "type": "offset",
+              "value": 1,
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               }
+              ]
+             },
+             {
+              "type": "series",
+              "name": "self"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "max",
+          "args": [
+           {
+            "type": "series",
+            "name": "self"
+           },
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "op",
+              "name": "*",
+              "args": [
+               {
+                "type": "num",
+                "value": 3
+               },
+               {
+                "type": "call",
+                "name": "atr",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 },
+                 {
+                  "type": "series",
+                  "name": "low"
+                 },
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "num",
+                  "value": 21
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "?:",
+          "args": [
+           {
+            "type": "op",
+            "name": "&&",
+            "args": [
+             {
+              "type": "op",
+              "name": "<",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "series",
+                "name": "self"
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "<",
+              "args": [
+               {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "series",
+                "name": "self"
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "min",
+            "args": [
+             {
+              "type": "series",
+              "name": "self"
+             },
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "op",
+                "name": "*",
+                "args": [
+                 {
+                  "type": "num",
+                  "value": 3
+                 },
+                 {
+                  "type": "call",
+                  "name": "atr",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   },
+                   {
+                    "type": "series",
+                    "name": "close"
+                   },
+                   {
+                    "type": "num",
+                    "value": 21
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "?:",
+            "args": [
+             {
+              "type": "op",
+              "name": ">",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "series",
+                "name": "self"
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "op",
+                "name": "*",
+                "args": [
+                 {
+                  "type": "num",
+                  "value": 3
+                 },
+                 {
+                  "type": "call",
+                  "name": "atr",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   },
+                   {
+                    "type": "series",
+                    "name": "close"
+                   },
+                   {
+                    "type": "num",
+                    "value": 21
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "op",
+                "name": "*",
+                "args": [
+                 {
+                  "type": "num",
+                  "value": 3
+                 },
+                 {
+                  "type": "call",
+                  "name": "atr",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   },
+                   {
+                    "type": "series",
+                    "name": "close"
+                   },
+                   {
+                    "type": "num",
+                    "value": 21
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 300
+       }
+      ]
+     },
+     "sites": {
+      "atr_length": [
+       [
+        0,
+        1,
+        1,
+        3
+       ],
+       [
+        1,
+        1,
+        1,
+        1,
+        1,
+        3
+       ],
+       [
+        1,
+        2,
+        1,
+        1,
+        1,
+        1,
+        3
+       ],
+       [
+        1,
+        2,
+        2,
+        1,
+        1,
+        1,
+        3
+       ],
+       [
+        1,
+        2,
+        2,
+        2,
+        1,
+        1,
+        3
+       ]
+      ],
+      "multiplier": [
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        1,
+        1,
+        1,
+        1,
+        0
+       ],
+       [
+        1,
+        2,
+        1,
+        1,
+        1,
+        0
+       ],
+       [
+        1,
+        2,
+        2,
+        1,
+        1,
+        0
+       ],
+       [
+        1,
+        2,
+        2,
+        2,
+        1,
+        0
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::atr_trailing_stop",
+    "published": {
+     "by": "StockCharts",
+     "url": "https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/atr-trailing-stops",
+     "sources": [
+      {
+       "title": "StockCharts ChartSchool: ATR Trailing Stops",
+       "url": "https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/atr-trailing-stops",
+       "kind": "reference"
+      }
+     ],
+     "read": "2026-12-01",
+     "says": "Uptrend: stop = highest close - ATR x multiplier, never lowered while it is below price; when a bar closes below it the trend changes and the stop is set above price (lowest close + ATR x multiplier, never raised). Defaults: 21-period ATR, multiplier 3.",
+     "note": "UCT ratchets from each bar's own close (max of the stop so far and close - ATR x multiplier), the common Pine form; StockCharts measures from the highest close since the trend began, which differs only on a bar whose ATR shrank below an earlier close's. The stop resets on every flip, so a 300-bar restart equals the carried line once a flip lies inside it."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:5a895f0c60df50fbc077e261b4bdfcbd8b40bff149198c6ba30b08be20b5864e",
+     "since": "2026-12-01",
+     "why": "first entry"
+    }
+   ]
   }
  ],
  "held": [
@@ -10549,6 +11792,8 @@
    ],
    "why": "John Carter's own formula was not confirmed on a page read; the sources that describe it disagree about the channel's range. The Squeeze Momentum Indicator is in the library under its own author's name.",
    "describe": "the Bollinger Bands inside the Keltner Channels",
+   "checked_as": "squeeze_momentum",
+   "read_as_said": "the squeeze is on while the Bollinger Bands (20, 2) sit inside the Keltner Channels (20, 1.5), with its momentum line; Carter's own formula is not published",
    "since": "2026-11-18"
   },
   {
@@ -10694,7 +11939,8 @@
    "name": "Bollinger %B",
    "aliases": [
     "bollinger %b",
-    "bollinger percent b"
+    "bollinger percent b",
+    "percent b"
    ],
    "why": "Bollinger %B is one of UCT's own indicators, on the Indicators list. This library holds no formula under that name: the built-in is the checked thing.",
    "describe": "what you would change about it, in your own words",

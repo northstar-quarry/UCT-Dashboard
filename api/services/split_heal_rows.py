@@ -55,6 +55,10 @@ CONTINUITY_TOL = 0.12
 #: a lone band verdict (no vendor neighbour in reach) must fit WITHOUT slack when two candidates are closer than this
 #: (2:1, 1:2, 3:1 and 1:3 keep the strict rule: a 15% slack spans half of a 2x gap)
 LONE_STRICT_BELOW = 3.0
+#: (2026-12-01, AXG 15m) a v=0 row at a key the vendor HOLDS carries only when, under the carried factor, it sits within
+#: this much of the vendor's bar there: a stale carry beside the real bar (AXG 09-09 08:30: 12.5% off), never a row
+#: on another basis or a different price altogether
+CARRY_VENDOR_TOL = 0.25
 #: more spans than this (rows flipping basis bar by bar for months) is not a basis question: refused
 MAX_SPANS = 5000
 #: calendar days of one vendor read per tf (about one 50k-row page at full ETH density)
@@ -173,6 +177,7 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
     v_c, v_s = array("d"), array("l")          # the stored close and the ET session (ordinal) of each row
     v_strict = bytearray()                     # 1 = a band verdict inside its band WITHOUT slack
     v_novend = bytearray()                     # 1 = the vendor holds no row at this key
+    v_vc = array("d")                          # the vendor's adjusted close at this key (0.0 when it holds none)
     window: list = []
     win_end = None
     day_cache: dict = {}
@@ -192,6 +197,7 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
             cands = candidates(s, events)
             how, f = judge(c, vc.get(int(ts)), dmap.get(s), cands)
             v_novend.append(0 if vc.get(int(ts)) else 1)
+            v_vc.append(float(vc.get(int(ts)) or 0.0))
             if how == "ambiguous":
                 out["ambiguous"] += 1
                 if len(out["ambiguous_sample"]) < 5:
@@ -316,19 +322,24 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
         def _same_era(a, b):
             return candidates(_iso(a), events) == candidates(_iso(b), events)
 
+        def _may_carry(k, f):
+            # the vendor holds no bar here, or (AXG 15m) it holds one this carry is a stale copy of under factor f
+            return bool(v_novend[k]) or (v_vc[k] > 0 and f > 0
+                                         and abs((v_c[k] / f) / v_vc[k] - 1.0) <= CARRY_VENDOR_TOL)
+
         pending = []
         prev_k = None
         for k in range(n):
             how = v_how[k]
             if how in (86, 66, 67, 91):
                 for j in pending:                     # carries with nothing before them take the first factor after
-                    if _same_era(j, k):
+                    if _same_era(j, k) and _may_carry(j, v_f[k]):
                         v_how[j], v_f[j] = 91, v_f[k]
                 pending = []
                 prev_k = k
-            elif how in (85, 88) and v_novend[k] and v_ts[k] in zero_volume:
+            elif how in (85, 88) and v_ts[k] in zero_volume:
                 if prev_k is not None:
-                    if _same_era(prev_k, k):
+                    if _same_era(prev_k, k) and _may_carry(k, v_f[prev_k]):
                         v_how[k], v_f[k] = 91, v_f[prev_k]
                 else:
                     pending.append(k)
