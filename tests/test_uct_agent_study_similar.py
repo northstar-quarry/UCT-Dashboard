@@ -37,6 +37,9 @@ from api.services.uct_agent.study.store import STORE
 
 from tests.test_uct_agent_study_series import BREADTH, NOW, SPY_CLOSE, world  # noqa: F401  (the S2b fixture)
 
+#: UCT_AGENT_STUDY_DATASETS fails closed; this module studies other things, so every dataset is listed by name
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
 SRC_A = ("fixture", "public")
 SRC_B = ("fixture", "private")
 

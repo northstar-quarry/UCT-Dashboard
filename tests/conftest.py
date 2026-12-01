@@ -133,6 +133,17 @@ def _isolate_auth_db(monkeypatch):
     yield
 
 
+@pytest.fixture
+def study_datasets_listed(monkeypatch):
+    """UCT_AGENT_STUDY_DATASETS FAILS CLOSED (2026-12-01, AUDIT-1): unset lists and runs NO study dataset. A study test
+    module whose subject is not the allowlist opts in with `pytestmark = pytest.mark.usefixtures("study_datasets_listed")`:
+    every registered dataset listed BY NAME (no wildcard exists), as the owner would arm them all. The allowlist itself
+    is pinned, with this fixture absent, in tests/test_uct_agent_study_dataset_acl.py."""
+    from api.services.uct_agent.study import catalog
+    monkeypatch.setenv(catalog.DATASETS_ENV, ",".join(catalog.registry().ids()))
+    yield
+
+
 @pytest.fixture(autouse=True)
 def _isolate_fundamentals_snapshot_store(tmp_path, monkeypatch):
     """Point the persistent fundamentals snapshot store at a per-test temp DB.

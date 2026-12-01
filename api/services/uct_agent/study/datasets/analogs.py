@@ -39,14 +39,14 @@ def _fields() -> list:
 
 def spec():
     from api.services.uct_agent.study import catalog
-    return catalog.registry().get(DS_ID)
+    return catalog.resolve(DS_ID)
 
 
 def check_available() -> Optional[str]:
     """Pure (registry + env): None when the preset may run, else the member-facing reason."""
     from api.services.uct_agent.study import catalog
     s = spec()
-    if s is None or not catalog.available(s):
+    if s is None or not catalog.available(s):         # catalog.resolve: THE access check (listed); then its gates
         return f"{MEMBER_SOURCE} isn't available for studies right now"
     if not catalog.displayable(s.source):
         return f"{MEMBER_SOURCE} can't be shown to members"

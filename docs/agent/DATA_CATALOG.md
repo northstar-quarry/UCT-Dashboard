@@ -171,7 +171,7 @@ The conformance test asserts that describe and index output contain no number ex
 |---|---|
 | `UCT_AGENT_DATA=1` plus `catalog.describe` in `UCT_AGENT_DATA_KINDS` | The gateway serves the kind. With either missing, it is refused. |
 | `UCT_AGENT_STUDY=1`, the caller's **role `admin`**, **and** the caller's user id in `UCT_AGENT_STUDY_USERS` | The study switch. The router passes the role, and the gateway hands it to `catalog.*` / `study.*` kinds only. Unset or empty `UCT_AGENT_STUDY_USERS` admits no one; there is no wildcard; ids match exactly; a listed id that is not an admin is refused. It holds whatever `UCT_AGENT_MEMBERS_ENABLED` says. |
-| `UCT_AGENT_STUDY_DATASETS` (optional) | Narrows which datasets describe lists. Unset means all; unknown names admit nothing. |
+| `UCT_AGENT_STUDY_DATASETS` (required to run anything) | The study dataset ACCESS LIST: what describe lists AND what study.run / study.explain may read (`catalog.dataset_refusal`). Fails closed: unset or empty admits NO dataset; unknown names admit nothing. |
 | The route door `require_admin_dark` | Unchanged. |
 
 **Licensing recorded per kind:** `study.kinds.KIND_LICENSING["catalog.describe"]` is `("uct", "schema")`, class A. The output is UCT's own schema text.
