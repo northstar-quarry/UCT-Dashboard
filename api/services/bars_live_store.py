@@ -2008,8 +2008,32 @@ def _wait_for_reseal(poll_s: float = 5.0) -> None:
         time.sleep(poll_s)
 
 
+#: A settle pass gives up after this long (2026-12-01: one sat in a futex wait for 1.5 h with running=true, and the
+#: reseal reconcile refuses while it runs). Its workers stop taking series; the pass records itself timed out.
+SETTLE_MAX_S = float(os.environ.get("BARS_LIVE_SETTLE_MAX_S", str(4 * 3600)))
+_settle_stop_evt = threading.Event()
+
+
+def settle_stop() -> dict:
+    """Ask a running pass to stop: its workers finish the series they hold and take no more. Idempotent."""
+    running = bool(_settle.get("running"))
+    if running:
+        _settle_stop_evt.set()
+    return {"stopping": running, "settle": dict(_settle)}
+
+
 def settle_pass(now: Optional[datetime] = None) -> dict:
-    """One settle of `now`'s trading day (see the block above). Returns the counts."""
+    """One settle of `now`'s trading day (see the block above). Returns the counts. The running flag is ALWAYS
+    cleared when it returns or raises (try/finally); a stop or SETTLE_MAX_S ends it early, recorded as such."""
+    try:
+        return _settle_pass(now)
+    finally:
+        if _settle.get("running"):
+            _settle.update(running=False, finished_at=time.time(), ended="error")
+        _settle_stop_evt.clear()
+
+
+def _settle_pass(now: Optional[datetime] = None) -> dict:
     from api.services import bars_fetch
     d = (now or datetime.now(_ET)).astimezone(_ET)
     ymd = int(d.strftime("%Y%m%d"))
@@ -2029,12 +2053,16 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
     prev_end = _prev_session_end(d)
     if SETTLE_RECONCILE:
         counts["pending_expired"] = expired
-    _settle.update(running=True, started_at=time.time(), finished_at=None)
+    _settle.update(running=True, started_at=time.time(), finished_at=None, ended=None)
+    _settle_stop_evt.clear()
     pos = [0]
     guard = threading.Lock()
+    deadline = time.monotonic() + SETTLE_MAX_S
 
     def _worker() -> None:
         while True:
+            if _settle_stop_evt.is_set() or time.monotonic() > deadline:
+                return
             with guard:
                 if pos[0] >= len(work):
                     return
@@ -2100,8 +2128,16 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
                for i in range(min(SETTLE_WORKERS, max(1, len(work))))]
     for t_ in threads:
         t_.start()
+    # Joined against the deadline: a worker stuck past it is left behind (daemon, it takes no further series), and the
+    # pass records itself ended instead of holding running=true for ever.
     for t_ in threads:
-        t_.join()
+        t_.join(max(0.0, deadline - time.monotonic()))
+    ended = ("stopped" if _settle_stop_evt.is_set() else
+             "timeout" if any(t_.is_alive() for t_ in threads) or time.monotonic() > deadline else "done")
+    if ended != "done":
+        _log.warning("[bars-live] settle %s %s after %d of %d series", ymd, ended, pos[0], len(work))
+        _settle.update(counts, running=False, finished_at=time.time(), ended=ended)
+        return counts
     # ⭐ A HALF DAY'S 13:01-15:59 ET, rebuilt from the vendor's trades (`halfday_gap` module doc): the vendor's
     # aggregates have none, and the pass above could only re-read what they hold.
     if HALFDAY_GAP_ENABLED:
@@ -2121,7 +2157,7 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
                                                    rederive=_settle_rederive)
         except Exception as e:  # noqa: BLE001 - never let it stop the settle's own bookkeeping
             _log.warning("[bars-live] spike repair %s failed: %s", ymd, e)
-    _settle.update(counts, running=False, done_ymd=ymd, finished_at=time.time())
+    _settle.update(counts, running=False, done_ymd=ymd, finished_at=time.time(), ended="done")
     _save_settle_marker(ymd)
     _log.info("[bars-live] settle %s: %s", ymd, counts)
     return counts
