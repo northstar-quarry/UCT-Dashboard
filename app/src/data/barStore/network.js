@@ -253,6 +253,12 @@ export function lastTypedInput() { _ensureTypedClock(); return _lastTypedInput }
 
 /** A background deepening's window lands within this long even when the page is never idle. */
 export const DEEPEN_IDLE_TIMEOUT_MS = 1000
+/** ⭐ (2026-12-01, a 1W press downloaded MRVL's whole 60m lake at +211 ms: the double buffer's hidden pane on the habitual
+ *  60m subscribed, and every subscribed chart got the lake's depth) A key whose subscribers are ALL hidden (a double-buffer
+ *  shadow, a kept board) gets its first answer as any other, but its DEPTH (the lake's prime, its whole-depth join, the
+ *  answer's older window) is owed: it runs the moment a subscriber is shown (the flip), or, while none is, once the page
+ *  has been quiet this long and then idle, as ONE older window (the byte cap), never the lake's whole depth. */
+export const HIDDEN_DEPTH_QUIET_MS = 1500
 function _inputPending() {
   try { return !!globalThis.navigator?.scheduling?.isInputPending?.() } catch { return false }
 }
@@ -452,7 +458,8 @@ export function createNetwork({
     // nothing, and the path of a key the lake was never asked for.
     if (history && r.refs > 0 && _lakeCarries(r)) {
       const s = registry.getSnapshot(r.key)
-      if (s.bars.length) {
+      if (s.bars.length && _hiddenOnly(r)) _owe(r, 'depth')
+      else if (s.bars.length) {
         const window = () => api.scrollBack(r.key, { priority: 'background' }).catch(() => {})
         if (lakeSettled.has(r.key) && api.lakePending(r.key)) {   // a load left it deeper than it is now
           Promise.resolve().then(() => api.lakeSeed(r.key)).catch(() => false)
@@ -1666,13 +1673,63 @@ export function createNetwork({
 
   const _gc = (r) => { if (r.refs <= 0 && !r.inflight && !r.side && !r.queue.length && keys.get(r.key) === r) keys.delete(r.key) }
 
+  // ── (2026-12-01) THE DEPTH OF A KEY ONLY HIDDEN PANES SHOW: owed until one is shown, or the page is quiet (one window) ──
+  const _hiddenOnly = (r) => r.refs > 0 && (r.hiddenRefs || 0) >= r.refs
+  function _owe(r, what) {
+    if (!r.owed) r.owed = new Set()
+    r.owed.add(what)
+    _scheduleQuietDepth(r)
+  }
+  // a subscriber was shown: everything the key owes, the way a shown chart gets it
+  function _payOwed(r) {
+    if (!r.owed || !r.owed.size || keys.get(r.key) !== r) return
+    const owed = r.owed
+    r.owed = null
+    if (r.quietDepth) { try { r.quietDepth() } catch { /* gone */ } r.quietDepth = null }
+    if (owed.has('prime') && history?.prime && _lakeCarries(r)) { try { history.prime(r.key) } catch { /* a warm only */ } }
+    if (owed.has('lake')) { try { api.lakeSeed(r.key).catch(() => false) } catch { /* a join only */ } }
+    if (owed.has('depth') && history && _lakeCarries(r) && registry.getSnapshot(r.key).bars.length) {
+      const window = () => api.scrollBack(r.key, { priority: 'background' }).catch(() => {})
+      if (lakeSettled.has(r.key) && api.lakePending(r.key)) {
+        Promise.resolve().then(() => api.lakeSeed(r.key)).catch(() => false).then((joined) => { if (!joined) return window() })
+      } else window()
+    }
+  }
+  // while no subscriber is shown: once the page has been quiet HIDDEN_DEPTH_QUIET_MS and then idle, ONE older window
+  function _scheduleQuietDepth(r) {
+    if (r.quietDepth || !(r.owed?.has('depth') || r.owed?.has('lake'))) return
+    let cancelIdle = null
+    let h = null
+    const arm = (ms) => { h = setTimer(go, ms) }
+    const go = () => {
+      h = null
+      if (keys.get(r.key) !== r || !r.owed || !_hiddenOnly(r)) { r.quietDepth = null; return }
+      const quietFor = now() - lastInput()
+      if (quietFor < HIDDEN_DEPTH_QUIET_MS) { arm(HIDDEN_DEPTH_QUIET_MS - quietFor); return }
+      cancelIdle = idle(() => {
+        cancelIdle = null
+        r.quietDepth = null
+        if (keys.get(r.key) !== r || !r.owed || !_hiddenOnly(r)) return
+        r.owed.delete('depth')
+        r.owed.delete('lake')
+        // the byte cap: one older window (the chart's own scroll-back size), never the lake's whole depth
+        if (history && _lakeCarries(r) && registry.getSnapshot(r.key).bars.length) api.scrollBack(r.key, { priority: 'background' }).catch(() => {})
+      })
+    }
+    arm(HIDDEN_DEPTH_QUIET_MS)
+    r.quietDepth = () => { if (h != null) clearTimer(h); h = null; if (cancelIdle) cancelIdle(); cancelIdle = null }
+  }
+
   const api = {
     /** (review of #2938, T1) the slow history answers of this page (diagnostics; the rig reads it). */
     slowHistory: () => slowHistory.slice(),
     /** Start (refcount) the loop for `key`. First start requests immediately. */
-    start(key, { session = 'rth', priority = 'visible', depth = 0 } = {}) {
+    start(key, { session = 'rth', priority = 'visible', depth = 0, hidden = false } = {}) {
       const r = _rec(key)
       r.refs++
+      // (hidden-only depth) this ref's visibility; a shown ref pays any depth the key owes (below)
+      let hid = !!hidden
+      if (hid) r.hiddenRefs = (r.hiddenRefs || 0) + 1
       _partialPoke(key)
       // (review of #3187) a session this key had no subscriber in is not answered until a request in it settles again:
       // an answer from an earlier stretch in that session proves nothing about now
@@ -1683,23 +1740,38 @@ export function createNetwork({
       if (r.refs === 1) {
         _onHold(key)
         _schedule(r, 0)
-        // the lake's first window, fetched IN PARALLEL with this first request (historyFeed `prime`)
-        if (history?.prime && _lakeCarries(r)) { try { history.prime(key) } catch { /* a warm only */ } }
-      }
+        // the lake's first window, fetched IN PARALLEL with this first request (historyFeed `prime`); a hidden-only key owes it
+        if (history?.prime && _lakeCarries(r)) {
+          if (_hiddenOnly(r)) _owe(r, 'prime')
+          else { try { history.prime(key) } catch { /* a warm only */ } }
+        }
+      } else if (!hid) _payOwed(r)
       let done = false
-      return () => {
+      const stop = () => {
         if (done) return
         done = true
+        if (hid) { r.hiddenRefs = Math.max(0, (r.hiddenRefs || 0) - 1); hid = false }
         const n = (r.sessions.get(session) || 1) - 1
         if (n > 0) r.sessions.set(session, n); else r.sessions.delete(session)
         api.stop(key)
+        // the shown subscriber left: the hidden ones that stay owe nothing new (what was paid stays paid)
       }
+      /** This subscriber's layer was shown (false) or hidden (true): a shown one pays the key's owed depth now. */
+      stop.setHidden = (next) => {
+        if (done || !!next === hid) return
+        hid = !!next
+        r.hiddenRefs = Math.max(0, (r.hiddenRefs || 0) + (hid ? 1 : -1))
+        if (!hid) _payOwed(r)
+      }
+      return stop
     },
     /** Drop one ref; the last one aborts the request in flight and clears the timer. */
     stop(key) {
       const r = keys.get(key)
       if (!r) return
       if (--r.refs > 0) return
+      if (r.quietDepth) { try { r.quietDepth() } catch { /* gone */ } r.quietDepth = null }
+      r.owed = null
       if (r.timer != null) { clearTimer(r.timer); r.timer = null }
       if (r.inflight) { r.inflight.ac?.abort(); r.inflight = null }
       if (r.side) { r.side.ac?.abort(); r.side = null }
@@ -1767,6 +1839,13 @@ export function createNetwork({
     // on the load (`awaited`) or carries no signal has joined it, the typed signal no longer aborts it: the shared load
     // finishes for that caller. A load already aborted is not joined: the next caller starts a new one. The typed load's
     // rows join only when input is quiet (TYPED_JOIN_QUIET_MS), at once for an awaited caller.
+    /** (2026-12-01) The subscribe's lake load (index._start): a key whose subscribers are all hidden OWES it (paid on a
+     *  show, or as one window once the page is quiet: `_owe`); any other key loads it now (`lakeSeed`). */
+    lakeSeedOnSubscribe(key, opts = {}) {
+      const r = keys.get(key)
+      if (r && _hiddenOnly(r)) { _owe(r, 'lake'); return Promise.resolve(false) }
+      return api.lakeSeed(key, opts)
+    },
     lakeSeed(key, { awaited = false, signal = null } = {}) {
       if (signal?.aborted) return Promise.resolve(false)
       if (!history?.olderBars || !lakeCarriesKey(key)) return Promise.resolve(false)
