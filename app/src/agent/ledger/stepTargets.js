@@ -31,6 +31,17 @@ const ANAPHOR = /\b(?:it|its|that\s+(?:chart|one|ticker|stock|symbol|name)|them|
 const OTHER_CHART = /\b(?:to|on|onto|into|in)\s+(?:the|my|your|that)\s+other\s+(?:chart|cell)\b/i
 const CHART_WORD = /\b(?:chart|charts|one|ones|cell|pane|left|right|top|bottom|upper|lower|middle|first|second|third|fourth|last)\b/i
 const slice = (message, span) => (span ? String(message || '').slice(span.start, span.end) : '')
+// a deictic with no noun ("do that", "those too", "over there"): a pointer, never an elided object
+const DEICTIC = /\b(?:that|these|those|there)\b/i
+// the clause right before `span` in the message (segmentSpans): the part of span's own clause before it when span starts inside
+// one (deriveSteps reads a joined clause part by part), else the last clause that ends before it. null for the first clause.
+function clauseBefore(message, span, ctx) {
+  if (!span || !(span.start > 0)) return null
+  const segs = segmentSpans(message, { live: ctx.live || null, sel: ctx.sel || null })
+  const inside = segs.find(s => s.start < span.start && span.start < s.end)
+  if (inside) return slice(message, { start: inside.start, end: span.start }).trim() ? { start: inside.start, end: span.start } : null
+  return segs.filter(s => s.end <= span.start).pop() || null
+}
 const ref = (kind, r, method, extra = {}) => ({ kind, ref: r, quote: null, method, ...extra })
 
 /**
@@ -72,6 +83,19 @@ export function groundSpan(span, ctx = {}) {
       const prev = [...(ctx.before?.entries?.() || [])].pop()
       const one = prev ? prev[1].filter(t => t.ref && t.method !== 'unresolved') : []
       if (one.length === 1) return [ref('chart', one[0].ref, 'pronoun', { antecedent: { step: prev[0] } })]
+    }
+    // (12-01, implicit target) a clause that refers to NO chart at all — nothing named, no pronoun, no pointer, no chart word, no
+    // set ("Add a 20 EMA to SPY and switch to the 1-hour timeframe", "Put SPY on a log scale and make 1-hour") continues the
+    // clause before it IN THIS MESSAGE: its elided object is that clause's chart(s), as the pronoun rule above takes the step
+    // before it. Only when the clause before grounds (from its own words, recursively) to a resolved chart; otherwise the click,
+    // the board's only chart, or unresolved, as before. A clause that stands alone (the first, or the whole message) never takes it:
+    // "switch to weekly" with a chart clicked is the click.
+    if (!anaphor && !CHART_WORD.test(text) && !wordsNameASet(text) && !pointsAtClick(text) && !DEICTIC.test(text)) {
+      const prev = clauseBefore(message, span, ctx)
+      if (prev) {
+        const g = groundSpan(prev, { ...ctx, before: new Map() }).filter(t => t.ref && t.method !== 'unresolved')
+        if (g.length) return g.map(t => ref('chart', t.ref, t.method === 'set' ? 'set' : 'pronoun', t.method === 'set' ? { set: t.set } : { antecedent: { clause: 'elided' } }))
+      }
     }
     if (sel && !CHART_WORD.test(text) && !wordsNameASet(text)) return [ref('chart', sel, 'click')]
     if (anaphor && ctx.subject && live.some(c => c.ref === ctx.subject)) return [ref('chart', ctx.subject, 'pronoun', { antecedent: { memory: 'subject' } })]
