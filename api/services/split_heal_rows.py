@@ -125,6 +125,13 @@ def _default_take() -> None:
     reseal_backfill._take()
 
 
+def _zero_volume_keys(tk: str, tf: str) -> set:
+    """The keys of (tk, tf)'s stored v=0 rows (one indexed range read of the series)."""
+    from api.services import bars_sqlite
+    return {int(r[0]) for r in bars_sqlite._conn().execute(
+        "SELECT ts FROM ohlcv WHERE ticker=? AND tf=? AND v=0", (tk.upper(), str(tf))).fetchall()}
+
+
 def digest(tk: str, tf: str, plan: dict) -> str:
     """The plan's identity for approval: the spans and the events, never the rev (a tail write after the last split
     moves the rev and changes nothing this plan writes)."""
@@ -135,13 +142,17 @@ def digest(tk: str, tf: str, plan: dict) -> str:
 
 def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None,
               stored: Optional[Iterable] = None, vendor: Optional[Callable] = None,
-              daily: Optional[dict] = None, take: Optional[Callable] = None, max_rows: int = 300_000) -> dict:
+              daily: Optional[dict] = None, take: Optional[Callable] = None, max_rows: int = 300_000,
+              zero_volume: Optional[set] = None) -> dict:
     """Judge every stored row of (tk, tf) before the last split's session and plan the spans to scale.
 
     Returns {"tf", "rev", "status", "rescale": [(lo, hi, factor)], "rows", "judged", "rows_scaled", "by_factor",
     "unjudged", "ambiguous", "small_factor", "adj_events", "adj_basis", "digest"}. status: "ok" (nothing or spans to
     scale, stamp: every row judged, by the vendor, the band or its context), or a refusal: "ambiguous", "unjudged",
-    "fragmented", "too-deep", "vendor-error", "empty", "no-events"."""
+    "fragmented", "too-deep", "vendor-error", "empty", "no-events".
+
+    `zero_volume`: the keys of the series' v=0 rows (default: read from the store when `stored` is not given). A v=0 row
+    the vendor does not hold that no judge could place CARRIES (see the block above the spans)."""
     from api.services import adjustment_basis as _ab
     from api.services import bars_sqlite
     tk, tf = tk.upper(), str(tf)
@@ -161,6 +172,7 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
     v_ts, v_f, v_how = array("q"), array("d"), bytearray()
     v_c, v_s = array("d"), array("l")          # the stored close and the ET session (ordinal) of each row
     v_strict = bytearray()                     # 1 = a band verdict inside its band WITHOUT slack
+    v_novend = bytearray()                     # 1 = the vendor holds no row at this key
     window: list = []
     win_end = None
     day_cache: dict = {}
@@ -179,6 +191,7 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
             s = _session(ts)
             cands = candidates(s, events)
             how, f = judge(c, vc.get(int(ts)), dmap.get(s), cands)
+            v_novend.append(0 if vc.get(int(ts)) else 1)
             if how == "ambiguous":
                 out["ambiguous"] += 1
                 if len(out["ambiguous_sample"]) < 5:
@@ -285,6 +298,30 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
                 if len(fits) == 1:
                     v_how[k], v_f[k] = 67, fits[0]                # C: resolved by context
                     out["by_context"] = out.get("by_context", 0) + 1
+    # ⭐ A ZERO-VOLUME ROW NEVER REFUSES A SERIES (2026-12-01, production: ASTN 1m, WCT 5m and AXG 15m were each refused
+    # by ONE v=0 bar the vendor does not hold, a carry with no print behind it: no volume, no trade, so no basis
+    # evidence). Such a row left unjudged (85) or with its band verdict contradicted (88) CARRIES the factor of the
+    # nearest resolved row before it (a carry repeats the prior close, so it sits on the prior row's basis), or after
+    # it when none precedes. It is KEPT and scaled with its span, never dropped here. A row WITH volume, or one the
+    # vendor holds, still refuses exactly as before; an ambiguous row (65) still refuses.
+    if zero_volume is None:
+        zero_volume = set() if stored is not None else _zero_volume_keys(tk, tf)
+    if zero_volume:
+        pending = []
+        prev_f = None
+        for k in range(n):
+            how = v_how[k]
+            if how in (86, 66, 67, 91):
+                prev_f = v_f[k]
+                for j in pending:                     # carries with nothing before them take the first factor after
+                    v_how[j], v_f[j] = 91, prev_f
+                pending = []
+            elif how in (85, 88) and v_novend[k] and v_ts[k] in zero_volume:
+                if prev_f is not None:
+                    v_how[k], v_f[k] = 91, prev_f
+                else:
+                    pending.append(k)
+        out["zero_volume_carried"] = sum(1 for h in v_how if h == 91)
     spans: list = []
     cur = None
     for k in range(n):
@@ -297,7 +334,7 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
                 cur = None
             continue
         out["judged"] += 1
-        out["by_judge"][{86: "vendor", 66: "band", 67: "context"}[how]] =             out["by_judge"].get({86: "vendor", 66: "band", 67: "context"}[how], 0) + 1
+        out["by_judge"][{86: "vendor", 66: "band", 67: "context", 91: "carry"}[how]] =             out["by_judge"].get({86: "vendor", 66: "band", 67: "context", 91: "carry"}[how], 0) + 1
         key = f"{f:.6g}"
         out["by_factor"][key] = out["by_factor"].get(key, 0) + 1
         if abs(f - 1.0) < 1e-12:
