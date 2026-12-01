@@ -58,9 +58,14 @@ CLEARED, NOT_CLEARED, HOLD, UNKNOWN = "CLEARED", "NOT_CLEARED", "HOLD", "UNKNOWN
 GO_CONTEXT = "audit/go"
 HOLD_CONTEXT = "audit/hold"
 NEVER_TRUSTED = frozenset({"github-actions[bot]", "northstar-agent-ci-verdict[bot]", "dependabot[bot]"})
-#: The promotion machinery (AUDIT-2 R5): a change to any of these needs audit/go from BOTH AUDIT Apps.
+#: The promotion machinery (AUDIT-2 R5): a change to any of these needs audit/go from BOTH AUDIT Apps. It includes the
+#: Agent-scope authority (narrowing it would silently take later Agent changes out of the GO rule), the shared-bypass
+#: rail and its runner (removing it would let another workflow push production), and the tests guarding all of this.
 SELF_PROTECTED = ("tools/audit_promote*", "tools/promote_*", ".github/workflows/promote-production.yml",
-                  ".github/workflows/promote-resume-hourly.yml")
+                  ".github/workflows/promote-resume-hourly.yml",
+                  ".github/workflows/agent-ci.yml", "tools/agent_ci_required.py",
+                  ".github/workflows/gate-static-rails-pr.yml", "tests/test_production_push_rail.py",
+                  "tests/test_audit_promote.py")
 SELF_PROTECTED_MIN_GO = 2
 #: A range larger than this is not evaluated (UNKNOWN): fail closed instead of exhausting the API budget.
 MAX_RANGE = 1000
@@ -365,8 +370,11 @@ def _cases():
             {"sha": M, "parents": [P1, H], "files": ["app/src/agent/a.js"] if agent else ["api/x.py"]},
             {"sha": P1, "parents": ["0" * 40], "files": ["README.md"]}]}
     empty = {C: [], M: [], H: [], P1: []}
-    selfp_rng = rng(False)
-    selfp_rng["first_parent"][1] = dict(selfp_rng["first_parent"][1], files=["tools/promote_decision.py"])
+    def _selfp(path):
+        r = rng(False)
+        r["first_parent"][1] = dict(r["first_parent"][1], files=[path])
+        return r
+    selfp_rng = _selfp("tools/promote_decision.py")
     go = st(GO_CONTEXT, "success", A1, 10)
     hold = st(HOLD_CONTEXT, "failure", A2, 11)
     human = {"login": "shared-human", "id": 7}
@@ -397,6 +405,14 @@ def _cases():
         ("self-protected change, ONE App GO -> NOT_CLEARED", ev(dict(empty, **{H: [go]}), r=selfp_rng), NOT_CLEARED),
         ("self-protected change, BOTH App GOs -> CLEARED",
          ev(dict(empty, **{H: [go, st(GO_CONTEXT, "success", A2, 15)]}), r=selfp_rng), CLEARED),
+        *[c for path in (".github/workflows/agent-ci.yml", "tools/agent_ci_required.py", "tests/test_production_push_rail.py")
+          for c in ((f"self-protected {path}, ONE App GO -> NOT_CLEARED", ev(dict(empty, **{H: [go]}), r=_selfp(path)), NOT_CLEARED),
+                    (f"self-protected {path}, BOTH App GOs -> CLEARED",
+                     ev(dict(empty, **{H: [go, st(GO_CONTEXT, "success", A2, 15)]}), r=_selfp(path)), CLEARED))],
+        # every filler commit HAS (empty) statuses, so only the range bound can make this UNKNOWN
+        ("a range over MAX_RANGE -> UNKNOWN", ev(dict(empty, **{f"{i:040x}": [] for i in range(1, MAX_RANGE + 1)}),
+                                                 r={"all": [C] + [f"{i:040x}" for i in range(1, MAX_RANGE + 1)],
+                                                    "first_parent": rng(False)["first_parent"]}), UNKNOWN),
         ("required_go 2, one GO -> NOT_CLEARED", ev(dict(empty, **{H: [go]}), agent=True, pol=dict(POL, required_go=2)), NOT_CLEARED),
     ]
 

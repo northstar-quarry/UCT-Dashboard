@@ -159,7 +159,11 @@ def test_a_merged_pr_whose_files_cannot_be_listed_is_unknown():
 
 @pytest.mark.parametrize("path", ["tools/audit_promote.py", "tools/audit_promote_policy.json", "tools/promote_decision.py",
                                   "tools/promote_catchup.py", ".github/workflows/promote-production.yml",
-                                  ".github/workflows/promote-resume-hourly.yml"])
+                                  ".github/workflows/promote-resume-hourly.yml",
+                                  # R5 extension: the Agent-scope authority, the shared-bypass rail and its runner, these tests
+                                  ".github/workflows/agent-ci.yml", "tools/agent_ci_required.py",
+                                  ".github/workflows/gate-static-rails-pr.yml", "tests/test_production_push_rail.py",
+                                  "tests/test_audit_promote.py"])
 def test_a_change_to_the_promotion_machinery_needs_both_app_gos(path):
     r = rng((path,))
     a, d = verdict(sts(head=[go(A1)]), r=r)
@@ -168,6 +172,29 @@ def test_a_change_to_the_promotion_machinery_needs_both_app_gos(path):
     assert a["status"] == ap.CLEARED and d["action"] == pd.PROMOTE
     # even with only one App in the policy, it can never pass on one GO
     assert verdict(sts(head=[go(A1)]), r=r, policy={"required_go": 1, "identities": [A1]})[0]["status"] == ap.NOT_CLEARED
+
+
+def test_the_scope_authority_alone_needs_both_gos_even_where_it_is_not_an_agent_path():
+    """tools/agent_ci_required.py IS an Agent path (tools/agent_*); gate-static-rails-pr.yml is NOT one, yet both need two GOs."""
+    assert MATCH("tools/agent_ci_required.py", PATTERNS)
+    assert not MATCH(".github/workflows/gate-static-rails-pr.yml", PATTERNS)
+    assert not MATCH("tests/test_production_push_rail.py", PATTERNS)
+    for path in ("tools/agent_ci_required.py", ".github/workflows/gate-static-rails-pr.yml", "tests/test_production_push_rail.py"):
+        a, _ = verdict(sts(head=[go(A1)]), r=rng((path,)))
+        assert a["agent_changes"][0]["go_needed"] == 2 and a["status"] == ap.NOT_CLEARED, path
+
+
+# ── P10: the range bound ──────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_range_over_max_range_is_unknown_and_at_max_range_is_evaluated():
+    over = {"all": [CAND] + [f"{i:040x}" for i in range(1, ap.MAX_RANGE + 1)], "first_parent": rng()["first_parent"]}
+    statuses = {s: [] for s in over["all"]}
+    a, d = verdict(statuses, r=over)
+    assert len(over["all"]) == ap.MAX_RANGE + 1
+    assert a["status"] == ap.UNKNOWN and str(ap.MAX_RANGE) in a["reason"]
+    assert d["action"] == pd.REFUSE_AUDIT_UNKNOWN
+    at = {"all": over["all"][:ap.MAX_RANGE], "first_parent": rng()["first_parent"]}
+    assert verdict(statuses, r=at)[0]["status"] == ap.CLEARED            # the bound itself is still evaluated
 
 
 # ── R6: holds ─────────────────────────────────────────────────────────────────────────────────────────────────────
