@@ -139,7 +139,7 @@ describe('gap #1 — every refusal by name (one rail per new refusal)', () => {
 
   it('⛔ a timeframe the lane does not read: script:timeframe', () => {
     const src = "indicator({ outputs: { r: {} }, compute(bar) { return { r: 1 } } })"
-    expect(columnErrors(computeFor(script(src, { timeframes: ['D'] }), FX.bars, {}, CTX(HELD()))).r)
+    expect(columnErrors(computeFor(script(src, { timeframes: ['15'] }), FX.bars, {}, CTX(HELD()))).r)
       .toMatchObject({ guard: 'script:timeframe' })
   })
 

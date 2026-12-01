@@ -10,7 +10,7 @@ same (period, limit) pairs the existing readers send.
 
 No network: every vendor leg is replaced at the module boundary with fixture
 rows (tests/fixtures/fmp_depth — shape fixtures, see its _generate.py — and the
-RECORDED quarterly analyst-estimates payload in tests/fixtures/broker_estimates).
+SYNTHETIC quarterly analyst-estimates payload in tests/fixtures/broker_estimates).
 """
 from __future__ import annotations
 

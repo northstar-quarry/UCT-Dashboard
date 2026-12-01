@@ -18,7 +18,9 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 DECLARED = {
-    "api/services/alert_user_series.py": ("pine", 2),
+    # (2026-12-01) +1: a script's intraday read (`tf(close, '60')`) asked of the evaluator for its own refusal, a bare read
+    # tree on one bar, never a Pine document (`_script_read_fns`)
+    "api/services/alert_user_series.py": ("pine", 3),
     "api/services/definition_record.py": ("pine", 2),
     "api/services/screener/scan_evaluator.py": ("pine", 2),
     "api/routers/screener_backtest.py": ("pine", 1),

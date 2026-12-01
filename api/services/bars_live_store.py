@@ -1630,6 +1630,50 @@ def _save_settle_marker(ymd: int) -> None:
         _log.warning("[bars-live] settle marker save failed: %s", e)
 
 
+# ── RESUMABLE PER SERIES (2026-12-01): bars-api deployed at 02:05Z and 03:31Z tonight, and each restart threw away
+#    the pass in progress: a 1-2 h settle under ~20-30 min deploys may never finish. Each settled series of the day is
+#    appended to a small file beside the data (never bars.db: no write lock taken per series); a restarted pass for
+#    the same day skips what it holds; the day's file is removed once the day is marked done.
+_progress_lock = threading.Lock()
+
+
+def _progress_path(ymd: int) -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), f"live_settle_progress_{int(ymd)}.txt")
+
+
+def _progress_load(ymd: int) -> set:
+    """The (sym, tf) pairs already settled for the day (empty when none, or unreadable: the pass then redoes them)."""
+    try:
+        with open(_progress_path(ymd), encoding="utf-8") as f:
+            return {tuple(line.split()) for line in f if len(line.split()) == 2}
+    except OSError:
+        return set()
+
+
+def _progress_add(ymd: int, sym: str, tf: str) -> None:
+    try:
+        with _progress_lock, open(_progress_path(ymd), "a", encoding="utf-8") as f:
+            f.write(f"{sym} {tf}\n")
+    except OSError as e:  # a lost line only costs a restarted pass one re-settled series
+        _log.debug("[bars-live] settle progress write failed: %s", e)
+
+
+def _progress_clear(upto_ymd: int) -> None:
+    """Remove the progress files of every day up to and including `upto_ymd` (settled)."""
+    d = os.environ.get("DATA_DIR", "/data")
+    try:
+        for name in os.listdir(d):
+            for pre, suf in (("live_settle_progress_", ".txt"), ("live_settle_resume_", ".json")):
+                if name.startswith(pre) and name.endswith(suf):
+                    try:
+                        if int(name[len(pre):-len(suf)]) <= int(upto_ymd):
+                            os.remove(os.path.join(d, name))     # (and the day's auto-resume state: it is settled)
+                    except (ValueError, OSError):
+                        continue
+    except OSError:
+        pass
+
+
 def _load_settle_marker() -> Optional[int]:
     """At boot: the day the last pass settled, from bars.db (none on a fresh or replaced database)."""
     from api.services import bars_sqlite
@@ -2008,8 +2052,101 @@ def _wait_for_reseal(poll_s: float = 5.0) -> None:
         time.sleep(poll_s)
 
 
+#: A settle pass gives up after this long (2026-12-01: one sat in a futex wait for 1.5 h with running=true, and the
+#: reseal reconcile refuses while it runs). Its workers stop taking series; the pass records itself timed out.
+SETTLE_MAX_S = float(os.environ.get("BARS_LIVE_SETTLE_MAX_S", str(4 * 3600)))
+#: After a stop, how long the pass waits for its workers to finish the series they hold before it ends anyway, leaving a
+#: stuck one behind (review of #3535, S2: a worker blocked in a lock wait never reaches the next stop check).
+SETTLE_STOP_GRACE_S = float(os.environ.get("BARS_LIVE_SETTLE_STOP_GRACE_S", "45"))
+#: The pass in progress: its id and its OWN stop event (review of #3535, S3). An event is never cleared and a worker
+#: returns once its pass is no longer the current one, so a worker left behind that frees itself takes nothing more.
+_settle_current: dict = {"id": None, "stop": None}
+_settle_ids = [0]
+
+
+def settle_stop() -> dict:
+    """Ask the running pass to stop: its workers finish the series they hold and take no more; it ends as `stopped`
+    within SETTLE_STOP_GRACE_S even if a worker is stuck. Idempotent."""
+    cur = dict(_settle_current)
+    running = bool(_settle.get("running")) and cur.get("stop") is not None
+    if running:
+        cur["stop"].set()
+    return {"stopping": running, "settle": dict(_settle)}
+
+
+#: ONE PASS AT A TIME, whichever path started it (the minute loop or the run route): taken without waiting, so a
+#: second start is REFUSED, never queued behind the first.
+_settle_gate = threading.Lock()
+
+
 def settle_pass(now: Optional[datetime] = None) -> dict:
-    """One settle of `now`'s trading day (see the block above). Returns the counts."""
+    """One settle of `now`'s trading day (see the block above). Returns the counts, or {"refused": "running"} while
+    another pass holds the gate. The running flag is ALWAYS cleared when it returns or raises (try/finally); a stop
+    or SETTLE_MAX_S ends it early, recorded as such."""
+    if not _settle_gate.acquire(blocking=False):
+        return {"refused": "running"}
+    return _settle_pass_gated(now)
+
+
+def _settle_pass_gated(now: Optional[datetime]) -> dict:
+    """settle_pass with the gate ALREADY HELD by the caller; releases it."""
+    try:
+        try:
+            return _settle_pass(now)
+        finally:
+            if _settle.get("running"):
+                _settle.update(running=False, finished_at=time.time(), ended="error")
+            _settle_current.update(id=None, stop=None)    # any worker left behind sees its pass is over
+    finally:
+        _settle_gate.release()
+
+
+def settle_run_day(day: str, now: Optional[datetime] = None) -> tuple[int, dict]:
+    """(2026-12-01) Settle ONE named trading day now, in the background: the minute loop only ever settles TODAY's
+    (`_settle_due`), so a day whose pass a restart or deploy cut short after midnight ET was never settled. Resumes
+    from the day's progress file (#3536). REFUSES (4xx, nothing started): a malformed day, a future day, a day that
+    is not a trading day, today before it is due (extended close + SETTLE_AFTER_CLOSE_MIN), any day while the regular
+    session's write window is open (`rth_write_budget.in_session`: a 1-2 h vendor pass never competes with the open),
+    the settle disabled, and any pass already running. Returns (http status, body).
+    ⚠️ THE WORK LIST IS TODAY'S COVERAGE SET (`_covered5` / `_covered1` as they stand at the run), not the named day's:
+    a ticker covered since that day is settled for it too (one vendor re-read, replaced only where it differs), one
+    dropped since is not."""
+    from datetime import date as _date
+    from api.services import bars_fetch
+    try:
+        want = _date.fromisoformat(str(day or ""))
+    except ValueError:
+        return 400, {"refused": "bad day", "detail": "day=YYYY-MM-DD"}
+    cur = (now or datetime.now(_ET)).astimezone(_ET)
+    ymd = int(want.strftime("%Y%m%d"))
+    if want > cur.date():
+        return 400, {"refused": "future day", "day": ymd}
+    if not bars_fetch._is_trading_day_ymd(want):
+        return 400, {"refused": "not a trading day", "day": ymd}
+    if want == cur.date() and cur.hour * 60 + cur.minute < bars_fetch._ext_close_minutes(ymd) + SETTLE_AFTER_CLOSE_MIN:
+        return 409, {"refused": "not due yet", "day": ymd}
+    from api.services import rth_write_budget
+    if rth_write_budget.in_session(cur):
+        return 409, {"refused": "in session", "day": ymd}
+    if not (SETTLE_ENABLED and enabled()):
+        return 409, {"refused": "settle disabled", "day": ymd}
+    if not _settle_gate.acquire(blocking=False):
+        return 409, {"refused": "running", "day": ymd, "settle": dict(_settle)}
+    # The pass's clock: the named day's last minute (a past day), or now (today, due). Its session window, previous
+    # session and half-day calendar are all read from this instant's ET date.
+    at = cur if want == cur.date() else datetime(want.year, want.month, want.day, 23, 59, tzinfo=_ET)
+    resume = len(_progress_load(ymd))
+    try:
+        threading.Thread(target=_cpu_pin.bg(lambda: _settle_pass_gated(at)), daemon=True,
+                         name=f"bars-live-settle-{ymd}").start()
+    except Exception:
+        _settle_gate.release()
+        raise
+    _log.info("[bars-live] settle %s started by the run route (%d series already settled)", ymd, resume)
+    return 202, {"started": True, "day": ymd, "resumes_after": resume}
+
+
+def _settle_pass(now: Optional[datetime] = None) -> dict:
     from api.services import bars_fetch
     d = (now or datetime.now(_ET)).astimezone(_ET)
     ymd = int(d.strftime("%Y%m%d"))
@@ -2024,17 +2161,29 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
             expired = _pending_expire(cut)            # (P1) forgotten, never deleted
     with _lock:
         work = [(s_, "5") for s_ in sorted(_covered5)] + [(s_, "1") for s_ in sorted(_covered1)]
+    already = _progress_load(ymd)                    # series a pass for this day settled before a restart
+    resumed = [w for w in work if w in already]
+    if resumed:
+        work = [w for w in work if w not in already]
+        _log.info("[bars-live] settle %s resumes: %d series already settled, %d to go", ymd, len(resumed), len(work))
     counts = {"tickers": len(work), "changed_tickers": 0, "rows_replaced": 0, "rows_vendor_lacks": 0,
-              "rows_immaterial": 0, "derived_rows": 0, "failed": 0, "seals_touched": 0, "seals_advanced": 0}
+              "rows_immaterial": 0, "derived_rows": 0, "failed": 0, "seals_touched": 0, "seals_advanced": 0,
+              "resumed_skipped": len(resumed)}
     prev_end = _prev_session_end(d)
     if SETTLE_RECONCILE:
         counts["pending_expired"] = expired
-    _settle.update(running=True, started_at=time.time(), finished_at=None)
+    _settle_ids[0] += 1
+    pass_id, stop = _settle_ids[0], threading.Event()
+    _settle_current.update(id=pass_id, stop=stop)
+    _settle.update(running=True, started_at=time.time(), finished_at=None, ended=None, day=ymd)
     pos = [0]
     guard = threading.Lock()
+    deadline = time.monotonic() + SETTLE_MAX_S
 
     def _worker() -> None:
         while True:
+            if stop.is_set() or time.monotonic() > deadline or _settle_current.get("id") != pass_id:
+                return
             with guard:
                 if pos[0] >= len(work):
                     return
@@ -2070,6 +2219,7 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
                         counts["reconcile_refused"] = counts.get("reconcile_refused", 0) + (1 if r["refused"] else 0)
                         counts["changed_tickers"] += 1 if (replaced or r["deleted"] or r["derived"]
                                                            or r["derived_deleted"]) else 0
+                    _progress_add(ymd, sym, tf)
                     continue
                 derived, held, clean = _settle_rederive(sym, lo, hi, checked_at) if tf == "5" else (0, [], [])
                 touched = advanced = 0
@@ -2090,6 +2240,7 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
                     counts["seals_touched"] += touched
                     counts["seals_advanced"] += advanced
                     counts["changed_tickers"] += 1 if (replaced or derived) else 0
+                _progress_add(ymd, sym, tf)
             except Exception as e:  # noqa: BLE001 - one ticker's failure leaves its rows as they are
                 with guard:
                     counts["failed"] += 1
@@ -2100,8 +2251,28 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
                for i in range(min(SETTLE_WORKERS, max(1, len(work))))]
     for t_ in threads:
         t_.start()
-    for t_ in threads:
-        t_.join()
+    # Joined in 1 s slices (review of #3535, S2): a stop ends the pass within SETTLE_STOP_GRACE_S and the deadline
+    # within its own bound, even with a worker stuck in a lock wait; that worker is left behind (daemon; its pass is
+    # no longer current, so it takes nothing more), and the pass records how it ended instead of running=true.
+    stop_seen = None
+    while any(t_.is_alive() for t_ in threads):
+        now_m = time.monotonic()
+        if stop.is_set():
+            stop_seen = stop_seen if stop_seen is not None else now_m
+            if now_m - stop_seen >= SETTLE_STOP_GRACE_S:
+                break
+        if now_m > deadline:
+            break
+        for t_ in threads:
+            if t_.is_alive():
+                t_.join(1.0)
+                break
+    ended = ("stopped" if stop.is_set() else
+             "timeout" if any(t_.is_alive() for t_ in threads) or time.monotonic() > deadline else "done")
+    if ended != "done":
+        _log.warning("[bars-live] settle %s %s after %d of %d series", ymd, ended, pos[0], len(work))
+        _settle.update(counts, running=False, finished_at=time.time(), ended=ended)
+        return counts
     # ⭐ A HALF DAY'S 13:01-15:59 ET, rebuilt from the vendor's trades (`halfday_gap` module doc): the vendor's
     # aggregates have none, and the pass above could only re-read what they hold.
     if HALFDAY_GAP_ENABLED:
@@ -2121,8 +2292,12 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
                                                    rederive=_settle_rederive)
         except Exception as e:  # noqa: BLE001 - never let it stop the settle's own bookkeeping
             _log.warning("[bars-live] spike repair %s failed: %s", ymd, e)
-    _settle.update(counts, running=False, done_ymd=ymd, finished_at=time.time())
-    _save_settle_marker(ymd)
+    # The marker only moves FORWARD: a past day run by the route after a later day settled must not pull it back
+    # (`_settle_due` would then settle that later day a second time).
+    done = max(ymd, int(_settle.get("done_ymd") or 0))
+    _settle.update(counts, running=False, done_ymd=done, finished_at=time.time(), ended="done")
+    _save_settle_marker(done)
+    _progress_clear(ymd)                              # the day is settled: its progress is no longer needed
     _log.info("[bars-live] settle %s: %s", ymd, counts)
     return counts
 
@@ -2130,8 +2305,8 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
 def _halfday_backfill_due(now: datetime) -> bool:
     """The one-off rebuild of past half days runs only after the close: a non-trading day, before 04:00 ET, or
     SETTLE_AFTER_CLOSE_MIN after today's extended close (never during the session's load)."""
-    if not (HALFDAY_GAP_ENABLED and SETTLE_ENABLED and enabled()) or _settle.get("running"):
-        return False
+    if not (HALFDAY_GAP_ENABLED and SETTLE_ENABLED and enabled()) or _settle.get("running") or _settle_gate.locked():
+        return False                                  # (the gate: a pass the run route started, before it is running)
     from api.services import bars_fetch
     d = now.astimezone(_ET)
     if not bars_fetch._is_trading_day_ymd(d):
@@ -2175,6 +2350,122 @@ def spike_backfill_step(now: Optional[datetime] = None) -> Optional[dict]:
     return counts
 
 
+# ⭐ AUTO-RESUME A CUT PASS (2026-12-01): 11-30's settle was cut by three deploys (07:14, 07:35, 07:57Z) and each time a
+#    human re-POSTed the run route to resume it. A progress file for a PAST trading day means a pass for that day began
+#    and never finished (the file is removed once the day is settled), so the loop resumes it itself, through
+#    `settle_run_day`: every one of its refusals holds (the session window, a pass already running, the settle off).
+#    Oldest day first. TODAY's file is the loop's own `_settle_due` business.
+#  ⛔ BOUNDED, ACROSS RESTARTS (review of #3568, R1): each day's attempts live in `live_settle_resume_<ymd>.json` beside
+#    the progress file (temp + os.replace), with the progress file's size at the last attempt. An attempt COUNTS only when
+#    the progress file did not grow since the one before (a deploy that cuts a pass that is making progress costs
+#    nothing); after RESUME_MAX_ATTEMPTS such attempts the day is left alone and the log says loudly it needs a human.
+#    At most one attempt per RESUME_RETRY_S. (N1) a day the run route refuses for good ("not a trading day", "bad day")
+#    is marked dead and never retried. (N2) no resume STARTS inside RESUME_TODAY_GUARD_S before today's settle is due:
+#    today keeps priority.
+RESUME_RETRY_S = float(os.environ.get("BARS_LIVE_SETTLE_RESUME_RETRY_S", "1800"))
+RESUME_MAX_ATTEMPTS = int(os.environ.get("BARS_LIVE_SETTLE_RESUME_MAX", "6"))
+RESUME_TODAY_GUARD_S = float(os.environ.get("BARS_LIVE_SETTLE_RESUME_TODAY_GUARD_S", str(3 * 3600)))
+_RESUME_DEAD = ("not a trading day", "bad day")
+_resume_warned: set = set()
+
+
+def _pending_progress_days() -> list:
+    """The ymds of the progress files in DATA_DIR, oldest first."""
+    d = os.environ.get("DATA_DIR", "/data")
+    out = []
+    try:
+        for name in os.listdir(d):
+            if name.startswith("live_settle_progress_") and name.endswith(".txt"):
+                try:
+                    out.append(int(name[len("live_settle_progress_"):-4]))
+                except ValueError:
+                    continue
+    except OSError:
+        return []
+    return sorted(out)
+
+
+def _resume_path(ymd: int) -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), f"live_settle_resume_{int(ymd)}.json")
+
+
+def _resume_load(ymd: int) -> dict:
+    try:
+        with open(_resume_path(ymd), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _resume_save(ymd: int, state: dict) -> None:
+    p = _resume_path(ymd)
+    try:
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(state, f)
+        os.replace(p + ".tmp", p)
+    except OSError as e:  # the bound then holds for this process only (the in-memory copy below)
+        _log.warning("[bars-live] settle resume state %s not saved: %s", ymd, e)
+
+
+def _progress_size(ymd: int) -> int:
+    return len(_progress_load(ymd))
+
+
+def _today_has_priority(cur: datetime) -> bool:
+    """(N2) Inside RESUME_TODAY_GUARD_S before today's settle is due, or due and not yet settled."""
+    from api.services import bars_fetch
+    if not bars_fetch._is_trading_day_ymd(cur):
+        return False
+    ymd = int(cur.strftime("%Y%m%d"))
+    due = bars_fetch._ext_close_minutes(ymd) + SETTLE_AFTER_CLOSE_MIN
+    m = cur.hour * 60 + cur.minute
+    if m >= due:
+        return _settle.get("done_ymd") != ymd
+    return (due - m) * 60 <= RESUME_TODAY_GUARD_S
+
+
+def resume_cut_pass(now: Optional[datetime] = None) -> Optional[dict]:
+    """Resume the oldest past day whose pass was cut (its progress file remains). None when there is nothing to do;
+    else the run route's answer {"code", ...}."""
+    cur = (now or datetime.now(_ET)).astimezone(_ET)
+    today = int(cur.strftime("%Y%m%d"))
+    done = int(_settle.get("done_ymd") or 0)
+    for ymd in _pending_progress_days():
+        if ymd >= today or ymd == done:
+            continue
+        st = _resume_load(ymd)
+        if st.get("dead"):
+            continue
+        if int(st.get("attempts") or 0) >= RESUME_MAX_ATTEMPTS:
+            if ymd not in _resume_warned:
+                _resume_warned.add(ymd)
+                _log.error("[bars-live] settle %s NEEDS A HUMAN: %d resumes made no progress (progress %s series); "
+                           "POST /internal/live-settle/run?day=... after a look", ymd, st.get("attempts"),
+                           st.get("last_size"))
+            continue
+        if st.get("last_at") is not None and time.time() - float(st["last_at"]) < RESUME_RETRY_S:
+            continue
+        if _today_has_priority(cur):
+            return None                       # (N2) today first: no resume starts now
+        s = str(ymd)
+        code, body = settle_run_day(f"{s[:4]}-{s[4:6]}-{s[6:]}", now=cur)
+        if code == 202:
+            size = _progress_size(ymd)
+            stalled = st.get("last_size") is not None and size <= int(st["last_size"])
+            st.update(attempts=int(st.get("attempts") or 0) + (1 if stalled else 0), last_size=size, last_at=time.time())
+            _resume_save(ymd, st)
+            _log.warning("[bars-live] settle %s: a cut pass resumed on its own (%d series already settled; "
+                         "%d stalled attempts)", ymd, size, st["attempts"])
+        elif body.get("refused") in _RESUME_DEAD:
+            st.update(dead=True, why=body.get("refused"), last_at=time.time())
+            _resume_save(ymd, st)
+            _log.warning("[bars-live] settle %s: progress file for a day the run refuses for good (%s): not retried",
+                         ymd, body.get("refused"))
+        return {"code": code, **body}
+    return None
+
+
 def _settle_loop() -> None:
     while True:
         time.sleep(60)
@@ -2182,6 +2473,8 @@ def _settle_loop() -> None:
             now = datetime.now(_ET)
             if _settle_due(now):
                 settle_pass()
+            elif not _settle.get("running") and resume_cut_pass(now) is not None:
+                pass                                  # a cut past-day pass was (re)started, or is waiting its turn
             elif _halfday_backfill_due(now):
                 if halfday_backfill_step(now) is None:
                     spike_backfill_step(now)

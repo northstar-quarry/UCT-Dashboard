@@ -211,8 +211,87 @@ def _valid(splits) -> list:
     return out
 
 
+def _vendor_judged_rows(stored: list, splits, v: dict) -> dict:
+    """(2026-12-01, TOPP) The D rows to rewrite, each judged against the vendor's ADJUSTED close, for a series the ONE
+    detector cannot place a boundary in (status "undetected"): a split during a multi-session halt, or a reopen that
+    gaps past the detector's 15% band.
+
+    The factor of a row is stored close / vendor close, matched to exactly ONE listed cumulative factor (or 1) within
+    PROOF_TOL. A v=0 row the vendor does not answer (a halt's carry) takes the factor of the nearest judged row before
+    it, or after it when none precedes, and only from a row in the SAME split era (no listed split date between them).
+    Rows older than the vendor's first bar are left (the caller's C1 junction rule decides them). Any other row the
+    vendor does not answer, or whose ratio matches no factor or more than one, REFUSES: never guessed.
+    Returns {"rows": [scaled bars], "refused": [[YYYYMMDD, why]], "judged", "carried"}."""
+    from api.services import bars_sanitize as _san
+    facs = _factors(splits)
+    dates = sorted(_valid(splits))
+
+    def era(k):
+        iso = f"{str(int(k))[:4]}-{str(int(k))[4:6]}-{str(int(k))[6:8]}"
+        return tuple(d for d, _r in dates if d > iso)
+
+    vendor_first = min(v) if v else None
+    verdict: list = []                     # (index into stored, factor or None, how)
+    for i, b in enumerate(stored):
+        k = int(b["t"])
+        c = b.get("c")
+        if not c or c <= 0 or (vendor_first is not None and k < vendor_first):
+            continue
+        vc = v.get(k)
+        if vc:
+            q = float(c) / float(vc)
+            hit = [f for f in facs if abs(q / f - 1.0) <= PROOF_TOL]
+            verdict.append((i, hit[0] if len(hit) == 1 else None,
+                            "vendor" if len(hit) == 1 else ("ambiguous" if hit else "no-factor")))
+        elif not b.get("v"):
+            verdict.append((i, None, "carry"))
+        else:
+            verdict.append((i, None, "vendor-lacks"))
+    out = {"rows": [], "refused": [], "judged": 0, "carried": 0}
+    resolved: dict = {}
+    last = None
+    pending: list = []
+    for i, f, how in verdict:
+        if how == "vendor":
+            resolved[i] = f
+            out["judged"] += 1
+            for j in pending:
+                if era(stored[j]["t"]) == era(stored[i]["t"]):
+                    resolved[j] = f
+                    out["carried"] += 1
+            pending = []
+            last = i
+        elif how == "carry":
+            if last is None:
+                pending.append(i)
+            elif era(stored[last]["t"]) == era(stored[i]["t"]):
+                resolved[i] = resolved[last]
+                out["carried"] += 1
+    for i, f, how in verdict:
+        if i not in resolved:
+            out["refused"].append([int(stored[i]["t"]), how])
+    if out["refused"]:
+        return out
+    for i, f in sorted(resolved.items()):
+        if abs(f - 1.0) > 1e-12:
+            out["rows"].append(_san.scale_bar(dict(stored[i]), f))
+    return out
+
+
+def plan_digest(sym: str, plans: dict) -> str:
+    """The approval key of a plan: the symbol and every row it would write, per tf (the split-heal pattern)."""
+    import hashlib
+    import json
+    body = json.dumps([sym.upper(), {tf: [[int(b["t"]), float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]),
+                                          int(b.get("v") or 0)] for b in (p.get("rows") or [])]
+                                     for tf, p in sorted(plans.items())}], separators=(",", ":"))
+    return hashlib.sha1(body.encode()).hexdigest()[:16]
+
+
 def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=None) -> dict:
-    """READ-ONLY: per tf the detector's boundaries and rows, plus the vendor proof on D."""
+    """READ-ONLY: per tf the detector's boundaries and rows, plus the vendor proof on D. Where the detector finds no
+    boundary but the store sits at a split factor, the rows are judged against the vendor instead (`judge: "vendor"`,
+    `_vendor_judged_rows`); such a plan is written only with its digest approved (`run`)."""
     from api.services import bars_sanitize as _san
     from api.services import bars_split_repair as bsr
     sym = sym.upper()
@@ -235,6 +314,41 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=N
     stored = (series or {}).get("D") or bsr._read_series(sym, "D")
     if not stored:
         return out
+    ymd_iso0 = lambda k: f"{str(int(k))[:4]}-{str(int(k))[4:6]}-{str(int(k))[6:8]}"
+    out["judge"] = "detector"
+    v_all = None
+    if not d["rows"]:
+        # ⭐ THE VENDOR JUDGE (2026-12-01): the detector placed nothing. Read the vendor over the WHOLE stored range
+        # once (the proof below reuses it) and judge row by row; a plan only when every row resolves.
+        try:
+            v_all = (vendor or _vendor_daily)(sym, ymd_iso0(stored[0]["t"]), datetime.now(_ET).date().isoformat())
+        except Exception as e:  # noqa: BLE001
+            out.update(status="vendor-error", error=type(e).__name__)
+            return out
+        vj = _vendor_judged_rows(stored, splits, v_all)
+        out["vendor_judge"] = {"judged": vj["judged"], "carried": vj["carried"], "refused": len(vj["refused"]),
+                               "refused_sample": vj["refused"][:5]}
+        if vj["rows"]:
+            # (review of #3558, V1) rows OLDER than the vendor's first bar are left as stored by the judge, so C1 below
+            # (which inspects only pre-vendor rows inside the plan) would never see them: the same junction rule here.
+            vf = min(v_all) if v_all else None
+            before = [b for b in stored if vf is not None and int(b["t"]) < vf and b.get("c")]
+            if before:
+                planned = {int(b["t"]): float(b["c"]) for b in vj["rows"]}
+                after = [b for b in stored if int(b["t"]) >= vf and b.get("c")]
+                q = (planned.get(int(after[0]["t"]), float(after[0]["c"])) / float(before[-1]["c"])) if after else None
+                if q is None or abs(q - 1.0) > JUNCTION_TOL or _factor_between(q, splits):
+                    out.update(status="unproven-pre-vendor", judge="vendor", pre_vendor_rows=len(before),
+                               pre_vendor_junction=None if q is None else round(q, 4))
+                    for tf in plans:
+                        plans[tf] = {**plans[tf], "rows": []}
+                        out["tfs"][tf]["rows"] = 0
+                    return out
+                out["pre_vendor_kept"] = len(before)
+                out["pre_vendor_junction"] = round(q, 4)
+            d = plans["D"] = {**d, "rows": vj["rows"]}
+            out["tfs"]["D"]["rows"] = len(vj["rows"])
+            out["judge"] = "vendor"
     # (review of #3411's plan) the proof covers the WHOLE rewritten range: from the first row the plan rewrites (or 30
     # days before the earliest split, whichever is older), never a window near the split alone.
     ymd_iso = lambda k: f"{str(int(k))[:4]}-{str(int(k))[4:6]}-{str(int(k))[6:8]}"
@@ -243,7 +357,8 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=N
         lo = min(lo, date.fromisoformat(ymd_iso(min(int(b["t"]) for b in d["rows"]))))
     lo = max(lo, date.fromisoformat(ymd_iso(stored[0]["t"])))
     try:
-        v = (vendor or _vendor_daily)(sym, lo.isoformat(), datetime.now(_ET).date().isoformat())
+        v = ({k: c for k, c in v_all.items() if k >= int(lo.strftime("%Y%m%d"))} if v_all is not None else
+             (vendor or _vendor_daily)(sym, lo.isoformat(), datetime.now(_ET).date().isoformat()))
     except Exception as e:  # noqa: BLE001
         out.update(status="vendor-error", error=type(e).__name__)
         return out
@@ -298,7 +413,9 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=N
         out["status"] = "undetected" if raw_now else "clean"
     elif bad_after:
         out["status"] = "unproven"
-    elif len(post) - covered > MAX_UNCOVERED:
+    elif len(post) - covered - (out.get("vendor_judge") or {}).get("carried", 0) * (out["judge"] == "vendor")             > MAX_UNCOVERED:
+        # (a vendor judge's CARRIES are uncovered by definition: a halt's v=0 rows the vendor has no bar for, each
+        # placed by a judged row of its own split era; they never count against the holiday allowance)
         out["status"] = "unproven-coverage"          # more rewritten rows the vendor does not answer for than a holiday
     else:
         out["status"] = "ok"
@@ -328,6 +445,8 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=N
             out["tfs"][tf]["status"] = "unproven"
             plans[tf] = {**p, "rows": []}
             out["tfs"][tf]["rows"] = 0
+    if out["status"] == "ok":
+        out["digest"] = plan_digest(sym, plans)
     return out
 
 
@@ -355,8 +474,14 @@ def plan(symbols: Optional[Sequence[str]] = None, limit: Optional[int] = None, d
 
 
 def run(symbols: Optional[Sequence[str]] = None, limit: Optional[int] = None, days: int = WINDOW_DAYS,
-        *, plan_one=None, repair=None) -> dict:
-    """WRITE: each symbol re-planned now and repaired ONLY when its plan is "ok" (proven against the vendor)."""
+        *, plan_one=None, repair=None, digests: Optional[Sequence[str]] = None) -> dict:
+    """WRITE: each symbol re-planned now and repaired ONLY when its plan is "ok" (proven against the vendor).
+
+    ⭐ DIGEST-GATED (2026-12-01, the split-heal pattern): when `digests` is given, a plan is written only when its fresh
+    digest is in the set ("digest-not-approved" otherwise: a plan that changed since it was read is never written on
+    trust). A VENDOR-JUDGED plan (`judge: "vendor"`) is written ONLY with its digest approved, so the nightly loop (no
+    digests) never writes one."""
+    approved = {str(x) for x in digests if x} if digests is not None else None
     from api.services import bars_api_roles
     from api.services import bars_split_repair as bsr
     bars_api_roles.leader_only("split repair sweep")
@@ -373,6 +498,12 @@ def run(symbols: Optional[Sequence[str]] = None, limit: Optional[int] = None, da
         if p["status"] != "ok":
             if p["status"] not in ("clean",):
                 res["refused"].append(f"{p['sym']}:{p['status']}")
+            continue
+        if p.get("judge") == "vendor" and (approved is None or p.get("digest") not in approved):
+            res["refused"].append(f"{p['sym']}:vendor-judged-unapproved")
+            continue
+        if approved is not None and p.get("digest") not in approved:
+            res["refused"].append(f"{p['sym']}:digest-not-approved")
             continue
         done = []
         for tf, e in p["tfs"].items():
@@ -467,8 +598,8 @@ def start_plan(symbols=None, limit=None) -> dict:
     return _background("plan", lambda: _state.__setitem__("plan", plan(symbols, limit)))
 
 
-def start(symbols=None, limit=None) -> dict:
-    return _background("run", lambda: _state.__setitem__("run", run(symbols, limit)))
+def start(symbols=None, limit=None, digests=None) -> dict:
+    return _background("run", lambda: _state.__setitem__("run", run(symbols, limit, digests=digests)))
 
 
 def status() -> dict:

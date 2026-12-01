@@ -587,6 +587,46 @@ def _build_app() -> FastAPI:
         await anyio.to_thread.run_sync(bars_api_roles.publish_view)
         return out
 
+    # ⭐ Every thread's Python stack (2026-12-01: the settle sat in a futex wait for 1.5 h and nothing could say on which
+    # lock). Read-only; service bearer; the LEADER's (a follower forwards it, unless ?local=1 asks for its own).
+    @app.get("/internal/threads-dump")
+    def bars_threads_dump(request: Request, cpu: float = 0.0, local: int = 0,
+                          _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles
+        if bars_api_roles.role() == "follower" and not local:
+            code, out = bars_api_roles.forward_to_leader("GET", f"/internal/threads-dump?{request.url.query}", b"",
+                                                         request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="text/plain")
+        from api import debug_dump_router
+        return Response(content=debug_dump_router.render_threads(cpu), media_type="text/plain")
+
+    # The settle's own stop (2026-12-01): the workers finish the series they hold and take no more; the pass then
+    # records itself stopped. Service bearer; the LEADER's.
+    @app.post("/internal/live-settle/stop")
+    def live_settle_stop(request: Request, _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles, bars_live_store
+        if bars_api_roles.role() == "follower":
+            code, out = bars_api_roles.forward_to_leader("POST", "/internal/live-settle/stop", b"",
+                                                         request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        return bars_live_store.settle_stop()
+
+    # Settle ONE named day now (2026-12-01: the loop only settles TODAY's, so a pass cut short by a deploy after
+    # midnight ET was never redone). 202 when started in the background; 4xx refusals: a bad / future / non-trading
+    # day, today before it is due, the regular session's write window open, the settle disabled, a pass already running.
+    # Resumes from the day's progress file. The work list is the CURRENT coverage set, not the named day's.
+    # Service bearer; the LEADER's (a follower forwards).
+    @app.post("/internal/live-settle/run")
+    def live_settle_run(request: Request, day: str = "", _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles, bars_live_store
+        if bars_api_roles.role() == "follower":
+            code, out = bars_api_roles.forward_to_leader("POST", f"/internal/live-settle/run?{request.url.query}", b"",
+                                                         request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        from fastapi.responses import JSONResponse
+        code, out = bars_live_store.settle_run_day(day)
+        return JSONResponse(out, status_code=code)
+
     @app.get("/internal/live-status")
     def live_bars_status(request: Request, _svc: dict = Depends(require_bars_service)):
         from api.services import bars_api_roles, bars_live_store
@@ -676,13 +716,16 @@ def _build_app() -> FastAPI:
 
     @app.post("/internal/split-repair/start")
     def split_repair_start(request: Request, symbols: str = Query(default=""), limit: int = Query(default=0, ge=0),
+                           digests: str = Query(default=""),
                            _svc: dict = Depends(require_bars_service)):
         fwd = _reseal(request, "POST", f"/internal/split-repair/start?{request.url.query}")
         if fwd is not None:
             return fwd
         from api.services import split_repair_sweep
         syms = [s.strip().upper() for s in symbols.split(",") if s.strip()]
-        return split_repair_sweep.start(syms or None, limit or None)
+        digs = [s.strip() for s in digests.split(",") if s.strip()]
+        # ?digests= from the plan: only those plans are written; a VENDOR-JUDGED plan is written only with its digest
+        return split_repair_sweep.start(syms or None, limit or None, digests=digs or None)
     # The intraday SPLIT HEAL DRIVER (api/services/split_heal_driver.py): GET = the last plan + run; POST plan
     # (read-only, background; ?symbols=A,B the canary, ?limit=), start (?symbols= &digests= from the plan: only those
     # series are written, by the heal's own apply_split_basis). Service bearer; always in the LEADER.

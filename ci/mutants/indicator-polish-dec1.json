@@ -1,0 +1,222 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "INDICATOR POLISH (2026-12-01). (1) A zero that spells or guards 'no value' is not a setting (derivedSettings.js fixedZero) and the door never calls one adjustable (definition_conversation.fixed_zero), the two held equal by tests/fixtures/authoring/fixed_zeros.json. (2) A JavaScript indicator reads D (the last FINISHED day, U-DAILY's daily-read supply) and 30/60/120/240 (the last CLOSED bucket) as the formula lane's trees; the server refuses both by the formula lane's own codes. (3) bar.data(id) is the formula lane's sym(<id>, close) on the chart (listed, fetched, refused and waited on as a formula's) and on the server (alerts/scans), the member's own series private and refused by name off their chart. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "PZ1",
+   "mutant": "the settings panel offers the sign-guard zeros again",
+   "file": "app/src/components/chart/builder/authoring/derivedSettings.js",
+   "from": "    if (fixedZero(tree, segs)) continue                                    // a zero that spells or guards \"no value\"",
+   "to": "    if (false) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/derivedSettings.test.js",
+   "expectRed": "offers no \"above 0\" setting"
+  },
+  {
+   "id": "PZ2",
+   "mutant": "the zeros of 0 / 0 are not fixed",
+   "file": "app/src/components/chart/builder/authoring/derivedSettings.js",
+   "from": "  if (isNoValue(chain[i])) return 'no-value'",
+   "to": "  if (false) return 'no-value'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/derivedSettings.test.js",
+   "expectRed": "on which zeros are fixed"
+  },
+  {
+   "id": "PZ3",
+   "mutant": "a zero compared in an ARM (not the condition) is called a guard",
+   "file": "app/src/components/chart/builder/authoring/derivedSettings.js",
+   "from": "  return isOp(choice, '?:') && Array.isArray(choice.args) && choice.args[0] === cond && choice.args.slice(1).some(isNoValue)",
+   "to": "  return isOp(choice, '?:') && Array.isArray(choice.args) && choice.args.slice(1).some(isNoValue)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/derivedSettings.test.js",
+   "expectRed": "on which zeros are fixed"
+  },
+  {
+   "id": "PZ4",
+   "mutant": "only '>' is a guard's comparison in the window",
+   "file": "app/src/components/chart/builder/authoring/derivedSettings.js",
+   "from": "const COMPARISONS = new Set(['>', '>=', '<', '<=', '==', '!='])",
+   "to": "const COMPARISONS = new Set(['>'])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/derivedSettings.test.js",
+   "expectRed": "on which zeros are fixed"
+  },
+  {
+   "id": "PZ5",
+   "mutant": "the door calls the guard zero adjustable",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if not running_value_owns(root_tree, segs) and not fixed_zero(root_tree, segs):",
+   "to": "            if not running_value_owns(root_tree, segs):",
+   "rail": "python -m pytest -p no:cacheprovider -q tests/test_fixed_zeros.py",
+   "expectRed": "test_a_reply_calling_the_guard_zero_adjustable_is_refused"
+  },
+  {
+   "id": "PZ6",
+   "mutant": "the door's rule calls a zero in an arm a guard (the window's rule does not)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            and args and args[0] is cond and any(_is_no_value(a) for a in args[1:])):",
+   "to": "            and args and any(_is_no_value(a) for a in args[1:])):",
+   "rail": "python -m pytest -p no:cacheprovider -q tests/test_fixed_zeros.py",
+   "expectRed": "test_the_shared_cases_are_what_the_door_answers"
+  },
+  {
+   "id": "PZ7",
+   "mutant": "the door's rule forgets the zeros of 0 / 0",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if _is_no_value(chain[i]):",
+   "to": "    if False:",
+   "rail": "python -m pytest -p no:cacheprovider -q tests/test_fixed_zeros.py",
+   "expectRed": "test_the_shared_cases_are_what_the_door_answers"
+  },
+  {
+   "id": "PD1",
+   "mutant": "the script's daily read keeps sym outside tf (a placement the formula lane refuses)",
+   "file": "app/src/components/chart/engine/jsLane/scriptReads.js",
+   "from": "  if (tf === SCRIPT_DAILY_READ) {",
+   "to": "  if (tf === 'never') {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
+   "expectRed": "each bar of a session shows the day BEFORE it"
+  },
+  {
+   "id": "PD2",
+   "mutant": "the daily-read supply does not see a script's reads (no daily bars asked for or handed)",
+   "file": "app/src/components/chart/engine/dailyReadSupply.js",
+   "from": "  if (c.kind === 'script') return scriptReadTrees(def)",
+   "to": "  if (c.kind === 'script') return []",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
+   "expectRed": "the daily bars a script needs are asked for"
+  },
+  {
+   "id": "PD3",
+   "mutant": "a daily read with no daily bars runs on blanks instead of being refused",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "  if (daily && !(ctx && ctx.dailyFrame)) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
+   "expectRed": "no daily bars handed"
+  },
+  {
+   "id": "PD4",
+   "mutant": "the script timeframes are back to W and M",
+   "file": "app/src/components/chart/builder/authoring/crossContext.json",
+   "from": "  \"scriptTimeframes\": [\"W\", \"M\", \"D\", \"30\", \"60\", \"120\", \"240\"],",
+   "to": "  \"scriptTimeframes\": [\"W\", \"M\"],",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
+   "expectRed": "equals tf(close, 60) bar by bar"
+  },
+  {
+   "id": "PD5",
+   "mutant": "the server's daily read keeps sym outside tf",
+   "file": "api/services/script_server_lane.py",
+   "from": "    if tf == \"D\":",
+   "to": "    if tf == \"never\":",
+   "rail": "python -m pytest -p no:cacheprovider -q tests/test_script_lane_dec1_reads.py",
+   "expectRed": "test_the_script_timeframes_are_the_formula_lanes_codes_from_the_one_bounds_file"
+  },
+  {
+   "id": "PD6",
+   "mutant": "the server admits an intraday read that answers nothing",
+   "file": "api/services/alert_user_series.py",
+   "from": "        if tf in _lane.INTRADAY_HTF_CODES:",
+   "to": "        if tf in ():",
+   "rail": "python -m pytest -p no:cacheprovider -q tests/test_script_lane_dec1_reads.py",
+   "expectRed": "test_an_intraday_read_is_refused_at_admission_by_the_evaluators_own_refusal"
+  },
+  {
+   "id": "PA1",
+   "mutant": "a script's data reads are not listed as the formula lane's reads (nothing fetched)",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "  for (const t of scriptDataReadsOf(def)) out.add(t)",
+   "to": "  for (const t of []) out.add(t)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
+   "expectRed": "listed and fetched as a formula"
+  },
+  {
+   "id": "PA2",
+   "mutant": "a script's data reads are not vouched (the financial door is never asked)",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "  return [...new Set((script ? scriptDataReadsOf(def) : def.meta[FORMULA_DATA_READS_META]).map(String))]",
+   "to": "  return [...new Set((script ? [] : def.meta[FORMULA_DATA_READS_META]).map(String))]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
+   "expectRed": "listed and fetched as a formula"
+  },
+  {
+   "id": "PA3",
+   "mutant": "a data read the chart refuses becomes a column of blanks",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "  if (dataSupply.refused) return errorColumns(def, dataSupply.refused.guard, dataSupply.refused.message)",
+   "to": "  if (false) return errorColumns(def, dataSupply.refused.guard, dataSupply.refused.message)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
+   "expectRed": "a read this chart does not serve"
+  },
+  {
+   "id": "PA4",
+   "mutant": "a data read still gathering is drawn on as blanks",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "  if (dataSupply.pending) return {}",
+   "to": "  if (false) return {}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
+   "expectRed": "still gathering"
+  },
+  {
+   "id": "PA5",
+   "mutant": "the save gate refuses another symbol's earnings and the member's own series",
+   "file": "app/src/components/chart/engine/defSchema.js",
+   "from": "      || formulaDataReadOf(d) !== null || OWN_DATA_READ_TICKER.test(d))",
+   "to": "      || false)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
+   "expectRed": "the save gate accepts"
+  },
+  {
+   "id": "PA6",
+   "mutant": "the server runs a script reading the member's own series",
+   "file": "api/services/script_server_lane.py",
+   "from": "    if own:",
+   "to": "    if False:",
+   "rail": "python -m pytest -p no:cacheprovider -q tests/test_script_lane_dec1_reads.py",
+   "expectRed": "test_the_members_own_series_is_refused_by_name_before_anything_is_read"
+  },
+  {
+   "id": "PA7",
+   "mutant": "the server's script plot is never handed the alert's symbol (a financial read answers nothing)",
+   "file": "api/services/alert_user_series.py",
+   "from": "    fn.reads_data = tuple(data_fns)                     # type: ignore[attr-defined]",
+   "to": "    fn.reads_data = ()                     # type: ignore[attr-defined]",
+   "rail": "python -m pytest -p no:cacheprovider -q tests/test_script_lane_dec1_reads.py",
+   "expectRed": "test_a_scripts_data_read_is_the_charts_formula_column"
+  },
+  {
+   "id": "PA8",
+   "mutant": "the server hands the run blanks for every data read",
+   "file": "api/services/alert_user_series.py",
+   "from": "        out[did] = [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]",
+   "to": "        out[did] = [None for v in col]",
+   "rail": "python -m pytest -p no:cacheprovider -q tests/test_script_lane_dec1_reads.py",
+   "expectRed": "test_a_scripts_data_read_is_the_charts_formula_column"
+  },
+  {
+   "id": "PA9",
+   "mutant": "the sandbox on the server is handed no data (bar.data reads null)",
+   "file": "api/services/script_server_lane.py",
+   "from": "               \"data\": {str(k): list(v)[-len(rows):] if rows else [] for k, v in (data_columns or {}).items()},",
+   "to": "               \"data\": {},",
+   "rail": "python -m pytest -p no:cacheprovider -q tests/test_script_lane_dec1_reads.py",
+   "expectRed": "test_a_scripts_bar_data_column_is_the_charts_formula_column"
+  },
+  {
+   "id": "PA10",
+   "mutant": "the script door refuses the member's own series",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return isinstance(value, str) and (value in formula_data_reads() or _own_ticker(value))",
+   "to": "    return isinstance(value, str) and (value in formula_data_reads())",
+   "rail": "python -m pytest -p no:cacheprovider -q tests/test_script_lane_dec1_reads.py",
+   "expectRed": "test_the_script_door_accepts_the_vocabulary"
+  },
+  {
+   "id": "PA11",
+   "mutant": "the model is told the member's own series are never read inside a script",
+   "file": "api/services/script_js_conversation.py",
+   "from": "    data += (f\" The member's own journal series ({own}) may be read with bar.data, listed in data: they are \"",
+   "to": "    data += (f\" The member's own journal series ({own}) are never read inside a script: they are \"",
+   "rail": "python -m pytest -p no:cacheprovider -q tests/test_script_lane_dec1_reads.py",
+   "expectRed": "test_the_model_is_told_the_own_series"
+  }
+ ]
+}

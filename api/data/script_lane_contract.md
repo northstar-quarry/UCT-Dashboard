@@ -97,9 +97,12 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   Booleans are stored as 1 / 0.
 - `bar.state`: one object kept from bar to bar, for running values: `bar.state.hi = Math.max(bar.state.hi ?? bar.high,
   bar.high)`. It is never reset by UCT; reset it yourself on the event that restarts it.
-- `bar.data(id)`: a UCT data read on this bar (see the request's `data_reads`), or `null` where UCT did not know it yet.
-  Every id you read must be in `data`. Each value is the one UCT knew ON THAT BAR (a filing appears on the bar it became
-  public); never assume a value is known earlier.
+- `bar.data(id)`: a UCT data read on this bar, or `null` where UCT did not know it yet. The ids are the ones the
+  request lists as served on this chart (a company's financials and earnings, another symbol's earnings reports as
+  `'EV-FRA-D0@NVDA'`, UCT breadth and universe series, economic and FRED series) and, on the member's own chart, their
+  own journal series (`'MY:OWN_*'`, private to them). Every id you read must be in `data`. Each value is the one UCT knew
+  ON THAT BAR (a filing appears on the bar it became public); never assume a value is known earlier. Each is the very
+  value a formula's `sym(id, close)` shows on this chart; a read this chart does not serve stops the indicator by name.
 
 - `bar.symbol(ticker, src = 'close', tf)`: another symbol's value on this bar (`src` is `'open'`, `'high'`, `'low'`,
   `'close'`, `'volume'`, `'hl2'`, `'hlc3'` or `'ohlc4'`), aligned to this chart's own session, or `null` on a bar that
@@ -109,6 +112,9 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
 - `bar.tf(code, src = 'close')`: this chart's own symbol on the LAST CLOSED period of a higher timeframe ({{SCRIPT_TIMEFRAMES}}): on
   every daily bar of a week, `bar.tf('W', 'close')` is the PREVIOUS week's close, never the week still forming. `null`
   until the first period has closed. Every code must be in `timeframes`; it must be above the chart's own timeframe.
+  {{SCRIPT_DAILY_CODES}} is read on a chart below a day: on every bar of a session it is the LAST FINISHED day (yesterday's
+  close on today's bars), never today's forming day. {{SCRIPT_INTRADAY_CODES}} are read on a chart below a day whose
+  minutes divide the code: the last CLOSED bucket of the session grid.
 - To use helpers on these values (an average of a ratio), name them with `bar.set` first:
   `bar.set('rs', s === null ? null : bar.close / s)` then `bar.ta.sma('rs', 50)`.
 
@@ -234,3 +240,6 @@ many sessions may `bar.remove` the oldest.
 6. `reply`: two or three plain sentences saying what is drawn and every default you chose. No code in `reply`.
 7. N bars, days or sessions is N values: "the 20-day average" is `bar.ta.sma(src, 20)`, the current bar and the 19 before it; "the 20 days before today" is `bar.past(src, 1)` to `bar.past(src, 20)`. A loop runs over exactly N values.
 8. When the script builds only PART of the request (a delivery, a data source or a capability this lane does not have), `reply` names the part left out and why, in one plain sentence: never a silent substitute.
+9. A COUNT of a run of bars ("higher highs and higher lows count", "consecutive up days", "how many days in a row") is the length of the CURRENT streak: the number of bars in a row, ending at this bar, that each meet the rule (for higher highs and higher lows, `high > bar.past(high, 1)` AND `low > bar.past(low, 1)`), back to 0 on a bar that does not. Keep it in `bar.state`. It is never a rolling total over a window unless the member names a window ("in the last 20 bars").
+10. "Previous day", "prior day", "yesterday's" and PDH / PDL / PDC are the LAST FINISHED day's values, never the current bar's: on a daily chart the bar before (`bar.past(high, 1)`), below a day the daily read of the last finished day (`bar.tf` on `'D'`). A line labelled as an earlier value that returns the current bar's value is wrong.
+11. UCT holds every data series listed under "UCT data" below. Before saying UCT does not have a series, look there: shares outstanding, short interest, open interest, the put/call ratio, 13F institutional holdings, insider buying, the next earnings date, the next quarter's consensus estimate and UCT's RS Rating are all read with `bar.data`. A ratio of a share price to a company's total (revenue, net income, free cash flow, equity) is taken over the company's value, price times shares outstanding.

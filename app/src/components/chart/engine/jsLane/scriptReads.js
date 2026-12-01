@@ -86,13 +86,38 @@ export function scriptReadPlan(def) {
   return out
 }
 
+/** The daily code: on a chart below a day, the LAST FINISHED day (U-DAILY, `dailyReadSupply.js`). */
+export const SCRIPT_DAILY_READ = 'D'
+
 /** The formula tree of one read: `sym('SPY', close)`, `tf(close, 'W')`, `sym('XLK', tf(close, 'W'))` (the formula
- *  lane's own placement: `sym` outside `tf`). */
+ *  lane's own placement: `sym` outside `tf`). ⭐⭐ (2026-12-01) A DAILY read is the one exception, again the formula
+ *  lane's own: a daily read sits at the chart's level and holds the other symbol (`tf(sym('SPY', close), 'D')`,
+ *  `interpret.js::assertSymPlacement`), so the daily-read supply hands it that symbol's daily bars. */
 export function readTree(sym, tf, field) {
   let node = { type: 'series', name: field }
+  if (tf === SCRIPT_DAILY_READ) {
+    if (sym) node = { type: 'sym', value: sym, args: [node] }
+    return { type: 'tf', value: tf, args: [node] }
+  }
   if (tf) node = { type: 'tf', value: tf, args: [node] }
   if (sym) node = { type: 'sym', value: sym, args: [node] }
   return node
+}
+
+/** ⭐⭐ (2026-12-01) Every read tree a script document's declaration supplies (one per symbol and timeframe, the close
+ *  standing for every field: the trees differ only in their leaf), so a question asked of a formula's trees (which daily
+ *  bars it needs, `dailyReadSupply.js`) is asked of the script's reads the same way. `[]` for any other document. */
+export function scriptReadTrees(def) {
+  if (!isScriptDoc(def) || scriptReadRefusal(def)) return []
+  const seen = new Set()
+  const out = []
+  for (const r of scriptReadPlan(def)) {
+    const k = `${r.sym}|${r.tf}`
+    if (seen.has(k)) continue
+    seen.add(k)
+    out.push(readTree(r.sym, r.tf, 'close'))
+  }
+  return out
 }
 
 /** The read as an ordinary one-plot formula document (`v`), the shape `scriptColumns.js` hands `computeFor`. */

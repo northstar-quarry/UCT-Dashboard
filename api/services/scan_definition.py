@@ -570,6 +570,13 @@ def assert_scannable(definition: Any) -> dict:
                 document) a value that depends on the absolute ``bar_index``.
     """
     compute = _compute_of(definition)
+    from api.services import script_definitions
+    if script_definitions.is_script(definition):
+        # ⭐⭐ (2026-11-30) A JAVASCRIPT INDICATOR IS SCANNABLE: one plot, evaluated per symbol by the alert lane's own
+        # script column (`scan_evaluator._evaluate_script`); its door is `scan_script.script_scan_spec`, the same
+        # `{def_hash, yields, scalars}` (+ `plot`), refusing by the same closed gates.
+        from api.services.screener import scan_script
+        return scan_script.script_scan_spec(definition)
     if compute.get("kind") != AST_KIND:
         raise ScanRefused(
             "kind",

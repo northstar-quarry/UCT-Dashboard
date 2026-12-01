@@ -421,3 +421,118 @@ def test_C2_a_row_continuous_under_two_candidates_is_never_resolved(store):
     band = {d: v for d, v in _daily_band(truth).items() if d != _day(truth[k]["t"])}
     p = _plan("TWO", "5", [(days[8].isoformat(), 1.05)], truth, drop={truth[k]["t"]}, daily=band)
     assert p["status"] in ("unjudged", "ambiguous") and not p.get("by_context") and p["rescale"] == []
+
+
+
+# ── 2026-12-01: a ZERO-VOLUME row the vendor does not hold never refuses a series (ASTN 1m, WCT 5m, AXG 15m) ──────────
+def _zv_series(tk, odd_c, v=0, k=300):
+    """A x8 raw stretch whose row k the vendor lacks, with close `odd_c(b)` and volume `v`."""
+    days = _sessions(12)
+    truth = _truth(random.Random(23), _grid("5", days))
+    stored = [_scaled(b, 8.0) if _day(b["t"]) < days[8].isoformat() else b for b in truth]
+    stored[k] = dict(stored[k], o=odd_c(truth[k]), h=odd_c(truth[k]), l=odd_c(truth[k]), c=odd_c(truth[k]), v=v)
+    bs.put_bars(tk, "5", stored)
+    return days, truth, k
+
+
+def test_Z_an_unplaceable_zero_volume_row_carries_its_spans_factor(store):
+    """ASTN 1m 09-09 16:00's shape: a v=0 bar at a price no factor explains, which the vendor lacks."""
+    days, truth, k = _zv_series("ZV1", lambda b: b["c"] * 8.0 * 1.4)
+    p = _plan("ZV1", "5", [(days[8].isoformat(), 8.0)], truth, drop={truth[k]["t"]})
+    assert p["status"] == "ok" and p["unjudged"] == 0 and p["zero_volume_carried"] == 1
+    assert len(p["rescale"]) == 1                                         # one span through it: kept, never dropped
+    _apply("ZV1", "5", p)
+    got = _closes("ZV1", "5")
+    assert got[truth[k]["t"]] == pytest.approx(truth[k]["c"] * 1.4, rel=1e-9)   # scaled by its span's x8, kept
+    assert all(abs(got[b["t"]] / b["c"] - 1) <= 1e-9 for i, b in enumerate(truth) if i != k)
+
+
+def test_Z_a_contradicted_band_verdict_on_a_zero_volume_row_carries(store):
+    """WCT 5m 09-08 09:20 / AXG 15m 09-09 08:30's shape: the band places the v=0 bar, its vendor neighbours disagree."""
+    days, truth, k = _zv_series("ZV2", lambda b: b["c"] * 8.0)
+    band = _daily_band(truth)
+    c = truth[k]["c"] * 8.0
+    band[_day(truth[k]["t"])] = (c * 1.0, c * 0.9)                        # admits only factor 1 for it
+    p = _plan("ZV2", "5", [(days[8].isoformat(), 8.0)], truth, drop={truth[k]["t"]}, daily=band)
+    assert p["band_downgraded"] == 1 and p["zero_volume_carried"] == 1 and p["status"] == "ok"
+    assert p["by_judge"]["carry"] == 1
+
+
+def test_Z_the_same_row_WITH_volume_still_refuses(store):
+    days, truth, k = _zv_series("ZV3", lambda b: b["c"] * 8.0 * 1.4, v=500)
+    last = _rows("ZV3", "5")[-1]                                       # another v=0 row in the series (the set is
+    bs.put_bars("ZV3", "5", [{"t": last[0], "o": last[1], "h": last[2], "l": last[3], "c": last[4], "v": 0}])  # not empty)
+    assert bs._conn().execute("SELECT count(*) FROM ohlcv WHERE ticker='ZV3' AND v=0").fetchone()[0] == 1
+    p = _plan("ZV3", "5", [(days[8].isoformat(), 8.0)], truth, drop={truth[k]["t"]})
+    assert p["status"] == "unjudged" and p["rescale"] == [] and not p.get("zero_volume_carried")
+
+
+def test_Z_a_zero_volume_row_the_vendor_HOLDS_still_refuses(store):
+    """The vendor's row at the key is evidence: a close it contradicts is not a carry."""
+    days, truth, k = _zv_series("ZV4", lambda b: b["c"] * 8.0 * 1.4)
+    p = _plan("ZV4", "5", [(days[8].isoformat(), 8.0)], truth)            # the vendor holds every key
+    assert p["status"] == "unjudged" and p["rescale"] == [] and not p.get("zero_volume_carried")
+
+
+def test_Z_a_leading_zero_volume_row_takes_the_first_factor_after_it(store):
+    days, truth, k = _zv_series("ZV5", lambda b: b["c"] * 8.0 * 1.4, k=0)
+    p = _plan("ZV5", "5", [(days[8].isoformat(), 8.0)], truth, drop={truth[0]["t"]})
+    assert p["status"] == "ok" and p["zero_volume_carried"] == 1
+    assert p["rescale"][0][0] == truth[0]["t"] and p["rescale"][0][2] == 8.0
+
+
+def test_Z_the_driver_reports_the_carried_count(store, monkeypatch):
+    days, truth, k = _zv_series("ZV6", lambda b: b["c"] * 8.0 * 1.4)
+    monkeypatch.setattr(shr, "_default_vendor", lambda tk, tf, f, t: _vendor(truth, {truth[k]["t"]})(f, t))
+    monkeypatch.setattr(shr, "_default_daily", lambda tk, lo, hi: _daily_band(truth))
+    monkeypatch.setattr(shr, "_default_take", lambda: None)
+    out = drv.plan_symbol("ZV6", events=[(days[8].isoformat(), 8.0)])
+    assert out["tfs"]["5"]["zero_volume_carried"] == 1 and out["tfs"]["5"]["status"] == "ok"
+
+
+
+def test_Z1_leading_pre_split_carries_never_take_the_post_split_factor(store):
+    """(review of #3553, Z1) v=0 carries at the very start, BEFORE the first split, whose first resolved row comes
+    AFTER that split's session (another era, another factor): carrying it would leave them on the wrong basis beside
+    healed rows. They stay unresolved: refused. (Only rows before the LAST split are judged, so two splits.)"""
+    days = _sessions(14)
+    truth = _truth(random.Random(29), _grid("5", days))
+    ex1, ex2 = days[5].isoformat(), days[10].isoformat()
+    era = lambda d: 0.1 if d < ex1 else (0.5 if d < ex2 else 1.0)
+    stored = [_scaled(b, era(_day(b["t"]))) for b in truth]
+    zv = {b["t"] for b in truth if _day(b["t"]) < ex1}                  # the whole first era: v=0 carries
+    stored = [dict(b, v=0) if b["t"] in zv else b for b in stored]
+    bs.put_bars("ZL1", "5", stored)
+    band = {d: v for d, v in _daily_band(truth).items() if d >= ex1}      # no band for the carries' sessions
+    p = _plan("ZL1", "5", [(ex1, 0.2), (ex2, 0.5)], truth, drop=zv, daily=band)
+    assert p["status"] == "unjudged" and p["rescale"] == [] and not p.get("zero_volume_carried")
+
+
+def test_Z1_a_carry_never_takes_a_factor_across_an_ex_date_from_behind(store):
+    """Two splits: a v=0 carry in the second era whose nearest resolved row before it sits in the first era."""
+    days = _sessions(14)
+    truth = _truth(random.Random(31), _grid("5", days))
+    ex1, ex2 = days[5].isoformat(), days[10].isoformat()
+    era = lambda d: 0.1 if d < ex1 else (0.5 if d < ex2 else 1.0)
+    stored = [_scaled(b, era(_day(b["t"]))) for b in truth]
+    mid = [b["t"] for b in truth if ex1 <= _day(b["t"]) < ex2]
+    zv = set(mid)                                                        # the whole middle era: v=0 carries
+    stored = [dict(b, v=0) if b["t"] in zv else b for b in stored]
+    bs.put_bars("ZL2", "5", stored)
+    band = {d: v for d, v in _daily_band(truth).items() if not (ex1 <= d < ex2)}
+    # the vendor holds only the first era: the middle era's nearest resolved row before it is era 1 (x0.1)
+    p = _plan("ZL2", "5", [(ex1, 0.2), (ex2, 0.5)], truth, drop=zv | {b["t"] for b in truth if _day(b["t"]) >= ex2},
+              daily=band)
+    assert p["status"] != "ok" and p["rescale"] == []
+
+
+
+def test_Z2_a_stale_zero_volume_carry_at_a_key_the_vendor_HOLDS_carries_its_spans_factor(store):
+    """AXG 15m 09-09 08:30's shape: a v=0 bar the vendor HOLDS, 12.5% off the vendor's bar under the span's factor (a
+    stale carry beside the real bar): it carries the factor (kept, scaled), so the series is no longer refused."""
+    days, truth, k = _zv_series("ZV7", lambda b: b["c"] * 8.0 * 1.125)
+    band = _daily_band(truth)
+    c = truth[k]["c"] * 8.0 * 1.125
+    band[_day(truth[k]["t"])] = (c * 1.0, c * 0.95)                      # a band only factor 1 fits: contradicted
+    p = _plan("ZV7", "5", [(days[8].isoformat(), 8.0)], truth, daily=band)   # the vendor holds every key
+    assert p["status"] == "ok" and p["zero_volume_carried"] == 1 and len(p["rescale"]) == 1

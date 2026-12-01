@@ -1507,9 +1507,20 @@ def _script_read_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
     plot's. A read that formula lane refuses refuses the script at admission, by its own gate. ``{}`` when it declares
     none."""
     from api.services import script_server_lane as ssl
+    from api.services import ast_interpret as _lane
     symbols, timeframes = ssl.script_reads(definition)
     out: dict = {}
     for key, sym, tf, field in ssl.read_plan(symbols, timeframes):
+        if tf in _lane.INTRADAY_HTF_CODES:
+            # ⭐⭐ (2026-12-01) a higher INTRADAY timeframe: this lane's evaluator refuses the read by name wherever the
+            # alert's timeframe is stated (it does not resample intraday bars), so the script is refused here by that
+            # same refusal, never armed on a read that answers nothing
+            try:
+                _lane.interpret(ssl.read_tree(sym, tf, field), [{"t": 0, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}],
+                                opts={"tf": "1"})
+            except _lane.TableRefusal as exc:
+                raise AdmissionRefused("withheld", f"{def_id!r} reads {key} ({exc.guard}): {exc}. An alert on it would "
+                                       "arm and never fire. It still draws on a chart that can supply it.") from exc
         synth = {"id": def_id, "name": key, "version": 1, "meta": {"semantics": 2},
                  "plots": [{"key": "v", "style": "line"}],
                  "compute": {"kind": "ast", "fn": f"script-read:{key}", "source": key, "ast": ssl.read_tree(sym, tf, field)}}
@@ -1517,6 +1528,34 @@ def _script_read_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
             out[key] = _make_value_fn(f"{def_id}[{key}]", "v", synth)
         except AdmissionRefused as exc:
             raise AdmissionRefused(exc.gate, f"{def_id!r} reads {key}: {exc}") from exc
+    return out
+
+
+def _script_data_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
+    """⭐⭐ (2026-12-01) THE SCRIPT'S DECLARED UCT DATA READS (``compute.data``, ``bar.data(id)``), EACH THE FORMULA
+    LANE'S OWN VALUE FUNCTION over ``sym(<id>, close)``: the server's data supply places it point in time on the alert's
+    bars exactly as a formula plot's read. A read that lane refuses refuses the script at admission, by its own gate."""
+    out: dict = {}
+    for did in [str(d) for d in (definition.get("compute") or {}).get("data") or []]:
+        synth = {"id": def_id, "name": did, "version": 1, "meta": {"semantics": 2},
+                 "plots": [{"key": "v", "style": "line"}],
+                 "compute": {"kind": "ast", "fn": f"script-data:{did}", "source": did,
+                             "ast": {"type": "sym", "value": did, "args": [{"type": "series", "name": "close"}]}}}
+        try:
+            out[did] = _make_value_fn(f"{def_id}[{did}]", "v", synth)
+        except AdmissionRefused as exc:
+            raise AdmissionRefused(exc.gate, f"{def_id!r} reads {did}: {exc}") from exc
+    return out
+
+
+def _script_data_supply(data_fns: Mapping[str, Any], bars: list, tf: Optional[str], sym: Optional[str]) -> dict:
+    """``{id: [value|None per bar]}``: each declared data read computed on THESE bars, at the alert's timeframe and on
+    its symbol (``call_series``, as a formula plot reading data is called)."""
+    out: dict = {}
+    for did, f in data_fns.items():
+        col = list(call_series(f.column, bars, {}, tf=tf, sym=sym) or [])
+        col = ([None] * (len(bars) - len(col)) + col)[-len(bars):] if bars else []
+        out[did] = [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]
     return out
 
 
@@ -1554,9 +1593,11 @@ def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Ma
     if why is not None:
         raise AdmissionRefused("withheld", f"{def_id!r} ({why.guard}): {why.sentence}")
     read_fns = _script_read_fns(def_id, definition)
+    data_fns = _script_data_fns(def_id, definition)                  # ⭐⭐ (2026-12-01) its UCT data reads
     rows = list(bars or [])
     try:
-        probe = ssl.run(source, rows, _inputs_for(definition, params), _script_reads_supply(definition, read_fns, rows, tf))
+        probe = ssl.run(source, rows, _inputs_for(definition, params), _script_reads_supply(definition, read_fns, rows, tf),
+                        _script_data_supply(data_fns, rows, tf, None))
     except ssl.ScriptRefused as exc:
         raise AdmissionRefused("lane", f"{def_id!r}: {exc.sentence}") from exc
     out = []
@@ -1580,13 +1621,16 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
     # (`call_series`, `reads_symbols`), and each read is the formula lane's on the store's bars at that timeframe
     read_fns = _script_read_fns(def_id, definition) if ssl.read_refusal(definition) is None else {}
     declared_syms = tuple(ssl.script_reads(definition)[0])
+    # ⭐⭐ (2026-12-01) its UCT data reads: the evaluator passes the timeframe AND the symbol (`call_series`, `reads_data`)
+    data_fns = _script_data_fns(def_id, definition)
 
-    def column(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None) -> list:
+    def column(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None, sym: Optional[str] = None) -> list:
         rows = list(bars or [])
         why = ssl.read_refusal(definition)
         if why is not None:
             return [None] * len(rows)
-        r = ssl.run(source, rows, _inputs_for(definition, params), _script_reads_supply(definition, read_fns, rows, tf))
+        r = ssl.run(source, rows, _inputs_for(definition, params), _script_reads_supply(definition, read_fns, rows, tf),
+                    _script_data_supply(data_fns, rows, tf, sym))
         col = r["columns"].get(plot_key)
         if col is None:
             raise AssertionError(f"{address}: the script no longer returns {plot_key!r}")
@@ -1594,8 +1638,9 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
             raise AssertionError(f"{address}: the script column is {len(col)} long for {len(rows)} bars")
         return ([None] * (len(rows) - len(col))) + col
 
-    def fn(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None) -> Optional[float]:
-        return _last_finite(column(bars, params, tf))
+    def fn(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None,
+           sym: Optional[str] = None) -> Optional[float]:
+        return _last_finite(column(bars, params, tf, sym))
 
     column.__name__ = f"_script_column_{def_id}_{plot_key}"
     fn.__name__ = f"_script_value_{def_id}_{plot_key}"
@@ -1605,6 +1650,8 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
     # ⭐⭐ gap #1: a script that reads another symbol is handed the alert's timeframe (`call_series`)
     fn.reads_symbols = declared_syms                    # type: ignore[attr-defined]
     column.reads_symbols = declared_syms                # type: ignore[attr-defined]
+    fn.reads_data = tuple(data_fns)                     # type: ignore[attr-defined]
+    column.reads_data = tuple(data_fns)                 # type: ignore[attr-defined]
     fn.lookback = None                                  # type: ignore[attr-defined]
     return fn
 

@@ -613,8 +613,13 @@ def held_through(doc: Mapping[str, Any]) -> Optional[str]:
 def _held_document(symbol: str) -> Optional[dict]:
     """The financial copy UCT holds for ``symbol`` (``pine_financial.held``: never a store read, never a refresh queued,
     and the members' in-process copies left where they are), or None."""
-    from api.services import pine_financial
-    return pine_financial.held(str(symbol).strip().upper(), remember=False)
+    from api.services import pine_financial, pine_financial_warm
+    held = pine_financial.held(str(symbol).strip().upper(), remember=False)
+    # ⭐⭐ (2026-11-30) the scan universe's filings copy, warmed by the worker (dark: `PINE_FINANCIAL_SWEEP_WARM_ENABLED`): the
+    # copy gathered later wins; with the flag off this is the held copy alone, exactly as before
+    if not pine_financial_warm.enabled():
+        return held
+    return pine_financial_warm.freshest(held, pine_financial_warm.sweep_copy(symbol))
 
 
 def _cut_from(series: "DataSeries", day: str, days: List[str], n: int) -> "DataSeries":

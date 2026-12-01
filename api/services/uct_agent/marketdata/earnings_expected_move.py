@@ -9,7 +9,7 @@ One stock's expected move around earnings: the Agent half of the EXMV terminal p
 The route's `grade` (UCT's Setup Grade, a scored verdict) is NOT part of this kind.
 
 LICENSING, verified in code: the straddle is computed from UCT's own Massive option chain
-(`implied_move.compute_expected_move_result` over `services/polygon_options`, which calls api.massive.com only;
+(`implied_move.compute_expected_move_result` over `services/polygon_options`, which calls Massive's REST API only;
 payload `source: "massive-chain"`). The store's rows are `massive-chain` or `massive-backfill`. No Schwab chain is read.
 Belt and braces: a current straddle whose `source` is not in LICENSED_SOURCES is dropped, with a note.
 

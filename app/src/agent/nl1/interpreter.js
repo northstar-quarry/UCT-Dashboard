@@ -16,7 +16,8 @@
 // eval capture (testing/capture.js), so what is measured is what would be sent. Which actions a request
 // carries is decided by nl1/selection.js (a fixed core + bounded additions, under the 60-action limit).
 
-import { buildContext, manifestFor, getCapability, isRef, MANIFEST_VERSION } from '../capabilities'
+import { buildContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, isRef, MANIFEST_VERSION, MANIFEST_CONTRACT } from '../capabilities'
+import { studyArmed } from '../capabilities/study'
 import { planOps, collectTargets } from '../executor'
 import { serverServesNl1 } from '../agentClient'
 import { routingNames } from '../routing'
@@ -67,7 +68,9 @@ const MAX_ARGS_CHARS = 300
  */
 export function buildNl1Request({ host, text, capCtx = {}, manageIndicators = false, memory = null, epoch = null,
   pendingQuestion = null, pendingProposal = null, isProtectedLayout = null, need = [], budget = undefined, prevText = '' }) {
-  const full = manifestFor({ ...capCtx, manageIndicators })
+  // ⭐ NL-1 is planner v1 (option B, 11-30): the selection packs only the budgeted pool; the outside-budget extras (study.*,
+  // an armed admin only) are appended to the request's capabilities AFTER it (capabilities.js withOutsideBudget)
+  const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators }), { armed: studyArmed() })
   const readings = new Map()          // the lexicon's typo readings, once per text (selection asks several times)
   const selOpts = {
     text, budget, prevText,
@@ -82,7 +85,7 @@ export function buildNl1Request({ host, text, capCtx = {}, manageIndicators = fa
   // the request's words, read once for its first call and every reroute (nl1/selection.js nl1WordsReader)
   selOpts.wordsOf = nl1WordsReader({ names: selOpts.names, correct: selOpts.correct })
   const selection = selectNl1(full, { ...selOpts, need })
-  const manifest = selection.manifest
+  const manifest = withOutsideBudget(selection, outside, MANIFEST_CONTRACT.limits.maxCapabilities).manifest
   // context: every provider, never gated on the member's words (`nl1: true`; a provider that would
   // send its detail only for certain words sends it — compacted by the budget — instead)
   const { context, refMap } = buildContext(host, { ...capCtx, message: text, nl1: true })
