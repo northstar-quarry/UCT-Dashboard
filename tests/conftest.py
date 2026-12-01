@@ -144,6 +144,13 @@ def _isolate_fundamentals_snapshot_store(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_daily_ref_store(tmp_path, monkeypatch):
+    """The scanners' day-keyed reference maps (api/services/daily_ref_store.py) live under a per-test directory, never
+    /data: a map one test kept must never answer another test's scan."""
+    monkeypatch.setenv("DAILY_REF_DIR", str(tmp_path / "scan_refs"))
+
+
+@pytest.fixture(autouse=True)
 def _isolate_fmp_response_cache(tmp_path, monkeypatch):
     """The on-disk FMP response cache is OFF in the suite (a stored body would answer the next test's
     mocked GET) and, if a test turns it on, points at a per-test file, never /data."""
