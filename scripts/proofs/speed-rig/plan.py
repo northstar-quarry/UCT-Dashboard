@@ -210,6 +210,8 @@ ACT_PASSES = [
     # screenshots) and Options Flow -> Breadth (pending requests and visible busy elements at 2 / 5 / 10 / 20 s)
     ("diag-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=diag", "--one-run=B", "--run-timeout-s=600"], 13, 0, True),
     ("score-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=score", "--one-run=B", "--run-timeout-s=1500"], 13, 0, True),
+    # (2026-12-01, step 5.1) arrow flips on the scoreboard board with Chromium traces + invalidation tracking: who forces layout in the key task
+    ("trace-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),
     # the same with every press's bars / hist answers captured (the lead: which answer lands when a card's rows fall or it blanks)
     ("scangrid-cap", ["--tf=D", "--pattern=scangrid", "--act-n=8", "--act-dwell=3000", "--scangrid-net=1"], 13, 0, True),
     ("live-m5h1", [f"--board={BOARDS_DIR}/m5h1-board.json", "--pattern=live", "--live-ms=240000", "--live-synthetic=20"], 13, 0, True),
