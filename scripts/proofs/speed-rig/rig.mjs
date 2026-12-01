@@ -1214,6 +1214,16 @@ try {
   // (2026-11-29) the ONE hidden-layer test every page read calls (hidden_layer.mjs): installed for every document, and in
   // the one already open
   await c.send('Page.addScriptToEvaluateOnNewDocument', { source: HIDDEN_LAYER_JS })
+  // --ls=key=value[,key=value] (2026-12-01, the conflation A/B: VITE_CHART_CONFLATION is no build ARG, so a build_env flag is
+  // refused; the product's own per-browser override localStorage uct.conflation='1' / '0' is used instead) set at every
+  // document's start, before the app reads it. Keys are restricted to uct.* (the product's own switches)
+  {
+    const LS = String(arg('ls', '')).split(',').map((x) => x.split('=')).filter((kv) => kv.length === 2 && /^uct\.[A-Za-z0-9_.-]{1,40}$/.test(kv[0]) && /^[A-Za-z0-9_.-]{0,20}$/.test(kv[1]))
+    if (LS.length) {
+      await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `try{${LS.map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)},${JSON.stringify(v)})`).join(';')}}catch(e){}` })
+      console.log(`localStorage switches set at document start: ${JSON.stringify(Object.fromEntries(LS))}`)
+    }
+  }
   await c.send('Runtime.evaluate', { expression: HIDDEN_LAYER_JS })
   // (interactions.mjs, 2026-11-28) the new categories' document-start probes: the paint probe stamps every chart widget
   // (layout, popup), the first open is sampled from the navigation's start (open), every stream message is stamped (live)

@@ -252,6 +252,11 @@ ACT_PASSES = [
     # draw cost (receive -> paint, long tasks) and a PNG of the plot at each chunk's end with the series' visible high / low
     *[(f"l97c-zo-{side}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=600000", "--live-sym=SPY", "--live-lat=1", "--live-start-at=14:42:00", "--live-end-at=14:52:00", f"--one-run={'1' if side == 'A' else 'B'}",
                            "--run-timeout-s=1500", "--zoom-out-max=1", "--live-shot=1", "--live-chunk-ms=120000"], 13, 0, True) for side in ("A", "B")],
+    # (2026-12-01) the conflation A/B by the product's per-browser override (the build flag is no Dockerfile ARG): one build,
+    # uct.conflation '0' on A and '1' on B, both sides run together (no fixed window: they start when their jobs do)
+    *[(f"l97cl-zo-{side}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=600000", "--live-sym=SPY", "--live-lat=1", f"--one-run={'1' if side == 'A' else 'B'}",
+                            f"--ls=uct.conflation={'0' if side == 'A' else '1'}", "--run-timeout-s=1500", "--zoom-out-max=1", "--live-shot=1", "--live-chunk-ms=120000"], 13, 0, True)
+      for side in ("A", "B")],
     *[(f"l97-scroll-{m}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=600000", "--live-sym=SPY", "--live-lat=1", "--live-start-at=14:53:00", "--live-end-at=15:03:00", "--one-run=B",
                            f"--live-scroll={m}", "--run-timeout-s=1500"], 13, 0, True) for m in ("back", "edge")],
 ]
