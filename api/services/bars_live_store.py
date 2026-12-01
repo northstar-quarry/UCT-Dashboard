@@ -1193,6 +1193,14 @@ def _backfill_pass() -> None:
     universe = _universe()
     # Previously covered tickers are one small call each; do them before cold ones.
     todo = sorted((s_ for s_ in universe if s_ not in _covered5), key=lambda s_: s_ not in _gap_from)
+    # (2026-12-01) the members' own list FIRST, inside the universe or outside it: a watchlist name outside
+    # cap_universe used to pay the 5m read-through on its first open in every epoch
+    members = [s_ for s_ in _clean_syms((_json_load("live_1m_seed_members.json", {}) or {}).get("symbols"))
+               if s_ not in _covered5]
+    if members:
+        first = set(members)
+        todo = members + [s_ for s_ in todo if s_ not in first]
+        _state["backfill_members"] = len(members)
     ffb_s = ffb // 1000
     pos = [0]
 
@@ -1316,9 +1324,22 @@ def _repair1_inner(sym: str, epoch) -> bool:
 _SEED_WAIT = "\0seed-wait"
 
 
-def _next1():
+def _seed_paused() -> bool:
+    """(review of #3578, S1) the seed yields the vendor budget while the settle or a reseal run is reading it: a socket
+    epoch that starts during the evening settle would otherwise push its seed reads past the shared limit."""
+    if _settle.get("running") or _settle_gate.locked():
+        return True
+    try:
+        from api.services import reseal_backfill
+        return reseal_backfill.running()
+    except Exception:  # noqa: BLE001 - unknown: pause (the seed is never urgent)
+        return True
+
+
+def _next1(allow_seed: bool = True):
     """The next 1m repair: a ticker a member is waiting on first, then the re-covers, then the epoch's seed, paced at
-    SEED1_RATE_PER_MIN (`_SEED_WAIT` when only seed work is left and its next turn has not come)."""
+    SEED1_RATE_PER_MIN (`_SEED_WAIT` when only seed work is left and its next turn has not come, while the seed is
+    paused, or on a worker that never takes seed work, `allow_seed=False`, S2: it stays free for a member's read)."""
     with _lock:
         while _urgent1 or _recover1:
             sym = (_urgent1 or _recover1).pop(0)
@@ -1327,6 +1348,8 @@ def _next1():
                 continue
             _repairing1.add(sym)
             return sym
+        if _seed1 and (not allow_seed or _seed_paused()):
+            return _SEED_WAIT
         while _seed1:
             now = _now_mono()
             if now < _seed1_meta["next_at"]:
@@ -1350,12 +1373,12 @@ def _m1_pass() -> int:
         return 0
     done = [0]
 
-    def _worker() -> None:
+    def _worker(allow_seed: bool = True) -> None:
         while True:
             with _lock:
                 if _state["epoch_ms"] != epoch:
                     return
-            sym = _next1()
+            sym = _next1(allow_seed)
             if sym is None:
                 return
             if sym is _SEED_WAIT:
@@ -1375,8 +1398,11 @@ def _m1_pass() -> int:
                 else:
                     _retry1_after[sym] = _now_mono() + RETRY1_S
 
-    workers = [threading.Thread(target=_cpu_pin.bg(_worker), daemon=True, name=f"bars-live-1m-{i}")
-               for i in range(max(1, REPAIR1_WORKERS))]
+    n = max(1, REPAIR1_WORKERS)
+    # (review of #3578, S2) worker 0 never takes seed work while there is more than one: a member's read never waits
+    # behind an in-flight seed fetch
+    workers = [threading.Thread(target=_cpu_pin.bg(lambda i=i: _worker(i != 0 or n == 1)), daemon=True,
+                                name=f"bars-live-1m-{i}") for i in range(n)]
     for w in workers:
         w.start()
     for w in workers:

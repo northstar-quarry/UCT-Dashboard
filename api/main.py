@@ -6993,6 +6993,15 @@ async def lifespan(app: FastAPI):
         if not _light_skip("bars-prewarm"):
             threading.Thread(target=run_prewarmer_forever, daemon=True, name="prewarm").start()
 
+    # The members' watchlists and tags for bars-api's 1m epoch pre-cover seed (api/services/bars_m1_seed_push.py): only
+    # THIS tier's auth.db is live. Gated BARS_M1_SEED_PUSH=1 (default OFF); one query every 10 min, on its own thread.
+    try:
+        from api.services import bars_m1_seed_push, jobs_split
+        if jobs_split.leader_runs("m1_seed_push"):        # WEB_JOBS_MOVED may hand it to the jobs process
+            bars_m1_seed_push.start_web_loop()
+    except Exception as e:  # noqa: BLE001
+        print(f"[startup] 1m seed push start error (non-fatal): {e}")
+
     # Slow background backfill: warm the ticker_meta disk cache for every
     # cap_universe ticker so /api/ticker-search autocomplete shows company
     # names for any ticker, not just ones previously viewed. Skips already-
