@@ -50,32 +50,48 @@ describe('useLayerFocusFixup: focus in the layer a flip hid moves to the front',
     return <Slot front={front} focusFront={focusFront} />
   }
 
-  it('F1 (red first) focus in the old front calls focusFront, which takes it', () => {
+  it('F1 (red first) focus in the old front calls focusFront, which takes it', async () => {
     let host
     const focusFront = vi.fn(() => host.querySelector('[data-b="1"]').focus())
     const r = render(<Host front={0} focusFront={focusFront} />)
     host = r.container
     host.querySelector('[data-b="0"]').focus()
     r.rerender(<Host front={1} focusFront={focusFront} />)
+    await Promise.resolve()
     expect(focusFront).toHaveBeenCalledTimes(1)
     expect(document.activeElement).toBe(host.querySelector('[data-b="1"]'))
   })
 
-  it('F2 a focusFront that cannot take the focus still leaves nothing focused in the hidden layer', () => {
+  it('F4 (2026-12-01, the 9-chart flip) the move is made AFTER the commit, before the task ends: never inside it', async () => {
+    let host
+    const focusFront = vi.fn(() => host.querySelector('[data-b="1"]').focus())
+    const r = render(<Host front={0} focusFront={focusFront} />)
+    host = r.container
+    host.querySelector('[data-b="0"]').focus()
+    r.rerender(<Host front={1} focusFront={focusFront} />)
+    expect(focusFront, 'focus() inside the commit forces style and layout of the board').not.toHaveBeenCalled()
+    await Promise.resolve()
+    expect(focusFront).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(host.querySelector('[data-b="1"]'))
+  })
+
+  it('F2 a focusFront that cannot take the focus still leaves nothing focused in the hidden layer', async () => {
     const r = render(<Host front={0} focusFront={() => {}} />)
     const b0 = r.container.querySelector('[data-b="0"]')
     b0.focus()
     r.rerender(<Host front={1} focusFront={() => {}} />)
+    await Promise.resolve()
     expect(document.activeElement).not.toBe(b0)
   })
 
-  it('F3 focus outside the layers is left alone', () => {
+  it('F3 focus outside the layers is left alone', async () => {
     const focusFront = vi.fn()
     const outside = document.createElement('input')
     document.body.appendChild(outside)
     const r = render(<Host front={0} focusFront={focusFront} />)
     outside.focus()
     r.rerender(<Host front={1} focusFront={focusFront} />)
+    await Promise.resolve()
     expect(focusFront).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(outside)
     outside.remove()
