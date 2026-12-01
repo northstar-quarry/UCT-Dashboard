@@ -794,4 +794,4 @@
 {"entry":"schaff_trend_cycle","output":"stc","kind":"cycle is one number in one place and another in the next","set_one":["cycle",0,11],"expect":null},
 {"entry":"schaff_trend_cycle","output":"stc","kind":"cycle driven by the member's own input","series":"cycle","inputs":["myOwnSetting"],"expect":{"fast":23,"slow":50,"cycle":null}},
 {"entry":"schaff_trend_cycle","output":"stc","kind":"cycle is a series that is not a declared input","series":"cycle","expect":null},
-{"entry":"schaff_trend_cycle","output":"stc","kind":"a number that is not a parameter was changed","bump":[[0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],7],"expect":null}]}
+{"entry":"schaff_trend_cycle","output":"stc","kind":"a number that is not a parameter was changed","bump":[[0,0,0,1],7],"expect":null}]}
