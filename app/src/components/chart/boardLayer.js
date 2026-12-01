@@ -22,7 +22,7 @@ export function boardLayerProps(hidden, shownClassName, { keepLayout = false } =
   // What inert also did, BLUR a focused element whose layer hides, is useLayerFocusFixup below. Readers that asked
   // "am I in the hidden layer?" with `[inert]` use HIDDEN_LAYER_SELECTOR. A kept board keeps `inert` (its switch is
   // rarer, and its subtree holds more than charts).
-  if (keepLayout) return { className, inert: false, 'aria-hidden': true }
+  if (keepLayout) return { className, inert: false, 'aria-hidden': undefined }   // EXPERIMENT: is the aria-hidden toggle the flip's 17 ms setAttribute?
   return { className, inert: true, 'aria-hidden': true }
 }
 
