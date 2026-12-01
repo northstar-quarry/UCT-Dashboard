@@ -1,4 +1,4 @@
-import { createContext, startTransition, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { createContext, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { afterPaint } from '../../utils/afterPaint'
 
 export const WorkspaceContext = createContext(null)
@@ -176,6 +176,24 @@ export function useLinkedSym(color, { lane = 'afterPaint' } = {}) {
   }, [store, color, lane])   // eslint-disable-line react-hooks/exhaustive-deps
   if (!store) return value.groupSyms?.[color] ?? null
   return lane === 'sync' ? syncSym : sym
+}
+
+/**
+ * ⛔ (2026-12-01) A WIDGET THAT ALSO PUBLISHES THE GROUP'S SYMBOL (the theme tracker's own arrow scan) must see its own
+ * publish at once. With useLinkedSym alone its symbol lagged its own press by a paint: the tracker's hubSym effect then
+ * took the older symbol a paint later, reverted its selection to it, and its next arrow stepped from the old row.
+ * `[sym, publish] = useOwnLinkedSym(color, setGroupSym)`: `publish(s)` sets the group's symbol and is this widget's symbol
+ * in the same render, for as long as the group still holds it; another widget's switch arrives after the paint, as
+ * useLinkedSym's does.
+ */
+export function useOwnLinkedSym(color, setGroupSym) {
+  const linked = useLinkedSym(color)
+  const value = useContext(WorkspaceContext) || FALLBACK
+  const store = value.groupSymsStore || null
+  const [own, setOwn] = useState(null)
+  const publish = useCallback((s) => { setOwn(s); setGroupSym(color, s) }, [color, setGroupSym])
+  const live = store ? (store.get()?.[color] ?? null) : linked
+  return [own != null && live === own ? own : linked, publish]
 }
 
 // For hosts OUTSIDE the charts workspace that need to provide one real member
