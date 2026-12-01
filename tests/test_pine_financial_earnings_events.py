@@ -124,25 +124,83 @@ def test_the_vendor_read_keeps_the_earliest_report_scheduled_today_or_later(monk
 # ── the vocabulary, derived from the catalog ────────────────────────────────────────────────────────────────────
 def test_every_new_read_reaches_the_vocabulary_with_its_charts():
     reads = dc.formula_data_reads()
-    for t in ("EV-FNE-D0", "EV-FND-D0", "EV-FRA-D0", "EV-FRS-D0", "EV-FRD-D0", "EV-FRG-D0"):
+    for t in ("EV-FNE-D0", "EV-FND-D0", "EV-FNS-D0", "EV-FRA-D0", "EV-FRS-D0", "EV-FRD-D0", "EV-FRG-D0"):
         assert t in reads, t
     for k in range(1, 8):
         for code in ("RA", "RS", "RD", "RG"):
             assert f"EV-F{code}-DB{k}" in reads
     assert "EV-FRA-DB8" not in reads
     assert reads["EV-FNE-D0"]["current"] is True and reads["EV-FND-D0"]["current"] is True
+    assert reads["EV-FNS-D0"]["current"] is True and "before the open" in reads["EV-FNS-D0"]["words"]
     assert reads["EV-FRG-DB3"]["charts"] == ["D"]
     assert reads["EV-FRD-D0"]["charts"] == ["D"] and reads["EV-FRA-D0"]["charts"] == ["D", "W", "M"]
     assert "gap" in reads["EV-FRG-D0"]["words"] and "3 before the latest" in reads["EV-FRA-DB3"]["words"]
 
 
-def test_the_session_of_the_next_report_is_refused_by_name_with_what_would_unblock_it():
+# ── the next report's SESSION: the scheduled date's calendar hour, a CURRENT value only ──────────────────────────
+HOURS = {"fetchedAt": NOW - 3600, "hours": {"2025-10-30": "amc", "2026-01-29": "amc", "2026-04-30": "bmo"}}
+
+
+def test_the_next_report_session_is_served_current_only_under_the_finnhub_earnings_row():
     import json
     from pathlib import Path
     cat = json.loads((Path(__file__).resolve().parents[1] / "app/src/components/chart/engine/pineDataCatalog.json")
-                     .read_text(encoding="utf-8"))
-    s = cat["families"]["financial"]["fieldsRefused"]["UCT_NEXT_EARNINGS_SESSION"]
-    assert "licensing register" in s["why"] and s["unblock"] and "bmo" in s["asked"]
+                     .read_text(encoding="utf-8"))["families"]["financial"]
+    assert "UCT_NEXT_EARNINGS_SESSION" not in cat["fieldsRefused"]
+    s = cat["fields"]["UCT_NEXT_EARNINGS_SESSION"]
+    assert (s["code"], s["periods"], s["store"], s["current"]) == ("NS", {"D": "next_report_session"},
+                                                                    "earnings_schedule", True)
+    assert s["licence"] == {"vendor": "finnhub", "dataClass": "earnings"}
+    assert pu.field_licence_refusal(pf.field_map()["UCT_NEXT_EARNINGS_SESSION:D"]) is None
+
+
+def test_the_next_report_session_is_one_point_in_force_today_only_for_the_scheduled_date():
+    pts, why = pu.next_session_point(EARN, HOURS, NOW)
+    assert why is None and len(pts) == 1
+    p = pts[0]
+    assert (p["knownFrom"], p["staleFrom"], p["method"], p["v"]) == ("2026-01-06", "2026-01-07", "current", 2.0)
+    # the scheduled date's hour, never another report's (04-30 is bmo, 10-30 a past report)
+    bmo = {**HOURS, "hours": {**HOURS["hours"], "2026-01-29": "bmo"}}
+    assert pu.next_session_point(EARN, bmo, NOW)[0][0]["v"] == 1.0
+    assert pu.next_session_point(EARN, {**HOURS, "hours": {"2026-01-29": "dmh"}}, NOW)[0][0]["v"] == 3.0
+    # after the close: in force from the next session only, never back-filled onto today's
+    late, _ = pu.next_session_point(EARN, HOURS, et(2026, 1, 6, 17))
+    assert late[0]["knownFrom"] == "2026-01-07" and late[0]["staleFrom"] == "2026-01-08"
+
+
+@pytest.mark.parametrize("earn, hours, said", [
+    (EARN, None, "has not read this symbol's earnings calendar session"),
+    (EARN, {**HOURS, "fetchedAt": NOW - 40 * 3600}, "more than a day old"),
+    (EARN, {"hours": HOURS["hours"]}, "more than a day old"),
+    (EARN, {**HOURS, "hours": {"2026-01-28": "amc"}}, "holds no report on 2026-01-29"),
+    (EARN, {**HOURS, "hours": {"2026-01-29": ""}}, "gives no session"),
+    (EARN, {**HOURS, "hours": {"2026-01-29": "tbd"}}, "gives no session"),
+    # each of the scheduled date's own refusals stands
+    (None, HOURS, "not gathered"),
+    ({**EARN, "scheduled": None}, HOURS, "holds no scheduled report"),
+    ({**EARN, "fetchedAt": NOW - 40 * 3600}, HOURS, "more than a day old"),
+    ({**EARN, "scheduled": {"date": "2026-01-02"}}, {**HOURS, "hours": {"2026-01-02": "bmo"}}, "has passed"),
+    ({"state": "ok", "rows": [], "notReported": "etf"}, HOURS, "fund reports no earnings"),
+])
+def test_an_unknown_next_report_session_is_refused_by_name_never_a_guess(earn, hours, said):
+    pts, why = pu.next_session_point(earn, hours, NOW)
+    assert pts == [] and said in why
+
+
+def test_the_current_fields_lay_the_session_over_from_the_held_calendar_read_and_never_store_it(monkeypatch):
+    from api.services import pine_financial_more as pm
+    f = pu.current_fields("NVDA", held={"gxw": None, "dpl": None, "posn": None, "earn": EARN, "hours": HOURS}, now=NOW)
+    ns = f["UCT_NEXT_EARNINGS_SESSION:D"]
+    assert ns["state"] == "ok" and ns["current"] is True and ns["points"][0]["v"] == 2.0
+    none = pu.current_fields("NVDA", held={"gxw": None, "dpl": None, "posn": None, "earn": EARN}, now=NOW)
+    nb = none["UCT_NEXT_EARNINGS_SESSION:D"]
+    assert nb["state"] == "none" and "calendar session" in nb["why"]
+    built = pf.build_fields({"company": None, "metrics": {}, "symbol": "NVDA", "uct": {"earnings": EARN}})
+    assert "UCT_NEXT_EARNINGS_SESSION:D" not in built
+    # the held levels read the calendar's session from memory (never a vendor call)
+    monkeypatch.setattr(pm, "_HOURS", {"NVDA": HOURS})
+    monkeypatch.setattr(pu, "held_earnings", lambda s: None)
+    assert pu.held_levels("nvda")["hours"] is HOURS
 
 
 # ── the door: U-DAILY placement below a day ─────────────────────────────────────────────────────────────────────

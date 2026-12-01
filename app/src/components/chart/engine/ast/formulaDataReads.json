@@ -1548,6 +1548,20 @@
       ]
     },
     {
+      "ticker": "EV-FNS-D0",
+      "family": "financial",
+      "field": "UCT_NEXT_EARNINGS_SESSION",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current session of the next scheduled earnings report (1 before the open, 2 after the close) (the session of the company's next scheduled earnings report, 1 before the open, 2 after the close, 3 during the session, as UCT's earnings calendar gives it today; the CURRENT value only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
       "ticker": "EV-FNT-D0",
       "family": "financial",
       "field": "UCT_NEWS_SENTIMENT",

@@ -539,6 +539,21 @@
           },
           "disclosure": "the date of the company's next scheduled earnings report written as a number (20261215 for 15 December 2026), as UCT's earnings calendar schedules it today; the CURRENT value only, in force for the session it was computed in and never drawn on an earlier bar (a schedule moves, and a past bar never knew today's), so a formula cannot read its past values"
         },
+        "UCT_NEXT_EARNINGS_SESSION": {
+          "code": "NS",
+          "unit": "session",
+          "periods": {
+            "D": "next_report_session"
+          },
+          "store": "earnings_schedule",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "finnhub",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the session of the company's next scheduled earnings report, 1 before the open, 2 after the close, 3 during the session, as UCT's earnings calendar gives it today; the CURRENT value only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
+        },
         "UCT_EARNINGS_EPS_ACTUAL": {
           "code": "RA",
           "unit": "usd_per_share",
@@ -983,20 +998,6 @@
             "wall history",
             "dark pool history",
             "level history"
-          ]
-        },
-        "UCT_NEXT_EARNINGS_SESSION": {
-          "code": "NS",
-          "formulaOnly": true,
-          "why": "whether the next report comes before the open or after the close is held only from earnings calendars that are not cleared on UCT's licensing register for a member's chart (the cleared calendar carries no session)",
-          "unblock": "a licensing register row clearing an earnings calendar that carries the session (before the open or after the close) for member display",
-          "asked": [
-            "before the open",
-            "after the close",
-            "bmo",
-            "amc",
-            "report session",
-            "time of the report"
           ]
         }
       },

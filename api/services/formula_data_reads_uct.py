@@ -33,7 +33,8 @@ DOC = ("E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment ser
        "list (2026-11-30, FRED:<ID>, each value from the session after ALFRED shows it published), a FORMULA may "
        "read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED "
        "from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and "
-       "api/services/econ/fred.py (SERIES) by "
+       "api/services/econ/fred.py (SERIES), and UCT's sector / industry / theme and volume breadth reads recorded each "
+       "evening from the day the record began (api/services/universe_pit.py READS) by "
        "api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.")
 _SOURCE_WORDS = {
     "uct_exposure": "the Morning Wire's published rating",
@@ -110,6 +111,11 @@ def derive() -> List[Dict[str, Any]]:
     reads.extend(r for r in _market_indicator_reads() if r["ticker"] not in have)
     have = {r["ticker"] for r in reads}
     reads.extend(r for r in _fred_reads() if r["ticker"] not in have)
+    # ⭐⭐ (2026-11-30, gaps #5 + #8) the sector / industry / theme reads and UCT's volume breadth, point in time from
+    # the evening record (`api/services/universe_pit.py::READS`)
+    from api.services import universe_pit
+    have = {r["ticker"] for r in reads}
+    reads.extend(r for r in universe_pit.formula_reads() if r["ticker"] not in have)
     return sorted(reads, key=lambda r: r["ticker"])
 
 

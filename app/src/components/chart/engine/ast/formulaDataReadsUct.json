@@ -1,5 +1,5 @@
 {
-  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), and UCT's FRED list (2026-11-30, FRED:<ID>, each value from the session after ALFRED shows it published), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and api/services/econ/fred.py (SERIES) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.",
+  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), and UCT's FRED list (2026-11-30, FRED:<ID>, each value from the session after ALFRED shows it published), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and api/services/econ/fred.py (SERIES), and UCT's sector / industry / theme and volume breadth reads recorded each evening from the day the record began (api/services/universe_pit.py READS) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.",
   "reads": [
     {
       "ticker": "AAII:BEARS",
@@ -2418,6 +2418,105 @@
       ]
     },
     {
+      "ticker": "INDUSTRY:A20",
+      "family": "uct_universe_symbol",
+      "field": "INDUSTRY:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own industry group's stocks above their 20-day average, as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "INDUSTRY:A200",
+      "family": "uct_universe_symbol",
+      "field": "INDUSTRY:A200",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own industry group's stocks above their 200-day average, as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "INDUSTRY:A50",
+      "family": "uct_universe_symbol",
+      "field": "INDUSTRY:A50",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own industry group's stocks above their 50-day average, as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "INDUSTRY:RANK",
+      "family": "uct_universe_symbol",
+      "field": "INDUSTRY:RANK",
+      "period": null,
+      "venue": "bars",
+      "words": "the industry group relative strength rank of the chart symbol's own industry group among all industry groups by its members' median 6-month change (1 = strongest), as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SECTOR:A20",
+      "family": "uct_universe_symbol",
+      "field": "SECTOR:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own sector's stocks above their 20-day average, as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SECTOR:A200",
+      "family": "uct_universe_symbol",
+      "field": "SECTOR:A200",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own sector's stocks above their 200-day average, as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SECTOR:A50",
+      "family": "uct_universe_symbol",
+      "field": "SECTOR:A50",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own sector's stocks above their 50-day average, as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SECTOR:ETF",
+      "family": "uct_universe_symbol",
+      "field": "SECTOR:ETF",
+      "period": null,
+      "venue": "bars",
+      "words": "the closing price of the SPDR sector fund (XLK, XLF, ...) of the chart symbol's own sector, the sector as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back); a stock that changed sector reads its old sector's fund before the change",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SECTOR:RANK",
+      "family": "uct_universe_symbol",
+      "field": "SECTOR:RANK",
+      "period": null,
+      "venue": "bars",
+      "words": "the rank of the chart symbol's own sector among all sectors by its members' median 6-month change (1 = strongest), as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "SENT:NAAIM",
       "family": "mi_sentiment",
       "field": "SENT:NAAIM",
@@ -2427,6 +2526,39 @@
       "charts": [
         "D",
         "W"
+      ]
+    },
+    {
+      "ticker": "THEME:A20",
+      "family": "uct_universe_symbol",
+      "field": "THEME:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own UCT theme's stocks above their 20-day average (its strongest theme: core before relevant before peripheral, then the most members), as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "THEME:A200",
+      "family": "uct_universe_symbol",
+      "field": "THEME:A200",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own UCT theme's stocks above their 200-day average (its strongest theme: core before relevant before peripheral, then the most members), as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "THEME:A50",
+      "family": "uct_universe_symbol",
+      "field": "THEME:A50",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own UCT theme's stocks above their 50-day average (its strongest theme: core before relevant before peripheral, then the most members), as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
       ]
     },
     {
@@ -3008,6 +3140,50 @@
       "period": null,
       "venue": "bars",
       "words": "US · Zweig Breadth Thrust (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "VOL:DVOL",
+      "family": "uct_volume_breadth",
+      "field": "VOL:DVOL",
+      "period": null,
+      "venue": "bars",
+      "words": "UCT's down volume: the session's total volume of the stocks in UCT's breadth universe that closed down (UCT's count from its all-symbol daily bars, not the exchange's official figure)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "VOL:TRIN",
+      "family": "uct_volume_breadth",
+      "field": "VOL:TRIN",
+      "period": null,
+      "venue": "bars",
+      "words": "UCT's TRIN (Arms index): advancing over declining stocks, divided by up volume over down volume, of the same session (UCT's count from its all-symbol daily bars, not the exchange's official figure)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "VOL:UDR",
+      "family": "uct_volume_breadth",
+      "field": "VOL:UDR",
+      "period": null,
+      "venue": "bars",
+      "words": "UCT's up/down volume ratio: up volume divided by down volume of the same session (UCT's count from its all-symbol daily bars, not the exchange's official figure)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "VOL:UVOL",
+      "family": "uct_volume_breadth",
+      "field": "VOL:UVOL",
+      "period": null,
+      "venue": "bars",
+      "words": "UCT's up volume: the session's total volume of the stocks in UCT's breadth universe that closed up (UCT's count from its all-symbol daily bars, not the exchange's official figure)",
       "charts": [
         "D"
       ]
