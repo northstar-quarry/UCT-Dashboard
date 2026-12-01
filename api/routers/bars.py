@@ -2248,17 +2248,30 @@ async def _proxy_bars_history_to_worker(ticker, tf, bars, v, d, origin):
         _bars_history_proxy_client = httpx.AsyncClient(
             timeout=httpx.Timeout(15.0, connect=3.0), follow_redirects=False)
     url = f"{origin}/api/bars-history/{_quote(ticker)}"
-    r = await _bars_history_proxy_client.get(
-        url, params={"tf": tf, "bars": bars, "v": v, "d": d},
-        headers=bars_service_headers())
+    # ⭐ (2026-12-01) THE WORKER'S GZIP PASSES THROUGH. The worker already answers gzipped with a length
+    # (`gzip_with_length`); httpx used to DECODE it here and web then gzipped the same 100-900 KB again on its GIL.
+    # The raw bytes are read undecoded (`aiter_raw`) and handed on with their Content-Encoding; `gzip_with_length`
+    # leaves an encoded answer untouched, and `_proxied_history_answer` decodes only for a client that cannot take it.
+    async with _bars_history_proxy_client.stream(
+            "GET", url, params={"tf": tf, "bars": bars, "v": v, "d": d},
+            headers={**bars_service_headers(), "accept-encoding": "gzip"}) as r:
+        raw = b"".join([chunk async for chunk in r.aiter_raw()])
     # ⛔⛔ Same rule as the tier proxy above: a 401/403 from the WORKER means the
     # secret is misconfigured there, so it drops into the caller’s
     # fall-back-to-local path. The member gets the web’s shallow tail rather than
     # an error, and deep history returns the moment the secret is right.
     if r.status_code in (401, 403):
         raise RuntimeError(f"bars worker refused the service token ({r.status_code})")
-    resp = _Response(content=r.content, status_code=r.status_code,
+    encoding = (r.headers.get("content-encoding") or "").strip().lower()
+    if encoding and encoding != "gzip":
+        import zlib as _zlib                      # an encoding we do not pass through: decode it to plain bytes
+        raw = _zlib.decompress(raw, -15) if encoding == "deflate" else raw
+        encoding = ""
+    resp = _Response(content=raw, status_code=r.status_code,
                      media_type=r.headers.get("content-type", "application/json"))
+    if encoding == "gzip":
+        resp.headers["Content-Encoding"] = "gzip"
+        resp.headers["Vary"] = "Accept-Encoding"
     # Preserve the cache directives so Cloudflare caches the worker's deep response identically.
     for _h in ("cache-control", "server-timing"):
         if _h in r.headers:
@@ -2515,6 +2528,14 @@ async def _bars_history_on_follower(ticker, request, _access, tf, bars, v, d):
     return web_follower_proxy.hand_off_response()
 
 
+def _gunzipped(resp):
+    """`resp` with its gzip body decoded and the encoding headers dropped (headers otherwise kept)."""
+    import gzip as _gzip
+    from starlette.responses import Response as _Resp
+    headers = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-encoding")}
+    return _Resp(content=_gzip.decompress(bytes(resp.body)), status_code=resp.status_code, headers=headers)
+
+
 async def _proxied_history_answer(ticker, tf, bars, v, d, origin, request, access):
     """The worker's history, gzipped with its length on this route's limiter, or None (the breaker / a failure).
 
@@ -2535,7 +2556,10 @@ async def _proxied_history_answer(ticker, tf, bars, v, d, origin, request, acces
 
     def pack():
         marks["start"] = _t.perf_counter()
-        out = gzip_with_length(resp, accept)
+        if (resp.headers.get("content-encoding") or "").lower() == "gzip" and "gzip" not in (accept or "").lower():
+            out = _gunzipped(resp)            # the rare client that cannot take gzip gets plain bytes
+        else:
+            out = gzip_with_length(resp, accept)   # an already-gzipped worker answer passes through untouched
         marks["end"] = _t.perf_counter()
         return out
     queued = _t.perf_counter()

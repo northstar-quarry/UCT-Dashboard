@@ -56,15 +56,10 @@ def _stack_client():
     return TestClient(app)
 
 
-def _fake_worker():
-    resp = MagicMock()
-    resp.content = BIG
-    resp.status_code = 200
-    resp.headers = {"content-type": "application/json", "cache-control": "public, max-age=31536000, immutable",
-                    "server-timing": 'bars;desc="history-read";dur=4000'}
-    client = MagicMock()
-    client.get = AsyncMock(return_value=resp)
-    return client
+def _fake_worker(gzipped: bool = False):
+    from tests._fake_history_worker import FakeWorker
+    return FakeWorker(BIG, "public, max-age=31536000, immutable", gzipped=gzipped,
+                      server_timing='bars;desc="history-read";dur=4000')
 
 
 def test_control_the_stack_drops_the_length_of_an_ordinary_gzip_response():
@@ -140,3 +135,37 @@ class TestGzipWithLength:
         assert gzip_with_length(not_ok, "gzip") is not_ok
         enc = self._json(content_encoding="br")
         assert gzip_with_length(enc, "gzip") is enc
+
+
+# ── 2026-12-01: the worker's gzip passes through, never decoded and gzipped again on web ─────────────────────────
+
+def test_a_gzipped_worker_answer_passes_through_byte_for_byte(monkeypatch):
+    monkeypatch.setenv("BARS_HISTORY_PROXY_ENABLED", "1")
+    monkeypatch.setenv("BARS_HISTORY_ORIGIN_URL", "http://worker.internal:8080")
+    worker = _fake_worker(gzipped=True)
+    monkeypatch.setattr(bars_mod, "_bars_history_proxy_client", worker)
+    calls = []
+    real = bars_mod.gzip_with_length
+
+    def spy(resp, accept, **kw):
+        out = real(resp, accept, **kw)
+        calls.append(out is resp)
+        return out
+    monkeypatch.setattr(bars_mod, "gzip_with_length", spy)
+    r = _stack_client().get("/api/bars-history/KO?tf=D&bars=12500&d=2026-11-18", headers={"Accept-Encoding": "gzip, br"},
+                            )
+    assert r.status_code == 200 and r.headers.get("content-encoding") == "gzip"
+    assert int(r.headers["content-length"]) == len(worker.resp._body)      # the worker's own gzip, its own length
+    assert calls == [True]                                                # handed through, not compressed again
+    assert r.content == BIG
+    assert worker.calls[0]["headers"]["accept-encoding"] == "gzip"        # asked for gzip, undecoded
+
+
+def test_a_client_without_gzip_still_gets_plain_bytes_from_a_gzipped_worker(monkeypatch):
+    monkeypatch.setenv("BARS_HISTORY_PROXY_ENABLED", "1")
+    monkeypatch.setenv("BARS_HISTORY_ORIGIN_URL", "http://worker.internal:8080")
+    monkeypatch.setattr(bars_mod, "_bars_history_proxy_client", _fake_worker(gzipped=True))
+    r = _stack_client().get("/api/bars-history/KO?tf=D&bars=12500&d=2026-11-18", headers={"Accept-Encoding": "identity"})
+    assert r.status_code == 200 and r.headers.get("content-encoding") is None
+    assert r.content == BIG and int(r.headers["content-length"]) == len(BIG)
+    assert r.headers["cache-control"] == "public, max-age=31536000, immutable"
