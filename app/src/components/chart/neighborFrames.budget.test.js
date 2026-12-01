@@ -184,3 +184,23 @@ describe('the derived values kept are bounded in bars', () => {
     expect(asJson(again)).toBe(asJson(before))
   })
 })
+
+// ⭐ (2026-12-01, nine linked charts: 419 of 468 switches unprepared) THE BOUNDS SCALE WITH THE CHARTS ON THE PAGE
+describe('the kept sources and the derived budget scale with the charts on the page', () => {
+  it('(red first) nine charts holding rows on an 8 GB desktop: 45 sources and 4.5x the budget; capped by memory', async () => {
+    const nf = await import('./neighborFrames')
+    vi.stubGlobal('navigator', { ...navigator, deviceMemory: 8 })
+    const base = nf.derivedBarsBudget()
+    expect(nf.sourcesKept(), 'NON-VACUITY: no chart holds a row').toBe(nf.SOURCES_KEPT)
+    const owners = Array.from({ length: 9 }, () => ({}))
+    for (const o of owners) nf.holdRow(o, 'shown', [{ t: 1 }])
+    try {
+      expect(nf.chartsSized()).toBe(9)
+      expect(nf.sourcesKept()).toBe(9 * nf.SOURCES_PER_CHART)
+      expect(nf.derivedBarsBudget()).toBe(Math.round(base * 9 / 2))
+      vi.stubGlobal('navigator', { ...navigator, deviceMemory: 4 })
+      expect(nf.chartsSized(), 'a 4 GB device scales for four charts at most').toBe(4)
+    } finally { for (const o of owners) nf.releaseRows(o) }
+    expect(nf.chartsSized()).toBe(2)
+  })
+})

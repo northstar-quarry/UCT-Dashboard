@@ -2,6 +2,7 @@
 // of it per callback, nearest rows first across every chart, and a key or a press ends every queued piece.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
+  RESUME_AFTER_INPUT_MS,
   scheduleIdle, cancelIdle, cancelIdleFor, __idleQueueLength, IDLE_SLICE_MS,
   publishScanNeighbors, scanNeighborsFor, subscribeScanNeighbors, __resetScanForTests, publishTypedNext, TYPED_NEXT_MS,
   __setNeighborFramesForTests, neighborFramesOn, NEIGHBOR_FRAMES_KEY,
@@ -74,15 +75,23 @@ describe('the idle queue', () => {
     expect(log).toEqual(['D+1.0', 'H+1.0', 'D+2.0', 'H+2.0'])
   })
 
-  it('a key press ends every queued piece; nothing queued before it runs after it', () => {
-    const log = []
-    scheduleIdle('a', 0, task(log, 'a', 50, 4))
-    fireIdle(50)
-    const done = log.length
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
-    expect(__idleQueueLength()).toBe(0)
-    while (fireIdle(50)) { /* drain */ }
-    expect(log.length).toBe(done)
+  // ⭐ (2026-12-01, nine linked charts: 90% of switches unprepared, 3,340 pieces cancelled) a press PAUSES the queue
+  it('(red first) a key press starts no piece in its task; the queue is kept and resumes after RESUME_AFTER_INPUT_MS', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const log = []
+      scheduleIdle('a', 0, task(log, 'a', 50, 4))
+      fireIdle(50)
+      const done = log.length
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
+      expect(__idleQueueLength(), 'a press dropped the queued preparation').toBe(1)
+      expect(fireIdle(50), 'an idle callback was still asked during the press').toBeFalsy()
+      expect(log.length).toBe(done)
+      vi.advanceTimersByTime(RESUME_AFTER_INPUT_MS)
+      while (fireIdle(50)) { /* drain */ }
+      expect(log.length, 'the paused queue never resumed').toBeGreaterThan(done)
+      expect(__idleQueueLength()).toBe(0)
+    } finally { vi.useRealTimers() }
   })
 
   it('a press (pointer) ends them too, and one owner can drop only its own', () => {
@@ -94,16 +103,16 @@ describe('the idle queue', () => {
     expect(log.every((x) => x.startsWith('b'))).toBe(true)
     scheduleIdle('c', 0, task(log, 'c', 5, 1))
     window.dispatchEvent(new Event('pointerdown'))
-    expect(__idleQueueLength()).toBe(0)
+    expect(__idleQueueLength(), 'a pointer press pauses, it does not drop').toBe(1)
   })
 
-  it('an input already waiting starts no piece: the queue is dropped at once', () => {
+  it('an input already waiting starts no piece: the queue is paused at once', () => {
     const log = []
     scheduleIdle('a', 0, task(log, 'a', 20, 1))
     vi.stubGlobal('navigator', { ...navigator, scheduling: { isInputPending: () => true } })
     fireIdle(50)
     expect(log).toEqual([])
-    expect(__idleQueueLength()).toBe(0)
+    expect(__idleQueueLength()).toBe(1)
   })
 
   it('without requestIdleCallback nothing is queued at all (no timer stands in for idleness)', () => {

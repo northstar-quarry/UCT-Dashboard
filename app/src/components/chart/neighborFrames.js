@@ -172,6 +172,26 @@ export function __resetScanForTests() { _scan.clear(); _typedNext.clear(); _scan
 // most recently used SOURCES_KEPT sources keep their derived values (the rows around the selection on two
 // charts, the row on screen and the one just left), and an older one's are dropped as a new one arrives.
 export const SOURCES_KEPT = 10
+// ⭐ (2026-12-01, the owner-shaped scoreboard on NINE linked charts, run 46618675492: 419 of 468 switches found nothing
+// prepared, 'switchUnprepared') THE BOUNDS ARE A TWO-CHART BOARD'S. Each chart keeps the row it shows and the rows it
+// prepares (PREPARE_RANKS); ten sources and a million derived bars hold that for two charts, and on nine every row a
+// chart prepared was dropped for another chart's before the press. Both bounds now scale with the charts on the page (the
+// owners holdRow knows: each chart holds its shown and next rows), up to a cap set by the device's memory.
+/** Sources kept per chart on the page (the shown row, three prepared, the one just left). */
+export const SOURCES_PER_CHART = 5
+/** The most charts the bounds scale for, by navigator.deviceMemory (GB, Chromium caps it at 8): below 4 GB, two. */
+export function chartScaleCap(mem = (typeof navigator !== 'undefined' ? navigator.deviceMemory : undefined)) {
+  if (!Number.isFinite(mem)) return 4
+  if (mem >= 8) return 9
+  if (mem >= 4) return 4
+  return 2
+}
+/** The charts the bounds are sized for now: the owners holding rows, between two and the device's cap. */
+export function chartsSized() {
+  return Math.max(2, Math.min(chartScaleCap(), _held.size))
+}
+/** The sources kept now. */
+export function sourcesKept() { return Math.max(SOURCES_KEPT, SOURCES_PER_CHART * chartsSized()) }
 // ⛔ (2026-11-20) THE RECENCY LIST HOLDS EACH SOURCE WEAKLY. It held them strongly, so the last
 // SOURCES_KEPT source arrays stayed alive after the store had let them go: old revisions of a key and
 // symbols long switched away from (a heap snapshot of a jsdom chart walking eight symbols: three of the
@@ -214,11 +234,16 @@ let _budget = null
 /** This page's budget, read once (the tier a page loads on). */
 export function derivedBarsBudget() {
   if (_budget === null) _budget = derivedBarsBudgetFor({ touch: touchTier() })
-  return _budget
+  // (2026-12-01) the base budget is a two-chart board's: it grows with the charts on the page (chartsSized), never on
+  // the touch tier (one chart)
+  if (_budgetFixed || touchTier()) return _budget
+  return Math.round(_budget * chartsSized() / 2)
 }
+let _budgetFixed = false
 /** Tests: set the budget (null re-reads the tier, from the page's media queries again). */
 export function __setDerivedBarsBudgetForTests(n) {
   _budget = n === null || n === undefined ? null : n
+  _budgetFixed = _budget !== null
   if (_budget === null) __setTouchTierForTests(null)
 }
 
@@ -271,7 +296,7 @@ function _lru() {
   const evict = (keep) => {
     for (const t of [...order]) if (!t.deref()) drop(t)   // sources already collected
     for (const t of [...order]) {
-      if (order.size <= SOURCES_KEPT && total <= derivedBarsBudget()) break
+      if (order.size <= sourcesKept() && total <= derivedBarsBudget()) break
       if (t === keep || _isHeld(t.deref())) continue
       drop(t)
     }
@@ -531,11 +556,13 @@ function _inputPending() {
 function _bindInput() {
   if (_inputBound || typeof window === 'undefined' || !window.addEventListener) return
   _inputBound = true
-  // ⛔ A KEY OR A PRESS ENDS EVERY QUEUED PIECE: it is about to ask the main thread for a switch, and
-  // nothing prepared for the old neighbourhood is worth one millisecond of it. What was finished stays
-  // filed (it is keyed by content); what was not is simply not there.
-  const cancel = () => cancelIdle()
-  for (const t of ['keydown', 'pointerdown', 'wheel']) window.addEventListener(t, cancel, { capture: true, passive: true })
+  // ⛔ A KEY OR A PRESS STARTS NO PIECE: it is about to ask the main thread for a switch.
+  // ⭐ (2026-12-01, nine linked charts: 3,340 pieces cancelled, 90% of switches unprepared) ...but it PAUSES the queue, it
+  // does not drop it: a scan presses every few hundred milliseconds, and dropping the rows each chart had queued at every
+  // press left nine charts' preparation never finished. The idle callback is cancelled now and asked again after the
+  // press (a chart that repaints re-plans its own rows anyway: cancelIdleFor).
+  const pause = () => pauseIdle()
+  for (const t of ['keydown', 'pointerdown', 'wheel']) window.addEventListener(t, pause, { capture: true, passive: true })
 }
 
 function _pick() {
@@ -558,7 +585,7 @@ function _run(deadline) {
     if (left < IDLE_MIN_LEFT_MS) break
     // ⛔ AN INPUT ALREADY WAITING STARTS NO PIECE: the queue is dropped now (its listener would drop it anyway,
     // after this callback; the piece it would have run is the delay it would have added to the switch).
-    if (_inputPending()) { _stats.inputAborts += 1; cancelIdle(); return }
+    if (_inputPending()) { _stats.inputAborts += 1; pauseIdle(); return }
     const i = _pick()
     const q = _queue[i]
     const p0 = _now()
@@ -600,7 +627,19 @@ export function cancelIdleFor(owner) {
   }
 }
 
-/** Drop everything queued (user input). */
+/** How long after a press the paused queue is asked to run again (the press's own frame and commit go first). */
+export const RESUME_AFTER_INPUT_MS = 120
+let _resumeTimer = null
+/** A press: no piece runs now; the queue is kept and resumes in idle time after the press. */
+export function pauseIdle() {
+  if (_handle != null) { _cic(_handle); _handle = null }
+  if (!_queue.length) return
+  _stats.paused = (_stats.paused || 0) + 1
+  if (_resumeTimer != null) clearTimeout(_resumeTimer)
+  _resumeTimer = setTimeout(() => { _resumeTimer = null; if (_queue.length && _handle == null) _handle = _ric(_run) }, RESUME_AFTER_INPUT_MS)
+}
+
+/** Drop everything queued. */
 export function cancelIdle() {
   if (!_queue.length) return
   _stats.cancelled += _queue.length
