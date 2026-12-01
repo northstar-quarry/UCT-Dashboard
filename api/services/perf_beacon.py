@@ -232,7 +232,7 @@ RUM_CORES = ("unknown", "<=2", "<=4", "<=8", "<=16", ">16")
 RUM_DPR = ("unknown", "1x", "1.5x", "2x", "3x+")
 RUM_VW = ("unknown", "<=640", "<=1024", "<=1440", "<=1920", "<=2560", ">2560")
 RUM_COHORT = ("device-store", "board-keepalive", "board-premount", "rum-detail")
-RUM_COUNTERS = ("overflow", "fast-inferred", "loaf-overflow", "unclocked")
+RUM_COUNTERS = ("overflow", "fast-inferred", "loaf-overflow", "unclocked", "unmatched-mark")
 RUM_CHUNK_BUCKETS = ("(none)", "(ext)", "(blob)", "(3p)", "(page)", "(asset)", "(unattributed)")
 RUM_MAX_CELLS = 64
 RUM_MAX_SCRIPTS = 20
@@ -627,6 +627,8 @@ def validate_interactions(f: Any) -> dict[str, Any]:
             if not isinstance(fn, str) or not _FN_RE.fullmatch(fn):
                 raise ValueError("loaf fn")
             pos = _whole(r[2], RUM_MAX_POS)
+            if chunk in RUM_CHUNK_BUCKETS and (fn or pos):
+                raise ValueError("loaf bucket with a name")      # not one of our chunks: the page never names it
             n = _whole(r[3], RUM_MAX_COUNT)
             total, mx, forced = _whole(r[4], RUM_MAX_SCRIPT_MS), _whole(r[5], RUM_MAX_MS), _whole(r[6], RUM_MAX_SCRIPT_MS)
             if n < 1 or mx > total or forced > total or (chunk, fn, pos) in seen_s:
@@ -1429,83 +1431,116 @@ def _vlq(seg: str) -> list[int]:
     return out
 
 
-_map_cache: dict[str, tuple[float, Any]] = {}
-_MAP_CACHE_MAX = 8
+#: ⛔ THE WEB POD HAS RUN OUT OF MEMORY BEFORE (a member outage, twice). A source map over this many bytes is not read at
+#: all (its scripts show no source line); a map is never kept decoded: one is read, decoded for the lines asked of it
+#: only, and let go. What is kept is the ANSWERS (a few hundred short strings).
+MAX_MAP_BYTES = 8 * 1024 * 1024
+_LOC_CACHE_MAX = 512
+_loc_cache: dict[tuple[str, float, int], str | None] = {}
 
 
-def _decoded_map(map_path: str) -> tuple[list[str], list[list[tuple[int, int, int]]]] | None:
-    """(sources, per generated line [(generated col, source index, original line)]) of one source map, cached by mtime."""
+def _segments_for(mappings: str, wanted: set[int]) -> dict[int, list[tuple[int, int, int]]]:
+    """[(generated col, source index, original line)] of each generated line in `wanted`, decoding the VLQ stream once
+    and keeping only those lines (source index and original line are relative across the whole stream)."""
+    out: dict[int, list[tuple[int, int, int]]] = {}
+    last = max(wanted) if wanted else -1
+    src = oline = 0
+    for i, line in enumerate(mappings.split(";")):
+        if i > last:
+            break
+        col, segs = 0, []
+        for seg in line.split(","):
+            if not seg:
+                continue
+            v = _vlq(seg)
+            col += v[0]
+            if len(v) >= 4:
+                src += v[1]
+                oline += v[2]
+                if i in wanted:
+                    segs.append((col, src, oline))
+        if i in wanted:
+            out[i] = segs
+    return out
+
+
+def _locate(js_path: str, map_path: str, positions: list[int]) -> dict[int, str | None]:
+    """`src/file:line` for each character position in one served chunk (None where it cannot be told). The chunk is read
+    once and the map is decoded once, for the asked lines only."""
+    out: dict[int, str | None] = {p: None for p in positions}
     try:
         mtime = os.path.getmtime(map_path)
+        if os.path.getsize(map_path) > MAX_MAP_BYTES:
+            return out
     except OSError:
-        return None
-    hit = _map_cache.get(map_path)
-    if hit and hit[0] == mtime:
-        return hit[1]
-    import json as _json
+        return out
+    todo = [p for p in positions if (map_path, mtime, p) not in _loc_cache]
+    if todo:
+        import json as _json
+        try:
+            with open(js_path, encoding="utf-8", newline="") as fh:     # positions count every character
+                text = fh.read(max(todo))
+            with open(map_path, encoding="utf-8") as fh:
+                sm = _json.load(fh)
+            sources = [str(s) for s in sm.get("sources") or []]
+            mappings = str(sm.get("mappings") or "")
+            del sm                                                       # sourcesContent goes now, not at return
+        except (OSError, ValueError, TypeError, AttributeError):
+            return out
+        where: dict[int, tuple[int, int]] = {}
+        for p in todo:
+            if len(text) < p:
+                continue
+            head = text[:p]
+            where[p] = (head.count("\n"), p - (head.rfind("\n") + 1))
+        try:
+            segs = _segments_for(mappings, {ln for ln, _ in where.values()})
+        except (KeyError, IndexError):
+            segs = {}
+        for p in todo:
+            found = None
+            if p in where:
+                ln, col = where[p]
+                best = None
+                for seg in segs.get(ln, []):
+                    if seg[0] > col:
+                        break
+                    best = seg
+                if best and 0 <= best[1] < len(sources):
+                    found = f"{re.sub(r'^(?:[.][.]/)+', '', sources[best[1]])}:{best[2] + 1}"
+            if len(_loc_cache) >= _LOC_CACHE_MAX:
+                _loc_cache.pop(next(iter(_loc_cache)))
+            _loc_cache[(map_path, mtime, p)] = found
+    return {p: _loc_cache.get((map_path, mtime, p)) for p in positions}
+
+
+def source_locations(wanted: list[tuple[str, int]]) -> dict[tuple[str, int], str | None]:
+    """`src/path/File.jsx:123` for each (chunk, character position) of the SERVED build, from its server-held source maps
+    (app/dist/.maps, never public): the assets directory listed once, each chunk read once. None where not found."""
+    out: dict[tuple[str, int], str | None] = {w: None for w in wanted}
+    assets = os.path.join(_dist_dir(), "assets")
     try:
-        with open(map_path, encoding="utf-8") as fh:
-            sm = _json.load(fh)
-        sources = [str(s) for s in sm.get("sources") or []]
-        lines: list[list[tuple[int, int, int]]] = []
-        src = oline = 0
-        for line in str(sm.get("mappings") or "").split(";"):
-            col, segs = 0, []
-            for seg in line.split(","):
-                if not seg:
-                    continue
-                v = _vlq(seg)
-                col += v[0]
-                if len(v) >= 4:
-                    src += v[1]
-                    oline += v[2]
-                    segs.append((col, src, oline))
-            lines.append(segs)
-    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
-        return None
-    if len(_map_cache) >= _MAP_CACHE_MAX:
-        _map_cache.pop(next(iter(_map_cache)))
-    _map_cache[map_path] = (mtime, (sources, lines))
-    return sources, lines
+        files = os.listdir(assets)
+    except OSError:
+        return out
+    by_chunk: dict[str, list[int]] = {}
+    for chunk, pos in wanted:
+        if isinstance(chunk, str) and _CHUNK_RE.fullmatch(chunk) and isinstance(pos, int) and pos > 0:
+            by_chunk.setdefault(chunk, []).append(pos)
+    for chunk, positions in by_chunk.items():
+        pattern = re.compile(re.escape(chunk) + r"-[A-Za-z0-9_-]{8}\.js")
+        names = [n for n in files if pattern.fullmatch(n)]
+        if len(names) != 1:
+            continue
+        found = _locate(os.path.join(assets, names[0]), os.path.join(_dist_dir(), ".maps", names[0] + ".map"), positions)
+        for p, v in found.items():
+            out[(chunk, p)] = v
+    return out
 
 
 def source_location(chunk: str, pos: int) -> str | None:
-    """`src/path/File.jsx:123` for a character position in a chunk of the SERVED build, from its server-held source map
-    (app/dist/.maps, never public); None when the chunk, its map or the position is not found."""
-    if not isinstance(chunk, str) or not _CHUNK_RE.fullmatch(chunk) or pos <= 0:
-        return None
-    assets = os.path.join(_dist_dir(), "assets")
-    pattern = re.compile(re.escape(chunk) + r"-[A-Za-z0-9_-]{8}\.js")
-    try:
-        names = [n for n in os.listdir(assets) if pattern.fullmatch(n)]
-    except OSError:
-        return None
-    if len(names) != 1:
-        return None
-    dm = _decoded_map(os.path.join(_dist_dir(), ".maps", names[0] + ".map"))
-    if not dm:
-        return None
-    try:
-        with open(os.path.join(assets, names[0]), encoding="utf-8", newline="") as fh:   # positions count every character
-            head = fh.read(pos)
-    except OSError:
-        return None
-    if len(head) < pos:
-        return None
-    line = head.count("\n")
-    col = pos - (head.rfind("\n") + 1)
-    sources, lines = dm
-    if line >= len(lines):
-        return None
-    best = None
-    for seg in lines[line]:
-        if seg[0] > col:
-            break
-        best = seg
-    if not best or not 0 <= best[1] < len(sources):
-        return None
-    src = re.sub(r"^(?:\.\./)+", "", sources[best[1]])
-    return f"{src}:{best[2] + 1}"
+    """One position's source line (see `source_locations`)."""
+    return source_locations([(chunk, pos)]).get((chunk, pos))
 
 
 def interaction_summary(days: int = 7, now: float | None = None, limit: int = 500) -> dict[str, Any]:
@@ -1546,11 +1581,12 @@ def interaction_summary(days: int = 7, now: float | None = None, limit: int = 50
         agg[1] = max(agg[1], mx)
     cells.sort(key=lambda c: -c["samples"])
     served = serving_build()
+    located = source_locations([(r[1], r[3]) for r in scripts if served and r[0] == served])
     loaf = []
     for build, chunk, fn, pos, n, total, mx, forced, reports in scripts:
         loaf.append({"build": build, "chunk": chunk, "fn": fn, "pos": pos, "count": n, "total_ms": total, "max_ms": mx,
                      "forced_ms": forced, "reports": reports,
-                     "source": source_location(chunk, pos) if served and build == served else None})
+                     "source": located.get((chunk, pos)) if served and build == served else None})
     counters: dict[str, dict[str, int]] = {}
     for day, name, n in counter_rows:
         counters.setdefault(day, {})[name[len("rum:"):]] = n

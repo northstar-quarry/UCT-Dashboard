@@ -70,10 +70,8 @@ describe('switchSpeed -> the interaction instrument', () => {
     chartPainted(key, 'FFF', 600, 'full')
     await frame(ev.timeStamp + 30)
     const s = inst.take()
-    // content x flip-key, and the press's own mark: no Event Timing entry met it (none in this test), so the report,
-    // which folds everything in, counts it as an input under 16 ms
-    expect(s.cells.map((c) => c.slice(0, 2)).sort()).toEqual([[0, 0], [1, 0]])
-    expect(s.cells.find((c) => c[0] === 0)[7]).toBe(1)
+    // content x flip-key only: this page has no Event Timing, so the press's mark is not kept and nothing is inferred
+    expect(s.cells.map((c) => c.slice(0, 2))).toEqual([[1, 0]])
     window[INTERACTION_GLOBAL] = { flip: () => { throw new Error('x') }, content: () => { throw new Error('y') } }
     const ev2 = during(KEY_DOWN, { key: 'ArrowDown' }, () => switchObserver.press(SCOPE, G, 'GGG', members()))
     chartPainted(key, 'GGG', 600, 'full')

@@ -21,7 +21,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const src = (rel) => readFileSync(path.join(here, '..', rel), 'utf8').replace(/\r\n/g, '\n')
 
 /** A page: a clock, an event in flight, observers whose callbacks the test calls, a scroll listener. */
-function page({ interactionCount, board, storage = {}, nav = { deviceMemory: 8, hardwareConcurrency: 8 } } = {}) {
+function page({ interactionCount, board, storage = {}, nav = { deviceMemory: 8, hardwareConcurrency: 8 }, et = true } = {}) {
   const obs = {}
   let t = 10000
   let inFlight = null
@@ -33,10 +33,13 @@ function page({ interactionCount, board, storage = {}, nav = { deviceMemory: 8, 
     innerWidth: 1920,
     localStorage: { getItem: (k) => storage[k] ?? null },
     PerformanceObserver: class {
+      static supportedEntryTypes = et ? ['event', 'long-animation-frame'] : ['long-animation-frame']
       constructor(cb) { this.cb = cb }
       observe(o) { obs[o.type] = this.cb }
       disconnect() {}
     },
+    // Event Timing per interaction: the entry class carries `interactionId` (Chrome 96+); older engines have no such class
+    PerformanceEventTiming: et ? class { get interactionId() { return 0 } } : undefined,
     setTimeout: () => 1,
     clearTimeout: () => {},
     requestIdleCallback: () => 1,
@@ -212,20 +215,99 @@ describe('Event Timing: one interaction, one sample', () => {
     expect(Object.keys(c)).toEqual(['0:flip-key'])
   })
 
-  it('under 16 ms the browser reports nothing: a marked one is counted fast, and so are the unseen ones it counted', () => {
+  it('a late release is bucketed by its ROUNDED time too, so the longest sample stays in the top bucket', () => {
+    const p = page()
+    p.event(entry(9, 100, 24, 'pointerdown'))
+    p.at(100 + SETTLE_MS + 1)
+    p.inst._flush()
+    p.event(entry(9, 300, 40.4, 'pointerup'))
+    p.at(10000)
+    const c = cellsOf(p.inst.take())
+    expect(c['0:other'].max).toBe(40)
+    expect(c['0:other'].n[3]).toBe(1)                                  // 40 is in (33, 40], not above it
+    expect(c['0:other'].n.reduce((a, b) => a + b)).toBe(1)
+  })
+
+  it('under 16 ms the browser reports nothing: the unseen ones it COUNTED are fast `other`; a mark no entry met is never a sample', () => {
     const ic = { n: 5 }
     const p = page({ interactionCount: ic })
-    p.inst.flip(0, 100, 1)                                             // marked, never an entry: under 16 ms
+    p.inst.flip(0, 100, 1)                                             // marked, never an entry
     p.event(entry(2, 300, 48, 'pointerdown'))                          // one the browser reported
     ic.n = 5 + 4                                                       // four interactions in all since the start
     p.at(100 + MARK_EXPIRE_MS + 1)
     const s = p.inst.take()
     const c = cellsOf(s)
-    expect(c['0:flip-key']).toEqual({ shape: [0, 0, 0, 0, 3], n: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], max: 0 })
-    expect(c['0:other'].n.slice(0, 5)).toEqual([2, 0, 0, 0, 1])       // two unseen + the reported one
+    expect(c['0:flip-key']).toBeUndefined()                            // the mark is counted apart, never as a time
+    expect(s.counters[RUM_COUNTERS.indexOf('unmatched-mark')]).toBe(1)
+    expect(c['0:other'].n.slice(0, 5)).toEqual([3, 0, 0, 0, 1])       // three unseen (the marked one among them) + the reported one
     expect(s.counters[RUM_COUNTERS.indexOf('fast-inferred')]).toBe(3)
     ic.n = 9
     expect(p.inst.take()).toBeNull()                                  // nothing new: nothing worth a report
+  })
+
+  it('a browser without Event Timing per interaction: no marks, no input samples, no inference; the rest still counts', () => {
+    for (const et of [false, 'no-interactionId']) {
+      const ic = { n: 3 }
+      const p = page({ interactionCount: ic, et: et !== false })
+      if (et === 'no-interactionId') p.win.PerformanceEventTiming = class {}
+      p.inst.stop()
+      const q = createInteractionSpeed({ win: p.win, doc: p.doc, perf: p.perf, random: () => 0 })
+      q.start()
+      q.flip(0, 100, 1)
+      p.during(click(200), () => q.mark(T.menu))
+      ic.n = 9
+      p.at(100 + MARK_EXPIRE_MS + 1)
+      q.content(0, 30, 1)
+      const s = q.take()
+      expect(s.cells.map((x) => x[0])).toEqual([1])                   // the content sample only
+      expect(s.counters[RUM_COUNTERS.indexOf('unmatched-mark')]).toBe(0)
+      expect(s.counters[RUM_COUNTERS.indexOf('fast-inferred')]).toBe(0)
+    }
+  })
+
+  it("a mark inside an entry's span belongs to that interaction (start <= mark <= start + duration)", () => {
+    const p = page()
+    p.inst.flip(1, 950, 2)                                            // marked from a later event of the same click
+    p.event(entry(5, 900, 120, 'pointerdown'))
+    p.inst.flip(0, 2000, 1)                                           // just past another entry's span: not its
+    p.event(entry(6, 1800, 120))
+    p.at(20000)
+    const s = p.inst.take()
+    const c = cellsOf(s)
+    expect(c['0:flip-click'].n[7]).toBe(1)
+    expect(c['0:other'].n[7]).toBe(1)
+    expect(s.counters[RUM_COUNTERS.indexOf('unmatched-mark')]).toBe(1)
+  })
+
+  it('a key pressed while a click waits for its paint is the key’s, not the click’s: a mark meets its own entry first', () => {
+    const p = page()
+    p.event(entry(1, 100, 120, 'pointerdown'))                         // the click: its span runs to 220
+    p.inst.flip(0, 150, 1)                                             // the arrow, pressed inside that span
+    p.at(300)
+    p.inst._flush()                                                    // an idle pass before the arrow's entry lands
+    p.event(entry(2, 150, 40))                                         // the arrow's own entry, a moment later
+    p.at(20000)
+    const c = cellsOf(p.inst.take())
+    expect(c['0:flip-key'].n[3]).toBe(1)
+    expect(c['0:other'].n[7]).toBe(1)
+  })
+
+  it("the bucket is the ROUNDED value's, so the longest sample always sits in the top bucket counted", () => {
+    const p = page()
+    p.inst.content(0, 40.4, 1)
+    p.inst.content(1, 16.4, 2)
+    p.inst.content(2, 33.33, 1)
+    for (let i = 0, t = 1000; i < 5; i++, t += 33.33) p.listeners.scroll({ timeStamp: t })
+    const s = p.inst.take()
+    for (const cell of s.cells) {
+      const n = cell.slice(7, 18)
+      const top = n.reduce((hi, v, i) => (v ? i : hi), -1)
+      expect(rumBucketOf(cell[18]), JSON.stringify(cell)).toBe(top)
+    }
+    const c = cellsOf(s)
+    expect([c['1:flip-key'].max, c['1:flip-key'].n[3]]).toEqual([40, 1])
+    expect([c['1:flip-click'].max, c['1:flip-click'].n[0]]).toEqual([16, 1])
+    expect([c['0:scroll'].max, c['0:scroll'].n[2]]).toEqual([33, 1])
   })
 
   it('a mark is not expired early: an entry may come later than its paint', () => {

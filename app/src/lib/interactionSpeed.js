@@ -7,9 +7,11 @@
 // WHAT ONE SAMPLE IS (RUM_MEASURES)
 //   input    the browser's own Event Timing for ONE interaction (an `interactionId`): the longest of its entries, from
 //            the input's timestamp to the next paint after its handlers ran (8 ms granularity, the browser's). The
-//            browser reports only entries of 16 ms and more: a marked interaction (below) that never got an entry is
-//            counted in the first bucket (`fast-inferred`), and so are unmarked ones the browser's interaction count
-//            says happened (performance.interactionCount, where the browser has it), as `other`.
+//            browser reports only entries of 16 ms and more: the interactions its own count says happened unseen
+//            (performance.interactionCount, where it has it) are counted in the first bucket as `other`
+//            (`fast-inferred`). A mark no entry met is NEVER a sample (`unmatched-mark`: it may not have been an
+//            interaction at all). A browser without Event Timing per interaction (`interactionId`) gets no input
+//            samples and no marks; content, scroll and long frames still count.
 //   content  a switchSpeed sample (press to every chart of the group drawn WITH bars), forwarded from its frame
 //            callback: the same number the `switches` report counts, here with board shape and device class.
 //   For `scroll` the sample is a gesture's WORST FRAME GAP: the longest gap between two consecutive scroll events of
@@ -73,7 +75,9 @@ export const RUM_DPR = ['unknown', '1x', '1.5x', '2x', '3x+']
 export const RUM_VW = ['unknown', '<=640', '<=1024', '<=1440', '<=1920', '<=2560', '>2560']
 /** One bit each (APPEND ONLY). device-store: switchSpeed's env; board-*: the board's own decisions; rum-detail: opted in. */
 export const RUM_COHORT = ['device-store', 'board-keepalive', 'board-premount', 'rum-detail']
-export const RUM_COUNTERS = ['overflow', 'fast-inferred', 'loaf-overflow', 'unclocked']
+/** APPEND ONLY. `unmatched-mark`: a mark no Event Timing entry met before it expired (never a sample: the interaction,
+ *  if it was one, is in the browser's own count and lands under `fast-inferred` as `other`). */
+export const RUM_COUNTERS = ['overflow', 'fast-inferred', 'loaf-overflow', 'unclocked', 'unmatched-mark']
 export const RUM_MAX_CELLS = 64
 export const RUM_MAX_SCRIPTS = 20
 export const RUM_MAX_COUNT = 100000
@@ -92,7 +96,7 @@ export const MARK_EXPIRE_MS = 5000
 
 const T_FLIP_KEY = 0, T_FLIP_CLICK = 1, T_TYPED = 2, T_TF = 3, T_SCROLL = 4, T_MENU = 5, T_OTHER = 6
 const M_INPUT = 0, M_CONTENT = 1
-const C_OVERFLOW = 0, C_FAST = 1, C_LOAF_OVERFLOW = 2, C_UNCLOCKED = 3
+const C_OVERFLOW = 0, C_FAST = 1, C_LOAF_OVERFLOW = 2, C_UNCLOCKED = 3, C_UNMATCHED = 4
 const NB = RUM_BUCKET_EDGES_MS.length + 1
 const MAX_SCRIPT_KEYS = 400
 const MAX_DONE = 256
@@ -205,6 +209,7 @@ export function createInteractionSpeed({ win = globalThis.window, doc = globalTh
   const ended = []                 // gestures over, counted at idle (after the long frames queued with them)
   let gestureTimer = 0
   let icBase = null, icAccounted = 0
+  let etOn = false                 // this browser reports Event Timing per interaction (start() decides)
   const observers = []
   const origin = (() => { try { return win.location.origin } catch { return '' } })()
   const draw = Math.floor(random() * 100) % 100
@@ -245,11 +250,15 @@ export function createInteractionSpeed({ win = globalThis.window, doc = globalTh
     if (total >= RUM_MAX_TOTAL) { bump(C_OVERFLOW); return null }
     const c = cellFor(measure, type, shp || currentShape())
     if (!c) { bump(C_OVERFLOW); return null }
-    const b = fast ? 0 : rumBucketOf(ms)
+    // ⛔ THE BUCKET IS THE ROUNDED VALUE'S: the report carries the longest sample as a whole number, and the server
+    // checks that it sits in the highest bucket counted. Bucketing 40.4 ms above the 40 edge while sending max 40 would
+    // make every report holding it invalid, whole.
+    const r = fast ? 0 : Math.round(ms)
+    const b = rumBucketOf(r)
     if (c.n[b] >= RUM_MAX_COUNT) { bump(C_OVERFLOW); return null }
     c.n[b] += 1
     total += 1
-    if (!fast) { const r = Math.round(ms); if (r > c.max) c.max = r }
+    if (!fast && r > c.max) c.max = r
     if (fast) bump(C_FAST)
     return { cell: c, b }
   }
@@ -266,7 +275,7 @@ export function createInteractionSpeed({ win = globalThis.window, doc = globalTh
 
   // ── the doors the app marks through (window[INTERACTION_GLOBAL]) ──────────────────────────────────────────────
   function markAt(type, t) {
-    if (!(t > 0)) return
+    if (!etOn || !(t > 0)) return                    // no Event Timing in this browser: no entry could ever meet a mark
     if (marks.length >= MAX_MARKS) marks.shift()
     marks.push({ t, type, used: false, shp: currentShape() })
   }
@@ -369,9 +378,9 @@ export function createInteractionSpeed({ win = globalThis.window, doc = globalTh
         const d = done.get(id)
         if (d) {                                         // a late entry of a counted interaction (a key's release)
           if (dur > d.dur) {
-            const b = rumBucketOf(dur)
-            if (b !== d.b && d.cell.n[d.b] > 0) { d.cell.n[d.b] -= 1; d.cell.n[b] += 1; d.b = b }
             const r = Math.round(dur)
+            const b = rumBucketOf(r)                     // the rounded value's bucket, as in sample()
+            if (b !== d.b && d.cell.n[d.b] > 0) { d.cell.n[d.b] -= 1; d.cell.n[b] += 1; d.b = b }
             if (r > d.cell.max) d.cell.max = r
             d.dur = dur
           }
@@ -382,6 +391,7 @@ export function createInteractionSpeed({ win = globalThis.window, doc = globalTh
         if (t < o.t) o.t = t
         if (dur > o.dur) o.dur = dur
         if (key) { o.key = true; if (!o.typing && typingTarget(target)) o.typing = true }
+        // a mark at an entry's own start time is that interaction's (the event the handler ran in)
         for (const m of marks) {
           if (Math.abs(m.t - t) < 1) { m.used = true; if (o.type < 0 || m.type < o.type) o.type = m.type }
         }
@@ -409,6 +419,13 @@ export function createInteractionSpeed({ win = globalThis.window, doc = globalTh
     for (const [id, o] of open) {
       if (!force && o.t > t - SETTLE_MS) continue
       open.delete(id)
+      // ...and a mark no entry STARTED at is the interaction's whose span holds it (start <= mark <= start + duration):
+      // a handler that marked from a later event of the same interaction. Asked only now, once the interaction has
+      // settled, so a mark whose own entry was still on its way (a key pressed while a click waited for its paint)
+      // has been met by it first, and is not taken by the earlier interaction it happened to fall inside.
+      for (const m of marks) {
+        if (!m.used && m.t >= o.t - 1 && m.t <= o.t + o.dur + 1) { m.used = true; if (o.type < 0 || m.type < o.type) o.type = m.type }
+      }
       const type = o.type >= 0 ? o.type : o.key && o.typing ? T_TYPED : T_OTHER
       const s = sample(M_INPUT, type, o.dur, false, o.shp)
       icAccounted += 1
@@ -422,8 +439,7 @@ export function createInteractionSpeed({ win = globalThis.window, doc = globalTh
       if (m.used) { if (m.t < t - MARK_EXPIRE_MS) marks.splice(i, 1); continue }
       if (!force && m.t > t - MARK_EXPIRE_MS) continue
       marks.splice(i, 1)
-      sample(M_INPUT, m.type, 0, true, m.shp)
-      icAccounted += 1
+      bump(C_UNMATCHED)                                // never a sample: see RUM_COUNTERS
     }
     for (const g of ended.splice(0)) countGesture(g)
     if (gesture && (force || t - gesture.last >= SCROLL_GESTURE_END_MS)) { countGesture(gesture); gesture = null }
@@ -485,8 +501,17 @@ export function createInteractionSpeed({ win = globalThis.window, doc = globalTh
     const observe = (opts, fn) => {
       try { const o = new PO(fn); o.observe(opts); observers.push(o) } catch { /* this browser lacks it: that part is simply absent */ }
     }
-    try { const ic = perf.interactionCount; icBase = Number.isInteger(ic) ? ic : null } catch { icBase = null }
-    observe({ type: 'event', durationThreshold: 16 }, onEvents)
+    // Event Timing per interaction, or nothing of it: without `interactionId` there is no interaction to meet a mark,
+    // and no count to infer the fast ones from
+    try {
+      const types = PO.supportedEntryTypes
+      const ET = win.PerformanceEventTiming
+      etOn = Array.isArray(types) && types.includes('event') && typeof ET === 'function' && 'interactionId' in ET.prototype
+    } catch { etOn = false }
+    if (etOn) {
+      try { const ic = perf.interactionCount; icBase = Number.isInteger(ic) ? ic : null } catch { icBase = null }
+      observe({ type: 'event', durationThreshold: 16 }, onEvents)
+    }
     observe({ type: 'long-animation-frame' }, onLoaf)
     try { doc.addEventListener('scroll', onScroll, { capture: true, passive: true }) } catch { /* no document */ }
   }

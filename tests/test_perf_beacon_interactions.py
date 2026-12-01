@@ -49,7 +49,7 @@ def _cell(measure=0, itype=0, charts=2, wmask=0b11, groups=1, maxg=2, tf=2, coun
 
 def _field(**over):
     f = {"v": 1, "env": [4, 3, 3, 4, 0b0011], "build": "AbC12_-9", "cells": [_cell()],
-         "counters": [0, 1, 0, 0],
+         "counters": [0, 1, 0, 0, 0],
          "loaf": {"s": 10, "opt": 0, "scripts": [["StockChart", "Ur.setData", 12345, 3, 300, 140, 20],
                                                   ["(unattributed)", "", 0, 2, 90, 60, 0]]}}
     f.update(over)
@@ -169,8 +169,8 @@ BAD = [
     lambda r: r["interactions"].update(env=[5, 3, 3, 4, 0]),
     lambda r: r["interactions"].update(env=[4, 3, 3, 4, 16]),
     lambda r: r["interactions"].update(env=[4, 3, 3, 4, "1"]),
-    lambda r: r["interactions"].update(counters=[0, 0, 0]),
-    lambda r: r["interactions"].update(counters=[0, 0, 0, -1]),
+    lambda r: r["interactions"].update(counters=[0, 0, 0, 0]),
+    lambda r: r["interactions"].update(counters=[0, 0, 0, 0, -1]),
     lambda r: r["interactions"]["cells"][0].__setitem__(7, "NVDA"),
     lambda r: r["interactions"]["cells"][0].__setitem__(7, 1.5),
     lambda r: r["interactions"]["cells"][0].__setitem__(7, True),
@@ -200,7 +200,9 @@ BAD = [
     lambda r: r["interactions"]["loaf"]["scripts"][0].__setitem__(6, 400),   # forced layout over the total
     lambda r: r["interactions"]["loaf"]["scripts"].append(list(r["interactions"]["loaf"]["scripts"][0])),
     lambda r: r["interactions"]["loaf"].update(scripts=[["a", "", i, 1, 1, 1, 0] for i in range(21)]),
-    lambda r: r["interactions"].update(cells=[], counters=[0, 0, 0, 0], loaf=None),
+    lambda r: r["interactions"].update(cells=[], counters=[0, 0, 0, 0, 0], loaf=None),
+    lambda r: r["interactions"]["loaf"]["scripts"].__setitem__(1, ["(unattributed)", "f", 0, 2, 90, 60, 0]),   # a bucket named
+    lambda r: r["interactions"]["loaf"]["scripts"].__setitem__(1, ["(3p)", "", 5, 2, 90, 60, 0]),             # ...or placed
 ]
 
 
@@ -332,7 +334,7 @@ def _fake_dist(tmp_path, build="AbC12_-9"):
 def test_a_scripts_position_is_mapped_to_its_source_line_for_the_served_build_only(store, tmp_path, monkeypatch):
     dist, js = _fake_dist(tmp_path)
     monkeypatch.setenv("PERF_RUM_DIST_DIR", str(dist))
-    pb._map_cache.clear()
+    pb._loc_cache.clear()
     assert pb.serving_build() == "AbC12_-9"
     at_set = js.index("function setData")
     at_draw = js.index("function draw")
@@ -353,3 +355,55 @@ def test_a_scripts_position_is_mapped_to_its_source_line_for_the_served_build_on
     loaf = {(x["build"], x["pos"]): x["source"] for x in pb.interaction_summary(2)["loaf"]}
     assert loaf[("AbC12_-9", at_set)] == "src/components/chart/StockChart.jsx:42"
     assert loaf[("Old00000", at_draw)] is None          # another build's positions mean nothing in this build's map
+
+
+def test_a_map_over_the_size_cap_is_never_read_and_each_chunk_is_read_once_per_summary(store, tmp_path, monkeypatch):
+    dist, js = _fake_dist(tmp_path)
+    monkeypatch.setenv("PERF_RUM_DIST_DIR", str(dist))
+    pb._loc_cache.clear()
+    at_set, at_draw = js.index("function setData"), js.index("function draw")
+    calls = []
+    real = pb._locate
+    monkeypatch.setattr(pb, "_locate", lambda js_path, map_path, positions: (calls.append(sorted(positions)), real(js_path, map_path, positions))[1])
+    two = _field(loaf={"s": 1, "opt": 0, "scripts": [["StockChart", "setData", at_set, 1, 70, 70, 0],
+                                                    ["StockChart", "draw", at_draw, 1, 60, 60, 0]]})
+    _record(_report(interactions=two))
+    import time as _time
+    monkeypatch.setattr(_time, "time", lambda: NOW)
+    got = {x["pos"]: x["source"] for x in pb.interaction_summary(2)["loaf"]}
+    assert got == {at_set: "src/components/chart/StockChart.jsx:42", at_draw: "src/components/chart/StockChart.jsx:100"}
+    assert calls == [sorted([at_set, at_draw])]                  # ONE read of the chunk and its map for both scripts
+    pb._loc_cache.clear()
+    monkeypatch.setattr(pb, "MAX_MAP_BYTES", 10)
+    assert pb.source_location("StockChart", at_set) is None     # too big to read: no line, and no memory spent on it
+
+
+def test_samples_with_fractions_reach_the_server_as_a_report_it_accepts():
+    # ⛔ the client buckets the ROUNDED value it sends as the longest sample: a 40.4 ms switch, a 33.33 ms scroll gap and a
+    # 16.4 ms sample must not make the server's bucket(max) == top bucket check refuse the whole report. Driven through
+    # the real page module (node), then the real validator.
+    import os
+    import subprocess
+    node = os.environ.get("NODE_BIN", "node")
+    mod = (ROOT / "app" / "src" / "lib" / "interactionSpeed.js").as_uri()
+    script = f"""
+import {{ createInteractionSpeed }} from '{mod}'
+const listeners = {{}}
+const win = {{ location: {{ origin: 'https://x' }}, setTimeout: () => 1, requestIdleCallback: () => 1,
+  PerformanceObserver: class {{ constructor() {{}} observe() {{}} disconnect() {{}} }} }}
+const doc = {{ addEventListener: (t, fn) => {{ listeners[t] = fn }}, removeEventListener: () => {{}} }}
+const inst = createInteractionSpeed({{ win, doc, perf: {{ now: () => 99999 }}, random: () => 0 }})
+inst.start()
+inst.content(0, 40.4, 1); inst.content(1, 16.4, 2); inst.content(2, 33.33, 1); inst.content(2, 25.4, 1)
+let t = 1000
+for (let i = 0; i < 5; i++) {{ listeners.scroll({{ timeStamp: t }}); t += 33.33 }}
+const snap = inst.take()
+process.stdout.write(JSON.stringify(snap))
+"""
+    proc = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    snap = json.loads(proc.stdout)
+    report = {"page": "/charts", "client": "browser", "kind": "interactions", "interactions": snap}
+    row = pb.validate_interaction_report(report)                # raises if any cell's max is outside its top bucket
+    maxes = {cell[:2]: mx for cell, _, mx in row["cells"]}
+    assert maxes[(1, 0)] == 40 and maxes[(1, 1)] == 16 and maxes[(1, 2)] == 33 and maxes[(0, 4)] == 33

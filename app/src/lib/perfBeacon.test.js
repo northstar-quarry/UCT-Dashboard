@@ -294,7 +294,7 @@ describe('the chart-switch counts ride the same door', () => {
 const RUM = () => ({
   v: 1, env: [4, 3, 3, 4, 1], build: 'AbC12_-9',
   cells: [[0, 0, 2, 3, 1, 2, 2, 1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0, 40]],
-  counters: [0, 1, 0, 0],
+  counters: [0, 1, 0, 0, 0],
   loaf: { s: 10, opt: 0, scripts: [['StockChart', 'Ur.setData', 12345, 3, 300, 140, 20]] },
 })
 function rumEnv(next) {
@@ -346,11 +346,13 @@ describe('the interaction counts ride the same door', () => {
     const bad = [
       null, 'x', { ...RUM(), v: 2 }, { ...RUM(), build: 'NVDA' }, { ...RUM(), build: 'https://x/a.js' },
       { ...RUM(), env: [4, 3, 3, 4] }, { ...RUM(), env: [4, 3, 3, 4, 16] }, { ...RUM(), env: [5, 3, 3, 4, 0] },
-      { ...RUM(), counters: [0, 0, 0] }, { ...RUM(), counters: [0, 0, 0, 'x'] },
+      { ...RUM(), counters: [0, 0, 0, 0] }, { ...RUM(), counters: [0, 0, 0, 0, 'x'] },
       withCell(7, 'NVDA'), withCell(7, 1.5), withCell(0, 2), withCell(1, 7), withCell(2, 17), withCell(3, 2 ** 27),
       withCell(18, 60001), { ...RUM(), cells: Array.from({ length: 65 }, () => RUM().cells[0]) },
       withScript(0, '/charts/NVDA'), withScript(0, 'https://uctintelligence.com/assets/a.js'), withScript(0, '(nvda)'),
       withScript(1, 'buy NVDA'), withScript(2, -1), withScript(4, 2.5),
+      (() => { const r = RUM(); r.loaf.scripts[0] = ['(3p)', 'track', 0, 1, 1, 1, 0]; return r })(),
+      (() => { const r = RUM(); r.loaf.scripts[0] = ['(page)', '', 7, 1, 1, 1, 0]; return r })(),
       { ...RUM(), loaf: { s: 100, opt: 0, scripts: [] } }, { ...RUM(), loaf: { s: 1, opt: 2, scripts: [] } },
       { ...RUM(), loaf: { s: 1, opt: 0, scripts: Array.from({ length: 21 }, () => ['a', '', 0, 1, 1, 1, 0]) } },
     ]

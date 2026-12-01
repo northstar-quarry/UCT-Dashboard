@@ -178,6 +178,7 @@ export function interactionsField(raw) {
       if (!Array.isArray(x) || x.length !== 7) return undefined
       const [chunk, fn, pos, n, total, max, forced] = x
       if (typeof chunk !== 'string' || !_CHUNK.test(chunk) || typeof fn !== 'string' || !_FN.test(fn)) return undefined
+      if (chunk[0] === '(' && (fn !== '' || pos !== 0)) return undefined      // a bucket is never named
       if (!wholeNumber(pos, RUM_MAX_POS) || !wholeNumber(n, RUM_MAX_COUNT) || !wholeNumber(total, RUM_MAX_SCRIPT_MS)
         || !wholeNumber(max, RUM_MAX_MS) || !wholeNumber(forced, RUM_MAX_SCRIPT_MS)) return undefined
       scripts.push([chunk, fn, pos, n, total, max, forced])
