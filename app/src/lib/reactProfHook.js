@@ -19,6 +19,8 @@
 // boot). `take()` returns and clears { commits, bounds }: commits = [{ t, ms, upd, c: [[name, selfMs, why, n]] }]
 // on the page clock (performance.now() at commit), bounds = <Profiler> onRender rows (lib/ReactProfBoundary.jsx).
 
+import { sameStructure } from '../components/chart/pane/samePaneProps'
+
 const FLAG = import.meta.env.VITE_REACT_PROFILING === '1'
 
 const MAX_COMMITS = 4000
@@ -36,6 +38,25 @@ export function fiberName(f) {
   return String(t)
 }
 
+/** A short name for a hook's new value, so a row says WHICH hook moved: `=AAPL`, `=12`, `=true`, `=fn`, `=[3]`, `={a,b}`. */
+export function preview(v) {
+  if (v === null || v === undefined) return `=${v}`
+  const t = typeof v
+  if (t === 'string') return `=${v.slice(0, 12)}`
+  if (t === 'number' || t === 'boolean') return `=${v}`
+  if (t === 'function') return '=fn'
+  if (Array.isArray(v)) return v.length === 2 && Array.isArray(v[1]) ? `=memo${preview(v[0])}` : `=[${v.length}]`
+  if (t === 'object') {
+    if ('current' in v && Object.keys(v).length === 1) return '=ref'
+    const k = Object.keys(v)
+    return `={${k.slice(0, 3).join(',')}${k.length > 3 ? ',…' : ''}}`
+  }
+  return `=${t}`
+}
+
+/** Props whose changed keys are named one level down (fiberWhy). */
+export const NESTED_PROPS = new Set(['stockChartProps', 'slots', 'overlay', 'chartProps'])
+
 const isEffect = (s) => s && typeof s === 'object' && 'tag' in s && 'create' in s && 'deps' in s
 
 /** Why `f` (rendered this commit) ran, from its committed alternate. */
@@ -46,20 +67,33 @@ export function fiberWhy(f) {
   const p = f.memoizedProps, q = a.memoizedProps
   if (p !== q && p && q && typeof p === 'object') {
     const keys = []
-    for (const k of Object.keys(p)) if (k !== 'children' ? !Object.is(p[k], q[k]) : p[k] !== q[k]) keys.push(k)
+    for (const k of Object.keys(p)) {
+      if (k !== 'children' ? Object.is(p[k], q[k]) : p[k] === q[k]) continue
+      // (2026-11-30) one level into the bag props a pane passes on whole (ChartPane stockChartProps / slots): WHICH of
+      // their keys moved, `stockChartProps{onX,~y}` (`~`: a new value of equal structure); `{=}` = a new bag, every key the same
+      const pv = p[k], qv = q[k]
+      if (NESTED_PROPS.has(k) && pv && qv && typeof pv === 'object' && typeof qv === 'object' && !Array.isArray(pv)) {
+        const sub = []
+        // a key whose new value is STRUCTURALLY equal (samePaneProps: a fresh literal or JSX drawing the same) is marked
+        // `~key`; a plain name is a value that differs in substance (what makes a memo'd pane render)
+        for (const j of Object.keys(pv)) if (!Object.is(pv[j], qv[j])) sub.push(sameStructure(pv[j], qv[j], 1) ? '~' + j : j)
+        for (const j of Object.keys(qv)) if (!(j in pv)) sub.push(j)
+        keys.push(`${k}{${sub.length ? sub.slice(0, 8).join(',') : '='}}`)
+      } else keys.push(k)
+    }
     for (const k of Object.keys(q)) if (!(k in p)) keys.push(k)
-    out.push(keys.length ? 'props:' + keys.slice(0, 6).join(',') : 'props=')
+    out.push(keys.length ? 'props:' + keys.slice(0, 8).join(',') : 'props=')
   }
   if (f.tag === 1) {
     if (f.memoizedState !== a.memoizedState) out.push('state')
   } else {
     let h = f.memoizedState, g = a.memoizedState, i = 0
     const hk = []
-    while (h && g && i < 200) {
+    while (h && g && i < 2000) {
       const hv = h.memoizedState, gv = g.memoizedState
       if (!isEffect(hv) && !Object.is(hv, gv)) {
         // useMemo / useCallback keep [value, deps]: changed only when the value moved
-        if (!(Array.isArray(hv) && Array.isArray(gv) && hv.length === 2 && gv.length === 2 && Object.is(hv[0], gv[0]))) hk.push(i)
+        if (!(Array.isArray(hv) && Array.isArray(gv) && hv.length === 2 && gv.length === 2 && Object.is(hv[0], gv[0]))) hk.push(`${i}${preview(hv)}`)
       }
       h = h.next; g = g.next; i++
     }

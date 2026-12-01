@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest'
 import { memo, useState, act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { renderedComponents, fiberName } from './reactProfHook'
+import { renderedComponents, fiberName, fiberWhy } from './reactProfHook'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -37,7 +37,7 @@ describe('reactProfHook renderedComponents', () => {
     act(() => bump())
     const rows = renderedComponents(hostRoot(el)).map(([n, ms, why]) => { expect(ms).toBeGreaterThanOrEqual(0); return `${n} ${why}` }).sort()
     // Parent's own state hook moved; the first Leaf got equal props (a memo candidate), the third a new `n`
-    expect(rows).toEqual(['Leaf props:n', 'Leaf props=', 'Parent hook:0'])
+    expect(rows).toEqual(['Leaf props:n', 'Leaf props=', 'Parent hook:0=1'])
     act(() => root.unmount())
   })
   it('names memo, forwardRef and plain components', () => {
@@ -45,5 +45,22 @@ describe('reactProfHook renderedComponents', () => {
     expect(fiberName({ type: { type: function Bar() {} } })).toBe('Bar')
     expect(fiberName({ type: { render: function Baz() {} } })).toBe('Baz')
     expect(fiberName({ type: { displayName: 'Ctx' } })).toBe('Ctx')
+  })
+})
+
+describe('fiberWhy names the keys of a bag prop that moved', () => {
+  const fib = (props, altProps) => ({ tag: 0, memoizedProps: props, memoizedState: null, alternate: { memoizedProps: altProps, memoizedState: null } })
+  it('stockChartProps / slots: the changed keys one level down; a new bag of equal contents is {=}', () => {
+    const f = () => {}
+    const sc = { sym: 'A', onX: f }
+    expect(fiberWhy(fib({ stockChartProps: { ...sc, onX: () => {} }, slots: { a: 1 }, sym: 'B' }, { stockChartProps: sc, slots: { a: 1 }, sym: 'A' })))
+      .toBe('props:stockChartProps{onX},slots{=},sym')
+    expect(fiberWhy(fib({ slots: { headerLeft: 1, extra: 2 } }, { slots: { headerLeft: 0 } }))).toBe('props:slots{headerLeft,extra}')
+    // a fresh literal of the same contents is marked ~ (it cannot be what made a memo'd pane render)
+    expect(fiberWhy(fib({ slots: { top: { a: 1 }, fn: () => {} } }, { slots: { top: { a: 1 }, fn: () => {} } }))).toBe('props:slots{~top,fn}')
+    expect(fiberWhy(fib({ slots: { a: 1 } }, { slots: { a: 1, gone: 2 } }))).toBe('props:slots{gone}')
+  })
+  it('any other prop is named whole', () => {
+    expect(fiberWhy(fib({ style: { a: 2 } }, { style: { a: 1 } }))).toBe('props:style')
   })
 })
