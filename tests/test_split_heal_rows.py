@@ -524,3 +524,15 @@ def test_Z1_a_carry_never_takes_a_factor_across_an_ex_date_from_behind(store):
     p = _plan("ZL2", "5", [(ex1, 0.2), (ex2, 0.5)], truth, drop=zv | {b["t"] for b in truth if _day(b["t"]) >= ex2},
               daily=band)
     assert p["status"] != "ok" and p["rescale"] == []
+
+
+
+def test_Z2_a_stale_zero_volume_carry_at_a_key_the_vendor_HOLDS_carries_its_spans_factor(store):
+    """AXG 15m 09-09 08:30's shape: a v=0 bar the vendor HOLDS, 12.5% off the vendor's bar under the span's factor (a
+    stale carry beside the real bar): it carries the factor (kept, scaled), so the series is no longer refused."""
+    days, truth, k = _zv_series("ZV7", lambda b: b["c"] * 8.0 * 1.125)
+    band = _daily_band(truth)
+    c = truth[k]["c"] * 8.0 * 1.125
+    band[_day(truth[k]["t"])] = (c * 1.0, c * 0.95)                      # a band only factor 1 fits: contradicted
+    p = _plan("ZV7", "5", [(days[8].isoformat(), 8.0)], truth, daily=band)   # the vendor holds every key
+    assert p["status"] == "ok" and p["zero_volume_carried"] == 1 and len(p["rescale"]) == 1
