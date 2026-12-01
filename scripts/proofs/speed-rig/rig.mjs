@@ -30,7 +30,7 @@ import { dateCoverOf, viewCovers, viewBeforeListing, viewAtEarliest, viewMoved, 
 import { readFileSync, writeFileSync as writeFileSyncRaw, openSync, writeSync, closeSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import { startApp, sleep, BASE, browserVersion } from './launch.mjs'
-import { ACT_KINDS, runActs, OPEN_PROBE_JS, LIVE_HOOK_JS, PAINT_ALL_JS } from './interactions.mjs'
+import { ACT_KINDS, runActs, OPEN_PROBE_JS, LIVE_HOOK_JS, PAINT_ALL_JS, PAGE_PROBE_JS } from './interactions.mjs'
 
 // ── THE SCRUB: every line printed and every file written passes through it ─────────────────────────────────────────
 const SECRETS = [process.env.BENCH_PASSWORD, process.env.PROOF_PASSWORD, process.env.BENCH_EMAIL, process.env.PROOF_EMAIL]
@@ -1214,6 +1214,8 @@ try {
   // (2026-11-29) the ONE hidden-layer test every page read calls (hidden_layer.mjs): installed for every document, and in
   // the one already open
   await c.send('Page.addScriptToEvaluateOnNewDocument', { source: HIDDEN_LAYER_JS })
+  // (2026-12-01) --page-probe=1: <head> / <html> mutations and layout reads by widget (interactions.mjs pageProbe)
+  if (arg('page-probe', '') === '1') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: PAGE_PROBE_JS })
   await c.send('Runtime.evaluate', { expression: HIDDEN_LAYER_JS })
   // (interactions.mjs, 2026-11-28) the new categories' document-start probes: the paint probe stamps every chart widget
   // (layout, popup), the first open is sampled from the navigation's start (open), every stream message is stamped (live)

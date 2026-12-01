@@ -431,6 +431,48 @@ export const LIVE_HOOK_JS = `(${liveHook.toString()})()`
 // (layout / popup) the paint probe stamps every chart widget, not only the flip charts
 export const PAINT_ALL_JS = 'window.__paintProbeAllWidgets = true'
 
+// (2026-12-01, the owner's session: ChartPane's frame callback, 4.0 s of FORCED layout in 134 frames, unexplained on the rig)
+// --page-probe=1, at document start: what invalidates every pane's header fit and who reads layout, per live part
+//   head: mutations of <head> (childList by tag, attributes, text), html: attribute changes of <html> by name;
+//   reads: layout-property reads (scrollWidth, clientWidth, ..., getBoundingClientRect) by property and by the widget
+//   (`data-widget-id`) the element sits in. `window.__pp.take()` returns and resets them.
+function pageProbe() {
+  if (window.__pp) return
+  const P = window.__pp = { head: { add: {}, attr: 0, text: 0 }, html: {}, reads: {}, byWidget: {}, t0: performance.now() }
+  const inc = (o, k) => { o[k] = (o[k] || 0) + 1 }
+  const start = () => {
+    try {
+      new MutationObserver((ms) => {
+        for (const m of ms) {
+          if (m.type === 'childList') for (const n of m.addedNodes) inc(P.head.add, (n.nodeName || '?').toLowerCase())
+          else if (m.type === 'attributes') P.head.attr++
+          else P.head.text++
+        }
+      }).observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true })
+      new MutationObserver((ms) => { for (const m of ms) inc(P.html, m.attributeName || '?') }).observe(document.documentElement, { attributes: true })
+    } catch (e) { P.err = String(e).slice(0, 80) }
+  }
+  if (document.head) start(); else document.addEventListener('DOMContentLoaded', start, { once: true })
+  const note = (el, k) => {
+    inc(P.reads, k)
+    try { const w = el && el.closest ? el.closest('[data-widget-id]') : null; inc(P.byWidget, w ? w.getAttribute('data-widget-id') : '-') } catch (e) { /* ignore */ }
+  }
+  for (const k of ['scrollWidth', 'clientWidth', 'scrollHeight', 'clientHeight', 'offsetWidth', 'offsetHeight']) {
+    const proto = k.startsWith('offset') ? HTMLElement.prototype : Element.prototype
+    const d = Object.getOwnPropertyDescriptor(proto, k)
+    if (!d || !d.get) continue
+    Object.defineProperty(proto, k, { configurable: true, get() { note(this, k); return d.get.call(this) } })
+  }
+  const gbcr = Element.prototype.getBoundingClientRect
+  Element.prototype.getBoundingClientRect = function () { note(this, 'gbcr'); return gbcr.call(this) }
+  P.take = () => {
+    const o = { ms: Math.round(performance.now() - P.t0), head: P.head, html: P.html, reads: P.reads, byWidget: P.byWidget, err: P.err || null }
+    P.head = { add: {}, attr: 0, text: 0 }; P.html = {}; P.reads = {}; P.byWidget = {}; P.t0 = performance.now()
+    return o
+  }
+}
+export const PAGE_PROBE_JS = `(${pageProbe.toString()})()`
+
 const call = (fn, ...args) => `(${fn.toString()})(${args.map((a) => JSON.stringify(a)).join(',')})`
 
 // ── node side ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1481,7 +1523,9 @@ export async function runActs(ctx) {
           checks.push({ kind: 'shot', part, visibleHiLo: hl })
         } catch (e) { checks.push({ kind: 'shot', part, error: String(e).slice(0, 80) }) }
       }
-      acts.push({ i: ai++, kind, sub: `live part ${part} ${Math.round((Date.now() - cStart) / 1000)} s`, from: cFrom, wallStart: cStart, ...got, msgs, checks: checks.splice(0), long, ohlc, ...(scroll ? { scroll } : {}), hooked: msgs != null })
+      let pageProbeNow = null
+      try { pageProbeNow = await run('(()=>window.__pp&&window.__pp.take?window.__pp.take():null)()') } catch (e) { pageProbeNow = null }
+      acts.push({ i: ai++, kind, sub: `live part ${part} ${Math.round((Date.now() - cStart) / 1000)} s`, from: cFrom, wallStart: cStart, ...got, msgs, checks: checks.splice(0), long, ohlc, ...(scroll ? { scroll } : {}), hooked: msgs != null, ...(pageProbeNow ? { pageProbe: pageProbeNow } : {}) })
       flush()
       part += 1
       if (!last) { cFrom = LIVE_PROBE ? await run('window.__act.mark()') : await run('performance.now()'); cStart = Date.now() }
