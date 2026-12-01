@@ -329,6 +329,23 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=N
         out["vendor_judge"] = {"judged": vj["judged"], "carried": vj["carried"], "refused": len(vj["refused"]),
                                "refused_sample": vj["refused"][:5]}
         if vj["rows"]:
+            # (review of #3558, V1) rows OLDER than the vendor's first bar are left as stored by the judge, so C1 below
+            # (which inspects only pre-vendor rows inside the plan) would never see them: the same junction rule here.
+            vf = min(v_all) if v_all else None
+            before = [b for b in stored if vf is not None and int(b["t"]) < vf and b.get("c")]
+            if before:
+                planned = {int(b["t"]): float(b["c"]) for b in vj["rows"]}
+                after = [b for b in stored if int(b["t"]) >= vf and b.get("c")]
+                q = (planned.get(int(after[0]["t"]), float(after[0]["c"])) / float(before[-1]["c"])) if after else None
+                if q is None or abs(q - 1.0) > JUNCTION_TOL or _factor_between(q, splits):
+                    out.update(status="unproven-pre-vendor", judge="vendor", pre_vendor_rows=len(before),
+                               pre_vendor_junction=None if q is None else round(q, 4))
+                    for tf in plans:
+                        plans[tf] = {**plans[tf], "rows": []}
+                        out["tfs"][tf]["rows"] = 0
+                    return out
+                out["pre_vendor_kept"] = len(before)
+                out["pre_vendor_junction"] = round(q, 4)
             d = plans["D"] = {**d, "rows": vj["rows"]}
             out["tfs"]["D"]["rows"] = len(vj["rows"])
             out["judge"] = "vendor"

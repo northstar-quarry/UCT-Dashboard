@@ -190,3 +190,34 @@ def test_V_the_route_and_the_leader_pass_the_digests(monkeypatch):
         assert seen == [(["TOPP"], ["abc", "def"])]
     finally:
         srv.shutdown()
+
+
+
+def _pre_vendor(tk, pre_mult):
+    """x4 raw rows judged against the vendor from its first bar on, and OLDER stored rows the vendor never answers for
+    (pre-vendor history) at `pre_mult` of the truth."""
+    days = _days(60)
+    truth = _truth(days)
+    truth = [{**b, **{k: b[k] * 1.23 for k in ("o", "h", "l", "c")}} if i >= 48 else b for i, b in enumerate(truth)]
+    split = days[48].isoformat()
+    stored = [{**b, **{k: b[k] * (pre_mult if i < 10 else 4.0) for k in ("o", "h", "l", "c")}} if i < 48 else b
+              for i, b in enumerate(truth)]
+    bs.put_bars(tk, "D", stored, date_tf=True)
+    vendor = {_ymd(b["t"]): b["c"] for i, b in enumerate(truth) if i >= 10}     # the vendor starts at row 10
+    return split, (lambda *a: dict(vendor))
+
+
+def test_V1_raw_pre_vendor_rows_beside_a_judged_x4_refuse_the_symbol(store, leader):
+    """(review of #3558, V1) the judge scales from the vendor's first bar on; raw x4 rows older than it would stay:
+    a written x4 jump at the junction. Refused, nothing planned."""
+    split, vendor = _pre_vendor("PV1", 4.0)
+    p = srs.plan_symbol("PV1", splits=[(split, 4.0)], vendor=vendor)
+    assert p["status"] == "unproven-pre-vendor" and p["judge"] == "vendor" and p["pre_vendor_rows"] == 10
+    assert all(e["rows"] == 0 for e in p["tfs"].values()) and "digest" not in p
+
+
+def test_V1_already_adjusted_pre_vendor_rows_are_kept_and_listed(store, leader):
+    """Pre-vendor rows ALREADY on the adjusted basis (continuous with the rewritten rows) are kept, as C1 does."""
+    split, vendor = _pre_vendor("PV2", 1.0)
+    p = srs.plan_symbol("PV2", splits=[(split, 4.0)], vendor=vendor)
+    assert p["status"] == "ok" and p["judge"] == "vendor" and p["pre_vendor_kept"] == 10
