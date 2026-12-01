@@ -1662,6 +1662,15 @@ def daily_rows_from_snapshot(tickers: Iterable[dict], today_ymd: int) -> list[tu
 _SEED_CHUNK = 400
 
 
+# ⭐ (2026-12-01) THE DAILY WRITE IN SHORT TRANSACTIONS. At the 20:59Z bars-api boot (after the close, when every day
+# bar had moved) the first daily write was ONE transaction of 10,619 rows: 13.1 s under SQLite's write lock (hist
+# 12.8 s on a cold cache), with the live pushes, tail repairs and the coverage checkpoint queued behind it (save_checkpoint
+# lock=10,809 ms). Each slice is its own transaction (one row per ticker, so no ticker is split), with a short rest so
+# the waiting writers get in. Every row still lands in the same poll; the per-ticker proof follows each slice.
+DAILY_WRITE_CHUNK = 1000
+DAILY_WRITE_REST_S = 0.05
+
+
 def _seed_last_from_store(last: dict, cand: list, today: int) -> int:
     """Put every candidate row the store already holds exactly into `last`. Returns how many. Never raises (an
     unreadable store seeds nothing: the poll writes everything, as before)."""
@@ -1715,7 +1724,11 @@ def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
     if cand and not last:
         _seed_last_from_store(last, cand, today)
     rows = [r for r in cand if last.get(r[0]) != r]
-    n = _write_rows("D", rows) if rows else 0
+    n = 0
+    for i in range(0, len(rows), DAILY_WRITE_CHUNK):
+        if i:
+            time.sleep(DAILY_WRITE_REST_S)              # let the writers that queued behind this slice in
+        n += _write_rows("D", rows[i:i + DAILY_WRITE_CHUNK])
     for r in rows:
         last[r[0]] = r
     from api.services.vendor_symbols import app_symbol

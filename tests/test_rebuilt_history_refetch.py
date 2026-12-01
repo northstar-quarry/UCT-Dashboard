@@ -59,4 +59,4 @@ def test_the_fix_epoch_is_below_a_version_step_so_retiring_still_rises(vol):
 def test_the_history_url_revision_moved_past_the_raw_row_answers():
     js = (ROOT / "app/src/data/barStore/network.js").read_text(encoding="utf-8")
     rev = re.search(r"export const HISTORY_URL_REV = '([^']+)'", js).group(1)
-    assert int(rev) >= 3 and H.URL_REV == rev
+    assert int(rev) >= 4 and H.URL_REV == rev      # 4: ADP's rebuilt history served immutable after its retire

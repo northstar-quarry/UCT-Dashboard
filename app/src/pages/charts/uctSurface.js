@@ -54,8 +54,19 @@ export function useBodySurface(bodyRef, enabled, key) {
     }
     const schedule = () => { if (!raf) raf = view.requestAnimationFrame(read) }
     schedule()   // first read on the next frame: the body has painted by then
+    // ⚡ (2026-12-01, the owner board's scoreboard 46714318726: paintedSurface was ~3 ms of every watchlist click, and the
+    // computed-style reads at the start of each frame forced the style of the whole board) ONLY A CHANGE THAT CAN MOVE THE
+    // CANVAS schedules a read: one on the root, the document element, or a node of the first-child chain the read walks
+    // (`onChain`, DOM only, no style). A widget's own rows, cells and live values below that chain never do.
+    const onChain = (t) => {
+      if (t === el || t === el.ownerDocument.documentElement) return true
+      let node = el.firstElementChild
+      for (let depth = 0; node && depth < 5; depth++) { if (node === t) return true; node = node.firstElementChild }
+      return false
+    }
+    const onMutations = (records) => { for (const r of records) if (onChain(r.target)) { schedule(); return } }
     const MO = view.MutationObserver
-    const obs = MO ? new MO(schedule) : null
+    const obs = MO ? new MO(onMutations) : null
     // Inline style / class on the body's own top elements (a settings edit re-points the
     // canvas variables there) and the document root (the app theme flips via data-theme).
     obs?.observe(el, { attributes: true, attributeFilter: ['style', 'class'], subtree: true, childList: true })
