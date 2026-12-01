@@ -121,8 +121,11 @@ def test_the_budget_is_derived_from_the_interval_not_typed():
         "the cycle budget is not shorter than its own interval — it can still "
         "overrun and skip its next run"
     )
-    src = inspect.getsource(main)
-    assert "DISCORD_CHART_WARM_BUDGET_S = DISCORD_CHART_WARM_INTERVAL_S" in src, (
+    # (2026-12-01) the one authority is the cycle's own module; main re-exports its two names
+    from api.services import discord_chart_warm as warm
+    assert (main.DISCORD_CHART_WARM_INTERVAL_S, main.DISCORD_CHART_WARM_BUDGET_S) == (warm.INTERVAL_S, warm.BUDGET_S)
+    src = inspect.getsource(warm)
+    assert "BUDGET_S = INTERVAL_S / 3.0" in src, (
         "the budget is written as an independent literal; it must be DERIVED "
         "from the interval so changing one cannot orphan the other"
     )
@@ -148,8 +151,9 @@ def test_the_warm_call_actually_passes_the_budget():
     import inspect
     from api import main
 
-    src = inspect.getsource(main._discord_chart_hot_warm)
-    assert "deadline_s=DISCORD_CHART_WARM_BUDGET_S" in src, (
+    from api.services import discord_chart_warm as warm
+    src = inspect.getsource(warm._cycle_body)
+    assert "deadline_s=BUDGET_S" in src, (
         "_discord_chart_hot_warm calls warm_hot_charts without deadline_s — the "
         "cycle is still unbounded in production"
     )

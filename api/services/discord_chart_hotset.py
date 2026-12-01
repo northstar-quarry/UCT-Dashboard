@@ -23,6 +23,8 @@ about", which is small.
 """
 from __future__ import annotations
 
+import dataclasses
+import json
 import os
 import threading
 import time
@@ -53,6 +55,8 @@ def record(key: str, req, prefs: dict, ttl_s: int, *, now: Callable[[], float] =
             # drop the coldest: fewest hits, then oldest ask
             for k in sorted(_seen, key=lambda k: (_seen[k][1], _seen[k][0]))[: len(_seen) - _MAX_KEYS]:
                 _seen.pop(k, None)
+        snap = dict(_seen)
+    _persist(snap, now)
 
 
 def seed(key: str, req, prefs: dict, ttl_s: int) -> bool:
@@ -94,6 +98,77 @@ def due(cache_age: Callable[[str], float | None], *, limit: int = 8,
         out.append((hits, key, req, prefs))
     out.sort(key=lambda r: -r[0])
     return [(k, rq, p) for _, k, rq, p in out[:limit]]
+
+
+# ⭐ (2026-12-01) THE HOT SET ON THE VOLUME. The warm runs in web's jobs process (discord_chart_warm) while the slash
+# command that RECORDS demand runs on the leader, so every member-driven record also writes the set to
+# <DATA_DIR>/discord_chart_hotset.json (temp + os.replace; wall-clock times), and the jobs process merges it in
+# (`load_shared`) before each cycle. Seeded roster entries stay in the process that seeded them.
+def _path():
+    base = os.environ.get("DATA_DIR")
+    if not base:
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return None
+        base = "/data"
+    return os.path.join(base, "discord_chart_hotset.json") if os.path.isdir(base) else None
+
+
+def _req_doc(req):
+    try:
+        d = dataclasses.asdict(req)
+    except TypeError:
+        return None
+    if d.get("compare") is not None:
+        d["compare"] = list(d["compare"])
+    return d
+
+
+def _persist(snap: dict, now) -> None:
+    p = _path()
+    if not p:
+        return
+    try:
+        mono, wall = now(), time.time()
+        rows = {}
+        for k, (last, hits, req, prefs, ttl) in snap.items():
+            doc = _req_doc(req)
+            if doc is not None and hits > 0:
+                rows[k] = [wall - (mono - last), hits, doc, prefs, ttl]
+        tmp = f"{p}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(rows, fh, separators=(",", ":"))
+        os.replace(tmp, p)
+    except Exception:  # noqa: BLE001 - demand recording never breaks a reply
+        pass
+
+
+def load_shared() -> int:
+    """Merge the leader's recorded hot set from the volume into this process's (the jobs process). Returns how
+    many entries it read. Never raises."""
+    p = _path()
+    if not p:
+        return 0
+    try:
+        with open(p, encoding="utf-8") as fh:
+            rows = json.load(fh)
+        from api.services.discord_interactions import ChartRequest
+        mono, wall = time.monotonic(), time.time()
+        n = 0
+        with _lock:
+            for k, (last_w, hits, doc, prefs, ttl) in rows.items():
+                if doc.get("compare") is not None:
+                    doc["compare"] = tuple(doc["compare"])
+                req = ChartRequest(**doc)
+                prev = _seen.get(k)
+                _seen[k] = (mono - (wall - float(last_w)), max(int(hits), prev[1] if prev else 0), req,
+                            dict(prefs or {}), int(ttl))
+                n += 1
+            if len(_seen) > _MAX_KEYS:
+                for k in sorted(_seen, key=lambda k: (_seen[k][1], _seen[k][0]))[: len(_seen) - _MAX_KEYS]:
+                    _seen.pop(k, None)
+        return n
+    except Exception:  # noqa: BLE001 - none yet, torn, or from an older shape
+        return 0
 
 
 def snapshot() -> list[tuple]:
