@@ -675,8 +675,9 @@ def _apply_derived(sym: str, lo: int, hi: int, deleted5: list, checked_at: float
 
 
 def _no_trades(sym: str, tf: str, lo: int, hi: int) -> bool:
-    """The store holds no row of (sym, tf) in [lo, hi): with an empty vendor answer, a window without a single trade."""
-    return not _bls()._stored_rows(sym, tf, lo, hi)
+    """The store holds no TRADED row of (sym, tf) in [lo, hi) (none, or only v=0 carries: CCII, DV, FERA on 11-30): with
+    an empty vendor answer, a window without a single trade."""
+    return not any(r[5] for r in _bls()._stored_rows(sym, tf, lo, hi).values())
 
 
 def _read(sym: str, tf: str, cur: float, end: float) -> tuple:
