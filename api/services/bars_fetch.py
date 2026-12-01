@@ -271,7 +271,14 @@ def _behind_edge_hedge() -> bool:
     return _os.environ.get("BARS_API_ENABLED", "0") == "1"
 
 
-def start_request_budget() -> None:
+#: ⭐ (2026-12-01) a read the EDGE already sent away from the tier (`x-bars-edge-fallback: 1`, worker.js) waits at most
+#: this long on web: the member is already past the tier's hedge or failure, so a stale-but-honest answer now (with
+#: Retry-After; the client re-polls the tier) beats web's full 6.5 s budget. Measured 2026-12-01 20:44-21:00Z: web's
+#: /api/bars p50/p95 10 s during the bars-api swap.
+EDGE_FALLBACK_BUDGET_S = 2.0
+
+
+def start_request_budget(edge_fallback: bool = False) -> None:
     """HTTP entry (behind the edge): start this request thread's wait budget.
 
     ⚠️ ONLY the HTTP routes start it (`serve_bars(edge_budget=True)`). In-process
@@ -281,17 +288,21 @@ def start_request_budget() -> None:
     # A request a bars-api FOLLOWER handed to its leader (`bars_api_main.serve_for_follower`) starts with what the
     # follower already spent (`_req_ctx.budget_spent`), so the two together still fit the edge's abort.
     _req_ctx.budget_t0 = _time.monotonic() - float(getattr(_req_ctx, "budget_spent", 0.0) or 0.0)
+    _req_ctx.edge_fallback = bool(edge_fallback)
 
 
 def end_request_budget() -> None:
     """Router exit: clear it (the anyio worker thread is reused)."""
     _req_ctx.budget_t0 = None
+    _req_ctx.edge_fallback = False
 
 
 def _budget_cap() -> float:
     cap = min(_REQUEST_BUDGET_SECONDS, _EDGE_ABORT_SECONDS - _EDGE_MARGIN_SECONDS)
     if _behind_edge_hedge():
         cap = min(cap, _EDGE_HEDGE_SECONDS - _EDGE_HEDGE_MARGIN_SECONDS)
+    if getattr(_req_ctx, "edge_fallback", False):
+        cap = min(cap, EDGE_FALLBACK_BUDGET_S)
     return max(0.0, cap)
 
 
