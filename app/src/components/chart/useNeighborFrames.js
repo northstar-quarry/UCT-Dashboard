@@ -33,7 +33,7 @@ import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, compute
 import { toHeikinAshi } from './indicators'
 import { deriveCustomTf, customSpecOf } from './customTfRows'
 import {
-  neighborFramesOn, scanNeighborsFor, subscribeScanNeighbors, scheduleIdle, cancelIdleFor,
+  neighborFramesOn, prepareOrderFor, subscribeScanNeighbors, subscribeIntentNext, scheduleIdle, cancelIdleFor,
   deriveFrom, deriveRows, hasDerived, identitySig, stableSig, chartTimesFor, nfCount, idleSupported, linkDerivedSource,
   holdRow, releaseRows,
 } from './neighborFrames'
@@ -232,7 +232,7 @@ export function useNeighborFrames({ on, sym, tf, showExtended, engineRef, recipe
     const schedule = () => {
       if (!alive) return
       cancelIdleFor(owner)
-      const order = scanNeighborsFor(symU).slice(0, PREPARE_RANKS)
+      const order = prepareOrderFor(symU).slice(0, PREPARE_RANKS)
       order.forEach((n, rank) => scheduleIdle(owner, rank, prepareRow(n, rank, ctx)))
       // (lane C, PR 1.5) then this chart's own symbol at the member's habitual next timeframes
       const v0 = viewRef.current
@@ -270,12 +270,14 @@ export function useNeighborFrames({ on, sym, tf, showExtended, engineRef, recipe
     // after THIS paint: the frame the member is waiting for goes first
     raf = requestAnimationFrame(() => { raf = 0; schedule() })
     const offScan = subscribeScanNeighbors((c) => { if (c === symU && !raf) schedule() })
+    const offIntent = subscribeIntentNext((c) => { if (c === symU && !raf) schedule() })
     return () => {
       alive = false
       if (raf) cancelAnimationFrame(raf)
       if (timer != null) clearTimeout(timer)
       if (habitTimer != null) clearTimeout(habitTimer)
       offScan()
+      offIntent()
       unwatch()
       cancelIdleFor(owner)
     }
