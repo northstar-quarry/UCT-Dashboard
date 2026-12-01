@@ -81,7 +81,7 @@
    "from": "        if not settled(t, words):",
    "to": "        if False:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
-   "expectRed": "test_the_door_ASKS_which_low_an_undercut_and_rally_breaks_with_no_model_call"
+   "expectRed": "test_THE_RAIL_the_undercut_default_can_fail_a_question_is_still_asked_without_one"
   },
   {
    "id": "G4-2",
@@ -90,7 +90,7 @@
    "from": "        return member_number(text) is not None",
    "to": "        return True",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
-   "expectRed": "test_the_door_ASKS_which_low"
+   "expectRed": "test_THE_RAIL_the_undercut_default_can_fail_a_question_is_still_asked_without_one"
   },
   {
    "id": "G4-3",

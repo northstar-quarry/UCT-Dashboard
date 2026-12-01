@@ -268,8 +268,9 @@ def test_a_common_setup_word_is_BUILT_to_the_house_definition_with_no_question(c
 
 
 def test_a_question_ABOUT_the_word_is_the_assistants_to_answer(conv, clean_env, model):
-    client = model([emits(env(0, [], disposition="answer", reply="A wedge pop is a reclaim through the averages."))])
-    r = conv.converse("what is a wedge pop?", user_id="u1", view=empty_view(0), chart=CHART)
+    # (2026-12-01: a wedge pop is defined now; a wedge drop is still a term the door asks about)
+    client = model([emits(env(0, [], disposition="answer", reply="A wedge drop is a loss of the averages."))])
+    r = conv.converse("what is a wedge drop?", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and r["disposition"] == "answer" and len(client.calls) == 1
 
 
