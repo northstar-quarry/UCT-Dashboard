@@ -18,7 +18,7 @@
 //      nothing while both charts share the anchor (the anchor frames the switch before any lock)
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
-  flipDecision, viewParity, mirrorFrameFor, acquireShadow, shadowsHeld, MAX_SHADOWS, doubleBufferOn, __setDoubleBufferForTests, DOUBLE_BUFFER_KEY,
+  flipDecision, viewParity, mirrorFrameFor, acquireShadow, shadowsHeld, MAX_SHADOWS, shadowBudget, __setShadowBudgetForTests, SHADOWS_8GB, SHADOWS_4GB, MAX_SHADOWS_KEY, doubleBufferOn, __setDoubleBufferForTests, DOUBLE_BUFFER_KEY,
   TOUCH_TIER_QUERY, nextShadowSym,
 } from './doubleBuffer'
 import * as nf from './neighborFrames'
@@ -275,5 +275,30 @@ describe('F6 the date the member went to (owner, 2026-11-27: scanning charts at 
   it('never mirrored: each chart frames its own symbol at the anchor', () => {
     expect(mirrorFrameFor(at(4700, 4580), { ...at(5200, 5080), frame: { fromRight: 120, toRight: -6, locked: false, lock: null } }, D)).toBe(null)
     expect(mirrorFrameFor({ ...at(160, -8), anchor: null, anchorFrame: null }, at(5200, 5080), D)).toBe(null)
+  })
+})
+
+describe('F2b (2026-12-01) the shadow budget follows the device memory', () => {
+  const setMem = (v) => Object.defineProperty(navigator, 'deviceMemory', { configurable: true, get: () => v })
+  afterEach(() => { __setShadowBudgetForTests(null); delete navigator.deviceMemory; try { localStorage.removeItem(MAX_SHADOWS_KEY) } catch { /* */ } })
+  it('8 GB holds SHADOWS_8GB, 4 GB SHADOWS_4GB, less or unknown MAX_SHADOWS', () => {
+    for (const [mem, want] of [[8, SHADOWS_8GB], [4, SHADOWS_4GB], [2, MAX_SHADOWS], [undefined, MAX_SHADOWS]]) {
+      __setShadowBudgetForTests(null); setMem(mem)
+      expect(shadowBudget(), `deviceMemory ${mem}`).toBe(want)
+    }
+    expect(SHADOWS_8GB).toBe(9)
+  })
+  it('a board on an 8 GB device gives all nine widgets a shadow, and no tenth', () => {
+    __setShadowBudgetForTests(null); setMem(8)
+    const board = {}
+    for (let i = 0; i < 9; i++) expect(typeof acquireShadow(board, {}), `widget ${i}`).toBe('function')
+    expect(acquireShadow(board, {})).toBe(null)
+  })
+  it('localStorage uct.maxShadows sets it (0 holds none)', () => {
+    __setShadowBudgetForTests(null); setMem(8)
+    localStorage.setItem(MAX_SHADOWS_KEY, '4')
+    expect(shadowBudget()).toBe(4)
+    __setShadowBudgetForTests(null); localStorage.setItem(MAX_SHADOWS_KEY, '0')
+    expect(acquireShadow({}, {})).toBe(null)
   })
 })
