@@ -28440,6 +28440,41 @@
     "MNRO",
     "POR"
    ]
+  },
+  {
+   "id": "cloud/46610170978-1/ACT-score-m9",
+   "at": "2026-12-01T08:50:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NYT",
+    "CCII",
+    "AVTX",
+    "CERT",
+    "PFLT",
+    "CMS",
+    "ABTC",
+    "PBYI",
+    "JKS",
+    "IDA",
+    "SGU",
+    "CRGY",
+    "STRA"
+   ],
+   "reused": [
+    "NYT",
+    "CCII",
+    "AVTX",
+    "CERT",
+    "PFLT",
+    "CMS",
+    "ABTC",
+    "PBYI",
+    "JKS",
+    "IDA",
+    "SGU",
+    "CRGY",
+    "STRA"
+   ]
   }
  ]
 }
