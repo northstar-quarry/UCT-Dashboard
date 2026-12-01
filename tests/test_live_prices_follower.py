@@ -167,3 +167,87 @@ async def test_N1_a_handed_get_with_a_body_does_not_wait_for_the_client(monkeypa
         await asyncio.wait_for(asyncio.gather(lt, ft, return_exceptions=True), 10)
         await wfp.aclose()
         wfp._template_cached.cache_clear()
+
+
+# ── review of #3544, A1: an overlapping alert check is queued, never dropped ────────────────────────────────────
+
+def _wait(pred, s=5.0):
+    end = time.time() + s
+    while time.time() < end and not pred():
+        time.sleep(0.01)
+    return pred()
+
+
+def test_A1_a_price_set_arriving_during_a_check_is_checked_after_it_latest_price_wins(monkeypatch):
+    import threading
+    import api.services.watchlist_alert_service as was
+    gate, seen = threading.Event(), []
+
+    def check(prices, reports=None):
+        seen.append(dict(prices))
+        if len(seen) == 1:
+            gate.wait(5)                                   # the first check is still running ...
+        return []
+    monkeypatch.setattr(was, "check_alerts_against_prices", check)
+    was.run_alert_check({"AAPL": {"price": 100.0}})
+    assert _wait(lambda: len(seen) == 1)
+    was.run_alert_check({"MSFT": {"price": 400.0}})        # ... when these arrive: they used to be dropped
+    was.run_alert_check({"MSFT": {"price": 401.0}, "NVDA": {"price": 150.0}})
+    gate.set()
+    assert _wait(lambda: len(seen) == 2)
+    assert seen == [{"AAPL": 100.0}, {"MSFT": 401.0, "NVDA": 150.0}]
+    assert _wait(lambda: not was._check_lock.locked()) and was._pending_prices == {}
+
+
+def test_A1_a_set_queued_as_the_check_lets_go_is_not_stranded(monkeypatch):
+    """The window between the last drain and the release: a set queued there is checked by re-taking the lock."""
+    import api.services.watchlist_alert_service as was
+    seen = []
+    monkeypatch.setattr(was, "check_alerts_against_prices", lambda prices, reports=None: seen.append(dict(prices)) or [])
+    real_release = was._check_lock.release
+    injected = []
+
+    class Lock:
+        def acquire(self, blocking=True):
+            return was_lock.acquire(blocking)
+
+        def release(self):
+            real_release()
+            if not injected:                               # right after the release, before the re-check
+                injected.append(1)
+                with was._pending_lock:
+                    was._pending_prices["LATE"] = {"price": 1.0}
+
+        def locked(self):
+            return was_lock.locked()
+    was_lock = was._check_lock
+    monkeypatch.setattr(was, "_check_lock", Lock())
+    was.run_alert_check({"FIRST": {"price": 2.0}})
+    assert _wait(lambda: len(seen) == 2)
+    assert seen == [{"FIRST": 2.0}, {"LATE": 1.0}]
+
+
+# ── review of #3544, S1: the shared store is never silent ─────────────────────────────────────────────────────────
+
+def test_S1_the_writer_checkpoints_and_logs_the_wal(store, monkeypatch, caplog):
+    import logging
+    monkeypatch.setitem(shared_quotes._last, "checkpoint", 0.0)
+    monkeypatch.setitem(shared_quotes._last, "wal_log", 0.0)
+    calls = []
+    real = shared_quotes._checkpoint
+    monkeypatch.setattr(shared_quotes, "_checkpoint", lambda c, p, now: calls.append(p) or real(c, p, now))
+    with caplog.at_level(logging.INFO, logger=shared_quotes.__name__):
+        shared_quotes.put_many(ROWS)
+        shared_quotes.put_many(ROWS)                       # inside the minute: no second checkpoint
+    assert len(calls) == 1
+    assert "[shared-quotes] wal=" in caplog.text
+    assert shared_quotes._wal_bytes(shared_quotes.path()) == 0     # TRUNCATE emptied it
+
+
+def test_S1_a_failed_write_is_logged(tmp_path, monkeypatch, caplog):
+    import logging
+    monkeypatch.setenv("SHARED_QUOTES_PATH", str(tmp_path))         # a directory: sqlite cannot open it
+    monkeypatch.setitem(shared_quotes._last, "fail_log", 0.0)
+    with caplog.at_level(logging.WARNING, logger=shared_quotes.__name__):
+        assert shared_quotes.put_many(ROWS) == 0
+    assert "[shared-quotes] write to" in caplog.text

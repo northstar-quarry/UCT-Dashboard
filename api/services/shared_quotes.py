@@ -28,6 +28,14 @@ SHM_DIR = "/dev/shm"
 _PRUNE_EVERY = 200          # every Nth write also drops rows older than _PRUNE_AGE_S
 _PRUNE_AGE_S = 3600
 _writes = 0
+#: (review of #3544, S1) The only writer checkpoints the WAL itself, TRUNCATE, at most this often (readers that hold a
+#: snapshot make it a partial no-op, harmless), and says the -wal size in the log every _WAL_LOG_EVERY_S (and at
+#: once when it is over _WAL_WARN_BYTES), so a growing file in RAM is never silent.
+_CHECKPOINT_EVERY_S = 60.0
+_WAL_LOG_EVERY_S = 600.0
+_WAL_WARN_BYTES = 32 << 20
+_FAIL_LOG_EVERY_S = 60.0
+_last = {"checkpoint": 0.0, "wal_log": 0.0, "fail_log": 0.0}
 _init_lock = threading.Lock()
 _inited: set = set()
 
@@ -68,10 +76,37 @@ def put_many(rows: dict, now: Optional[float] = None) -> int:
             if _writes % _PRUNE_EVERY == 0:
                 c.execute("DELETE FROM quotes WHERE at < ?", (now - _PRUNE_AGE_S,))
             c.commit()
+            if now - _last["checkpoint"] >= _CHECKPOINT_EVERY_S:
+                _last["checkpoint"] = now
+                _checkpoint(c, p, now)
         return len(rows)
     except Exception as e:                                        # noqa: BLE001 - a poll never pays for this
-        _log.debug("shared quotes write failed: %s", e)
+        # ⛔ (review of #3544, S1) Never silent: a full /dev/shm would otherwise just stop followers answering.
+        if now - _last["fail_log"] >= _FAIL_LOG_EVERY_S:
+            _last["fail_log"] = now
+            _log.warning("[shared-quotes] write to %s failed (%s: %s): followers hand these polls to the leader",
+                         p, type(e).__name__, e)
         return 0
+
+
+def _wal_bytes(p: str) -> int:
+    try:
+        return os.path.getsize(p + "-wal")
+    except OSError:
+        return 0
+
+
+def _checkpoint(c, p: str, now: float) -> None:
+    """TRUNCATE checkpoint from the writer; logs the -wal size every _WAL_LOG_EVERY_S, or at once when it is big."""
+    try:
+        busy = c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    except Exception as e:                                        # noqa: BLE001 - blocked or busy: next time
+        busy = ("error", type(e).__name__)
+    size = _wal_bytes(p)
+    if size >= _WAL_WARN_BYTES or now - _last["wal_log"] >= _WAL_LOG_EVERY_S:
+        _last["wal_log"] = now
+        _log.log(logging.WARNING if size >= _WAL_WARN_BYTES else logging.INFO,
+                 "[shared-quotes] wal=%d bytes after checkpoint %s", size, tuple(busy) if busy else None)
 
 
 def get_fresh(tickers: list, max_age_s: float, now: Optional[float] = None) -> Optional[dict]:
