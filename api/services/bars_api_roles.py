@@ -862,6 +862,10 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             if before <= 0:
                 return self._reply(400, {"detail": "bad before"})
             return self._reply(200, {"trimmed": reseal_backfill.trim_changes(before)})
+        if path == "/internal/live-1m/seed":
+            # bars_api_main's route in a FOLLOWER forwards here: the 1m coverage is the LEADER's
+            return self._reply(200, bars_live_store.set_member_seed(payload.get("symbols") or [],
+                                                                     payload.get("source") or "web"))
         if path == "/internal/live-settle/stop":
             # bars_api_main's route in a FOLLOWER forwards here: the settle is the LEADER's (review of #3535, S1)
             return self._reply(200, bars_live_store.settle_stop())

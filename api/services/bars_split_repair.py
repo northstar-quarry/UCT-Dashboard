@@ -167,11 +167,22 @@ def repair_ticker(ticker: str, tf: str = "D", *,
         return summary
 
     # (review of #3411, F2) a caller that PROVED a plan passes it: exactly what was proven is what is written.
-    plan = plan if plan is not None else plan_repair(ticker, tf, splits=splits)
+    proven = plan is not None
+    plan = plan if proven else plan_repair(ticker, tf, splits=splits)
     summary["scanned"] = plan["scanned"]
     summary["boundaries"] = plan["boundaries"]
     summary["changed"] = len(plan["rows"])
     if not plan["rows"] or not apply:
+        return summary
+    # ⛔⛔ ONLY A VENDOR-PROVEN PLAN IS EVER WRITTEN (2026-12-01). A plan computed here from the declared splits alone
+    # (the serve hand-off, the web nightly loop, tools/bars_split_repair_sweep.py) is DETECT-ONLY. Measured on bars-api:
+    # re-planning over an already-repaired series found another split-sized step in the window and wrote again, so a
+    # factor COMPOUNDED (NVDA M 2008-01 x1.5 twice: 0.0095 -> 0.0063 -> 0.0042; AUOTY M 0.8 twice, 88 ms apart; HPE M
+    # 21.48 -> 12.4843 -> 9.6853). The writer is `split_repair_sweep.run`/`start`, which proves every row against the
+    # vendor (and, with digests, writes only an approved plan) and hands that plan here. Rail:
+    # tests/test_split_repair_proven_only.py.
+    if not proven:
+        summary["skipped"] = "unproven-plan"
         return summary
 
     from api.services import bars_sqlite

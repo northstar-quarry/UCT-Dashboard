@@ -187,6 +187,7 @@ _recent1_meta = {"n": 0, "newest": None}
 _m1_ver: dict[str, int] = {}
 _urgent1: list[str] = []        # tickers a member read found uncovered
 _recover1: list[str] = []       # tickers covered in an earlier epoch
+_seed1: list[str] = []          # (2026-12-01) the epoch's PRE-COVER seed, below both (see `build_seed1`)
 _queued1: set[str] = set()
 _repairing1: set[str] = set()
 _retry1_after: dict[str, float] = {}
@@ -1298,6 +1299,8 @@ def _repair1_inner(sym: str, epoch) -> bool:
         if _state["epoch_ms"] != epoch:
             return False
         _covered1.add(sym)
+        _cov_hist[sym] = int(datetime.now(_ET).strftime("%Y%m%d"))   # the seed's "covered recently"
+        _seed1_meta["hist_dirty"] = True
         # A stream minute that landed between the overlay above and this line was not
         # written by its push (the ticker was not covered yet): write it now.
         stale = _m1_ver.get(sym, 0) != ver
@@ -1310,14 +1313,30 @@ def _repair1_inner(sym: str, epoch) -> bool:
     return True
 
 
-def _next1() -> Optional[str]:
-    """The next 1m repair: a ticker a member is waiting on first, then the re-covers."""
+_SEED_WAIT = "\0seed-wait"
+
+
+def _next1():
+    """The next 1m repair: a ticker a member is waiting on first, then the re-covers, then the epoch's seed, paced at
+    SEED1_RATE_PER_MIN (`_SEED_WAIT` when only seed work is left and its next turn has not come)."""
     with _lock:
         while _urgent1 or _recover1:
             sym = (_urgent1 or _recover1).pop(0)
             _queued1.discard(sym)
             if sym in _covered1:
                 continue
+            _repairing1.add(sym)
+            return sym
+        while _seed1:
+            now = _now_mono()
+            if now < _seed1_meta["next_at"]:
+                return _SEED_WAIT
+            sym = _seed1.pop(0)
+            _queued1.discard(sym)
+            if sym in _covered1 or sym in _repairing1:
+                continue
+            _seed1_meta["next_at"] = now + 60.0 / max(1.0, SEED1_RATE_PER_MIN)
+            _seed1_meta["taken"] += 1
             _repairing1.add(sym)
             return sym
     return None
@@ -1339,6 +1358,9 @@ def _m1_pass() -> int:
             sym = _next1()
             if sym is None:
                 return
+            if sym is _SEED_WAIT:
+                time.sleep(0.25)              # a member's urgent read is taken on the next turn, never behind a seed
+                continue
             ok = False
             try:
                 ok = _repair1_one(sym, epoch)
@@ -1373,6 +1395,183 @@ def _m1_loop() -> None:
                 _m1_pass()
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] 1m repair loop error: %s", e)
+
+
+# ── THE EPOCH PRE-COVER SEED (2026-12-01) ─────────────────────────────────────
+# ⛔ "Slow on spots not looked at for a while" (owner): a 1m chart of an UNCOVERED ticker paid the provider read-through
+# on the member's own request (1.2-2 s, measured 11-16), because 1m is covered only after a member's read asked for it,
+# and every new socket epoch uncovers everything. At each epoch start (and when the member list changes) the leader now
+# queues a SEED, in member relevance order, below member-urgent repairs and the re-covers, paced at SEED1_RATE_PER_MIN
+# inside the vendor budget (one 1m read per ticker):
+#   1. the member list pushed to `POST /internal/live-1m/seed` (watchlists, tags, boards, scan results: the web tier
+#      holds them), in the pushed order;
+#   2. this tier's hot set (the tickers members' reads asked for, newest first: `bars_boot_warm.hot_tickers`);
+#   3. tickers 1m-covered in the last SEED1_RECENT_SESSIONS sessions (`live_1m_cov_hist.json`), newest first;
+#   4. the top SEED1_TOP_VOLUME by the newest stored session's daily volume.
+# At most SEED1_MAX. `status()["m1"]["seed"]` reports it, with the share of the member list covered 10 min after the
+# epoch began. Kill switch: BARS_LIVE_1M_SEED=0.
+SEED1_ENABLED = os.environ.get("BARS_LIVE_1M_SEED", "1").strip() != "0"
+SEED1_MAX = int(os.environ.get("BARS_LIVE_1M_SEED_MAX", "1500"))
+SEED1_TOP_VOLUME = int(os.environ.get("BARS_LIVE_1M_SEED_TOP_VOLUME", "300"))
+SEED1_RECENT_SESSIONS = int(os.environ.get("BARS_LIVE_1M_SEED_RECENT_SESSIONS", "5"))
+SEED1_RATE_PER_MIN = float(os.environ.get("BARS_LIVE_1M_SEED_RATE_PER_MIN", "90"))
+SEED1_MEASURE_S = 600.0
+_cov_hist: dict = {}
+_seed1_meta: dict = {"epoch": None, "built_at": None, "size": 0, "by_source": {}, "members": [], "next_at": 0.0,
+                     "taken": 0, "members_covered_10m": None, "hist_dirty": False, "hist_loaded": False}
+
+
+def _seed_file(name: str) -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), name)
+
+
+def _json_load(name: str, default):
+    try:
+        with open(_seed_file(name), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def _json_save(name: str, obj) -> None:
+    p = _seed_file(name)
+    try:
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(obj, f)
+        os.replace(p + ".tmp", p)
+    except OSError as e:
+        _log.warning("[bars-live] 1m seed: %s not saved: %s", name, e)
+
+
+def _clean_syms(xs) -> list:
+    out, seen = [], set()
+    for x in xs or ():
+        s = str(x or "").strip().upper()
+        if s and len(s) <= 12 and s not in seen and all(ch.isalnum() or ch in ".-/" for ch in s):
+            seen.add(s)
+            out.append(s)
+    return out
+
+
+def set_member_seed(symbols, source: str = "web") -> dict:
+    """The member list (watchlists, tags, boards, scan results), most relevant first: kept on disk and queued now."""
+    syms = _clean_syms(symbols)[:SEED1_MAX]
+    _json_save("live_1m_seed_members.json", {"symbols": syms, "source": str(source)[:40], "at": time.time()})
+    with _lock:
+        n = _enqueue_seed_locked(syms, front=True)
+    if n:
+        _m1_wakeup.set()
+    return {"members": len(syms), "queued": n}
+
+
+def _top_volume(n: int) -> list:
+    from api.services import bars_sqlite
+    try:
+        c = bars_sqlite._conn()
+        row = c.execute("SELECT max(ts) FROM ohlcv WHERE ticker='SPY' AND tf='D'").fetchone()
+        if not row or not row[0]:
+            return []
+        return [r[0] for r in c.execute("SELECT ticker FROM ohlcv WHERE tf='D' AND ts=? ORDER BY v DESC LIMIT ?",
+                                        (int(row[0]), int(n))).fetchall()]
+    except Exception as e:  # noqa: BLE001 - a seed source that cannot be read is skipped, never fatal
+        _log.debug("[bars-live] 1m seed: top volume unreadable: %s", e)
+        return []
+
+
+def _recent_covered(sessions: int, today: int) -> list:
+    if not _seed1_meta["hist_loaded"]:
+        _cov_hist.update({str(k): int(v) for k, v in (_json_load("live_1m_cov_hist.json", {}) or {}).items()})
+        _seed1_meta["hist_loaded"] = True
+    from api.services import bars_fetch
+    d, left, floor = datetime.strptime(str(today), "%Y%m%d"), sessions, today
+    for _ in range(14):
+        if left <= 0:
+            break
+        d -= timedelta(days=1)
+        if bars_fetch._is_trading_day_ymd(d):
+            floor = int(d.strftime("%Y%m%d"))
+            left -= 1
+    return [s for s, y in sorted(_cov_hist.items(), key=lambda kv: -kv[1]) if y >= floor]
+
+
+def build_seed1(now: Optional[datetime] = None) -> list:
+    """The seed in relevance order with each source's count (`_seed1_meta["by_source"]`)."""
+    cur = (now or datetime.now(_ET)).astimezone(_ET)
+    members = _clean_syms((_json_load("live_1m_seed_members.json", {}) or {}).get("symbols"))
+    try:
+        from api.services import bars_boot_warm
+        hot = _clean_syms(bars_boot_warm.hot_tickers(500)[0])
+    except Exception:  # noqa: BLE001
+        hot = []
+    recent = _clean_syms(_recent_covered(SEED1_RECENT_SESSIONS, int(cur.strftime("%Y%m%d"))))
+    top = _clean_syms(_top_volume(SEED1_TOP_VOLUME))
+    out, seen, by = [], set(), {}
+    for name, xs in (("members", members), ("hot", hot), ("recent", recent), ("top_volume", top)):
+        k = 0
+        for s in xs:
+            if s not in seen and len(out) < SEED1_MAX:
+                seen.add(s)
+                out.append(s)
+                k += 1
+        by[name] = k
+    _seed1_meta.update(by_source=by, members=members)
+    return out
+
+
+def _enqueue_seed_locked(syms, front: bool = False) -> int:
+    new = [s for s in syms if s not in _covered1 and s not in _queued1 and s not in _repairing1]
+    for s in new:
+        _queued1.add(s)
+    if front:
+        _seed1[:0] = new
+    else:
+        _seed1.extend(new)
+    return len(new)
+
+
+def seed1_step(now: Optional[datetime] = None) -> Optional[dict]:
+    """One look (the seed loop calls it every 20 s): a new epoch gets a new seed; 10 min after it, the share of the member
+    list covered is recorded; the covered history is saved when it changed."""
+    if not (SEED1_ENABLED and enabled1()):
+        return None
+    out = None
+    with _lock:
+        epoch = _state["epoch_ms"]
+    if epoch is not None and stream_alive() and m1_alive() and epoch != _seed1_meta["epoch"]:
+        seed = build_seed1(now)
+        with _lock:
+            for s in _seed1:                  # the old epoch's seed is gone with its coverage
+                _queued1.discard(s)
+            _seed1.clear()
+            n = _enqueue_seed_locked(seed)
+            _seed1_meta.update(epoch=epoch, built_at=time.time(), size=len(seed), queued=n,
+                               members_covered_10m=None, taken=0)
+        if n:
+            _m1_wakeup.set()
+        _log.info("[bars-live] 1m seed for epoch %s: %d tickers (%s), %d queued", epoch, len(seed),
+                  _seed1_meta["by_source"], n)
+        out = {"seeded": len(seed), "queued": n}
+    b = _seed1_meta["built_at"]
+    if b is not None and _seed1_meta["members_covered_10m"] is None and time.time() - b >= SEED1_MEASURE_S:
+        m = _seed1_meta["members"] or []
+        with _lock:
+            cov = sum(1 for s in m if s in _covered1)
+        _seed1_meta["members_covered_10m"] = round(cov / len(m), 4) if m else None
+    if _seed1_meta["hist_dirty"]:
+        _seed1_meta["hist_dirty"] = False
+        with _lock:
+            snap = dict(_cov_hist)
+        _json_save("live_1m_cov_hist.json", snap)
+    return out
+
+
+def _seed1_loop() -> None:
+    while True:
+        time.sleep(20)
+        try:
+            seed1_step()
+        except Exception as e:  # noqa: BLE001
+            _log.warning("[bars-live] 1m seed loop error: %s", e)
 
 
 # ── daily (whole-market snapshot) ─────────────────────────────────────────────
@@ -1663,12 +1862,13 @@ def _progress_clear(upto_ymd: int) -> None:
     d = os.environ.get("DATA_DIR", "/data")
     try:
         for name in os.listdir(d):
-            if name.startswith("live_settle_progress_") and name.endswith(".txt"):
-                try:
-                    if int(name[len("live_settle_progress_"):-4]) <= int(upto_ymd):
-                        os.remove(os.path.join(d, name))
-                except (ValueError, OSError):
-                    continue
+            for pre, suf in (("live_settle_progress_", ".txt"), ("live_settle_resume_", ".json")):
+                if name.startswith(pre) and name.endswith(suf):
+                    try:
+                        if int(name[len(pre):-len(suf)]) <= int(upto_ymd):
+                            os.remove(os.path.join(d, name))     # (and the day's auto-resume state: it is settled)
+                    except (ValueError, OSError):
+                        continue
     except OSError:
         pass
 
@@ -2349,6 +2549,122 @@ def spike_backfill_step(now: Optional[datetime] = None) -> Optional[dict]:
     return counts
 
 
+# ⭐ AUTO-RESUME A CUT PASS (2026-12-01): 11-30's settle was cut by three deploys (07:14, 07:35, 07:57Z) and each time a
+#    human re-POSTed the run route to resume it. A progress file for a PAST trading day means a pass for that day began
+#    and never finished (the file is removed once the day is settled), so the loop resumes it itself, through
+#    `settle_run_day`: every one of its refusals holds (the session window, a pass already running, the settle off).
+#    Oldest day first. TODAY's file is the loop's own `_settle_due` business.
+#  ⛔ BOUNDED, ACROSS RESTARTS (review of #3568, R1): each day's attempts live in `live_settle_resume_<ymd>.json` beside
+#    the progress file (temp + os.replace), with the progress file's size at the last attempt. An attempt COUNTS only when
+#    the progress file did not grow since the one before (a deploy that cuts a pass that is making progress costs
+#    nothing); after RESUME_MAX_ATTEMPTS such attempts the day is left alone and the log says loudly it needs a human.
+#    At most one attempt per RESUME_RETRY_S. (N1) a day the run route refuses for good ("not a trading day", "bad day")
+#    is marked dead and never retried. (N2) no resume STARTS inside RESUME_TODAY_GUARD_S before today's settle is due:
+#    today keeps priority.
+RESUME_RETRY_S = float(os.environ.get("BARS_LIVE_SETTLE_RESUME_RETRY_S", "1800"))
+RESUME_MAX_ATTEMPTS = int(os.environ.get("BARS_LIVE_SETTLE_RESUME_MAX", "6"))
+RESUME_TODAY_GUARD_S = float(os.environ.get("BARS_LIVE_SETTLE_RESUME_TODAY_GUARD_S", str(3 * 3600)))
+_RESUME_DEAD = ("not a trading day", "bad day")
+_resume_warned: set = set()
+
+
+def _pending_progress_days() -> list:
+    """The ymds of the progress files in DATA_DIR, oldest first."""
+    d = os.environ.get("DATA_DIR", "/data")
+    out = []
+    try:
+        for name in os.listdir(d):
+            if name.startswith("live_settle_progress_") and name.endswith(".txt"):
+                try:
+                    out.append(int(name[len("live_settle_progress_"):-4]))
+                except ValueError:
+                    continue
+    except OSError:
+        return []
+    return sorted(out)
+
+
+def _resume_path(ymd: int) -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), f"live_settle_resume_{int(ymd)}.json")
+
+
+def _resume_load(ymd: int) -> dict:
+    try:
+        with open(_resume_path(ymd), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _resume_save(ymd: int, state: dict) -> None:
+    p = _resume_path(ymd)
+    try:
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(state, f)
+        os.replace(p + ".tmp", p)
+    except OSError as e:  # the bound then holds for this process only (the in-memory copy below)
+        _log.warning("[bars-live] settle resume state %s not saved: %s", ymd, e)
+
+
+def _progress_size(ymd: int) -> int:
+    return len(_progress_load(ymd))
+
+
+def _today_has_priority(cur: datetime) -> bool:
+    """(N2) Inside RESUME_TODAY_GUARD_S before today's settle is due, or due and not yet settled."""
+    from api.services import bars_fetch
+    if not bars_fetch._is_trading_day_ymd(cur):
+        return False
+    ymd = int(cur.strftime("%Y%m%d"))
+    due = bars_fetch._ext_close_minutes(ymd) + SETTLE_AFTER_CLOSE_MIN
+    m = cur.hour * 60 + cur.minute
+    if m >= due:
+        return _settle.get("done_ymd") != ymd
+    return (due - m) * 60 <= RESUME_TODAY_GUARD_S
+
+
+def resume_cut_pass(now: Optional[datetime] = None) -> Optional[dict]:
+    """Resume the oldest past day whose pass was cut (its progress file remains). None when there is nothing to do;
+    else the run route's answer {"code", ...}."""
+    cur = (now or datetime.now(_ET)).astimezone(_ET)
+    today = int(cur.strftime("%Y%m%d"))
+    done = int(_settle.get("done_ymd") or 0)
+    for ymd in _pending_progress_days():
+        if ymd >= today or ymd == done:
+            continue
+        st = _resume_load(ymd)
+        if st.get("dead"):
+            continue
+        if int(st.get("attempts") or 0) >= RESUME_MAX_ATTEMPTS:
+            if ymd not in _resume_warned:
+                _resume_warned.add(ymd)
+                _log.error("[bars-live] settle %s NEEDS A HUMAN: %d resumes made no progress (progress %s series); "
+                           "POST /internal/live-settle/run?day=... after a look", ymd, st.get("attempts"),
+                           st.get("last_size"))
+            continue
+        if st.get("last_at") is not None and time.time() - float(st["last_at"]) < RESUME_RETRY_S:
+            continue
+        if _today_has_priority(cur):
+            return None                       # (N2) today first: no resume starts now
+        s = str(ymd)
+        code, body = settle_run_day(f"{s[:4]}-{s[4:6]}-{s[6:]}", now=cur)
+        if code == 202:
+            size = _progress_size(ymd)
+            stalled = st.get("last_size") is not None and size <= int(st["last_size"])
+            st.update(attempts=int(st.get("attempts") or 0) + (1 if stalled else 0), last_size=size, last_at=time.time())
+            _resume_save(ymd, st)
+            _log.warning("[bars-live] settle %s: a cut pass resumed on its own (%d series already settled; "
+                         "%d stalled attempts)", ymd, size, st["attempts"])
+        elif body.get("refused") in _RESUME_DEAD:
+            st.update(dead=True, why=body.get("refused"), last_at=time.time())
+            _resume_save(ymd, st)
+            _log.warning("[bars-live] settle %s: progress file for a day the run refuses for good (%s): not retried",
+                         ymd, body.get("refused"))
+        return {"code": code, **body}
+    return None
+
+
 def _settle_loop() -> None:
     while True:
         time.sleep(60)
@@ -2356,6 +2672,8 @@ def _settle_loop() -> None:
             now = datetime.now(_ET)
             if _settle_due(now):
                 settle_pass()
+            elif not _settle.get("running") and resume_cut_pass(now) is not None:
+                pass                                  # a cut past-day pass was (re)started, or is waiting its turn
             elif _halfday_backfill_due(now):
                 if halfday_backfill_step(now) is None:
                     spike_backfill_step(now)
@@ -2376,6 +2694,7 @@ def start() -> None:
     threading.Thread(target=_cpu_pin.bg(_backfill_loop), daemon=True, name="bars-live-backfill").start()
     if enabled1():
         threading.Thread(target=_cpu_pin.bg(_m1_loop), daemon=True, name="bars-live-1m").start()
+        threading.Thread(target=_cpu_pin.bg(_seed1_loop), daemon=True, name="bars-live-1m-seed").start()
     try:
         _load_settle_marker()
     except Exception as e:  # noqa: BLE001
@@ -2402,7 +2721,9 @@ def status() -> dict:
             m1 = {k: v for k, v in _s1.items() if k != "m1_last_push_mono"}
             m1.update(covered1=len(_covered1), gap1_pending=len(_gap1_from),
                       recent1_entries=_recent1_meta["n"], recent1_minutes=len(_recent1),
-                      urgent1=len(_urgent1), recover1=len(_recover1),
+                      urgent1=len(_urgent1), recover1=len(_recover1), seed1=len(_seed1),
+                      seed={k: v for k, v in _seed1_meta.items() if k not in ("members", "next_at", "hist_dirty",
+                                                                             "hist_loaded")},
                       repairing1=len(_repairing1), m1_alive=m1_alive())
             s["m1"] = m1
     s["enabled"] = enabled()
@@ -2445,9 +2766,11 @@ def _reset_for_tests() -> None:
         for k in _s1:
             _s1[k] = None if k in ("m1_last_push_mono", "m1_watermark_ms") else 0
         for coll in (_covered1, _history1_complete, _gap1_from, _recent1, _m1_ver, _urgent1,
-                     _recover1, _queued1, _repairing1, _retry1_after, _eth_minute):
+                     _recover1, _seed1, _cov_hist, _queued1, _repairing1, _retry1_after, _eth_minute):
             coll.clear()
         _recent1_meta.update(n=0, newest=None)
+        _seed1_meta.update(epoch=None, built_at=None, size=0, by_source={}, members=[], next_at=0.0, taken=0,
+                           members_covered_10m=None, hist_dirty=False, hist_loaded=False)
         for own in _own_last.values():
             own.clear()
         _late.update(rows=0, refused_tickers=0, unnamed_batches=0)

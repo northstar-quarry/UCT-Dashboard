@@ -46,6 +46,8 @@ def test_quarantine_is_the_exact_pinned_set():
         "api/services/trade_conditions.py",
         "api/services/watchlist_prebuilt_refresh.py",
         "api/ticker_types.py",
+        "api/services/options_universe_log.py",
+        "api/services/ticker_logos.py",
     }
     for path, why in census_mod.QUARANTINE.items():
         assert why.strip(), f"QUARANTINE entry {path!r} has no reason recorded"

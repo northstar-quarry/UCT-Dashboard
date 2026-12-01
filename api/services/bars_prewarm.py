@@ -869,7 +869,8 @@ def run_prewarmer_forever():
                     if sym: tickers.add(sym.upper())
     except Exception:
         pass
-    tickers.update(_collect_watchlist_and_tag_tickers())
+    _members = _collect_watchlist_and_tag_tickers()
+    tickers.update(_members)
     # Snapshot the ACTIVE set (what users actually navigate from: priority
     # + wire/UCT20/candidates/earnings + watchlists + tags) BEFORE the
     # cap_universe bulk-add. Heavy intraday warming is scoped to this set
@@ -877,6 +878,12 @@ def run_prewarmer_forever():
     # cap_universe long tail still gets light Daily/Weekly/Monthly + the
     # on-demand-correct Part-1 path — just not proactive 5-TF intraday.
     _active = set(tickers)
+    try:
+        # the members' own lists first, then the rest of the active set: bars-api's 1m epoch pre-cover seed
+        from api.services import bars_m1_seed_push
+        bars_m1_seed_push.maybe_push(sorted(_members), sorted(_active - set(_members)))
+    except Exception:  # noqa: BLE001 - never a prewarm failure
+        pass
     try:
         cap_path = os.path.join(os.path.dirname(__file__), "..", "data", "cap_universe.json")
         if os.path.exists(cap_path):

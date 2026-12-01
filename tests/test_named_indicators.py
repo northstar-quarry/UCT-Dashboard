@@ -217,7 +217,10 @@ def test_what_the_library_claims_about_tradingview_is_what_was_graded():
     # (2026-11-30) the Schaff Trend Cycle: not a TradingView built-in, no capture; it claims nothing about TradingView
     assert grade["schaff_trend_cycle"] is None and "TradingView" not in ni.member_sentence(
         ENTRIES["schaff_trend_cycle"], ni.defaults(ENTRIES["schaff_trend_cycle"]))
-    assert sum(1 for g in grade.values() if g is None) == 8 and len(grade) == 39 + len(BUILTIN4)
+    # (2026-12-01) Tillson T3 and the ATR Trailing Stop: not TradingView built-ins, no capture; they claim nothing about it
+    for none in ("tillson_t3", "atr_trailing_stop"):
+        assert grade[none] is None and "TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none]))
+    assert sum(1 for g in grade.values() if g is None) == 10 and len(grade) == 41 + len(BUILTIN4)
     assert not ni.tiers(ENTRIES["mcginley_dynamic"])[2] and "TradingView" not in ni.member_sentence(ENTRIES["mcginley_dynamic"], {})
     assert ni.tiers(ENTRIES["connors_rsi"])[2] and ni.tiers(ENTRIES["vortex_indicator"])[2]
 
@@ -639,6 +642,7 @@ def test_a_parameters_range_is_its_validity_range_and_nothing_tighter():
     # gamma whose filter settles within the bars a chart formula may reach)
     assert floats == {("squeeze_momentum", "bb_mult"): (0.001, 50), ("squeeze_momentum", "kc_mult"): (0.001, 1000),
                       ("chandelier_exit", "multiplier"): (0.001, 1000),
+                      ("atr_trailing_stop", "multiplier"): (0.001, 1000), ("tillson_t3", "vfactor"): (0.01, 1),
                       ("laguerre_filter", "gamma"): (0.01, 0.95), ("laguerre_rsi", "gamma"): (0.01, 0.95)}
     # so a long length is still the checked indicator (it was refused over 400)
     kama = ENTRIES["kaufman_adaptive_moving_average"]

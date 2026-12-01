@@ -188,9 +188,11 @@ def test_what_a_browser_can_add_is_bounded_and_needs_the_word(conv):
     assert conv.can_add_built_ins(OFFERS, ["", "y" * (conv.BUILT_IN_ID_MAX + 1), "ok"]) == frozenset({"ok"})
 
 
-def test_only_a_built_in_name_is_ever_offered(conv, clean_env, model):
+def test_only_a_built_in_name_is_ever_offered(conv, clean_env, model, monkeypatch):
     """A held name that is NOT a built-in, a checked name and an ordinary request carry no offer,
     whatever the browser says it can add."""
+    # (2026-12-01) TTM Squeeze is read as the checked Squeeze Momentum now (`checked_as`); without it, a plain held name
+    monkeypatch.delitem(ni.entry("ttm_squeeze"), "checked_as", raising=False)
     model([])
     r = ask(conv, "Add the TTM Squeeze", accepts=OFFERS, addable=["rsRating", "rsPhases", "ttm_squeeze"])
     assert r["ok"] is False and r["gate"] == conv.NAMED_UNCHECKED_GATE and "offer" not in r

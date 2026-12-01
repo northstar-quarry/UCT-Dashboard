@@ -204,8 +204,10 @@ export function barsUrl(key, { bars, since = null, to = null, session = 'rth' } 
 /** ⭐ (2026-11-29) THE HISTORY URL'S REVISION: a sealed answer is `immutable` for a year under its URL, so a serve-time
  *  rule that changes old rows (`api/services/bars_fillers.py`: no-trade days dropped) reaches no browser or edge copy
  *  until the URL changes. Raise it with such a rule, in BOTH builders (`api/services/history_prewarm.py::URL_REV`;
- *  `tests/test_history_url_rev_parity.py` holds them equal). The server ignores the parameter. */
-export const HISTORY_URL_REV = '2'
+ *  `tests/test_history_url_rev_parity.py` holds them equal). The server ignores the parameter.
+ *  '3' (2026-12-01): the worker served the STORED rows of rebuilt tickers as immutable until it loaded the rebuilt
+ *  history (`api/services/bars_rebuild.py::WORKER_FIX_EPOCH`). */
+export const HISTORY_URL_REV = '3'
 export function barsHistoryUrl(sym, tf, sealedDate = '') {
   return `/api/bars-history/${encodeURIComponent(sym)}?tf=${tf}&bars=${fullBarsFor(tf)}${sealedDate ? `&d=${sealedDate}` : ''}&r=${HISTORY_URL_REV}`
 }
@@ -259,6 +261,26 @@ export const DEEPEN_IDLE_TIMEOUT_MS = 1000
  *  answer's older window) is owed: it runs the moment a subscriber is shown (the flip), or, while none is, once the page
  *  has been quiet this long and then idle, as ONE older window (the byte cap), never the lake's whole depth. */
 export const HIDDEN_DEPTH_QUIET_MS = 1500
+/** ⭐⭐ (2026-12-01, the 9-chart board: after every arrow press ~950 ms of the main thread went to long frames, 11 ms idle,
+ *  much of it each chart's DEPTH landing for the row it had just switched to: the subscribe's lake join and the first
+ *  answer's older window, a reduce and a full re-derivation per chart. The member's next press waited behind them, and no
+ *  idle time was left to prepare the next row.) A SHOWN key's depth (the lake's whole-depth join, the older window) waits
+ *  until the page has been free of presses (a key, a pointer press, a typed character) this long, and then for idle time:
+ *  a member scanning a list never pays it on the way, one who stops gets it a second later. What paints is unchanged: a
+ *  key with no rows still waits on the lake (`awaited`), the first answer lands at once, and a scroll toward the left edge
+ *  asks its own older window (scrollBack) as before. */
+export const SHOWN_DEPTH_QUIET_MS = 1000
+let _lastPress = -Infinity
+let _pressClock = false
+function _ensurePressClock() {
+  if (_pressClock || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
+  _pressClock = true
+  const note = () => { _lastPress = Date.now() }
+  const o = { capture: true, passive: true }
+  for (const t of ['keydown', 'pointerdown', 'input']) window.addEventListener(t, note, o)
+}
+/** The last key, pointer press or text input on the page (ms): the shown depth's quiet clock. */
+export function lastPagePress() { _ensurePressClock(); return _lastPress }
 /** ⭐ (2026-12-01, the 1W press: W/M bars-history reads (bars=4000, 0.3-1.5 s each) for 8 other watchlist names started in
  *  the first second, beside the pressed symbol's own) A LIST'S DEEP READ (deepPrime at `grid` / `background`) WAITS while
  *  a SHOWN chart's first answer is out, at most this long. */
@@ -317,6 +339,8 @@ export function createNetwork({
   idle = idleLand,
   // () => ms of the last text input / pointer press (the typed join's quiet gate; tests pass their own)
   lastInput = lastTypedInput,
+  // () => ms of the last key / pointer press / text input (the shown depth's quiet gate; tests pass their own)
+  lastPress = lastPagePress,
   // (key) => true when the entry already starts at its symbol's first served bar (index.js: persist.deviceWhole, the
   // full-depth daily device copy, zero-network PR 3.2): its deep history join is never due
   wholeHistory = null,
@@ -333,6 +357,7 @@ export function createNetwork({
   const lakeTyped = new Map()
   // the quiet clock listens from the store's creation (a keystroke before the first typed load must count)
   if (lastInput === lastTypedInput) _ensureTypedClock()
+  if (lastPress === lastPagePress) _ensurePressClock()
   /** key -> was its last tail request a `since=` delta (bounded, oldest out): `askedDelta` */
   const lastDelta = new Map()
   // key -> bars its entry held when its lake load finished on this page (whatever it added). A copy
@@ -463,13 +488,7 @@ export function createNetwork({
     if (history && r.refs > 0 && _lakeCarries(r)) {
       const s = registry.getSnapshot(r.key)
       if (s.bars.length && _hiddenOnly(r)) _owe(r, 'depth')
-      else if (s.bars.length) {
-        const window = () => api.scrollBack(r.key, { priority: 'background' }).catch(() => {})
-        if (lakeSettled.has(r.key) && api.lakePending(r.key)) {   // a load left it deeper than it is now
-          Promise.resolve().then(() => api.lakeSeed(r.key)).catch(() => false)
-            .then((joined) => { if (!joined) return window() })
-        } else window()
-      }
+      else if (s.bars.length) _deferShown(r, 'depth')   // (SHOWN_DEPTH_QUIET_MS) once presses are quiet
     }
     for (const cb of [...(answerSubs.get(r.key) || [])]) { try { cb() } catch { /* ignore */ } }
     _tellFirstAnswer()
@@ -1706,13 +1725,47 @@ export function createNetwork({
     r.owed = null
     if (r.quietDepth) { try { r.quietDepth() } catch { /* gone */ } r.quietDepth = null }
     if (owed.has('prime') && history?.prime && _lakeCarries(r)) { try { history.prime(r.key) } catch { /* a warm only */ } }
-    if (owed.has('lake')) { try { api.lakeSeed(r.key).catch(() => false) } catch { /* a join only */ } }
-    if (owed.has('depth') && history && _lakeCarries(r) && registry.getSnapshot(r.key).bars.length) {
+    // (SHOWN_DEPTH_QUIET_MS) the flip's show is a press: the depth waits until presses are quiet, as a shown key's does
+    if (owed.has('lake')) _deferShown(r, 'lake')
+    if (owed.has('depth')) _deferShown(r, 'depth')
+  }
+  // ── (SHOWN_DEPTH_QUIET_MS) a shown key's depth, once the page has been free of presses that long, then in idle time ──
+  function _payShown(r, what) {
+    if (what.has('lake')) { try { api.lakeSeed(r.key).catch(() => false) } catch { /* a join only */ } }
+    if (what.has('depth') && history && _lakeCarries(r) && registry.getSnapshot(r.key).bars.length) {
       const window = () => api.scrollBack(r.key, { priority: 'background' }).catch(() => {})
-      if (lakeSettled.has(r.key) && api.lakePending(r.key)) {
+      if (lakeSettled.has(r.key) && api.lakePending(r.key)) {   // a load left it deeper than it is now
         Promise.resolve().then(() => api.lakeSeed(r.key)).catch(() => false).then((joined) => { if (!joined) return window() })
       } else window()
     }
+  }
+  function _deferShown(r, what) {
+    if (!r.shownOwed) r.shownOwed = new Set()
+    r.shownOwed.add(what)
+    if (r.shownDepth) return
+    let h = null
+    let cancelIdle = null
+    const quietSince = () => Math.max(lastPress(), lastInput())
+    const go = () => {
+      h = null
+      if (keys.get(r.key) !== r || !(r.refs > 0) || !r.shownOwed?.size) { r.shownDepth = null; r.shownOwed = null; return }
+      // every subscriber went hidden meanwhile: the depth is owed the hidden way (paid on the next show)
+      if (_hiddenOnly(r)) { const w = r.shownOwed; r.shownOwed = null; r.shownDepth = null; for (const x of w) _owe(r, x); return }
+      const quietFor = now() - quietSince()
+      if (quietFor < SHOWN_DEPTH_QUIET_MS) { h = setTimer(go, SHOWN_DEPTH_QUIET_MS - quietFor); return }
+      cancelIdle = idle(() => {
+        cancelIdle = null
+        // a press came while idle time was awaited: wait for quiet again
+        if (now() - quietSince() < SHOWN_DEPTH_QUIET_MS) { go(); return }
+        const w = r.shownOwed
+        r.shownOwed = null
+        r.shownDepth = null
+        if (keys.get(r.key) !== r || !(r.refs > 0) || !w) return
+        _payShown(r, w)
+      })
+    }
+    r.shownDepth = () => { if (h != null) clearTimer(h); h = null; if (cancelIdle) cancelIdle(); cancelIdle = null; r.shownDepth = null; r.shownOwed = null }
+    go()
   }
   // while no subscriber is shown: once the page has been quiet HIDDEN_DEPTH_QUIET_MS and then idle, ONE older window
   function _scheduleQuietDepth(r) {
@@ -1791,6 +1844,7 @@ export function createNetwork({
       if (--r.refs > 0) return
       if (r.quietDepth) { try { r.quietDepth() } catch { /* gone */ } r.quietDepth = null }
       r.owed = null
+      if (r.shownDepth) { try { r.shownDepth() } catch { /* gone */ } }
       if (r.timer != null) { clearTimer(r.timer); r.timer = null }
       if (r.inflight) { r.inflight.ac?.abort(); r.inflight = null }
       if (r.side) { r.side.ac?.abort(); r.side = null }
@@ -1864,6 +1918,9 @@ export function createNetwork({
     lakeSeedOnSubscribe(key, opts = {}) {
       const r = keys.get(key)
       if (r && _hiddenOnly(r)) { _owe(r, 'lake'); return Promise.resolve(false) }
+      // (SHOWN_DEPTH_QUIET_MS) a shown key that already paints rows only DEEPENS here: once presses are quiet. A key with
+      // no rows (`awaited`: its paint waits on the lake) loads now, as before
+      if (r && r.refs > 0 && !opts.awaited && registry.peek(key)?.bars?.length) { _deferShown(r, 'lake'); return Promise.resolve(false) }
       return api.lakeSeed(key, opts)
     },
     lakeSeed(key, { awaited = false, signal = null } = {}) {

@@ -429,11 +429,18 @@ def test_the_door_reads_at_least_one_drawing_request_as_a_built_ins_name(conv):
 
 
 def _held_by_kind():
-    """The names UCT holds back, by what the door does with them: refused by name, or written as a script."""
-    held = ni.held_names()
+    """The names UCT holds back, by what the door does with them: refused by name, or written as a script.
+    (2026-12-01) A held name UCT READS AS one of its checked formulas (``checked_as``: TTM Squeeze, the Squeeze Momentum
+    Indicator) is refused by nothing: it is in neither list (``_read_as_checked``)."""
+    held = [e for e in ni.held_names() if ni.checked_as(e) is None]
     plain = [e for e in held if ni.built_in(e) is None and not ni.needs_script(e)]
     scripted = [e for e in held if ni.needs_script(e)]
     return plain, scripted
+
+
+def _read_as_checked():
+    """The held names built as a checked library formula (``checked_as``)."""
+    return [e for e in ni.held_names() if ni.checked_as(e) is not None]
 
 
 def test_a_drawing_word_does_not_take_a_held_name_past_its_refusal(conv, clean_env, model, monkeypatch):
@@ -441,7 +448,20 @@ def test_a_drawing_word_does_not_take_a_held_name_past_its_refusal(conv, clean_e
     lane open for every account, a drawing word must not turn that refusal into a script written from memory."""
     from api.services import script_conversation as sc
     monkeypatch.setenv(sc.SCRIPT_ENABLED_ENV, "all")
+    # ⭐⭐ (2026-12-01) a name read as a checked formula is BUILT whatever the verb: the door never answers it by name
+    read_as = _read_as_checked()
+    for e in read_as:
+        words = f"draw {e['name']} with a label on the last bar"
+        assert conv.door_answers_by_name(words, CHART) is False, words
+        got = conv.understand_turn(words, CHART)
+        assert got["refusal"] is None and [n["id"] for n in got["named"]] == [ni.checked_as(e)["id"]], words
     plain, scripted = _held_by_kind()
+    if not plain:
+        # every plain held name is read as a checked formula today: the refusal mechanism is held on them with the
+        # pointer taken away, so a name held back again (no `checked_as`) is still refused whatever the verb
+        for e in read_as:
+            monkeypatch.delitem(e, "checked_as")
+        plain, scripted = _held_by_kind()
     assert plain, "no held name is refused by name any more: this test has nothing to hold"
     for e in plain:
         for words in (f"draw {e['name']} with a label on the last bar", f"{e['name']} as a table",

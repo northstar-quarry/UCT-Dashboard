@@ -22,6 +22,7 @@ const AGENT = path.resolve(HERE, '..')
 export const CENSUS_SKIPPED = ['accountingPanel.test.jsx', 'accountingTakenBack.test.jsx', 'accountingTwoPanels.test.jsx',
   '__census__/enforceT3On.test.jsx', '__census__/instantDeclineOn.test.jsx', '__census__/t1Choice.test.jsx',
   '__census__/on2T1Interaction.test.jsx',
+  '__census__/readerItemsOn.test.jsx',     // (M1 fix A, 11-30: an `on` file of the same class)
   // criterion F (11-30): the `on` pins of the simple-request fix (the same class: they set the ledger mode themselves)
   'onSingleClause.test.jsx']
 const SKIP_KEY = '!!process.env.UCT_TEST_LEDGER'

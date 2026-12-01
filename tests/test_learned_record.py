@@ -108,7 +108,10 @@ def test_a_change_that_brings_no_formula_builds_no_library_indicator(store, conv
     assert learned(last_turn()) == {}
 
 
-def test_a_held_name_refused_is_recorded_by_its_entry_with_no_call(store, conv, clean_env, model):
+def test_a_held_name_refused_is_recorded_by_its_entry_with_no_call(store, conv, clean_env, model, monkeypatch):
+    # (2026-12-01) TTM Squeeze is read as the checked Squeeze Momentum now (`checked_as`); without it, a plain held name
+    from api.services import named_indicators as ni
+    monkeypatch.delitem(ni.entry("ttm_squeeze"), "checked_as", raising=False)
     client = model([])
     r = conv.converse("Add the TTM Squeeze", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is False and r["gate"] == conv.NAMED_UNCHECKED_GATE and client.calls == []
