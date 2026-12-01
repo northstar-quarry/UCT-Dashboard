@@ -446,15 +446,28 @@ def _history(name: str, symbol: Optional[str], begins: Optional[str], record: st
             "day, so no earlier bar is drawn (today's membership is never assumed to have held then).")
 
 
-def series(name: str, symbol: Optional[str], conn=None, closes_of: Callable[[str], dict] = _closes) -> dict:
-    """``{bars, begins, segments?, leftOut?}`` for one read, from the record only."""
+def _memo(memo: Optional[dict], key: tuple, load: Callable[[], Any]) -> Any:
+    """``load()``, kept in ``memo`` under ``key`` when a memo is given (a sweep's reader, ``SweepReader``): the record's
+    whole-market inputs (the recorded sessions, a group measure's daily figures, a sector fund's closes) are the same
+    for every symbol of one sweep, so they are read once per sweep, never once per symbol. No memo: read now."""
+    if memo is None:
+        return load()
+    if key not in memo:
+        memo[key] = load()
+    return memo[key]
+
+
+def series(name: str, symbol: Optional[str], conn=None, closes_of: Callable[[str], dict] = _closes,
+           memo: Optional[dict] = None) -> dict:
+    """``{bars, begins, segments?, leftOut?}`` for one read, from the record only. ``memo``: a sweep's (``SweepReader``)."""
     own = conn is None
     conn = conn or _connect()
     try:
         scoped, kind, measure, _w = READS[name]
         if not scoped:
-            sessions = recorded_sessions(RECORD_VOLUME, conn)
-            rows = {r["session"]: r for r in conn.execute("SELECT * FROM pit_volume_daily").fetchall()}
+            sessions = _memo(memo, ("sessions", RECORD_VOLUME), lambda: recorded_sessions(RECORD_VOLUME, conn))
+            rows = _memo(memo, ("volume",), lambda: {
+                r["session"]: r for r in conn.execute("SELECT * FROM pit_volume_daily").fetchall()})
             bars = []
             for s in sessions:
                 r = rows.get(s)
@@ -473,7 +486,7 @@ def series(name: str, symbol: Optional[str], conn=None, closes_of: Callable[[str
                 if v is not None:
                     bars.append(_bar(s, round(float(v), 6)))
             return {"bars": bars, "begins": sessions[0] if sessions else None, "record": RECORD_VOLUME}
-        sessions = recorded_sessions(RECORD_GROUPS, conn)
+        sessions = _memo(memo, ("sessions", RECORD_GROUPS), lambda: recorded_sessions(RECORD_GROUPS, conn))
         on = groups_on(_membership(conn, symbol, kind), sessions)
         bars, segments, left = [], [], {"unmapped": 0, "no_value": 0}
         if measure == "etf":
@@ -488,7 +501,7 @@ def series(name: str, symbol: Optional[str], conn=None, closes_of: Callable[[str
                     left["unmapped"] += 1
                     continue
                 if etf not in etf_closes:
-                    etf_closes[etf] = closes_of(etf)
+                    etf_closes[etf] = _memo(memo, ("closes", etf), lambda e=etf: closes_of(e))
                 c = etf_closes[etf].get(s)
                 if c is None:
                     left["no_value"] += 1
@@ -499,10 +512,13 @@ def series(name: str, symbol: Optional[str], conn=None, closes_of: Callable[[str
                 else:
                     segments.append({"from": s, "through": s, "sector": sector, "etf": etf})
         else:
-            agg: dict = {}
-            for r in conn.execute("SELECT session, name, measure, value FROM pit_group_daily WHERE kind = ? AND "
-                                  "measure IN (?, 'members')", (kind, measure)).fetchall():
-                agg.setdefault(r["session"], {}).setdefault(r["measure"], {})[r["name"]] = r["value"]
+            def load_agg() -> dict:
+                got: dict = {}
+                for r in conn.execute("SELECT session, name, measure, value FROM pit_group_daily WHERE kind = ? AND "
+                                      "measure IN (?, 'members')", (kind, measure)).fetchall():
+                    got.setdefault(r["session"], {}).setdefault(r["measure"], {})[r["name"]] = r["value"]
+                return got
+            agg = _memo(memo, ("agg", kind, measure), load_agg)
             for s in sessions:
                 grp = on.get(s)
                 if not grp:
@@ -528,7 +544,7 @@ def series(name: str, symbol: Optional[str], conn=None, closes_of: Callable[[str
 
 
 def build_bars(ticker: str, tf: str = "D", bars: int = 5000, conn=None,
-               closes_of: Callable[[str], dict] = _closes) -> dict:
+               closes_of: Callable[[str], dict] = _closes, memo: Optional[dict] = None) -> dict:
     """``/api/bars/<read>`` (``SECTOR:ETF@AAPL``, ``VOL:TRIN``). A refusal is an empty series with its sentence
     (``note``) and code (``refusal``). Never raises."""
     t = str(ticker or "").strip().upper()
@@ -542,7 +558,7 @@ def build_bars(ticker: str, tf: str = "D", bars: int = 5000, conn=None,
         out["note"], out["refusal"] = e.message, e.code
         return out
     try:
-        got = series(name, symbol, conn=conn, closes_of=closes_of)
+        got = series(name, symbol, conn=conn, closes_of=closes_of, memo=memo)
     except Exception as exc:  # noqa: BLE001 -- said, never a crash of the bars route
         _log.warning("[universe-pit] %s could not be read (%s)", t, type(exc).__name__)
         out["note"] = f"{name} could not be read just now."
@@ -562,6 +578,34 @@ def build_bars(ticker: str, tf: str = "D", bars: int = 5000, conn=None,
             out["freshness"] = {"rule": df.RULE_DAILY, "lastUpdated": rows[-1]["t"], "historyBegins": got["begins"],
                                 **due, "historyBasis": "recorded", "historyFrom": out["history"]}
     return out
+
+
+class SweepReader:
+    """⭐⭐ (2026-11-30) THE RECORD, READ BY A UNIVERSE SWEEP (a scan, a screen backtest): ``build_bars`` itself, the
+    route's answer for ``SECTOR:ETF@<symbol>`` exactly as the chart is handed it, over ONE connection and ONE memo for
+    the whole sweep. Per symbol it reads only that symbol's own membership rows (the table's primary key); the
+    whole-market inputs are read once (``_memo``). Local only: the evening record and the bar store, never a provider."""
+
+    def __init__(self, conn=None, closes_of: Callable[[str], dict] = _closes):
+        self._own = conn is None
+        self._conn = conn
+        self._closes_of = closes_of
+        self.memo: dict = {}
+
+    def build_bars(self, ticker: str, tf: str = "D", bars: int = 5000) -> dict:
+        if self._conn is None:
+            try:
+                self._conn = _connect()
+            except Exception as exc:  # noqa: BLE001 -- an empty answer with its sentence, never a crash of the sweep
+                _log.warning("[universe-pit] the record could not be opened for a sweep (%s)", type(exc).__name__)
+                return {"ticker": str(ticker or "").strip().upper(), "tf": tf, "bars": [], "pit": True,
+                        "note": "the record could not be read just now."}
+        return build_bars(ticker, tf, bars, conn=self._conn, closes_of=self._closes_of, memo=self.memo)
+
+    def close(self) -> None:
+        if self._own and self._conn is not None:
+            self._conn.close()
+        self._conn = None
 
 
 def chart_scoped() -> list[str]:

@@ -1,8 +1,9 @@
 """M1 request ledger -- the flag and the CONTENT-FREE statistics store (owner-approved 11-28; AUDIT S9 / S10).
 
 THE FLAG (read PER REQUEST, never cached -- like members_enabled):
-  UCT_AGENT_LEDGER        'shadow' -> the browser may keep ledger rows and send their summaries; anything else = off.
-                          S9: PR1 accepts only 'shadow' -- the value 'on' reads as off until PR2a turns on its own part.
+  UCT_AGENT_LEDGER        'shadow' -> the browser may keep ledger rows and send their summaries. 'on' (M1 ON-2) -> the
+                          same, plus the wrong-chart checks ENFORCE and the model is asked for step items. Anything else
+                          (unset, empty, unknown) = off. Either value reaches ONLY an admin on the list below.
   UCT_AGENT_LEDGER_USERS  comma-separated user ids. REQUIRED: the ledger is honoured only for an ADMIN who is on this
                           list (owner-only first, D7 / S10), whatever UCT_AGENT_MEMBERS_ENABLED says. Unset = nobody.
 
@@ -27,7 +28,7 @@ from typing import Any
 
 LEDGER_ENV = "UCT_AGENT_LEDGER"
 LEDGER_USERS_ENV = "UCT_AGENT_LEDGER_USERS"
-ACCEPTED = ("shadow",)                      # S9: 'on' is unreachable in PR1
+ACCEPTED = ("shadow", "on")                 # ON-2: 'on' only for an allowlisted ADMIN (ledger_mode); everyone else off
 RETENTION_DAYS = 30
 MAX_READ = 5000
 
@@ -63,15 +64,31 @@ def _allowlist() -> set[str]:
 
 
 def ledger_mode(user: dict | None) -> str:
-    """'shadow' only for an admin on UCT_AGENT_LEDGER_USERS while UCT_AGENT_LEDGER=shadow; else 'off'. Per request."""
+    """UCT_AGENT_LEDGER ('shadow' | 'on') only for an ADMIN on UCT_AGENT_LEDGER_USERS; else 'off'. The env and the list
+    are read on EVERY call (never at import). The role is decisive: a member is 'off' whatever the list, the env, the
+    browser or UCT_AGENT_MEMBERS_ENABLED say (S10; ON-2 R-ON-1)."""
     v = str(os.environ.get(LEDGER_ENV) or "").strip().lower()
     if v not in ACCEPTED:
         return "off"
     if not isinstance(user, dict) or user.get("role") != "admin":
         return "off"                         # members never, whatever UCT_AGENT_MEMBERS_ENABLED says (S10)
-    if str(user.get("id")) not in _allowlist():
+    uid = user.get("id")
+    if uid is None or not str(uid).strip():  # AUDIT-2 N1: no id never matches (str(None) == "None" is not an id)
         return "off"
+    if str(uid) not in _allowlist():
+        return "off"
+    if v == "on" and not _planner_v1():
+        return "shadow"                      # AUDIT-2 F2: planner v2 has no items / enforcement path -- at most shadow
     return v
+
+
+def _planner_v1() -> bool:
+    """True only when the server runs planner v1 (UCT_AGENT_PLANNER != v2, read per call). Fails closed (False)."""
+    try:
+        from api.services.uct_agent import turn_v2
+        return turn_v2.planner() == "v1"
+    except Exception:  # noqa: BLE001 -- unknown planner: treat as v2 (the lower mode)
+        return False
 
 
 class StatsError(ValueError):

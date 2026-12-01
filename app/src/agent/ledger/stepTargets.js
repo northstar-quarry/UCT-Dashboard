@@ -11,8 +11,8 @@
 // checkSteps   T1 crossed plan · T2 a claimed target vs its quote's grounding · T3 an unmapped multi-chart plan
 //              → { ok, methods } | { ask, rule } | { card, rule } | { decline: 'step-target' } (instant paths)
 //
-// Nothing here writes, asks or runs anything: the caller decides what a verdict does (in PR2a: SHADOW only — `on` is
-// unreachable, S9; the verdicts are recorded for the shadow report). Never throws: a surprise is { card } under `on`, and is
+// Nothing here writes, asks or runs anything: the caller decides what a verdict does (shadow: recorded only; `on`
+// only for the listed admin with env on, ON-2; verdicts recorded for the report). Never throws: a surprise is { card } under `on`, and is
 // only recorded under shadow (design §1.3 "a check that throws").
 
 import { chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, chartRefOf, tfOfWord } from '../deixis'

@@ -233,7 +233,8 @@ def test_another_timeframe_and_a_sweep_and_mixed_venues_are_refused_by_name(serv
     assert fds.lane_refusal("UCTHS", "D") is None and fds.lane_refusal("UCTHS", "1D") is None
     assert fds.lane_refusal("EV-FIV-D0", "D", sweep=True)[0] == fds.SWEEP
     assert fds.lane_refusal("EV-FMT-D0", "D", sweep=True)[0] == fds.SWEEP   # the tide rides each symbol's document
-    assert fds.lane_refusal("EV-FED-QB4", "D", sweep=True)[0] == fds.SWEEP  # a company's filings: its own document
+    # ⭐⭐ (2026-11-30) a company's filings ARE swept now, per symbol, from the copy UCT holds (`SweepSupply`)
+    assert fds.lane_refusal("EV-FED-QB4", "D", sweep=True) is None
     assert fds.lane_refusal("UCTHS", "D", sweep=True) is None
     fn = aus._make_value_fn("u_00000000u801", "value", _definition(_sym("UCTHS")))
     assert fds.TIMEFRAME in fn.withheld(FIX["chart"], {}, "W")
@@ -278,7 +279,7 @@ def test_the_scan_door_admits_uct_series_and_refuses_the_rest_by_name():
     from api.services import scan_definition
     for t in ("UCTHS", "AAII:BULLS", "COT:ES:COMM", "CBOE:VVIX", "US:MCO"):
         assert scan_definition.formula_data_sweep_refusal(_sym(t)) is None, t
-    for t in ("EV-FIV-D0", "EV-FMT-D0", "EV-FSI-D0", "EV-FED-T0", "EV-EA-00"):
+    for t in ("EV-FIV-D0", "EV-FMT-D0", "EV-FSI-D0", "EV-EA-00"):
         why = scan_definition.formula_data_sweep_refusal(_sym(t))
         assert why and t in why, t
     assert scan_definition._reads_formula_data(_sym("UCTHS")) is True       # still a data read, just a served one

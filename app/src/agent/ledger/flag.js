@@ -1,19 +1,21 @@
 // ── M1 · THE LEDGER FLAG (design §3; AUDIT S9 / S10) ───────────────────────────────────────────────────────────────
 //
-//   browser   localStorage['uct.agent.ledger']   = 'shadow'            (anything else = off)
-//   server    GET /api/agent/config → `ledger`   = 'shadow'            (absent = off; the server honours UCT_AGENT_LEDGER only
+//   browser   localStorage['uct.agent.ledger']   = 'shadow' | 'on'     (anything else = off)
+//   server    GET /api/agent/config → `ledger`   = 'shadow' | 'on'     (absent = off; the server honours UCT_AGENT_LEDGER only
 //                                                                       for an admin on UCT_AGENT_LEDGER_USERS — S10)
 //   effective min(browser, server), off < shadow < on — read at EVERY ledger.open (per request), never cached here.
 //
-// ⛔ S9: PR1 ships with `on` UNREACHABLE. ACCEPTED is ['off', 'shadow'] — the value 'on' reads as off, on both sides,
-// until PR2a turns on its own part. A config that never answered means off.
+// ⛔ ON-2 (the switch; S9 lifted for ONE allowlisted admin): `on` is reachable only when BOTH sides say it — the browser key
+// AND a server that answered `on`, which it does only for an admin on UCT_AGENT_LEDGER_USERS while UCT_AGENT_LEDGER=on. Every
+// member, and every admin not on the list, stays exactly as before. A config that never answered means off. Under `on` the
+// turn body carries `ledger: 'on'` (agentClient.withTurnLedger) so the server asks the model for step items.
 
-import { serverLedger } from '../agentClient'
+import { serverLedger, serverPlanner } from '../agentClient'
 import { MODE_RANK } from './types'
 
 export const LEDGER_KEY = 'uct.agent.ledger'
-/** The modes PR1 accepts (S9). A later PR adds 'on' here — and only for its own part. */
-export const ACCEPTED_MODES = Object.freeze(['off', 'shadow'])
+/** The modes this flag accepts (ON-2 adds 'on'; the server still decides who may have it). */
+export const ACCEPTED_MODES = Object.freeze(['off', 'shadow', 'on'])
 
 const accepted = (v) => (ACCEPTED_MODES.includes(v) ? v : 'off')
 
@@ -21,8 +23,13 @@ export function browserLedgerMode() {
   try { return accepted(String(globalThis.localStorage?.getItem(LEDGER_KEY) || '').trim().toLowerCase()) } catch { return 'off' }
 }
 
+// AUDIT-2 F2: planner v2 never asks the model for items and has no step-target enforcement path, so under a v2 server the
+// server side is capped at shadow (the server's ledger_mode caps itself too): T1 / T3 never enforce on a v2 turn.
 export function serverLedgerMode() {
-  try { return accepted(serverLedger()) } catch { return 'off' }
+  try {
+    const s = accepted(serverLedger())
+    return s === 'on' && serverPlanner() === 'v2' ? 'shadow' : s
+  } catch { return 'off' }
 }
 
 // TEST SEAM (like trace._resetTurns): the census run (UCT_TEST_LEDGER=shadow, ledger/__census__/shadowSetup.js) sets the
@@ -39,7 +46,7 @@ export function ledgerMode() {
   return MODE_RANK[b] <= MODE_RANK[s] ? b : s
 }
 
-// the harness door (design §3): window.__uctAgentLedger('shadow') sets the browser key; anything else clears it
+// the harness door (design §3): window.__uctAgentLedger('shadow' | 'on') sets the browser key; anything else clears it
 if (typeof window !== 'undefined') {
   window.__uctAgentLedger = (mode) => {
     try {
