@@ -898,12 +898,18 @@ def save_checkpoint(force: bool = False) -> bool:
         return False
     from api.services import bars_sqlite
     try:
+        _ph = bars_sqlite.WritePhases("save_checkpoint")
         with bars_sqlite._WRITE_LOCK:
+            _ph.mark("lock")
             c = bars_sqlite._conn()
             c.execute(_CKPT_DDL)
+            _ph.mark("ddl")
             c.execute("INSERT OR REPLACE INTO live_cov_ckpt(id, saved_at, body) VALUES (1, ?, ?)",
                       (time.time(), json.dumps(body, separators=(",", ":"))))
+            _ph.mark("insert")
             c.commit()
+            _ph.mark("commit")
+        _ph.done()
         _ckpt["saves"] += 1
         return True
     except Exception as e:  # noqa: BLE001
