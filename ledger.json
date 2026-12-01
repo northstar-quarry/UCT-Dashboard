@@ -29035,6 +29035,41 @@
     "EFSC",
     "DAO"
    ]
+  },
+  {
+   "id": "cloud/46640018715-1/ACT-score-m9h",
+   "at": "2026-12-01T12:11:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CART",
+    "UCB",
+    "AMCR",
+    "DGICA",
+    "CUK",
+    "LNT",
+    "ADMA",
+    "VCTR",
+    "GETY",
+    "LOAR",
+    "RARE",
+    "MP",
+    "CNR"
+   ],
+   "reused": [
+    "CART",
+    "UCB",
+    "AMCR",
+    "DGICA",
+    "CUK",
+    "LNT",
+    "ADMA",
+    "VCTR",
+    "GETY",
+    "LOAR",
+    "RARE",
+    "MP",
+    "CNR"
+   ]
   }
  ]
 }
