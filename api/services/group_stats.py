@@ -254,12 +254,14 @@ def build(now: Optional[datetime] = None, *, read_closes: Optional[Callable[[str
           groups: Optional[dict] = None, pause: Callable[[float], None] = time.sleep,
           yield_s: Optional[float] = None, fund_on: Optional[bool] = None,
           positioning: Optional[Callable[[dict], dict]] = None, yield_busy_s: Optional[float] = None,
-          clock: Optional[Callable[[], datetime]] = None) -> dict:
+          clock: Optional[Callable[[], datetime]] = None, capture: Optional[dict] = None) -> dict:
     """The whole build on the calling (background) thread; returns the answer. Reads every stock ONCE (its
     closes, then its filings), then works out every group's figures, then each group's positioning from the three
     held stores (`positioning(sym_groups)`, `group_positioning.build` unless a test gives one).
     After each stock it pauses `yield_s`, or `yield_busy_s` from the first stock at which `clock()` is past the quiet
-    span (the build goes on to the end). `clock` is the real clock, or `now` held still when the caller gives `now`."""
+    span (the build goes on to the end). `clock` is the real clock, or `now` held still when the caller gives `now`.
+    `capture`, when given, receives what the evening's point-in-time record needs (`universe_pit.record_group_build`):
+    each stock's groups as the build read them (`sym_groups`) and its breadth answers on the session (`now`)."""
     started, cpu0 = time.time(), time.process_time()
     if clock is None:
         clock = (lambda: now) if now is not None else now_et
@@ -380,6 +382,8 @@ def build(now: Optional[datetime] = None, *, read_closes: Optional[Callable[[str
         for sym, (days, vals) in tails.items():
             # breadth reads the same last TAIL_SESSIONS closes it always did; the longer tail is the rank's
             b = C.stock_breadth(days[-C.TAIL_SESSIONS:], vals[-C.TAIL_SESSIONS:], targets, line_days)
+            if capture is not None and b.get("held"):
+                capture.setdefault("now", {})[sym] = b.get("now") or {}
             t3 = time.process_time()
             chg = C.stock_changes(days, vals, points)
             t_rank += time.process_time() - t3
@@ -391,6 +395,8 @@ def build(now: Optional[datetime] = None, *, read_closes: Optional[Callable[[str
                     t.add(b)
                     rank_members[k][name].append(chg)
     tails.clear()
+    if capture is not None:
+        capture["sym_groups"] = dict(sym_groups)
     t3 = time.process_time()
     rank_hist = {k: C.group_rank_history(rank_members[k], len(points)) for k in KINDS} if points else {}
     rank_members.clear()
@@ -522,8 +528,9 @@ def too_thin(answer: dict) -> Optional[str]:
 def _run_build(done: threading.Event) -> None:
     started = time.time()
     said, level = "failed", logging.WARNING
+    capture: dict = {}
     try:
-        answer = build()
+        answer = build(capture=capture)
         thin = too_thin(answer)
         if thin is not None:
             # never held, never written: the last good answer and its disk copy stay; tried again, within LAG_TRIES
@@ -546,6 +553,7 @@ def _run_build(done: threading.Event) -> None:
             else:
                 _state["lag"] = None
         _save_disk()
+        _record_point_in_time(answer, capture)
         b = answer["build"]
         said = (f"session={answer['session']} for={answer['built_for']} lagging={answer['lagging'] or 'no'} "
                 f"busy_after={b.get('busy_after')} "
@@ -565,6 +573,23 @@ def _run_build(done: threading.Event) -> None:
             _state["inflight"] = None
         _log.log(level, "[group-stats] %s; %.1fs", said, secs)
         done.set()
+
+
+def _record_point_in_time(answer: dict, capture: dict) -> None:
+    """⭐ (2026-11-30) The evening's point-in-time record (`universe_pit`): every stock's sector, industry and themes and
+    every group's breadth and rank for this session, and UCT's up / down volume. Never costs the build: a failure is
+    said in the log and the next evening records its own session."""
+    try:
+        from api.services import universe_pit
+        got = universe_pit.record_group_build(answer, capture)
+        _log.info("[group-stats] point-in-time groups record: %s", {k: got.get(k) for k in ("recorded", "why", "session", "rows")})
+        if answer.get("session") and answer.get("session") == answer.get("built_for"):
+            vol = universe_pit.record_volume(answer["session"])
+            _log.info("[group-stats] point-in-time volume record: %s", {k: vol.get(k) for k in ("recorded", "why")})
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("[group-stats] the point-in-time record failed (%s)", type(exc).__name__)
+    finally:
+        capture.clear()
 
 
 def _start_job() -> threading.Event:

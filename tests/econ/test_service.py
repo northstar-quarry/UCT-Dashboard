@@ -70,7 +70,7 @@ def test_status_snapshot_contents_and_no_secrets(tmp_path, keyed, monkeypatch):
     st = svc.status()
     blob = json.dumps(st)
     assert KEY not in blob and "EIAKEY-abcdefghijkl" not in blob
-    assert st["keys_configured"] == {"bls": True, "bea": False, "census": False, "eia": True}
+    assert st["keys_configured"] == {"bls": True, "bea": False, "census": False, "eia": True, "fred": False}
     assert st["providers"]["bls"]["consecutive_failures"] == 1 and "[REDACTED]" in st["providers"]["bls"]["last_error"]
     assert st["retry"][0]["symbol"] == "USCPI" and st["quota"]["bls"]["limit"] == 500
     for k in ("service", "registry", "enabled_series", "states", "next_releases", "last_success_by_provider",

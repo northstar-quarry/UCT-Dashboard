@@ -140,13 +140,14 @@ export function breadthStaticRefusal(ticker, codes) {
   if (isBreadthTicker(t)) return null
   const s = `\`USI:${t}\``
   if (VOLUME.test(t)) {
-    return { code: codes.BREADTH_NOT_HELD, reason: `${s} is an up, down or total VOLUME breadth series, and UCT holds no `
-      + 'volume breadth yet (it holds advancing, declining and unchanged issue counts), so what this indicator draws from '
-      + 'it is not computed.' }
+    return { code: codes.BREADTH_NOT_HELD, reason: `${s} is an exchange's up, down or total VOLUME breadth series, which `
+      + 'UCT does not hold (a formula reads UCT\'s own up and down volume over its breadth universe, `VOL:UVOL` and '
+      + '`VOL:DVOL`, UCT\'s count, not the exchange\'s), so what this indicator draws from it is not computed.' }
   }
   if (TICK_TRIN.test(t)) {
-    return { code: codes.BREADTH_NOT_HELD, reason: `${s} is a TICK or TRIN series, which UCT does not hold (it holds `
-      + 'daily advancing, declining and unchanged issue counts), so what this indicator draws from it is not computed.' }
+    return { code: codes.BREADTH_NOT_HELD, reason: `${s} is an exchange's TICK or TRIN series, which UCT does not hold (a `
+      + 'formula reads UCT\'s own daily TRIN over its breadth universe, `VOL:TRIN`; UCT holds no TICK), so what this '
+      + 'indicator draws from it is not computed.' }
   }
   if (OTHER_EXCHANGE.test(t)) {
     return { code: codes.BREADTH_EXCHANGE, reason: `${s} counts another exchange's issues; UCT's breadth counts cover NYSE `

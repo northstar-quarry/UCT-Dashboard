@@ -465,8 +465,9 @@ def build_fields(store: dict, catalog: Optional[dict] = None) -> dict:
             # (``pine_financial_uct``: each point in time, each history beginning at its first value, by name)
             out[key] = _uct().field(block, spec, store, store.get("symbol") or "")
             continue
-        if spec.get("store") == "current_levels":
+        if spec.get("store") in _uct().CURRENT_STORES:
             # ⭐⭐ E106 Unit 7 -- a CURRENT level is never stored with the figures: ``read`` lays it over at request time
+            # (⭐⭐ E107: and so is the next scheduled earnings report)
             continue
         if company is None:
             out[key] = {**block, "state": "none", "points": [], "knownFrom": None}
@@ -616,16 +617,25 @@ def kick(sym: str) -> bool:
     return True
 
 
-def read(sym: str, now: Optional[float] = None) -> dict:
-    """What a request answers. Never a store read: a copy as it stands (a stale one kicks a refresh), or `pending`
-    with a refresh kicked."""
-    now = time.time() if now is None else now
+def held(sym: str, remember: bool = True) -> Optional[dict]:
+    """⭐⭐ (2026-11-30) The copy UCT holds for `sym` as it stands (the in-process copy, then the disk snapshot), or
+    None. NEVER a store read and NEVER a refresh queued: `read` (a member's request) kicks one on a miss; a universe
+    sweep (`ast_data_supply.SweepSupply`) reads only this, so a scan never gathers figures for every symbol it sweeps.
+    `remember=False` (a sweep) leaves the in-process copies the members' charts keep warm where they are."""
     with _MEM_LOCK:
         doc = _MEM.get(sym)
     if doc is None:
         doc = _read_disk(sym)
-        if doc is not None:
+        if doc is not None and remember:
             _remember(sym, doc)
+    return doc
+
+
+def read(sym: str, now: Optional[float] = None) -> dict:
+    """What a request answers. Never a store read: a copy as it stands (a stale one kicks a refresh), or `pending`
+    with a refresh kicked."""
+    now = time.time() if now is None else now
+    doc = held(sym)
     if doc is None:
         kick(sym)
         return {"schema": SCHEMA, "symbol": sym, "state": "pending",

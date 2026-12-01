@@ -34,6 +34,13 @@ export function runtimeObjectsOf(cols) {
   return p && typeof p === 'object' && Array.isArray(p.live) && p.status !== 'WITHHELD' ? p : null
 }
 
+/** ⭐⭐ (gap #2) notes a run's drawings carry for the member's drawing note, `{key: sentence}` (a JavaScript
+ *  indicator's drawings written on the bar still forming), or null. */
+export function runtimeObjectNotesOf(payload) {
+  const n = payload && payload.notes
+  return n && typeof n === 'object' && Object.keys(n).length ? n : null
+}
+
 /** A run that owned its drawings and withheld them by name: `{guard, reason}`, or null. */
 export function runtimeObjectsWithheldOf(cols) {
   const p = cols && typeof cols === 'object' ? cols[RUNTIME_OBJECTS_KEY] : null
@@ -124,6 +131,9 @@ export function scriptSettingsMoved(def, inputs) {
  * choose would be a wrong drawing.
  */
 export function drawsRunObjectsOn(def, cols, inputs = null) {
+  // ⭐⭐ (2026-11-30, gap #2) A JAVASCRIPT INDICATOR'S DRAWINGS come from its own run (`jsLane/scriptDrawings.js`): drawn
+  // exactly when the run's record carries them (a run that drew nothing, or failed, has no layer)
+  if (def && def.compute && def.compute.kind === 'script') return !!runtimeObjectsOf(cols)
   if (!drawsRuntimeObjects(def)) return false
   const program = def && def.objects
   if (!program || !Array.isArray(program.ops) || !program.ops.length) return true

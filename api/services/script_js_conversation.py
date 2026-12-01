@@ -62,7 +62,8 @@ def accepts_js(accepts: Any) -> bool:
 
 def contract() -> str:
     """The contract the model reads, with the bounds of other symbols and timeframes written in from the ONE bounds
-    file both lanes read (``crossContext.json``: ``maxOtherSymbols``, ``scriptTimeframes``), never restated by hand."""
+    file both lanes read (``crossContext.json``: ``maxOtherSymbols``, ``scriptTimeframes``), and (gap #2) the drawing
+    caps from the one file every host hands the prelude (``drawingBounds.json``), never restated by hand."""
     text = CONTRACT_PATH.read_text(encoding="utf-8")
     for name, value in _contract_values().items():
         text = text.replace("{{" + name + "}}", value)
@@ -70,9 +71,13 @@ def contract() -> str:
 
 
 def _contract_values() -> Dict[str, str]:
+    from api.services import script_server_lane as ssl
     cc = dconv.cross_context()
+    caps = ssl.drawing_caps()
     return {"MAX_OTHER_SYMBOLS": str(int(cc["maxOtherSymbols"])),
-            "SCRIPT_TIMEFRAMES": " or ".join(f"'{t}'" for t in cc["scriptTimeframes"])}
+            "SCRIPT_TIMEFRAMES": " or ".join(f"'{t}'" for t in cc["scriptTimeframes"]),
+            "MAX_DRAWINGS": str(caps["maxDrawings"]), "MAX_TABLE_CELLS": str(caps["maxTableCells"]),
+            "MAX_TEXT_CHARS": str(caps["maxTextChars"])}
 
 
 def system_blocks() -> List[Dict[str, Any]]:
@@ -165,6 +170,9 @@ def _request_text(message: str, chart: Any) -> str:
     # ⭐⭐ (2026-11-30) and the market-wide economic series, every turn (derived: `definition_conversation.macro_data_reads`)
     seen = {r["ticker"] for r in reads}
     reads = list(reads) + [r for r in notes.get("data_reads_macro") or [] if r["ticker"] not in seen]
+    # ⭐⭐ (2026-11-30) and the FRED series by id (derived: `definition_conversation.fred_data_reads`)
+    seen = {r["ticker"] for r in reads}
+    reads += [r for r in notes.get("data_reads_fred") or [] if r["ticker"] not in seen]
     data = (" UCT data reads on this chart (id: meaning): " + "; ".join(f"{r['ticker']}: {r['means']}" for r in reads) + "."
             if reads else (f" {where}." if where else " No UCT data reads are served on this chart."))
     # ⭐⭐ (2026-11-30) the member's own journal series are a FORMULA's read only (derived from their catalog)

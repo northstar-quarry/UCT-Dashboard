@@ -90,8 +90,10 @@ export function ownCopyId(item, own) {
   return hit ? hit.id : null
 }
 
-/** Every line's formula as one fingerprint, or '' for an indicator of one formula (no `trees`). */
-const wholeMaths = (compute) => (compute && typeof compute.treesHash === 'string' ? compute.treesHash : '')
+/** Every line's formula as one fingerprint, or '' for an indicator of one formula (no `trees`). ⭐ (2026-11-30, starter
+ *  L14) A JavaScript document's maths is its program: its `fn` names the document, not the code, so a copy whose
+ *  program the member changed is not the house one. */
+const wholeMaths = (compute) => (compute && (compute.kind === 'script' ? compute.source : compute.treesHash)) || ''
 
 const listOf = (m) => (m.default || m).indicators || []
 /** The whole set, Pine entries first (Fred RS leads the tab). */

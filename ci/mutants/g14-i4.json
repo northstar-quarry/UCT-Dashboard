@@ -114,8 +114,8 @@
    "id": "G14-14",
    "mutant": "the chart asks for a chart-scoped own-data series without its symbol",
    "file": "app/src/components/chart/engine/memberSeries.js",
-   "from": "  if (!isChartScopedOwnData(t)) return t",
-   "to": "  return t",
+   "from": "  if (!isChartScopedOwnData(t) && !isChartScopedUniverseRead(t)) return t",
+   "to": "  if (!isChartScopedUniverseRead(t)) return t",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/memberOwnData.test.js",
    "expectRed": "fetched for the chart symbol"
   },

@@ -2328,9 +2328,16 @@ def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
     # ⛔ AND THE TICKERS ARE THE ONES THE TREE NAMES, not the whole declared list.
     # A definition that names no benchmark loads none, so this costs a scan that
     # does not use `sym` exactly nothing.
-    symbol_series = {}
+    market_series = {}
     short_benchmarks = []
+    # ⭐⭐ (2026-11-30) THE PER-SYMBOL DATA READS (a company's filing figures, its sector / industry / theme record):
+    # placed on EACH symbol's own bars inside the loop below, from what UCT already holds (`ast_data_supply.SweepSupply`);
+    # a symbol whose figures are not held is that row's named refusal, counted in `data_reads`.
+    from api.services import ast_data_supply as _fds
+    per_symbol = _fds.SweepSupply(ast_interpret.symbols_named(tree))
     for ticker in sorted(ast_interpret.symbols_named(tree)):
+        if str(ticker).strip().upper() in per_symbol.tickers:
+            continue
         if str(ticker) in ast_interpret._formula_data_reads():
             # ⭐⭐ E106 Unit 8 -- a UCT data read (breadth, Market Indicators): ONE series for the whole market, placed
             # by the server's twin of the chart's supply (`ast_data_supply`), keyed as the store keys a day and
@@ -2341,10 +2348,10 @@ def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
             if series is None:
                 series = ast_data_supply.DataSeries()
                 short_benchmarks.append("%s (%s)" % (ticker, (refused.get(str(ticker).upper()) or ("", "not in hand"))[1]))
-            symbol_series[ticker] = series
+            market_series[ticker] = series
             continue
         series = _read_bars(ticker, tf_code, want)
-        symbol_series[ticker] = series
+        market_series[ticker] = series
         # ⚠️ A BENCHMARK WITH TOO LITTLE HISTORY IS NAMED, NOT SILENTLY EMPTY.
         # Measured 2026-08-27, the local store held SPY/QQQ/IWM/DIA three sessions
         # staler than the sector SPDRs beside them, so this is not hypothetical:
@@ -2454,6 +2461,17 @@ def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
                 _unanswered(sym, "stale-bars", detail=f"newest bar {newest!r}")
                 dropped += 1
                 continue
+
+            symbol_series = market_series
+            if per_symbol:
+                # ⭐⭐ (2026-11-30) placed on THESE bars by the alert lane's own functions; one read not in hand and the
+                # row is NOT COMPUTABLE by its code, never evaluated with a hole read as a number
+                got, why = per_symbol.for_symbol(sym, bars)
+                if why is not None:
+                    _unanswered(sym, NOT_COMPUTABLE_REASON, detail=f"{why[0]}: {why[1]}"[:400])
+                    not_computable += 1
+                    continue
+                symbol_series = {**market_series, **got}
 
             # ⭐ THE ORDER IS DELIBERATE: THE SPECIFIC ANSWER FIRST. A tree can
             # fail BOTH questions below -- a `vwap()` tree on a symbol holding
@@ -2673,6 +2691,7 @@ def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
     _assert_coverage_closes(evaluated=evaluated, answered=answered,
                             dropped=dropped, not_computable=not_computable,
                             withheld=withheld, universe=len(universe))
+    per_symbol.close()
 
     truncated = len(unanswered) < (dropped + not_computable)
 
@@ -2748,6 +2767,9 @@ def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
         "mode": mode,
         "tick": tick,
         "persisted": persisted,
+        # ⭐⭐ (2026-11-30) the per-symbol data reads' account (`SweepSupply.summary`): every row they could not serve
+        # is in `not_computable` with its code, and counted here by code, with the first sentence of each
+        **({"data_reads": per_symbol.summary()} if per_symbol else {}),
     }
 
 

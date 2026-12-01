@@ -5,16 +5,29 @@
 // badges the linter computed (never a claimed "Non-repainting"), and draws, on the chart's own lane, what the
 // independent reference says it should on real bars (`tests/fixtures/house/starter_reference_values.json`, recomputed by
 // `tests/test_house_starter_library.py`).
-import { describe, it, expect, vi, afterEach } from 'vitest'
+//
+// ⭐ (2026-11-30) The last two asks are published, each held here on the chart's own path: L20 (a table of four quarters'
+// EPS and sales growth) reads company filings, so `computeHeadless` is handed the very document the server's filing
+// supply was (NVIDIA's real SEC filings, written into the reference file); L14 (a box around the longest flat base) is a
+// JavaScript document, run by the chart's script lane (`computeFor` over the QuickJS sandbox) and held to an independent
+// flat-base finder, columns and drawings both. A JavaScript document has no Pine form: its export says so by name.
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 import fs from 'node:fs'
 import path from 'node:path'
 import HOUSE from './house/houseIndicators.json'
-import IndicatorHouseTab, { withStarterThemes, houseMatches, loadHouseSet } from './IndicatorHouseTab'
+import IndicatorHouseTab, { withStarterThemes, houseMatches, loadHouseSet, ownCopyId } from './IndicatorHouseTab'
 import * as registry from './engine/nativeRegistry'
 import { proofOf } from './engine/proofBadges'
 import { computeHeadless } from './engine/headlessCompute'
 import { applyPatch } from './builder/authoring/applyPatch'
+import { exportPine } from './pineExport/pineExport'
+import { lessonOf } from './proof/teachMe'
+import { loadSandbox, runScript } from './engine/jsLane/jsSandbox.js'
+import { warmScriptLane, resetScriptColumns } from './engine/scriptColumns'
+import { runtimeObjectsOf } from './engine/runtime/runtimeObjects.js'
+import { toRenderState } from './engine/objectRenderState'
+import './engine/jsLane/install.js'
 
 const REPO = path.resolve(process.cwd(), '..')
 const REAL = JSON.parse(fs.readFileSync(path.join(REPO, 'tests/fixtures/house/starter_real_bars.json'), 'utf8'))
@@ -23,6 +36,9 @@ const styles = new Proxy({}, { get: (_t, k) => String(k) })
 const flush = async () => { await act(async () => {}) }
 const ITEMS = withStarterThemes(HOUSE)
 const STARTERS = ITEMS.filter((i) => i.starter)
+const isScript = (i) => i.definition.compute.kind === 'script'
+const FORMULAS = STARTERS.filter((i) => !isScript(i))
+const SCRIPTS = STARTERS.filter(isScript)
 const bySlug = (slug) => ITEMS.find((i) => i.slug === slug)
 
 afterEach(() => { cleanup(); registry.clearUserDefinitions(); vi.restoreAllMocks() })
@@ -30,7 +46,9 @@ afterEach(() => { cleanup(); registry.clearUserDefinitions(); vi.restoreAllMocks
 describe('the starter library in the UCT tab', () => {
   it('every published starter has its theme from the ask, and only an asked id carries one', () => {
     const asks = new Map(HOUSE.starters.asks.map((a) => [a.id, a]))
-    expect(STARTERS.length).toBe(18)
+    expect(STARTERS.length).toBe(20)
+    expect(HOUSE.starters.refused).toEqual([])
+    expect(SCRIPTS.map((i) => i.starter)).toEqual(['L14'])
     for (const it of STARTERS) {
       expect(asks.has(it.starter), it.slug).toBe(true)
       expect(it.theme).toBe(asks.get(it.starter).theme)
@@ -80,10 +98,20 @@ describe('the starter library in the UCT tab', () => {
 describe('the badges are computed, and honest', () => {
   // the linter's answer for each starter, as published; a change here is a change in what the member is told
   const NOT_CHECKED_PIT = new Set(['trailing_stop_21_ema'])  // the freshness reader cannot read a running value (`self`)
-  it.each(STARTERS.map((i) => [i.starter, i.slug]))('%s %s', (_id, slug) => {
+  it.each(FORMULAS.map((i) => [i.starter, i.slug]))('%s %s', (_id, slug) => {
     const p = proofOf(bySlug(slug).definition)
     expect(p.repaint.mode).toBe('non-repainting')
     expect(p.pointInTime.state).toBe(NOT_CHECKED_PIT.has(slug) ? 'not-checked' : 'yes')
+    expect(p.verdict.kind).toBe('computed-from-uct')
+  })
+
+  // ⭐ a JavaScript starter: its repaint and point in time are never CLAIMED (no static reading of hand-written code), and
+  // the card says so with its reason; it is computed from UCT data (the chart's own bars)
+  it.each(SCRIPTS.map((i) => [i.starter, i.slug]))('%s %s (JavaScript): Not checked, said with its reason', (_id, slug) => {
+    const p = proofOf(bySlug(slug).definition)
+    expect(p.repaint.mode).toBe('not-checked')
+    expect(p.pointInTime.state).toBe('not-checked')
+    expect(p.repaint.why).toMatch(/hand-written JS/)
     expect(p.verdict.kind).toBe('computed-from-uct')
   })
 
@@ -107,10 +135,13 @@ describe("the chart's own lane draws what the independent reference says, on rea
   const nv = REAL.bars.NVDA
   const opts = { tf: 'D', otherBars: () => REAL.bars.SPY }
   const SMOOTHED = new Set(['rsEma', 'ext', 'ema21', 'ema10', 'slow', 'fast'])
-  it.each(STARTERS.map((i) => [i.starter, i.slug]))('%s %s', (_id, slug) => {
+  // ⭐ L20: the chart symbol's company-filings document, the one the server's supply was handed
+  const filed = (def) => ((def.meta.formulaDataReads || []).length
+    ? { ...opts, symbol: { ticker: 'NVDA', exchange: 'NASDAQ' }, financial: REF.filings.NVDA } : opts)
+  it.each(FORMULAS.map((i) => [i.starter, i.slug]))('%s %s', (_id, slug) => {
     // every output, the hidden ones too (a paint or a table reads them): `computeHeadless` lists only what is drawn
     const def = bySlug(slug).definition
-    const out = computeHeadless({ ...def, plots: def.plots.map((p) => ({ ...p, hidden: false })) }, nv, opts)
+    const out = computeHeadless({ ...def, plots: def.plots.map((p) => ({ ...p, hidden: false })) }, nv, filed(def))
     expect(out.refusal).toBeUndefined()
     const want = REF.values[slug]
     let compared = 0
@@ -128,5 +159,111 @@ describe("the chart's own lane draws what the independent reference says, on rea
       })
     }
     expect(compared).toBeGreaterThan(0)
+  })
+})
+
+describe("L20: the filings table on the chart's own lane", () => {
+  const def = bySlug('eps_sales_growth_4q').definition
+  const nv = REAL.bars.NVDA
+  const base = { tf: 'D', symbol: { ticker: 'NVDA', exchange: 'NASDAQ' } }
+  it("the last bar's four rows are NVIDIA's filed figures' ratios (hand-checked in test_house_starter_library.py)", () => {
+    const out = computeHeadless({ ...def, plots: def.plots.map((p) => ({ ...p, hidden: false })) }, nv, { ...base, financial: REF.filings.NVDA })
+    const last = Object.fromEntries(out.outputs.map((o) => [o.key, o.values[o.values.length - 1]]))
+    const want = { epsLatest: 127.78, epsPrior: 214.47, epsTwoBack: 95.56, epsThreeBack: 66.67,
+      salesLatest: 105.85, salesPrior: 85.23, salesTwoBack: 73.21, salesThreeBack: 62.49 }
+    for (const [k, v] of Object.entries(want)) expect(Math.abs(last[k] - v), k).toBeLessThan(0.005)
+  })
+  it('⛔ with no filings document it is refused by name, never a number', () => {
+    const out = computeHeadless(def, nv, base)
+    expect(out.outputs).toBeNull()
+    expect(out.refusal.code).toMatch(/^other-symbol:financial/)
+  })
+  it("its Pine export is refused by name (the table is drawn by UCT's object lane)", () => {
+    const r = exportPine(def)
+    expect(r.ok).toBe(false)
+    expect(r.refusals.map((x) => x.node)).toContain('the drawing program (labels, tables, lines)')
+  })
+})
+
+describe("L14: the JavaScript starter on the chart's own script lane", () => {
+  const def = bySlug('flat_base_box').definition
+  const nv = REAL.bars.NVDA
+  const want = REF.values.flat_base_box
+  const boxes = REF.drawings.flat_base_box
+  let Q
+  beforeAll(async () => { Q = await loadSandbox(); await warmScriptLane() })
+  afterEach(() => resetScriptColumns())
+
+  it("⭐ every column the chart computes is the independent finder's, bar by bar", () => {
+    const cols = registry.computeFor(def, nv, {}, { tf: 'D', newestBarIsForming: false })
+    expect(registry.columnErrors(cols)).toEqual({})
+    let compared = 0
+    for (const key of ['pivot', 'baseLow', 'baseBars']) {
+      const got = Array.from(cols[key]).slice(-REF.tail)
+      want[key].forEach((w, i) => {
+        const g = Number.isFinite(got[i]) ? got[i] : null
+        expect(g, `${key} at ${nv[nv.length - REF.tail + i].t}`).toBe(w)
+        if (w !== null) compared += 1
+      })
+    }
+    expect(compared).toBeGreaterThan(40)
+  })
+
+  it("⭐ its drawings are the finder's boxes: one box and its pivot line per base, framing the longest window", () => {
+    const r = runScript(Q, def.compute.source, { bars: nv })
+    const drawn = r.drawings.filter((d) => d.kind === 'box')
+    expect(drawn.map((d) => d.id)).toEqual(boxes.map((b) => `base${b.n}`))
+    drawn.forEach((d, k) => {
+      const b = boxes[k]
+      expect(d.props, d.id).toMatchObject({ left: b.left, right: b.right, top: b.top, bottom: b.bottom })
+      expect([d.born, d.at], d.id).toEqual([b.born, b.at])
+    })
+    const lines = r.drawings.filter((d) => d.kind === 'line')
+    expect(lines.map((d) => [d.id, d.props.x1, d.props.x2, d.props.y1, d.props.y2]))
+      .toEqual(boxes.map((b) => [`pivot${b.n}`, b.left, b.right, b.top, b.top]))
+    // and they reach the chart's object canvas, none dropped
+    const cols = registry.computeFor(def, nv, {}, { tf: 'D', newestBarIsForming: false })
+    const state = toRenderState(runtimeObjectsOf(cols).live, { bars: nv })
+    expect(state.counts.box + state.counts.line).toBe(2 * boxes.length)
+    expect(Object.values(state.dropped).reduce((a, b) => a + b, 0)).toBe(0)
+  })
+
+  it('CONTROL: the same finder with a 20% range disagrees with the reference', () => {
+    const src = def.compute.source.replace('nh < nl * 1.15', 'nh < nl * 1.2')
+    expect(src).not.toBe(def.compute.source)
+    const r = runScript(Q, src, { bars: nv })
+    const got = Array.from(r.columns.baseBars).slice(-REF.tail).map((x) => (Number.isFinite(x) ? x : null))
+    expect(got).not.toEqual(want.baseBars)
+  })
+
+  it('on a weekly chart it draws no base and says it is for daily charts', () => {
+    const weeks = []
+    for (const b of nv) {
+      const d = new Date(`${b.t}T00:00:00Z`)
+      const key = new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10)
+      const w = weeks[weeks.length - 1]
+      if (w && w.key === key) Object.assign(w, { h: Math.max(w.h, b.h), l: Math.min(w.l, b.l), c: b.c, v: w.v + b.v })
+      else weeks.push({ key, t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })
+    }
+    const r = runScript(Q, def.compute.source, { bars: weeks.map(({ key: _k, ...w }) => w) })
+    expect(Array.from(r.columns.baseBars).every((x) => !Number.isFinite(x))).toBe(true)
+    expect(r.drawings.map((d) => d.kind)).toEqual(['table'])
+  })
+
+  it("a member's copy is recognised by its program: the same program is the house one, a changed one is not", () => {
+    const copy = { ...def, id: 'u_0123456789ab', version: 1 }
+    expect(ownCopyId(bySlug('flat_base_box'), [copy])).toBe('u_0123456789ab')
+    const changed = { ...copy, compute: { ...copy.compute, source: copy.compute.source.replace('const MIN = 25', 'const MIN = 20') } }
+    expect(changed.compute.source).not.toBe(copy.compute.source)
+    expect(ownCopyId(bySlug('flat_base_box'), [changed])).toBeNull()
+  })
+
+  it("the tab's other paths say what they cannot do, by name: no Pine form, no formula to put into words", () => {
+    const pine = exportPine(def)
+    expect(pine.ok).toBe(false)
+    expect(pine.sentence).toMatch(/written in JavaScript, which has no Pine form/)
+    const lesson = lessonOf(def)
+    expect(lesson.steps).toEqual([])
+    expect(lesson.refusal).toMatch(/computed by code UCT does not put into words/)
   })
 })

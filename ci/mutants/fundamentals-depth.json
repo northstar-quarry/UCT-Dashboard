@@ -69,8 +69,8 @@
    "id": "FD-8",
    "mutant": "eight quarters back is not a read",
    "file": "app/src/components/chart/engine/pineFinancial.js",
-   "from": "export const FINANCIAL_TICKER = /^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3])$/",
-   "to": "export const FINANCIAL_TICKER = /^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-7]|YB[1-3])$/",
+   "from": "export const FINANCIAL_TICKER = /^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3]|DB[1-7])$/",
+   "to": "export const FINANCIAL_TICKER = /^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-7]|YB[1-3]|DB[1-7])$/",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/fundamentalsDepth.test.js",
    "expectRed": "QB8"
   },
@@ -78,8 +78,8 @@
    "id": "FD-9",
    "mutant": "the chart lane drops the fiscal-year step (a YB read lags by quarters)",
    "file": "app/src/components/chart/engine/otherSymbols.js",
-   "from": "  const placed = placeFinancial(read.gaps, read.lag ? lagFinancialField(field, read.lag, read.lagMonths) : field, bars, tfCode)",
-   "to": "  const placed = placeFinancial(read.gaps, read.lag ? lagFinancialField(field, read.lag) : field, bars, tfCode)",
+   "from": "    : lagFinancialField(derived, read.lag, read.lagMonths || 3)",
+   "to": "    : lagFinancialField(derived, read.lag)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/fundamentalsDepth.test.js",
    "expectRed": "member path"
   },

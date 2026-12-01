@@ -46,6 +46,7 @@ secrets.install_logging_redaction()
 DEFAULT_USER_AGENT = "UCT-Intelligence econ-ingest (contact: see docs)"
 DEFAULT_HOST_INTERVALS = {
     "api.bls.gov": 0.3,          # BLS v2: 50 requests / 10 s
+    "api.stlouisfed.org": 1.0,   # FRED: 120 requests / minute per key; UCT spends at most half (econ/fred.py)
 }
 DEFAULT_INTERVAL = 0.25
 # Per-host cap on HTTP ATTEMPTS for one request (retries included). BLS keyless is a
@@ -55,6 +56,7 @@ DEFAULT_INTERVAL = 0.25
 # NEXT poll comes from the schedule (burst/keyless profile + provider backoff).
 DEFAULT_HOST_MAX_ATTEMPTS = {
     "api.bls.gov": 2,
+    "api.stlouisfed.org": 2,
 }
 RETRY_STATUSES = frozenset({408, 429})
 # Location / header markers of a provider "error page" redirect.

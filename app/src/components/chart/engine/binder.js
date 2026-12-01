@@ -82,7 +82,7 @@ import { semanticsOf, SEMANTICS_UNKNOWN_PROPAGATES, isPineImport } from './defin
 // half's object rail registered for the bind (`runHalfRailSeam.js`)
 import { hostObjectRun, hostObjectReaderOpts } from './runHalfObjectRail.js'
 // ⭐⭐ RT5 — a runtime document's drawings, made by its own run (imports nothing).
-import { runtimeObjectsOf, runtimeObjectsWithheldOf, drawsRuntimeObjects, drawsRunObjectsOn, runHalfOf, carriesRunHalf } from './runtime/runtimeObjects.js'
+import { runtimeObjectsOf, runtimeObjectsWithheldOf, drawsRuntimeObjects, drawsRunObjectsOn, runHalfOf, carriesRunHalf, runtimeObjectNotesOf } from './runtime/runtimeObjects.js'
 import { startLatchedOf } from './runtime/startLatched.js'
 // ⭐⭐ W9-T12 — a strategy's trade markers, from the run's record (refused by name until W9-MK1)
 import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTradeMarkers, markersWithheldWith,
@@ -1238,6 +1238,26 @@ export const POINTS_SLICE_BARS = 6000
  *  `useNeighborFrames.PREPARE_RANKS`). Older ones are dropped: a 30,000-bar row's columns are megabytes. */
 export const PREPARED_BARS_MAX = 3
 
+/**
+ * ⚡ (2026-11-30, the 40 ms flip program: the neighbor diag's switch log read 14 prepared vs 121 unprepared on the main
+ * timeframes) Is `b` a NEW ARRAY OF EXACTLY `a`'s ROWS, every row the very same object? The preparer files its columns,
+ * points and chart times under the bars array it read, and the flip often meets a new array of the same row (a network
+ * answer, a store revision) whose rows are those very objects (store and legacy rows are frozen and reused across
+ * revisions: adapter `_legacyCopy`; chartDerived's identity path rests on the same fact). Such an array IS the prepared
+ * one: same length, same rows, so every answer filed under it is this array's answer. The newest row is read first (the
+ * one a tick replaces), so a different array is refused in one comparison. An EQUAL copy (new row objects) is not the
+ * same rows and is still a different question (binder.neighborFrames, "an EQUAL copy").
+ */
+export function sameRows(a, b) {
+  if (a === b) return true
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || !a.length) return false
+  for (let i = a.length - 1; i >= 0; i--) if (a[i] !== b[i]) return false
+  return true
+}
+const _rowReuse = { reused: 0 }
+/** How many syncs took a known array for a new array of its very rows (a live object: read it, never write it). */
+export function rowReuseStats() { return _rowReuse }
+
 // ⭐ NEIGHBOR FRAMES — a bar field as a column, ONE array per (bars, field) while the switch is on, so the
 // side that prepares and the side that switches hand a native the same source (`barFieldSeries`' values).
 const _barFieldMemo = new WeakMap()   // bars -> Map(field -> column)
@@ -1800,7 +1820,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // ⭐⭐ (e103) a drawing withheld because its value latches the chart's start (`startLatched.js`): said by its code
         const latchedNote = startLatchedOf(payload)
         const rWhy0 = runtimeWithheldWhy(payload.withheld)
-        const rWhy = latchedNote ? { ...(rWhy0 || {}), [latchedNote.guard]: latchedNote.reason } : rWhy0
+        const rWhy1 = latchedNote ? { ...(rWhy0 || {}), [latchedNote.guard]: latchedNote.reason } : rWhy0
+        // ⭐⭐ (gap #2) a JavaScript indicator's drawings written on the bar still forming are said in the note (repaint)
+        const runNotes = runtimeObjectNotesOf(payload)
+        const rWhy = runNotes ? { ...(rWhy1 || {}), ...runNotes } : rWhy1
         // ⭐ the run half drew this instance's drawings on this chart: say so (`servedByRun`)
         publishDrops(inst.instanceId, rstate,
           { why: rStop || rWhy ? { ...(rStop ? { [STOPPED_KEY]: rStop } : {}), ...(rWhy || {}) } : null, servedByRun: true })
@@ -2037,6 +2060,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
   let lastDrawRows = null
   /** The symbol of the last enabled sync (diagnostics: a pass for another symbol is a switch). */
   let lastSyncSym = null
+  /** The bars array the last enabled sync computed over (after `canonicalBars`). */
+  let lastSyncBars = null
   const takePrepared = (registry, def, inst, calcBars, sourceCols, keyCtx) => {
     if (!preparedCols.size) return null
     const byInst = preparedCols.get(calcBars)
@@ -2244,6 +2269,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     preparedCols = new Map()
     preparedPoints = new WeakMap()
     lastPrepCtx = null
+    lastSyncBars = null
     lastPlanBindings = []
     lastDrawRows = null
     pendingLayout = null
@@ -2321,6 +2347,16 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     recordPaneHeightAlert(message)
   }
 
+  /** `bars`, or the known array holding its very rows (`sameRows`): the last pass's, else a prepared row's. */
+  function canonicalBars(bars) {
+    if (!bars.length) return bars
+    if (lastSyncBars && lastSyncBars !== bars && sameRows(lastSyncBars, bars)) { _rowReuse.reused += 1; return lastSyncBars }
+    for (const known of preparedCols.keys()) {
+      if (known !== bars && sameRows(known, bars)) { _rowReuse.reused += 1; return known }
+    }
+    return bars
+  }
+
   function sync(ctx) {
     // every series this pass sets (or queues) is drawn for this symbol (`drawnSym`)
     passSym = String((ctx && ctx.sym) || '').toUpperCase()
@@ -2374,13 +2410,17 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       return { ok: false, reason: 'no placement resolver', bound: 0, released: 0, notes: [] }
     }
 
-    const bars = Array.isArray(ctx.bars) ? ctx.bars : []
+    // ⭐ NEIGHBOR FRAMES — `prepare` asks this chart's questions (instances, registry, timeframe) of another row
+    const nf = neighborFramesOn()
+    // ⚡ (2026-11-30) a new array of the very rows of one this binder already holds (a prepared row, or its own last pass)
+    // IS that array (`sameRows`): the pass reads the known one, so every answer filed under it (prepared columns and
+    // points, the shared columns, the compute memo, the chart times) is found instead of computed again
+    const bars = nf ? canonicalBars(Array.isArray(ctx.bars) ? ctx.bars : []) : (Array.isArray(ctx.bars) ? ctx.bars : [])
+    if (nf) lastSyncBars = bars
     const adjustTime = typeof ctx.adjustTime === 'function' ? ctx.adjustTime : (t) => t
     const plan = ctx.plan || {}
     const planMode = plan.fresh ? 'fresh' : plan.incr ? 'incr' : plan.noop ? 'noop' : 'fresh'
     const instances = Array.isArray(ctx.instances) ? ctx.instances : []
-    // ⭐ NEIGHBOR FRAMES — `prepare` asks this chart's questions (instances, registry, timeframe) of another row
-    const nf = neighborFramesOn()
     if (nf) lastPrepCtx = ctx
     // one chart time per bar, shared by every series and fill of this pass (null: each converts its own)
     const nfTimes = nf ? chartTimesFor(bars, adjustTime) : null
@@ -2676,7 +2716,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // they are in hand it is not computable yet (no series, no stale value), as a framed instance waits for its frame.
       // (train e96 x e95 2b) asked of the document THIS instance's inputs bind, the one `astColumns` computes: an
       // unpicked knob arm's daily read neither fetches nor holds the instance pending
-      const daily = frame ? null : dailyReadSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {})
+      // ⭐⭐ E107 — and the UCT data its daily reads name, placed on those daily bars (`dataReadsOnDailyBars`)
+      const daily = frame ? null : dailyReadSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {},
+        { secondary, symbol: ctx.symbol || null, exchangeOf: ctx.exchangeOf })
       if (daily && daily.pending) continue
       const dailySig = daily && daily.frame ? `|day:${daily.sig}` : ''
       // ⭐ U2b — what the compute reads BEYOND bars and inputs that can change under

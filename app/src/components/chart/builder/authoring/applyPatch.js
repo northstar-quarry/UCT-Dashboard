@@ -140,6 +140,9 @@ export function gateTree(tree, scope, key, gateCtx = null) {
       + `so its past values cannot be read (${pastRead.how}). Compare the current level with this bar's values instead.`,
     { output: key })
   }
+  // ⭐⭐ E107 (2026-11-30) — the nodes inside a daily read (`tf` of D) on a chart below a day: a DATA READ there is computed
+  // on the symbol's DAILY bars and placed as the last finished day (`dailyReadSupply.js`), so it is read as on a daily chart
+  const inDaily = belowADay ? nodesInDailyReads(tree) : null
   const stack = [tree]
   while (stack.length) {
     const n = stack.pop()
@@ -155,10 +158,14 @@ export function gateTree(tree, scope, key, gateCtx = null) {
       if (!child || child.type !== 'series' || child.name !== 'close' || n.args.length !== 1) {
         throw err('tree:data-read', `${key}: ${data.words} is read as its value (close), nothing else.`, { output: key })
       }
-      const tfCode = dataReadTimeframe(gateCtx && gateCtx.tf)
+      // ⭐⭐ E107 — U-DAILY: inside a daily read on a chart below a day, the read is on the daily bars it is computed on
+      const daily = !!inDaily && inDaily.has(n) && data.venue !== 'bars'
+      const tfCode = daily ? 'D' : dataReadTimeframe(gateCtx && gateCtx.tf)
       if (!tfCode || !data.charts.includes(tfCode)) {
         throw err('tree:data-read', `${key}: ${data.words} is served on a ${data.charts.map(chartWord).join(', ')} chart`
-          + `${tfCode ? `, not this ${chartWord(tfCode)} one` : (gateCtx && gateCtx.tf ? ', not one below a day' : ', and this chart is not said')}.`, { output: key })
+          + `${daily ? ', and inside the last finished day it is read on daily bars' : tfCode ? `, not this ${chartWord(tfCode)} one`
+            : (gateCtx && gateCtx.tf ? `, not one below a day (there, read it inside the last finished day: tf(<the read>, 'D'))`
+              : ', and this chart is not said')}.`, { output: key })
       }
       continue
     }
@@ -1206,6 +1213,19 @@ export function currentReadPastUse(tree) {
   return null
 }
 
+/** ⭐⭐ E107 — every node strictly inside a daily read (`tf` of D) of this tree (by identity). */
+export function nodesInDailyReads(tree) {
+  const out = new Set()
+  const stack = [[tree, false]]
+  while (stack.length) {
+    const [n, under] = stack.pop()
+    if (!n || typeof n !== 'object') continue
+    if (under) out.add(n)
+    const inside = under || (n.type === 'tf' && String(n.value) === 'D')
+    if (Array.isArray(n.args)) for (const a of n.args) stack.push([a, inside])
+  }
+  return out
+}
 function dataReadTimeframe(tf) {
   const s = String(tf == null ? '' : tf).trim().toUpperCase()
   if (s === 'D' || s === '1D') return 'D'

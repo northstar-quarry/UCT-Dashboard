@@ -47,7 +47,23 @@ const FIN_WORDS = {
   UCT_US10Y2Y_SPREAD: '10-year less 2-year Treasury yield spread (percentage points)',
   UCT_FED_FUNDS_RATE: 'effective federal funds rate (percent)', UCT_CPI_YOY: 'CPI year over year (percent)',
   UCT_UNEMPLOYMENT_RATE: 'unemployment rate (percent)', UCT_INITIAL_CLAIMS: 'initial jobless claims',
+  // ⭐⭐ E107 (2026-11-30): earnings as events
+  UCT_NEXT_EARNINGS_DAYS: 'days until the next scheduled earnings report', UCT_NEXT_EARNINGS_DATE: 'next scheduled earnings report date',
+  UCT_NEXT_EARNINGS_SESSION: 'session of the next scheduled earnings report (1 before the open, 2 after the close)',
+  UCT_EARNINGS_EPS_ACTUAL: 'reported earnings per share (actual)', UCT_EARNINGS_EPS_ESTIMATE: 'earnings per share estimate',
+  UCT_EARNINGS_DAYS_SINCE: 'calendar days since the report', UCT_EARNINGS_GAP_PCT: 'earnings gap (percent)',
+  // ⭐⭐ E108 (2026-11-30): open interest, analyst ratings, 13F ownership, news sentiment (`pine_financial_more`)
+  UCT_CALL_OI: 'call open interest (contracts)', UCT_PUT_OI: 'put open interest (contracts)',
+  UCT_PUT_CALL_OI_RATIO: 'put/call open interest ratio',
+  UCT_ANALYST_UPGRADES: 'analyst upgrades (that session)', UCT_ANALYST_DOWNGRADES: 'analyst downgrades (that session)',
+  UCT_ANALYST_RATING: 'analyst consensus rating (5 strong buy to 1 strong sell)',
+  UCT_PRICE_TARGET: 'analyst consensus price target',
+  UCT_13F_HOLDERS: 'institutional holders (13F)', UCT_13F_SHARES: 'shares held by institutions (13F)',
+  UCT_13F_SHARES_CHANGE: 'quarter-over-quarter change in institutional shares (percent, 13F)',
+  UCT_NEWS_SENTIMENT: 'news sentiment (bullish less bearish news items that session)',
+  UCT_LAST_EARNINGS_SESSION: 'earnings report session (1 before the open, 2 after the close)',
 }
+const REPORT_BACK = (k) => `the earnings report ${k} before the latest one, as UCT knew it on each bar`
 const PERIOD_WORDS = { FQ: 'quarterly', TTM: 'trailing twelve months', FY: 'fiscal year', D: 'daily' }
 // ⭐ fundamentals depth (2026-11-30): how far back each lag form reads, in a member's words
 const QUARTERS_BACK = ['', 'one quarter before the latest one', 'two quarters before the latest one',
@@ -72,11 +88,26 @@ export function deriveFormulaDataReads() {
       const ticker = `EV-F${spec.code}-${letter}0`
       const read = financialReadOf(ticker)
       if (!read || read.refused) continue
+      const said = spec.disclosure || fin.disclosure.replace(/ not TradingView's\.$/, '').replace(/,$/, '')
+      // ⭐⭐ E107: a field read one earnings report at a time is served on the charts its catalog row names (a derived one
+      // on daily charts only), as the latest report and as each of `reportLag` reports before it
+      const charts = Array.isArray(spec.charts) ? [...spec.charts] : [...FINANCIAL_TIMEFRAMES]
+      if (spec.reportLag) {
+        reads.push({ ticker, family: 'financial', field: id, period, venue: '@event',
+          words: `${FIN_WORDS[id] || id}, for the latest earnings report (${said})`, charts })
+        for (let k = 1; k <= spec.reportLag; k += 1) {
+          const back = `EV-F${spec.code}-DB${k}`
+          if (!financialReadOf(back) || financialReadOf(back).refused) continue
+          reads.push({ ticker: back, family: 'financial', field: id, period, venue: '@event',
+            words: `${FIN_WORDS[id] || id}, for ${REPORT_BACK(k)} (${said})`, charts })
+        }
+        continue
+      }
       reads.push({ ticker, family: 'financial', field: id, period, venue: '@event',
         // ⭐ Unit 3: a field from another UCT store carries its own disclosure (the options log)
         // ⭐⭐ Unit 7: a CURRENT level says so in its words and carries `current` (both gates refuse its past values)
-        words: `${spec.current ? 'the current' : `the latest ${PERIOD_WORDS[period] || period}`} ${FIN_WORDS[id] || id} (${spec.disclosure || fin.disclosure.replace(/ not TradingView's\.$/, '').replace(/,$/, '')})`,
-        charts: [...FINANCIAL_TIMEFRAMES], ...(spec.current ? { current: true } : {}) })
+        words: `${spec.current ? 'the current' : `the latest ${PERIOD_WORDS[period] || period}`} ${FIN_WORDS[id] || id} (${said})`,
+        charts, ...(spec.current ? { current: true } : {}) })
       // ⭐⭐ E106 (2026-11-29) — the lag form (`lagFinancialField`): an earlier quarter (1 to 8 back) of a quarterly or
       // trailing figure of a filing, or an earlier fiscal year (1 to 3 back) of a fiscal-year figure (never a daily
       // store's field)
