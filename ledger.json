@@ -28930,6 +28930,41 @@
     "CADL",
     "PLPC"
    ]
+  },
+  {
+   "id": "cloud/46637146216-1/ACT-score-m9",
+   "at": "2026-12-01T11:33:47+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PJT",
+    "UPWK",
+    "PXED",
+    "FTAI",
+    "TRNS",
+    "CVLT",
+    "SRPT",
+    "BKU",
+    "LDOS",
+    "HLMN",
+    "LAZ",
+    "LUMN",
+    "DCI"
+   ],
+   "reused": [
+    "PJT",
+    "UPWK",
+    "PXED",
+    "FTAI",
+    "TRNS",
+    "CVLT",
+    "SRPT",
+    "BKU",
+    "LDOS",
+    "HLMN",
+    "LAZ",
+    "LUMN",
+    "DCI"
+   ]
   }
  ]
 }
