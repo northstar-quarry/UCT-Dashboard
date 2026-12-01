@@ -102,3 +102,81 @@ def test_the_ipo_set_reloads_todays_set_with_its_sources(monkeypatch):
     monkeypatch.setattr(si, "_build_ipo_set", _no_build)
     assert si._ensure_ipo_set() == {"NEWCO": 20260915}
     assert si._state["sources"] == {"NEWCO": "reference"}
+
+
+# ── review of #3551 ──────────────────────────────────────────────────────────
+
+from datetime import datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+ET = ZoneInfo("America/New_York")
+
+
+def test_N3_the_post_open_cutoff():
+    assert store.post_open_cutoff(datetime(2026, 12, 1, 9, 59, tzinfo=ET)) is None          # before 10:00
+    assert store.post_open_cutoff(datetime(2026, 12, 5, 12, 0, tzinfo=ET)) is None          # a Saturday
+    cut = store.post_open_cutoff(datetime(2026, 12, 1, 10, 0, tzinfo=ET))
+    assert cut == datetime(2026, 12, 1, 9, 30, tzinfo=ET).timestamp()
+
+
+def test_N3_a_map_kept_before_the_open_is_rebuilt_once_after_ten(monkeypatch):
+    from api.services import scan_ipo as si
+    pre_open = datetime(2026, 12, 1, 8, 0, tzinfo=ET).timestamp()
+    store.save("ipo-scan-ref", "2026-12-01", {"map": {"OLDIPO": 20260901}, "sources": {}}, built_at=pre_open)
+    monkeypatch.setattr(si, "_session_date", lambda: "2026-12-01")
+    monkeypatch.setattr(si, "_state", {"date": None, "map": None, "building": False, "built_at": 0.0,
+                                       "sources": None, "live": None})
+    monkeypatch.setattr(si, "_now_et", lambda: datetime(2026, 12, 1, 9, 45, tzinfo=ET))
+    assert si._ensure_ipo_set() == {"OLDIPO": 20260901}                 # before 10:00 the pre-open map stands
+    monkeypatch.setattr(si, "_state", {"date": None, "map": None, "building": False, "built_at": 0.0,
+                                       "sources": None, "live": None})
+    monkeypatch.setattr(si, "_now_et", lambda: datetime(2026, 12, 1, 10, 30, tzinfo=ET))
+    import time as _t
+    monkeypatch.setattr(_t, "time", lambda: datetime(2026, 12, 1, 10, 30, tzinfo=ET).timestamp())   # the clock agrees
+    built = []
+
+    def build(src):
+        built.append(1)
+        return {"OLDIPO": 20260901, "TODAYIPO": 20261201}
+    monkeypatch.setattr(si, "_build_ipo_set", build)
+
+    class Now(threading.Thread):
+        def start(self):
+            self.run()
+    monkeypatch.setattr(si.threading, "Thread", Now)
+    assert si._ensure_ipo_set() is None                                  # stale after 10:00: rebuilt
+    assert si._ensure_ipo_set()["TODAYIPO"] == 20261201
+    assert built == [1]
+    monkeypatch.setattr(si, "_state", {"date": None, "map": None, "building": False, "built_at": 0.0,
+                                       "sources": None, "live": None})
+    monkeypatch.setattr(si, "_build_ipo_set", _no_build)
+    assert "TODAYIPO" in si._ensure_ipo_set()                            # the post-open copy reloads for the day
+
+
+def test_N2_each_process_writes_its_own_temp_file(monkeypatch):
+    seen = []
+    real_open = open
+
+    def spy(path, *a, **k):
+        seen.append(str(path))
+        return real_open(path, *a, **k)
+    monkeypatch.setattr("builtins.open", spy)
+    store.save("gainers-ref-90d", "2026-12-01", {"map": {}})
+    assert any(p.endswith(f".tmp-{os.getpid()}") for p in seen)
+
+
+def test_a_value_json_does_not_take_is_kept_anyway():
+    assert store.save("gainers-ref-30d", "2026-12-01", {"map": {"AAPL": Decimal("190.5")}, "liquid": Decimal("12")})
+    got = store.load("gainers-ref-30d", "2026-12-01")["payload"]
+    assert got == {"map": {"AAPL": 190.5}, "liquid": 12}
+
+
+def test_a_failed_save_is_said_once_per_map_per_day(monkeypatch, caplog):
+    import logging
+    monkeypatch.setattr(store, "_warned", set())
+    monkeypatch.setattr(store.os, "replace", lambda a, b: (_ for _ in ()).throw(OSError("disk full")))
+    with caplog.at_level(logging.WARNING, logger=store.__name__):
+        for _ in range(3):
+            assert store.save("ipo-scan-ref", "2026-12-01", {"map": {}}) is False
+    assert caplog.text.count("could not keep ipo-scan-ref") == 1

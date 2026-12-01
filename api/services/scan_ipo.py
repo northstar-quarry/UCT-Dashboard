@@ -229,13 +229,14 @@ def _ensure_ipo_set() -> dict | None:
     """Today's recent-IPO set, kicking a background build if stale. None while building."""
     date = _session_date()
     with _LOCK:
-        if _state["date"] == date and _state["map"] is not None:
+        cutoff = _daily_ref_store.post_open_cutoff(_now_et())
+        if _state["date"] == date and _state["map"] is not None and (cutoff is None or _state["built_at"] >= cutoff):
             return _state["map"]
         if _state["building"]:
             return None
         # ⭐ (2026-12-01) Today's set, kept on the volume by an earlier process (api/services/daily_ref_store.py): a
         # deploy reloads it instead of re-asking the market inside the boot window (`ipo-scan-ref`, ~90% of a core).
-        kept = _daily_ref_store.load("ipo-scan-ref", date)
+        kept = _daily_ref_store.load("ipo-scan-ref", date, built_after=cutoff)
         if kept is not None and isinstance(kept["payload"].get("map"), dict):
             _state.update(date=date, map=kept["payload"]["map"], built_at=kept["built_at"], building=False,
                           sources=kept["payload"].get("sources") or {})
