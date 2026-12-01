@@ -627,6 +627,27 @@ def _build_app() -> FastAPI:
         code, out = bars_live_store.settle_run_day(day)
         return JSONResponse(out, status_code=code)
 
+    # The epoch PRE-COVER seed's member list (bars_live_store.set_member_seed, 2026-12-01): the web tier pushes the
+    # symbols on members' watchlists, tags, boards and scans, most relevant first; the LEADER keeps it on disk and
+    # pre-covers them for 1m at every epoch start. Service bearer; a follower forwards.
+    @app.post("/internal/live-1m/seed")
+    async def live_1m_seed(request: Request, _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles, bars_live_store
+        body = await request.body()
+        import asyncio
+        if bars_api_roles.role() == "follower":     # off the event loop: a blocking loopback hand-off
+            code, out = await asyncio.to_thread(bars_api_roles.forward_to_leader, "POST", "/internal/live-1m/seed",
+                                                body, request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        import json as _json
+        from fastapi.responses import JSONResponse
+        try:
+            payload = _json.loads(body or b"{}")
+        except ValueError:
+            return JSONResponse({"detail": "bad json"}, status_code=400)
+        return await asyncio.to_thread(bars_live_store.set_member_seed, payload.get("symbols") or [],
+                                       payload.get("source") or "web")
+
     @app.get("/internal/live-status")
     def live_bars_status(request: Request, _svc: dict = Depends(require_bars_service)):
         from api.services import bars_api_roles, bars_live_store
