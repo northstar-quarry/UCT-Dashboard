@@ -11700,6 +11700,8 @@ async def lifespan(app: FastAPI):
             _js.on_handback(_js_oim.JOB_NAME, _js_oim.start_on_leader)
             _js.on_handback(_js_gs.JOB_NAME, _js_gs.start_on_leader)
             _js.on_handback(_js_news.PERCOMPANY_JOB, _js_news.start_percompany_on_leader)
+            from api.services import bars_m1_seed_push as _js_m1s
+            _js.on_handback("m1_seed_push", _js_m1s.start_web_loop)
             if _js.start_handback_watch():
                 print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
         except Exception as e:  # noqa: BLE001

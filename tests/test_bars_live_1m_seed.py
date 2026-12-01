@@ -212,3 +212,13 @@ def test_5m_the_members_list_goes_first_in_the_epochs_repair_pass(seeded, monkey
     bls._backfill_pass()
     assert order[:2] == ["WLX", "AAA"] and set(order) == {"WLX", "AAA", "BBB", "CCC"}
     assert bls._state["backfill_members"] == 2
+
+
+
+def test_H1_a_handed_back_seed_push_restarts_on_the_leader():
+    """(review of #3580, H1) a jobs process that dies hands its tasks back: the leader must restart the push too."""
+    import pathlib
+    src = (pathlib.Path(__file__).resolve().parent.parent / "api" / "main.py").read_text(encoding="utf-8")
+    assert '_js.on_handback("m1_seed_push", _js_m1s.start_web_loop)' in src
+    i, j = src.index('_js.on_handback("m1_seed_push"'), src.index("_js.start_handback_watch()")
+    assert i < j                                               # registered BEFORE the watch can fire a hand-back
