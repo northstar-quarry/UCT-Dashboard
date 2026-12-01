@@ -146,19 +146,25 @@ export function publishTypedNext(center, typed) {
 // click's task (~50 ms of a 290 ms click on nine charts, plus its GC). The row under the pointer (a dwell, or the press
 // itself: a pointerdown precedes its click by ~80-150 ms) is where the next click lands, so it is named as the NEXT row of
 // the symbol the list's charts show, right after a typed next symbol and before the list's own rows, for INTENT_NEXT_MS.
-// Only the neighbour frames read it (the double buffer's hidden pane does not follow the pointer: typedNextFor is
-// unchanged). center (upper case) -> { sym, at }.
+// ONLY THE NEIGHBOUR FRAMES READ IT (`prepareOrderFor`, `subscribeIntentNext`): the double buffer's hidden pane, the
+// date warm and every other reader of the list's rows (`scanNeighborsFor`, `subscribeScanNeighbors`) never follow the
+// pointer (2026-12-01: when they did, the hidden pane re-targeted to every hovered row and a click landing on a row its
+// re-target was still rendering paid repeated re-renders, NWS 377 -> 687 ms). center (upper case) -> { sym, at }.
 export const INTENT_NEXT_MS = 4000
 const _intentNext = new Map()
-/** Name `sym` (the row under the pointer) as the next row of the charts showing `center` (null clears it). */
-export function publishIntentNext(center, sym) {
+const _intentSubs = new Set()
+/** Called with the centre whenever the row under the pointer is named (the neighbour frames only). Returns the unsubscribe. */
+export function subscribeIntentNext(cb) { _intentSubs.add(cb); return () => { _intentSubs.delete(cb) } }
+/** Name `sym` (the row under the pointer) as the next row of the charts showing `center` (null clears it). `force`: tell the
+ *  subscribers even when the same row was just named (a press: it ended every queued piece, neighborFrames `_bindInput`). */
+export function publishIntentNext(center, sym, { force = false } = {}) {
   if (!neighborFramesOn()) return
   const c = String(center || '').toUpperCase()
   if (!c) return
   const s = String(sym || '').toUpperCase()
   const had = _intentNext.get(c)
   if (s && s !== c) {
-    if (had && had.sym === s && Date.now() - had.at < INTENT_NEXT_MS / 2) return   // the same row again: nothing new
+    if (!force && had && had.sym === s && Date.now() - had.at < INTENT_NEXT_MS / 2) return   // the same row again: nothing new
     _intentNext.delete(c)
     _intentNext.set(c, { sym: s, at: Date.now() })
     while (_intentNext.size > SCAN_KEEP) _intentNext.delete(_intentNext.keys().next().value)
@@ -167,17 +173,27 @@ export function publishIntentNext(center, sym) {
     _intentNext.delete(c)
   }
   _expose()
-  for (const cb of [..._scanSubs]) { try { cb(c) } catch { /* a subscriber */ } }
+  for (const cb of [..._intentSubs]) { try { cb(c) } catch { /* a subscriber */ } }
+}
+
+/** The rows the neighbour frames prepare for the charts on `sym`: the list's rows (`scanNeighborsFor`, a typed next
+ *  symbol first) with the row under the pointer (publishIntentNext) right after the typed one. */
+export function prepareOrderFor(sym) {
+  const c = String(sym || '').toUpperCase()
+  const order = scanNeighborsFor(c)
+  const i = _intentNext.get(c)
+  if (!i || Date.now() - i.at > INTENT_NEXT_MS) return order
+  const t = typedNextFor(c)
+  const rest = order.filter((s) => s !== i.sym && s !== t)
+  return t ? [t, ...(i.sym !== t ? [i.sym] : []), ...rest] : [i.sym, ...rest]
 }
 
 /** The rows a list published around `sym` (nearest first), or [] when no list is centred on it; a typed next
- *  symbol (publishTypedNext) first, then the row under the pointer (publishIntentNext). */
+ *  symbol (publishTypedNext) first. (The row under the pointer is the neighbour frames' alone: prepareOrderFor.) */
 export function scanNeighborsFor(sym) {
   const c = String(sym || '').toUpperCase()
   const e = _scan.get(c)
-  let order = e ? e.order.slice() : []
-  const i = _intentNext.get(c)
-  if (i && Date.now() - i.at <= INTENT_NEXT_MS) order = [i.sym, ...order.filter((s) => s !== i.sym)]
+  const order = e ? e.order.slice() : []
   const t = _typedNext.get(c)
   if (!t || Date.now() - t.at > TYPED_NEXT_MS) return order
   return [t.sym, ...order.filter((s) => s !== t.sym)]
@@ -195,7 +211,7 @@ export function subscribeScanNeighbors(cb) {
   return () => { _scanSubs.delete(cb) }
 }
 
-export function __resetScanForTests() { _scan.clear(); _typedNext.clear(); _intentNext.clear(); _scanSubs.clear() }
+export function __resetScanForTests() { _scan.clear(); _typedNext.clear(); _intentNext.clear(); _scanSubs.clear(); _intentSubs.clear() }
 
 // ─── a bounded set of source arrays ───────────────────────────────────────────────────────────────────
 // ⛔ BOUNDED BY RECENCY, NOT BY THE SOURCE'S LIFE. A source array (a row's bars) lives as long as the bar

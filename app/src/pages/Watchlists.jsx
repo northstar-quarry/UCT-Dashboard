@@ -3468,7 +3468,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     if (!press) for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf)
     if (intentTimerRef.current) { clearTimeout(intentTimerRef.current); intentTimerRef.current = null }
     const name = () => { intentTimerRef.current = null; publishIntentNext(intentCenterRef.current, sym) }
-    if (press) name()
+    if (press) { intentTimerRef.current = null; publishIntentNext(intentCenterRef.current, sym, { force: true }) }
     else intentTimerRef.current = setTimeout(name, ROW_INTENT_DWELL_MS)
   }, [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
