@@ -4068,6 +4068,14 @@
       "default": "1",
       "note": "2026-11-18: deep daily history rebuilt from ONE checked source (the vendor's official daily files per company, one split basis, earlier history joined only on a proven ratio; tools/history_lake/daily_{build,join,check}.py) is served for the tickers a manifest in the bars bucket names (daily-rebuild/manifest.json; the serve list is every ticker whose rebuild agrees with an independent vendor at least as well as the stored series, changes a bar and loses no more than a year of depth). D: the rebuild through its last session, the store after it; W/M: resampled from it for every period that ended before that, the stored rows from there; the served history_rev rises by the manifest version's epoch so browsers replace their copies. Synced to <DATA_DIR>/bars_rebuild/ at boot and every 15 min, manifest last; the local copy is what is served. The rollout widens or narrows by publishing a new manifest (tools/history_lake/daily_publish.py), no deploy. Store readers (RS Rating, screener build) are not changed. Off under pytest unless a test turns it on (conftest.py). Rails: tests/test_bars_rebuild.py."
     },
+    "BARS_HISTFULL_PERSIST": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/histfull_marker.py::enabled (read per marker write and per memory miss, on web, bars-api and worker). `0`/false/no/off: the full-history marker lives only in each process' memory, as before. Anything else or unset leaves it on",
+      "kind": "config",
+      "status": "armed",
+      "default": "1",
+      "note": "2026-12-01: the 'full history fetched' marker (bars_fetch._mark_history_complete) is also kept in bars.db (table histfull_marker: depth, when, the store's first row then), so a restart and every process of the pod see it. Before, each of bars-api's 14 processes re-ran the full deep vendor fetch of a series on its first deep ask after every deploy, and that fetch rewrote the whole stored range. Trusted for the same 6 h as the memory marker and only while the series still starts at the marked first row. Off under pytest unless a test turns it on (conftest.py). Rails: tests/test_histfull_marker.py."
+    },
     "BARS_CORRECTIONS_SERVE": {
       "repo": "uct-dashboard",
       "read_at": "api/services/bars_corrections.py::enabled (read per serve, sync and epoch, on web, bars-api and worker -- the daily pack). `0`/false/no/off turns it off: nothing is synced or applied and every D/W/M answer is exactly what it was before the ledger. Anything else or unset leaves it on, and with no manifest on the volume it does nothing",
