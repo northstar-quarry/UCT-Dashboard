@@ -1029,44 +1029,10 @@ def _seed_cache_from_volume():
 
 
 def _resolve_priority_tickers() -> list[str]:
-    """Resolve UCT20 + watchlists + candidates + theme core tier into a deduped sorted ticker list.
-
-    Returns empty list if no subsystems are available (e.g., wire_data not yet pushed).
-    """
-    tickers: set[str] = set()
-
-    # UCT20 + candidates from wire_data
-    try:
-        from api.services import engine
-        wd = engine._load_wire_data() or {}
-        uct20 = wd.get("uct20") or {}
-        for sym in uct20.get("symbols", []) or []:
-            if sym:
-                tickers.add(sym.upper())
-        # Pullback candidates if present
-        candidates = wd.get("candidates") or {}
-        for bucket_name in ("pullback_ma", "remount", "gappers"):
-            bucket = candidates.get(bucket_name) or []
-            for c in bucket:
-                sym = c.get("sym") if isinstance(c, dict) else None
-                if sym:
-                    tickers.add(sym.upper())
-    except Exception:
-        pass
-
-    # Public watchlists
-    try:
-        from api.services import watchlist_service
-        for wl in (watchlist_service.list_public_watchlists() or []):
-            items = wl.get("items", []) if isinstance(wl, dict) else []
-            for item in items:
-                sym = item.get("sym") if isinstance(item, dict) else None
-                if sym:
-                    tickers.add(sym.upper())
-    except Exception:
-        pass
-
-    return sorted(tickers)
+    """UCT20 + candidates + public watchlists: `api.services.priority_tickers.resolve` (one resolver for every
+    process since 2026-12-01; the jobs process must never import this module)."""
+    from api.services import priority_tickers
+    return priority_tickers.resolve()
 
 
 def _run_priority_audit_now() -> None:

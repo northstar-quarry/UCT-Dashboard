@@ -66,6 +66,14 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "re-renders what members keep asking /chart for: every render is written to the volume "
         "(discord_chart_cache, atomic, byte-bounded, same TTL) and the leader's slash command reads it on a memory "
         "miss; the demand comes from the hot set the leader writes to the volume (discord_chart_hotset)"),
+    # 2026-12-01: the bars watchdog (6.7% of a core on the leader). Read-only of bars; its sweep resolves through
+    # api.services.priority_tickers and its hot-set alert reads the leader's viewed set from the volume.
+    "bars_continuous_audit": (
+        "api.services.bars_continuous_audit:start_in_jobs",
+        "the bars freshness watchdog + audit sweeps: it reads the bars store and the cached payloads and writes only "
+        "audit reports, audit_runs rows and health alerts; its priority tickers come from wire data / auth.db "
+        "(priority_tickers) and its hot set from the leader's file on the volume (hot_intraday_tickers.json); the "
+        "leader's loop skips its passes while the jobs process has it"),
     "company_news_percompany": (
         "api.services.news.ingest:start_percompany_in_jobs",
         "the per-company SEC + tweet-store news sweep (every 20 min): it writes only company_news.db (SQLite, "
@@ -298,7 +306,9 @@ def start_handback_watch() -> bool:
             except Exception as e:  # noqa: BLE001 - the watch never dies on one bad look
                 _log.warning("[jobs-split] hand-back watch: %s: %s", type(e).__name__, e)
 
-    threading.Thread(target=_loop, name="web-jobs-handback", daemon=True).start()
+    # bars-api reaches this module (the audit move, #3620): its spawns leave the serving CPU (bars_spawn_census)
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_loop), name="web-jobs-handback", daemon=True).start()
     return True
 
 
