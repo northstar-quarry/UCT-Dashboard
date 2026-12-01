@@ -34,6 +34,7 @@ vi.mock('../../../lib/tradeExchangeNewsStreamManager', async () => {
 const ws = vi.hoisted(() => ({ groupSyms: { A: 'NVDA' } }))
 const setGroupSym = vi.fn()
 vi.mock('../WorkspaceContext', () => ({
+  useLinkedSym: (c) => (ws.groupSyms)?.[c] ?? null,
   useWorkspace: () => ({ groupSyms: ws.groupSyms, setGroupSym, applyThemeToAllWidgets: vi.fn() }),
 }))
 vi.mock('../../../hooks/usePreferences', () => ({ default: () => ({ prefs: {}, setPref: vi.fn() }), parsePref: (_v, d) => d }))

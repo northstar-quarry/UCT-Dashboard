@@ -36,7 +36,7 @@ import { useWidgetDoor } from '../widgetDoors'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { forwardWhileShown, useLayerBoard } from '../../../components/chart/boardVisibility'
 import useSWR from 'swr'
-import { useWorkspace } from '../WorkspaceContext'
+import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import usePreferences from '../../../hooks/usePreferences'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
@@ -85,8 +85,10 @@ const NEAR_END_PX = 900
 const AGENT_DOOR_TEXT_MAX = 80
 
 export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, defaultView = 'feed' }) {
-  const { groupSyms, setGroupSym } = useWorkspace()
-  const linkedSym = groupSyms?.[color] || null
+  const { setGroupSym } = useWorkspace()
+  // (2026-12-01, the owner's board) the group's symbol AFTER the charts paint (WorkspaceContext.useLinkedSym): this widget
+  // re-renders and refetches behind the charts' frame, never inside the press's task
+  const linkedSym = useLinkedSym(color) || null
   const feed = useSyncExternalStore(NEED.subscribe, NEED.read)
 
   // ── settings (per-widget, the News & Catalysts pattern) ──
