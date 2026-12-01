@@ -2104,8 +2104,12 @@ def settle_run_day(day: str, now: Optional[datetime] = None) -> tuple[int, dict]
     """(2026-12-01) Settle ONE named trading day now, in the background: the minute loop only ever settles TODAY's
     (`_settle_due`), so a day whose pass a restart or deploy cut short after midnight ET was never settled. Resumes
     from the day's progress file (#3536). REFUSES (4xx, nothing started): a malformed day, a future day, a day that
-    is not a trading day, today before it is due (extended close + SETTLE_AFTER_CLOSE_MIN), the settle disabled, and
-    any pass already running. Returns (http status, body)."""
+    is not a trading day, today before it is due (extended close + SETTLE_AFTER_CLOSE_MIN), any day while the regular
+    session's write window is open (`rth_write_budget.in_session`: a 1-2 h vendor pass never competes with the open),
+    the settle disabled, and any pass already running. Returns (http status, body).
+    ⚠️ THE WORK LIST IS TODAY'S COVERAGE SET (`_covered5` / `_covered1` as they stand at the run), not the named day's:
+    a ticker covered since that day is settled for it too (one vendor re-read, replaced only where it differs), one
+    dropped since is not."""
     from datetime import date as _date
     from api.services import bars_fetch
     try:
@@ -2120,6 +2124,9 @@ def settle_run_day(day: str, now: Optional[datetime] = None) -> tuple[int, dict]
         return 400, {"refused": "not a trading day", "day": ymd}
     if want == cur.date() and cur.hour * 60 + cur.minute < bars_fetch._ext_close_minutes(ymd) + SETTLE_AFTER_CLOSE_MIN:
         return 409, {"refused": "not due yet", "day": ymd}
+    from api.services import rth_write_budget
+    if rth_write_budget.in_session(cur):
+        return 409, {"refused": "in session", "day": ymd}
     if not (SETTLE_ENABLED and enabled()):
         return 409, {"refused": "settle disabled", "day": ymd}
     if not _settle_gate.acquire(blocking=False):

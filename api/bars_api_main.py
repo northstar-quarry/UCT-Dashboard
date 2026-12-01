@@ -613,7 +613,8 @@ def _build_app() -> FastAPI:
 
     # Settle ONE named day now (2026-12-01: the loop only settles TODAY's, so a pass cut short by a deploy after
     # midnight ET was never redone). 202 when started in the background; 4xx refusals: a bad / future / non-trading
-    # day, today before it is due, the settle disabled, a pass already running. Resumes from the day's progress file.
+    # day, today before it is due, the regular session's write window open, the settle disabled, a pass already running.
+    # Resumes from the day's progress file. The work list is the CURRENT coverage set, not the named day's.
     # Service bearer; the LEADER's (a follower forwards).
     @app.post("/internal/live-settle/run")
     def live_settle_run(request: Request, day: str = "", _svc: dict = Depends(require_bars_service)):

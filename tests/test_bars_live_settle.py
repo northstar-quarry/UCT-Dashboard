@@ -617,3 +617,18 @@ def test_the_leaders_handler_serves_the_run(monkeypatch):
         assert e.value.code == 401 and calls == ["2026-11-30"]
     finally:
         srv.shutdown()
+
+
+def test_a_past_day_is_refused_while_the_session_window_is_open(env, monkeypatch):
+    """(review of #3548, N1) a 1-2 h vendor pass never runs beside the open: refused 09:25-16:05 ET on a trading day."""
+    from api.services import rth_write_budget
+    monkeypatch.setattr(rth_write_budget, "ENABLED", True)
+    seen = _windowed_settle(monkeypatch)
+    with bls._lock:
+        bls._covered5.add("AAA")
+    in_rth = datetime(2026, 11, 13, 10, 0, tzinfo=_ET)
+    assert bls.settle_run_day("2026-11-11", now=in_rth) == (409, {"refused": "in session", "day": 20261111})
+    assert not bls._settle_gate.locked() and seen == []
+    pre = datetime(2026, 11, 13, 9, 0, tzinfo=_ET)                     # before the window: allowed
+    assert bls.settle_run_day("2026-11-11", now=pre)[0] == 202
+    _wait_gate()
