@@ -220,6 +220,8 @@ ACT_PASSES = [
     ("score-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=score", "--one-run=B", "--run-timeout-s=1500", "--light-sampler=1", "--no-paint-probe=1"], 13, 0, True),
     # (2026-12-01, the owner-shaped scoreboard) the same 40 ms scoreboard on the nine-chart board + list
     ("score-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=score", "--one-run=B", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1"], 13, 0, True),
+    # (2026-12-01) the same sweep with a hand's click: the pointer rests on the row 150 ms, the press is held 90 ms
+    ("score-m9h", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=score", "--one-run=B", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1"], 13, 0, True),
     # (2026-12-01, step 5.1) arrow flips on the scoreboard board with Chromium traces + invalidation tracking: who forces layout in the key task
     ("trace-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),
     ("trace-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),

@@ -1250,6 +1250,8 @@ export async function runActs(ctx) {
     let scDbDom = null   // (2026-12-01) the double buffer's slots in the DOM
     let scNf = null   // (2026-12-01) the neighbour frames' counters
     const REP = Math.max(1, Number(arg('score-n', '1')))
+    const HUMAN_CLICK = arg('human-click', '') === '1'
+    const HUMAN_HOVER_MS = 150, HUMAN_HOLD_MS = 90
     let k = 0
     // one instance: arm (what counts as done), the input, wait for the content (or the cap), close
     const one = async (cls, want, input, cap = 3000, cont = false) => {
@@ -1283,7 +1285,12 @@ export async function runActs(ctx) {
         const rs = await rows(); const now = await cur(); const cand = rs.filter((r) => r.s !== now && r.y > 60 && r.y < 1000)
         if (!cand.length) break
         const r = cand[(n * 7 + 3) % cand.length]
-        await one('flip: watchlist click', { kind: 'sym', sym: r.s }, () => clickAt(r.x, r.y), 4000); await sleep(400)
+        // (2026-12-01) --human-click=1: the pointer arrives and rests on the row HUMAN_HOVER_MS (not timed: the row is armed
+        // after it), then the press is held HUMAN_HOLD_MS before its release, as a hand clicks; the row is graded from the press
+        if (HUMAN_CLICK) {
+          await mouse('mouseMoved', r.x, r.y); await sleep(HUMAN_HOVER_MS)
+          await one('flip: watchlist click', { kind: 'sym', sym: r.s }, async () => { await mouse('mousePressed', r.x, r.y, { button: 'left', buttons: 1, clickCount: 1 }); await sleep(HUMAN_HOLD_MS); await mouse('mouseReleased', r.x, r.y, { button: 'left', buttons: 0, clickCount: 1 }) }, 4000); await sleep(400)
+        } else await one('flip: watchlist click', { kind: 'sym', sym: r.s }, () => clickAt(r.x, r.y), 4000); await sleep(400)
       }
       // 3) SYMBOL FLIP typed (type-to-search on the focused chart, then Enter), 6; every keystroke is also a 'search keystroke'
       for (let n = 0; n < 6; n++) {
