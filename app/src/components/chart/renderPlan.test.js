@@ -212,3 +212,31 @@ describe('seriesSig', () => {
     expect(seriesSig([])).toBe(seriesSig([]))
   })
 })
+
+// ⚡ (2026-12-01, the 9-chart flip) a FROZEN array found drawable is not scanned again (the neighbour frames check what they
+// prepare in idle time, so the switch's setData does not)
+describe('lwcSafeData keeps its answer for a frozen array', () => {
+  const rows = (n) => Array.from({ length: n }, (_, i) => Object.freeze({ time: i + 1, value: i }))
+  it('C1 (red first) a frozen drawable array is scanned once, then answered from the kept result', async () => {
+    const { lwcSafeData, lwcSafeStats } = await import('./renderPlan')
+    const a = Object.freeze(rows(500))
+    const s0 = lwcSafeStats().scanned
+    expect(lwcSafeData(a)).toBe(a)
+    expect(lwcSafeStats().scanned - s0).toBe(500)
+    expect(lwcSafeData(a)).toBe(a)
+    expect(lwcSafeStats().scanned - s0, 'the frozen array was scanned again').toBe(500)
+  })
+  it('C2 CONTROL an array that can change is scanned every time; an undrawable frozen one is never kept', async () => {
+    const { lwcSafeData, lwcSafeStats } = await import('./renderPlan')
+    const m = rows(100)
+    const s0 = lwcSafeStats().scanned
+    lwcSafeData(m); lwcSafeData(m)
+    expect(lwcSafeStats().scanned - s0).toBe(200)
+    m.push({ time: 999, value: null })          // a change after the check must be seen
+    expect(lwcSafeData(m)).not.toBe(m)
+    const bad = Object.freeze([...rows(3), Object.freeze({ time: 50, value: null })])
+    const out1 = lwcSafeData(bad), out2 = lwcSafeData(bad)
+    expect(out1).not.toBe(bad); expect(out2).not.toBe(bad)
+    expect(out2[3]).toEqual({ time: 50 })
+  })
+})
