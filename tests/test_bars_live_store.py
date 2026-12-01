@@ -488,3 +488,26 @@ def test_an_unreadable_store_seeds_nothing_and_the_poll_writes_as_before(live, m
         value = {"tickers": [{"ticker": "AAA", "day": {"o": 1, "h": 2, "l": 1, "c": 2, "v": 9}}]}
     monkeypatch.setattr(massive_adapter, "get", lambda *a, **k: _R())
     assert live._daily_poll_once({})[0] == 1                  # the fixture's store has no ohlcv table
+
+
+def test_the_daily_write_is_split_into_short_transactions(live, monkeypatch):
+    """2026-12-01 20:59Z boot (after the close, every day bar moved): the first daily write was ONE transaction of
+    10,619 rows, 13.1 s under SQLite's write lock (hist 12.8 s cold), and the live pushes, tail repairs and the
+    coverage checkpoint queued behind it. It is now DAILY_WRITE_CHUNK rows per transaction, with a rest between."""
+    from api.services import massive, massive_adapter
+    monkeypatch.setattr(massive, "_regular_session_has_opened_today", lambda: True)
+    n_tk = live.DAILY_WRITE_CHUNK * 2 + 7
+
+    class _R:
+        value = {"tickers": [{"ticker": f"T{i:05d}", "day": {"o": 1, "h": 2, "l": 1, "c": 2, "v": 9}}
+                             for i in range(n_tk)]}
+    monkeypatch.setattr(massive_adapter, "get", lambda *a, **k: _R())
+    batches, rests = [], []
+    monkeypatch.setattr(bars_sqlite, "put_bars_many",
+                        lambda tf, by, **k: batches.append(len(by)) or sum(len(v) for v in by.values()))
+    monkeypatch.setattr(live.time, "sleep", lambda s: rests.append(s))
+    n, _ = live._daily_poll_once({})
+    assert n == n_tk
+    assert batches == [live.DAILY_WRITE_CHUNK, live.DAILY_WRITE_CHUNK, 7]
+    assert len(rests) == 2 and all(r > 0 for r in rests)
+    assert 500 <= live.DAILY_WRITE_CHUNK <= 2000
