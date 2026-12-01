@@ -29517,6 +29517,72 @@
     "SMCI",
     "BAND"
    ]
+  },
+  {
+   "id": "cloud/46670016088-1/ACT-l97-scroll-back",
+   "at": "2026-12-01T14:45:44+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SPY",
+    "NVDA",
+    "TSLA",
+    "AEHR",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "CRSR",
+    "META",
+    "PLTR",
+    "SMCI",
+    "BAND"
+   ],
+   "reused": [
+    "SPY",
+    "NVDA",
+    "TSLA",
+    "AEHR",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "CRSR",
+    "META",
+    "PLTR",
+    "SMCI",
+    "BAND"
+   ]
+  },
+  {
+   "id": "cloud/46670016088-1/ACT-l97-scroll-edge",
+   "at": "2026-12-01T14:45:44+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SPY",
+    "NVDA",
+    "TSLA",
+    "AEHR",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "CRSR",
+    "META",
+    "PLTR",
+    "SMCI",
+    "BAND"
+   ],
+   "reused": [
+    "SPY",
+    "NVDA",
+    "TSLA",
+    "AEHR",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "CRSR",
+    "META",
+    "PLTR",
+    "SMCI",
+    "BAND"
+   ]
   }
  ]
 }
