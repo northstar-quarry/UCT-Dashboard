@@ -552,7 +552,7 @@
             "vendor": "finnhub",
             "dataClass": "earnings"
           },
-          "disclosure": "the session of the company's next scheduled earnings report, 1 before the open, 2 after the close, 3 during the session, as UCT's earnings calendar gives it today for the date the report is scheduled for; the CURRENT value only, in force for the session it was computed in and never drawn on an earlier bar (a schedule moves, and a past bar never knew today's), so a formula cannot read its past values; refused by name when the calendar gives no session for that date or UCT's read of it is more than a day old"
+          "disclosure": "the session of the company's next scheduled earnings report, 1 before the open, 2 after the close, 3 during the session, as UCT's earnings calendar gives it today; the CURRENT value only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
         },
         "UCT_EARNINGS_EPS_ACTUAL": {
           "code": "RA",
