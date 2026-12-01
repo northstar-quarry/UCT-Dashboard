@@ -33,6 +33,10 @@ export const HIDDEN_LAYER_SELECTOR = `[inert], .${styles.boardSlotLayer}`
 
 /** After a flip, focus inside a layer that is now hidden moves to the front (what `inert` did by blurring it, but
  *  better: the keys go on reaching the chart shown). `layerEls()` -> the layer elements by index; `front` the shown one. */
+// ⚡ (2026-12-01, the 9-chart board) the move is DECIDED in the flip's commit and MADE after it, in a microtask of the same
+// task: `focus()` forces style and layout of the whole board, and inside the commit (8.5 ms of every arrow flip's key task,
+// after useDoubleBuffer's own carry moved out) that layout was redone for the frame once the commit's later effects wrote
+// again. After the commit every write of the switch is in: the frame reuses it. No input can come between (another task).
 export function useLayerFocusFixup(front, layerEls, focusFront) {
   useLayoutEffect(() => {
     const a = typeof document !== 'undefined' ? document.activeElement : null
@@ -40,8 +44,13 @@ export function useLayerFocusFixup(front, layerEls, focusFront) {
     const els = layerEls() || []
     for (let i = 0; i < els.length; i++) {
       if (i !== front && els[i] && els[i].contains(a)) {
-        try { focusFront?.() } catch { /* a pane mid-unmount */ }
-        if (els[i].contains(document.activeElement)) { try { a.blur() } catch { /* detached */ } }
+        const hid = els[i]
+        queueMicrotask(() => {
+          // focus already left the hidden layer (the double buffer's own carry, another task's move): nothing to do
+          if (!hid.contains(document.activeElement)) return
+          try { focusFront?.() } catch { /* a pane mid-unmount */ }
+          if (hid.contains(document.activeElement)) { try { document.activeElement.blur() } catch { /* detached */ } }
+        })
         return
       }
     }
