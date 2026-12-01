@@ -9,9 +9,10 @@
 // The threshold is one CSS pixel (`conflationThresholdFactor` = devicePixelRatio): on whenever more than one bar shares a
 // CSS pixel column.
 //
-// ⚠️ Under conflation the library refuses a historical update (update(p, true)): the append path (renderPlan.appendSeriesOps)
-// then falls back to a full setData of that series on a roll that restates an older row. Ticks on the newest bar stay plain
-// update() calls.
+// ⚡ (2026-12-01) Under conflation lightweight-charts 5.2 REFUSES a historical update (update(p, true)), so every minute roll
+// (the feed's final restating the minute that closed, the new minute already held) fell back to a full setData of every
+// series. The build's library edit (scripts/chartLibraryPatch.mjs) applies it: the next draw re-conflates the updated rows,
+// as after any update (conflationSwitch.test.js C4). Ticks on the newest bar stay plain update() calls.
 //
 // THE SWITCH. Build time: VITE_CHART_CONFLATION=1. Per browser: localStorage 'uct.conflation' = '1' / '0' wins over the
 // build. Read once, at module load.

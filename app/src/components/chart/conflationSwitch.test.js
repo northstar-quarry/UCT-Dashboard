@@ -3,8 +3,10 @@
 //   C2 FAITHFUL: zoomed out with conflation on, a one-bar spike (high and low) is still drawn: the drawn candle extremes
 //      reach the spike's own coordinates, and the line through a spike reaches it (no hidden spike)
 //   C3 at a normal zoom conflation does nothing (the same drawing as off)
-//   C4 zoomed out, a tick on the newest bar is a plain update(); a historical update is refused by the library (the
-//      append path then falls back to a full set of that series: StockChart `_applyData`)
+//   C4 zoomed out, a tick on the newest bar is a plain update(); a minute roll's historical update (the feed's final
+//      of the minute that closed, the new minute already held) is APPLIED (chartLibraryPatch: 5.2 as shipped refuses it
+//      and the append path fell back to a full set of every series) and the chart draws byte-identical to a fresh set
+//   C5 the crosshair answers the same time, bar index and bar with conflation on and off, at every position
 import { describe, it, expect, beforeAll } from 'vitest'
 import { resolveConflationSwitch, conflationTimeScaleOptions, CONFLATION_STORAGE_KEY } from './conflationSwitch'
 import { loadChartLibraryBuilds } from '../../testing/chartLibraryBuilds'
@@ -22,7 +24,7 @@ describe('C1 the switch', () => {
 
 // a 2D context that records what the library draws
 let rects = [], lines = []
-let lib
+let lib, shipped
 beforeAll(async () => {
   const ctx = new Proxy({}, {
     get: (_t, k) => {
@@ -40,7 +42,9 @@ beforeAll(async () => {
   Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true })
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { get() { return 900 }, configurable: true })
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', { get() { return 500 }, configurable: true })
-  lib = (await loadChartLibraryBuilds()).patched
+  const builds = await loadChartLibraryBuilds()
+  lib = builds.patched
+  shipped = builds.shipped
 }, 60_000)
 
 const N = 6000
@@ -94,13 +98,79 @@ describe('C2-C4 conflation on the real build', () => {
     a.chart.remove(); b.chart.remove()
   })
 
-  it('C4 zoomed out: a tick on the newest bar is a plain update; a historical update is refused', () => {
+  it("C4 zoomed out: a tick is a plain update, and the roll's historical update is applied and drawn as a fresh set", () => {
     const h = build(true, N)
     draw(h)
     const last = { time: T0 + (N - 1) * 60, open: 100, high: 101, low: 99, close: 100.7 }
     expect(() => h.c.update(last)).not.toThrow()
     expect(h.c.dataByIndex(N - 1, 0).close).toBe(100.7)
-    expect(() => h.c.update({ ...last, time: T0 + (N - 2) * 60 }, true)).toThrow(/conflation/i)
+    // the roll: the live writer puts the new minute, then the feed's final restates the minute that closed
+    const next = { time: T0 + N * 60, open: 100.7, high: 100.9, low: 100.6, close: 100.8 }
+    const final = { ...last, high: 101.4, close: 100.65 }
+    h.c.update(next); h.l.update({ time: next.time, value: next.close })
+    expect(() => h.c.update(final, true)).not.toThrow()
+    expect(() => h.l.update({ time: final.time, value: final.close }, true)).not.toThrow()
+    expect(h.c.dataByIndex(N - 1, 0)).toMatchObject({ time: final.time, high: 101.4, close: 100.65 })
+    expect(h.c.dataByIndex(N, 0).time).toBe(next.time)
+    // the same rows set fresh on a second chart, the same view: the same drawing, rect for rect and point for point
+    const rows = h.c.data().map((r) => ({ time: r.time, open: r.open, high: r.high, low: r.low, close: r.close }))
+    const vals = h.l.data().map((r) => ({ time: r.time, value: r.value }))
+    const f = build(true, N)
+    draw(f)
+    f.c.setData(rows); f.l.setData(vals)
+    h.chart.timeScale().setVisibleLogicalRange({ from: 0, to: N + 1 })
+    f.chart.timeScale().setVisibleLogicalRange({ from: 0, to: N + 1 })
+    const a = draw(h), b = draw(f)
+    expect(a.rects.length).toBeGreaterThan(50)
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b))
+    // non-vacuity: the drawing sees the restated bar (the same rows without it draw differently)
+    const g = build(true, N)
+    draw(g)
+    g.c.setData(rows.map((r) => (r.time === final.time ? { ...r, high: 140 } : r))); g.l.setData(vals)
+    g.chart.timeScale().setVisibleLogicalRange({ from: 0, to: N + 1 })
+    expect(JSON.stringify(draw(g))).not.toBe(JSON.stringify(b))
+    h.chart.remove(); f.chart.remove(); g.chart.remove()
+  })
+
+  it('C4 control: the library as shipped refuses that historical update while conflating (what the edit removes)', () => {
+    const el = document.createElement('div'); document.body.appendChild(el)
+    const chart = shipped.createChart(el, { width: 900, height: 500, autoSize: false, timeScale: { minBarSpacing: 0.05, ...conflationTimeScaleOptions(true, 1) } })
+    const c = chart.addSeries(shipped.CandlestickSeries)
+    c.setData(Array.from({ length: N }, (_, i) => ({ time: T0 + i * 60, open: 100, high: 101, low: 99, close: 100 })))
+    chart.timeScale().setVisibleLogicalRange({ from: 0, to: N })
+    chart.takeScreenshot()
+    expect(() => c.update({ time: T0 + (N - 2) * 60, open: 100, high: 102, low: 99, close: 101 }, true)).toThrow(/conflation/i)
+    chart.remove()
+  })
+})
+
+describe('C5 the crosshair with conflation on and off', () => {
+  // the library's own pointer path: a mouseenter, then mousemoves across the plot; what subscribeCrosshairMove reports
+  function sweep(on) {
+    const h = build(on, N)
+    draw(h)
+    const seen = []
+    h.chart.subscribeCrosshairMove((p) => { const d = p.seriesData && p.seriesData.get(h.c); seen.push([p.time, p.logical, d && d.high, d && d.low, d && d.close]) })
+    let hit = null
+    for (const n of h.chart.chartElement().querySelectorAll('td, canvas, div')) {
+      const before = seen.length
+      n.dispatchEvent(new MouseEvent('mouseenter', { clientX: 5, clientY: 200 }))
+      n.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 5, clientY: 200 }))
+      if (seen.length > before) { hit = n; break }
+    }
+    seen.length = 0
+    if (hit) for (let x = 1; x < 800; x += 3) hit.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: 200 }))
+    const conflating = draw(h).rects.length
     h.chart.remove()
+    return { seen, conflating }
+  }
+  it('the same time, bar index and bar at every position (and conflation is acting while it is swept)', () => {
+    const off = sweep(false), on = sweep(true)
+    expect(off.seen.length).toBeGreaterThan(200)
+    expect(new Set(off.seen.map((r) => r[0])).size).toBeGreaterThan(200)
+    expect(on.conflating * 2).toBeLessThan(off.conflating)
+    expect(JSON.stringify(on.seen)).toBe(JSON.stringify(off.seen))
+    // the spike bar answers its own high and low under the crosshair, conflated or not
+    expect(on.seen.some((r) => r[2] === 140 && r[3] === 70) || on.seen.every((r) => r[1] !== SPIKE)).toBe(true)
   })
 })
