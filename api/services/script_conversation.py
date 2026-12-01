@@ -268,8 +268,14 @@ def script_refusal(raw: Any) -> Optional[Dict[str, Any]]:
 
 
 def system_blocks() -> List[Dict[str, Any]]:
-    """The document, as ONE cached block (a constant for a given reference)."""
-    return [{"type": "text", "text": pine_authoring.document(), "cache_control": {"type": "ephemeral"}}]
+    """The document, as ONE cached block (a constant for a given reference). ⭐⭐ (2026-12-01) It ends with the ONE data
+    catalogue every lane reads (`data_catalogue.index_text`): what a Pine script here cannot read, a formula or a
+    JavaScript indicator does, so a script turn never says UCT lacks it."""
+    from api.services import data_catalogue
+    text = (pine_authoring.document() + "\n\n## UCT DATA A FORMULA OR A JAVASCRIPT INDICATOR READS (a Pine script here "
+            "reads only what the document above lists: for any other series say the formula or JavaScript indicator "
+            "reads it, never that UCT does not have it)\n" + data_catalogue.index_text())
+    return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
 def _request_text(message: str, chart: Any, strategy: bool = False) -> str:

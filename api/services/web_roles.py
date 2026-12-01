@@ -589,4 +589,7 @@ def start_follower_memwatch(every_s: float = 60.0) -> None:
             except Exception:                              # noqa: BLE001
                 pass
             time.sleep(every_s)
-    threading.Thread(target=_loop, daemon=True, name="web-follower-memwatch").start()
+    # bars-api's import graph reaches this module (the spawn census, tests/test_bars_spawns_leave_serving_cpu.py):
+    # the callable leaves the serving CPU first, a no-op wherever the pin is off (every web process).
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="web-follower-memwatch").start()

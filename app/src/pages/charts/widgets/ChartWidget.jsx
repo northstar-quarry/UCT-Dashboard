@@ -75,6 +75,15 @@ import useExtraGroupsEnabled from '../useExtraGroupsEnabled'
 // chart's right-click "Add widget" submenu never drifts from it.
 /** (lane C, PR 1.5) How long a chart rests on a symbol and timeframe before its bar's other timeframes are warmed. */
 export const TF_DWELL_MS = 300
+/** ⭐ (2026-12-01, the 40 ms scoreboard: a first 1m press from D waited 437 ms on the network) once the chart has settled, in
+ *  idle time, the SHOWN symbol's intraday timeframes on its bar get their TAIL page (a few KB, the edge's tail cache), so a
+ *  first press of any of them paints from the device; at most this many symbols a page load (each once). */
+export const TAIL_WARM_SYMS_MAX = 40
+const _tailWarmed = new Set()
+/** Tests: forget the symbols warmed this page load. */
+export function __resetTailWarmForTests() { _tailWarmed.clear() }
+/** Tests: as if `n` other symbols had been tail-warmed this page load. */
+export function __fillTailWarmForTests(n) { for (let i = 0; i < n; i++) _tailWarmed.add(`__T${i}`) }
 const ADD_WIDGET_TYPES = WORKSPACE_PICKER_TYPES
 const ADD_WIDGET_LABELS = labelMap('menu')
 /** (owner, 2026-11-27) a pan or zoom of the front chart at a date moves the date once it has rested this long. */
@@ -437,6 +446,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     // (review of #2996, F1) leaving the symbol or timeframe aborts what the dwell has not asked yet
     const ctl = typeof AbortController === 'function' ? new AbortController() : null
     let cancelPaintWait = null
+    let idleH = null
     const timer = setTimeout(() => {
       cancelPaintWait = whenFirstChartPainted(() => {
         if (!alive) return
@@ -450,9 +460,24 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           // device + edge only, never an origin warm (F1)
           if (bases.length) prefetchAllTimeframes(sym, { tfs: bases, showExtended: !!paneExtRef.current, edge: true, signal: ctl?.signal })
         } catch { /* a warm never breaks the chart */ }
+        // ⭐ (2026-12-01) ...and, in idle time, the intraday timeframes' TAILS (the edge's lake prime above gives their depth,
+        // not today's rows): a first press of 1m from D finds its rows on the device. Never at a date; each symbol once a
+        // page load, TAIL_WARM_SYMS_MAX symbols at most.
+        const intra = dated ? [] : bases.filter((b) => !['D', 'W', 'M'].includes(b))
+        if (!intra.length || _tailWarmed.has(sym) || _tailWarmed.size >= TAIL_WARM_SYMS_MAX) return
+        const go = () => {
+          idleH = null
+          if (!alive || ctl?.signal?.aborted || _tailWarmed.has(sym) || _tailWarmed.size >= TAIL_WARM_SYMS_MAX) return
+          _tailWarmed.add(sym)
+          try { prefetchAllTimeframes(sym, { tfs: intra, showExtended: !!paneExtRef.current, edge: 'tail', signal: ctl?.signal }) } catch { /* a warm only */ }
+        }
+        idleH = typeof requestIdleCallback === 'function' ? { i: requestIdleCallback(go, { timeout: 3000 }) } : { t: setTimeout(go, 500) }
       })
     }, TF_DWELL_MS)
-    return () => { alive = false; clearTimeout(timer); cancelPaintWait?.(); try { ctl?.abort() } catch { /* gone */ } }
+    return () => {
+      alive = false; clearTimeout(timer); cancelPaintWait?.(); try { ctl?.abort() } catch { /* gone */ }
+      if (idleH) { try { if (idleH.i != null) cancelIdleCallback(idleH.i); else clearTimeout(idleH.t) } catch { /* gone */ } idleH = null }
+    }
   }, [sym, tf, tfBarKey, replayCutoff, dated])
   // Identity-stable write sink for the active surface. MUST be useCallback, not
   // an inline arrow at the ChartPane call site: it flows through

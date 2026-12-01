@@ -106,6 +106,11 @@ FOLLOWER_ROUTES: dict[str, str] = {
                                   "worker (async httpx, this process's own breaker and history limiter); a currency "
                                   "pair, a market indicator, breadth, a Pine seed or a worker failure hands off (the "
                                   "leader composes those from its stores / serves the shallow fallback)",
+    "/api/signature/columns": "HIT-ONLY: require_paid (DB) + an RS answer already built (rs_provider peek mode: memory, "
+                              "then the shared rs_store, the leader's own TTL / age bounds); a miss, a bars read or a "
+                              "non-RS definition hands off (the leader computes)",
+    "/api/signature/columns-batch": "HIT-ONLY, ALL OR NOTHING: every ask an already built RS answer (peek mode), else "
+                                    "the WHOLE batch hands off: a follower never answers a partial or stale set",
     "/api/live-prices": "HIT-ONLY: get_current_user (DB) + every ticker's row from the shared quote store "
                         "(api/services/shared_quotes.py), written by the LEADER when it fetched them, within the same "
                         "15 s its own cache keeps them; kill cookies + no-store as the leader sets them. A 400, a "

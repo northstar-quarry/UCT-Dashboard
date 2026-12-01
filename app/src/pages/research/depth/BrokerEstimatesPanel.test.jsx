@@ -9,8 +9,8 @@ const OK = {
   contributors: { state: 'unavailable', reason: 'FMP /stable/analyst-estimates returns consensus aggregates only' },
   firms: { state: 'ok', source: 'FMP grades', actions: [{ date: '2026-09-30', firm: 'Morgan Stanley', action: 'maintain', from_grade: 'Overweight', to_grade: 'Overweight' }] },
   periods: [{ period_end: '2026-12-27',
-    eps: { mean: 2.91933, low: 2.69786, high: 3.12066, n: 14, dispersion_pct: 14.5 },
-    revenue: { mean: 138000000000, low: 1, high: 2, n: 13, dispersion_pct: 3.1 } }],
+    eps: { mean: 2.0, low: 1.75, high: 2.25, n: 14, dispersion_pct: 25.0 },
+    revenue: { mean: 123450000000, low: 1, high: 2, n: 13, dispersion_pct: 3.1 } }],
 }
 let body
 beforeEach(() => {
@@ -34,10 +34,10 @@ describe('BrokerEstimatesPanel', () => {
   it('shows the number of estimates beside the mean, and the spread', async () => {
     renderTab()
     const row = await screen.findByTestId('broker-row')
-    expect(row.textContent).toContain('2.92')
+    expect(row.textContent).toContain('2.00')
     expect(row.textContent).toContain('14')
-    expect(row.textContent).toContain('2.70–3.12')
-    expect(row.textContent).toContain('138.00B')
+    expect(row.textContent).toContain('1.75–2.25')
+    expect(row.textContent).toContain('123.45B')
   })
 
   it('names firms as rating actions and refuses contributor-level estimates with the reason', async () => {

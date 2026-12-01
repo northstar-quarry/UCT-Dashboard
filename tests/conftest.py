@@ -144,6 +144,13 @@ def _isolate_fundamentals_snapshot_store(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_daily_ref_store(tmp_path, monkeypatch):
+    """The scanners' day-keyed reference maps (api/services/daily_ref_store.py) live under a per-test directory, never
+    /data: a map one test kept must never answer another test's scan."""
+    monkeypatch.setenv("DAILY_REF_DIR", str(tmp_path / "scan_refs"))
+
+
+@pytest.fixture(autouse=True)
 def _workspace_prune_inline(monkeypatch):
     """The workspace-doc retention prune runs on a background worker in production (2026-12-01); the suite runs it
     inline, exactly as before, so a test reads the pruned history at once and no worker outlives its temp DB.

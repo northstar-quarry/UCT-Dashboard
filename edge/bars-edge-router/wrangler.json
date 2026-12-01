@@ -12,6 +12,10 @@
     { "pattern": "uctintelligence.com/api/bars-history/*", "zone_name": "uctintelligence.com" },
     { "pattern": "uctintelligence.com/api/seed/*", "zone_name": "uctintelligence.com" },
     { "pattern": "uctintelligence.com/api/stream/bars*", "zone_name": "uctintelligence.com" },
+    { "pattern": "uctintelligence.com/api/ticker-meta/*", "zone_name": "uctintelligence.com" },
+    { "pattern": "uctintelligence.com/api/ticker-ipo/*", "zone_name": "uctintelligence.com" },
+    { "pattern": "uctintelligence.com/api/chart/markers/*", "zone_name": "uctintelligence.com" },
+    { "pattern": "uctintelligence.com/api/research/snapshot/*", "zone_name": "uctintelligence.com" },
     { "pattern": "*.uctintelligence.com/*", "zone_name": "uctintelligence.com" }
   ],
   "r2_buckets": [

@@ -89,4 +89,15 @@ describe('the chart\'s timeframe dwell: device and edge only', () => {
     await w.server.drain()
     expect(origin(w).length).toBeGreaterThan(0)
   })
+  // ⭐ (2026-12-01) edge: 'tail' (ChartWidget's idle tail warm of the shown symbol's intraday timeframes): each timeframe's
+  // TAIL page in the chart's own URL (the edge's tail cache shares it), nothing deeper
+  it('E5 (red first) edge tail: each intraday timeframe asks its tail page, and only that', async () => {
+    const w = await boot()
+    w.pf.prefetchAllTimeframes('NVDA', { tfs: ['5', '15', '1'], edge: 'tail', signal: new AbortController().signal })
+    await settle(w)
+    await w.server.drain()
+    const asked = w.server.calls.filter((c) => !c.q.history).map((c) => c.q.tf).sort()
+    expect(asked, 'the tail pages').toEqual(['1', '15', '5'])
+    expect(w.server.calls.filter((c) => c.q.history).length, 'a tail warm asked deep history').toBe(0)
+  })
 })

@@ -1,17 +1,77 @@
 [
  {
+  "title": "Chief Executive Officer & Director",
+  "name": "Alex J. Sample",
+  "pay": 3000000,
+  "currencyPay": "USD",
+  "gender": "male",
+  "yearBorn": 1960,
+  "titleSince": null,
+  "active": true
+ },
+ {
+  "title": "Senior Vice President & Chief Financial Officer",
+  "name": "Riley M. Park",
+  "pay": 1000000,
+  "currencyPay": "USD",
+  "gender": "female",
+  "yearBorn": 1970,
+  "titleSince": null,
+  "active": true
+ },
+ {
+  "title": "Senior Vice President, General Counsel & Secretary",
+  "name": "Jordan K. Example",
+  "pay": 1000000,
+  "currencyPay": "USD",
+  "gender": "female",
+  "yearBorn": 1964,
+  "titleSince": null,
+  "active": true
+ },
+ {
+  "title": "Chief Operating Officer",
+  "name": "Casey T. Fixture",
+  "pay": 1000000,
+  "currencyPay": "USD",
+  "gender": "male",
+  "yearBorn": 1966,
+  "titleSince": null,
+  "active": true
+ },
+ {
+  "title": "Senior Vice President of Retail & People",
+  "name": "Morgan B. Lee",
+  "pay": 1000000,
+  "currencyPay": "USD",
+  "gender": "female",
+  "yearBorn": 1968,
+  "titleSince": null,
+  "active": true
+ },
+ {
   "title": "Vice President of Corporate Development",
-  "name": "Adrian Perica",
+  "name": "Pat Placeholder",
   "pay": null,
   "currencyPay": "USD",
   "gender": "male",
-  "yearBorn": 1974,
+  "yearBorn": null,
+  "titleSince": null,
+  "active": true
+ },
+ {
+  "title": "Senior Vice President of Hardware Engineering",
+  "name": "Drew Synth",
+  "pay": null,
+  "currencyPay": "USD",
+  "gender": "male",
+  "yearBorn": 1972,
   "titleSince": null,
   "active": true
  },
  {
   "title": "Senior Vice President of Software Engineering",
-  "name": "Craig Federighi",
+  "name": "Taylor Mock",
   "pay": null,
   "currencyPay": "USD",
   "gender": "male",
@@ -20,18 +80,8 @@
   "active": true
  },
  {
-  "title": "Senior Vice President of Services and Health",
-  "name": "Eduardo H. Cue",
-  "pay": 2807461,
-  "currencyPay": "USD",
-  "gender": "male",
-  "yearBorn": 1964,
-  "titleSince": null,
-  "active": true
- },
- {
-  "title": "Senior Vice President of Worldwide Marketing",
-  "name": "Greg Joswiak",
+  "title": "Senior Vice President of Services",
+  "name": "Quinn Dummy",
   "pay": null,
   "currencyPay": "USD",
   "gender": "male",
@@ -40,9 +90,49 @@
   "active": true
  },
  {
-  "title": "Chief Executive Officer & Director",
-  "name": "John Ternus",
-  "pay": 16759518,
+  "title": "Chief Accounting Officer",
+  "name": "Sam Stub",
+  "pay": 500000,
+  "currencyPay": "USD",
+  "gender": "female",
+  "yearBorn": 1975,
+  "titleSince": null,
+  "active": true
+ },
+ {
+  "title": "Senior Vice President of Marketing",
+  "name": "Jamie Ersatz",
+  "pay": 500000,
+  "currencyPay": "USD",
+  "gender": "male",
+  "yearBorn": 1971,
+  "titleSince": null,
+  "active": true
+ },
+ {
+  "title": "Senior Vice President of Operations",
+  "name": "Robin Sampleton",
+  "pay": 500000,
+  "currencyPay": "USD",
+  "gender": "male",
+  "yearBorn": 1967,
+  "titleSince": null,
+  "active": true
+ },
+ {
+  "title": "Vice President of Investor Relations",
+  "name": "Avery Testcase",
+  "pay": null,
+  "currencyPay": "USD",
+  "gender": "female",
+  "yearBorn": null,
+  "titleSince": null,
+  "active": true
+ },
+ {
+  "title": "Head of Design",
+  "name": "Charlie Dataless",
+  "pay": null,
   "currencyPay": "USD",
   "gender": "male",
   "yearBorn": 1976,
@@ -50,9 +140,29 @@
   "active": true
  },
  {
-  "title": "Chief Hardware Officer",
-  "name": "Johny Srouji",
-  "pay": 4162279,
+  "title": "Senior Vice President of Machine Learning",
+  "name": "Kendall Notreal",
+  "pay": 500000,
+  "currencyPay": "USD",
+  "gender": "male",
+  "yearBorn": 1973,
+  "titleSince": null,
+  "active": true
+ },
+ {
+  "title": "Vice President of Environment & Policy",
+  "name": "Reese Imaginary",
+  "pay": null,
+  "currencyPay": "USD",
+  "gender": "female",
+  "yearBorn": null,
+  "titleSince": null,
+  "active": true
+ },
+ {
+  "title": "Senior Vice President of Platform Architecture",
+  "name": "Skyler Madeup",
+  "pay": null,
   "currencyPay": "USD",
   "gender": "male",
   "yearBorn": 1965,
@@ -60,122 +170,12 @@
   "active": true
  },
  {
-  "title": "Senior Vice President & Chief Financial Officer",
-  "name": "Kevan Parekh",
-  "pay": 4034174,
-  "currencyPay": "USD",
-  "gender": "male",
-  "yearBorn": 1972,
-  "titleSince": null,
-  "active": true
- },
- {
-  "title": "Vice President of Worldwide Sales",
-  "name": "Michael Fenger",
-  "pay": null,
-  "currencyPay": "USD",
-  "gender": "male",
-  "yearBorn": null,
-  "titleSince": null,
-  "active": true
- },
- {
-  "title": "Executive Chairman of the Board",
-  "name": "Timothy D. Cook",
-  "pay": 16759518,
-  "currencyPay": "USD",
-  "gender": "male",
-  "yearBorn": 1961,
-  "titleSince": null,
-  "active": true
- },
- {
-  "title": "VP & MD of Greater China",
-  "name": "Isabel Ge Mahe",
-  "pay": null,
-  "currencyPay": "USD",
-  "gender": "female",
-  "yearBorn": 1974,
-  "titleSince": null,
-  "active": true
- },
- {
-  "title": "Secretary",
-  "name": "Katherine L. Adams",
-  "pay": 5022482,
-  "currencyPay": "USD",
-  "gender": "female",
-  "yearBorn": 1964,
-  "titleSince": null,
-  "active": true
- },
- {
-  "title": "Vice President of Worldwide Communications",
-  "name": "Kristin Huguet Quayle",
-  "pay": null,
-  "currencyPay": "USD",
-  "gender": "female",
-  "yearBorn": null,
-  "titleSince": null,
-  "active": true
- },
- {
-  "title": "Head of Kid's Programming",
-  "name": "Tara Sorensen",
-  "pay": null,
-  "currencyPay": "USD",
-  "gender": "female",
-  "yearBorn": null,
-  "titleSince": null,
-  "active": true
- },
- {
-  "title": "Director of Investor Relations",
-  "name": "Suhasini Chandramouli",
-  "pay": null,
+  "title": "Director of Communications",
+  "name": "Rowan Example",
+  "pay": 500000,
   "currencyPay": "USD",
   "gender": null,
   "yearBorn": null,
-  "titleSince": null,
-  "active": true
- },
- {
-  "title": "Senior Vice President & General Counsel",
-  "name": "Jennifer G. Newstead",
-  "pay": 5022182,
-  "currencyPay": "USD",
-  "gender": "female",
-  "yearBorn": 1970,
-  "titleSince": null,
-  "active": true
- },
- {
-  "title": "Principal Accounting Officer",
-  "name": "Ben Borders",
-  "pay": null,
-  "currencyPay": "USD",
-  "gender": "male",
-  "yearBorn": 1981,
-  "titleSince": null,
-  "active": true
- },
- {
-  "title": "Senior VP & Chief Operating Officer",
-  "name": "Sabih Khan",
-  "pay": 5021905,
-  "currencyPay": "USD",
-  "gender": "male",
-  "yearBorn": 1967,
-  "titleSince": null,
-  "active": true
- },
- {
-  "title": "Senior Vice President of Retail & People",
-  "name": "Deirdre O'Brien",
-  "pay": 5037867,
-  "currencyPay": "USD",
-  "gender": "female",
-  "yearBorn": 1967,
   "titleSince": null,
   "active": true
  }

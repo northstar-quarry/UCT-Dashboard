@@ -117,7 +117,7 @@ export function createBarStore(o = {}) {
     }, STATUS_TICK_MS)
   }
 
-  function _start(key, { session = 'rth', priority = 'visible', depth = 0 } = {}) {
+  function _start(key, { session = 'rth', priority = 'visible', depth = 0, hidden = false } = {}) {
     let a = active.get(key)
     if (!a) {
       a = { n: 0, stops: [], sessions: new Map() }
@@ -132,7 +132,8 @@ export function createBarStore(o = {}) {
       persist.hydrate(key, { urgent: true }).catch(() => {}).then(() => {
         const s = registry.peek(key)
         const awaited = !s?.bars?.length
-        try { network.lakeSeed?.(key, { awaited }) } catch { /* paint only */ }
+        // (2026-12-01) a key only hidden panes show owes the lake's depth (network.lakeSeedOnSubscribe)
+        try { (network.lakeSeedOnSubscribe ?? network.lakeSeed)?.(key, { awaited }) } catch { /* paint only */ }
       })
       a.stops.push(persist.attach(key))
       // the live feed streams in the session its subscribers need (`_fitLive`: extended when any of them shows the
@@ -151,7 +152,9 @@ export function createBarStore(o = {}) {
       _minuteFeedOnce()
     }
     // this subscriber's network ref (refcounted inside), its own: a `retune` swaps it, the unsubscribe stops it
-    let net = network.start(key, { session, priority, depth })
+    // (2026-12-01) `hidden`: this subscriber is a hidden layer's chart (its key's depth waits: network `_owe`)
+    let hid = !!hidden
+    let net = network.start(key, { session, priority, depth, hidden: hid })
     let cur = session
     a.n++
     _countSession(a, cur, +1)
@@ -185,9 +188,15 @@ export function createBarStore(o = {}) {
      * session's frontier paints at once; one behind it keeps the frame on screen and asks the key once
      * (network.kick), and the new session paints when its answer lands (`network.answeredIn`).
      */
+    /** This subscriber's layer was shown (false) or hidden (true). */
+    stop.setHidden = (next) => {
+      if (done || !!next === hid) return
+      hid = !!next
+      try { net?.setHidden?.(hid) } catch { /* ignore */ }
+    }
     stop.retune = ({ session: next = cur } = {}) => {
       if (done || next === cur) return
-      const n = network.start(key, { session: next, priority, depth })
+      const n = network.start(key, { session: next, priority, depth, hidden: hid })
       try { net?.() } catch { /* ignore */ }
       net = n
       _countSession(a, cur, -1)
@@ -222,6 +231,8 @@ export function createBarStore(o = {}) {
       const unsub = () => { if (done) return; done = true; off(); stop() }
       /** The same subscription in another session (`{ session }`): see `_start`'s retune. */
       unsub.retune = (o) => { if (!done) stop.retune(o) }
+      /** (2026-12-01) The subscriber's layer was shown (false) or hidden (true): `_start`'s setHidden. */
+      unsub.setHidden = (h) => { if (!done) stop.setHidden(h) }
       return unsub
     },
     getSnapshot: (key) => registry.getSnapshot(key),

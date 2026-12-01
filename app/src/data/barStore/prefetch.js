@@ -1809,7 +1809,8 @@ export function createPrefetch(o = {}) {
   function prefetchAllTimeframes(sym, { tfs = ALL_TFS, showExtended, edge = false, signal } = {}) {
     if (!sym || signal?.aborted) return
     const list = [...new Set((Array.isArray(tfs) && tfs.length ? tfs : ALL_TFS).map(String))]
-    for (const tf of list) prefetchBarsToIDB([sym], tf, edge ? { edge: true, showExtended, signal, warmers: false } : { dwell: true, showExtended })
+    // (2026-12-01) `edge: 'tail'`: each timeframe's TAIL page in the chart's own URL (the edge's tail cache shares it), not the lake
+    for (const tf of list) prefetchBarsToIDB([sym], tf, edge ? { edge: edge === 'tail' ? 'tail' : true, showExtended, signal, warmers: false } : { dwell: true, showExtended })
   }
 
   function prefetchListAllTimeframes(tickers, { tfs = SCAN_WARM_TFS, cap = SCAN_WARM_CAP } = {}) {

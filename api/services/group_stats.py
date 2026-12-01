@@ -658,6 +658,12 @@ def refresh_if_due(now: Optional[datetime] = None) -> bool:
     now = now or now_et()
     if not quiet(now) or not refresh_due(now):
         return False
+    if _remote_building():
+        # N1 (review of #3539): another process is building this module's answer now (the leader's G1 fallback while
+        # the jobs process is back, or the jobs process after a hand-back). Two builds would cost two builds' CPU,
+        # one of them on the leader; the next tick re-reads the file it writes and finds the evening built.
+        _log.info("[group-stats] another process is building: this tick skips")
+        return False
     _start_job()
     return True
 
@@ -757,8 +763,31 @@ def _building_marker() -> Optional[str]:
     return _side_path("_building.json")
 
 
+def _host() -> str:
+    import socket
+    try:
+        return socket.gethostname()
+    except OSError:
+        return ""
+
+
+def _pid_alive(pid) -> bool:
+    """POSIX: whether `pid` is a live process (signal 0). Elsewhere True: Windows' os.kill(pid, 0) TERMINATES it."""
+    if os.name == "nt":
+        return True
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+    return True
+
+
 def _mark_building() -> None:
-    _write_json(_building_marker(), {"pid": os.getpid(), "started": time.time()})
+    _write_json(_building_marker(), {"pid": os.getpid(), "host": _host(), "started": time.time()})
 
 
 def _clear_building() -> None:
@@ -768,17 +797,22 @@ def _clear_building() -> None:
 
 
 def _remote_building() -> bool:
-    """ANOTHER process is building now (its marker, younger than BUILDING_MAX_S): a reader says `computing` /
-    `refreshing` as it would for its own build. Only while the task is moved."""
+    """ANOTHER LIVE process is building now: its marker names this container (hostname), a pid that is not this
+    process's and is alive, and is younger than BUILDING_MAX_S. A reader then says `computing` / `refreshing` as it
+    would for its own build, and no tick here starts a second build (`refresh_if_due`, `fallback_if_due`). Only while
+    the task is moved. A marker left by a container that is gone (a deploy mid-build; the volume outlives it) or by a
+    process that died never blocks a build: since N1 this marker gates the producer, not only what a reader says."""
     if JOB_NAME not in jobs_split.moved():
         return False
     d = _read_json(_building_marker())
-    if not d or d.get("pid") == os.getpid():
+    if not d or d.get("pid") == os.getpid() or d.get("host") != _host():
         return False
     try:
-        return time.time() - float(d.get("started") or 0.0) < BUILDING_MAX_S
+        if time.time() - float(d.get("started") or 0.0) >= BUILDING_MAX_S:
+            return False
     except (TypeError, ValueError):
         return False
+    return _pid_alive(d.get("pid"))
 
 
 def _current(ans: Optional[dict], built_for: Optional[str], key: str) -> bool:
