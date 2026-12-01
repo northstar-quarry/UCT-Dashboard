@@ -146,6 +146,10 @@ def sync(client=None, bucket: Optional[str] = None) -> dict:
         _write_atomic(local_dir() / "manifest.json", json.dumps(m).encode("utf-8"))
         _set_manifest(m)
         out.update(ok=True, version=version, symbols=len(syms))
+        # one line per successful sync (a success used to log nothing, so a boot that was still downloading read like
+        # one that never started: 2026-12-01 on the worker)
+        _log.info("[bars-rebuild] synced v%s: fetched=%d removed=%d symbols=%d", version, out["fetched"],
+                  out["removed"], len(syms))
     except Exception as e:  # noqa: BLE001 - a failed sync keeps serving what is on the volume
         out["reason"] = f"{type(e).__name__}: {e}"
         _log.warning("[bars-rebuild] sync failed: %s", out["reason"])
@@ -160,9 +164,13 @@ def start_background_sync() -> None:
     load_local()
 
     def _loop():
+        t0 = time.monotonic()
+        first = sync()
+        _log.info("[bars-rebuild] first sync done in %.1f s (%s)", time.monotonic() - t0,
+                  "ok" if first.get("ok") else first.get("reason"))
         while True:
-            sync()
             time.sleep(SYNC_EVERY_S)
+            sync()
 
     _thread = threading.Thread(target=_cpu_pin.bg(_loop), name="bars-rebuild-sync", daemon=True)
     _thread.start()
