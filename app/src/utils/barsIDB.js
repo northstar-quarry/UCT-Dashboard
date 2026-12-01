@@ -14,6 +14,7 @@ import { classifyIntradayTail } from './marketSession'
 import { isOnSixtyMinGrid, logicTfOf, etDateLabel } from '../components/chart/barTime'
 import { mergeDelta, mergeMonotonic, _closeMismatch } from './barsMerge'
 import {
+  hashRows,
   RECORD_LAYOUT_CHUNKED, chunkable, chunkIdOf, chunkKey, chunkRangeLo, chunkRangeHi, rowsChunkable, chunkMeta,
   groupByChunk, manifestReadable, chunksNeeded,
 } from './barsIDBChunks'
@@ -151,6 +152,15 @@ function _withoutChunkFields(m, bars) {
   const { chunks: _c, wseq: _w, ...rest } = m
   return { ...rest, bars }
 }
+/** ⛔ (review of #3512, C1) a chunk record is the one its manifest lists only if its rows ARE the listed ones: the row
+ *  count, the first and last time, and the content hash. Anything else (a staged chunk of another writer under a colliding
+ *  key, a torn or foreign record) reads as ABSENT, so the whole series is refetched, never served mixed. */
+export function _chunkMatches(r, c) {
+  const b = r && r.bars
+  if (!Array.isArray(b) || b.length !== c.n || !b.length) return false
+  if (b[0]?.t !== c.t0 || b[b.length - 1]?.t !== c.t1) return false
+  return c.h == null || hashRows(b) === c.h
+}
 /** Read every chunk of manifest `m` in `store`'s transaction; `done(rows)`,
  *  rows ascending, or `done(null)` when a listed chunk is missing or holds another row count (never half a series). */
 function _readChunks(store, key, m, done) {
@@ -163,7 +173,7 @@ function _readChunks(store, key, m, done) {
     try { req = store.get(chunkKey(key, c.id, c.g)) } catch { failed = true; if (--left === 0) done(null); return }
     req.onsuccess = () => {
       const r = req.result
-      if (!r || !Array.isArray(r.bars) || r.bars.length !== c.n) failed = true
+      if (!_chunkMatches(r, c)) failed = true
       else got[i] = r.bars
       if (--left === 0) done(failed ? null : (got.length === 1 ? got[0] : [].concat(...got)))
     }
@@ -179,7 +189,7 @@ function _readChunksById(store, key, m, ids, done) {
     const req = store.get(chunkKey(key, c.id, c.g))
     req.onsuccess = () => {
       const r = req.result
-      if (!r || !Array.isArray(r.bars) || r.bars.length !== c.n) failed = true
+      if (!_chunkMatches(r, c)) failed = true
       else out.set(c.id, r.bars)
       if (--left === 0) done(failed ? null : out)
     }
@@ -659,8 +669,23 @@ async function _putChunked(db, sym, tf, bars, { delta, startedAt, meta, returnRo
   }
   return null
 }
+// ⛔ (review of #3512, C1) A GENERATION IS UNIQUE ACROSS TABS: the time, this page's own random id, a fresh random part and
+// a per-page counter. Two tabs writing one key in the same millisecond never stage under the same chunk keys (time and a
+// counter alone collided: one tab's manifest could list a chunk holding the other's rows).
+const _rand36 = (n) => {
+  try {
+    const a = new Uint32Array(n)
+    globalThis.crypto.getRandomValues(a)
+    return [...a].map((x) => x.toString(36)).join('')
+  } catch { return Array.from({ length: n }, () => Math.floor(Math.random() * 2 ** 32).toString(36)).join('') }
+}
+const _TAB_GEN_ID = _rand36(1)
 let _genSeq = 0
-const _nextGen = () => `${Date.now().toString(36)}${(++_genSeq).toString(36)}`
+let _genOverride = null
+const _nextGen = () => (_genOverride ? _genOverride() : `${Date.now().toString(36)}${_TAB_GEN_ID}${_rand36(1)}${(++_genSeq).toString(36)}`)
+/** Test seam: the generation a write stages under (null: the real one). */
+export function __setGenForTests(fn) { _genOverride = fn }
+export function __nextGenForTests() { return _nextGen() }
 /** Put one staged chunk in a transaction of its own. */
 function _stageChunk(db, key, p) {
   return new Promise((resolve) => {
@@ -800,7 +825,9 @@ function _commitChunked(db, key, eRead, step) {
       for (const d of step.dels) store.delete(chunkKey(key, d.id, d.g))
       // a key with no manifest merged into (a layout 1 record, none, or one that could not be merged): every chunk
       // record of it that the new manifest does not list goes (orphans of an old layout, a crashed write's staging)
-      if (step.replaceAll) {
+      // ⛔ (review of #3512, C2) EVERY commit sweeps the key's chunk records the new manifest does not list (keys only):
+      // a staged chunk of a write that never committed (a closed page, a failed stage) does not outlive the next commit
+      {
         const range = _chunkRange(key)
         const listed = new Set(step.manifest.chunks.map((c) => chunkKey(key, c.id, c.g)))
         if (range) {
@@ -888,7 +915,7 @@ export async function idbGetHistoryEntry(sym, tf) {
       let whole = true
       for (const c of e.chunks) {
         const r = await _getRecord(db, chunkKey(key, c.id, c.g))
-        if (!r || !Array.isArray(r.bars) || r.bars.length !== c.n) { whole = false; break }
+        if (!_chunkMatches(r, c)) { whole = false; break }
         parts.push(r.bars)
         await _yieldToPage()
       }

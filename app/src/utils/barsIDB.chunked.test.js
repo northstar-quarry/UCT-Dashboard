@@ -302,3 +302,62 @@ describe('a deep segment read', () => {
     } finally { delete document.hidden; globalThis.scheduler = had }
   })
 })
+
+describe('review of #3512 (C1, C2)', () => {
+  it('CH13 (C1) generations are unique in one millisecond and across tabs (a random tab id and part, not time and a counter)', async () => {
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
+    try {
+      const a = new Set(Array.from({ length: 2000 }, () => IDB.__nextGenForTests()))
+      expect(a.size).toBe(2000)
+      vi.resetModules()
+      const other = await import('./barsIDB')         // another tab: its own module instance, the same clock and counter
+      const b = new Set(Array.from({ length: 2000 }, () => other.__nextGenForTests()))
+      expect([...b].filter((g) => a.has(g)), 'two tabs staged under the same generation').toEqual([])
+      for (const g of a) expect(g).toMatch(/^[0-9a-z]+$/)
+    } finally { spy.mockRestore() }
+  })
+
+  it('CH14 (C1) a listed chunk holding OTHER rows (a colliding stage: same count and times, other values) reads as absent', async () => {
+    const s = series(T0, 2000)
+    await IDB.idbPutMonotonic('COL', '5', s, { returnRows: false })
+    const m = fake._rows().get('COL_5')
+    const c = m.chunks[1]
+    const k = `COL_5#${String(c.id).padStart(9, '0')}.${c.g}`
+    const rec = fake._rows().get(k)
+    // another writer's rows under the same key: same count, same first and last time, other closes
+    fake._rows().set(k, { ...rec, bars: rec.bars.map((b) => ({ ...b, c: b.c + 50 })) })
+    expect(await IDB.idbGet('COL', '5'), 'a foreign chunk was served as this series').toBeNull()
+    // and one whose times differ
+    fake._rows().set(k, { ...rec, bars: rec.bars.map((b) => ({ ...b, t: b.t + 60 })) })
+    expect(await IDB.idbGet('COL', '5')).toBeNull()
+    // the control: the listed rows read back whole
+    fake._rows().set(k, rec)
+    expect((await IDB.idbGet('COL', '5')).bars).toEqual(s)
+  })
+
+  it('CH14b (C1) two writers staging under ONE generation: the read is the committed series or nothing, never mixed', async () => {
+    IDB.__setGenForTests(() => 'same')
+    try {
+      const a = series(T0, 2000, 300, 100)
+      const b = series(T0, 2000, 300, 101)
+      await Promise.all([
+        IDB.idbPutMonotonic('TWO', '5', a, { returnRows: false }),
+        IDB.idbPutMonotonic('TWO', '5', b, { returnRows: false }),
+      ])
+      const got = await IDB.idbGet('TWO', '5')
+      if (got) {
+        const closes = new Set(got.bars.map((x) => Math.floor(x.c)))
+        expect(closes.size, 'a mixed series was served').toBe(1)
+      }
+    } finally { IDB.__setGenForTests(null) }
+  })
+
+  it('CH15 (C2) every commit sweeps the key\'s unlisted chunk records (an orphaned stage does not outlive the next commit)', async () => {
+    const s = series(T0, 2000)
+    await IDB.idbPutMonotonic('ORP', '5', s, { returnRows: false })
+    fake._rows().set('ORP_5#000000001.deadbeef', { key: 'ORP_5#000000001.deadbeef', bars: [bar(1)] })   // a crashed write's stage
+    await IDB.idbPutMonotonic('ORP', '5', [bar(T0 + 2000 * 300)], { delta: true, returnRows: false })   // not a replace-all
+    expect(fake._rows().has('ORP_5#000000001.deadbeef'), 'the orphan outlived a commit').toBe(false)
+    expect((await IDB.idbGet('ORP', '5')).bars.length).toBe(2001)
+  })
+})
