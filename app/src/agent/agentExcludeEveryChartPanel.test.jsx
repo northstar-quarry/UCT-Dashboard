@@ -92,6 +92,18 @@ describe('a chart the words exclude is never written — through the panel, ever
         }
       }, 60000)
     }
+    // (AUDIT-2 H5) the member's words on a one-chart board whose only chart the request excludes: the EXACT nothing-left sentence
+    // (the #988 gate's nothingLeft), not just "some" told / asked text — pinned for the chart-level families that reach that gate
+    const ONE_LEFT = 'The chart you asked me to leave alone is the only chart here, so that leaves nothing to change. Nothing has changed.'
+    it.each(FAMILIES.filter(f => ['timeframe', 'scale', 'type'].includes(f.name)).flatMap(f => ['all charts except NVDA', 'every chart but NVDA'].flatMap(w => ['apply', 'propose'].map(d => [f.say(w), d, f]))))('NVDA only · "%s" (%s), the plan writes NVDA → the exact nothing-left sentence', async (text, disp, f) => {
+      const m = cur = mount(['NVDA'], null)
+      const before = widgetOf(m.board, 'w0')
+      p.st.envelopes.push((body) => p.env(disp, [f.op(body, 'NVDA')]))
+      await m.say(text)
+      expect(reply(text), transcript()).toContain(ONE_LEFT)
+      expect(widgetOf(m.board, 'w0')).toBe(before)
+      expect(applyButtons().length).toBe(0)
+    }, 60000)
     // SPY + NVDA, the plan writes BOTH: NVDA never written (also after any Apply); SPY changed only through a card (proposed), or asked
     it.each(ROWS.map(r => [r.f.say(r.w.s), r.clicked ? 'NVDA clicked' : 'nothing clicked', r]))('SPY + NVDA · "%s" (%s), the plan writes BOTH → NVDA never written; the SPY part is proposed (or asked)', async (text, _c, r) => {
       for (const disp of ['apply', 'propose']) {
