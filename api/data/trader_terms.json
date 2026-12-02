@@ -37,9 +37,9 @@
       "id": "morning_star",
       "phrases": ["morning star", "morning stars", "morning-star", "mornin star", "mornin stars", "morning star candle", "morning star pattern"],
       "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.candlestick.morning_star", "setup": "Morning Star", "constants": ["_MIN_LONG_BODY_PCT", "_MAX_STAR_BODY_RATIO"]},
-      "definition": "marked on the bar that completes it: a down bar whose body is at least 40% of its range; then a star whose body is at most 30% of that first body; then an up bar whose body is at least 40% of its range, closing above the midpoint of the first bar's body",
+      "definition": "marked on the bar that completes it: a down bar whose body is at least 40% of its range; then a star whose body is at most 30% of that first body, with some range (its high above its low); then an up bar whose body is at least 40% of its range, closing above the midpoint of the first bar's body",
       "holds": ["abs"],
-      "not_built": "UCT's morning star detector also wants a decline into the pattern and grades the star's gap below the first body and the volume, which this marker does not test"
+      "not_built": "UCT's morning star detector also wants a decline into the pattern and grades the star's gap below the first body and the volume, and keeps only a pattern whose confidence is at least 50, which this marker does not test"
     },
     {
       "id": "undercut_and_rally",

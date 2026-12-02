@@ -1,0 +1,159 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Follow-up of #3712 (re-review): the stated-reading gate fails soft on the last attempt (the question ships); a define word counts only ON the term; ordinary questions that name the word pass (invert the colours, which way for shading, arrows spaced, a stop below the second low, a look-back in passing, widest-looking, all listed); the clear alternatives are refused (on top of the ratio, US-wide or NYSE, the saved line, how big an undercut); the morning star's star has a range and the detector's confidence floor is said. Rail: tests/test_door_readings_followup.py.",
+  "mutants": [
+    {
+      "id": "FU1",
+      "mutant": "the last attempt is never the last at the door (fail soft)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                          final=attempts >= MAX_MODEL_CALLS)   # (T143...T189); the last attempt fails soft",
+      "to": "                                          final=False)   # (T143...T189); the last attempt fails soft",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "AT_THE_DOOR"
+    },
+    {
+      "id": "FU2",
+      "mutant": "the gate dead-ends on the last attempt",
+      "file": "api/services/door_readings.py",
+      "from": "            if final:",
+      "to": "            if False:",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "FAIL_SOFT"
+    },
+    {
+      "id": "FU3",
+      "mutant": "the gate never refuses, even before the last attempt",
+      "file": "api/services/door_readings.py",
+      "from": "            if final:",
+      "to": "            if True:",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "refuses_before"
+    },
+    {
+      "id": "FU4",
+      "mutant": "a define word anywhere in the question counts again",
+      "file": "api/services/door_readings.py",
+      "from": "    return any(re.search(p.replace(\"{T}\", term), said, re.I) for p in _DEFINE_ON)",
+      "to": "    return any(re.search(p.replace(\"{T}\", term), said, re.I) for p in _DEFINE_ON) or bool(re.search(r\"\\b(?:mean|rule|version)\\b\", said, re.I))",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "pocket-pivot-mean"
+    },
+    {
+      "id": "FU5",
+      "mutant": "'invert' anywhere is asking which way round again",
+      "file": "api/services/door_readings.py",
+      "from": "                        r\"\\b(?:invert|flip|reverse)\\s+(?:the\\s+)?ratio\\b|\\binverted\\s+ratio\\b|\"",
+      "to": "                        r\"\\binvert\\w*|\\b(?:invert|flip|reverse)\\s+(?:the\\s+)?ratio\\b|\\binverted\\s+ratio\\b|\"",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "invert-colours"
+    },
+    {
+      "id": "FU6",
+      "mutant": "a bare 'which way' is asking which way round again",
+      "file": "api/services/door_readings.py",
+      "from": "_RATIO_WAY = re.compile(r\"\\bway\\s+round\\b|\\bother\\s+way\\b|\\b(?:this|the)\\s+chart['’]s\\s+close\\b|\"",
+      "to": "_RATIO_WAY = re.compile(r\"\\bwhich\\s+way\\b|\\bway\\s+round\\b|\\bother\\s+way\\b|\\b(?:this|the)\\s+chart['’]s\\s+close\\b|\"",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "which-way-shading"
+    },
+    {
+      "id": "FU7",
+      "mutant": "a ticker on top of the ratio is not asking which way round",
+      "file": "api/services/door_readings.py",
+      "from": "    return bool(re.search(rf\"\\b(?:{tick})\\b\\s+(?:be\\s+|go\\s+|goes\\s+|sit\\s+|sits\\s+)?on\\s+(?:the\\s+)?(?:top|bottom)\\b\",",
+      "to": "    return False and bool(re.search(rf\"\\b(?:{tick})\\b\\s+(?:be\\s+|go\\s+|goes\\s+|sit\\s+|sits\\s+)?on\\s+(?:the\\s+)?(?:top|bottom)\\b\",",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "ticker-on-top"
+    },
+    {
+      "id": "FU8",
+      "mutant": "a listed reading is named only by the member's own words",
+      "file": "api/services/door_readings.py",
+      "from": "        named = bool(re.search(_term(r), said, re.I)) or r[\"wrote\"].lower() in said.lower()",
+      "to": "        named = r[\"wrote\"].lower() in said.lower()",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "us-or-nyse"
+    },
+    {
+      "id": "FU9",
+      "mutant": "the line UCT saved each night is not the recorded line",
+      "file": "api/services/door_readings.py",
+      "from": "                            r\"every\\s+(?:day|session|night)|past\\s+(?:days|sessions)|saved|stored|nightly)\\b\", re.I)",
+      "to": "                            r\"every\\s+(?:day|session|night)|past\\s+(?:days|sessions))\\b\", re.I)",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "current-or-stored"
+    },
+    {
+      "id": "FU10",
+      "mutant": "a stop N% below the second low is asking the undercut again",
+      "file": "api/data/door_readings.json",
+      "from": "      \"asks\": \"\\\\bbars?\\\\s+(?:on\\\\s+)?(?:each|either)\\\\s+side\\\\b|\\\\bhow\\\\s+(?:should|do|are|will)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:swing\\\\s+|pivot\\\\s+)?lows\\\\s+(?:be\\\\s+)?(?:found|identified|detected|picked|chosen)\\\\b|\\\\bpivot\\\\s+(?:size|length|strength|width)\\\\b|\\\\bhow\\\\s+(?:far|deep|much)\\\\s+(?:below|under|beneath)\\\\b|\\\\bhow\\\\s+(?:big|deep|large)\\\\s+(?:an?\\\\s+|the\\\\s+)?undercut\\\\b|\\\\bundercut\\\\s+(?:of|by|depth|size)?\\\\s*(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?\\\\d+(?:\\\\.\\\\d+)?\\\\s*%|\\\\b(?:second|2nd)\\\\s+low\\\\b[^?]{0,30}\\\\bbelow\\\\s+the\\\\s+(?:first|1st)\\\\b|\\\\bwithin\\\\s+how\\\\s+many\\\\s+bars\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\b[^?]{0,40}\\\\b(?:lows?|pivots?|between)\\\\b|\\\\blows?\\\\b[^?]{0,40}\\\\bapart\\\\b|\\\\bapart\\\\b[^?]{0,10}\\\\bthe\\\\s+(?:two\\\\s+)?lows\\\\b\",",
+      "to": "      \"asks\": \"\\\\b\\\\d+%\\\\s+below\\\\b|\\\\bbars?\\\\s+(?:on\\\\s+)?(?:each|either)\\\\s+side\\\\b|\\\\bhow\\\\s+(?:should|do|are|will)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:swing\\\\s+|pivot\\\\s+)?lows\\\\s+(?:be\\\\s+)?(?:found|identified|detected|picked|chosen)\\\\b|\\\\bpivot\\\\s+(?:size|length|strength|width)\\\\b|\\\\bhow\\\\s+(?:far|deep|much)\\\\s+(?:below|under|beneath)\\\\b|\\\\bhow\\\\s+(?:big|deep|large)\\\\s+(?:an?\\\\s+|the\\\\s+)?undercut\\\\b|\\\\bundercut\\\\s+(?:of|by|depth|size)?\\\\s*(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?\\\\d+(?:\\\\.\\\\d+)?\\\\s*%|\\\\b(?:second|2nd)\\\\s+low\\\\b[^?]{0,30}\\\\bbelow\\\\s+the\\\\s+(?:first|1st)\\\\b|\\\\bwithin\\\\s+how\\\\s+many\\\\s+bars\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\b[^?]{0,40}\\\\b(?:lows?|pivots?|between)\\\\b|\\\\blows?\\\\b[^?]{0,40}\\\\bapart\\\\b|\\\\bapart\\\\b[^?]{0,10}\\\\bthe\\\\s+(?:two\\\\s+)?lows\\\\b\",",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "stop-below-second-low"
+    },
+    {
+      "id": "FU11",
+      "mutant": "a look-back of 252 bars mentioned in passing is asking HVY again",
+      "file": "api/data/door_readings.json",
+      "from": "      \"asks\": \"\\\\b(?:year|quarter)\\\\b[^?]{0,20}\\\\b\\\\d{2,3}\\\\s+or\\\\s+\\\\d{2,3}\\\\b|\\\\b\\\\d{2,3}\\\\s+or\\\\s+\\\\d{2,3}\\\\s+bars\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\b[^?]{0,40}\\\\b(?:year|quarter)\\\\b|\\\\bever\\\\b[^?]{0,30}\\\\b(?:chart|loaded|listing|history)\\\\b[^?]{0,20}\\\\bor\\\\b\",",
+      "to": "      \"asks\": \"\\\\b(?:252|63)\\\\b|\\\\b(?:year|quarter)\\\\b[^?]{0,20}\\\\b\\\\d{2,3}\\\\s+or\\\\s+\\\\d{2,3}\\\\b|\\\\b\\\\d{2,3}\\\\s+or\\\\s+\\\\d{2,3}\\\\s+bars\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\b[^?]{0,40}\\\\b(?:year|quarter)\\\\b|\\\\bever\\\\b[^?]{0,30}\\\\b(?:chart|loaded|listing|history)\\\\b[^?]{0,20}\\\\bor\\\\b\",",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "hvy-looks-back"
+    },
+    {
+      "id": "FU12",
+      "mutant": "'widest' anywhere is asking WR7 again",
+      "file": "api/data/door_readings.json",
+      "from": "      \"asks\": \"\\\\bwidest\\\\b[^?]{0,30}\\\\b(?:7|seven|range)\\\\b|\\\\bwider\\\\s+than\\\\b[^?]{0,30}\\\\b(?:7|seven|prior|previous|each)\\\\b|\\\\b(?:beat|exceed)s?\\\\b[^?]{0,20}\\\\b(?:prior|previous|last)\\\\s+(?:7|seven)\\\\b|\\\\blargest\\\\b[^?]{0,30}\\\\b(?:7|seven)\\\\b\",",
+      "to": "      \"asks\": \"\\\\bwidest\\\\b|\\\\bwidest\\\\b[^?]{0,30}\\\\b(?:7|seven|range)\\\\b|\\\\bwider\\\\s+than\\\\b[^?]{0,30}\\\\b(?:7|seven|prior|previous|each)\\\\b|\\\\b(?:beat|exceed)s?\\\\b[^?]{0,20}\\\\b(?:prior|previous|last)\\\\s+(?:7|seven)\\\\b|\\\\blargest\\\\b[^?]{0,30}\\\\b(?:7|seven)\\\\b\",",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "widest-looking"
+    },
+    {
+      "id": "FU13",
+      "mutant": "'all listed' anywhere is asking the summation's universe again",
+      "file": "api/data/door_readings.json",
+      "from": "      \"asks\": \"\\\\b(?:nyse|nysi|nasdaq|nasi)\\\\b|\\\\bus[\\\\s-]+wide\\\\b|\\\\buniverse\\\\b|\\\\bwhich\\\\s+(?:mcclellan|summation|index|market|exchange)\\\\b\",",
+      "to": "      \"asks\": \"\\\\ball\\\\s+listed\\\\b|\\\\b(?:nyse|nysi|nasdaq|nasi)\\\\b|\\\\bus[\\\\s-]+wide\\\\b|\\\\buniverse\\\\b|\\\\bwhich\\\\s+(?:mcclellan|summation|index|market|exchange)\\\\b\",",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "all-listed-shading"
+    },
+    {
+      "id": "FU14",
+      "mutant": "'how big an undercut' is not asking the undercut",
+      "file": "api/data/door_readings.json",
+      "from": "      \"asks\": \"\\\\bbars?\\\\s+(?:on\\\\s+)?(?:each|either)\\\\s+side\\\\b|\\\\bhow\\\\s+(?:should|do|are|will)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:swing\\\\s+|pivot\\\\s+)?lows\\\\s+(?:be\\\\s+)?(?:found|identified|detected|picked|chosen)\\\\b|\\\\bpivot\\\\s+(?:size|length|strength|width)\\\\b|\\\\bhow\\\\s+(?:far|deep|much)\\\\s+(?:below|under|beneath)\\\\b|\\\\bhow\\\\s+(?:big|deep|large)\\\\s+(?:an?\\\\s+|the\\\\s+)?undercut\\\\b|\\\\bundercut\\\\s+(?:of|by|depth|size)?\\\\s*(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?\\\\d+(?:\\\\.\\\\d+)?\\\\s*%|\\\\b(?:second|2nd)\\\\s+low\\\\b[^?]{0,30}\\\\bbelow\\\\s+the\\\\s+(?:first|1st)\\\\b|\\\\bwithin\\\\s+how\\\\s+many\\\\s+bars\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\b[^?]{0,40}\\\\b(?:lows?|pivots?|between)\\\\b|\\\\blows?\\\\b[^?]{0,40}\\\\bapart\\\\b|\\\\bapart\\\\b[^?]{0,10}\\\\bthe\\\\s+(?:two\\\\s+)?lows\\\\b\",",
+      "to": "      \"asks\": \"\\\\bbars?\\\\s+(?:on\\\\s+)?(?:each|either)\\\\s+side\\\\b|\\\\bhow\\\\s+(?:should|do|are|will)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:swing\\\\s+|pivot\\\\s+)?lows\\\\s+(?:be\\\\s+)?(?:found|identified|detected|picked|chosen)\\\\b|\\\\bpivot\\\\s+(?:size|length|strength|width)\\\\b|\\\\bhow\\\\s+(?:far|deep|much)\\\\s+(?:below|under|beneath)\\\\b|\\\\bundercut\\\\s+(?:of|by|depth|size)?\\\\s*(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?\\\\d+(?:\\\\.\\\\d+)?\\\\s*%|\\\\b(?:second|2nd)\\\\s+low\\\\b[^?]{0,30}\\\\bbelow\\\\s+the\\\\s+(?:first|1st)\\\\b|\\\\bwithin\\\\s+how\\\\s+many\\\\s+bars\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\b[^?]{0,40}\\\\b(?:lows?|pivots?|between)\\\\b|\\\\blows?\\\\b[^?]{0,40}\\\\bapart\\\\b|\\\\bapart\\\\b[^?]{0,10}\\\\bthe\\\\s+(?:two\\\\s+)?lows\\\\b\",",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "how-big-undercut"
+    },
+    {
+      "id": "FU15",
+      "mutant": "the morning star's star needs no range again",
+      "file": "api/services/trader_terms.py",
+      "from": "        _op(\">\", back(1, \"high\"), back(1, \"low\")),",
+      "to": "        _n(1),",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "exactly_where"
+    },
+    {
+      "id": "FU16",
+      "mutant": "the detector's confidence floor is not said",
+      "file": "api/data/trader_terms.json",
+      "from": "      \"not_built\": \"UCT's morning star detector also wants a decline into the pattern and grades the star's gap below the first body and the volume, and keeps only a pattern whose confidence is at least 50, which this marker does not test\"",
+      "to": "      \"not_built\": \"UCT's morning star detector also wants a decline into the pattern and grades the star's gap below the first body and the volume, which this marker does not test\"",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "confidence_floor"
+    },
+    {
+      "id": "FU17",
+      "mutant": "a list of terms before the define word is not read",
+      "file": "api/services/door_readings.py",
+      "from": "_TERMS = r\"(?:{T})(?:\\s*(?:,|and|or|,\\s*and)\\s*(?:{T}))*\"",
+      "to": "_TERMS = r\"(?:{T})\"",
+      "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+      "expectRed": "THE_RULE_a_define"
+    }
+  ]
+}

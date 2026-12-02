@@ -50,16 +50,33 @@ _HISTORY_ASKED = re.compile(r"\b(?:record(?:ed|s)?|history|historical|past|over\
 #: the word ("Do you want MSTR/IBIT on a log scale?", "Which colour when the close is below max pain?" are the model's).
 #: A current level: the question names BOTH the current level and the recorded line, or asks which read.
 _CURRENT_WORD = re.compile(r"\b(?:current|today['’]?s?|live|latest)\b", re.I)
-_RECORDED_WORD = re.compile(r"\b(?:record(?:ed|s)?|history|historical|day[\s-]+by[\s-]+day|each\s+(?:day|session)|"
-                            r"every\s+(?:day|session)|past\s+(?:days|sessions))\b", re.I)
+_RECORDED_WORD = re.compile(r"\b(?:record(?:ed|s)?|history|historical|day[\s-]+by[\s-]+day|each\s+(?:day|session|night)|"
+                            r"every\s+(?:day|session|night)|past\s+(?:days|sessions)|saved|stored|nightly)\b", re.I)
 _WHICH_READ = re.compile(r"\bwhich\s+reads?\b|\breads\b[^?]{0,60}\bwhich\b", re.I)
-#: A bare ratio: the question asks which way round it is read.
-_RATIO_WAY = re.compile(r"\bwhich\s+way\b|\bway\s+round\b|\bother\s+way\b|\b(?:this|the)\s+chart['’]s\s+close\b|"
-                        r"\bchart\s+symbol['’]?s?\s+close\b|\bnumerator\b|\bdenominator\b|\binvert(?:ed)?\b", re.I)
-#: A listed reading: the question asks what the word MEANS (each row's own `asks` adds its alternatives).
-_DEFINE = re.compile(r"\bwhat\s+(?:does|do|should|would|is|are)\b[^?]{0,50}\b(?:mean|stand\s+for)\b|"
-                     r"\b(?:reading|meaning|definition)s?\s+of\b|\bdefin(?:e|ition|itions)\b|\bspell(?:ed)?\s+out\b|"
-                     r"\bterms?\s+I\s+(?:know|recogni[sz]e)\b|\bwhich\s+(?:reading|rule|version|definition)\b", re.I)
+#: A bare ratio: the question asks which way round it is read. (Follow-up of #3712: a bare "which way" ("which way:
+#: above or below shading?") and "invert" ("invert the colours") are not; "on top" counts only with a ticker or the
+#: ratio, built per question in `_ratio_way`.)
+_RATIO_WAY = re.compile(r"\bway\s+round\b|\bother\s+way\b|\b(?:this|the)\s+chart['’]s\s+close\b|"
+                        r"\bchart\s+symbol['’]?s?\s+close\b|\bnumerator\b|\bdenominator\b|"
+                        r"\b(?:invert|flip|reverse)\s+(?:the\s+)?ratio\b|\binverted\s+ratio\b|"
+                        r"\b(?:top|bottom)\s+of\s+the\s+ratio\b|\bwhich\s+(?:symbol|ticker|one)\s+(?:goes\s+)?"
+                        r"(?:on\s+top|first|divides|is\s+divided)\b", re.I)
+#: ⭐⭐ (follow-up of #3712) A QUESTION ASKS WHAT A WORD MEANS ONLY WHEN THE WORD IS ITS SUBJECT: the define word sits
+#: on the term ("What should a WR7 bar mean", "which reading of WR7", "define HVE"), never a few words away from it
+#: ("What does pocket pivot mean to you here, alongside HVE?", "For the stop beside WR7, which rule: 2 ATR or 3 ATR?",
+#: "Which version of the HVE alert", "What should the target for the double bottom mean"). `{T}` is the row's term.
+_ART = r"(?:(?:an?|the|each|every)\s+)?"
+_NOUN = r"(?:\s+(?:bars?|markers?|signals?|candles?|days?|readings?|tests?))?"
+_TERMS = r"(?:{T})(?:\s*(?:,|and|or|,\s*and)\s*(?:{T}))*"
+_DEFINE_ON = (
+    rf"\bwhat\s+(?:does|do|should|would|is|are)\s+{_ART}{_TERMS}{_NOUN}\s+(?:mean|stand\s+for|mark|count|test)\b",
+    rf"\b(?:meaning|definition|reading|version|rule)s?\s+(?:of|for)\s+{_ART}{_TERMS}{_NOUN}(?![\w-])\s*(?:[?,.:;]|$|\s+(?:do|you|should|would|is|are|here|to)\b)",
+    rf"\bwhich\s+(?:reading|rule|version|definition)\s+(?:of\s+|for\s+)?{_ART}{_TERMS}{_NOUN}(?![\w-])\s*(?:[?,.:;]|$|\s+(?:do|you|should|would|is|are|here|to)\b)",
+    rf"\b(?:define|spell(?:ed)?\s+out|explain)\s+(?:what\s+)?{_ART}{_TERMS}",
+    rf"\bwhat\s+{_ART}{_TERMS}{_NOUN}\s+(?:means?|stands?\s+for)\b",
+    rf"\b(?:how|should|is|are)\s+{_ART}{_TERMS}{_NOUN}\s+(?:be\s+)?defined\b",
+    rf"{_TERMS}{_NOUN}\s*(?:\?\s*)?(?:[^.?]{{0,30}}[.?]\s*)?(?:they|it|these|those)\s+(?:aren['’]?t|are\s+not|isn['’]?t|is\s+not)\s+(?:a\s+)?terms?\s+I\s+(?:know|recogni[sz]e)\b",
+)
 
 
 @functools.lru_cache(maxsize=1)
@@ -168,36 +185,74 @@ def _both_ways(a: str, b: str, said: str) -> bool:
     return way(a, b) and way(b, a)
 
 
+def _ratio_way(a: str, b: str, said: str) -> bool:
+    """Which way round a ratio is read: the words for it, both orders written out, or a ticker "on top"."""
+    if _RATIO_WAY.search(said) or _both_ways(a, b, said):
+        return True
+    tick = "|".join(re.escape(t) for t in (a, b))
+    return bool(re.search(rf"\b(?:{tick})\b\s+(?:be\s+|go\s+|goes\s+|sit\s+|sits\s+)?on\s+(?:the\s+)?(?:top|bottom)\b",
+                          said, re.I))
+
+
+def defines(term: str, said: str) -> bool:
+    """⭐⭐ Does the question ask what ``term`` (a pattern) MEANS, with the term as its subject (`_DEFINE_ON`)?"""
+    return any(re.search(p.replace("{T}", term), said, re.I) for p in _DEFINE_ON)
+
+
+def _term(r: Mapping[str, Any]) -> str:
+    """The pattern a question names a listed reading by (``named``; its ``match`` when it has none)."""
+    return str(r.get("named") or r.get("match") or r["words"][0])
+
+
 def offers_alternatives(r: Mapping[str, Any], said: str) -> bool:
     """⭐⭐ Does this question offer the reading's ALTERNATIVES (the other way round, current or recorded, what the
-    word means, the row's own `asks`)? Repeating the word is not enough: a question about the pane, the scale, the
-    colour, the alert or another word in the same request is the model's to ask."""
+    word means with the word as its subject, the row's own `asks`)? Repeating the word is not enough: a question about
+    the pane, the scale, the colour, the alert, a stop or another word in the same request is the model's to ask."""
     if r["id"] == "ratio":
         a, b = r["reads"]
-        return bool(_RATIO_WAY.search(said)) or _both_ways(a, b, said)
+        return _ratio_way(a, b, said)
     if r["id"].startswith("current:"):
         return bool(_CURRENT_WORD.search(said) and _RECORDED_WORD.search(said)) or bool(_WHICH_READ.search(said))
-    return bool(_DEFINE.search(said)) or bool(r.get("asks") and re.search(r["asks"], said, re.I))
+    return defines(_term(r), said) or bool(r.get("asks") and re.search(r["asks"], said, re.I))
 
 
 def _asked_about(r: Mapping[str, Any], said: str) -> bool:
-    """Is this question about the reading itself: it names the word (or its tickers) AND offers its alternatives?"""
+    """Is this question about the reading itself: it names the word (a ticker or "ratio" for a ratio; the row's
+    ``named`` for a listed word) AND offers its alternatives?"""
     if r["id"] == "ratio":
-        named = all(re.search(rf"\b{re.escape(t)}\b", said, re.I) for t in r["reads"])
-    else:
+        named = any(re.search(rf"\b{re.escape(t)}\b", said, re.I) for t in r["reads"]) or bool(
+            re.search(r"\bratio\b", said, re.I))
+    elif r["id"].startswith("current:"):
         named = any(re.search(w, said, re.I) for w in r["words"]) or r["wrote"].lower() in said.lower()
+    else:
+        named = bool(re.search(_term(r), said, re.I)) or r["wrote"].lower() in said.lower()
     return named and offers_alternatives(r, said)
 
 
-def check_questions(envelope: Mapping[str, Any], message: Any) -> None:
+def asked_about(envelope: Mapping[str, Any], message: Any) -> Optional[Dict[str, Any]]:
+    """The stated reading a clarify question offers the alternatives of, or None."""
+    if envelope.get("disposition") != "clarify":
+        return None
+    said = _question_text(envelope)
+    return next((r for r in readings(message) if _asked_about(r, said)), None)
+
+
+def check_questions(envelope: Mapping[str, Any], message: Any, *, final: bool = False) -> None:
     """⭐⭐ A QUESTION THAT OFFERS THE ALTERNATIVES OF A WORD WITH A STATED READING IS REFUSED, with the build as the
     repair (T143, T179, T180, T099, T049, T111, T189). Any other question, even one that repeats the word, is the
-    model's to ask."""
+    model's to ask.
+
+    ⭐⭐ FAIL SOFT (coordinator's ruling for every wording gate, follow-up of #3712): this gate may refuse attempts
+    1..n-1 to get the build; on the LAST attempt (``final``) it never dead-ends: the question ships as asked, a
+    question the member can answer. (#3701 adds the door's shared `fail_soft` helper and `SOFT_GATES`; when it lands
+    this gate belongs in that set and the ``final`` argument here is that helper's to pass.)"""
     if envelope.get("disposition") != "clarify":
         return
     said = _question_text(envelope)
     for r in readings(message):
         if _asked_about(r, said):
+            if final:
+                return                    # the last attempt: the question ships as asked (fail soft)
             from api.services import definition_conversation as dc
             raise dc._Refused(
                 GATE,
