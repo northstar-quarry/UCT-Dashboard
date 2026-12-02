@@ -102,16 +102,20 @@ describe('the input-quiet gate', () => {
 
   it('G6 held work goes one per task, oldest first; a press during the drain holds the rest', async () => {
     const r = rig()
+    r.keep = true                                // (the test says when each piece of work is done)
     r.press(50)
     r.hold('a'); r.hold('b'); r.hold('c')
     await vi.advanceTimersByTimeAsync(INPUT_QUIET_MS - 50 - 1)
     expect(r.done).toEqual([])
-    // (one timer callback = one task: stepped, because a 0 ms timer falls inside any advance-by-time window)
-    await vi.advanceTimersToNextTimerAsync()
+    await vi.advanceTimersByTimeAsync(1)
     expect(r.done, 'the quiet time ran out: ONE goes, not all three').toEqual(['a:released'])
-    await vi.advanceTimersToNextTimerAsync()
+    r.tickets.get('a').done()
+    await settle()
+    expect(r.done, 'the next one is not released in the task that finished a').toEqual(['a:released'])
+    await vi.advanceTimersByTimeAsync(0)
     expect(r.done).toEqual(['a:released', 'b:released'])
     r.press()                                    // the member presses while the queue drains
+    r.tickets.get('b').done()
     await vi.advanceTimersByTimeAsync(INPUT_QUIET_MS - 1)
     expect(r.done, 'the rest is held again').toEqual(['a:released', 'b:released'])
     await vi.advanceTimersByTimeAsync(1)
@@ -127,15 +131,17 @@ describe('the input-quiet gate', () => {
 
   it('G8 work asked on a quiet page behind held work goes after it', async () => {
     const r = rig()
+    r.keep = true
     r.press(50)
     r.hold('a'); r.hold('b')
-    await vi.advanceTimersByTimeAsync(INPUT_QUIET_MS - 50 - 1)
-    await vi.advanceTimersToNextTimerAsync()
+    await vi.advanceTimersByTimeAsync(INPUT_QUIET_MS - 50)
     expect(r.done).toEqual(['a:released'])
     expect(r.hold('late'), 'the page is quiet, but b is still held: the newcomer queues').not.toBeNull()
-    await vi.advanceTimersToNextTimerAsync()
+    r.tickets.get('a').done()
+    await vi.advanceTimersByTimeAsync(0)
     expect(r.done).toEqual(['a:released', 'b:released'])
-    await vi.advanceTimersToNextTimerAsync()
+    r.tickets.get('b').done()
+    await vi.advanceTimersByTimeAsync(0)
     expect(r.done).toEqual(['a:released', 'b:released', 'late:released'])
   })
 
