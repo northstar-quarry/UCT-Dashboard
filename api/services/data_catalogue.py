@@ -29,7 +29,13 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 VARIANT = re.compile(r"-(?:QB|TB|YB|DB)\d+$")
 #: Families counted, never listed (too many to name one by one, and each asked for by what it is).
 COUNTED_FAMILIES = {"mi_positioning": "COT positioning series (one per futures contract)",
-                    "fred": "FRED economic series (by their FRED id)"}
+                    "fred": "FRED economic series (by their FRED id)",
+                    # ⭐⭐ (lane D2, 2026-12-01) the econ registry's series a member sees under Economic (PIT class V/U)
+                    "econ": "UCT economic series (ECON:<SYMBOL>, as listed under Add indicator > Economic)",
+                    "econ_fred": ("economic series members see under Economic, read from FRED's vintages "
+                                  "(FRED:<ID>)"),
+                    # ⭐⭐ (lane D2, 2026-12-01) the Breadth Library's US / NYSE / Nasdaq identities (US:A50 ...)
+                    "breadth_library": "breadth series over US, NYSE and Nasdaq (<UNIVERSE>:<CODE>, e.g. US:A50)"}
 MEANS_MAX = 80
 VARIANT_RULE = ("A financial or earnings read ending in -Q0 / -T0 / -Y0 / -D0 is the latest one; -QB1 to -QB8, -TB1 to "
                 "-TB8, -YB1 to -YB3 and -DB1 to -DB7 are the ones before it, as UCT knew them on each bar.")
@@ -64,6 +70,33 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
      "EV-FRV-Q0"),
     ("analyst ratings and price targets", r"analyst[\s-]+(?:ratings?|price[\s-]+targets?|upgrades?|downgrades?)|"
      r"price[\s-]+targets?", "EV-FPT-D0"),
+    # ⭐⭐ (2026-12-01, D3-A) the screener's per-stock columns, each read on the chart's symbol from the screener history
+    # archive (`screener_series.READS`): a reply saying UCT has no IV rank, no beat streak or no forward P/E is false
+    ("IV rank and IV percentile", r"\biv[\s-]+(?:rank|percentile)|implied[\s-]+volatility[\s-]+(?:rank|percentile)",
+     "SCR:IV_RANK"),
+    ("the earnings surprise", r"(?:earnings|eps)[\s-]+surprises?", "SCR:EPS_SURPRISE_LAST"),
+    ("the earnings beat streak", r"beat[\s-]+streaks?|consecutive[\s-]+(?:earnings[\s-]+)?beats", "SCR:EPS_BEAT_STREAK"),
+    ("insider buying clusters", r"insider[\s-]+(?:buying[\s-]+)?clusters?|cluster(?:ed)?[\s-]+insider[\s-]+buy",
+     "SCR:INSIDER_CLUSTER_DAYS"),
+    ("fund adds (13F fund net adds)", r"fund[\s-]+(?:net[\s-]+)?adds", "SCR:FUND_NET_ADDS"),
+    ("a stock's beta", r"\bbeta\b", "SCR:BETA"),
+    ("Weinstein stage 2 and stage 4", r"\bstage[\s-]*(?:2|two|4|four)\b", "SCR:STAGE2"),
+    ("the forward P/E", r"forward[\s-]+(?:p/?e|price[\s-]+(?:to[\s-]+)?earnings)|\bfwd[\s-]+p/?e\b", "SCR:PE_FWD"),
+    ("the PEG ratio", r"\bpeg\b", "SCR:PEG"),
+    ("the UCT Composite and the EPS, growth, SMR and A/D ratings", r"uct[\s-]+composite|composite[\s-]+rating|"
+     r"(?:eps|smr|growth|accumulation[\s/-]+distribution)[\s-]+rating", "SCR:UCT_COMPOSITE"),
+    # ⭐⭐ (lane D2, 2026-12-01) the economic series: UCT's own (ECON:, PIT class V/U) and the agencies' figures it holds
+    # only as a latest-revised backfill, read from ALFRED's vintages (FRED:)
+    ("GDP", r"\bgdp\b|gross[\s-]+domestic[\s-]+product", "FRED:GDP"),
+    ("nonfarm payrolls", r"non[\s-]?farm[\s-]+payrolls?|\bpayrolls?\b|\bnfp\b|jobs[\s-]+report", "FRED:PAYEMS"),
+    ("the PCE price index", r"\bpce\b|personal[\s-]+consumption[\s-]+expenditures?", "FRED:PCEPI"),
+    ("the PPI", r"\bppi\b|producer[\s-]+price", "FRED:PPIFIS"),
+    ("retail sales", r"retail[\s-]+sales", "FRED:RSAFS"),
+    ("JOLTS job openings", r"\bjolts\b|job[\s-]+openings", "FRED:JTSJOL"),
+    ("the M2 money supply", r"\bm2\b|money[\s-]+(?:supply|stock)", "FRED:M2SL"),
+    ("Treasury yields", r"treasury[\s-]+yields?|yield[\s-]+curve|bond[\s-]+yields?", "ECON:UST10Y"),
+    ("the Fed's balance sheet", r"(?:fed(?:eral reserve)?['’]?s?|fed)[\s-]+balance[\s-]+sheet", "ECON:USFEDBAL"),
+    ("economic data", r"economic[\s-]+(?:data|series|releases?|indicators?)|macro(?:economic)?[\s-]+data", "ECON:UST10Y"),
 )
 
 #: The thing is said NOT to be there, just BEFORE its name in the same clause ("no open interest", "has no access to 13F
@@ -156,10 +189,20 @@ def index(code: Optional[str], vocabulary: Optional[Mapping[str, Mapping[str, An
     ``{"reads": [{ticker, means}], "counted": [line], "rule": VARIANT_RULE}``."""
     vocabulary = reads() if vocabulary is None else vocabulary
     rows, counted = [], {}
+    from api.services.formula_data_reads_uct import RECORDED_FEEDS
     for ticker, r in sorted(vocabulary.items()):
         if code is not None and code not in (r.get("charts") or ()):
             continue
+        # ⭐⭐ (2026-12-01, lane D1) a recorded feed whose liveness is asked per turn (UCTPC) is never in this constant
+        # list ("never say UCT does not have one of these"): a turn is handed it only while it is being updated
+        if ticker in RECORDED_FEEDS:
+            continue
         family = r.get("family")
+        if family == "breadth_library":
+            # ⭐⭐ (lane D2) a Breadth Library read not served right now is never in the list of what UCT holds
+            from api.services.formula_data_reads_uct import breadth_refusal
+            if breadth_refusal(ticker):
+                continue
         if family in COUNTED_FAMILIES:
             counted[family] = counted.get(family, 0) + 1
             continue
@@ -185,16 +228,23 @@ def index_text(code: Optional[str] = None) -> str:
 def claim_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[Tuple[str, "re.Pattern[str]", str]]:
     """The claims whose proving read the vocabulary serves (a read that leaves takes its claim with it)."""
     vocabulary = reads() if vocabulary is None else vocabulary
-    return [(what, re.compile(rx, re.I), ticker) for what, rx, ticker in CLAIMS if ticker in vocabulary]
+    # ⭐⭐ (2026-12-01, lane D1) A RECORDED FEED THAT IS NOT BEING UPDATED IS NOT HELD. "UCT has no Cboe put/call ratio" is
+    # TRUE while UCTPC is late by its own rule (`formula_data_reads_uct.stale_feed`): its claim stays in the list with no
+    # proving read (ticker None), so the sentence is left as written and no later claim ("the put/call ratio") cuts it
+    from api.services.formula_data_reads_uct import stale_feed
+    return [(what, re.compile(rx, re.I), None if stale_feed(ticker) else ticker) for what, rx, ticker in CLAIMS
+            if ticker in vocabulary]
 
 
 def sentences(text: Any) -> List[str]:
     return [s for s in _SENTENCE.split(str(text or "").strip()) if s.strip()]
 
 
-def _first_claim(s: str, claims: List[Tuple[str, "re.Pattern[str]", str]]) -> Optional[Tuple[str, str, "re.Match[str]"]]:
-    return next(((what, ticker, m) for what, rx, ticker in claims for m in rx.finditer(s) if _claims_absence(s, m)),
-                None)
+def _first_claim(s: str, claims: List[Tuple[str, "re.Pattern[str]", Optional[str]]]) -> Optional[Tuple[str, str, "re.Match[str]"]]:
+    hit = next(((what, ticker, m) for what, rx, ticker in claims for m in rx.finditer(s) if _claims_absence(s, m)),
+               None)
+    # a claim with no proving read (a feed not being updated, `claim_reads`) is a TRUE absence: no claim at all
+    return hit if hit is None or hit[1] is not None else None
 
 
 def false_claims(text: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[Dict[str, Any]]:
@@ -313,7 +363,9 @@ def _unreadable_index_symbols() -> Tuple[str, ...]:
             / "crossContext.json")
     try:
         bare = json.loads(path.read_text(encoding="utf-8")).get("ambiguousBare") or []
-        held = {t.split(":", 1)[1].upper() for t in reads() if ":" in t}
+        # ⭐⭐ (2026-12-01, lane D1) a read held under the bare spelling itself (`ADD`, NYSE advancing less declining) is
+        # readable by that name: only the colon form was taken out, so ADD was reported as an index no formula reads
+        held = {(t.split(":", 1)[1] if ":" in t else t).upper() for t in reads()}
     except Exception:                              # noqa: BLE001 -- no list read: nothing is taken out by it
         return ()
     return tuple(b for b in bare if isinstance(b, str) and b.upper() not in held)
@@ -326,7 +378,11 @@ def unreadable_indexes(choice: Any) -> List[Dict[str, str]]:
     s = str(choice or "")
     if _POSITIONING.search(s):
         return []
-    return [{"what": sym, "kind": "an index no formula here reads"} for sym in _unreadable_index_symbols()
+    from api.services.formula_data_reads_uct import CASH_INDEX_SCALED
+    return [{"what": sym, "kind": (f"the same index as {CASH_INDEX_SCALED[sym][0]} divided by {CASH_INDEX_SCALED[sym][1]}, "
+                                   f"read as {CASH_INDEX_SCALED[sym][0]} / {CASH_INDEX_SCALED[sym][1]}"
+                                   if sym in CASH_INDEX_SCALED else "an index no formula here reads")}
+            for sym in _unreadable_index_symbols()
             if re.search(r"(?<![A-Za-z0-9])" + re.escape(sym.upper()) + r"(?![A-Za-z0-9])", s)]   # (as written: "add" is a word)
 
 
@@ -357,8 +413,13 @@ def market_refusal(markets: List[Mapping[str, str]], vocabulary: Optional[Mappin
     cot = sum(1 for r in vocabulary.values() if r.get("family") == "mi_positioning")
     held = (f" UCT does hold the CFTC's weekly Commitments of Traders positioning for futures contracts ({cot} series, "
             "commercials and large and small speculators), if that is what you want to chart." if cot else "")
+    # ⭐⭐ (2026-12-01, lane D1) Bitcoin's own price IS read (CRYPTO:BTCUSD) while it is served: never refused with these
+    from api.services.formula_data_reads_uct import unserved_now
+    crypto = [t for t, r in vocabulary.items() if r.get("family") == "crypto" and unserved_now(t) is None]
+    spot = (f" UCT does read Bitcoin's own daily price ({', '.join(sorted(crypto))}), not its futures." if crypto
+            else "")
     return (f"UCT does not serve price bars for {named}: a formula reads US stocks and ETFs (and UCT's own data "
-            f"series), not currency or futures prices, so nothing was built.{held}")
+            f"series), not currency or futures prices, so nothing was built.{held}{spot}")
 
 
 # ── a stand-in for data nobody holds (2026-12-01, capability sweep cluster 10: S265, S266, S273, S274) ──────────────

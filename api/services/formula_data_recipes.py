@@ -150,6 +150,19 @@ RECIPES: tuple = (
                "institutions own", "percent held by institutions"),
      "formula": _when(_pos("EV-FSO-Q0"), '100 * sym("EV-FHS-D0", close) / sym("EV-FSO-Q0", close)'),
      "means": "the shares institutions hold from 13F filings over the latest shares outstanding, in percent"},
+    # ⭐⭐ (2026-12-02 final sweep, T208, lane L1) "dividend yield using the last 4 dividends" detected a new dividend only
+    # when the AMOUNT changed (valuewhen on a change), so a steady payer (AAPL: the same amount four quarters running)
+    # never collected four and the line never drew. UCT holds the LATEST cash dividend per share (EV-DG-00, held from its
+    # ex-date), not each payment's date, so equal dividends in a row cannot be told apart: the yield is the latest
+    # dividend at a quarterly payer's rate (times four) over the close, and the reply says that.
+    {"id": "dividend_yield", "name": "dividend yield",
+     "asked": ("dividend yield", "div yield", "dividend yield percent", "yield on dividends", "trailing dividend yield",
+               "forward dividend yield", "annual dividend yield"),
+     "formula": _when(_pos("EV-DG-00"), '100 * 4 * sym("EV-DG-00", close) / close'),
+     "means": "the latest cash dividend per share times four (a quarterly payer's year) over the close, in percent. UCT "
+              "holds the latest dividend, not each payment's date, so a run of equal dividends cannot be counted one by "
+              "one: never detect payments by a change in the amount, and say in the reply that this assumes quarterly "
+              "payments; blank where no dividend is held"},
     {"id": "put_call_stock", "name": "the stock's put/call ratio",
      "asked": ("put call ratio", "put/call ratio", "put call", "put/call", "pcr"),
      "formula": 'sym("EV-FOR-D0", close)',

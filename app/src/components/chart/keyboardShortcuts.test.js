@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { INDICATOR_CHORDS, matchShortcut, matchOverlayTool, chordForTool, resetShiftLatch, SHORTCUTS, TF_ORDER, resolveTfCycle } from './keyboardShortcuts';
+import { INDICATOR_CHORDS, matchShortcut, matchOverlayTool, chordForTool, resetShiftLatch, SHORTCUTS, TF_ORDER, resolveTfCycle, chartNeverBindsKey, CHART_NEVER_BOUND_KEYS } from './keyboardShortcuts';
 import { labelFor } from './indicatorCatalog';
 import { CHART_DEFAULTS } from './chartDefaults';
 import * as engineRegistry from './engine/nativeRegistry';
@@ -545,5 +545,39 @@ describe('bare-letter / Shift-chord collision ledger', () => {
   it('f is NOT at risk — the flag chord has no bare twin', () => {
     expect(shiftOwned).toContain('f');
     expect(bareTools).not.toContain('f');
+  });
+});
+
+// ⚡ (2026-12-02) StockChart's document listener leaves on these keys BEFORE it asks whether a modal is open (a query over
+// the whole page, per chart, per press of a list walk). That is only right while the handler would do nothing with them.
+describe("chartNeverBindsKey: a list walk's bare arrow", () => {
+  const ev = (key, mods = {}) => ({ key, code: key, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, repeat: false, ...mods });
+  it('N1 a bare ArrowUp / ArrowDown is never bound: matchShortcut answers null for every key the gate lets out', () => {
+    expect(CHART_NEVER_BOUND_KEYS.length).toBeGreaterThan(0);
+    for (const key of CHART_NEVER_BOUND_KEYS) {
+      expect(chartNeverBindsKey(ev(key)), key).toBe(true);
+      expect(matchShortcut(ev(key)), `${key} is bound: it must leave CHART_NEVER_BOUND_KEYS`).toBe(null);
+      expect(matchShortcut(ev(key, { repeat: true })), `${key} held`).toBe(null);
+    }
+  });
+  it('N2 skipping matchShortcut for it loses no latch: a bare arrow leaves the shift latch as it was', () => {
+    // Shift+T latches KeyT (a bare T that follows arms nothing); an arrow between them, matched or skipped, changes nothing
+    matchShortcut(ev('T', { code: 'KeyT', shiftKey: true }));
+    const skipped = matchShortcut(ev('t', { code: 'KeyT' }));
+    resetShiftLatch();
+    matchShortcut(ev('T', { code: 'KeyT', shiftKey: true }));
+    for (const key of CHART_NEVER_BOUND_KEYS) matchShortcut(ev(key));
+    expect(matchShortcut(ev('t', { code: 'KeyT' }))).toBe(skipped);
+    expect(skipped).toBe(null);
+  });
+  it('N3 every other key, and an arrow with any modifier, is NOT let out (the control)', () => {
+    for (const key of ['ArrowLeft', 'ArrowRight', 't', 'T', 'Escape', ' ', '1', '?', '+', '-', 'k', 'Enter', 'Tab']) expect(chartNeverBindsKey(ev(key)), key).toBe(false);
+    for (const key of CHART_NEVER_BOUND_KEYS) {
+      for (const mod of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) expect(chartNeverBindsKey(ev(key, { [mod]: true })), `${mod}+${key}`).toBe(false);
+    }
+    expect(chartNeverBindsKey(null)).toBe(false);
+    // the keys the handler DOES bind beside them stay bound
+    expect(matchShortcut(ev('ArrowLeft'))).toBe('replay:back');
+    expect(matchShortcut(ev('ArrowRight'))).toBe('replay:forward');
   });
 });

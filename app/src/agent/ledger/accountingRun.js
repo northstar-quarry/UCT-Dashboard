@@ -215,9 +215,10 @@ export function undoTarget(owner, undoStep, target) {
   const rid = undoStep && target ? rowIdOf(owner) : null
   if (rid) sideOf(rid).undid.set(undoStep, target)
 }
-/** (criterion F) a one-clause NLM-1 reading's held "Nothing to change" notes: dropped ONLY when the reading ran to its end AND
- *  changed the board (they are then implied parts of a change the receipts say); said when it stopped / waits or changed nothing;
- *  a reading taken back and handed to the planner says none. */
+/** (criterion F; every ledger mode, owner 12-01) a one-clause NLM-1 reading's held "Nothing to change" notes: dropped ONLY when
+ *  the reading ran to its end AND changed the board (they are then implied parts of a change the receipts say); said when it
+ *  stopped / waits or changed nothing; a reading taken back and handed to the planner says none here (off / shadow: runCompound's
+ *  fallBack has already said them before the planner, as master). */
 export const heldNotesSaid = ({ ranToEnd, changed, fellBack }) => !fellBack && (!ranToEnd || !changed)
 
 // (criterion F) the member's typed words are ONE clause: stepTargets.segmentSpans (compound.js's cuts where a clause starts),

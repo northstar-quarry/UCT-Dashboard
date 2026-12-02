@@ -25,7 +25,7 @@
 //
 // ⛔ THE PREVIEW IS NEVER CHART STATE (as before): it is reported up through `onPreview`; the only write is
 // Save's, through `onChange`.
-// ⚰️ The old panel (`CreateIndicatorPanel.jsx`) is no longer mounted anywhere and can be deleted with its tests.
+// ⚰️ The old panel (`CreateIndicatorPanel.jsx`) was deleted with its tests on 2026-12-02 (recover from git history).
 
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
@@ -48,6 +48,7 @@ import useIndicatorConversation from './useIndicatorConversation'
 import { claimPreview, releasePreview, installPreview, removePreview } from './previewChannel'
 import { withPendingInputs } from './editPreview'
 import { hasSomethingToSend } from './sendConversation'
+import ReportIssueButton from './ReportIssueButton'
 import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
 import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
@@ -753,6 +754,9 @@ export default function IndicatorStudio({
               ))}
             </div>
           )}
+          {t.kind !== 'stopped' && (
+            <ReportIssueButton className={styles.sendLink} request={words} gate={t.gate || null} outcome={t.kind} />
+          )}
           {Array.isArray(t.details) && t.details.length > 0 && (
             <details className={styles.support} data-testid="create-indicator-error-detail">
               <summary>Details for support</summary>
@@ -900,6 +904,7 @@ export default function IndicatorStudio({
             {hasSavedVersions ? `Versions (${open.version})` : `Earlier steps (${stepCount})`}
           </button>
         )}
+        <ReportIssueButton className={styles.linkBtn} request={memberWordsOf(buildEntry) || lastMemberWords(transcript)} outcome="built" />
       </div>
       {codeOpen && (
         <div className={styles.codeBox} data-testid="create-indicator-code">
@@ -1197,6 +1202,11 @@ export default function IndicatorStudio({
   )
   if (typeof document === 'undefined') return tree
   return createPortal(tree, dockHost || document.body)
+}
+
+function lastMemberWords(transcript) {
+  for (let j = transcript.length - 1; j >= 0; j -= 1) if (transcript[j] && transcript[j].role === 'member') return transcript[j].text
+  return ''
 }
 
 function DoesNot({ items }) {

@@ -70,7 +70,7 @@ def empty_view(revision=0):
             "definition": None, "intent": None,
             "requests": {"alerts": [], "infoValues": []},
             "assumptions": [], "openQuestions": [],
-            "capabilities": {"maxOutputs": 8, "maxOpsPerPatch": 12}, "truncated": False}
+            "capabilities": {"maxOutputs": 16, "maxOpsPerPatch": 12}, "truncated": False}
 
 
 def view(revision, outputs, name="RSI overbought"):

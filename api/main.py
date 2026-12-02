@@ -297,6 +297,7 @@ from api.routers import admin_purge as admin_purge_router
 from api.routers import desk as desk_router
 from api.routers import admin_api_health as admin_api_health_router
 from api.routers import admin_llm_usage as admin_llm_usage_router  # /admin/ai-spend: every Claude call, by feature
+from api.routers import indicator_demand as indicator_demand_router  # Create Indicator demand log + digest
 from api.services import llm_usage as _llm_usage
 _llm_usage.install()  # hook the Anthropic SDK once: every model call lands in the AI-spend ledger
 from api.routers import provider_coverage as provider_coverage_router
@@ -3178,6 +3179,17 @@ def register_screener_jobs(scheduler):
                                           minute=_fund_trends.TICK_MINUTE_ET, timezone=_ET),
                       id="screener_fund_trends_evening", max_instances=1,
                       replace_existing=True, coalesce=True, misfire_grace_time=1800)
+
+    # -- D3-C: the daily record of the current levels (GEX walls, zero gamma, dark-pool zone, max pain) --
+    #
+    # 16:40 ET weekdays, after the close: each tracked symbol's levels, computed through the overlays' own serve
+    # paths, APPENDED to `level_history.db` (a recorded session is never rewritten). On the WEB pod because every
+    # input is the web's (its `darkpool.db`, the overlays' caches). `LEVEL_HISTORY_ENABLED=0` stops it.
+    from api.services import level_history as _level_history
+    scheduler.add_job(_level_history.scheduled_run,
+                      trigger=CronTrigger(day_of_week="mon-fri", hour=16, minute=40, timezone=_ET),
+                      id="level_history_daily_record", max_instances=1,
+                      replace_existing=True, coalesce=True, misfire_grace_time=3 * 3600)
 
     # -- UCT Relative Strength evidence: the web pull of the worker's artifact --
     #
@@ -12992,6 +13004,7 @@ app.include_router(desk_router.router)
 app.include_router(admin_api_health_router.router)
 app.include_router(admin_llm_usage_router.router)
 app.include_router(admin_llm_usage_router.internal_router)  # PUSH_SECRET ingest from other services / sibling repos
+app.include_router(indicator_demand_router.router)  # demand log: member report + admin digest + worker trigger
 app.include_router(provider_coverage_router.router, dependencies=_OPEN_READS)  # /api/admin/provider-coverage — Task 22/23
 app.include_router(fmp_adapter_status_router.router, dependencies=_OPEN_READS)  # /api/admin/fmp-adapter-status — D1 §7.3
 app.include_router(massive_adapter_status_router.router, dependencies=_OPEN_READS)  # /api/admin/massive-adapter-status — D1 §7.3

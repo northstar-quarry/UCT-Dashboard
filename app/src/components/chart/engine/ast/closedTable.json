@@ -1101,6 +1101,7 @@
         "period"
       ],
       "lookback": "arg1",
+      "windowWork": "superlinear",
       "yields": "num",
       "sentence": "the {1}-bar median of {0}"
     },
@@ -1257,6 +1258,7 @@
         "percentage"
       ],
       "lookback": "arg1",
+      "windowWork": "superlinear",
       "yields": "num",
       "sentence": "the {2}th percentile of {0} over the last {1} bars, linearly interpolated between the two nearest ranks"
     },
@@ -1272,6 +1274,7 @@
         "percentage"
       ],
       "lookback": "arg1",
+      "windowWork": "superlinear",
       "yields": "num",
       "sentence": "the nearest-rank {2}th percentile of {0} over the last {1} bars"
     },
@@ -1385,6 +1388,7 @@
         "period"
       ],
       "lookback": "arg1",
+      "windowWork": "superlinear",
       "yields": "num",
       "sentence": "the {1}-bar rank correlation index of {0}"
     },
@@ -1739,6 +1743,41 @@
       "lookback": "series",
       "yields": "num",
       "sentence": "the running total of {0} over every bar of the loaded history"
+    },
+    "cummax": {
+      "args": [
+        "series"
+      ],
+      "argRoles": [
+        "source"
+      ],
+      "lookback": "series",
+      "yields": "num",
+      "sentence": "the highest {0} so far, over every bar of the loaded history"
+    },
+    "cummin": {
+      "args": [
+        "series"
+      ],
+      "argRoles": [
+        "source"
+      ],
+      "lookback": "series",
+      "yields": "num",
+      "sentence": "the lowest {0} so far, over every bar of the loaded history"
+    },
+    "cumSince": {
+      "args": [
+        "series",
+        "series"
+      ],
+      "argRoles": [
+        "source",
+        "condition"
+      ],
+      "lookback": "series",
+      "yields": "num",
+      "sentence": "the running total of {0} since the last bar where {1} was true"
     }
   },
   "scalars": {
@@ -3705,7 +3744,10 @@
       "asin",
       "vwapAnchor",
       "vwapAnchorDev",
-      "refusedArm"
+      "refusedArm",
+      "cummax",
+      "cummin",
+      "cumSince"
     ]
   },
   "_functions_refusal_leaves": {
@@ -4049,8 +4091,10 @@
       "what": "The script reads an anchored VWAP: sums of price times volume, and of volume, that start again on every bar the anchor fires. Before the first anchor inside the loaded history there is no value (TradingView carries a total from an earlier anchor there), and a comparison reads a missing value as false, so the same script can answer differently with more or less history, for a reason that is about the request and not about the market.",
       "calls": [
         "vwapAnchor",
-        "vwapAnchorDev"
+        "vwapAnchorDev",
+        "cumSince"
       ],
+      "_cumSince": "⭐⭐ E1 (2026-12-02): `cumSince(source, condition)` is the same bargain without the volume weighting: a running total that starts again on every bar the condition fires, `na` before the first. Its memory ends at its next reset exactly as the anchored VWAP's does, and before the first anchor inside the loaded history it is withheld by the same name, for the same reason.",
       "refused_by": [
         "screener",
         "sweep",
@@ -4063,6 +4107,27 @@
       ],
       "why_the_pane_may": "A pane is ONE symbol and ONE fetch. Before the first anchor inside the loaded history the pane draws a HOLE, named per bar (`vwap:before-first-anchor`), and from that anchor on every value is TradingView's whatever the history depth: nothing on screen would change with more history, only bars that would fill in. ⚠️ NO `memberNote` IS DECLARED, ON PURPOSE (`occurrence_dependent`'s reason): the per-bar withholding already says, on the chart, that the VWAP starts at the first anchor shown on the chart, so a badge on every anchored VWAP would repeat it.",
       "_why_its_own_tag": "⭐⭐ e95 unit 2 (2026-11-22, the coordinator's hazard ruling). `vwapAnchor` / `vwapAnchorDev` declare `lookback: \"series\"` (their sums reach back to the last anchor, however far), and every `series` entry must be named by some tag. ⛔ NOT `window_dependent`: that tag's sentence says every value moves by the same amount with more history, which is false here. An anchored VWAP is not a running total from the first bar: from the first anchor inside the loaded history on, every value is the same however much history was loaded, because the sums start again there (`barIndexShift.js::ANCHOR_RESET_CALLS` keeps it out of `RUNNING_TOTAL_CALLS` and out of the additive-constant algebra), and the bars before it are withheld by name, per bar (`vwap:before-first-anchor`, `interpret.js::builtinWitnessMask`). ⛔ NOT `occurrence_dependent` either: its sentence describes an occurrence counted back, which this is not. A refusal must say the true thing, so the true thing has its own tag. ⭐ `calls` is also the roster `ANCHOR_RESET_CALLS` reads (both lanes), so the class and its containment cannot drift apart."
+    },
+    "extreme_dependent": {
+      "what": "⭐⭐ E1 (2026-12-02). The script reads the highest or lowest value SO FAR over every bar of the loaded history (`cummax`, `cummin`): \"the all-time high\", \"the highest volume ever\". Bar `i` reads bars `0..i` only, so it never repaints; but with more history loaded an earlier extreme can enter, so the same bar can read a different value. From the listing it is the all-time value.",
+      "calls": [
+        "cummax",
+        "cummin"
+      ],
+      "refused_by": [
+        "screener",
+        "sweep",
+        "alert",
+        "share",
+        "listing"
+      ],
+      "accepted_by": [
+        "pane"
+      ],
+      "why_the_pane_may": "A pane is ONE symbol and ONE fetch, and the member can see where the data starts: the disclosure names the bar count. Nothing on a pane is compared against another symbol or yesterday's run.",
+      "_why_its_own_tag": "⛔ NOT `window_dependent`: that tag's sentence says every value moves by the same amount when more history is loaded, which is true of a running total and false of a running extreme (an extreme moves only where an earlier, larger value enters, and then it can move by any amount). One sentence per tag, so its own tag.",
+      "barsPlaceholder": "<bars>",
+      "memberNote": "This script reads the highest or lowest value since the first bar that was loaded (<bars> bars here), so with more history on the chart it can read a different value. On a chart that starts at the listing it is the all-time value."
     }
   },
   "_bind_time_constants": {

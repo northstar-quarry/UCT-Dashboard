@@ -283,7 +283,7 @@ export const MEMBER_SERIES_TICKER = /^MY:[A-Z][A-Z0-9_]{0,23}$/
  *  `AVG_R_SETUP_TICKER_RE`; which names the member's journal answers is the server's). Read by the Create Indicator
  *  gate (`applyPatch.js`) and the read-back (`sentence.js`); `tests/test_door_vocabulary_derived.py` pins it against
  *  the server's catalogue. */
-export const OWN_DATA_READ_TICKER = /^MY:OWN_(ENTRIES|EXITS|SHARES|ALERTS|AVG_R(_[A-Z][A-Z0-9_]{0,13})?|WL_A(20|50|200)(_[A-Z][A-Z0-9_]{0,11})?)$/
+export const OWN_DATA_READ_TICKER = /^MY:OWN_(ENTRIES|EXITS|SHARES|ALERTS|PNL|CUM_PNL|WINRATE|AVG_R(_[A-Z][A-Z0-9_]{0,13})?|WL_A(20|50|200)(_[A-Z][A-Z0-9_]{0,11})?)$/
 
 /** The clock names constant for ONE BINDING — read off the manifest.
  *
@@ -504,6 +504,23 @@ export const MULTI_STATE_BINDINGS = Object.freeze(
  *  (memo safety, the scope lock, the sentence) must say yes for `state1`. */
 export const RECURRENCE_BINDINGS = Object.freeze(
   [...new Set([...Object.values(RECURRENCES).map((r) => r.binds), ...MULTI_STATE_BINDINGS])].sort())
+
+/** ⭐⭐ E1b (2026-12-02) — THE DECLARATION THAT AN ENTRY'S WORK PER BAR GROWS FASTER THAN ITS WINDOW.
+ *  `windowWork: "superlinear"` on a function entry: `median` and `rci` rank every value of the window
+ *  against every other (window squared a bar), the two percentiles sort it (window log window a bar).
+ *  Every other windowed entry does at most one pass over its window a bar, so its cost at the whole
+ *  chart's window is a bounded multiple of its cost at the recurrence budget, and that is what lets
+ *  `budget.js::lookbackClass` give a tree with no recurrence and no such entry the chart's history.
+ *  Data, like `recurrence`: the walkers ask "does this call declare it", never "is this call `median`".
+ *  `windowWorkCost.test.js` measures every windowed entry that does NOT declare it, so an undeclared
+ *  quadratic entry goes red there. The Python twin is `ast_table.superlinear_windows`. */
+export const WINDOW_WORK = 'windowWork'
+export const SUPERLINEAR_WINDOW_WORK = 'superlinear'
+export const SUPERLINEAR_WINDOWS = Object.freeze(new Set(
+  Object.entries(TABLE.functions)
+    .filter(([, spec]) => spec && spec[WINDOW_WORK] === SUPERLINEAR_WINDOW_WORK)
+    .map(([name]) => name),
+))
 
 /** The declaration that says an entry is computed over the BAR ARRAY rather than
  *  over the columns its arguments name. `closedTable.json::_functions_bar_readers`
