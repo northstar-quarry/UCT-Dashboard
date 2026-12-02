@@ -26,7 +26,8 @@ import { storedTfOf } from '../tfPressQueue'
 /**
  * @param {{opts: object, tfKey: string|null, chartId: string|null, onOptsChange: Function, pressChartTf: Function|null}} args
  *   `tfKey`: 'main', the active extra chart tab's id, or null (no surface to write to)
- *   `pressChartTf(chartId, key, base, tf)`: the board's queue; answers false when it does not take the press
+ *   `pressChartTf(chartId, key, base, tf)`: the board's queue; answers false when it does not take the press, 'merged'
+ *   when an earlier press of this chart was still waiting in it
  * @returns {{tf: string, setTf: (next: string) => boolean}} `setTf` answers whether the timeframe changed
  */
 export function usePressedTf({ opts, tfKey, chartId = null, onOptsChange, pressChartTf = null }) {
@@ -50,8 +51,12 @@ export function usePressedTf({ opts, tfKey, chartId = null, onOptsChange, pressC
     // ⛔ (N3) the base handed to the board is the timeframe SHOWN, not the stored one this render closed over: with an
     // earlier press still waiting the board keeps that press's base, and with its write already applied (and not yet
     // rendered here) the layout holds the timeframe shown. The stored one would make the board drop this press.
-    if (chartId != null && typeof pressChartTf === 'function' && pressChartTf(chartId, tfKey, tf, next) !== false) {
-      const via = live ? live.tf : null
+    const took = chartId != null && typeof pressChartTf === 'function' ? pressChartTf(chartId, tfKey, tf, next) : false
+    if (took !== false) {
+      // ⛔ (third review, R2) `via` only when the earlier press has LEFT the board's queue (its write is on its way to
+      // this chart's render). While it still waits ('merged') the two presses are one write from the stored timeframe,
+      // and remembering the first would let this chart later take another writer's move to that timeframe for its own.
+      const via = live && took !== 'merged' ? live.tf : null
       setPressed(via == null && next === stored ? null : { key: tfKey, base: stored, via, tf: next })
       return true
     }

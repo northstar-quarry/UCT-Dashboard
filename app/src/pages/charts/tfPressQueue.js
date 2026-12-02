@@ -81,7 +81,10 @@ export function createTfPressQueue({ defer, write }) {
     return write(presses, { now }) === true
   }
   return {
-    /** A chart was pressed from `base` to `tf`. */
+    /**
+     * A chart was pressed from `base` to `tf`. Answers false (not taken), 'merged' (an earlier press of this chart was
+     * still waiting: it keeps that press's base, so the two are one write) or true.
+     */
     press(chartId, key, base, tf) {
       if (chartId == null || !key || !tf) return false
       const k = `${chartId}\u0000${key}`
@@ -93,7 +96,7 @@ export function createTfPressQueue({ defer, write }) {
         const stop = defer(() => { cancel = null; flush() })
         if (scheduled) cancel = stop
       }
-      return true
+      return had ? 'merged' : true
     },
     flush,
     pending: () => waiting.size,

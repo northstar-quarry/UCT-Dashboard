@@ -1203,6 +1203,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const [layout, setLayout] = useState(() => parseLayout(prefs?.charts_workspace_layout) || DEFAULT_LAYOUT)
   const layoutRef = useRef(layout)
   layoutRef.current = layout
+  // the layout this render shows: `layoutRef` can be AHEAD of it (a timeframe press written and not yet rendered)
+  const renderedLayoutRef = useRef(layout)
+  renderedLayoutRef.current = layout
   // ⚡ (2026-11-26, the board switch; owner: "jumpy") A LAYOUT SWITCH NEVER ANIMATES THE WIDGETS. react-grid-layout's item
   // transition (`all 200ms`) belongs to drag and resize gestures. A switch to a layout that keeps a widget's id (a layout
   // saved from another keeps them) kept its grid item and ANIMATED the new size and place over 200 ms: the chart resized
@@ -1255,13 +1258,21 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // it (the named save of the leaving layout, its dirty check, a pop-out's widget list). It schedules NO save of its
   // own: the caller is about to save or replace the board, and a timer armed here would write the board being left
   // over the one arriving.
+  // ⛔ (third review, R1) ...and a press already written after its frame whose render has NOT committed yet (the write
+  // runs in a timer; a click can land before React renders it): the same synchronous render, and the save its updater
+  // then arms is dropped here, as the caller owns the save. ANY save timer is dropped: it is the leaving board's (React
+  // usually runs a press's updater at once, so its timer is armed before the member's next click), and every caller
+  // saves, replaces or re-arms the board itself.
+  // (flushSync does not throw where React cannot render at once, an effect or a render: it logs and the render follows;
+  // `layoutRef` holds the press either way. No catch: a render error is not this function's to swallow.)
   const settleTfPresses = useCallback(() => {
     const q = tfPressQueueRef.current
-    if (!q?.pending()) return false
+    const unrendered = layoutRef.current !== renderedLayoutRef.current
+    if (!q?.pending() && !unrendered) return false
     let wrote = false
-    let ran = false
-    try { flushSync(() => { ran = true; wrote = q.flush({ now: true }) }) } catch { if (!ran) wrote = q.flush({ now: true }) }
-    return wrote
+    flushSync(() => { wrote = q.flush({ now: true }) })
+    if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
+    return wrote || unrendered
   }, [])
   const boardSlotSeqRef = useRef(0)
   const currentBoardRef = useRef(null)   // { slot, key, vis } of the board in front
@@ -2007,6 +2018,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       setLayout(prev => applyTfPresses(prev, presses))
       return true
     }
+    // ⛔ (third review, R1) `layoutRef` takes the press here too: this runs in a timer and its render comes in a later
+    // task, and a board switch or a page going away in between reads the layout from the ref
+    layoutRef.current = applyTfPresses(layoutRef.current, presses)
     setLayout(prev => {
       const next = applyTfPresses(prev, presses)
       if (next !== prev && hydratedRef.current) scheduleSave(next)
@@ -2021,7 +2035,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const flushLayoutSaveRef = useRef(null)
   flushLayoutSaveRef.current = () => {
     // (a press made in the last frame is part of the arrangement: it is written, and saved here with or without a timer)
-    const pressed = tfPressQueueRef.current?.flush({ now: true }) === true
+    // (...or was written after its frame and is not rendered yet: its updater has armed no save so far, R1)
+    const pressed = tfPressQueueRef.current?.flush({ now: true }) === true || layoutRef.current !== renderedLayoutRef.current
     const timed = !!saveTimerRef.current
     if ((timed || pressed) && hydratedRef.current) {
       if (timed) clearTimeout(saveTimerRef.current)
@@ -3002,7 +3017,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       flushDeferredCommit()
     }
   }, [flushDeferredCommit])
-  const commitBoard = useCallback(async ({ build, applyLocal, onCommitted, keptShow = false }) => {
+  const commitBoard = useCallback(async ({ build, applyLocal, onCommitted, keptShow = false, pressSettled = false }) => {
     // (2026-11-28) a switch inside an earlier kept show's wait applies that commit first: board writes stay in order
     flushDeferredCommit()
     // the member this commit is for, begun before the document write's await: every branch after
@@ -3105,9 +3120,14 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     putColsBack()
     boardOriginRef.current = beforeOrigin
     switchLayout(beforeLayout, back)
+    // ⛔ (third review, R3) the caller settled a timeframe press into the board before this switch and armed no save
+    // (the switch owned it). The board is back on screen with the press: its save is armed now. Only here: after a
+    // conflict or another member's sign-in the board on screen is not what the server holds, and a save would write
+    // the old board over it.
+    if (pressSettled && hydratedRef.current) scheduleSave(beforeLayout)
     workspaceNoticeRef.current?.('That did not go through, and your board was not changed. Try again in a moment.')
     return 'failed'
-  }, [setPref, switchLayout, flushDeferredCommit])
+  }, [setPref, switchLayout, flushDeferredCommit, scheduleSave])
 
   // Apply a saved/prebuilt layout: restore the arrangement (+ its color-group
   // tickers) and persist so it sticks across refreshes. Runs through parseLayout
@@ -3124,7 +3144,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // COV-06: a version-history restore of the OPEN layout must not flush the
     // board on screen into it first — that would save the replaced board over
     // the restore it is about to show.
-    settleTfPresses()   // (N2) before the leaving layout is saved
+    const pressSettled = settleTfPresses()   // (N2) before the leaving layout is saved
     if (!skipFlush) flushNamedSaveRef.current?.()
     userRemovedRef.current = false
     suppressAutoSave()
@@ -3140,6 +3160,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // charts_workspace_layout arrangement blob.
     const { chartSettings, watchlistSettings, themeTrackerSettings, fundamentalsSettings, breadthSettings, watchlistColumns, ...boardLayout } = parseLayout(tpl.layout) || tpl.layout
     commitBoard({
+      pressSettled,
       // (review of #3117) a dock TAB return shows a board as it was left; an explicit open of a PREBUILT (locked, scope
       // 'global') layout from the menu shows it PRISTINE (a fresh mount of the template)
       // (2026-11-28) the test switchLayout makes for a kept show: a member switch to a kept board of this key
@@ -3288,7 +3309,6 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // legacy ?ensure= door just seeded, which a blank replace would wipe (the clobber the ensure
   // effect's ⛔ note describes; UCT_DEFAULT_LAYOUT only hid it by containing those types).
   const applyUctDefault = useCallback(({ quiet = false, keepBoard = false, fromTab = false } = {}) => {
-    settleTfPresses()   // (N2) before the leaving layout is saved
     flushNamedSaveRef.current?.()
     userRemovedRef.current = false
     suppressAutoSave()
@@ -3687,10 +3707,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // duplicate window.
   const handlePopOutLayout = useCallback(() => {
     // (review of #3669) a press still waiting goes with its chart: written first, and the board read as it then stands
+    if (!layoutRef.current.widgets.some(w => !poppedWidgetIds.includes(w.id))) return
     settleTfPresses()
     const layout = layoutRef.current
     const live = layout.widgets.filter(w => !poppedWidgetIds.includes(w.id))
-    if (!live.length) return
     const id = `pl-${Date.now()}`
     // ⛔ BEFORE the save below: the moment that lands, this record is the only copy of these widgets.
     poppedBoardsRef.current.set(id, live)
@@ -4292,7 +4312,6 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         offerDeskRestoreRef.current?.()
         return
       }
-      settleTfPresses()
       const current = layoutRef.current
       const taken = new Set([
         ...current.widgets.map(w => w.id),

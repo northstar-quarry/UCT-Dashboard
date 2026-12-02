@@ -96,7 +96,8 @@ describe('usePressedTf', () => {
       defer: (fn) => { frame = fn; return () => { frame = null } },
       write: (presses) => { const next = applyTfPresses(layout, presses); const ch = next !== layout; layout = next; return ch },
     })
-    let props = { opts: initial, tfKey: 'main', chartId: 'c1', onOptsChange: () => {}, pressChartTf: (...a) => q.press(...a) }
+    const from = []
+    let props = { opts: initial, tfKey: 'main', chartId: 'c1', onOptsChange: () => {}, pressChartTf: (...a) => { from.push(a[2]); return q.press(...a) } }
     const h = renderHook((p) => usePressedTf(p), { initialProps: props })
     const seen = []
     return {
@@ -107,6 +108,7 @@ describe('usePressedTf', () => {
       render: () => { props = { ...props, opts: layout.widgets[0].opts }; h.rerender(props); seen.push(h.result.current.tf) },
       renderWith: (opts) => { props = { ...props, opts }; h.rerender(props); seen.push(h.result.current.tf) },
       seen,
+      pressedFrom: () => from.slice(),
     }
   }
 
@@ -208,5 +210,28 @@ describe('usePressedTf', () => {
     r.layout({ tf: 'D' })   // an undo
     expect(r.tf(), 'an undone press came back').toBe('D')
     expect(r.pressChartTf).toHaveBeenCalledTimes(1)
+  })
+  // (third review, R2) the two walks that left a stale `via` behind
+  it('P15 (R2) W then back to D inside one frame, then ANOTHER writer moves the chart to W: its W stands', () => {
+    const b = board()
+    b.press('W')
+    b.press('D')                       // both still in the queue: one write, D -> D, nothing to do
+    b.frame()
+    expect(b.stored(), 'SCENE').toBe('D')
+    b.renderWith({ tf: 'W' })          // period sort / an agent's commit / another tab
+    expect(b.tf(), 'the chart showed its own old press over another writer\'s timeframe').toBe('W')
+    b.frame()
+    expect(b.stored(), 'SCENE: the test layout is the hook\'s queue only').toBe('D')
+    b.press('M')
+    b.frame()
+    expect(b.pressedFrom(), 'the chart re-pressed against the other writer\'s move').toEqual(['D', 'W', 'W'])
+  })
+
+  it('P16 (R2) W then M inside one frame, another writer\'s W lands before the write: the chart shows the layout', () => {
+    const b = board()
+    b.press('W')
+    b.press('M')
+    b.renderWith({ tf: 'W' })
+    expect(b.tf(), 'the chart kept showing a press the board will drop').toBe('W')
   })
 })

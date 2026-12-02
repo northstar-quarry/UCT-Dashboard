@@ -163,4 +163,13 @@ describe('createTfPressQueue', () => {
     expect(q.flush({ now: true }), 'the board changed nothing').toBe(false)
     expect(frame).toBe(null)
   })
+  it('Q6 a press answers whether it joined one still waiting', () => {
+    let frame = null
+    const q = createTfPressQueue({ defer: (fn) => { frame = fn; return () => { frame = null } }, write: () => true })
+    expect(q.press('c1', 'main', 'D', 'W')).toBe(true)
+    expect(q.press('c1', 'main', 'W', 'M'), 'the first press still waits').toBe('merged')
+    expect(q.press('c2', 'main', 'D', 'W'), 'another chart').toBe(true)
+    frame()
+    expect(q.press('c1', 'main', 'M', '5'), 'the earlier press has left the queue').toBe(true)
+  })
 })
