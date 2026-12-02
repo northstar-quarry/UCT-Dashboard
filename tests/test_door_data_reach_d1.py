@@ -157,11 +157,15 @@ def test_the_bars_route_and_the_server_lanes_refuse_it_by_name(exchange):
     assert bars._unserved_read_refusal("AAPL") is None and bars._unserved_read_refusal("UCTA50") is None
 
 
-def test_every_bars_door_answers_the_refusal_before_any_store(exchange):
+def test_every_bars_door_answers_the_refusal_before_any_store(exchange, monkeypatch):
     import asyncio
     from api.routers import bars
     exchange(False)
-    got = [bars.serve_bars("NASDAQ:HLI", "D", 10),
+    serve = bars.serve_bars("NASDAQ:HLI", "D", 10)
+    # get_bars answers BEFORE any serve (the proxy and the provider included): its local serve answers nothing here,
+    # so only get_bars' own refusal can be the 409
+    monkeypatch.setattr(bars, "serve_bars_http", lambda *a, **k: bars.JSONResponse({"bars": []}))
+    got = [serve,
            asyncio.run(bars.get_bars("NASDAQ:HLI", _access={}, tf="D", bars=10, since="", to="", warm=0, session="",
                                      pit=0, request=None)),
            asyncio.run(bars.get_bars_history("NASDAQ:HLI", request=None, _access={}, tf="D", bars=10, v="", d=""))]
