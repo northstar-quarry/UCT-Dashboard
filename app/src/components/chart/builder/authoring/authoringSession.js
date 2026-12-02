@@ -18,7 +18,9 @@
 // but the session the store already holds.
 
 import { newAuthoringState, applyTurn, undo as undoState, undoTo as undoToState, readback, isDirty } from './index'
-import { openAuthoringState } from './authoringState'
+import { openAuthoringState, HISTORY_MAX } from './authoringState'
+import { PATCH_CONTRACT } from './patchValidate'
+import { parseFormula, withoutGuardIds } from '../../engine/ast/parse'
 import { converseTurn, STOPPED_GATE, distinctNotUnderstood } from './converseClient'
 import { classifyTurn, OUTCOMES } from './turnOutcome'
 import { liveOffer, withoutOffer } from './builtInOffer'
@@ -314,6 +316,79 @@ export function settingsTurn(before, changes, { gateCtx = {} } = {}) {
   return { ok: true, state: out.state, changed: true, changes: (out.result.changes || []).map((c) => ({ ...c })),
     entries: [{ role: 'uct', kind: 'patched', revision: out.state.revision, updated: true, bySetting: true,
       lines: list.map((c) => `Set ${c.setting.caption} ${c.setting.role} from ${c.setting.value} to ${c.value}.`) }] }
+}
+
+/**
+ * ⭐ (2026-12-02) ONE OUTPUT'S LOOK CHANGED BY HAND (the settings window's Style rows): the ordinary `set_style` op
+ * through the same engine door as a turn, so it is one revision and one Undo step and the preview redraws. `change`
+ * is any of `{hidden, style, color, lineStyle, width}` (the patch schema's own words); nothing else is sent.
+ * @returns `{ok, state|null, changed, entries, message?}`
+ */
+export function styleTurn(before, output, change, { gateCtx = {} } = {}) {
+  const allowed = ['hidden', 'style', 'color', 'lineStyle', 'width']
+  const picked = Object.fromEntries(Object.entries(change || {}).filter(([k, v]) => allowed.includes(k) && v !== undefined))
+  if (!before || !before.working || typeof output !== 'string' || !Object.keys(picked).length) {
+    return { ok: false, state: null, changed: false, entries: [], message: 'Nothing to change.' }
+  }
+  const patch = { contract: PATCH_CONTRACT, baseRevision: before.revision, disposition: 'change',
+    ops: [{ op: 'set_style', output, ...picked }], assumptions: [] }
+  const out = applyTurn(before, patch, { gateCtx })
+  if (out.result.status !== 'applied') {
+    const errors = out.result.errors || []
+    return { ok: false, state: null, changed: false, entries: [], errors,
+      message: errors.length && !String(errors[0].code || '').startsWith('schema:') ? errorWords(errors[0], before.working) : 'That look could not be applied.' }
+  }
+  return { ok: true, state: out.state, changed: true, changes: (out.result.changes || []).map((c) => ({ ...c })),
+    entries: [{ role: 'uct', kind: 'patched', revision: out.state.revision, updated: true, bySetting: true, lines: ['Changed how it looks.'] }] }
+}
+
+/**
+ * ⭐ (2026-12-02) THE CODE TAB: an output's formula typed by hand. Each changed line is parsed by the engine's own
+ * parser (`parseFormula`) and sent as the ordinary `set_output_tree` op through the same door as a turn, every line as
+ * ONE patch (one revision, one Undo step). `dryRun` checks without committing: the live status line under the code.
+ * @param {Record<string, string>} sources  output key -> formula text (only the outputs that changed)
+ * @returns `{ok, state|null, changed, entries, message?, unchanged?: true}`
+ */
+export function codeTurn(before, sources, { gateCtx = {}, dryRun = false } = {}) {
+  const keys = Object.keys(sources || {})
+  if (!before || !before.working) return { ok: false, state: null, changed: false, entries: [], message: 'There is no indicator to change yet.' }
+  if (!keys.length) return { ok: true, state: null, changed: false, entries: [], unchanged: true }
+  const ops = []
+  for (const key of keys) {
+    const parsed = parseFormula(String(sources[key] || ''))
+    if (!parsed.ok) {
+      const name = outputNamer(before.working)(key) || key
+      return { ok: false, state: null, changed: false, entries: [], output: key,
+        message: `${name}: this line could not be read (${withoutGuardIds(String(parsed.error || 'it is not a formula'))}).` }
+    }
+    ops.push({ op: 'set_output_tree', output: key, tree: parsed.ast })
+  }
+  const patch = { contract: PATCH_CONTRACT, baseRevision: before.revision, disposition: 'change', ops, assumptions: [] }
+  const out = applyTurn(before, patch, { gateCtx })
+  if (out.result.status !== 'applied') {
+    const errors = out.result.errors || []
+    return { ok: false, state: null, changed: false, entries: [], errors,
+      message: errors.length ? errorWords(errors[0], before.working) : 'That formula could not be applied.' }
+  }
+  if (dryRun) return { ok: true, state: null, changed: false, entries: [] }
+  return { ok: true, state: out.state, changed: true, changes: (out.result.changes || []).map((c) => ({ ...c })),
+    entries: [{ role: 'uct', kind: 'patched', revision: out.state.revision, updated: true, bySetting: true,
+      lines: [keys.length === 1 ? 'Changed the formula by hand.' : `Changed ${keys.length} formulas by hand.`] }] }
+}
+
+/**
+ * ⭐ (2026-12-02) A PICKED FLIP IS ONE STEP ON TOP OF THE READING IT REPLACED. The flip's turn is re-issued against the
+ * indicator as it was before the build (so the door patches what it built), but the step it lands as keeps the
+ * reading it replaced on the stack: Undo after a chip pick goes back to the previous reading, not to before the build.
+ * `next` is the state the flip's turn produced, `prev` the state the member was looking at when they picked.
+ */
+export function stackFlipOn(next, prev) {
+  if (!next || !prev || !Array.isArray(prev.history)) return next
+  const snapshot = Object.freeze({
+    revision: prev.revision, working: prev.working, intent: prev.intent, requests: prev.requests,
+    assumptions: prev.assumptions, questions: prev.questions,
+  })
+  return Object.freeze({ ...next, history: [...prev.history, snapshot].slice(-HISTORY_MAX) })
 }
 
 /** The longest description of its own work the dock shows from the assistant. */
