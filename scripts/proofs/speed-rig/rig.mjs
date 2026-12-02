@@ -1211,6 +1211,11 @@ try {
     out.localStorage = Object.fromEntries(pairs)
     await run(`(()=>{for(const [k,v] of ${JSON.stringify(pairs)}){ if(v==='') localStorage.removeItem(k); else localStorage.setItem(k,v) } return true})()`)
   }
+  // (2026-12-02) THIS BROWSER IS THE RIG'S: the page's speed reports carry the cohort `rig` (lib/interactionSpeed.js
+  // RUM_RIG_KEY), so the members' numbers on the admin page can be read without the rig's runs. The rig drives a plain
+  // Chrome over its debugging port, where navigator.webdriver stays false: the page cannot tell by itself.
+  out.rumRig = await run(`(()=>{try{localStorage.setItem('uct.rum.rig','1');return localStorage.getItem('uct.rum.rig')}catch(e){return 'unwritable'}})()`)
+  if (out.rumRig !== '1') console.log(`the rig marker (uct.rum.rig) could not be written: ${out.rumRig}`)
   // ⛔ A persistent profile REMEMBERS the kill switch. A control run with `--ls=uct.indwarm.off=1`
   // leaves it set, and the next run then measures the OFF state while looking like a normal run
   // (it happened on 2026-11-12). The state in force is recorded and printed with every result.

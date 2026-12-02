@@ -13,6 +13,11 @@ For each FAIL: the top 3 causes inside the failing instances' windows, from the 
 when the maps are given) and the LoAF forced style / layout time.
 
     python -I scoreboard.py <download dir> [--maps=<dir with <side>/assets/*.map>] [--live=<json>] [--md=<out.md>]
+    python -I scoreboard.py <download dir> --buffer      (the double buffer's table alone: any passes run with --db-stats=1)
+
+THE DOUBLE BUFFER'S HIT RATE (2026-12-02): for every pass that recorded window.__uctDoubleBuffer (--db-stats=1), per side:
+decisions (one per chart per press), flips, full switches, the hit rate, and each refusal reason's count. A list walk is
+instant only when it flips, so this is the number beside the milliseconds.
 
 --live: {"label": ..., "values": [ms, ...]} or {"label": ..., "p50": .., "p95": .., "p100": .., "n": ..} for the live
 tick receive -> paint row (measured by the live passes, not this one).
@@ -235,7 +240,56 @@ def loaf_style(loaf, windows):
     return tot, by.most_common(2)
 
 
+def buffer_rows(root):
+    """[(side, pass, runs, decisions, flips, switches, hit %, {reason: n})] over every pass JSON under `root` that recorded
+    the double buffer (`dbPass.present`), the repeats of a pass summed, sorted by pass then side."""
+    acc = {}
+    for f in sorted(glob.glob(os.path.join(root, '**', '*.json'), recursive=True)):
+        if f.endswith('.act.json') or f.endswith('.jump.json'):
+            continue
+        try:
+            j = json.load(open(f, encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        db = j.get('dbPass') if isinstance(j, dict) else None
+        if not isinstance(db, dict) or not db.get('present'):
+            continue
+        side = os.path.basename(os.path.dirname(f))
+        name = re.sub(r'@\d+$', '', os.path.basename(f)[:-len('.json')])
+        a = acc.setdefault((name, side), {'runs': 0, 'flips': 0, 'switches': 0, 'why': collections.Counter()})
+        a['runs'] += 1
+        a['flips'] += int(db.get('flips') or 0)
+        a['switches'] += int(db.get('switches') or 0)
+        for k, v in (db.get('why') or {}).items():
+            if k != 'flip' and v:
+                a['why'][k] += int(v)
+    rows = []
+    for (name, side), a in sorted(acc.items()):
+        n = a['flips'] + a['switches']
+        rows.append((side, name, a['runs'], n, a['flips'], a['switches'], round(100.0 * a['flips'] / n, 1) if n else None, dict(sorted(a['why'].items(), key=lambda kv: (-kv[1], kv[0])))))
+    return rows
+
+
+def buffer_table(root):
+    """The markdown lines of the double buffer's table ([] when no pass recorded it)."""
+    rows = buffer_rows(root)
+    if not rows:
+        return []
+    out = ['## Double buffer: flips and full switches', '',
+           'One decision per chart per press. A full switch is a press the hidden layer could not show; its reason is counted.', '',
+           '| pass | side | runs | decisions | flips | full switches | hit rate | reasons |', '|---|---|---|---|---|---|---|---|']
+    for side, name, runs, n, flips, switches, rate, why in rows:
+        out.append(f"| {name} | {side} | {runs} | {n} | {flips} | {switches} | {'-' if rate is None else f'{rate}%'} | {', '.join(f'{k} {v}' for k, v in why.items()) or '-'} |")
+    out.append('')
+    return out
+
+
 def main():
+    if '--buffer' in sys.argv:
+        root = [a for a in sys.argv[1:] if not a.startswith('--')][0]
+        lines = buffer_table(root)
+        print('\n'.join(lines) if lines else 'no pass recorded the double buffer (run with --db-stats=1)')
+        return
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     opts = dict(a[2:].split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)
     root = args[0]
@@ -324,6 +378,7 @@ def main():
         worst = sorted(bad, key=lambda x: -(x[0] or 0))[:3]
         out.append('- worst instances: ' + '; '.join(f"{x[0]} ms (INP {x[1]}, content {x[2]}{', ' + x[4] if x[4] else ''})" for x in worst))
         out.append('')
+    out.extend(buffer_table(root))
     text = '\n'.join(out) + '\n'
     print(text)
     if opts.get('md'):
@@ -366,7 +421,25 @@ def self_check():
           'startTime': 0, 'samples': [1, 2], 'timeDeltas': [4000, 1000]}
     assert profile_base(mk, [1000.0, 2000.0], 1000.0) == 995.0, profile_base(mk, [1000.0, 2000.0], 1000.0)
     assert profile_base(mk, [1000.0, 2000.0]) == 1500.0
-    print('scoreboard self-check: ok (content beats INP, interactionId siblings, < 16 default, never-correct scores its cap, gesture events, frame gap, profile windowing, a library frame under the rig probe is the rig cost, the clock mark fixes the profile base)')
+    # the double buffer's table: repeats of a pass summed per side, 'flip' never a reason, a pass without the record left out
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        def put(side, name, body):
+            os.makedirs(os.path.join(d, 'L01', side), exist_ok=True)
+            json.dump(body, open(os.path.join(d, 'L01', side, name), 'w', encoding='utf-8'))
+        put('A', 'ACT-walk@1.json', {'dbPass': {'present': True, 'flips': 3, 'switches': 1, 'why': {'flip': 3, 'stale': 1}}})
+        put('A', 'ACT-walk@2.json', {'dbPass': {'present': True, 'flips': 1, 'switches': 3, 'why': {'flip': 1, 'stale': 1, 'no-front': 2}}})
+        put('B', 'ACT-walk@1.json', {'dbPass': {'present': True, 'flips': 4, 'switches': 0, 'why': {'flip': 4}}})
+        put('B', 'ACT-other@1.json', {'dbPass': {'present': False, 'flips': 0, 'switches': 0, 'why': {}}})
+        put('B', 'ACT-walk@1.act.json', [{'dbPass': {'present': True}}])
+        put('B', 'ACT-none@1.json', {'flips': []})
+        got = buffer_rows(d)
+        assert got == [('A', 'ACT-walk', 2, 8, 4, 4, 50.0, {'no-front': 2, 'stale': 2}), ('B', 'ACT-walk', 1, 4, 4, 0, 100.0, {})], got
+        t = buffer_table(d)
+        assert '| ACT-walk | A | 2 | 8 | 4 | 4 | 50.0% | no-front 2, stale 2 |' in t and '| ACT-walk | B | 1 | 4 | 4 | 0 | 100.0% | - |' in t, t
+    with tempfile.TemporaryDirectory() as d:
+        assert buffer_table(d) == []
+    print('scoreboard self-check: ok (the double buffer table; content beats INP, interactionId siblings, < 16 default, never-correct scores its cap, gesture events, frame gap, profile windowing, a library frame under the rig probe is the rig cost, the clock mark fixes the profile base)')
 
 
 if __name__ == '__main__':
