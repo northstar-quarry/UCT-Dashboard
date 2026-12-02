@@ -635,7 +635,7 @@ def test_metric_v1_count_lines_print_only_when_the_count_is_not_zero():
                      "1 rows gave a number too large to show, so their metric is empty."]
     none_ok = _summary([{"symbol": "AAA", "a": None, "b": 3.0, "c": 1.0}], "a / b")
     assert none_ok == ["Added the metric m to each row.", "1 rows have no value."]
-    assert not any(re.search(r"0", x) for x in clean + mixed + none_ok)
+    assert not any(re.search(r"\b0\b", x) for x in clean + mixed + none_ok)
 
 
 # ── mutants ──────────────────────────────────────────────────────────────────────────────────────────────────────

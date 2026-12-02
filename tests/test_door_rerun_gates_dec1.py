@@ -151,7 +151,10 @@ def test_THE_FINDING_S020_an_assumption_over_the_schema_limit_is_shortened_not_r
     mended, did = dc.mend_assumption_lengths(patch(create([{"key": "a", "tree": CLOSE}]), assumptions=[{"text": long}]))
     assert did and len(mended["assumptions"][0]["text"]) <= dc.ASSUMPTION_MAX_CHARS
     assert mended["assumptions"][0]["text"].endswith((".", "…"))
-    client = model([emits(env(0, [{"op": "create", "name": "Template", "outputs": [{"tree": CLOSE}]}],
+    # (2026-12-02 final sweep, T237) the Trend Template is a house term now: the change builds Minervini's own rule
+    from api.services import trader_terms
+    template = trader_terms.firm_tree(trader_terms.term("trend_template"))
+    client = model([emits(env(0, [{"op": "create", "name": "Template", "outputs": [{"tree": template}]}],
                               assumptions=[{"text": long}], reply="Built it."))])
     r = conv.converse("minervini trend template", user_id="u1", view=empty_view(0), chart=DAILY)
     assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("diagnostic"))

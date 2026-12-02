@@ -1652,7 +1652,8 @@ def _wm_ahead_of_daily(held, p) -> bool:
                                  or float(held[3]) < float(p["l"]))
 
 
-def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D_UNREAD):
+def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D_UNREAD, *,
+                daily_current: bool = False, write: bool = True):
     """READ PATH (review of #2742): (rows, last_ts) with the periods the stored LIVE daily derives laid over the stored
     W/M rows, from the period holding the stored tail onward, when that reaches the daily tail's period; None otherwise.
     The answer carries them whatever happens to their write: the differing periods are written on a deduped background
@@ -1660,11 +1661,14 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
     read has one to write, and a read that waited for it fell back to the days-old table when the write was late).
     ⛔⛔ (review of #3001, F1) NEVER OVER A NEWER ROW: a stored W/M tail in a later period than the daily's tail, or (on
     the stored-daily path) one holding trading the daily lacks (`_wm_ahead_of_daily`), is neither served over nor
-    written over: None, and the old path serves and revalidates it. `d_last`: the stored daily tail, if already read."""
+    written over: None, and the old path serves and revalidates it. `d_last`: the stored daily tail, if already read.
+    `daily_current` / `write` (the seed builder, api/services/ffseed.py `wm_full_window`): the caller itself vouches
+    that the stored daily runs through the session it builds for (so this process's live-daily state is not asked:
+    the worker runs no daily poll), and asks for the answer ONLY: no background write is started."""
     try:
         if d_last is _D_UNREAD:
             d_last = _sqlite.get_last_ts(ticker_up, "D")
-        source = _wm_daily_source(ticker_up, d_last)
+        source = "stored" if daily_current else _wm_daily_source(ticker_up, d_last)
         if source is None or not d_last:
             return None
         wm_last = int(stored_rows[-1][0])
@@ -1697,7 +1701,7 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
             by[k] = row
     except Exception:                      # noqa: BLE001 — the read serves the store as it is
         return None
-    if todo and not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
+    if write and todo and not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
         _bounded_job(f"wmderive_{ticker_up}_{tf}",
                      lambda: _wm_write(ticker_up, tf, todo, back_pre), 0.0, sem=_WM_WRITE_SEM)
     rows = [by[k] for k in sorted(by)]
@@ -2921,6 +2925,12 @@ def _wm_listing_start(ticker_up: str, tf: str = None):
     hit = cache.get(key)
     if hit is not None:
         return first_d if hit else None
+    try:
+        from api.services import bars_sanitize as _bs
+        if _bs._suppress_warm.get():       # a universe sweep (the pack / seed builders): the cached proof only,
+            return None                    # never a provider call started from the build
+    except Exception:                      # noqa: BLE001
+        pass
 
     def _prove(_t=ticker_up, _first=first_d, _key=key):
         s0 = str(_first)

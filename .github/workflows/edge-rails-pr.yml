@@ -7,6 +7,11 @@
 # error or a cookie-carrying answer is never stored. This runs reference.test.mjs, the rails for exactly that rule,
 # with the test-only extensionless resolver so its routed-Worker case (worker.js) runs instead of skipping.
 #
+# (2026-12-02) THE WHOLE SUITE, not reference.test.mjs alone. Two rails sat red on master for a day because no PR ran
+# them: entry.test.mjs's production-routes rail (four reference routes added to wrangler.json on 12-01 without the
+# rail's list) and seed.test.mjs's exact-path rail (W.ffs still listed as refused after W/M became packs). Every
+# *.test.mjs under the Worker now runs, so a drift between wrangler.json, the code and its rails fails the PR.
+#
 # CI COST. Seconds: one job, no install (Node's built-in test runner). Path-filtered to the Worker and this file; a
 # newer push to the pull request cancels its older run. Never a push trigger.
 name: edge rails (PR)
@@ -30,7 +35,7 @@ concurrency:
 
 jobs:
   edge-reference-rails:
-    name: Edge reference-read rails
+    name: Edge Worker rails (whole suite)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -40,6 +45,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: node --test reference.test.mjs
+      - name: node --test (every edge rail)
         working-directory: edge/bars-edge-router
-        run: node --import ./test-support/extensionless.mjs --test reference.test.mjs
+        run: node --import ./test-support/extensionless.mjs --test

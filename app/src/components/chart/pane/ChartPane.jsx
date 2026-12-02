@@ -1320,13 +1320,9 @@ function ChartPane({
   // The header's search (a ticker typed and entered, or one of its results picked): the same handler, with the
   // switch-speed instrument told the switch was TYPED (lib/switchSpeed.js: a picked result is a pointer event, and
   // the event alone would file it under `click`). Set, switch, cleared: one task.
-  // (review of #3723, B) the search is closing BECAUSE a ticker was chosen: the close that follows must not take the
-  // typed next symbol back (handleTypedLocal's null branch reads this). Enter selects and closes in one handler, and the
-  // hand-off may still be waiting for the panes' columns: a name withdrawn then let the hidden pane be re-planned onto
-  // the list's row ahead, and Enter's flip was lost.
-  const typedChosenRef = useRef(false)
+  // (review of #3723, B; one mechanism since #3719) a search closing BECAUSE a ticker was chosen keeps the typed next
+  // symbol: the SEARCH says so on its close (`selected`, to handleTypedCandidates and handleTypedLocal alike).
   const handleSearchedSymbol = useCallback((s) => {
-    typedChosenRef.current = true
     try { noteOpened(s) } catch { /* the member's history is a ranking aid only */ }
     hintSwitchTrigger(TRIGGER_TYPED)
     try { handleSymbolChange(s) } finally { hintSwitchTrigger(-1) }
@@ -1361,6 +1357,48 @@ function ChartPane({
   const paintMember = useContext(PaintMemberContext)
   const paintMemberRef = useRef(paintMember)
   paintMemberRef.current = paintMember
+  // ⭐ (2026-12-02, typed top-2) THE SECOND CANDIDATE is named beside the top one (publishTypedNext([top, second])) once
+  // ITS rows cover the view too: at once when they do, else when its join landed (the pool below already warms it). A
+  // widget with three hidden layers prepares both; every other reader sees the top one only.
+  const typedSecondRef = useRef(null)   // { s, center, tf }: the newest second candidate
+  const typedTfLiveRef = useRef(effectiveTf)   // (review of #3719, F2) the timeframe NOW: a pending tell of another one names nothing
+  typedTfLiveRef.current = effectiveTf
+  const coversTyped = useCallback((s) => {
+    try {
+      const need = viewNeed(paintMemberRef.current, effectiveTf)
+      return (storeHeldRows(s, effectiveTf, { showExtended: extOnRef.current, upTo: need }) || 0) >= need
+    } catch { return false }
+  }, [effectiveTf])
+  /** Name `top` for the charts on `center`, with the second candidate when it stands and covers. */
+  const tellTyped = useCallback((center, top) => {
+    const sec = typedSecondRef.current
+    const T = String(top || '').toUpperCase()
+    publishTypedNext(center, sec && sec.center === center && sec.tf === effectiveTf && sec.s !== T && coversTyped(sec.s) ? [T, sec.s] : T)
+  }, [effectiveTf, coversTyped])
+  const nameTypedSecond = useCallback((s) => {
+    const center = symRef.current
+    const S = s ? String(s).toUpperCase() : null
+    const cur = typedSecondRef.current
+    if (cur && cur.s === S && cur.center === center && cur.tf === effectiveTf) return
+    const mine = S && S !== center ? { s: S, center, tf: effectiveTf } : null
+    typedSecondRef.current = mine
+    // ⛔ (review of #3719, F1) THE TOP ONE IS THE ONE THIS PANE INTENDS (typedNextRef), never whatever stands published:
+    // with [A, B] held and the list now [B, C], the published top is still A while B's warm is pending. Naming C beside
+    // A would refresh A and move B's layer to C, and Enter on B would be a normal switch. So the second is published
+    // here only when the published top IS the intended one; otherwise it is only remembered, and tellTyped pairs them
+    // when the intended top is told.
+    const top = () => {
+      const want = typedNextRef.current
+      const pub = typedNextFor(center)
+      return want && want.center === center && pub && pub === want.s ? pub : null
+    }
+    if (!mine) { if (cur) { const t = top(); if (t) publishTypedNext(center, t) } return }   // the second one left the list
+    // (F2) a tell that waited across a timeframe change names nothing: its rows were measured on the old timeframe
+    const tell = () => { if (typedSecondRef.current !== mine || symRef.current !== center || typedTfLiveRef.current !== mine.tf) return; const t = top(); if (t && t !== S && coversTyped(S)) publishTypedNext(center, [t, S]) }
+    if (coversTyped(S)) { tell(); return }
+    const dateTf = effectiveTf === 'D' || effectiveTf === 'W' || effectiveTf === 'M'
+    Promise.resolve(dateTf ? storeDeepJoined(S, effectiveTf, { showExtended: extOnRef.current }) : storeLakeJoined(S, effectiveTf)).then(tell).catch(() => {})
+  }, [effectiveTf, coversTyped])
   // ⭐ (2026-12-02, zero-network item 1) THE DEVICE LANE OF THE TYPED TEXT (../typedLocal): on every text change, with no
   // pause, the top three completions are read from the device store (no network), and the top one is named this chart's
   // typed next symbol as soon as its device copy paints and covers the view: its hidden pane starts a keystroke before
@@ -1382,16 +1420,14 @@ function ChartPane({
   // lane both stamp it, and both drop a publish whose name is not the newest. Without it an OLDER settled-text warm
   // resolving after the device lane named the newer text published the older name again (a wasted urgent draw).
   const typedTextRef = useRef(null)   // { top, at }
-  const handleTypedLocal = useCallback((list) => {
+  const handleTypedLocal = useCallback((list, opts) => {
     // the search closed or unmounted: nothing pending names anything, and this lane's name is withdrawn (F1)...
-    // ⛔ ...UNLESS IT CLOSED ON A CHOICE (review of #3723, B): the name stays for the switch that is under way.
+    // ⛔ ...UNLESS IT CLOSED ON A CHOICE (review of #3723, B; `selected`, told by the search): the name stays for the
+    // switch that is under way.
     if (list == null) {
-      const chosen = typedChosenRef.current
-      typedChosenRef.current = false
-      typedLocalRef.current.end(chosen ? {} : { withdraw: true, standing: typedNextFor })
+      typedLocalRef.current.end(opts?.selected ? {} : { withdraw: true, standing: typedNextFor })
       return
     }
-    typedChosenRef.current = false                 // a text: a new search, whatever an earlier one left
     let dated = null
     try { dated = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { dated = null }
     if (dated) return
@@ -1446,7 +1482,7 @@ function ChartPane({
     Promise.resolve(warm).then((r) => {
       if (!live()) return
       if (r === 'unknown' || r === 'superseded') { publishTypedNext(center, null); return }
-      if (r && covers()) { publishTypedNext(center, s); return }
+      if (r && covers()) { tellTyped(center, s); return }
       // ⛔ (review of #3093) D/W/M: THE LAKE CARRIES INTRADAY ONLY, so its join resolves at once there. The deep sealed
       // history's join is what brings a D/W/M view's rows: the pane is told once it landed and the rows cover the view, or
       // nothing more is coming (a young listing's whole history); a join that timed out still short tells nothing
@@ -1455,12 +1491,12 @@ function ChartPane({
           if (!live()) return
           let more = true
           try { more = !!storeDeepPending(s, effectiveTf, { showExtended: extOnRef.current }) } catch { more = true }
-          if (covers() || !more) publishTypedNext(center, s)
+          if (covers() || !more) tellTyped(center, s)
         })
       }
-      return storeLakeJoined(s, effectiveTf).then(() => { if (live()) publishTypedNext(center, s) })
+      return storeLakeJoined(s, effectiveTf).then(() => { if (live()) tellTyped(center, s) })
     }).catch(() => {})
-  }, [effectiveTf])
+  }, [effectiveTf, tellTyped])
   // ⭐⭐ (2026-11-28, zero-network plan 1.4) THE TYPED CANDIDATE POOL. The search reports, on every keystroke and on a
   // paste, the text's likeliest completions (SymbolSearch onTypedCandidates, lib/tickerUniverse rankedCompletions). All
   // of them are warmed (data/barStore/prefetch warmTypedCandidates: each its own abort; a list that drops one aborts it),
@@ -1470,18 +1506,40 @@ function ChartPane({
   const lastTopRef = useRef(null)
   // what this member's charts show counts toward their typed ranking too (lib/typedHistory, a quarter of a typed open)
   useEffect(() => { if (chartSym) { try { noteOpened(chartSym, { weight: SHOWN_WEIGHT }) } catch { /* */ } } }, [chartSym])
-  const handleTypedCandidates = useCallback((list) => {
+  // (review of #3719, F3) the names are withdrawn for the centre they were PUBLISHED under: a result picked in the search
+  // changes the chart's symbol before the close is handled, and the old centre's pair would stand for TYPED_NEXT_MS
+  const withdrawTyped = useCallback(() => {
+    const centers = [typedNextRef.current?.center, typedSecondRef.current?.center, symRef.current].filter((c, i, a) => c && a.indexOf(c) === i)
+    typedSecondRef.current = null
+    typedNextRef.current = null
+    lastTopRef.current = null
+    for (const c of centers) if (typedNextFor(c)) publishTypedNext(c, null)
+  }, [])
+  // ...and when the pane goes away with a search open: nothing pending tells late (the refs are cleared)
+  useEffect(() => () => { if (typedNextRef.current || typedSecondRef.current) withdrawTyped() }, [withdrawTyped])
+  const handleTypedCandidates = useCallback((list, opts) => {
+    // ⭐ (2026-12-02, typed top-2) `null`: THE SEARCH CLOSED (SymbolSearch). The typed names are withdrawn at once, so the
+    // hidden layers go back to the list's rows instead of holding two typed names for TYPED_NEXT_MS. Nothing is aborted:
+    // a warm in flight (the symbol Enter just chose) lands as before.
+    // ⛔ (re-check of #3723) ...UNLESS THE CLOSE IS A SELECTION (`selected`): Enter chooses X and closes in one handler,
+    // and the hand-off may release X up to COLUMNS_WAIT_MS later. Withdrawn here, the hook would re-plan after the
+    // paint, move X's layer to the row ahead and clear its report: X then lands on no layer, a normal switch where a
+    // name left standing flips. So a selection only ENDS THE LANE: nothing pending names a second candidate late; the
+    // names stand until the new centre's plan replaces them or they expire (TYPED_NEXT_MS), as before this PR.
+    if (list === null) {
+      if (opts?.selected) { typedSecondRef.current = null; lastTopRef.current = null } else withdrawTyped()
+      return
+    }
     const syms = Array.isArray(list) ? list.filter(Boolean) : []
     // (after #2947: charts at any date) at a date, an intraday chart reads the window ending there: the pool warms THAT key
     let viewWindow = null
     try { viewWindow = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { viewWindow = null }
     try { storeWarmTypedCandidates(syms, effectiveTf, { viewWindow, showExtended: extOnRef.current }) } catch { /* a warm never breaks search */ }
     const top = syms[0] ? String(syms[0]).toUpperCase() : null
-    if (!top || top === lastTopRef.current) return
-    lastTopRef.current = top
-    handleTypedIntent(top)
-  }, [effectiveTf, handleTypedIntent])
-  useEffect(() => { lastTopRef.current = null }, [chartSym, effectiveTf])
+    if (top && top !== lastTopRef.current) { lastTopRef.current = top; handleTypedIntent(top) }
+    nameTypedSecond(top && syms[1] ? syms[1] : null)   // (F1) after the top one's intent is recorded
+  }, [effectiveTf, handleTypedIntent, nameTypedSecond, withdrawTyped])
+  useEffect(() => { lastTopRef.current = null; typedSecondRef.current = null }, [chartSym, effectiveTf])   // (F2) and the second candidate: named again on the new key
 
   const handleChartClick = useCallback((e) => {
     // ⛔ A PORTAL CLICK IS NOT A CHART CLICK (a11y gate §12.2, 2026-11-08). React

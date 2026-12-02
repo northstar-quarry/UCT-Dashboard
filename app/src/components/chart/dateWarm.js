@@ -33,7 +33,7 @@ const _touchTier = () => {
  * @param {() => number} [o.now] ms (the present's date)
  */
 export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch = _touchTier, now = Date.now } = {}) {
-  let cur = null   // { sig, ac }
+  let cur = null   // { sig, ac, typed }: `typed` when the draft named the pane's timeframe (a typed date, read ahead)
   /** The front chart's own window, read into the store ahead of Go (see draft). Never throws, never rejects. */
   const _readAhead = (s, key, ac) => {
     try {
@@ -53,9 +53,15 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
      *   sit in the HTTP cache only, and Go then still paid their decode and the read's own tasks after the key. Read
      *   ahead, the rows are in the registry under the key Go reads, so the pane's read at Go is a memory hit. Only where
      *   the lake answers a window read (store.lakeCarriesWindow), and given up with the draft (the same signal).
+     *   `rest`: ⭐ (2026-12-02, review of #3748) a calendar day RESTED on (pages/charts/widgets/dateRest.js), not typed.
+     *   A rest never replaces or stops a live TYPED draft (one that named `tf`): that draft's prime and read-ahead are
+     *   what Go reads, and a pointer passing over the calendar must not send Go back to the cold lake path. So while a
+     *   typed draft is live a rest is a no-op (also on the touch tier, at the present, or on the typed date itself);
+     *   a rest still replaces an earlier rest, and a typed draft replaces a rest.
      * @returns {string[]} the keys primed (none when nothing was due)
      */
-    draft(ms, { sym, neighbors = [], tfs = [], showExtended = false, tf: paneTf = null } = {}) {
+    draft(ms, { sym, neighbors = [], tfs = [], showExtended = false, tf: paneTf = null, rest = false } = {}) {
+      if (rest && cur?.typed) return []
       if (!enabled || !sym || touch()) { stop(); return [] }
       const iso = Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : null
       if (!iso || iso >= etDateLabel(Math.floor(now() / 1000))) { stop(); return [] }
@@ -66,7 +72,7 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
       stop()
       if (!frames.length) return []
       const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
-      cur = { sig, ac }
+      cur = { sig, ac, typed: !rest && paneTf != null }
       const s = store()
       const keys = []
       for (const tf of frames) {

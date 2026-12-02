@@ -243,7 +243,9 @@
 .online {
   position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%;
   background: var(--gain, #22c55e); border: 2px solid var(--bg-surface);
-  animation: alive 2.6s ease-in-out infinite;
+  /* (2026-12-02) three breaths when the panel opens, then still: an ambient dot never animates forever on a trading
+     surface (styles/endlessAnimations.test.js); a box-shadow animation repaints on the main thread every frame */
+  animation: alive 2.6s ease-in-out 3;
 }
 @keyframes alive {
   0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--gain, #22c55e) 55%, transparent); }

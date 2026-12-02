@@ -19,8 +19,11 @@
 //   DC10 a chunk of a manifest missing or altered: the reader serves nothing (never half a series), the delta skips it
 //   DC11 CONTROL: an intraday manifest is still skipped by the pack delta
 // All prices are synthetic.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { installFakeIndexedDB } from '../data/barStore/testing/fakeIndexedDB'
+import { installFakeIndexedDB, chunkRowsOf, chunkWithRows } from '../data/barStore/testing/fakeIndexedDB'
 import { mergeMonotonic, mergeDelta } from './barsMerge'
 import { CHUNK_ROWS, chunkIdOf, groupByChunk, rowsChunkable, dailyChunkable } from './barsIDBChunks'
 
@@ -64,7 +67,7 @@ describe('a long D / W / M record is stored chunked', () => {
     const s = days('2012-01-03', 3400)             // (longer than the intraday tail's cap: a D series has none)
     await IDB.idbPutMonotonic('AAA', 'D', s, { returnRows: false })
     const m = stored('AAA_D')
-    expect(m.layout, 'the D record is stored chunked').toBe(2)
+    expect(m.layout, 'the D record is stored chunked').toBe(3)
     expect(Array.isArray(m.bars)).toBe(false)
     expect(m.n, 'every row is kept').toBe(3400)
     expect(m.chunks.every((c) => c.n <= CHUNK_ROWS)).toBe(true)
@@ -117,7 +120,7 @@ describe('a long D / W / M record is stored chunked', () => {
         if (next && next.length) ref = next
         const got = await IDB.idbGet(sym, 'D')
         expect(got ? got.bars : null, `run ${run} op ${op}`).toEqual(ref)
-        if (got) { checked++; if (stored(`${sym}_D`).layout === 2) sawChunked++; else sawWhole++ }
+        if (got) { checked++; if (stored(`${sym}_D`).layout === 3) sawChunked++; else sawWhole++ }
       }
     }
     expect(checked).toBeGreaterThan(120)
@@ -138,7 +141,7 @@ describe('a long D / W / M record is stored chunked', () => {
     // one more day: CHUNK_ROWS + 1 rows
     const d = row(nextDay(s[s.length - 1].t))
     await IDB.idbPutMonotonic('AAA', 'D', [d], { delta: true, returnRows: false })
-    expect(stored('AAA_D').layout, 'outgrown: chunked').toBe(2)
+    expect(stored('AAA_D').layout, 'outgrown: chunked').toBe(3)
     const got = await IDB.idbGet('AAA', 'D')
     expect(got.bars.length).toBe(CHUNK_ROWS + 1)
     expect(got.bars[CHUNK_ROWS - 1].c).toBe(7)
@@ -155,7 +158,7 @@ describe('a long D / W / M record is stored chunked', () => {
       expect(rowsChunkable(rows, tf)).toBe(true)
       for (const [, g] of groupByChunk(rows, tf)) expect(g.length).toBeLessThanOrEqual(CHUNK_ROWS)
       await IDB.idbPutMonotonic('AAA', tf, rows, { returnRows: false })
-      expect(stored(`AAA_${tf}`).layout).toBe(2)
+      expect(stored(`AAA_${tf}`).layout).toBe(3)
       expect((await IDB.idbGet('AAA', tf)).bars).toEqual(rows)
     }
     // the densest series a window can meet: a row EVERY day of the calendar still fits
@@ -192,7 +195,7 @@ describe('the pack delta and a chunked D record', () => {
     const s = days('2015-01-02', 2600)
     await IDB.idbPutMonotonic('AAA', 'D', s, { returnRows: false })
     await IDB.idbPutMonotonic('CTL', 'D', s, { returnRows: false })
-    expect(stored('AAA_D').layout).toBe(2)
+    expect(stored('AAA_D').layout).toBe(3)
     let last = s[s.length - 1].t
     let want = s
     for (let day = 1; day <= 5; day++) {
@@ -204,7 +207,7 @@ describe('the pack delta and a chunked D record', () => {
       const res = await IDB.idbApplyDelta([{ sym: 'AAA', tf: 'D', bars: [d] }])
       expect(res, `day ${day}`).toEqual({ updated: 1, skipped: 0, aborted: false })
       expect(fake._rowsRead() - readBefore, 'only the last chunk was read').toBeLessThanOrEqual(CHUNK_ROWS)
-      expect(stored('AAA_D').layout).toBe(2)
+      expect(stored('AAA_D').layout).toBe(3)
       expect(stored('AAA_D').savedAt, 're-stamped').toBe(nowMs)
     }
     // five days on: the record the delta kept is served, whole and current
@@ -270,7 +273,7 @@ describe('the pack delta and a chunked D record', () => {
       const d = row(nextDay(theirs[theirs.length - 1].t))
       await IDB.idbPutMonotonic('AAA', 'D', [...theirs, d], { returnRows: false })
       const m = stored('AAA_D')
-      expect(m.layout).toBe(2)
+      expect(m.layout).toBe(3)
       expect((await IDB.idbGet('AAA', 'D')).bars).toEqual([...theirs, d])
       const listed = m.chunks.map((c) => `AAA_D#${String(c.id).padStart(9, '0')}.${c.g}`).sort()
       expect(chunkKeysOf('AAA_D'), `no orphan chunk (older tab removed its chunks: ${removesChunks})`).toEqual(listed)
@@ -284,7 +287,7 @@ describe('the pack delta and a chunked D record', () => {
     const lastKey = keys[keys.length - 1]
     const kept = fake._rows().get(lastKey)
     // altered: one value of one row
-    fake._rows().set(lastKey, { ...kept, bars: kept.bars.map((b, i) => (i === 0 ? { ...b, c: b.c + 1 } : b)) })
+    fake._rows().set(lastKey, chunkWithRows(kept, chunkRowsOf(kept).map((b, i) => (i === 0 ? { ...b, c: b.c + 1 } : b))))
     expect(await IDB.idbGet('AAA', 'D'), 'an altered chunk').toBeNull()
     const d = row(nextDay(s[s.length - 1].t))
     const before = JSON.stringify(stored('AAA_D'))
@@ -304,10 +307,204 @@ describe('the pack delta and a chunked D record', () => {
     const t0 = 1_780_000_000 - (1_780_000_000 % 300)
     const s = Array.from({ length: 1200 }, (_, i) => ({ t: t0 + i * 300, o: 1, h: 2, l: 0.5, c: 1, v: 1 }))
     await IDB.idbPutMonotonic('AAA', '5', s, { returnRows: false })
-    expect(stored('AAA_5').layout).toBe(2)
+    expect(stored('AAA_5').layout).toBe(3)
     const before = JSON.stringify(stored('AAA_5'))
     const res = await IDB.idbApplyDelta([{ sym: 'AAA', tf: '5', bars: [{ t: t0 + 1200 * 300, o: 1, h: 2, l: 0.5, c: 1, v: 1 }] }])
     expect(res).toEqual({ updated: 0, skipped: 1, aborted: false })
     expect(JSON.stringify(stored('AAA_5'))).toBe(before)
   })
+
+  // (review of #3730, note 4) PINNED AS INTENDED: a legacy WHOLE D record of more than CHUNK_ROWS rows whose rows a chunk
+  // cannot place (a label that is no real day) cannot be turned into chunks, and a write never merges into rows it
+  // cannot place. So a chart's delta for that key writes nothing (the record is served as it was, and the pack's delta,
+  // which merges whole records, still keeps it current), and a full answer REPLACES it: the deep history the answer does
+  // not carry goes, and is fetched again. A wrong day is never carried into a chunk.
+  it('DC12 a long whole D record a chunk cannot place: a chart delta writes nothing, a full answer replaces it', async () => {
+    const s = days('2015-01-02', 900)
+    const bad = s.map((b, i) => (i === 450 ? { ...b, t: '2016-02-30' } : b))
+    await IDB.idbGet('OPEN', 'D')                                   // (the store is open before a record is planted)
+    fake._rows().set('BAD_D', { key: 'BAD_D', bars: bad, lastT: bad[bad.length - 1].t, savedAt: nowMs, v: IDB._CACHE_LOGIC_VERSION })
+    expect((await IDB.idbGet('BAD', 'D')).bars, 'the reader serves it').toEqual(bad)
+    const before = JSON.stringify(stored('BAD_D'))
+    const d = row(nextDay(s[s.length - 1].t))
+    await IDB.idbPutMonotonic('BAD', 'D', [d], { delta: true, returnRows: false })
+    expect(JSON.stringify(stored('BAD_D')), 'a chart delta wrote nothing').toBe(before)
+    expect(chunkKeysOf('BAD_D')).toEqual([])
+    // the pack's delta merges the whole record, as it always has
+    expect((await IDB.idbApplyDelta([{ sym: 'BAD', tf: 'D', bars: [d] }])).updated).toBe(1)
+    expect((await IDB.idbGet('BAD', 'D')).bars.length).toBe(901)
+    // a full answer (short: the last 300 days, with a day the record has not) replaces the record
+    const answer = [...s.slice(-298), d, row(nextDay(d.t))]
+    await IDB.idbPutMonotonic('BAD', 'D', answer, { returnRows: false })
+    const got = await IDB.idbGet('BAD', 'D')
+    expect(got.bars, 'the answer, and only the answer').toEqual(answer)
+    expect(got.bars.some((b) => b.t === '2016-02-30'), 'the wrong day is gone').toBe(false)
+    // CONTROL: the same writes on a record whose rows are all real days merge (nothing is lost)
+    fake._rows().set('GOOD_D', { key: 'GOOD_D', bars: s, lastT: s[s.length - 1].t, savedAt: nowMs, v: IDB._CACHE_LOGIC_VERSION })
+    await IDB.idbPutMonotonic('GOOD', 'D', [d], { delta: true, returnRows: false })
+    expect((await IDB.idbGet('GOOD', 'D')).bars).toEqual([...s, d])
+  })
+
+  // (review of #3730, note 3; review of #3740, F2) `returnRows` defaults to true, and on a chunked record that reads EVERY
+  // chunk on a write, on the caller's thread. A caller that does not use the result must say `returnRows: false`; one
+  // that uses the rows keeps the default. ⛔ The callers are found through the MODULE'S EXPORTS, not one spelling (the
+  // first version of this rail searched for the literal `idbPutMonotonic(` and so missed prefetchBars' `_idbPutMono` and
+  // every `idbPutHistory` call): each file's imports of barsIDB (renamed, or destructured from a dynamic import), a writer
+  // called as a member (`IO.idbPutMonotonic(`), and a local wrapper that returns a writer's result (then ITS callers
+  // decide). A call it cannot classify fails the rail until it is named here.
+  it('DC13 every product caller of idbPutMonotonic / idbPutHistory that discards the result says returnRows: false', () => {
+    const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+    const files = []
+    const walk = (dir) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const f = path.join(dir, e.name)
+        if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== 'testing') walk(f) }
+        else if (/\.(js|jsx)$/.test(e.name) && !/\.test\.(js|jsx)$/.test(e.name)) files.push(f)
+      }
+    }
+    walk(SRC)
+    const sites = []
+    const problems = []
+    for (const f of files) {
+      const rel = path.relative(SRC, f).split(path.sep).join('/')
+      const r = auditReturnRows(fs.readFileSync(f, 'utf8'))
+      for (const x of r.sites) sites.push(`${rel}: ${x}`)
+      for (const x of r.problems) problems.push(`${rel}: ${x}`)
+    }
+    // the search reaches the callers by every spelling (an alias, a member, a wrapper)
+    for (const want of [
+      'data/barStore/persist.js: idbPutMonotonic discard',
+      'data/barStore/persist.js: idbPutHistory use',
+      'components/StockChart.jsx: idbPutHistory discard',
+      'utils/prefetchBars.js: _idbPutMono use',
+      'utils/prefetchBars.js: _idbPutMono via idbPut discard',
+    ]) expect(sites, `found: ${want}`).toContain(want)
+    expect(problems, 'a caller that reads every chunk for rows it does not use (or one the rail cannot classify)').toEqual([])
+    // CONTROLS: the same audit tells them apart
+    const IMP = "import { idbPutHistory, idbPutMonotonic as _m } from '../utils/barsIDB'\n"
+    const one = (src) => auditReturnRows(IMP + src)
+    // the StockChart shape: a discarded call with the default is caught, with returnRows: false it is not
+    expect(one('function f() { try { Promise.resolve(idbPutHistory(a, b, c)).catch(() => {}) } catch { /* x */ } }').problems).toHaveLength(1)
+    expect(one('function f() { try { Promise.resolve(idbPutHistory(a, b, c, { returnRows: false })).catch(() => {}) } catch { /* x */ } }').problems).toEqual([])
+    // an alias, called through a wrapper whose one caller discards it; the literal-name search had nothing to find
+    const wrapped = 'function w(s, rows) { return _m(s, "D", rows) }\nfunction g() {\n  w(1, [])\n}\n'
+    expect(one(wrapped).problems).toHaveLength(1)
+    expect(/idbPutMonotonic\s*\(/.test(IMP + wrapped), 'the old search had nothing to find').toBe(false)
+    expect(one(wrapped.replace('"D", rows)', '"D", rows, { returnRows: false })')).problems).toEqual([])
+    // a wrapper whose caller USES the rows must not pass returnRows: false (it would hand back two bounds as the rows)
+    const used = 'function w(s, rows) { return _m(s, "D", rows, { returnRows: false }) }\nasync function g() { const got = await w(1, []) }\n'
+    expect(one(used).problems).toHaveLength(1)
+    expect(one(used.replace(', { returnRows: false }', '')).problems).toEqual([])
+    // a member call, awaited as a statement, is a discard; assigned, it is a use
+    expect(one('async function f() { await IO.idbPutMonotonic(a, b, c) }').problems).toHaveLength(1)
+    expect(one('async function f() { const x = await IO.idbPutMonotonic(a, b, c); return x }').problems).toEqual([])
+    // a dynamic import, destructured and renamed
+    expect(auditReturnRows("async function f() { const { idbPutHistory: put } = await import('./barsIDB')\n  put(a, b, c)\n}").problems).toHaveLength(1)
+    // what it cannot classify fails; a comment is not code; an exported wrapper must be followed by hand
+    expect(one('const f = () => idbPutHistory(a, b, c)').problems).toHaveLength(1)
+    expect(one('// idbPutHistory(a, b, c)\n/* _m(a) */').sites).toEqual([])
+    expect(one('export function w(s, rows) { return _m(s, "D", rows) }').problems).toHaveLength(1)
+  })
 })
+
+// ── DC13's audit (no IndexedDB): which calls of the two writers in one source file discard their result, and whether
+// they say `returnRows: false`. Returns { sites: ['<callee>[ via <wrapper>] <use|discard|unknown>'], problems: [...] }. ──
+const WRITERS = ['idbPutMonotonic', 'idbPutHistory']
+const BARS_IDB = /(^|\/)barsIDB(\.js)?$/
+function stripComments(src) {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
+}
+/** the index just past the bracket that closes the one at `open` */
+function closeOf(src, open) {
+  const o = src[open]
+  const c = o === '(' ? ')' : '}'
+  let depth = 0
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === o) depth++
+    else if (src[i] === c && --depth === 0) return i + 1
+  }
+  return src.length
+}
+function auditReturnRows(raw) {
+  const src = stripComments(raw)
+  const esc = (n) => n.replace(/\$/g, '\\$')
+  // the local names this file's code calls a writer by
+  const names = new Set()
+  const take = (list, sep) => {
+    for (const spec of list.split(',')) {
+      const m = spec.trim().match(new RegExp(`^([\\w$]+)(?:\\s*${sep}\\s*([\\w$]+))?$`))
+      if (m && WRITERS.includes(m[1])) names.add(m[2] || m[1])
+    }
+  }
+  for (const m of src.matchAll(/import\s*\{([^{}]*)\}\s*from\s*['"]([^'"]+)['"]/g)) if (BARS_IDB.test(m[2])) take(m[1], 'as')
+  for (const m of src.matchAll(/\{([^{}]*)\}\s*=\s*(?:await\s+)?import\s*\(\s*['"]([^'"]+)['"]\s*\)/g)) if (BARS_IDB.test(m[2])) take(m[1], ':')
+  /** every call matched by `re` (its last character is the call's open paren), declarations left out */
+  const callsOf = (re) => [...src.matchAll(re)]
+    .filter((m) => !/function\s*$/.test(src.slice(Math.max(0, m.index - 12), m.index)))
+    .map((m) => {
+      let start = m.index
+      while (start > 0 && /[\w$.]/.test(src[start - 1])) start--
+      const open = m.index + m[0].length - 1
+      return { start, end: closeOf(src, open) }
+    })
+  /** how the value of the expression starting at `start` is used: 'discard' | 'use' | 'return' | 'unknown' */
+  const contextOf = (start) => {
+    let j = start - 1
+    const skipWs = () => { while (j >= 0 && /\s/.test(src[j])) j-- }
+    skipWs()
+    if (/(^|[^\w$])await$/.test(src.slice(Math.max(0, j - 6), j + 1))) { j -= 5; skipWs() }
+    const before = src.slice(Math.max(0, j - 16), j + 1)
+    if (/Promise\.resolve\($/.test(before)) return contextOf(j - 'Promise.resolve('.length + 1)
+    if (/(^|[^\w$])void$/.test(before)) return 'discard'
+    if (/(^|[^\w$])return$/.test(before)) return 'return'
+    if (j < 0 || /[;{})]/.test(src[j])) return 'discard'
+    if (src[j] === '=') return 'use'
+    return 'unknown'
+  }
+  /** the named function declaration whose body holds `at` (the innermost), or null */
+  const enclosing = (at) => {
+    let best = null
+    for (const m of src.matchAll(/function\s+([\w$]+)\s*\(/g)) {
+      if (m.index > at) break
+      const bodyOpen = src.indexOf('{', closeOf(src, m.index + m[0].length - 1))
+      if (bodyOpen < 0 || bodyOpen > at) continue
+      if (closeOf(src, bodyOpen) > at) best = m[1]
+    }
+    return best
+  }
+  const problems = []
+  /** 'use' when the value reaches a reader on any path, else 'discard' ('unknown': noted as a problem) */
+  const usage = (start, label, seen) => {
+    const ctx = contextOf(start)
+    if (ctx !== 'return') {
+      if (ctx === 'unknown') problems.push(`${label}: a call the rail cannot classify`)
+      return ctx
+    }
+    const w = enclosing(start)
+    if (!w) { problems.push(`${label}: returned from no named function`); return 'unknown' }
+    if (new RegExp(`export\\s+(async\\s+)?function\\s+${esc(w)}\\b|export\\s*\\{[^}]*\\b${esc(w)}\\b`).test(src)) {
+      problems.push(`${label}: the wrapper ${w} is exported (follow its importers in this rail)`)
+      return 'unknown'
+    }
+    if (seen.has(w)) return 'discard'
+    const outer = callsOf(new RegExp(`(?<![\\w$.])${esc(w)}\\s*\\(`, 'g')).map((c) => usage(c.start, `${label} via ${w}`, new Set([...seen, w])))
+    return outer.includes('use') ? 'use' : outer.includes('unknown') ? 'unknown' : 'discard'
+  }
+  const sites = []
+  const all = [
+    ...[...names].map((n) => [n, new RegExp(`(?<![\\w$.])${esc(n)}\\s*\\(`, 'g')]),
+    ...WRITERS.map((n) => [n, new RegExp(`\\.${n}\\s*\\(`, 'g')]),
+  ]
+  for (const [name, re] of all) {
+    for (const c of callsOf(re)) {
+      const off = /returnRows\s*:\s*false/.test(src.slice(c.start, c.end))
+      const w = contextOf(c.start) === 'return' ? enclosing(c.start) : null
+      const label = `${name}${w ? ` via ${w}` : ''}`
+      const u = usage(c.start, name, new Set())
+      sites.push(`${label} ${u}`)
+      if (u === 'discard' && !off) problems.push(`${label}: the result is discarded, and the call reads every chunk back (say returnRows: false)`)
+      if (u === 'use' && off && w) problems.push(`${label}: a caller uses the rows, and the call asks for none (returnRows: false)`)
+    }
+  }
+  return { sites, problems }
+}
