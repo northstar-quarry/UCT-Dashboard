@@ -8,7 +8,8 @@
 //   L2 the WARM sites are exactly the three warms no display waits on
 //   L3 behaviour: a list's background warm asks the store's hydrate with `warm: true`; the urgent next-row warm, the
 //      grid warm and the visible ask do not
-//   L4 behaviour: the IDB -> memory promotion and the list's warm from the edge ask with `warm: true`
+//   L4 behaviour: the IDB -> memory promotion and the list's warm from the edge ask with `warm: true`; the shown
+//      symbol's OWN warm from the edge (review of #3721, F1: its D / W / M, the W -> 1M press) does not
 //   L5 behaviour: a synchronous look (peekBars, holdsBars) at a key whose entry exists tells the store (wakeRead)
 //   L6 (review of #3721, F2) a warm hydrate pins its key only when the store says the read is being made (`onRead`):
 //      registry refs stay 0 through the hold. Every other hydrate is pinned for its whole read, as before
@@ -52,7 +53,7 @@ const TABLE = [
   ['_joinDeepDate', 'plain'],             // the neighbour rows' and the hovered row's deep history
   ['deviceWarm', 'urgent'],               // the key press's own device read
   ['prepareDailyForDisplay', 'urgent'],   // the switch's daily prepare (raced HYDRATE_WAIT_MS)
-  ['_warmFromEdge', 'warm'],              // the list's rows around the selection, from the device and the edge
+  ['_warmFromEdge', 'warm'],              // WARM unless `own` (L2, L4): the list's rows around the selection, never the shown symbol's own
   ['deepen', 'plain'],                    // (the neighbour hold's `set`, declared after `deepen`): the rows the flip shows next
   ['warmMemFromIDB', 'warm'],             // IDB -> memory promotion of a list
   ['_warmTypedIntraday', 'plain'],        // the typed ticker: the daily pack's vouch (raced INTENT_HYDRATE_RACE_MS)
@@ -74,6 +75,9 @@ describe('which hydrates may wait for input quiet', () => {
     expect(warm.map((c) => c.fn)).toEqual(['_warmOne', '_warmFromEdge', 'warmMemFromIDB'])
     // the list warm's lane is conditional on its priority, and names no other condition
     expect(warm[0].args.replace(/\s+/g, ' ')).toBe("key, priority === 'background' ? WARM : undefined")
+    // the edge warm's lane is conditional on `own`, and names no other condition
+    expect(warm[1].args.replace(/\s+/g, ' ')).toBe('k, own ? undefined : WARM')
+    expect(warm[2].args.replace(/\s+/g, ' ')).toBe('k, WARM')
     expect(SOURCE.includes("const WARM = Object.freeze({ warm: true })")).toBe(true)
   })
 
@@ -122,6 +126,26 @@ describe('which hydrates may wait for input quiet', () => {
     await settle()
     expect(b.lanes.length, 'the edge warm read the device').toBeGreaterThanOrEqual(1)
     expect(b.lanes[0].warm).toBe(true)
+    // the shown symbol's own D / W / M (the chart's dwell): never held
+    for (const tf of ['D', 'W', 'M']) {
+      const own = stub()
+      try { own.pf.prefetchBarsToIDB(['AAA'], tf, { edge: true, own: true, warmers: false }) } catch { /* the stub store has no edge */ }
+      await settle()
+      expect(own.lanes.length, `own ${tf}: the device was read`).toBeGreaterThanOrEqual(1)
+      expect(own.lanes[0].warm, `own ${tf} is not a warm`).toBe(false)
+      // CONTROL: the same key as a list's row is
+      const list = stub()
+      try { list.pf.prefetchBarsToIDB(['AAA'], tf, { edge: true, warmers: false }) } catch { /* the stub store has no edge */ }
+      await settle()
+      expect(list.lanes[0].warm, `a list's ${tf} row is a warm`).toBe(true)
+    }
+    // through the chart's own door (prefetchAllTimeframes `ownSignal`): D / W / M are own, the intraday keys are not
+    const dwell = stub()
+    try { dwell.pf.prefetchAllTimeframes('AAA', { tfs: ['D', 'W', 'M', '5'], edge: true, ownSignal: new AbortController().signal }) } catch { /* the stub store has no edge */ }
+    await settle()
+    const byTf = Object.fromEntries(dwell.lanes.map((l) => [l.key, l.warm]))
+    for (const tf of ['D', 'W', 'M']) expect(byTf[dwell.pf.keyFor('AAA', tf)], `the dwell's ${tf}`).toBe(false)
+    expect(byTf[dwell.pf.keyFor('AAA', '5')]).toBe(true)
   })
 
   it('L5 a synchronous look at a key whose entry exists tells the store', () => {

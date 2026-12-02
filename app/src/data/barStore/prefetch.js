@@ -142,7 +142,7 @@ const COOLDOWN_MAX_KEYS = 400
 const URGENT = Object.freeze({ urgent: true })
 /** ⚡ (2026-12-02) Nothing waits on this hydrate (persist.hydrate `warm`): its IndexedDB reads are held until input is
  *  quiet. Passed ONLY by a warm no display waits on: the list's background warm (`_warmOne` at 'background'),
- *  the list's warm from the edge, the IDB -> memory promotion. Every other hydrate passes nothing and is never held. */
+ *  the list's warm from the edge (never the shown symbol's `own`), the IDB -> memory promotion. Every other hydrate passes nothing and is never held. */
 const WARM = Object.freeze({ warm: true })
 /** ⭐ (review of #2558, P4-L2) A re-read of a device copy the rule REFUSED: urgent, and asking the device for a copy newer
  *  than the one held (persist.refreshDevice `newer`), so the client's recently-read cache (20 s) cannot answer it with the
@@ -1807,7 +1807,9 @@ export function createPrefetch(o = {}) {
       n++
       Promise.resolve().then(async () => {
         if (signal?.aborted) return
-        await _hydrate(k, WARM)                                              // the device
+        // (review of #3721, F1) `own` (the shown symbol's own D / W / M, #3709) is NOT a warm: its device read is never
+        // held behind a list's, or the W -> 1M press waits on it for up to the hold's bound
+        await _hydrate(k, own ? undefined : WARM)                            // the device
         if (signal?.aborted) return                                          // (lane C) the member left meanwhile
         // ('tail': a visible row's page in the chart's own URL, shared by the edge's tail cache; never `&warm=1`)
         if (tail) { if (!(S().peek(k)?.restSeen && HANDOFF_PAINTS.includes(S().peek(k).status))) await prefetch([k], { priority: 'grid', ...(signal ? { signal } : {}) }); return }
