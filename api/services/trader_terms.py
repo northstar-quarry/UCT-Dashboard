@@ -177,6 +177,9 @@ def firm_tree(t: Mapping[str, Any]) -> Optional[Any]:
     if src.get("kind") == "house":
         entry = _house(src.get("slug"))
         compute = ((entry or {}).get("definition") or {}).get("compute") or {}
+        if src.get("then") == "break_high" and compute.get("ast") is not None:
+            # ⭐⭐ (live verify of #3712, T129) the house bar the day BEFORE, then this bar's close through its high
+            return _op("&&", _one_bar_back(compute["ast"]), _call("crossOver", _s("close"), back(1, "high")))
         return compute.get("ast")
     if src.get("kind") == "checked_library":
         data = json.loads(CHECKED_PATH.read_text(encoding="utf-8"))
@@ -209,6 +212,22 @@ def _op(name: str, *args: Any) -> Dict[str, Any]:
 
 def _call(name: str, *args: Any) -> Dict[str, Any]:
     return {"type": "call", "name": name, "args": list(args)}
+
+
+def back(n: int, name: str) -> Dict[str, Any]:
+    """``name[n]``, the price ``n`` bars back."""
+    return {"type": "offset", "value": n, "args": [_s(name)]} if n else _s(name)
+
+
+def _one_bar_back(tree: Any) -> Any:
+    """``tree`` as it stood one bar earlier, every read moved back by one: ``high <= high[1]`` is ``high[1] <= high[2]``."""
+    if not isinstance(tree, Mapping):
+        return tree
+    if tree.get("type") == "series":
+        return back(1, tree["name"])
+    if tree.get("type") == "offset" and len(tree.get("args") or []) == 1:
+        return {**tree, "value": int(tree["value"]) + 1}
+    return {**tree, "args": [_one_bar_back(a) for a in tree.get("args") or []]} if "args" in tree else dict(tree)
 
 
 def _morning_star_tree(k: Mapping[str, Any]) -> Dict[str, Any]:
@@ -366,6 +385,9 @@ def turn_notes(hits: List[Dict[str, Any]], words: Any, formula_for: Any = None) 
                     pass
             if (t.get("source") or {}).get("on") == "W":
                 row["bars"] = "weekly bars: on a weekly chart the bar itself, below a week read with tf W"
+            if (t.get("source") or {}).get("then") == "break_high":
+                # ⭐⭐ (live verify of #3712, T129) the set-up is the bar BEFORE the break, never the same bar
+                row["bars"] = INSIDE_DAY_BREAK_BARS
             if t.get("not_built"):
                 # ⭐⭐ (2026-12-01 re-sweep, S109 / S129) what the house detector tests that this definition does not
                 row["not_built"] = t["not_built"]
@@ -375,6 +397,14 @@ def turn_notes(hits: List[Dict[str, Any]], words: Any, formula_for: Any = None) 
             row["rule"] = MEMBER_RULE
         out.append(row)
     return {"trader_terms": out, "unknown_trader_term_rule": UNKNOWN_TERM_RULE} if out else {}
+
+
+#: ⭐⭐ (live verify of #3712, T129) where the inside day and its break are read, on each kind of chart.
+INSIDE_DAY_BREAK_BARS = (
+    "two bars, never one: on a daily chart the inside day is the bar BEFORE and the break is this bar, the firm formula "
+    "as written; on a chart below a day the inside day is the last finished day, tf(high <= high[1] && low >= low[1], D), "
+    "and the break is this bar's close through that day's high, crossOver(close, tf(high, D)). The same bar is never "
+    "both inside and above its own high")
 
 
 def _calls_in(tree: Any) -> set:

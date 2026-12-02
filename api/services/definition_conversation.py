@@ -679,6 +679,10 @@ REFUSALS: Mapping[str, str] = {
         "nothing was offered to apply"),
     "envelope:read-misnamed": (
         "the UCT Agent gave a data series the name of a different index, so nothing was offered to apply"),
+    # ⭐⭐ (live verify 2026-12-02, T211) a difference of TTM reads is never a quarter's value
+    "envelope:ttm-quarter": (
+        "the UCT Agent called a figure worked out from trailing-twelve-month numbers a single quarter's value, so "
+        "nothing was offered to apply"),
     "envelope:asked-a-stated-reading": (
         "the UCT Agent asked about a word UCT has a stated reading for instead of building it, so nothing was offered "
         "to apply"),
@@ -1699,7 +1703,8 @@ def system_prompt() -> str:
     if prompt.endswith(head):
         prompt = prompt[:-len(head)] + RUNNING_EXTREME_RULE + "\n\n" + head
     return (prompt + dc.vocabulary_text(chart_table()) + "\n\nUCT DATA (each read as sym(<id>, close))\n"
-            + data_catalogue.index_text() + "\n\n" + data_catalogue.STAND_IN_RULE)
+            + data_catalogue.index_text() + "\n\n" + data_catalogue.STAND_IN_RULE
+            + "\n\n" + data_catalogue.TTM_QUARTER_RULE)           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
 
 
 def system_blocks() -> List[Dict[str, Any]]:
@@ -3866,19 +3871,50 @@ def _is_daily_read(node: Any) -> bool:
             and isinstance(node.get("args"), list) and len(node["args"]) == 1)
 
 
-def mend_daily_read_on_days(candidate: Any, chart: Any) -> Tuple[Any, bool]:
+def _reads_chart_bars(node: Any) -> bool:
+    """Does this tree read the chart's own bars somewhere OUTSIDE a daily read (a bare price, volume)?"""
+    if _is_daily_read(node):
+        return False
+    if isinstance(node, Mapping):
+        if node.get("type") == "series":
+            return True
+        return any(_reads_chart_bars(a) for a in node.get("args") or [])
+    return False
+
+
+def _daily_reads_in(node: Any) -> List[Any]:
+    """The daily reads of a tree, outermost first (a daily read inside one is that one's)."""
+    if _is_daily_read(node):
+        return [node]
+    if isinstance(node, Mapping):
+        return [d for a in node.get("args") or [] for d in _daily_reads_in(a)]
+    return []
+
+
+def mend_daily_read_on_days(candidate: Any, chart: Any, message: Any = None) -> Tuple[Any, bool]:
     """``(envelope, mended)``: on a daily chart, every `tf(x, D)` node replaced by its child ``x``.
 
     ⭐⭐ (2026-12-01 re-sweep, S257) ...except a daily read that IS a line called an earlier day's value ("Yesterday's
     close" = tf(close, D), written for "a 5 min chart" while the chart is daily): on a daily chart the last finished day
     is the bar before, so it (and the same read anywhere else in the change) becomes ``x[1]``, the answer
-    `envelope:prior-as-current` asks for on this chart, never the current bar under yesterday's name."""
+    `envelope:prior-as-current` asks for on this chart, never the current bar under yesterday's name.
+
+    ⭐⭐ (live verify of #3712, T129) ...and, when the member's words name a chart BELOW a day, a daily read set BESIDE the
+    chart's own bars in one formula: there `tf(x, D)` is the last finished day against today's bars, so on a daily
+    chart it is ``x[1]`` (with every copy of it in the change). "inside day yesterday, then arrow on the 5 min when price
+    breaks yesterday's high" was written for 5-minute bars as tf(inside, D) && crossOver(close, tf(high, D)), correct
+    there; unwrapping it to the same bar made the inside test and the break one bar (``envelope:never-together``) and
+    the member got nothing. Shifted, it is inside[1] && crossOver(close, high[1]): the same signal on daily bars. A
+    formula that is ONLY a daily read (f34's) is still the value itself."""
     tf = chart.get("tf") if isinstance(chart, Mapping) else None
     if str(tf) not in ("D", "1D") or not isinstance(candidate, Mapping):
         return candidate, False
     hits = [0]
     prior = {json.dumps(tree, sort_keys=True) for _where, words, tree in _labelled_outputs(candidate)
              if _PRIOR_WORDS.search(words) and _is_daily_read(tree)}
+    if below_a_day(message, None):
+        prior |= {json.dumps(d, sort_keys=True) for _where, tree in _trees_of(candidate)
+                  if _reads_chart_bars(tree) for d in _daily_reads_in(tree)}
 
     def unwrap(node: Any) -> Any:
         if isinstance(node, list):
@@ -10145,7 +10181,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, shortened = mend_choice_phrases(candidate, bars_phrases(message, chart))
         # BEFORE `mend`: an operator named after a function is a schema error, and `mend` leaves those alone
         candidate, respelled = mend_operator_named_function(candidate)
-        candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart)   # a daily read on a daily chart is the value
+        candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart, message)   # a daily read on a daily chart is the value
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
         try:
             candidate, mended = mend(candidate, view)
@@ -10191,6 +10227,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_timeframe_claims(envelope, chart)             # an assumption's timeframe is one the tree reads (T198)
             check_vix_names(envelope)                           # VIX9D / VIX3M / VIX6M are never called "VIX" (T300)
             door_shape_gates.check_all(envelope, chart)         # never-together, weekly bars, own counts, read names (T129/T071/T235/T273)
+            door_shape_gates.check_ttm_quarter(envelope,         # never a quarter's value from TTM reads (T211, live
+                                               final=attempts >= MAX_MODEL_CALLS)   # verify); the last attempt fails soft
             if attempts >= MAX_MODEL_CALLS and door_readings.asked_about(envelope, message):
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
             door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked

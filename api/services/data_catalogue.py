@@ -477,3 +477,86 @@ def with_stand_in_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
         return text
     missing = "; ".join(f["real"] for f in families)
     return (text + " " if text else "") + f"This does not: {missing}."
+
+
+# ── T211 (live verify 2026-12-02): a quarter is never backed out of trailing twelve months ───────────────────────────
+
+#: ⭐⭐ (live verify of #3712, T211) "quarterly gross margin trend (not ttm)" was built as 4 * TTM now - 3 * TTM a quarter
+#: ago, labelled "Quarterly gross margin (est, %)", and the reply said it "is the single-quarter margin when quarterly
+#: revenue is steady". It is not: UCT holds no quarter's cost of goods or gross profit, and a quarter's margin is
+#: weighted by that quarter's revenue, so no difference of TTM readings recovers it. What a difference of TTM readings
+#: does estimate is the newest quarter against the same quarter a year earlier: TTM now - TTM a quarter ago is that
+#: change over four (exact only when quarterly revenue is level). One rule for every lane, its gate below.
+TTM_QUARTER_RULE = (
+    "A QUARTER IS NEVER BACKED OUT OF TRAILING TWELVE MONTHS. UCT holds gross, operating and net margin, return on "
+    "equity and free cash flow only as trailing twelve months (TTM): no single quarter of them (it holds a quarter's "
+    "revenue, never a quarter's cost of goods or gross profit), and no difference of TTM readings recovers one. Never "
+    "present 4 * TTM now - 3 * TTM a quarter ago, or any other difference of TTM readings, as a quarter's value, and "
+    "never call a line, table or indicator built on them quarterly or single-quarter. The honest build is the TTM "
+    "ladder (TTM now and the TTM readings before it) and 4 * (TTM now - TTM a quarter ago), labelled 'quarter vs same "
+    "quarter a year ago (pts, est.)': the newest quarter against the same quarter a year earlier, in points, an "
+    "estimate exact only when quarterly revenue is level. End the reply with 'This does not: show a single quarter's "
+    "<what was asked>; UCT holds it only as trailing twelve months.'")
+
+#: The door's own sentence when the last attempt still says it (the lanes fail soft: the member gets the build, and this).
+TTM_QUARTER_NOTE = (
+    "This does not show a single quarter's value: UCT holds this only as trailing twelve months, and no difference of "
+    "TTM readings recovers a quarter. At most it estimates the newest quarter against the same quarter a year earlier, "
+    "in points, exact only when quarterly revenue is level.")
+
+#: A quarter's value named: quarterly / single-quarter / a quarter's ... of a field held only as TTM ...
+_TTM_FIELD = (r"(?:(?:gross|operating|net|profit|ebit|ebitda)[\s-]+)?margins?|free[\s-]+cash[\s-]+flow|\bfcf\b|"
+              r"return[\s-]+on[\s-]+equity|\broe\b")
+_TTM_QUARTER_CLAIM = re.compile(
+    r"\b(?:quarterly|single[\s-]+quarter|one[\s-]+quarter|per[\s-]+quarter|"
+    r"(?:each|the|this|that|a|one|latest|newest|last|every)\s+quarter(?:['’]s)?|q/?q|qoq)\s+"
+    r"(?:(?:est\w*|approx\w*|derived|implied|actual|real)\s+)?(?:" + _TTM_FIELD + r")"
+    r"|(?:" + _TTM_FIELD + r")\s+(?:for|of|in)\s+(?:the|each|a|one|this|that|every)\s+(?:single\s+)?quarter\b",
+    re.I)
+#: ... unless the sentence says it is not that (a negation) or names the honest comparison
+_TTM_QUARTER_NEGATED = re.compile(r"\b(?:not|cannot|can['’]t|never|no|isn['’]t|without)\b", re.I)
+_TTM_QUARTER_COMPARED = re.compile(
+    r"\bsame\s+quarter\s+(?:a|one|last)\s+year\b|\byear[\s-]+(?:over|on)[\s-]+year\b|\by/?o/?y\b|\bvs\.?(?=\s)|"
+    r"\bversus\b|\bchange\b|\bpts\b|\bpoints\b", re.I)
+
+
+def ttm_only_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> frozenset:
+    """Every read of a field the vocabulary holds as trailing twelve months and never as a fiscal quarter (derived from
+    the reads' own ``field`` / ``period``, never listed: a field that gains quarters leaves by itself)."""
+    vocabulary = reads() if vocabulary is None else vocabulary
+    periods: Dict[str, set] = {}
+    for r in vocabulary.values():
+        if isinstance(r, Mapping) and r.get("field"):
+            periods.setdefault(r["field"], set()).add(r.get("period"))
+    return frozenset(t for t, r in vocabulary.items()
+                     if isinstance(r, Mapping) and "TTM" in periods.get(r.get("field"), ()) and
+                     "FQ" not in periods.get(r.get("field"), ()))
+
+
+def ttm_quarter_claims(texts: Any, read_ids: Any,
+                       vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[str]:
+    """Each sentence of ``texts`` (a reply, a name, a label) that presents a single quarter's value, when ``read_ids``
+    read a field held only as trailing twelve months. A sentence that says it is NOT one, or that names the honest
+    comparison (the same quarter a year ago, a change, points), is no claim. [] when nothing is read as TTM-only."""
+    if not set(read_ids or ()) & ttm_only_reads(vocabulary):
+        return []
+    out: List[str] = []
+    for text in texts or ():
+        for s in sentences(text):
+            if (_TTM_QUARTER_CLAIM.search(s) and not _TTM_QUARTER_NEGATED.search(s)
+                    and not _TTM_QUARTER_COMPARED.search(s)):
+                out.append(s.strip())
+    return out
+
+
+def ttm_quarter_repair(claims: List[str]) -> str:
+    """The repair a lane hands the model for those sentences."""
+    quoted = "; ".join(f'"{c[:160]}"' for c in claims[:3])
+    return (f"This presents a single quarter's value of a series UCT holds only as trailing twelve months ({quoted}). "
+            + TTM_QUARTER_RULE)
+
+
+def with_ttm_quarter_line(reply: Any) -> str:
+    """The reply with the door's own sentence after it (the last attempt fails soft)."""
+    text = str(reply or "").strip()
+    return text if TTM_QUARTER_NOTE in text else (text + " " if text else "") + TTM_QUARTER_NOTE

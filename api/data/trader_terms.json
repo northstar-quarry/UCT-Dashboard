@@ -34,6 +34,12 @@
       "definition": "a week whose high is at or below the prior week's high and whose low is at or above the prior week's low"
     },
     {
+      "id": "inside_day_breakout",
+      "phrases": ["inside day breakout", "inside day breakouts", "inside-day breakout", "inside day break", "inside day yesterday", "break of an inside day", "break of the inside day", "breaks the inside day"],
+      "source": {"kind": "house", "slug": "inside_outside_bars", "on": "D", "then": "break_high"},
+      "definition": "a day whose high is at or below the prior day's high and whose low is at or above the prior day's low (the inside day), then a close above the inside day's high, marked on the first bar that closes through it"
+    },
+    {
       "id": "morning_star",
       "phrases": ["morning star", "morning stars", "morning-star", "mornin star", "mornin stars", "morning star candle", "morning star pattern"],
       "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.candlestick.morning_star", "setup": "Morning Star", "constants": ["_MIN_LONG_BODY_PCT", "_MAX_STAR_BODY_RATIO"]},

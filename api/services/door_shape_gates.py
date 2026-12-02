@@ -11,6 +11,8 @@ Each finding of the sweep, made a rule about the SHAPE of a change rather than a
     "adds since the first buy") draws below zero before the first event;
   * T273 ``check_read_names``: a data read titled with the name of a DIFFERENT index (FRED's broad dollar index
     DTWEXBGS called the US Dollar Index, ICE's DXY); and ``read_name_notes`` says which index it is, every time;
+  * T211 ``check_ttm_quarter`` (live verify): a difference of trailing-twelve-month reads (4 * TTM now - 3 * TTM a
+    quarter ago) called a quarter's margin; no quarter of it is held, so none can be recovered;
   * T128 ``session_vwap_notes``: on a chart of daily (or longer) bars a session VWAP has ONE bar to weigh, so it is that
     bar's typical price, (high + low + close) / 3. A formula reads no bars shorter than the chart's: the door says so.
 
@@ -116,10 +118,18 @@ def check_never_together(envelope: Mapping[str, Any]) -> None:
                 raise dc._Refused(
                     NEVER_TOGETHER_GATE,
                     f"{where}: `{pair[0]}` and `{pair[1]}` are asked of the SAME bar, and a bar's close is never above "
-                    "its own high (nor below its own low), so this never fires. A pattern that sets up on one bar and "
-                    "triggers on the next is two bars: test the set-up one bar back (an inside bar before this one is "
-                    "high[1] <= high[2] && low[1] >= low[2]) and the trigger on this bar (close > high[1], or "
-                    "crossOver(close, high[1]) for the first close through it).")
+                    "its own high (nor below its own low), so this never fires. " + TWO_BARS_REPAIR)
+
+
+#: ⭐⭐ (live verify of #3712, T129) THE REPAIR NAMES THE OFFSET FIX ITSELF, for any set-up and trigger: the member's
+#: "then", "after", "next", "yesterday ... today" put the set-up on an EARLIER bar than the trigger.
+TWO_BARS_REPAIR = (
+    "When the request sets something up and THEN triggers (\"then\", \"after\", \"next\", \"yesterday ... today\"), the "
+    "set-up is an EARLIER bar: move that whole condition one bar back, every read in it one bar earlier (x becomes "
+    "x[1], x[1] becomes x[2]), and test the trigger on this bar against the set-up bar's level (close > high[1], or "
+    "crossOver(close, high[1]) for the first close through it). An inside bar then a break of its high is "
+    "high[1] <= high[2] && low[1] >= low[2] && crossOver(close, high[1]). On a chart below a day a DAY's set-up is "
+    "read inside the last finished day instead: tf(high <= high[1] && low >= low[1], D) && crossOver(close, tf(high, D)).")
 
 
 # ── T071: the bars of a higher-timeframe read ────────────────────────────────────────────────────────────────────────
@@ -312,6 +322,49 @@ def session_vwap_notes(envelope: Mapping[str, Any], chart: Any) -> List[Dict[str
     return []
 
 
+# ── T211 (live verify): a quarter's value from trailing-twelve-month reads ───────────────────────────────────────────
+
+TTM_QUARTER_GATE = "envelope:ttm-quarter"
+
+
+def ttm_quarter_claims(envelope: Mapping[str, Any]) -> List[str]:
+    """⭐⭐ (live verify 2026-12-02, T211) The sentences of a change's reply, indicator names and output labels that
+    present a single quarter's value of a series its formulas read only as trailing twelve months
+    (``data_catalogue.ttm_quarter_claims``: the one rule both lanes keep), or []."""
+    if envelope.get("disposition") != "change":
+        return []
+    from api.services import data_catalogue                       # noqa: PLC0415
+    dc = _dc()
+    reads = set()
+    for _where, tree in dc._trees_of(envelope):
+        reads |= _dc_reads(tree)
+    texts = [envelope.get("reply")]
+    for op in envelope.get("ops") or []:
+        if not isinstance(op, Mapping):
+            continue
+        texts.append(op.get("name"))
+        outputs = op.get("outputs") if op.get("op") == "create" else [op] if op.get("op") == "add_output" else []
+        texts.extend(o.get("label") for o in outputs or [] if isinstance(o, Mapping))
+    return data_catalogue.ttm_quarter_claims([t for t in texts if isinstance(t, str)], reads)
+
+
+def check_ttm_quarter(envelope: Mapping[str, Any], final: bool = False) -> None:
+    """A change that calls a difference of TTM reads a quarter's value is refused with the honest build as its repair;
+    on the LAST attempt it is built, and ``ttm_quarter_notes`` says what it is not (``final``: fail soft)."""
+    claims = ttm_quarter_claims(envelope)
+    if claims and not final:
+        from api.services import data_catalogue                   # noqa: PLC0415
+        raise _dc()._Refused(TTM_QUARTER_GATE, data_catalogue.ttm_quarter_repair(claims))
+
+
+def ttm_quarter_notes(envelope: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """The door's own sentence for a change built on the last attempt with the claim still in it."""
+    if not ttm_quarter_claims(envelope):
+        return []
+    from api.services import data_catalogue                       # noqa: PLC0415
+    return [{"text": data_catalogue.TTM_QUARTER_NOTE}]
+
+
 def check_all(envelope: Mapping[str, Any], chart: Any) -> None:
     """The gates above, in one call at the door."""
     check_never_together(envelope)
@@ -322,4 +375,4 @@ def check_all(envelope: Mapping[str, Any], chart: Any) -> None:
 
 def notes(envelope: Mapping[str, Any], chart: Any) -> List[Dict[str, Any]]:
     """The door's own sentences above, in one call."""
-    return read_name_notes(envelope) + session_vwap_notes(envelope, chart)
+    return read_name_notes(envelope) + session_vwap_notes(envelope, chart) + ttm_quarter_notes(envelope)
