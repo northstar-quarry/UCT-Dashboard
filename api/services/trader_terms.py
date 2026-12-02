@@ -192,6 +192,8 @@ def firm_tree(t: Mapping[str, Any]) -> Optional[Any]:
         # ⭐ G6: a Screener column's per-bar twin (`chart_twins.TWINS`, held equal to the column by its parity test)
         from api.services import chart_twins
         return chart_twins.TWINS.get(src.get("column"))
+    if src.get("kind") == PUBLISHED and t.get("id") in PUBLISHED_TREES:
+        return PUBLISHED_TREES[t["id"]]()
     return None
 
 
@@ -239,6 +241,100 @@ def _high_tight_flag_tree(k: Mapping[str, Any]) -> Dict[str, Any]:
 
 #: A detector-sourced term whose definition the door builds as ONE fixed tree (`firm_tree`), by term id.
 DETECTOR_TREES = {"high_tight_flag": _high_tight_flag_tree}
+
+#: ⭐⭐ (2026-12-02 final sweep, T237 / T088) A ``published`` source: a rule its author published in full, which UCT
+#: builds as written (the source names the author and the work). Its numbers are here, ONCE, and the definition the
+#: member reads restates them (``tests/test_trader_terms.py`` holds the two equal).
+PUBLISHED = "published"
+#: Minervini's Trend Template (Trade Like a Stock Market Wizard, 2013): price rules 1 to 7. Rule 8, a relative strength
+#: ranking of 70 or more, is IBD's RS Rating, another publisher's number, and is the term's `not_built`.
+TREND_TEMPLATE = {"fast": 50, "mid": 150, "slow": 200, "rising_bars": 21, "year_bars": 252,
+                  "above_low": 1.3, "near_high": 0.75}
+#: MarketSmith's Ants: 12 or more up closes in the last 15 sessions, the price up 20% or more over them, on rising volume.
+ANTS = {"window": 15, "up_closes": 12, "gain": 1.2}
+
+
+def _all(*tests: Any) -> Dict[str, Any]:
+    tree = tests[0]
+    for t in tests[1:]:
+        tree = _op("&&", tree, t)
+    return tree
+
+
+def _back(n: int, x: Any) -> Dict[str, Any]:
+    return {"type": "offset", "value": n, "args": [x]}
+
+
+def _trend_template_tree() -> Dict[str, Any]:
+    """The close above its 150 and 200-day averages, the 150 above the 200, the 200 rising over a month (21 bars), the
+    50 above the 150 and the 200, the close above the 50, the close 30% or more above the year's lowest low and within
+    25% of its highest high (252 bars)."""
+    k = TREND_TEMPLATE
+    avg = {n: _call("sma", _s("close"), _n(k[n])) for n in ("fast", "mid", "slow")}
+    year = _n(k["year_bars"])
+    return _all(
+        _op(">", _s("close"), avg["mid"]),
+        _op(">", _s("close"), avg["slow"]),
+        _op(">", avg["mid"], avg["slow"]),
+        _op(">", avg["slow"], _back(k["rising_bars"], avg["slow"])),
+        _op(">", avg["fast"], avg["mid"]),
+        _op(">", avg["fast"], avg["slow"]),
+        _op(">", _s("close"), avg["fast"]),
+        _op(">=", _s("close"), _op("*", _n(k["above_low"]), _call("lowest", _s("low"), year))),
+        _op(">=", _s("close"), _op("*", _n(k["near_high"]), _call("highest", _s("high"), year))),
+    )
+
+
+def _ants_tree() -> Dict[str, Any]:
+    """12 or more up closes in the last 15 bars, the close 20% or more above the close 15 bars earlier, and the 15 bars'
+    average volume above that of the 15 before them."""
+    k = ANTS
+    n = k["window"]
+    up = _op("?:", _op(">", _s("close"), _back(1, _s("close"))), _n(1), _n(0))
+    volume = _call("sma", _s("volume"), _n(n))
+    return _all(
+        _op(">=", _call("sum", up, _n(n)), _n(k["up_closes"])),
+        _op(">=", _s("close"), _op("*", _n(k["gain"]), _back(n, _s("close")))),
+        _op(">", volume, _back(n, volume)),
+    )
+
+
+#: A ``published`` term's tree, by term id.
+PUBLISHED_TREES = {"trend_template": _trend_template_tree, "ants": _ants_tree}
+
+
+def tree_numbers(tree: Any) -> set:
+    """Every number a tree is built with: its literals and its offsets."""
+    out: set = set()
+    stack = [tree]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, Mapping):
+            v = n.get("value")
+            if n.get("type") in ("num", "offset") and isinstance(v, (int, float)) and not isinstance(v, bool):
+                out.add(float(v))
+            stack.extend(n.get("args") or [])
+    return out
+
+
+def dropped_numbers(t: Mapping[str, Any], built_trees: Any) -> List[float]:
+    """⭐⭐ (2026-12-02 final sweep, T237) The numbers of a ``published`` term's rule that a change does not build with
+    (T237 built the Trend Template with the close 25% above the year's low, Minervini's is 30%). [] for any other term,
+    or when every number is there."""
+    if (t.get("source") or {}).get("kind") != PUBLISHED:
+        return []
+    have: set = set()
+    for tree in built_trees or ():
+        have |= {round(v, 6) for v in tree_numbers(tree)}
+    return sorted(v for v in tree_numbers(firm_tree(t)) if not have & _said_as(v))
+
+
+def _said_as(v: float) -> set:
+    """The ways a change may write one of the rule's numbers: itself, and a fraction's other spellings (1.3 times the low
+    is the low plus 0.3 of it, or 30 percent; within 0.75 of the high is within 0.25 of it, or 25 percent)."""
+    if float(v).is_integer():
+        return {round(v, 6)}
+    return {round(x, 6) for x in (v, v - 1, 1 - v, v * 100, (v - 1) * 100, (1 - v) * 100)}
 
 
 PLAYBOOKS_PATH = ROOT / "app" / "src" / "pages" / "modelbook" / "setupPlaybooks.js"

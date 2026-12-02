@@ -98,7 +98,10 @@ def test_THE_FILE_every_asked_setup_is_in_the_firms_taxonomy():
     for t in trader_terms.terms():
         src = t["source"]
         assert src["kind"] in ("house", "checked_library", "chart_twin", "setup", "unpublished", "detector",
-                               "playbook"), t["id"]
+                               "playbook", "published"), t["id"]
+        if src["kind"] == "published":
+            # ⭐⭐ (2026-12-02 final sweep, T237 / T088) a rule its author published in full: who, where, and its tree
+            assert src.get("by") and src.get("work") and t["id"] in trader_terms.PUBLISHED_TREES, t["id"]
         if src["kind"] == "detector":
             # every constant it cites is the detector's own, read from the module (never restated)
             assert set(trader_terms.detector_constants(src)) == set(src["constants"]), t["id"]

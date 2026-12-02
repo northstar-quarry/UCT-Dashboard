@@ -620,6 +620,14 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:stop-no-reset": (
         "the assistant built a trailing stop that never resets when price closes through it, so nothing was offered to "
         "apply"),
+    # ⭐⭐ (2026-12-02 final sweep, T242) `check_stop_resets`: the member's own stop, swapped for the standard one
+    "envelope:stop-variant-dropped": (
+        "the assistant built the standard trailing stop in place of the one you described, which starts or restarts "
+        "on your event, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-02 final sweep, T237 / T088) `check_house_rules`: a published rule UCT builds as written
+    "envelope:house-rule-dropped": (
+        "the assistant changed a number of the published rule you named, which UCT builds as written, so nothing was "
+        "offered to apply"),
     "envelope:rolling-base": (
         "the assistant measured each bar from a different starting bar instead of one common start, so nothing was "
         "offered to apply"),
@@ -2474,27 +2482,79 @@ _ONE_WAY_ASK = re.compile(
     r"\bone[\s-]+(?:way|sided)\b|\b(?:long|short)[\s-]+side\s+only\b", re.I)
 
 
+#: ⭐⭐ (2026-12-02 final sweep, T242) THE MEMBER'S OWN VARIANT OF A STOP: one that STARTS on an event ("only starts
+#: after a 20 day breakout") or RESTARTS on one ("resets each new breakout"). Its first answer re-seeded the ratchet on
+#: every breakout and was refused as "never resets" (the rule read only a reset on the stop itself); the repair, pointed
+#: at the checked ATR Trailing Stop, built the standard line in place of the member's and said so. Nothing was built.
+_STOP_VARIANT_ASK = re.compile(
+    r"\b(?:starts?|begins?|kicks?\s+in|activates?|turns?\s+on)\s+(?:only\s+)?(?:after|at|on|when|once|from)\b"
+    r"|\b(?:resets?|restarts?|re-?anchors?|re-?seeds?|starts?\s+(?:over|again|fresh))\s+"
+    r"(?:on|at|after|with|each|every|when|whenever|from)\b", re.I)
+
+
+def _reseeds_on_event(body: Any) -> bool:
+    """Does the body choose by a condition that does NOT read the stop (an event: a breakout, a cross) and set, on one
+    side of it, a value that does not read the stop either (the stop re-seeded from price), so the ratchet restarts on
+    each event? The first bar is a start, never an event."""
+    for node in _walk(body):
+        args = node.get("args") or []
+        if not (node.get("type") == "op" and node.get("name") == "?:" and len(args) == 3):
+            continue
+        cond = args[0]
+        if any(_is_self(n) for n in _walk(cond)):
+            continue
+        if any(n.get("type") == "series" and n.get("name") in ("isfirst", "barindex") for n in _walk(cond)):
+            continue
+        if any(not any(_is_self(n) for n in _walk(branch)) for branch in args[1:]):
+            return True
+    return False
+
+
+def _variant_stop_repair(where: str) -> str:
+    return (f"{where}: the member asked for their OWN stop, one that starts on an event and restarts at each new one. "
+            "Keep that variant, never the standard ATR Trailing Stop in its place: the event is a condition E (a "
+            "20-bar breakout is close > highest(high, 20)[1]); the stop is accum(0 / 0, E ? close - 3 * atr(high, low, "
+            "close, 21) : max(self, close - 3 * atr(high, low, close, 21)), 300): blank before the first E, re-seeded "
+            "on each E, tightening between (use the member's multiple, length and event). Say in `assumptions` what "
+            "it does after a close below it (it stays until the next E unless the member asked it to flip).")
+
+
 def check_stop_resets(envelope: Mapping[str, Any], message: Any = None) -> None:
     """A TRAILING STOP RESETS WHEN PRICE CLOSES THROUGH IT. S060 was `accum(close - 3 ATR, max(self, close - 3 ATR),
     300)`: the 300-bar high of close - 3 ATR, still above price after every breakdown. A member who asks for a stop
-    that ONLY moves one way gets exactly that (`_ONE_WAY_ASK`)."""
+    that ONLY moves one way gets exactly that (`_ONE_WAY_ASK`).
+
+    ⭐⭐ (2026-12-02 final sweep, T242) A member who asks for a stop that starts or restarts on an EVENT
+    (`_STOP_VARIANT_ASK`) gets that: a ratchet re-seeded on the event passes (`_reseeds_on_event`), the standard stop
+    built in its place is refused (`envelope:stop-variant-dropped`, a gate the script lane takes over when the formula
+    lane's last answer is refused for it), and each repair keeps the variant (`_variant_stop_repair`)."""
     if envelope.get("disposition") not in (None, "change"):
         return
     if isinstance(message, str) and _ONE_WAY_ASK.search(message):
         return
+    variant = isinstance(message, str) and bool(_STOP_VARIANT_ASK.search(message))
     for where, tree in _trees_of(envelope):
         for node in _accum_nodes(tree):
             body = node["args"][1]
-            if _ratchets_on_a_distance(body) and not _resets_on_self(body):
-                stop = named_indicators.entry(ATR_STOP_ENTRY)
-                text = named_indicators.formula_at(stop["outputs"][0]["formula"], named_indicators.defaults(stop))
-                raise _Refused(
-                    "envelope:stop-no-reset",
-                    f"{where}: the running value only ever ratchets (max or min of itself and a distance from price) and "
-                    "nothing in it resets when price closes through it, so after a breakdown it stays on the wrong side "
-                    "of price. A trailing stop flips: it tightens while the close stays on its side and moves to the "
-                    f"other side of price when a close crosses it. UCT's ATR Trailing Stop is exactly that: {text} "
-                    "(use the member's multiple and length).")
+            if not _ratchets_on_a_distance(body):
+                continue
+            if variant and _reseeds_on_event(body):
+                continue                           # the member's own stop, re-seeded on their event
+            if variant and _resets_on_self(body):
+                raise _Refused("envelope:stop-variant-dropped", _variant_stop_repair(where))
+            if variant or not _resets_on_self(body):
+                raise _Refused("envelope:stop-no-reset",
+                               _variant_stop_repair(where) if variant else _standard_stop_repair(where))
+
+
+def _standard_stop_repair(where: str) -> str:
+    stop = named_indicators.entry(ATR_STOP_ENTRY)
+    text = named_indicators.formula_at(stop["outputs"][0]["formula"], named_indicators.defaults(stop))
+    return (f"{where}: the running value only ever ratchets (max or min of itself and a distance from price) and "
+            "nothing in it resets when price closes through it, so after a breakdown it stays on the wrong side "
+            "of price. A trailing stop flips: it tightens while the close stays on its side and moves to the "
+            f"other side of price when a close crosses it. UCT's ATR Trailing Stop is exactly that: {text} "
+            "(use the member's multiple and length).")
 
 
 LOOKBACK_GUARD = "budget:lookback"
@@ -3057,6 +3117,33 @@ def check_flat_around_level(envelope: Mapping[str, Any]) -> None:
                         "100 * x / x[n]: multiply by 100, never divide.")
 
 
+def check_house_rules(envelope: Mapping[str, Any], message: Any) -> None:
+    """⭐⭐ (2026-12-02 final sweep, T237 / T088) A PUBLISHED RULE IS BUILT AS WRITTEN. "minervini trend template" was
+    built with the close 25% above the year's low (Minervini's is 30%) and said nothing; "ANTs like marketsmith shows"
+    was built as accumulation and distribution days. A trader term whose source is a rule its author published in full
+    (`trader_terms.PUBLISHED`) is refused when the change leaves out a number of that rule
+    (`trader_terms.dropped_numbers`), unless the member gave their own number for it (`house_terms.own_number`); the
+    repair is the rule's own formula."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    trees = [tree for _where, tree in _trees_of(envelope)]
+    if not trees:
+        return
+    for hit in trader_terms.found(message):
+        t = hit["term"]
+        if house_terms.own_number(t, message):
+            continue
+        dropped = trader_terms.dropped_numbers(t, trees)
+        if dropped:
+            said = ", ".join(named_indicators.number_text(v) for v in dropped)
+            raise _Refused(
+                "envelope:house-rule-dropped",
+                f"the member asked for {hit['wrote']!r}, {t['source']['by']}'s published rule, which UCT builds as "
+                f"written: {t['definition']}. Its formula is {dc.formula_for(trader_terms.firm_tree(t))}; this change "
+                f"does not build with {said}. Build that formula (with anything else the member asked for added to it) "
+                "and say in `reply` what was built.")
+
+
 def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any) -> None:
     """The checks above, in one call at the door."""
     check_same_line_twice(envelope)
@@ -3069,6 +3156,7 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any) 
     check_signal_transitions(envelope, message)
     check_blend_weights(envelope)
     check_stop_resets(envelope, message)
+    check_house_rules(envelope, message)
     check_rolling_base(envelope)
     check_event_windows(envelope, message)
     check_price_over_company_total(envelope)
@@ -4138,6 +4226,46 @@ def mend_first_after_event(candidate: Any) -> Tuple[Any, bool]:
 #: characters (the schema allows 300). The limit is the schema's own, read here, never typed.
 ASSUMPTION_MAX_CHARS: int = int(json.loads(_raw_schema_text())["$defs"]["assumption"]["properties"]["text"]["maxLength"])
 MEND_ASSUMPTION_LENGTH = "assumption-length"
+#: ⭐⭐ (2026-12-02 final sweep, T237) A CHANGE IS NEVER SHOWN WITH NO REPLY. The Trend Template's repair came back with
+#: `reply: ""` and was applied in silence. The door says what the change builds, from its own ops.
+MEND_EMPTY_REPLY = "empty-reply"
+_PLACED = {"price": "on the price chart", "pane": "in its own pane"}
+
+
+def _said_label(value: Any) -> str:
+    value = value.get("untrusted_text") if isinstance(value, Mapping) else value
+    return value.strip() if isinstance(value, str) else ""
+
+
+def mend_empty_reply(candidate: Any) -> Tuple[Any, bool]:
+    """``(answer, mended)``: a change with ops and an empty reply is given one, naming what each op builds (a new
+    indicator, its lines and where it is drawn; a change to the indicator on the bench). Never raises."""
+    try:
+        if not isinstance(candidate, Mapping) or candidate.get("disposition") != "change":
+            return candidate, False
+        ops = [o for o in candidate.get("ops") or [] if isinstance(o, Mapping)]
+        reply = candidate.get("reply")
+        if not ops or (isinstance(reply, str) and reply.strip()):
+            return candidate, False
+        said: List[str] = []
+        changed = 0
+        for o in ops:
+            if o.get("op") != "create":
+                changed += 1
+                continue
+            name = _said_label(o.get("name")) or "the indicator"
+            lines = [x for x in (_said_label(r.get("label")) or str(r.get("key") or "")
+                                 for r in o.get("outputs") or [] if isinstance(r, Mapping)) if x]
+            where = _PLACED.get(str(o.get("placement")), "")
+            said.append(f"Built “{name}”{' ' + where if where else ''}"
+                        + (f", drawing {', '.join(lines[:-1]) + ' and ' + lines[-1] if len(lines) > 1 else lines[0]}"
+                           if lines else "") + ".")
+        if changed:
+            said.append(f"Changed {changed} part{'s' if changed > 1 else ''} of the indicator.")
+        return {**candidate, "reply": " ".join(said) + " What each part reads is listed with it."}, True
+    except Exception:                              # noqa: BLE001 -- the answer as it came
+        logger.exception("[converse] the empty-reply mend failed")
+        return candidate, False
 
 
 def _shortened(text: str, limit: int) -> str:
@@ -5501,10 +5629,35 @@ def built_in_read_notes(envelope: Mapping[str, Any], reads: Any) -> List[Dict[st
     out = []
     for e in reads:
         b, ticker = named_indicators.built_in(e) or {}, named_indicators.formula_read(e)
-        out.append({"text": (f"{b.get('name') or e['name']} is read as UCT recorded it, session by session ({ticker}). "
+        # ⭐⭐ (2026-12-02 final sweep, T237) where its history begins, in the read's own words: the assistant was told
+        # to say it, and the repair's answer did not; the door says it on every change that reads it
+        begins = history_clause((formula_data_reads().get(ticker) or {}).get("words"))
+        out.append({"text": (f"{b.get('name') or e['name']} is read as UCT recorded it, session by session ({ticker})"
+                             + (f"; its {begins}" if begins else "") + ". "
                              f"It is also {named_indicators.kind_words(b)}, in the Indicators list.")
                     [:named_indicators.SENTENCE_MAX]})
     return out
+
+
+def history_clause(words: Any) -> Optional[str]:
+    """The clause of a data read's own words that says where its history begins ("history begins with the first night
+    UCT recorded it (recording began 2026-11-29), never backfilled or restated"), or None."""
+    text = str(words or "")
+    at = text.find("history begins")
+    if at < 0:
+        return None
+    clause, depth = [], 0
+    for ch in text[at:]:
+        if ch == ";" and depth == 0:
+            break
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            if depth == 0:
+                break
+            depth -= 1
+        clause.append(ch)
+    return "".join(clause).strip().rstrip(",.") or None
 
 
 def check_built_in_reads(envelope: Mapping[str, Any], reads: Any) -> None:
@@ -7091,7 +7244,10 @@ RUNNING_VALUE_SELF = "self"
 RUNNING_VALUES_FNS = ("accum2", "accum3", "accum4")
 #: Gates whose refusal says the FORMULA LANGUAGE cannot hold the request, never that UCT cannot: a script lane may
 #: (`_converse_turn` hands such a refusal on, T244).
-SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE})
+#: ⭐⭐ (2026-12-02 final sweep, T242) and the member's own stop, refused when the formula lane's last answer swapped it
+#: for the standard one: the JavaScript lane keeps a stop's state exactly
+STOP_VARIANT_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":stop-variant-dropped"))
+SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE})
 #: The most bars a formula may reach back (the budget gate's own cap): a warm-up past it is refused there.
 RUNNING_VALUE_WINDOW_CAP = LOOKBACK_CAP[LOOKBACK_RECURRENCE]   # E1b: the recurrence class's cap, read
 
@@ -10331,6 +10487,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart)   # a daily read on a daily chart is the value
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
         candidate, first_offset = mend_first_after_event(candidate)              # the first X after E, with its offset (T149)
+        candidate, replied = mend_empty_reply(candidate)                         # a change is never shown silent (T237)
         try:
             candidate, mended = mend(candidate, view)
         except _Refused as inlined:                # the inlined form is over its cap: answered by name, nothing built
@@ -10348,6 +10505,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_ASSUMPTION_LENGTH]
         if first_offset:
             mended = list(mended) + [MEND_FIRST_AFTER_EVENT]
+        if replied:
+            mended = list(mended) + [MEND_EMPTY_REPLY]
         if unheld_choices:
             mended = list(mended) + [MEND_UNHELD_CHOICE]
         if mended:
