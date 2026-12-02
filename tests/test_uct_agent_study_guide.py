@@ -11,6 +11,7 @@ test scripts the model with a hand-written plan, so none ever asked whether the 
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -67,8 +68,17 @@ def test_every_worked_example_is_a_valid_plan(live_env):
         assert why is None, (what, why)
 
 
+OWNER = {"user_id": UID, "role": "admin"}
+
+
+def _prompt(caps, caller=OWNER) -> str:
+    """The v1 system prompt as the router builds it for `caller` (turn.guide_caller around the turn)."""
+    with turn.guide_caller(caller):
+        return turn.system_prompt(caps)
+
+
 def test_a_v1_request_offering_study_run_names_everything_a_plan_needs(live_env):
-    text = turn.system_prompt(ROUTED + STUDY)
+    text = _prompt(ROUTED + STUDY)
     assert guide.RULE in text
     for ds in SIX:
         assert f"  {ds} [" in text, ds                                   # each armed dataset, with its fields and ops
@@ -83,17 +93,72 @@ def test_a_v1_request_offering_study_run_names_everything_a_plan_needs(live_env)
 
 
 def test_every_catalog_path_carries_it(live_env):
-    assert any("STUDY DATASETS" in p for p in turn.system_parts(ROUTED + STUDY))
-    assert "STUDY DATASETS" in "".join(turn.nl1_system_texts(ROUTED + STUDY))
-    assert "STUDY DATASETS" in "".join(turn.nl1_system_texts(ROUTED + STUDY, [{"id": "charts", "title": "Charts"}], {"breadth.show"}))
+    with turn.guide_caller(OWNER):
+        assert any("STUDY DATASETS" in p for p in turn.system_parts(ROUTED + STUDY))
+        assert "STUDY DATASETS" in "".join(turn.nl1_system_texts(ROUTED + STUDY))
+        assert "STUDY DATASETS" in "".join(turn.nl1_system_texts(ROUTED + STUDY, [{"id": "charts", "title": "Charts"}], {"breadth.show"}))
 
 
 def test_absent_without_study_run_or_with_studies_off(live_env, monkeypatch):
-    base = turn.system_prompt(ROUTED)
+    base = _prompt(ROUTED)
     assert "STUDY DATASETS" not in base and guide.RULE not in base
     monkeypatch.setenv("UCT_AGENT_STUDY", "0")
-    assert "STUDY DATASETS" not in turn.system_prompt(ROUTED + STUDY)
+    assert "STUDY DATASETS" not in _prompt(ROUTED + STUDY)
     assert guide.guide_lines() == []
+
+
+# ── 2026-12-02 review (PR #3757): the guide is the server's per-USER decision, never the client's capability list ──
+
+@pytest.mark.parametrize("caller", [
+    {"user_id": "11111111-1111-4111-8111-111111111111", "role": "admin"},   # an admin NOT on UCT_AGENT_STUDY_USERS
+    {"user_id": UID, "role": "member"},                                       # the listed id, but not an admin
+    {"user_id": "22222222-2222-4222-8222-222222222222", "role": "member"},  # a member
+    None,                                                                     # no caller set (a bare run_turn)
+])
+def test_no_guide_for_a_caller_the_study_gate_refuses_whatever_the_request_lists(live_env, caller):
+    text = _prompt(ROUTED + STUDY, caller)
+    assert "STUDY DATASETS" not in text and guide.RULE not in text
+    for ds in SIX:
+        assert f"  {ds} [" not in text
+    assert "STUDY DATASETS" in _prompt(ROUTED + STUDY, OWNER)                # control: the armed owner gets it
+
+
+def test_the_router_plans_every_turn_under_its_own_user():
+    """The router's ONE planner call for a member turn runs inside `agent.guide_caller` with THAT request's user id and role
+    (structure, read from the source: the only call site that builds an action catalog for a model)."""
+    import ast
+    import inspect
+    import textwrap
+    from api.routers import uct_agent as R
+    tree = ast.parse(textwrap.dedent(inspect.getsource(R._admitted_turn)))
+    wraps = [w for w in ast.walk(tree) if isinstance(w, ast.With)
+             and any(ast.unparse(i.context_expr) == "agent.guide_caller({'user_id': uid, 'role': user.get('role')})" for i in w.items)]
+    assert len(wraps) == 1
+    calls = [c for c in ast.walk(wraps[0]) if isinstance(c, ast.Call) and ast.unparse(c.func) == "agent.run_turn"]
+    assert len(calls) == 1
+    assert 'uid = user["id"]' in inspect.getsource(R._admitted_turn) or "uid = user['id']" in inspect.getsource(R._admitted_turn)
+
+
+def test_a_listed_dataset_with_a_closed_gate_is_absent(live_env, monkeypatch):
+    """G2: listed in UCT_AGENT_STUDY_DATASETS but its gate closed (cot.positioning's kind not activated): not armed, so
+    not in the guide, and describe marks it unavailable (the browser's index lists only available datasets)."""
+    kinds = [k for k in os.environ["UCT_AGENT_DATA_KINDS"].split(",") if k != "cot.positioning"]
+    monkeypatch.setenv("UCT_AGENT_DATA_KINDS", ",".join(kinds))
+    assert "cot.positioning" in catalog.listed_ids()
+    assert "cot.positioning" not in guide.armed_ids()
+    assert not any(line.startswith("  cot.positioning [") for line in guide.dataset_lines())
+    text = _prompt(ROUTED + STUDY)
+    assert "  cot.positioning [" not in text and "  breadth.daily [" in text
+    row = next(d for d in catalog.describe(None, None)["datasets"] if d["id"] == "cot.positioning")
+    assert row["available"] is False
+
+
+def test_no_guide_while_the_study_run_kind_is_not_activated(live_env, monkeypatch):
+    """G3: study.run not in UCT_AGENT_DATA_KINDS -> no guide, even for the armed owner."""
+    kinds = [k for k in os.environ["UCT_AGENT_DATA_KINDS"].split(",") if k != "study.run"]
+    monkeypatch.setenv("UCT_AGENT_DATA_KINDS", ",".join(kinds))
+    text = _prompt(ROUTED + STUDY)
+    assert "STUDY DATASETS" not in text and guide.RULE not in text
 
 
 def test_the_guide_is_value_free(live_env):

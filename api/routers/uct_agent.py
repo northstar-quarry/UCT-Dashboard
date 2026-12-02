@@ -723,17 +723,20 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
     # match what the member saw). Every other failure is shown to the member and stored.
     shown = body.repair is None
     try:
-        out = agent.run_turn(message=body.message, context=turn_context, history=history,
-                             capabilities=body.capabilities,
-                             pending=body.pending, recent_outcome=body.recentOutcome,
-                             manifest_version=body.manifestVersion, routing=body.routing,
-                             conversation_title=nameable, on_event=on_event,
-                             meter=budget.Meter(user_id=uid, request_id=None if v2 else request_id,
-                                                turn_request_id=request_id, heartbeat=lambda: limits.renew(uid), clock=clock),
-                             reroute=body.reroute,
-                             interpreter=body.interpreter, repair=body.repair, reference=body.reference,
-                             headline=headline, answer_only=answer_only, v2=v2,
-                             **({"items": True} if _ledger_items(user, body.ledger) else {}))
+        # the planner guides (Kind.guide, e.g. study.run's) are for THIS caller only: each guide applies its kind's own
+        # per-user gate to this user (2026-12-02 review: never on the client's capability list alone)
+        with agent.guide_caller({"user_id": uid, "role": user.get("role")}):
+            out = agent.run_turn(message=body.message, context=turn_context, history=history,
+                                 capabilities=body.capabilities,
+                                 pending=body.pending, recent_outcome=body.recentOutcome,
+                                 manifest_version=body.manifestVersion, routing=body.routing,
+                                 conversation_title=nameable, on_event=on_event,
+                                 meter=budget.Meter(user_id=uid, request_id=None if v2 else request_id,
+                                                    turn_request_id=request_id, heartbeat=lambda: limits.renew(uid), clock=clock),
+                                 reroute=body.reroute,
+                                 interpreter=body.interpreter, repair=body.repair, reference=body.reference,
+                                 headline=headline, answer_only=answer_only, v2=v2,
+                                 **({"items": True} if _ledger_items(user, body.ledger) else {}))
     except budget.BudgetRefused as e:
         # refused BEFORE a paid call: nothing was sent, nothing changed; the day's count is given back
         _give_back(uid)

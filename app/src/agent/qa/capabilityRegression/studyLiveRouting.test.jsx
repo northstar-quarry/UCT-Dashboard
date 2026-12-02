@@ -40,7 +40,9 @@ const SIX = [
   ['fundamentals.quarterly', 'Company results by fiscal quarter (statements and SEC filings)'],
   ['price.daily', 'Daily prices and technicals per symbol (completed sessions)'],
 ]
-const DESCRIBE = { datasets: SIX.map(([id, title]) => ({ id, grain: 'series', title, available: true })) }
+// + one LISTED dataset whose gate is closed (describe says available: false): never in the member's list
+const DESCRIBE = { datasets: [...SIX.map(([id, title]) => ({ id, grain: 'series', title, available: true })),
+  { id: 'econ.series', grain: 'series', title: 'Economic series (gate closed)', available: false }] }
 const A = 'What data can you study?'
 const B = 'How has breadth behaved in the 20 sessions after the S&P 500 fell 3% in a day, since 2015?'
 const BREADTH_STUDY = 'How does SPY do after breadth thrusts?'

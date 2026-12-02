@@ -168,9 +168,14 @@ def run_precheck(params) -> "str | None":
     return plan.check(params)
 
 
-def _guide() -> list:
+def _guide(caller: dict) -> list:
     """study.run's planner guide (study/guide.py): the armed datasets through the door, the operators, the plan format and
-    worked plans; value-free. The gateway hands it to turn._catalog_lines while study.run is activated."""
+    worked plans; value-free. The gateway hands it to turn._catalog_lines while study.run is activated, and ONLY for a
+    caller this kind admits: the SAME per-user gate study.run's handler applies (study_allowed: UCT_AGENT_STUDY=1, role
+    exactly admin, the exact UCT_AGENT_STUDY_USERS allowlist). [] for anyone else, whatever their request lists."""
+    c = caller if isinstance(caller, dict) else {}
+    if not study_allowed(c.get("user_id"), c.get("role")):
+        return []
     from api.services.uct_agent.study import guide
     return guide.guide_lines()
 
