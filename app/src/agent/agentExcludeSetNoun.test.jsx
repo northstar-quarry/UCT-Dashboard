@@ -254,3 +254,27 @@ describe('the board at each op — a change read through the executor env (copyL
     }, 60000)
   })
 })
+
+// ── the board at each op, a SIZE change through a BOARD op (AUDIT-2 second review: mutants N1 / N3 / N4) — TWO charts, SPY the bigger
+// one at first; "make NVDA the big one, then switch every chart except the big one to bars": step 1 (widget.resize, a board op naming
+// NVDA's widget) makes NVDA the big one — the gate cannot read a geometry change, so NVDA is POSSIBLY excluded (fail closed) and bars
+// never reaches it. Apply and propose, every Apply pressed.
+describe('the board at each op — a size change through a board op (resize), two charts', () => {
+  for (const mode of MODES) describe(`[ledger ${mode}]`, () => {
+    beforeEach(() => { _resetLedger(); _setLedgerTestMode(mode); p = setupPanel() })
+    afterEach(() => { vi.restoreAllMocks(); cleanup(); _setLedgerTestMode(null) })
+    it.each([['to bars', 'bars'], ['on a log scale', 'log']])('NVDA (small) + SPY (big): "make NVDA the big one, then put every chart except the big one %s" → never written to NVDA', async (tail, k) => {
+      for (const disp of ['apply', 'propose']) {
+        cleanup(); _resetLedger(); _setLedgerTestMode(mode); p = setupPanel()
+        const widgets = [['NVDA', 0, 8], ['SPY', 8, 16]].map(([, x, w], i) => ({ id: `w${i}`, x, y: 0, w, h: 20, type: 'chart', color: 'N', opts: { tf: 'D', settings: bareSettings() } }))
+        const m = p.mount(widgets, { 'N:w0': 'NVDA', 'N:w1': 'SPY' })
+        const text = `make NVDA the big one, then put every chart except the big one ${tail}`
+        await say(m, text, { disp, ops: (b) => [{ action: 'widget.resize', target: 'board', args: { widget: 'w0', edge: 'bottom', by: 20 } }, OP[k](b, 'NVDA')] })
+        const why = `[${disp}] ${transcript()}`
+        expect(written[k](m.board, 'w0'), why).toBe(false)
+        await pressApplies()
+        expect(written[k](m.board, 'w0'), why).toBe(false)
+      }
+    }, 60000)
+  })
+})
