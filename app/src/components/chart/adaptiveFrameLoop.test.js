@@ -201,7 +201,18 @@ describe('StockChart uses the adaptive loop for its chrome placement', () => {
     expect(effect).toContain('loop.start({ inFrame: true })')
     // the safety net: an effect run inside an animation frame (a flushSync from a frame callback) asks for the NEXT
     // frame; the observer's first delivery comes after this frame's layout and before its paint, and runs it there
-    expect(effect).toMatch(/new ResizeObserver\(\(\) => \{ readBox\(\); boxLive = true; if \(!loop\.runPendingStart\(\)\) wake\(\) \}\)/)
+    // (2026-12-02, 6c33973dba: the observer also measures the legend and the study stack, and a resize of only those
+    // nudges one pass) its delivery still reads the box first, runs a pending first pass BEFORE anything else wakes, and a
+    // resize of the container itself wakes the loop
+    const obs = effect.slice(effect.indexOf('new ResizeObserver('), effect.indexOf('ro.observe(container)'))
+    expect(obs.length).toBeGreaterThan(0)
+    expect(obs).toMatch(/^new ResizeObserver\(\(entries\) => \{\s*readBox\(\); boxLive = true/)
+    const pending = obs.indexOf('if (loop.runPendingStart()) return')
+    expect(pending).toBeGreaterThan(0)
+    expect(obs.indexOf('wake()')).toBeGreaterThan(pending)
+    expect(obs.indexOf('loop.nudge()')).toBeGreaterThan(pending)
+    expect(obs).toMatch(/e\?\.target === container/)
+    expect(obs).toMatch(/if \(own\) wake\(\); else loop\.nudge\(\)/)
   })
 
   // ⚡ (2026-12-01, live open 46709388220: ~53k of ~54k product layout reads in 10 min on an idle 9-chart board were this
