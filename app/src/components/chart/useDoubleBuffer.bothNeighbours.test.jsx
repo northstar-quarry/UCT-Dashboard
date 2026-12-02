@@ -32,7 +32,7 @@ const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests, planRetarget } = a
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
-const { __resetTfHabitForTests } = await import('./tfHabit')
+const { __resetTfHabitForTests, noteTfPress } = await import('./tfHabit')
 
 const ROWS = ['AAA', 'BBB', 'CCC', 'DDD', 'EEE']
 const keyOf = (sym, tf) => chartKeyFor({ sym, resolvedTf: tf, showExtended: false, replayCutoff: null, hasOverride: false })
@@ -49,19 +49,21 @@ const slow = new Set()
 const eager = new Set()
 // ⛔ as StockChart / ChartPane do: a ref written WHILE RENDERING from the symbol prop (it survives a render React discards)
 const renderSym = []
-function Layer({ sym, i }) {
+// `eagerTf`: the timeframe that chart REPORTS (a chart reports its resolved timeframe, which can differ from its code)
+const eagerTf = new Map()
+function Layer({ sym, tf, i }) {
   const liveSymRef = React.useRef(null)
   liveSymRef.current = sym
   renderSym[i] = liveSymRef
-  if (sym && slow.has(sym)) throw never
-  React.useLayoutEffect(() => { if (sym && eager.has(sym) && last) last.reporters[i]({ sym, tf: last.tfs[i] ?? 'D', ext: false, bars: bars.get(keyOf(sym, 'D')), cutoff: null }) }, [sym, i])
+  if (sym && (slow.has(sym) || slow.has(`${sym}@${tf}`))) throw never
+  React.useLayoutEffect(() => { if (sym && eager.has(sym) && last) last.reporters[i]({ sym, tf: eagerTf.get(sym) ?? last.tfs[i] ?? 'D', ext: false, bars: bars.get(keyOf(sym, 'D')), cutoff: null }) }, [sym, i])
   return null
 }
 const SCOPE = {}, MEMBER = {}
 function Widget({ layers = 4, ...props }) {
   const v = useDoubleBuffer({ eligible: true, tf: 'D', tfBar: ['60', 'D', 'W'], layers, settings, cutoff: null, scope: SCOPE, member: MEMBER, parentVis: null, panes: () => panes, layerEls: () => [], ...props })
   React.useLayoutEffect(() => { last = v })
-  return <Suspense fallback={null}>{v.syms.map((s, i) => <Layer key={i} i={i} sym={s} />)}</Suspense>
+  return <Suspense fallback={null}>{v.syms.map((s, i) => <Layer key={i} i={i} sym={s} tf={v.tfs[i]} />)}</Suspense>
 }
 const reportOne = (i) => act(() => { const s = last.syms[i], tf = last.tfs[i]; last.reporters[i]({ sym: s, tf, ext: false, bars: bars.get(keyOf(s, tf)), cutoff: null }) })
 const flush = () => act(() => { for (const f of frames.splice(0)) f() })
@@ -76,7 +78,7 @@ const held = () => last.syms.map((s, i) => (i === last.front ? null : s ? `${s}@
 const stats = () => db.doubleBufferStats()
 
 beforeEach(() => {
-  frames.length = 0; last = null; slow.clear(); eager.clear(); renderSym.length = 0
+  frames.length = 0; last = null; slow.clear(); eager.clear(); eagerTf.clear(); renderSym.length = 0
   __setDoubleBufferBarsSourceForTests((k) => bars.get(k) ?? null)
   panes = [0, 1, 2, 3].map(() => { const p = { m: meta(), focus: () => {} }; p.getDateMeta = () => p.m; p.viewDo = () => {}; return p })
   nf.__setNeighborFramesForTests(true); nf.__resetScanForTests()
@@ -272,6 +274,44 @@ describe('useDoubleBuffer: both neighbours', () => {
     expect(last.syms[hid]).toBe('DDD')                       // committed, and its chart reported DDD in that commit
     h.rerender(<Widget sym="DDD" layers={2} />)
     expect(stats().why).toEqual({ flip: 1 })
+  })
+
+  it('EA1 (Edge A) the new SYMBOL reported at another timeframe than its code is still taken: the flip rule answers for the timeframe', () => {
+    const h = start(2)
+    settle()
+    eager.add('DDD'); eagerTf.set('DDD', 'M')                // its chart resolves another timeframe than the code 'D'
+    act(() => { nf.publishScanNeighbors('BBB', ['DDD'], []) })
+    flush()
+    h.rerender(<Widget sym="DDD" layers={2} />)
+    expect(stats().why).toEqual({ tf: 1 })                   // taken (never 'shadow-unreported': the layer is not left dead)
+  })
+
+  it('EA2 the SAME symbol re-targeted to another timeframe: a late pass at the OLD timeframe is dropped', () => {
+    nf.__resetScanForTests()
+    const h = render(<Widget sym="BBB" layers={2} />)        // no list: the hidden layer holds a habitual timeframe of BBB
+    settle()
+    const hid = last.syms.findIndex((x, i) => i !== last.front && x === 'BBB')
+    expect(hid).toBeGreaterThanOrEqual(0)
+    const oldTf = last.tfs[hid]
+    const newTf = oldTf === 'W' ? '60' : 'W'
+    for (let k = 0; k < 6; k++) noteTfPress('D', newTf)      // the habit moves: the layer is re-targeted to the other one
+    slow.add(`BBB@${newTf}`)
+    act(() => { nf.publishScanNeighbors('BBB', [], []) })
+    flush()
+    expect(last.tfs[hid], 'NON-VACUITY: issued, not committed').toBe(oldTf)
+    reportOne(hid)                                           // the old chart's late pass: BBB at the old timeframe
+    h.rerender(<Widget sym="BBB" tf={oldTf} layers={2} />)   // the timeframe press
+    expect(stats().flips).toBe(0)
+  })
+
+  it('EA2b CONTROL: without the pending re-target the same timeframe press flips', () => {
+    nf.__resetScanForTests()
+    const h = render(<Widget sym="BBB" layers={2} />)
+    settle()
+    const hid = last.syms.findIndex((x, i) => i !== last.front && x === 'BBB')
+    const oldTf = last.tfs[hid]
+    h.rerender(<Widget sym="BBB" tf={oldTf} layers={2} />)
+    expect(stats().flips).toBe(1)
   })
 
   it('F3 planRetarget: among equal free layers the one that was the front is taken LAST', () => {
