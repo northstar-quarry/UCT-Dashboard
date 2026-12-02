@@ -51,6 +51,11 @@ const TABLE = [
   ['holdsBars', 'plain'],                 // a synchronous reader's first look
   ['prepareForDisplay', 'urgent'],        // the switch's intraday prepare (raced HYDRATE_WAIT_MS)
   ['_joinDeepDate', 'plain'],             // the neighbour rows' and the hovered row's deep history
+  // (2026-12-02) deviceWarm has TWO lanes since #3723 (c956ec84b1, review A): `background` (the typed text's second and
+  // third completions: nothing paints on them, plain and never held) and the key press (URGENT, unchanged). #3721 wrote
+  // this table against the single URGENT call; after both merged the one call read `_hydrate(key, lane)` and L1 saw
+  // 'plain'. No urgency was lost: the key press still hydrates URGENT; the call is now two literal calls, one per lane.
+  ['deviceWarm', 'plain'],                // background: the typed text's later completions (ChartPane deviceWarmBackground)
   ['deviceWarm', 'urgent'],               // the key press's own device read
   ['prepareDailyForDisplay', 'urgent'],   // the switch's daily prepare (raced HYDRATE_WAIT_MS)
   ['_warmFromEdge', 'warm'],              // WARM unless `own` (L2, L4): the list's rows around the selection, never the shown symbol's own

@@ -1487,7 +1487,14 @@ export function createPrefetch(o = {}) {
     if (!key || !deviceServesTf(parseKey(key)?.cacheTf)) return Promise.resolve(false)
     const st = S()
     const lane = background ? undefined : URGENT
-    try { if (!st.peek(key)) _hydrate(key, lane) } catch { /* a store with no registry: the read below still leaves */ }
+    // (two literal calls, not `_hydrate(key, lane)`: prefetch.hydrateLanes.test.js L1 classifies each call site by its
+    // arguments, so each lane is pinned: the key press's URGENT, the typed text's later completions plain, never held)
+    try {
+      if (!st.peek(key)) {
+        if (background) _hydrate(key)
+        else _hydrate(key, URGENT)
+      }
+    } catch { /* a store with no registry: the read below still leaves */ }
     try { return Promise.resolve(st.persist?.refreshDevice?.(key, lane)).catch(() => false) } catch { return Promise.resolve(false) }
   }
 
