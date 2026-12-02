@@ -509,6 +509,104 @@
           },
           "disclosure": "the max pain strike of the nearest monthly expiration in UCT's positioning read; the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
         },
+        "UCT_GEX_CALL_WALL_RECORDED": {
+          "code": "KC",
+          "unit": "price",
+          "periods": {
+            "D": "call_wall"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "UCT's GEX call wall (the strike of the largest call gamma within 15 percent of the price); as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_GEX_PUT_WALL_RECORDED": {
+          "code": "KP",
+          "unit": "price",
+          "periods": {
+            "D": "put_wall"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "UCT's GEX put wall (the strike of the largest put gamma within 15 percent of the price); as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_GEX_ZERO_GAMMA_RECORDED": {
+          "code": "KZ",
+          "unit": "price",
+          "periods": {
+            "D": "zero_gamma"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "UCT's GEX zero gamma level; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_DARK_POOL_LEVEL_RECORDED": {
+          "code": "KD",
+          "unit": "price",
+          "periods": {
+            "D": "dark_pool_level"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "the price of UCT's strongest dark-pool zone (confirmed off-exchange prints of the last 20 sessions, by notional); as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_DARK_POOL_ZONE_LOW_RECORDED": {
+          "code": "KL",
+          "unit": "price",
+          "periods": {
+            "D": "dark_pool_zone_low"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "the low edge of UCT's strongest dark-pool zone; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_DARK_POOL_ZONE_HIGH_RECORDED": {
+          "code": "KH",
+          "unit": "price",
+          "periods": {
+            "D": "dark_pool_zone_high"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "the high edge of UCT's strongest dark-pool zone; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_MAX_PAIN_RECORDED": {
+          "code": "KM",
+          "unit": "price",
+          "periods": {
+            "D": "max_pain"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "the max pain strike of the nearest monthly expiration in UCT's positioning read; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
         "UCT_NEXT_EARNINGS_DAYS": {
           "code": "NE",
           "unit": "days",
@@ -1017,8 +1115,8 @@
         "UCT_LEVEL_HISTORY": {
           "code": "LH",
           "formulaOnly": true,
-          "why": "GEX walls, dark-pool zones and positioning levels are served as the current level only: UCT keeps no record of where each level stood on past sessions, so their past values cannot be read",
-          "unblock": "a daily record of each level kept from now on (none is kept yet)",
+          "why": "GEX walls, dark-pool zones and positioning levels are served as the current level only, and UCT began recording where each level stood after each session's close only from the first recorded session on: a level's value on a session before that record began was never kept, so it cannot be read",
+          "unblock": "nothing for the sessions since the record began: read the recorded level (UCT_GEX_CALL_WALL_RECORDED, UCT_GEX_PUT_WALL_RECORDED, UCT_GEX_ZERO_GAMMA_RECORDED, UCT_DARK_POOL_LEVEL_RECORDED, UCT_DARK_POOL_ZONE_LOW_RECORDED, UCT_DARK_POOL_ZONE_HIGH_RECORDED, UCT_MAX_PAIN_RECORDED); the sessions before it stay unreadable",
           "asked": [
             "gex history",
             "past walls",
