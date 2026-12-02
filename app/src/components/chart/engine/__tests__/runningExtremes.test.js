@@ -15,7 +15,7 @@
 //   * the containment: tagged so a pane discloses the bar count and every comparing consumer refuses them.
 import { describe, it, expect } from 'vitest'
 import { parseFormula, TABLE, requirementNotesOf, hostAdmissible } from '../ast/parse.js'
-import { interpret, maxLookback } from '../ast/interpret.js'
+import { interpret, maxLookback, FN } from '../ast/interpret.js'
 import { checkBudget } from '../ast/budget.js'
 import { ANCHOR_RESET_CALLS } from '../ast/barIndexShift.js'
 
@@ -95,11 +95,16 @@ describe('cumSince: the running total since the last bar a condition was true', 
   })
 
   it('warm-up is honest: blank until the condition has fired', () => {
-    const got = run('cumSince(close, close > 112)')
     const first = BARS.findIndex((b) => b.c > 112)
     expect(first).toBeGreaterThan(0)
-    for (let i = 0; i < first; i++) expect(Number.isNaN(got[i]), `bar ${i}`).toBe(true)
-    expect(got[first]).toBe(BARS[first].c)
+    // off the listing the anchored-sum withholding blanks the bars before the first anchor; FROM the listing (no
+    // withholding) and in the kernel itself the total must be blank there too: a total from no anchor is not known
+    const kernel = Array.from(FN.cumSince(Float64Array.from(BARS.map((b) => b.c)), Float64Array.from(BARS.map((b) => (b.c > 112 ? 1 : 0)))))
+    const fromListing = Array.from(interpret(P('cumSince(close, close > 112)'), BARS, {}, undefined, undefined, { tf: 'D', historyFromListing: true }))
+    for (const got of [run('cumSince(close, close > 112)'), fromListing, kernel]) {
+      for (let i = 0; i < first; i++) expect(Number.isNaN(got[i]), `bar ${i}`).toBe(true)
+      expect(got[first]).toBe(BARS[first].c)
+    }
   })
 
   it('NO LOOK-AHEAD: bar by bar on its own history equals the whole series', () => {

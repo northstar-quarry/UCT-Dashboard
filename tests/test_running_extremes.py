@@ -76,6 +76,9 @@ def test_cumsince_restarts_on_each_anchor_and_is_blank_before_the_first():
     first = next(i for i, b in enumerate(BARS) if b["c"] > 108)
     assert first > 0 and all(math.isnan(x) for x in got[:first])
     assert got[first] == BARS[first]["c"]
+    # the kernel itself (no withholding mask over it): a total from no anchor is not known, never a sum from bar 0
+    kernel = ast_interpret._cum_since_col([b["c"] for b in BARS], [1.0 if b["c"] > 108 else 0.0 for b in BARS])
+    assert all(math.isnan(x) for x in kernel[:first]) and kernel[first] == BARS[first]["c"]
     cond = run(NEW_HIGH)
     total, want = float("nan"), []
     for i, b in enumerate(BARS):
