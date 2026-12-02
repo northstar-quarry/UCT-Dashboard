@@ -84,9 +84,16 @@ def test_every_clash_of_initials_that_touches_the_library_is_decided(conv):
         "ab": "not letters anyone writes for ATR Bands or Acceleration Bands, and AB is not an admitted acronym",
         "ao": "nobody writes AO for the Accelerator Oscillator (its own abbreviation is AC), and AO is not an admitted acronym",
         "cc": "not letters anyone writes for the Coppock Curve or the Cyber Cycle",
+        # (2026-12-01 re-sweep, S086: Intraday Intensity % joined the per-bar Intraday Intensity Index)
+        "iii": "not an admitted acronym; the per-bar index and Bollinger's 21-bar percent are asked for by name",
         "pp": "not an admitted acronym; Pocket Pivot is asked for by its full name and pivot points is a description",
         "smi": "not an admitted acronym for either; both names are looked up in full",
         "ts": "not letters anyone writes for TD Sequential or the TTM Squeeze",
+        # (lane L1, 2026-12-01)
+        "rvi": "not an admitted acronym; the Relative Vigor Index is RVGI and the Relative Volatility Index is asked for by name",
+        "ss": "not letters anyone writes for the SafeZone Stop or the Super Smoother",
+        "fpp": "not letters anyone writes for floor or Fibonacci pivot points; both are asked for by name",
+        "hp": "not letters anyone writes for the Hikkake Pattern",
     }
     asked_about = {q["acronym"] for q in acronym_questions(conv).values()}
     assert clashes == (asked_about - {"ad"}) | set(not_asked), sorted(clashes)

@@ -84,6 +84,7 @@ vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ sess
 import ChartPane from './ChartPane'
 import { act } from '@testing-library/react'
 import { BoardVisibilityContext, createBoardVisibility } from '../boardVisibility'
+import { owedFitsPending } from './useRowLadder'
 
 // count layout reads of the two properties the fit checks use
 const READS = { n: 0, on: false }
@@ -143,7 +144,8 @@ test('(red first) a hidden layer pane: a switch reads no layout in the commit or
       frames.splice(0).forEach((cb) => cb(0))
     })
     expect(switched, 'a hidden pane read layout for its header in a commit or a frame').toBe(0)
-    expect(idles.length, 'NON-VACUITY: the fit is owed to idle time').toBeGreaterThan(0)
+    // (2026-12-01) owed to the post-paint batch (useRowLadder OWED_FIT_QUIET_MS), no longer to an idle callback
+    expect(owedFitsPending(), 'NON-VACUITY: the fit is owed').toBeGreaterThan(0)
     // the show: the owed fit runs before the paint
     READS.n = 0; READS.on = true
     await act(async () => { vis.set('visible'); await Promise.resolve() })

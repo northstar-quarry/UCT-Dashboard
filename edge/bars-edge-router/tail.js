@@ -95,7 +95,7 @@ const PARAM_VALUE_RE = /^[A-Za-z0-9._:-]{0,40}$/;
 // ...and the copy's own markers, so an origin answer can never carry (spoof) them past the gateway's checks.
 const DROP_HEADERS = ["set-cookie", "cache-control", "pragma", "content-length", "content-encoding",
   "transfer-encoding", "connection", "x-railway-request-id", "x-railway-edge", "x-hikari-trace", "vary",
-  "x-tail-pass", "x-tail-filled", "x-tail-ttl", "x-tail-tier-failed", "x-tail-age-ms"];
+  "x-tail-pass", "x-tail-filled", "x-tail-ttl", "x-tail-tier-failed", "x-tail-age-ms", "x-tail-tier-ms"];
 
 /** The copy's TTL and canonical path for a request, or null when the request is not cacheable. */
 export function tailCachePlan(url, method = "GET", { internal = false } = {}) {
@@ -161,6 +161,7 @@ export async function serveTail(request, env, { fetchImpl = fetch, now = () => D
   if (!plan) return pass(404, { "content-type": "application/json" }, '{"error":"not_cacheable"}');
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
+  const tierT0 = now();
   let r;
   try {
     r = await fetchImpl(BARS_TIER_ORIGIN + plan.path, {
@@ -191,6 +192,9 @@ export async function serveTail(request, env, { fetchImpl = fetch, now = () => D
     : `public, max-age=${plan.ttl}`);
   h.set("x-tail-filled", String(now()));
   h.set("x-tail-ttl", String(plan.ttl));
+  // ⭐ (2026-12-01) how long THIS fill's tier read took, kept with the copy: with the gateway's own `x-tail-entry-ms`
+  // it says whether a slow fill was the tier or the hop to where the copy is filled.
+  h.set("x-tail-tier-ms", String(Math.max(0, now() - tierT0)));
   return new Response(text, { status: 200, headers: h });
 }
 
@@ -199,24 +203,27 @@ export async function serveTail(request, env, { fetchImpl = fetch, now = () => D
  * old path. `entitled` must already be proven; `breakerOpen` skips the copy while the tier is failing.
  */
 export async function readTail(url, { env, ctx, entitled, breakerOpen = false, now = () => Date.now(),
-                                       cache = defaultCache() } = {}) {
+                                       cache = defaultCache(), fetchImpl = (u, o) => fetch(u, o) } = {}) {
   if (entitled !== true || breakerOpen) return null;
   if (env && env.TAIL_CACHE === "0") return null;
+  const local = !!(env && env.TAIL_LOCAL === "1" && cache);
   const entry = ctx && ctx.exports && ctx.exports[TAIL_ENTRY];
-  if (!entry || typeof entry.fetch !== "function") return null;
+  if (!local && (!entry || typeof entry.fetch !== "function")) return null;
   const plan = tailCachePlan(url, "GET");
   if (!plan) return null;
-  if (env && env.TAIL_SPLIT === "1" && splitEligible(url)) {
+  if (!local && env && env.TAIL_SPLIT === "1" && splitEligible(url)) {
     const out = await readSplit(url, plan, { entry, ctx, now, cache });
     if (out !== undefined) return out;      // undefined: the split could not answer; the whole-answer copy below does
   }
   const t0 = now();
   let r;
   try {
-    r = await entry.fetch(new Request(TAIL_ORIGIN + plan.path));
+    r = local ? await localCopy(plan, { env, ctx, now, cache, fetchImpl })
+              : await entry.fetch(new Request(TAIL_ORIGIN + plan.path));
   } catch (_e) {
     return null;
   }
+  const entryMs = Math.max(0, now() - t0);
   const drop = async (out = null) => { try { await r.body?.cancel(); } catch (_e) { /* nothing to release */ } return out; };
   if (r.headers.get("x-tail-tier-failed") === "1") return drop(TIER_FAILED);
   const passed = r.headers.get("x-tail-pass") === "1";
@@ -233,10 +240,52 @@ export async function readTail(url, { env, ctx, entitled, breakerOpen = false, n
   if (passed) {
     h.set("x-bars-edge", "tier");
   } else {
-    h.set("x-bars-edge", filled < t0 ? "tail-cache" : "tail-fill");
+    const edge = filled < t0 ? "tail-cache" : "tail-fill";
+    h.set("x-bars-edge", edge);
     h.set("x-tail-age-ms", String(Math.max(0, t0 - filled)));
+    // ⭐ (2026-12-01) the shared copy's answer time here, and (a fill) the tier's part of it, also as Server-Timing
+    h.set("x-tail-entry-ms", String(entryMs));
+    const tierMs = edge === "tail-fill" ? r.headers.get("x-tail-tier-ms") : null;
+    const st = `edge-tail;desc="${edge}";dur=${entryMs}` + (tierMs != null ? `, edge-tier;dur=${tierMs}` : "");
+    h.set("server-timing", h.get("server-timing") ? `${st}, ${h.get("server-timing")}` : st);
   }
   return new Response(r.body, { status: r.status, headers: h });
+}
+
+
+// ── TAIL_LOCAL (2026-12-01): the whole-answer copy kept in THIS data center, filled from HERE ─────────────────────
+// The rig pass of 2026-12-01 (#3607's headers, 66 fresh-key reads through the tiered `BarsTail` entrypoint): the fill's
+// own tier read (edge-tier) p50 37 ms but ~170-190 ms on AAPL/NVDA/MSFT/TSLA/AMZN/BMI/TTEK while bars-api's own
+// Server-Timing for those keys is 3-10 ms, so the Worker filling a tiered miss runs far from bars-api for some keys
+// (Workers Cache: "the upper tier is chosen by Cloudflare to aggregate cache fills"; it cannot be turned off or placed).
+// Plus the tiered hop (p50 41 / p90 81 ms) and one 2.5 s stall inside the cache layer (BCPC 15: edge-tail 2,563 ms
+// around a 49 ms tier read). With `env.TAIL_LOCAL === "1"` the gateway keeps the copy in this data center's Cache API
+// (internal host, never a zone key) and fills it itself through `serveTail`: the same rules (only a complete current
+// tier answer is kept; a tier failure is TIER_FAILED; never older than the TTL, checked by readTail as before).
+// The cost: one tier read per key per max-age PER DATA CENTER (no cross-data-center sharing, no request collapsing),
+// against ~3-10 ms of bars-api work per read. Off unless set; `TAIL_LOCAL=0` (or unset) is the tiered copy as before.
+export const LOCAL_KEY_PATH = "/api/bars/__edge_local__";
+
+async function localCopy(plan, { env, ctx, now, cache, fetchImpl }) {
+  const key = `${TAIL_ORIGIN}${LOCAL_KEY_PATH}${plan.path}`;
+  try {
+    const hit = await cache.match(key);
+    if (hit) {
+      const filled = Number(hit.headers.get("x-tail-filled"));
+      if (Number.isFinite(filled) && now() - filled <= plan.ttl * 1000) return hit;
+      try { await hit.body?.cancel(); } catch (_e) { /* nothing to release */ }
+    }
+  } catch (_e) { /* a cache that fails is a miss */ }
+  const r = await serveTail(new Request(TAIL_ORIGIN + plan.path), env, { fetchImpl, now });
+  if (r.status === 200 && r.headers.get("x-tail-filled")) {      // serveTail stamps only a copy it judged keepable
+    const keep = r.clone();
+    const h = new Headers(keep.headers);
+    h.set("cache-control", `public, max-age=${Math.max(1, plan.ttl - plan.swr)}`);   // the Cache API ignores SWR
+    const put = Promise.resolve().then(() => cache.put(key, new Response(keep.body, { status: 200, headers: h })))
+      .catch(() => {});
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(put); else await put;
+  }
+  return r;
 }
 
 

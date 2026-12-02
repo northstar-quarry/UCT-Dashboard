@@ -20,7 +20,7 @@
  * text, OLED → black canvas + light text).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useWorkspace } from '../WorkspaceContext'
+import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import usePreferences from '../../../hooks/usePreferences'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import useMobileSWR from '../../../hooks/useMobileSWR'
@@ -50,12 +50,16 @@ function fmtStrike(s) {
   return Number.isInteger(v) ? String(v) : v.toFixed(2)
 }
 // Display a print time from either an epoch (alerts) or an ET clock string (CSV).
+// ⚡ (2026-12-01, scoreboard 46714318726: this line was ~70 ms of a re-render of the tape) ONE formatter, made once:
+// `toLocaleTimeString` builds an Intl formatter on every call (60 rows a render). Same output (the same locale and options).
+let _timeFmt = null
 function fmtTime(t) {
   if (t == null || t === '') return ''
   if (typeof t === 'number') {
     const d = new Date(t < 1e12 ? t * 1000 : t)
     if (Number.isNaN(d.getTime())) return ''
-    return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    if (!_timeFmt) _timeFmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+    return _timeFmt.format(d)
   }
   const m = String(t).match(/^(\d{1,2}:\d{2})(?::\d{2})?\s*([AaPp][Mm])?/)
   return m ? `${m[1]}${m[2] ? ' ' + m[2].toUpperCase() : ''}` : String(t)
@@ -137,7 +141,10 @@ const MIN_PREM_OPTS = [
 export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
   // One-directional link on click (→ chart follows). For per-symbol SCOPE we also
   // READ the linked color group's symbol so the tape follows the chart.
-  const { groupSyms, setGroupSym } = useWorkspace() || {}
+  const { setGroupSym } = useWorkspace() || {}
+  // (2026-12-01, the owner's board) the group's symbol AFTER the charts paint (WorkspaceContext.useLinkedSym): this widget
+  // re-renders and refetches behind the charts' frame, never inside the press's task
+  const linkedSym = useLinkedSym(color)
   const goToSym = useCallback((sym) => {
     if (sym && setGroupSym) setGroupSym(color, sym.toUpperCase())
   }, [setGroupSym, color])
@@ -185,7 +192,7 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
   }, [settings])
 
   // ── which symbol does per-symbol scope follow? ──
-  const symForScope = scope === 'symbol' ? String(groupSyms?.[color] || '').toUpperCase() : ''
+  const symForScope = scope === 'symbol' ? String(linkedSym || '').toUpperCase() : ''
 
   // ── data source keyed by (scope, symbol, lead) ──
   const swrKey = useMemo(() => {

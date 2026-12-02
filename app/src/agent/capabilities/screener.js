@@ -901,8 +901,22 @@ const carried = (wire, text) => {
 }
 
 /** The model's screen args → the Screener's wire spec (with "refine" building on the last screen). */
-function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, within = null, logic: logicArg = null, rank: rankArg = null }, { lenient = false, host = null } = {}) {
+function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, within = null, logic: logicArg = null, rank: rankArg = null, base = null }, { lenient = false, host = null } = {}) {
   if ((filters || []).length > MAX_FILTERS) return { error: `that's more than ${MAX_FILTERS} conditions at once` }
+  // P4 SCAN-E2E: `base` = one of the member's saved (or UCT's starter) screens to START FROM. This request's conditions,
+  // order and rank compose onto ITS stored spec by the same SC-2 §3 rules as a refinement of the last screen (scanRefine
+  // composeRefine), so "run my Momentum scan, sorted by 3-month change, without earnings this week" is ONE screen that a
+  // later op in the same plan can use ({from}). The saved screen itself is never changed.
+  let baseScreen = null
+  if (base != null && String(base).trim() !== '') {
+    if (!cache.saved) return { error: "your saved screens haven't loaded yet, so I didn't run it" }
+    const { s, why } = resolveSavedOrSay(cache.saved, base)
+    if (!s) return { error: why || "I couldn't find that saved screen" }
+    const own = { filters: s.spec?.filters || [], post: [], sort: s.spec?.sort || null, ...(s.spec?.rank ? { rank: s.spec.rank } : {}), ...(s.spec?.logic ? { logic: s.spec.logic } : {}) }
+    const hidden = hiddenRefusal(own)                     // SC-1 §2d: a rated saved screen is refused by its own name, never stripped
+    if (hidden) return { error: `your screen “${s.name}” can't run here: ${hidden}` }
+    baseScreen = { s, spec: own }
+  }
   const read = readLogic(logicArg)
   if (read.error) return { error: read.error }
   const rankRead = readLogic(rankArg)
@@ -943,7 +957,8 @@ function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, wi
   }
   // A follow-up's shape, over the conditions of every kind: flat, a tree's leaves, a rank
   const said = saidThisTurn()
-  const standing = said && lastIsCurrent()
+  // (a screen built on a saved one is neither a refinement of the last screen nor a carried copy of it)
+  const standing = said && lastIsCurrent() && !baseScreen
   const shape = standing && mode === 'refine' ? followUpShape(said, (filters || []).length + (read.tree ? leavesOfArgs({ logic: logicArg }).length : 0) + (rk.rank ? 1 : 0)) : null
   const fresh = shape === 'new'
   if (fresh) notes.push("That's a new screen, so nothing from your last one carried over")
@@ -958,7 +973,16 @@ function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, wi
     if (!sf || sf.provider || sf.type === 'list') return { error: `the Screener has no field “${sortField}” to sort by` }
     sort = { key: sortField, dir: sortDir === 'asc' ? 'asc' : 'desc' }
   }
-  if (mode === 'refine' && !fresh) {
+  if (baseScreen) {
+    const c = composeRefine(baseScreen.spec, { wire: wire.filter(f => f.key !== 'list'), post: postF, sort, logic, rank })
+    if (c.error) return { error: c.error.replace(/\.$/, '') }
+    const listF = wire.find(f => f.key === 'list')
+    wire = listF ? [...c.spec.filters.filter(f => f.key !== 'list'), listF] : c.spec.filters
+    postF = c.spec.post
+    sort = c.spec.sort
+    logic = c.spec.logic
+    rank = c.spec.rank
+  } else if (mode === 'refine' && !fresh) {
     // SC-2 §3 (W1-C C-01): a follow-up is a DELTA on the last screen — add / narrow replace by key, a sector or
     // industry replaces the universe slot, a sort replaces only the sort — and a hidden UCT field is refused with
     // the F-16 sentence + one public alternative (scanRefine.js). No last screen: ask, never guess.
@@ -978,7 +1002,7 @@ function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, wi
   if (logic && cache.meta?.logic === false) return { error: LOGIC_OFF }
   const spec = settleClock({ filters: wire, post: postF, sort: sort || null, ...(logic ? { logic } : {}), ...(rank ? { rank } : {}) })
   const clash = clockClash(spec)
-  return clash ? { error: clash } : { spec, notes }
+  return clash ? { error: clash } : { spec, notes, ...(baseScreen ? { name: baseScreen.s.name } : {}) }
 }
 
 const specWords = (spec) => specParts(spec).join(' · ') || 'no filters'
@@ -1030,6 +1054,32 @@ export const screenerKind = {
 }
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[“”"'`‘’]/g, '').replace(/\s+/g, ' ').trim()
+// `screen` is a saved-screen id, or (F-SAT-3, before the list had loaded) `BY_NAME + <the member's words>`,
+// resolved with the same rules the fast path uses: an exact name, else ONE clear fuzzy match.
+const savedNames = (lib) => [...lib.saved, ...offeredStarters(lib.starters)].map(x => x.name)   // offered, so never a hidden starter
+const resolveSaved = (lib, screen) => {
+  const all = [...lib.saved, ...lib.starters]
+  const key = String(screen)
+  if (!key.startsWith(BY_NAME)) return { s: all.find(x => x.id === key) || null }
+  const words = key.slice(BY_NAME.length)
+  const exact = all.filter(x => norm(x.name) === norm(words) || norm(x.name) === norm(`${words} screen`))
+  if (exact.length === 1) return { s: exact[0] }
+  const f = exact.length ? { kind: 'none' } : matchName(words, all.map(x => x.name))
+  const one = f.kind === 'fuzzy' ? all.filter(x => x.name === f.name) : []
+  if (one.length === 1) return { s: one[0] }
+  const names = savedNames(lib)
+  return { s: null, why: `I couldn't find one saved screen called “${words}”${names.length ? ` (your screens: ${names.slice(0, 12).join(', ')})` : ''}` }
+}
+/** A saved screen named by id — or, when no id matches, by the member's words (a model that wrote the name) — with the
+ *  member's real screen names in the sentence when there is none. Never a guess: one exact or one clear fuzzy match. */
+function resolveSavedOrSay(lib, screen) {
+  const key = String(screen ?? '').trim()
+  const hit = resolveSaved(lib, key)
+  if (hit.s || key.startsWith(BY_NAME)) return hit
+  if (key && !/^\d+$/.test(key)) return resolveSaved(lib, `${BY_NAME}${key}`)
+  const names = savedNames(lib)
+  return { s: null, why: `I couldn't find that saved screen${names.length ? ` (your screens: ${names.slice(0, 12).join(', ')})` : " — you don't have any saved screens yet"}` }
+}
 /** W1.1 R-05: does the message name one of the member's saved (or UCT's starter) screens, whole words? */
 function namesSavedScreen(lower) {
   const lib = cache.saved
@@ -1072,7 +1122,8 @@ const leavesOfArgs = (args) => {
 async function specFor(args, host = null) {
   await loadMeta()
   if (usesList(args)) await loadOptions()
-  if (args?.mode === 'refine') await ensureLast()        // a reload / chat switch: the conversation's last screen
+  if (args?.base != null && String(args.base).trim() !== '') await loadSaved()   // the saved screen it starts from, read fresh
+  else if (args?.mode === 'refine') await ensureLast()        // a reload / chat switch: the conversation's last screen
   return buildSpec(args, { host })
 }
 
@@ -1167,14 +1218,15 @@ export function registerScreenerCapabilities() {
     target: 'screener', query: true, surfaces: ['*'],
     // tried on the WHOLE message first, so "rank them by RS" is the screener's, never read as a plural chart target
     fastWhole: true,
-    summary: 'Run a stock screen on UCT\'s Screener and show the real matches (count + top rows). Changes nothing in UCT. Use this for "show me / find stocks with …".',
+    summary: 'Run a stock screen on UCT\'s Screener and show the real matches (count + top rows). Changes nothing in UCT. Use this for "show me / find stocks with …", '
+      + 'and for a saved screen with conditions, an order or a rank added (base).',
     hints: 'target = the screener entry ref. Comparisons, OR/NOT, rank: `compose`. filters: each {field: a key from `fields` (never invented), op, value, max, values}. '
       + 'Numbers: op gt|gte|lt|lte|eq|between, value, max (between only, else null), values null; % fields take 5 for 5%, $ fields take dollars (10M = 10000000). '
       + 'yes/no: op eq, value 1|0. (list) fields: op in|not_in, values = the member\'s own words (["software"]) — UCT matches real values; value/max null. '
       + '"(latest session)" fields only when a session is named ("today", "yesterday"); "$10M a day" / "per day" if none named = the 30-day average, not share volume. '
       + 'A measure not in `fields`: say so, never substitute. sort_field/sort_dir or null. mode refine = change the LAST screen, else new. '
       + 'show: rows (null = 10, max 25). as: name the RESULT (screen1) when a later op uses its stocks ({from:"screen1", top:null} = all); else null. '
-      + 'within: a watchlist ref only if they name that list ("in Momentum"); else null (whole market).',
+      + 'within: a watchlist ref only if they name that list ("in Momentum"); else null. base: a savedScreens id, else null.',
     args: {
       type: 'object',
       properties: {
@@ -1186,11 +1238,13 @@ export function registerScreenerCapabilities() {
         logic: { type: ['string', 'null'] },
         // a JSON string too: as a closed array its schema pushed the v2 flagship turn past DEFAULT_TURN_USD on Haiku 4.5
         rank: { type: ['string', 'null'] },
+        // P4 SCAN-E2E: a saved screen to start from (an id in savedScreens); this op's conditions / order / rank compose onto it
+        base: { type: ['string', 'null'] },
       },
-      required: ['filters', 'sort_field', 'sort_dir', 'mode', 'show', 'as', 'within', 'logic', 'rank'], additionalProperties: false,
+      required: ['filters', 'sort_field', 'sort_dir', 'mode', 'show', 'as', 'within', 'logic', 'rank', 'base'], additionalProperties: false,
     },
-    // args from before composition existed (fast paths, stored plans, older tests) read as no group and no rank
-    absentAsNull: ['logic', 'rank'],
+    // args from before composition existed (fast paths, stored plans, older tests) read as no group, no rank, no base
+    absentAsNull: ['logic', 'rank', 'base'],
     // `within`: one of the member's own watchlists — the Screener's own "My Lists" universe (wl:<id>)
     argRefs: { within: 'watchlist' },
     // W1.1 R-01 (LT-3, live "sort them by 3 month performance" refused as off-schema): a refinement that only re-orders
@@ -1216,18 +1270,21 @@ export function registerScreenerCapabilities() {
     // Checked before a proposal (catalog permitting; the engine re-checks at apply).
     validateProduce(args, _target, host) {
       if (!cache.meta) return null
+      if (args?.base != null && String(args.base).trim() !== '' && !cache.saved) return null     // re-checked at apply (specFor reads them)
       const b = buildSpec(args, { lenient: true, host })
       return b.error ? `the screen can't run: ${b.error}` : null
     },
     describeProduce(args, _target, host) {
+      // K8: the saved screens not read yet: said as such (read fresh at Apply, where an unknown one is refused), never guessed
+      if (args?.base != null && String(args.base).trim() !== '' && !cache.saved) return 'Run your saved screen with the changes you asked for — your screens are read when you apply, and nothing runs if it isn\'t there'
       const b = buildSpec(args, { lenient: true, host })
       const when = (b.spec?.post || []).length ? ' (latest completed session)' : ''
-      return b.error ? 'Run the screen' : `Screen for ${specWords(b.spec)}${when}${b.spec.sort ? `, sorted by ${fieldOf(b.spec.sort.key)?.label || b.spec.sort.key}` : ''}${b.spec.rank ? `, ranked by ${rankWords(b.spec.rank)}` : ''} — run fresh when you apply`
+      return b.error ? 'Run the screen' : `${b.name ? `Run your screen “${b.name}” as ` : 'Screen for '}${specWords(b.spec)}${when}${b.spec.sort ? `, sorted by ${fieldOf(b.spec.sort.key)?.label || b.spec.sort.key}` : ''}${b.spec.rank ? `, ranked by ${rankWords(b.spec.rank)}` : ''} — run fresh when you apply`
     },
     async produce(args, host) {
       const b = await specFor(args, host)
       if (b.error) throw new Error(b.error)
-      return produceSymbols(b.spec, { notes: b.notes })
+      return produceSymbols(b.spec, { notes: b.notes, name: b.name || null })
     },
     // ⭐ STABILIZATION (2026-10-11 live check, owner ruling: the WHOLE market). Two obvious phrasings,
     // no model call, onto this same screen and the Screener's own RS Rank field:
@@ -1283,8 +1340,8 @@ export function registerScreenerCapabilities() {
       if (b.error) return `I didn't run it: ${b.error}.`
       // the engine's own refusal (a group on a server that has them off, a rule of its own) is the answer, in a sentence
       try {
-        if (usesGateway(b.spec)) return await runViaGateway(b.spec, { show: args.show || SHOW_DEFAULT, notes: b.notes })
-        return await runSpec(b.spec, { show: args.show || SHOW_DEFAULT, notes: b.notes })
+        if (usesGateway(b.spec)) return await runViaGateway(b.spec, { show: args.show || SHOW_DEFAULT, notes: b.notes, name: b.name || null })
+        return await runSpec(b.spec, { show: args.show || SHOW_DEFAULT, notes: b.notes, name: b.name || null })
       } catch (e) {
         if (b.spec.logic || b.spec.rank) return `I didn't run it: ${String(e?.message || 'the Screener could not answer').replace(/\.$/, '')}.`
         throw e
@@ -1292,39 +1349,32 @@ export function registerScreenerCapabilities() {
     },
   })
 
-  // ── screener.runSaved ──
-  // `screen` is a saved-screen id, or (F-SAT-3, before the list had loaded) `BY_NAME + <the member's words>`,
-  // resolved here with the same rules the fast path uses: an exact name, else ONE clear fuzzy match.
-  const resolveSaved = (lib, screen) => {
-    const all = [...lib.saved, ...lib.starters]
-    const key = String(screen)
-    if (!key.startsWith(BY_NAME)) return { s: all.find(x => x.id === key) || null }
-    const words = key.slice(BY_NAME.length)
-    const exact = all.filter(x => norm(x.name) === norm(words) || norm(x.name) === norm(`${words} screen`))
-    if (exact.length === 1) return { s: exact[0] }
-    const f = exact.length ? { kind: 'none' } : matchName(words, all.map(x => x.name))
-    const one = f.kind === 'fuzzy' ? all.filter(x => x.name === f.name) : []
-    if (one.length === 1) return { s: one[0] }
-    const names = [...lib.saved, ...offeredStarters(lib.starters)].map(x => x.name)   // offered, so never a hidden starter
-    return { s: null, why: `I couldn't find one saved screen called “${words}”${names.length ? ` (your screens: ${names.slice(0, 12).join(', ')})` : ''}` }
-  }
+  // ── screener.runSaved ── (`screen` resolves through resolveSaved, module level: screener.run's `base` uses it too)
   registerCapability({
     name: 'screener.runSaved',
     target: 'screener', query: true, surfaces: ['*'],
     summary: 'Run one of the member\'s saved screens (or a UCT starter screen) and show the real matches.',
     hints: 'target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). '
-      + 'as: name its RESULT when a later op in the same request uses its stocks; else null.',
+      + 'as: name its RESULT when a later op in the same request uses its stocks; else null. '
+      + 'A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. '
+      + 'A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.',
     args: { type: 'object', properties: { screen: { type: 'string' }, show: { type: ['integer', 'null'] }, as: { type: ['string', 'null'] }, }, required: ['screen', 'show', 'as'], additionalProperties: false },
     produces: SYMBOLS,
+    // P4 SCAN-E2E: a screen that is not there is refused before any card (it used to be found missing only at Apply)
+    validateProduce({ screen }) {
+      if (!cache.saved) return null
+      const { s, why } = resolveSavedOrSay(cache.saved, screen)
+      return s ? null : (why || "I couldn't find that saved screen")
+    },
     describeProduce({ screen }) {
-      const s = cache.saved && resolveSaved(cache.saved, screen).s
+      const s = cache.saved && resolveSavedOrSay(cache.saved, screen).s
       const label = s ? `“${s.name}”` : String(screen).startsWith(BY_NAME) ? `“${String(screen).slice(BY_NAME.length)}”` : String(screen)
       return `Run your screen ${label} — fresh when you apply`
     },
     async produce({ screen }) {
       await loadMeta()
       const lib = await loadSaved()
-      const { s, why } = resolveSaved(lib, screen)
+      const { s, why } = resolveSavedOrSay(lib, screen)
       if (!s) throw new Error(why || "that saved screen isn't there any more")
       return produceSymbols({ filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }, { name: s.name, savedId: s.kind === 'yours' ? s.id : null })
     },
@@ -1348,7 +1398,7 @@ export function registerScreenerCapabilities() {
       try { await metaWithin() } catch { return META_UNAVAILABLE }
       let lib
       try { lib = await loadSaved() } catch (e) { return `I couldn't run it: ${e?.message || 'your screens could not be read'}.` }
-      const { s, why } = resolveSaved(lib, screen)
+      const { s, why } = resolveSavedOrSay(lib, screen)
       if (!s) return why ? `${why}.` : "I couldn't find that saved screen."
       const sspec = { filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }
       // the member's OWN screen is run by id (the server resolves it among THEIR screens only); a starter by its spec

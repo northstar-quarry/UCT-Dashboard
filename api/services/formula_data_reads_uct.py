@@ -35,7 +35,9 @@ DOC = ("E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment ser
        "from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and "
        "api/services/econ/fred.py (SERIES), and UCT's sector / industry / theme and volume breadth reads recorded each "
        "evening from the day the record began (api/services/universe_pit.py READS) by "
-       "api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.")
+       "api/services/formula_data_reads_uct.py (--write / --check); never hand-typed. (Lane D2, 2026-12-01) and UCT's "
+       "economic series members see under Economic (ECON:<SYMBOL>, PIT class V or U only, api/services/econ/registry/"
+       "series.json), served by /api/econ/bars/ECON:<SYMBOL>, never the stock bars route.")
 _SOURCE_WORDS = {
     "uct_exposure": "the Morning Wire's published rating",
     "cnn_fear_greed": "CNN's index as UCT records it",
@@ -76,6 +78,10 @@ def _market_indicator_reads() -> List[Dict[str, Any]]:
 #: the session after the day ALFRED shows it published. A weekly series is served on daily and weekly charts, a monthly
 #: one on monthly charts too.
 _FRED_CHARTS = {"D": ["D"], "W": ["D", "W"], "BW": ["D", "W"]}
+#: ⭐⭐ (lane D2) a weekly / monthly / quarterly series says it is one value per release, so the door's release-averaging
+#: rule (`definition_conversation._release_cadences`) reads it as one
+_FRED_RELEASE = {"W": "each week's release held until the next; ", "BW": "each release held until the next; ",
+                 "M": "each month's release held until the next; ", "Q": "each quarter's release held until the next; "}
 
 
 def _fred_reads() -> List[Dict[str, Any]]:
@@ -83,11 +89,39 @@ def _fred_reads() -> List[Dict[str, Any]]:
     out = []
     for sid, (freq, words) in sorted(fred.SERIES.items()):
         out.append({"ticker": f"FRED:{sid}", "family": "fred", "field": f"FRED:{sid}", "period": None, "venue": "bars",
-                    "words": (f"{words} (FRED series {sid}, from the St. Louis Fed's ALFRED vintages: each value from "
+                    "words": (f"{words} (FRED series {sid}, {_FRED_RELEASE.get(freq, '')}from the St. Louis Fed's "
+                              "ALFRED vintages: each value from "
                               "the session after the day it was published, never a later revision on an earlier "
                               "date)"),
                     "charts": _FRED_CHARTS.get(freq, ["D", "W", "M"])})
     return out
+
+
+#: ⭐⭐ (2026-12-02, owner ruling) VIX SPOT, read by a formula as `sym('CBOE:VIX', close)` from EXACTLY the bars the VIX
+#: chart is served (`api/index_bars.py`, through `index_bars.index_alias` in `/api/bars`), so a formula never disagrees
+#: with the chart the member sees. Its own entry: the Market Indicators registry's CBOE:VIX producer stays dormant.
+VIX_SPOT_READ = {"ticker": "CBOE:VIX", "family": "mi_volatility", "field": "CBOE:VIX", "period": None, "venue": "bars",
+                 "words": ("Cboe Volatility Index (VIX) spot, the members' VIX or ^VIX (the same bars as UCT's VIX chart, "
+                           "Cboe's index level)"),
+                 "charts": ["D", "W", "M"]}
+
+
+#: ⭐⭐ LANE D2 (2026-12-01, the data-reach audit #3) UCT's ECONOMIC SERIES (``econ/registry/series.json``): every series a
+#: member sees under Add indicator > Economic (enabled) whose PIT class is V or U, read as ``sym('ECON:<SYMBOL>', close)``
+#: from ``/api/econ/bars/ECON:<SYMBOL>`` (`api/services/econ/formula_bars.py`, the econ door, never the stock bars route),
+#: each value from the session its release became public. ⛔ An L- or X-class series is never written here: it is refused
+#: by name wherever it is asked (`econ_refusal`).
+def _econ_reads() -> List[Dict[str, Any]]:
+    from api.services.econ import fred, formula_bars
+    # and the FRED copy (ALFRED's vintages) of each L-class series members see, so it is readable point in time after all
+    return formula_bars.reads() + formula_bars.fred_reads(held=fred.SERIES)
+
+
+def econ_refusal(ticker: Any) -> Optional[str]:
+    """⭐⭐ (lane D2) Why an ``ECON:`` ticker is NOT a formula read (an L- or X-class series, one not shown to members, an
+    unknown or malformed id), as a clause the member reads; None for a read, and for any ticker not ``ECON:``."""
+    from api.services.econ import formula_bars
+    return formula_bars.refusal(ticker)
 
 
 def derive() -> List[Dict[str, Any]]:
@@ -110,7 +144,12 @@ def derive() -> List[Dict[str, Any]]:
     have = {r["ticker"] for r in reads}
     reads.extend(r for r in _market_indicator_reads() if r["ticker"] not in have)
     have = {r["ticker"] for r in reads}
+    if VIX_SPOT_READ["ticker"] not in have:
+        reads.append(dict(VIX_SPOT_READ))
+    have = {r["ticker"] for r in reads}
     reads.extend(r for r in _fred_reads() if r["ticker"] not in have)
+    have = {r["ticker"] for r in reads}
+    reads.extend(r for r in _econ_reads() if r["ticker"] not in have)    # (lane D2) the econ registry, V/U only
     # ⭐⭐ (2026-11-30, gaps #5 + #8) the sector / industry / theme reads and UCT's volume breadth, point in time from
     # the evening record (`api/services/universe_pit.py::READS`)
     from api.services import universe_pit

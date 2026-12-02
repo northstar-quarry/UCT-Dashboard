@@ -2,6 +2,7 @@
 // Optimized: chart instance reuse, O(n) HVC, memoized data transforms
 // ⭐⭐ the script lane's sandbox, installed for the chart (never in a worker's graph)
 import './chart/engine/jsLane/install.js'
+import useDelisted from '../hooks/useDelisted'
 import { anchorHistoryDone } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
@@ -7750,6 +7751,10 @@ function StockChartBody({
       openIndicatorLibrary: () => {
         try { return toolbarRef.current?.openIndicatorLibrary?.() ?? false } catch { return false }
       },
+      // ⭐ (2026-12-02) the Ctrl/Cmd+K search palette, for chrome with no keyboard (the phone)
+      openIndicatorPalette: () => {
+        try { return toolbarRef.current?.openIndicatorPalette?.() ?? false } catch { return false }
+      },
       // UCT Agent (uctIntelligence.set): what the Indicators library row and the UCT Intelligence panel offer NOW
       // ({ available, known, availability }), read at call time; null before the first render reached the pattern block
       uctIntelligence: () => (uctIntelAgentRef.current ? { ...uctIntelAgentRef.current } : null),
@@ -9798,6 +9803,9 @@ function StockChartBody({
   // Honest settled empty-state for a symbol the provider genuinely doesn't carry
   // (a real 200 no_data), so it reads "no data" rather than spinning forever.
   const showNoData = _serverNoData && !showFatalError
+  // A delisted symbol's intraday answer (`reason: 'delisted'`, ODP 2026-12-01): its registry record names the date.
+  // Asked for only while that sentence shows (a null key asks nothing).
+  const delistedNote = useDelisted(showNoData && data?.reason === 'delisted' ? sym : null)
   const showWarmingTimedOut = _warmingTimedOut && !showNoData
 
   // Real-time price streaming. Under BARSTORE through the quiet hook (`liveQuietOpts` above): a publish renders
@@ -10599,6 +10607,13 @@ function StockChartBody({
         if (target.isContentEditable) return
       }
 
+      // ⭐ (2026-12-02) Ctrl/Cmd+K → the search palette (`IndicatorPalette`). Only a writable toolbar opens it; a
+      // refusal falls through, so the key is never swallowed where nothing opens.
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') {
+        let opened = false
+        try { opened = toolbarRef.current?.openIndicatorPalette?.() === true } catch { /* noop */ }
+        if (opened) { e.preventDefault(); return }
+      }
 
       // Alt-based chart toggles. Alt is rejected by matchShortcut (so browser
       // Alt shortcuts keep working), so these are handled here. Keyed on e.code
@@ -11231,8 +11246,13 @@ function StockChartBody({
       if (!__heavy.displayBars) return []
       // ⭐ the per-bar candles (`chartDerived.ohlcBaseOf`; filed per array with the switch on) — and the
       // tail below writes into a COPY, so a filed base is never changed under its other readers.
-      const arr = _nfRecipes ? deriveOhlcBase(__heavy.displayBars, _nfRecipes).slice()
+      // ⚡ (2026-12-01, the 9-chart flip: a full copy of every chart's candles in the press's task) COPIED ON THE FIRST
+      // WRITE ONLY: the filed base is handed as it is when nothing below writes (a regular-hours intraday chart, the
+      // common case); a write (the preview candle, a seed, a repair) copies it first, as `.slice()` always did.
+      let arr = _nfRecipes ? deriveOhlcBase(__heavy.displayBars, _nfRecipes)
         : ohlcBaseOf(__heavy.displayBars, canvasTheme === 'sunrise', adjustTime)
+      let owned = !_nfRecipes
+      const own = () => { if (!owned) { arr = arr.slice(); owned = true } return arr }
       // Paint the pre-market preview candle (the appended last bar) in the user's
       // chosen up/down candle color (owner ask — was a muted white). "Up" = the
       // pre-market price sits above the prior RTH close (net-change basis, what a
@@ -11250,7 +11270,7 @@ function StockChartBody({
         // body color when no distinct border/wick is set or on bold/Model-Book looks.
         const borCol = userCandleColors ? (isUp ? (cs.candles.upBorder || bodyCol) : (cs.candles.downBorder || bodyCol)) : bodyCol
         const wickCol = userCandleColors ? (isUp ? (cs.candles.upWick || bodyCol) : (cs.candles.downWick || bodyCol)) : bodyCol
-        arr[i] = { ...c, color: bodyCol, borderColor: borCol, wickColor: wickCol }
+        own()[i] = { ...c, color: bodyCol, borderColor: borCol, wickColor: wickCol }
       }
       // Load-anchor whitespace seed (candle series ONLY — filteredBars is untouched, so the live
       // writers / indicators / crosshair never see it). See _developingBarISO: on a cold first
@@ -11276,7 +11296,7 @@ function StockChartBody({
             const _seed = _resolveDailyTodaySeed()
             const _frontier = _slots[_slots.length - 1]
             for (const _iso of _slots) {
-              arr.push((_iso === _frontier && _seed && _seed.t === _iso)
+              own().push((_iso === _frontier && _seed && _seed.t === _iso)
                 ? { time: adjustTime(_iso), open: _seed.o, high: _seed.h, low: _seed.l, close: _seed.c }
                 : { time: adjustTime(_iso) })
             }
@@ -11298,7 +11318,7 @@ function StockChartBody({
             const _i = arr.length - 1
             const _cur = arr[_i]
             if (_seed && _cur && _cur.time === adjustTime(_seed.t) && _cur.open !== undefined) {
-              arr[_i] = {
+              own()[_i] = {
                 ..._cur,
                 high: Math.max(_cur.high, _seed.h),
                 low: Math.min(_cur.low, _seed.l),
@@ -11329,7 +11349,7 @@ function StockChartBody({
               }
             } catch { /* fall back to whitespace */ }
           }
-          arr.push(_pt || { time: adjustTime(_dev) })
+          own().push(_pt || { time: adjustTime(_dev) })
         }
       }
       return arr
@@ -16100,7 +16120,9 @@ function StockChartBody({
     if (chart) {
       sub(() => { const ts = chart.timeScale(); ts.subscribeVisibleLogicalRangeChange(wake); unsub.push(() => ts.unsubscribeVisibleLogicalRangeChange(wake)) })
     }
-    sub(() => { const s = candleSeriesRef.current; if (s && typeof s.subscribeDataChanged === 'function') { s.subscribeDataChanged(wake); unsub.push(() => s.unsubscribeDataChanged(wake)) } })
+    // (2026-12-01) a data change: one pass next frame, every frame again only if the chip's place changed (`nudge`)
+    const nudge = () => loop.nudge()
+    sub(() => { const s = candleSeriesRef.current; if (s && typeof s.subscribeDataChanged === 'function') { s.subscribeDataChanged(nudge); unsub.push(() => s.unsubscribeDataChanged(nudge)) } })
     let ro = null
     if (container) {
       sub(() => { ro = new ResizeObserver(wake); ro.observe(container) })
@@ -19041,6 +19063,13 @@ function StockChartBody({
       if (!i) { i = nextNodeId++; nodeIds.set(node, i) }
       return i
     }
+    // ⚡ (2026-12-01, live open 46709388220, the page probe's sampled stacks: ~53k of ~54k product layout reads in 10 min
+    // on an idle 9-chart board were THIS pass's `container.clientHeight` / `clientWidth`, read at the start of a frame,
+    // after the frame's DOM writes) THE CONTAINER'S BOX COMES FROM ITS RESIZE OBSERVER. It is read inside the observer's
+    // delivery (layout is clean there) and kept; the pass reads the kept box. Until the first delivery, or with no
+    // ResizeObserver, the pass reads it itself, as before.
+    let box = null, boxLive = false
+    const readBox = () => { box = { w: container.clientWidth || 0, h: container.clientHeight || 0 } }
     const tick = () => {
       let settled = true
       let sig = ''
@@ -19050,7 +19079,8 @@ function StockChartBody({
         if (rbNow && rbNow !== rbSeenNode) { rbSeenNode = rbNow; rbSeenAt = performance.now() }
         if (rbNow && performance.now() - rbSeenAt > LOOKBACK_REVEAL_MAX_MS) revealRangeBar(rbNow)
         const panes = chart.panes ? chart.panes() : null
-        const H = container.clientHeight || 0
+        const cur = boxLive && box ? box : (readBox(), box)
+        const H = cur.h
         // ─── WHO OWNS WHICH EDGE ─────────────────────────────────────
         //
         // ⚰️⚰️ THIS BLOCK READ `panes[0]` AND CALLED IT THE PRICE PANE. Three
@@ -19100,7 +19130,7 @@ function StockChartBody({
           H, axisH, paneHeights.join(','), plan.lookbackBottom, plan.volumeLegendTop, plan.collapseThresholdPx,
           idOf(rbNow), idOf(volLegendRef.current), idOf(wrapperRef.current), idOf(studyStackRef.current),
           idOf(legendRef.current), paneLegendRefs.current.size, compactLegendRef.current ? 1 : 0,
-          container.clientWidth || 0,
+          cur.w,
         ].join('|')
         if (rbNow && !rbNow.hasAttribute('data-placed')) settled = false // waiting to reveal: keep measuring
         if (priceH > 0 && H > 0) {
@@ -19252,16 +19282,19 @@ function StockChartBody({
     let ro = null
     // Its first delivery comes after this frame's layout and before its paint: a first pass still waiting (this effect
     // ran inside an animation-frame callback, so the start above asked for the NEXT frame) runs there instead.
-    try { ro = new ResizeObserver(() => { if (!loop.runPendingStart()) wake() }); ro.observe(container) } catch { /* no ResizeObserver: the safety pass covers it */ }
+    try { ro = new ResizeObserver(() => { readBox(); boxLive = true; if (!loop.runPendingStart()) wake() }); ro.observe(container) } catch { /* no ResizeObserver: the safety pass covers it */ }
     const unsub = []
     const sub = (fn) => { try { fn() } catch { /* API missing: the safety pass covers it */ } }
     // ⛔ NO crosshair subscription here: the chart has exactly TWO crosshair subscribers (the
     // legend's and the hovered-bar recorder's) and legendFromDefinitions.test.jsx pins that count.
     // A hand-moved crosshair arrives as pointer movement on the container, which wakes this loop.
     sub(() => { const ts = chart.timeScale(); ts.subscribeVisibleLogicalRangeChange(wake); unsub.push(() => ts.unsubscribeVisibleLogicalRangeChange(wake)) })
+    // (2026-12-01) a data change (every live tick) moves no size by itself: ONE pass in the next frame, which goes back to
+    // every frame only if what it measures changed (adaptiveFrameLoop `nudge`); a woken loop spent two frames per tick
+    const nudge = () => loop.nudge()
     sub(() => {
       const s = candleSeriesRef.current
-      if (s && typeof s.subscribeDataChanged === 'function') { s.subscribeDataChanged(wake); unsub.push(() => s.unsubscribeDataChanged(wake)) }
+      if (s && typeof s.subscribeDataChanged === 'function') { s.subscribeDataChanged(nudge); unsub.push(() => s.unsubscribeDataChanged(nudge)) }
     })
     return () => {
       loop.stop()
@@ -21638,6 +21671,10 @@ function StockChartBody({
               <span data-testid="chart-empty-window">{data?.dated
                 ? <>No {tfLabel(resolvedTf)} bars for {sym} at this date. Pick a later date or another timeframe.</>
                 : <>No {tfLabel(resolvedTf)} bars for {sym} yet.</>}</span>
+            ) : data?.reason === 'delisted' ? (
+              <span data-testid="chart-delisted-intraday">
+                {sym} was delisted{delistedNote?.delisted_date ? ` on ${delistedNote.delisted_date}` : ''}. Intraday bars are not kept for delisted symbols. Its history is on D, W and M.
+              </span>
             ) : data?.reason === 'timeframe_not_carried' ? (
               // A currency pair (BTCUSD): the server answers this for a timeframe it does not
               // serve. The symbol IS carried, so the sentence below would be untrue.
@@ -23497,6 +23534,8 @@ function StockChartBody({
                its Library door (Chart Settings → Indicators → Add to Chart). The
                PRIMARY toolbar only: it is the one handed this chart's symbol. */
             onStudioPreview={handleStudioPreview}
+            /* ⭐ (2026-12-02) the Ctrl/Cmd+K palette's Edit: the legend chip's own settings door */
+            onOpenInstanceSettings={handleChipSettings}
             anchorRef={containerRef}
             studioDockHost={studioDockHost}
             onStudioDockChange={onStudioDockChange}

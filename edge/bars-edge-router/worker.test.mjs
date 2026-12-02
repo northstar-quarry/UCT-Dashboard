@@ -17,7 +17,7 @@ import worker, {
   classifyRequest, SERVICE_VALID, SERVICE_EXPIRED, SERVICE_INVALID,
   classifyToken, readCookie, stripEdgeCookie,
   VALID, MISSING, EXPIRED, INVALID, isDeliberateTierShed, routeToTier, BARS_HEDGE_MS,
-  BARS_BREAKER_MS, TIER_BREAKER, makeTierBreaker, hedgeFor, BARS_HISTORY_REV_HEDGE_MS, MEASURED_TIER_P99_MS,
+  BARS_BREAKER_MS, BARS_BREAKER_PROBE_MS, TIER_BREAKER, makeTierBreaker, hedgeFor, BARS_HISTORY_REV_HEDGE_MS, MEASURED_TIER_P99_MS,
 } from "./worker.js";
 
 // The isolate's breaker is module state: every test starts with it closed.
@@ -750,6 +750,65 @@ test("⭐ the handler shares one breaker per isolate: after a tier failure the n
   }
 });
 
+// ── an open breaker still probes the tier when web is slow (2026-12-01) ─────────────────
+// web's leader at boot+60-90 s answered /api/bars at p50 2.5 s / p95 10 s while the restarted tier was back at
+// 90-300 ms; the open breaker could reach the tier only when web FAILED.
+
+test("⭐⭐ while open, a SLOW web is raced by the tier after the probe delay: the tier answers and the breaker closes", async () => {
+  const br = makeTierBreaker(clock().now);
+  br.open("web-fallback");
+  const f = fakeFetch({ tier: { ms: 20 }, web: { ms: 3000 } });
+  const t0 = Date.now();
+  const res = await routeToTier(f.fn, T, W, GET, { hedgeMs: 1000, breaker: br, probeMs: 60 });
+  assert.equal(res.headers.get("X-Bars-Edge"), "tier-probe");
+  assert.equal((await res.json()).who, "tier");
+  assert.ok(Date.now() - t0 < 1000, "waited for the slow web");
+  assert.equal(br.isOpen(), false, "a tier that beat web leaves the breaker open");
+  assert.equal(br.isOpen(true), false);
+  assert.deepEqual(f.calls.map((x) => x.who), ["web", "tier"]);         // web first, tier only after the delay
+  assert.ok(f.calls[1].at - f.calls[0].at >= 50, "the tier was asked before the probe delay");
+});
+
+test("⭐ a history_rev read in a FAILED window probes the tier too", async () => {
+  const br = makeTierBreaker(clock().now);
+  br.open("web-fallback");
+  const f = fakeFetch({ tier: { ms: 20 }, web: { ms: 3000 } });
+  const res = await routeToTier(f.fn, T, W, GET, { ...HR(2500), breaker: br, probeMs: 60 });
+  assert.equal(res.headers.get("X-Bars-Edge"), "tier-probe");
+  assert.equal(br.isOpen(true), false);
+});
+
+test("⛔ while open, a web that answers inside the probe delay never asks the tier", async () => {
+  const br = makeTierBreaker(clock().now);
+  br.open("web-fallback");
+  const f = fakeFetch({ tier: { ms: 5 }, web: { ms: 10 } });
+  const res = await routeToTier(f.fn, T, W, GET, { breaker: br, probeMs: 200 });
+  assert.equal(res.headers.get("X-Bars-Edge"), "web-breaker");
+  await sleep(260);
+  assert.deepEqual(f.calls.map((x) => x.who), ["web"]);
+  assert.equal(br.isOpen(), true);
+});
+
+test("⛔ while open, a probe that is still stuck or fails leaves web's answer served and the breaker open", async () => {
+  for (const [name, tier] of [["stuck", { ms: 5000 }], ["fails", { ms: 5, status: 502 }], ["network", { ms: 5, fail: true }],
+                              ["deliberate shed", { ms: 5, status: 503, headers: { "Retry-After": "3", "X-Bars-Shed": "warming" } }]]) {
+    const br = makeTierBreaker(clock().now);
+    br.open("web-fallback");
+    const f = fakeFetch({ tier, web: { ms: 200 } });
+    const t0 = Date.now();
+    const res = await routeToTier(f.fn, T, W, GET, { hedgeMs: 1000, breaker: br, probeMs: 30 });
+    assert.equal(res.headers.get("X-Bars-Edge"), "web-breaker", name);
+    assert.equal((await res.json()).who, "web", name);
+    assert.ok(Date.now() - t0 < 1500, name + ": waited on the stuck probe");
+    assert.equal(br.isOpen(), true, name);
+  }
+});
+
+test("the probe delay sits above a warm web's answer and far below the history_rev hedge", () => {
+  assert.ok(BARS_BREAKER_PROBE_MS >= 200 && BARS_BREAKER_PROBE_MS <= 1000, String(BARS_BREAKER_PROBE_MS));
+  assert.ok(BARS_BREAKER_PROBE_MS < BARS_HISTORY_REV_HEDGE_MS);
+});
+
 test("the breaker window is long enough to cover a measured tier restart, short enough to come back fast", () => {
   assert.ok(BARS_BREAKER_MS >= 12000 && BARS_BREAKER_MS <= 60000, String(BARS_BREAKER_MS));
 });
@@ -828,4 +887,23 @@ test("⭐ the worker's own route passes hedgeFor: a tier slower than the short h
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+// ── web knows it is the fallback (2026-12-01) ─────────────────────────────────────────────────────────────
+// web's /api/bars proxies reads to the tier itself; during the 20:59Z bars-api swap the edge's fallback reached web
+// and web asked the same restarting tier again (8 s timeout) before serving locally: p95 10 s. Every request the
+// Worker sends web for a tier read now says so, and the tier request never does.
+test("⭐ every web request for a tier read carries x-bars-edge-fallback; the tier request never does", async () => {
+  const seen = [];
+  const fn = async (url, opts) => {
+    seen.push({ who: url.startsWith(BARS) ? "tier" : "web", h: new Headers(opts.headers || {}).get("x-bars-edge-fallback") });
+    if (url.startsWith(BARS)) throw new TypeError("network");
+    return new Response("{}", { status: 200 });
+  };
+  await routeToTier(fn, T, W, GET, { hedgeMs: 1000, breaker: makeTierBreaker(clock().now) });
+  const br = makeTierBreaker(clock().now);
+  br.open("web-fallback");
+  await routeToTier(fn, T, W, GET, { breaker: br, probeMs: 200 });
+  assert.deepEqual(seen.filter((x) => x.who === "web").map((x) => x.h), ["1", "1"]);
+  assert.ok(seen.filter((x) => x.who === "tier").every((x) => x.h === null));
 });

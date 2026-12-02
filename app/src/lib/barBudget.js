@@ -66,9 +66,11 @@ export const BAR_BUDGET_TOUCH = Object.freeze({
  *  HeapNumber, and a unix-seconds `t` (~1.7e9) is past the 31-bit Smi range, so it is boxed too). A store bar
  *  {t,o,h,l,c,v,rev,src,fin} ~120 B; a legacy or saved copy {t,o,h,l,c,v} 12 B header + 6 x 4 B fields + 6 x 12 B boxes +
  *  its array slot ~110 B; a derived element (a point {time,value} or a reference) ~40 B (review of #2935, L2).
+ *  A derive-worker frame row (data/derive/deriveClient.js, `frames`): a chart time + five price/volume float64s + three
+ *  colour bytes + the volume average's float64 ~64 B (typed columns, no object per row).
  *  ⛔ ESTIMATES FOR THE LEDGER ONLY (`barsHeld().bytes`, `shareBytes`): every cache EVICTS BY BARS, so a wrong weight
  *  misreports, never mis-evicts. Calibrate against a heap snapshot's retained size per cache. */
-export const BYTES_PER_BAR = Object.freeze({ registry: 120, adapter: 110, mem: 110, derived: 40 })
+export const BYTES_PER_BAR = Object.freeze({ registry: 120, adapter: 110, mem: 110, derived: 40, frames: 64 })
 /** A cache's share in bytes (its bar share x what a bar costs there). */
 export function shareBytes(name, shares = barBudget()) { return (shares[name] || 0) * (BYTES_PER_BAR[name] || 0) }
 /** D / W / M: a symbol's daily-class base (small: kept before any intraday array). */

@@ -39,6 +39,7 @@ import {
 } from './neighborFrames'
 import { habitualTfs } from './tfHabit'
 import { TF_ORDER } from './keyboardShortcuts'
+import { lwcSafeData } from './renderPlan'
 
 /** The statuses a chart paints its snapshot as it stands (useBarSnapshotBars `PAINTS`). */
 const PAINTS = new Set([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UPDATING])
@@ -180,13 +181,14 @@ export function* prepareRow(sym, rank, c, tfAt = null) {
   // one chart time per bar first (its own piece), then each array over it
   chartTimesFor(display, r.adjustTime)
   yield
-  if (!hasDerived(display, 'ohlcBase', r.ohlc.sig)) { deriveOhlcBase(display, r); yield }
-  if (!hasDerived(display, 'close', r.close.sig)) { deriveClose(display, r); yield }
+  // (renderPlan.lwcSafeData) each array is also checked drawable here, so the switch's setData does not scan it again
+  if (!hasDerived(display, 'ohlcBase', r.ohlc.sig)) { lwcSafeData(deriveOhlcBase(display, r)); yield }
+  if (!hasDerived(display, 'close', r.close.sig)) { lwcSafeData(deriveClose(display, r)); yield }
   const hvc = deriveHvc(filtered, r)
   yield
   // the volume under the very extremes the arriving chart will name (null when it does not mark them)
-  if (r.vol.on) { deriveVol(filtered, hvc, deriveVolExtremes(filtered, r), r); yield }
-  if (r.volMa.on) { deriveVolMa(filtered, r); yield }
+  if (r.vol.on) { lwcSafeData(deriveVol(filtered, hvc, deriveVolExtremes(filtered, r), r)); yield }
+  if (r.volMa.on) { lwcSafeData(deriveVolMa(filtered, r)); yield }
   nfCount('barsPrepared')
   const binder = c.engineRef.current ? c.engineRef.current.binder : null
   if (binder && typeof binder.prepare === 'function') {
