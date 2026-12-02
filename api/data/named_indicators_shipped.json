@@ -83,6 +83,9 @@
   "force_index": {
    "1": "sha256:e4359bd70d5f5b6ae9f923824ad9f5d27ac532e1f67fe63f1f1ac834873f651e"
   },
+  "hikkake_pattern": {
+   "1": "sha256:141a08f0dbfa1c22297f8d46a8635efec24c78673420c1028bdf50d4b3f30b6e"
+  },
   "ichimoku_cloud": {
    "1": "sha256:22559c8e951c703fc0117057d4c594bdbdaf507f746540e6dc3ad648a4416806"
   },
@@ -112,6 +115,9 @@
   },
   "linear_regression_r_squared": {
    "1": "sha256:295cae44bcfb1db1f38e959668141692ee46f16926a06efb20086cf1e954ee30"
+  },
+  "linear_regression_slope": {
+   "1": "sha256:e65da1735f3c3742da3cd5f9cfe7010eb1d6bdf463ec1cda61dc87721765ae3c"
   },
   "mass_index": {
    "1": "sha256:fc7dae0155197a50974582ffd9774ab0f9ef50080792e5ec3d9c5d54c17b0734"

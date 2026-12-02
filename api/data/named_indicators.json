@@ -19092,6 +19092,1037 @@
    ]
   },
   {
+   "id": "hikkake_pattern",
+   "name": "Hikkake Pattern",
+   "aliases": [
+    "hikkake pattern",
+    "hikkake",
+    "hikkake setup",
+    "hikkake setups",
+    "hikake",
+    "hikake setups",
+    "hikkake patterns",
+    "chesler hikkake"
+   ],
+   "placement": "overlay",
+   "params": [],
+   "outputs": [
+    {
+     "key": "bullish",
+     "label": "Bullish hikkake",
+     "type": "condition",
+     "formula": "barssince(high < high[1] && low < low[1] && high[1] < high[2] && low[1] > low[2], 4) >= 1 && barssince(high < high[1] && low < low[1] && high[1] < high[2] && low[1] > low[2], 4) <= 3 && crossOver(close, nz(valuewhen(high < high[1] && low < low[1] && high[1] < high[2] && low[1] > low[2], high[1], 4), close + 1))",
+     "says": "an inside bar, a false break below it, then within three bars a close back above the inside bar's high",
+     "tree": {
+      "type": "op",
+      "name": "&&",
+      "args": [
+       {
+        "type": "op",
+        "name": "&&",
+        "args": [
+         {
+          "type": "op",
+          "name": ">=",
+          "args": [
+           {
+            "type": "call",
+            "name": "barssince",
+            "args": [
+             {
+              "type": "op",
+              "name": "&&",
+              "args": [
+               {
+                "type": "op",
+                "name": "&&",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "&&",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "<",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "<",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "low"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "<",
+                  "args": [
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 2,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": ">",
+                "args": [
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "offset",
+                  "value": 2,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 4
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 1
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "<=",
+          "args": [
+           {
+            "type": "call",
+            "name": "barssince",
+            "args": [
+             {
+              "type": "op",
+              "name": "&&",
+              "args": [
+               {
+                "type": "op",
+                "name": "&&",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "&&",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "<",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "<",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "low"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "<",
+                  "args": [
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 2,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": ">",
+                "args": [
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "offset",
+                  "value": 2,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 4
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 3
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "call",
+        "name": "crossOver",
+        "args": [
+         {
+          "type": "series",
+          "name": "close"
+         },
+         {
+          "type": "call",
+          "name": "nz",
+          "args": [
+           {
+            "type": "call",
+            "name": "valuewhen",
+            "args": [
+             {
+              "type": "op",
+              "name": "&&",
+              "args": [
+               {
+                "type": "op",
+                "name": "&&",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "&&",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "<",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "<",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "low"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "<",
+                  "args": [
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 2,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": ">",
+                "args": [
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "offset",
+                  "value": 2,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "offset",
+              "value": 1,
+              "args": [
+               {
+                "type": "series",
+                "name": "high"
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 4
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "+",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {}
+    },
+    {
+     "key": "bearish",
+     "label": "Bearish hikkake",
+     "type": "condition",
+     "formula": "barssince(high > high[1] && low > low[1] && high[1] < high[2] && low[1] > low[2], 4) >= 1 && barssince(high > high[1] && low > low[1] && high[1] < high[2] && low[1] > low[2], 4) <= 3 && crossUnder(close, nz(valuewhen(high > high[1] && low > low[1] && high[1] < high[2] && low[1] > low[2], low[1], 4), close - 1))",
+     "says": "an inside bar, a false break above it, then within three bars a close back below the inside bar's low",
+     "tree": {
+      "type": "op",
+      "name": "&&",
+      "args": [
+       {
+        "type": "op",
+        "name": "&&",
+        "args": [
+         {
+          "type": "op",
+          "name": ">=",
+          "args": [
+           {
+            "type": "call",
+            "name": "barssince",
+            "args": [
+             {
+              "type": "op",
+              "name": "&&",
+              "args": [
+               {
+                "type": "op",
+                "name": "&&",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "&&",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": ">",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": ">",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "low"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "<",
+                  "args": [
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 2,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": ">",
+                "args": [
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "offset",
+                  "value": 2,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 4
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 1
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "<=",
+          "args": [
+           {
+            "type": "call",
+            "name": "barssince",
+            "args": [
+             {
+              "type": "op",
+              "name": "&&",
+              "args": [
+               {
+                "type": "op",
+                "name": "&&",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "&&",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": ">",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": ">",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "low"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "<",
+                  "args": [
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 2,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": ">",
+                "args": [
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "offset",
+                  "value": 2,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 4
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 3
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "call",
+        "name": "crossUnder",
+        "args": [
+         {
+          "type": "series",
+          "name": "close"
+         },
+         {
+          "type": "call",
+          "name": "nz",
+          "args": [
+           {
+            "type": "call",
+            "name": "valuewhen",
+            "args": [
+             {
+              "type": "op",
+              "name": "&&",
+              "args": [
+               {
+                "type": "op",
+                "name": "&&",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "&&",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": ">",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": ">",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "low"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "<",
+                  "args": [
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 2,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": ">",
+                "args": [
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "offset",
+                  "value": 2,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "offset",
+              "value": 1,
+              "args": [
+               {
+                "type": "series",
+                "name": "low"
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 4
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {}
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::hikkake_pattern",
+    "published": {
+     "by": "Daniel L. Chesler",
+     "url": "https://en.wikipedia.org/wiki/Hikkake_pattern",
+     "sources": [
+      {
+       "title": "Wikipedia: Hikkake pattern",
+       "url": "https://en.wikipedia.org/wiki/Hikkake_pattern",
+       "kind": "reference"
+      }
+     ],
+     "read": "2026-12-01",
+     "says": "Bullish: an inside bar (a lower high and a higher low than the bar before it), then a bar with a lower low and a lower high; confirmed when price moves above the high of the inside bar within three periods of the last bar of the signal. The bearish variant mirrors it.",
+     "note": "Chesler, \"Trading False Moves with the Hikkake Pattern\" (Stocks & Commodities, 2004). Marked on the confirmation bar, the first CLOSE through the inside bar's high (low), so it never paints back on the setup bars."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:141a08f0dbfa1c22297f8d46a8635efec24c78673420c1028bdf50d4b3f30b6e",
+     "since": "2026-12-01",
+     "why": "first entry (lane L1: the 2026-12-02 sweep built it from recall)"
+    }
+   ]
+  },
+  {
+   "id": "linear_regression_slope",
+   "name": "Linear Regression Slope",
+   "aliases": [
+    "linear regression slope",
+    "linreg slope",
+    "regression slope",
+    "slope of linear regression",
+    "linear regression slope indicator"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "length",
+     "label": "Length",
+     "default": 14,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "slope",
+     "label": "Slope",
+     "type": "value",
+     "formula": "linreg(close, {length}, 0) - linreg(close, {length}, 1)",
+     "says": "how much the least-squares line through the last bars rises per bar",
+     "tree": {
+      "type": "op",
+      "name": "-",
+      "args": [
+       {
+        "type": "call",
+        "name": "linreg",
+        "args": [
+         {
+          "type": "series",
+          "name": "close"
+         },
+         {
+          "type": "num",
+          "value": 14
+         }
+        ]
+       },
+       {
+        "type": "call",
+        "name": "linreg",
+        "args": [
+         {
+          "type": "series",
+          "name": "close"
+         },
+         {
+          "type": "num",
+          "value": 14
+         },
+         {
+          "type": "num",
+          "value": 1
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {
+      "length": [
+       [
+        0,
+        1
+       ],
+       [
+        1,
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::linear_regression_slope",
+    "published": {
+     "by": "TA-Lib (LINEARREG_SLOPE)",
+     "url": "https://github.com/TA-Lib/ta-lib/blob/main/src/ta_func/ta_LINEARREG_SLOPE.c",
+     "sources": [
+      {
+       "title": "TA-Lib source: ta_LINEARREG_SLOPE.c",
+       "url": "https://github.com/TA-Lib/ta-lib/blob/main/src/ta_func/ta_LINEARREG_SLOPE.c",
+       "kind": "reference"
+      }
+     ],
+     "read": "2026-12-01",
+     "says": "SumX = n(n-1)/2; SumXSqr = n(n-1)(2n-1)/6; Divisor = SumX^2 - n SumXSqr; slope = (n SumXY - SumX SumY) / Divisor, over the last n closes; default n = 14.",
+     "note": "Written as the regression line's value on this bar minus its value one bar back, which is the slope of that straight line (held equal to the least-squares slope by the value check). StockCharts' Slope defaults to 20; this is TA-Lib's 14, a setting."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:e65da1735f3c3742da3cd5f9cfe7010eb1d6bdf463ec1cda61dc87721765ae3c",
+     "since": "2026-12-01",
+     "why": "first entry (lane L1: the 2026-12-02 sweep built it from recall)"
+    }
+   ]
+  },
+  {
    "id": "zero_lag_exponential_moving_average",
    "name": "Zero Lag Exponential Moving Average",
    "aliases": [
