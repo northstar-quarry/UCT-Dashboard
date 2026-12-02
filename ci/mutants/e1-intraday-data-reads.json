@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "E1 item 4 (e1/intraday-data-reads): on a chart below a day every data read, the bars venue (VIX and the market indicators, UCT breadth, FRED) and the member's own series included, is admitted INSIDE a daily read, fetched on the daily frame with its feed's freshness marked, and shown as the prior finished session's value; outside a daily read it keeps its refusal with the way in. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "I1",
+   "mutant": "browser gate: a bars-venue read inside a daily read refused again",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "      const daily = !!inDaily && inDaily.has(n)",
+   "to": "      const daily = !!inDaily && inDaily.has(n) && data.venue !== 'bars'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/intradayDataReads.test.js",
+   "expectRed": "CBOE:VIX: admitted inside a daily read"
+  },
+  {
+   "id": "I2",
+   "mutant": "browser gate: the member's own series inside a daily read refused again",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "      const ownDaily = !!inDaily && inDaily.has(n)",
+   "to": "      const ownDaily = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/intradayDataReads.test.js",
+   "expectRed": "MY:OWN_ENTRIES: admitted inside a daily read"
+  },
+  {
+   "id": "I3",
+   "mutant": "supply: a data series inside a daily read handed without its freshness (a late feed carried as current)",
+   "file": "app/src/components/chart/engine/dailyReadSupply.js",
+   "from": "const series = usableEntry(e) ? freshDailySeries(s, e, own, sym) : null",
+   "to": "const series = usableEntry(e) ? e.bars : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/intradayDataReads.test.js",
+   "expectRed": "a late feed is withheld and named"
+  },
+  {
+   "id": "I4",
+   "mutant": "server: no data read is read inside a daily read below a day",
+   "file": "api/services/definition_conversation.py",
+   "from": "            daily = id(node) in in_daily",
+   "to": "            daily = False",
+   "rail": "python -m pytest tests/test_intraday_data_reads.py -q",
+   "expectRed": "test_inside_a_daily_read_below_a_day_it_is_admitted"
+  },
+  {
+   "id": "I5",
+   "mutant": "server: the turn below a day is not told the bars-venue reads",
+   "file": "api/services/definition_conversation.py",
+   "from": "             and (where is None or not r.get(\"current\")) and unserved_now(t) is None",
+   "to": "             and (where is None or (r.get(\"venue\") != \"bars\" and not r.get(\"current\"))) and unserved_now(t) is None",
+   "rail": "python -m pytest tests/test_intraday_data_reads.py -q",
+   "expectRed": "test_a_turn_below_a_day_is_told_the_bars_reads"
+  },
+  {
+   "id": "I6",
+   "mutant": "server: the refusal outside a daily read loses the way in and the prior-session label",
+   "file": "api/services/definition_conversation.py",
+   "from": "\"shows the prior finished session's value.\" if below and \"D\" in entry[\"charts\"] else \"\")",
+   "to": "\"shows the prior finished session's value.\" if False else \"\")",
+   "rail": "python -m pytest tests/test_intraday_data_reads.py -q",
+   "expectRed": "test_outside_a_daily_read_below_a_day_it_is_refused_with_the_way_in"
+  }
+ ]
+}

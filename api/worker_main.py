@@ -1261,6 +1261,11 @@ def main():
         _hist.start_background()
     except Exception as e:
         log.warning(f"screener history supervisor did not start (non-fatal): {e}")
+    try:   # D3-A: the archive's per-ticker index, so a formula reads a screener column (SCR:<COLUMN>) on past bars
+        from api.services import screener_series as _scr_series
+        _scr_series.start_worker_job()
+    except Exception as e:
+        log.warning(f"screener series index job did not start (non-fatal): {e}")
     try:   # one boot line: can THIS process's environment import numpy/pandas/curl_cffi/yfinance (child process)
         from api.services import native_import_check
         native_import_check.start_once("worker")
@@ -1303,6 +1308,11 @@ def main():
         pine_financial_warm.start_worker_warm()
     except Exception as e:  # noqa: BLE001 -- a warm that cannot start never stops the worker booting
         log.warning(f"pine financial sweep warm failed to start (non-fatal): {e}")
+    try:   # Create Indicator demand loop: nightly $0 replay + Monday digest, run on the web pod (indicator_demand_schedule)
+        from api.services import indicator_demand_schedule
+        indicator_demand_schedule.start()
+    except Exception as e:  # noqa: BLE001
+        log.warning(f"indicator demand jobs failed to start (non-fatal): {e}")
     _start_memwatch()
     # OBSERVE ONLY (2026-11-06): one [memobs] line per 10 min -- RSS vs page cache and the suspect structures'
     # sizes, so a memory limit is chosen from a measured trading day. Reads only; MEM_OBSERVE_ENABLED=0 stops it.

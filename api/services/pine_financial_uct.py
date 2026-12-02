@@ -486,6 +486,10 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
     if kind in _more().MORE_STORES:
         # ⭐⭐ E108 -- open interest, analyst actions and consensus, 13F ownership (``pine_financial_more``)
         return _more().field(block, spec, docs.get("more"))
+    if kind == "level_history":
+        # ⭐⭐ D3-C -- a current level as UCT recorded it after each session's close (``level_history``), placed as the
+        # current field places it; nothing before the first recorded session
+        return finish(block, _levels().points(s, docs.get("levels")), _levels().why(docs.get("levels")))
     if kind == "rs_rating_pit":
         pts = rs_rating_points(docs.get("rs_rating"))
     elif kind == "uct20_ledger":
@@ -513,14 +517,17 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
     return finish(block, pts, _why(kind))
 
 
-UCT_STORES = ("rs_rating_pit", "uct20_ledger", "uct_exposure_published", "estimate_history", "insider_form4",
+UCT_STORES = ("level_history",   # ⭐⭐ D3-C (2026-12-01): the daily record of the current levels
+              "rs_rating_pit", "uct20_ledger", "uct_exposure_published", "estimate_history", "insider_form4",
               "company_news",
               # ⭐⭐ E107 (2026-11-30): each reported quarter (`report_points`)
               "earnings_reports",
               # ⭐⭐ E106 Part I2 (2026-11-30): `pine_financial_econ`
               "treasury_par_yields", "econ_release",
               # ⭐⭐ E108 (2026-11-30): `pine_financial_more`
-              "options_oi_log", "analyst_actions", "analyst_timeline", "institutional_13f", "earnings_timing")
+              "options_oi_log", "analyst_actions", "analyst_timeline", "institutional_13f", "earnings_timing",
+              # ⭐⭐ D3-B (2026-12-01): a symbol's dark-pool block notional and prints per session
+              "darkpool_daily")
 
 
 def _econ():
@@ -533,6 +540,11 @@ def _more():
     return pine_financial_more
 
 
+def _levels():
+    from api.services import level_history
+    return level_history
+
+
 def read_all(sym: str) -> dict:
     """Every Unit 5-6 store for ``sym``, each read on its own: one that fails is None (its fields say so by name) and
     never takes another down."""
@@ -543,6 +555,8 @@ def read_all(sym: str) -> dict:
                     ("earnings", lambda: read_earnings(sym)),          # ⭐⭐ E107
                     # ⭐⭐ E106 Part I2: market-wide, the same for every symbol (each of its reads fails on its own)
                     ("econ", lambda: _econ().read_all()),
+                    # ⭐⭐ D3-C: each current level as UCT recorded it after each session's close
+                    ("levels", lambda: _levels().read(sym)),
                     # ⭐⭐ E108: open interest, the analyst pass's store, the 13F ledger (each of its reads on its own)
                     ("more", lambda: _more().read_all(sym))):
         try:
