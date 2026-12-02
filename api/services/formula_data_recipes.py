@@ -41,6 +41,18 @@ def _qg(k: int) -> str:
     return _g(cur, f"EV-FED-QB{k + 4}")
 
 
+#: The quarterly revenue growth of the quarter k back versus the same quarter a year before it (k = 0 is the latest).
+def _rg(k: int) -> str:
+    cur = "EV-FRV-Q0" if k == 0 else f"EV-FRV-QB{k}"
+    return _g(cur, f"EV-FRV-QB{k + 4}")
+
+
+#: The net margin of the quarter k back: its net income over its revenue (k = 0 is the latest).
+def _nm(k: int) -> str:
+    q = "Q0" if k == 0 else f"QB{k}"
+    return f'(sym("EV-FNI-{q}", close) / sym("EV-FRV-{q}", close))'
+
+
 RECIPES: tuple = (
     {"id": "canslim_c", "name": "CANSLIM C (current quarterly earnings)",
      "asked": ("canslim", "can slim", "current quarterly earnings", "quarterly earnings growth", "quarterly eps growth"),
@@ -62,6 +74,22 @@ RECIPES: tuple = (
      "means": "each of the last three quarters' year-over-year diluted EPS growth higher than the quarter before it "
               "(four growth rates, each a quarter versus the same quarter a year earlier, reading eight quarters back; "
               "every year-ago EPS above zero)"},
+    # ⭐⭐ (2026-12-02 sweep, T205, lane L1) Minervini's Code 33: EPS growth, sales growth AND the profit margin each
+    # accelerating three quarters in a row (screener.in "Code 33 - Mark Minervini"; a TradingView community script states
+    # the same three legs). The margin is each quarter's net income over its revenue (a one-quarter NET margin is a
+    # ratio of two quarterly reads; UCT's margin reads are trailing twelve months only).
+    {"id": "minervini_code_33", "name": "Minervini Code 33",
+     "asked": ("code 33", "code33", "minervini code 33", "code 33 setup"),
+     "formula": (f'{_qg(0)} > {_qg(1)} && {_qg(1)} > {_qg(2)} && {_qg(2)} > {_qg(3)} && '
+                 f'{_pos("EV-FED-QB4")} && {_pos("EV-FED-QB5")} && {_pos("EV-FED-QB6")} && {_pos("EV-FED-QB7")} && '
+                 f'{_rg(0)} > {_rg(1)} && {_rg(1)} > {_rg(2)} && {_rg(2)} > {_rg(3)} && '
+                 f'{_pos("EV-FRV-QB4")} && {_pos("EV-FRV-QB5")} && {_pos("EV-FRV-QB6")} && {_pos("EV-FRV-QB7")} && '
+                 f'{_nm(0)} > {_nm(1)} && {_nm(1)} > {_nm(2)} && {_nm(2)} > {_nm(3)} && '
+                 f'{_pos("EV-FRV-Q0")} && {_pos("EV-FRV-QB1")} && {_pos("EV-FRV-QB2")} && {_pos("EV-FRV-QB3")}'),
+     "means": "Minervini's Code 33: each of the last three quarters higher than the one before in year-over-year diluted "
+              "EPS growth, in year-over-year revenue growth, and in net margin (the quarter's net income over its "
+              "revenue), each as UCT knew it on that bar from the company's filings; every base it divides by above "
+              "zero"},
     {"id": "gross_margin_expansion", "name": "gross margin expansion",
      "asked": ("margin expansion", "margins expanding", "expanding margin", "expanding margins", "margin expanding"),
      "formula": 'sym("EV-FGM-T0", close) > sym("EV-FGM-TB1", close) && sym("EV-FGM-T0", close) > sym("EV-FGM-TB4", close)',

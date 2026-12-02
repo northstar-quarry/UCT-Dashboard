@@ -79,6 +79,121 @@ def phrases() -> Tuple[Tuple[str, str], ...]:
                  for spelling in list(e["aliases"]) + list(e.get("acronyms") or ()))
 
 
+# ── a misspelt name (2026-12-02 final sweep, T019 "demarkr", lane L1) ─────────
+
+#: A spelling is read as a library name it is this many edits from (insert, delete, change, swap two letters) when it
+#: is at least TYPO_MIN_CHARS long: one edit below TYPO_LONG_CHARS characters, two from there.
+TYPO_MIN_CHARS = 5
+TYPO_LONG_CHARS = 8
+#: ...and only when the next nearest OTHER entry is at least this many edits further: never a coin toss.
+TYPO_MARGIN = 2
+#: A word is only ever corrected into another word when both are at least this long.
+TYPO_WORD_CHARS = 4
+
+
+def _is_known(word: str, vocabulary: Any) -> bool:
+    """Is this word one the product knows (as written, or by the planner's own stem of it)?"""
+    if word in vocabulary:
+        return True
+    try:
+        from api.services import definition_concierge as dc          # noqa: PLC0415 -- the planner's own stemming
+        stems, _cost = dc._stem_key(dc._form_tokens(word))
+    except Exception:                              # noqa: BLE001 -- unknown is the cautious answer for a stem
+        return False
+    return bool(stems) and all(s in vocabulary for s in stems)
+
+
+def edit_distance(a: str, b: str, cap: int = 3) -> int:
+    """Optimal-string-alignment distance (a swap of two neighbouring letters is one edit), stopped at ``cap``."""
+    if abs(len(a) - len(b)) >= cap:
+        return cap
+    prev2: List[int] = []
+    prev = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                cur[j] = min(cur[j], prev2[j - 2] + 1)
+        if min(cur) >= cap:
+            return cap
+        prev2, prev = prev, cur
+    return min(prev[-1], cap)
+
+
+def _allowed_edits(spelling: str) -> int:
+    return 1 if len(spelling) < TYPO_LONG_CHARS else 2
+
+
+def typo_reading(text: Any, vocabulary: Any = frozenset(),
+                 term_of: Any = None) -> Tuple[str, List[Dict[str, str]]]:
+    """⭐⭐ A MISSPELT LIBRARY NAME IS READ AS THE NAME ("demarkr 14" was asked about, T019). Each run of one to four
+    words of the request (separated by spaces only), at least ``TYPO_MIN_CHARS`` letters, that is no spelling the
+    library holds and holds a word the product does not know (``vocabulary``), is read as the library spelling it is
+    one edit from (two from eight letters), when that spelling's entry is the ONLY one that near: the next nearest
+    other entry is at least ``TYPO_MARGIN`` edits further. Returns the text with each such run replaced by the spelling
+    (everything else exactly as written), and ``[{wrote, read_as, id}]`` for the door to say.
+    ``term_of(phrase)`` (the door's lexicon) names what a phrase is a term of: a correction that, with the word before
+    or after it, makes another term ("average true rang" is the ATR, not the True Range) is not made."""
+    raw = str(text or "")
+    tokens = list(re.finditer(r"[A-Za-z][A-Za-z0-9']*", raw))
+    if not tokens:
+        return raw, []
+    spellings = [(sp.lower(), i) for sp, i in phrases() if len(sp) >= TYPO_MIN_CHARS]
+    known = {sp for sp, _i in spellings}
+    found: List[Dict[str, str]] = []
+    edits: List[Tuple[int, int, str]] = []
+    i = 0
+    while i < len(tokens):
+        took = None
+        for n in (4, 3, 2, 1):
+            run = tokens[i:i + n]
+            if len(run) < n or any(raw[x.end():y.start()] != " " for x, y in zip(run, run[1:])):
+                continue
+            words = [t.group(0).lower() for t in run]
+            wrote = " ".join(words)
+            if len(wrote) < TYPO_MIN_CHARS or wrote in known or all(_is_known(w, vocabulary) for w in words):
+                continue
+            best: Dict[str, int] = {}
+            spell_of: Dict[str, str] = {}
+            for spelling, entry_id in spellings:
+                if spelling.count(" ") != n - 1:
+                    continue
+                d = edit_distance(wrote, spelling, cap=2 + TYPO_MARGIN + 1)   # (past two edits plus the margin)
+                if d < best.get(entry_id, 99):
+                    best[entry_id], spell_of[entry_id] = d, spelling
+            if not best:
+                continue
+            ranked = sorted(best.items(), key=lambda kv: kv[1])
+            entry_id, d = ranked[0]
+            runner_up = ranked[1][1] if len(ranked) > 1 else 99
+            if 1 <= d <= _allowed_edits(spell_of[entry_id]) and runner_up - d >= TYPO_MARGIN:
+                if term_of is not None:
+                    before = tokens[i - 1].group(0).lower() if i > 0 else None
+                    after = tokens[i + n].group(0).lower() if i + n < len(tokens) else None
+                    wider = [p for p in (f"{before} {spell_of[entry_id]}" if before else None,
+                                         f"{spell_of[entry_id]} {after}" if after else None) if p]
+                    if any(term_of(p) not in (None, entry_id) for p in wider):
+                        continue
+                if any(w != s and (len(w) < TYPO_WORD_CHARS or len(s) < TYPO_WORD_CHARS)
+                       for w, s in zip(words, spell_of[entry_id].split())):
+                    continue                       # a short word is never "corrected" ("the" is not "t3")
+                took = (n, spell_of[entry_id], entry_id)
+                break
+        if took:
+            n, spelling, entry_id = took
+            start, end = tokens[i].start(), tokens[i + n - 1].end()
+            edits.append((start, end, spelling))
+            found.append({"wrote": raw[start:end], "read_as": spelling, "id": entry_id})
+            i += n
+        else:
+            i += 1
+    for start, end, spelling in reversed(edits):
+        raw = raw[:start] + spelling + raw[end:]
+    return raw, found
+
+
 def initials(name: Any) -> str:
     """"On Balance Volume" -> "obv"."""
     return "".join(word[0] for word in re.findall(r"[A-Za-z]+", str(name or ""))).lower()
@@ -561,6 +676,24 @@ def output_in(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
         if _same(node, output["tree"], (), sites, params, declared, bound):
             return {k: (v[1] if v[0] == "num" else None) for k, v in bound.items()}
         stack.extend(node.get("args") or [])
+    return None
+
+
+def output_at(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
+              inputs: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
+    """Is `tree` this library output AT ITS ROOT -- the whole line, not a line that holds it inside?
+    The same match as `output_in` (shape, numbers, one parameter one number), read at the root only.
+
+    ⭐ E1 (2026-12-02): `output_in` answers "is the checked formula anywhere inside", which is right for
+    a rule over the named line (crosses, thresholds) and wrong for the line itself: a double-smoothed
+    signal wrapped around a checked SMI held the SMI inside it and was accepted as the SMI."""
+    if not isinstance(tree, dict):
+        return None
+    params = {p["key"]: p for p in e["params"]}
+    sites = {tuple(path): key for key, paths in (output.get("sites") or {}).items() for path in paths}
+    bound: Dict[str, Any] = {}
+    if _same(tree, output["tree"], (), sites, params, frozenset(inputs), bound):
+        return {k: (v[1] if v[0] == "num" else None) for k, v in bound.items()}
     return None
 
 

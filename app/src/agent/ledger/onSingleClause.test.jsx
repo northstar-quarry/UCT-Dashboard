@@ -10,7 +10,7 @@ import { corpus, phrasingsOf } from '../qa/capabilityRegression/testing/corpus'
 import { replay } from '../qa/capabilityRegression/testing/run'
 import { chartsOf, refusals, receiptsNow, proposalsNow } from '../qa/capabilityRegression/testing/harness'
 import { pinClock } from '../qa/capabilityRegression/testing/clock'
-import { setupPanel, ONE } from '../testing/panelHarness'
+import { setupPanel, ONE, MODEL_SENTINEL } from '../testing/panelHarness'
 import { ledgerCensus, _resetLedger } from './ledger.js'
 import { accountingSide, _clearAccountingSide, heldNotesSaid } from './accountingRun.js'
 import { requestParts } from './accounting.js'
@@ -124,13 +124,77 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('criterion F · `on` keeps a simp
     expect(proposalsNow().length + pushes('question'), 'a card or a question instead').toBeGreaterThan(0)
   }, 90000)
 
-  // (AUDIT-2 M14) the hold is `on` only: off and shadow say "Nothing to change — Already showing NVDA" exactly as master does
+  // (AUDIT-2 M14, UPDATED owner 12-01 "remove unnecessary 'Nothing to change' messages for everyone") the hold is in EVERY
+  // mode: off and shadow no longer say "Nothing to change — Already showing NVDA" for the implied part — the member asked for
+  // NVDA on the weekly and got it (the Weekly receipt). Still no block off / shadow (the block is `on` only).
   for (const mode of ['off', 'shadow']) {
-    it(`(M14) "put NVDA on the weekly" under ${mode}: the "Already showing NVDA" note is said, as on master`, async () => {
+    it(`(M14) "put NVDA on the weekly" under ${mode}: no "Nothing to change" for the implied part, Weekly applied with its receipt`, async () => {
       fresh(mode)
-      await replay({ board: 'ONE', steps: [{ say: 'put NVDA on the weekly' }] }, `M14 ${mode}`)
-      expect(transcriptText()).toMatch(/Nothing to change — Already showing NVDA/)
+      const m = await replay({ board: 'ONE', steps: [{ say: 'put NVDA on the weekly' }] }, `M14 ${mode}`)
+      expect(transcriptText()).not.toMatch(/Nothing to change/)
+      expect(transcriptText()).not.toMatch(/Already showing NVDA/)
+      // (AUDIT-2 NIT 2, 12-01) one typed clause is one request: no aggregate "All 2 steps done." — its receipt says it
+      expect(transcriptText()).not.toMatch(/steps done/)
       expect(blocks()).toHaveLength(0)
+      expect(refusals()).toHaveLength(0)
+      expect(receiptsNow().length, 'the change has its receipt').toBeGreaterThan(0)
+      expect(chartsOf(m.board).map(w => m.h.charts.read(w.id)?.tf)).toEqual(['W'])
+    }, 60000)
+    // the timeframe corpus phrasings under off / shadow, as under `on` above (one test per phrasing)
+    for (const ph of phrasingsOf(intent('timeframe.weekly'))) {
+      it(`(M14) timeframe.weekly "${ph.text}" under ${mode}: no "Nothing to change", Weekly applied`, async () => {
+        const m = await sayCase('timeframe.weekly', ph.text, mode)
+        expect(transcriptText()).not.toMatch(/Nothing to change/)
+        expect(refusals()).toHaveLength(0)
+        expect(receiptsNow().length).toBeGreaterThan(0)
+        expect(chartsOf(m.board).map(w => m.h.charts.read(w.id)?.tf)).toEqual(['W'])
+      }, 60000)
+    }
+    // (Mi, every mode) ONE clause, NOTHING changes: the held notes are what the member is told — never silence
+    it(`(Mi) "put NVDA on the weekly" when NVDA is ALREADY weekly, under ${mode}: the member is told nothing changed and why`, async () => {
+      fresh(mode)
+      const m = await replay({ board: 'ONE', steps: [{ say: 'switch to weekly' }, { say: 'put NVDA on the weekly' }] }, `Mi ${mode}`)
+      const said = transcriptText().split('put NVDA on the weekly').at(-1)
+      expect(said).toMatch(/Nothing to change/)
+      expect(said).toMatch(/Already showing NVDA/)
+      expect(said).toMatch(/Already Weekly/)
+      expect(said, 'nothing changed: the aggregate is kept (the same decision as the notes)').toMatch(/All 2 steps done\./)
+      expect(chartsOf(m.board).map(w => m.h.charts.read(w.id)?.tf)).toEqual(['W'])
+    }, 60000)
+    // (AUDIT-2 NIT 2 control) a genuine two-clause request, typed as two clauses, keeps its aggregate under off / shadow
+    it(`(NIT2 control) "Put RSI under price and make it a little taller" under ${mode}: "All 2 steps done." is said`, async () => {
+      fresh(mode)
+      const p = setupPanel()
+      const { say } = p.mount(...ONE())
+      await say('Put RSI under price and make it a little taller')
+      expect(transcriptText()).toMatch(/All 2 steps done\./)
+      expect(blocks()).toHaveLength(0)
+    }, 60000)
+    // (R3, every mode) TWO typed clauses, one the member explicitly asked for already so: its note is SAID
+    it(`(R3) "put NVDA on the weekly; add rsi" when NVDA is already weekly, under ${mode}: "Nothing to change" is said, rsi added`, async () => {
+      fresh(mode)
+      const m = await replay({ board: 'ONE', steps: [{ say: 'switch to weekly' }, { say: 'put NVDA on the weekly; add rsi' }] }, `R3 ${mode}`)
+      const said = transcriptText().split('put NVDA on the weekly; add rsi').at(-1)
+      expect(said).toMatch(/Nothing to change/)
+      expect(said).toMatch(/Already Weekly/)
+      expect(said, 'two typed clauses: the aggregate is kept').toMatch(/All \d+ steps done\./)
+      expect(blocks()).toHaveLength(0)
+      expect(m.p.brief(m.board, chartsOf(m.board)[0].id)).toContain('rsi(14)')
+    }, 60000)
+  }
+
+  // (12-01) FALL-BACK as before the every-mode hold: a one-clause reading whose later step is not read here is handed to the
+  // planner whole. Off / shadow say the held note before the planner, as master did; `on` says none (the base criterion F rule)
+  for (const mode of ['off', 'shadow', 'on']) {
+    it(`(fallback) "switch the right chart to AMD on the weekly" (TWO, right = AMD) under ${mode}: the planner is asked; the note ${mode === 'on' ? 'is not said' : 'is said first, as master'}`, async () => {
+      fresh(mode)
+      await replay({ board: 'TWO', steps: [{ say: 'switch the right chart to AMD on the weekly' }] }, `fallback ${mode}`)
+      const said = [...screen.getByTestId('agent-transcript').children].map(n => n.textContent)
+      const asked = said.findIndex(t => t.includes(MODEL_SENTINEL))
+      const note = said.findIndex(t => /Nothing to change — Already showing AMD\./.test(t))
+      expect(asked, 'the planner was asked').toBeGreaterThan(-1)
+      if (mode === 'on') expect(note).toBe(-1)
+      else { expect(note).toBeGreaterThan(-1); expect(note).toBeLessThan(asked) }
     }, 60000)
   }
 

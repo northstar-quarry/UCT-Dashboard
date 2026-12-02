@@ -187,4 +187,79 @@
   .headline { font-size: 18px; }
   .strip { padding: 8px 10px; gap: 8px; flex-wrap: wrap; }
   .chip { padding: 4px 9px; }
+  .mic { width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
+  .viewTab { min-height: var(--tap-min, 44px); }
+}
+
+/* ── UI PART 2 (2026-12-02) ── */
+/* Chat / Code: two views of the one indicator */
+.viewTabs { flex: none; display: flex; gap: 2px; padding: 0 14px; border-bottom: 1px solid var(--menu-divider, #202022); }
+.viewTab { position: relative; background: none; border: none; padding: 9px 12px 8px; color: var(--menu-text-faint, #93939a); font: inherit; font-weight: 600; cursor: pointer; }
+.viewTab:hover { color: var(--menu-text, #ededed); }
+.viewTabOn { color: var(--menu-text, #ededed); }
+.viewTabOn::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--menu-accent, #dcbb5e); }
+.viewTab:focus-visible, .splitter:focus-visible, .grabber:focus-visible, .mic:focus-visible, .peekLine:focus-visible {
+  outline: 2px solid var(--menu-accent, #dcbb5e); outline-offset: 2px; }
+
+/* the Code tab */
+.codeView { display: flex; flex-direction: column; gap: 12px; }
+.codeLine { display: flex; flex-direction: column; gap: 4px; }
+.codeLabel { font-size: 11.5px; font-weight: 600; color: var(--menu-text-faint, #93939a); }
+.codeInput { width: 100%; box-sizing: border-box; resize: vertical; padding: 8px 10px; background: #0a0a0b; color: var(--menu-text, #ededed);
+  border: 1px solid var(--menu-border, #2a2a2e); border-radius: 8px; font: 12px/1.5 var(--font-mono, 'IBM Plex Mono', ui-monospace, monospace); }
+.codeInput:focus { outline: none; border-color: color-mix(in srgb, var(--menu-accent, #dcbb5e) 60%, transparent); }
+.codeInput[readonly] { color: var(--menu-text-dim, #b4b4ba); }
+.codeStatus { margin: 0; display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--menu-text-dim, #b4b4ba); }
+.codeDot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--menu-text-faint, #7d7d84); transform: translateY(-1px); }
+.codeStatus[data-state='valid'] .codeDot { background: #3fb68b; }
+.codeStatus[data-state='invalid'] { color: var(--color-danger, #f87171); }
+.codeStatus[data-state='invalid'] .codeDot { background: var(--color-danger, #f87171); }
+
+/* the mic in the ask box */
+.composer { flex-wrap: wrap; }
+.mic { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%;
+  background: transparent; border: 1px solid transparent; color: var(--menu-text-faint, #93939a); cursor: pointer; }
+.mic:hover:not(:disabled) { color: var(--menu-text, #ededed); background: var(--menu-hover, rgba(255, 255, 255, 0.06)); }
+.mic:disabled { opacity: 0.4; cursor: default; }
+.micOn { color: #141414; background: var(--menu-accent, #dcbb5e); animation: micPulse 1.4s ease-in-out infinite; }
+@keyframes micPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(220, 187, 94, 0.45) } 50% { box-shadow: 0 0 0 6px rgba(220, 187, 94, 0) } }
+.micProblem { flex-basis: 100%; margin: 0; font-size: 11.5px; color: var(--color-danger, #f87171); }
+.srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* the split's handle (desktop dock) */
+.splitter { position: absolute; top: 0; bottom: 0; right: -5px; width: 10px; z-index: 4; cursor: col-resize; touch-action: none; }
+.splitter::after { content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background: transparent; transition: background 120ms; }
+.splitter:hover::after, .splitter:focus-visible::after, .splitter:active::after { background: color-mix(in srgb, var(--menu-accent, #dcbb5e) 70%, transparent); }
+
+/* the phone sheet */
+.columnSheet { transition: height 180ms cubic-bezier(0.2, 0.8, 0.2, 1); box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.45); }
+.columnSheet[data-snap='drag'] { transition: none; }
+.grabber { flex: none; display: flex; justify-content: center; align-items: center; width: 100%; min-height: 28px; padding: 10px 0 4px; background: none; border: none; cursor: grab; touch-action: none; }
+.grabberBar { width: 40px; height: 4px; border-radius: 4px; background: var(--menu-border-strong, #3a3a40); }
+.peekLine { flex: none; display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 18px 8px; background: none; border: none; color: var(--menu-text, #ededed); font: inherit; font-weight: 600; text-align: left; cursor: pointer; min-height: 36px; }
+.peekText { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peekMore { flex: none; font-size: 12px; font-weight: 600; color: var(--menu-accent, #dcbb5e); }
+.columnSheet[data-snap='peek'] .head,
+.columnSheet[data-snap='peek'] .viewTabs,
+.columnSheet[data-snap='peek'] .body,
+.columnSheet[data-snap='peek'] .history,
+.columnSheet[data-snap='peek'] .foot { display: none; }
+.columnSheet .head { padding-top: 2px; }
+
+/* the settings window (StudioSettingsWindow: the chart dialog's own look, plus these) */
+.settingsTop { display: flex; align-items: flex-end; gap: 10px; }
+.settingsTop > :first-child { flex: 1 1 auto; min-width: 0; }
+.defaultsMenu { position: relative; flex: none; padding-bottom: 6px; }
+.defaultsMenu .moreMenu { top: 34px; }
+.moreItem:disabled { opacity: 0.45; cursor: default; }
+.moreItem:focus-visible { outline: 2px solid var(--menu-accent, #dcbb5e); outline-offset: -2px; }
+.colorInput { width: 44px; height: 28px; padding: 0 2px; border: 1px solid var(--menu-border, #2c2c30); border-radius: 6px; background: #0b0b0c; cursor: pointer; }
+.fieldset { border: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.radioRow, .checkRow { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
+.radioRow input, .checkRow input { accent-color: var(--menu-accent, #dcbb5e); }
+.tfGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 10px; }
+.settingsNote { min-height: 18px; margin: 6px 2px 0; font-size: 12px; color: var(--menu-text-dim, #b4b4ba); }
+@media (max-width: 1024px) {
+  .radioRow, .checkRow { min-height: var(--tap-min, 44px); }
+  .colorInput { width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
 }

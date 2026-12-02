@@ -12,7 +12,8 @@
       "id": "distribution_day",
       "phrases": ["distribution day", "distribution days"],
       "source": {"kind": "house", "slug": "distribution_day_count"},
-      "definition": "a day the close is down 0.2% or more from the day before, on higher volume than the day before"
+      "definition": "a day the close is down 0.2% or more from the day before, on higher volume than the day before",
+      "not_built": "O'Neil's count also drops a distribution day once the index closes 5% above that day's close (it otherwise stays 25 sessions); a count over a fixed window of sessions does not test the 5% rally"
     },
     {
       "id": "follow_through_day",
@@ -37,6 +38,7 @@
       "phrases": ["undercut and rally", "undercut and rallies", "undercut & rally", "undercut-and-rally", "u&r", "u & r"],
       "source": {"kind": "setup", "name": "Classic U&R"},
       "definition": "the bar's low breaks below the lowest low of the prior {n} bars and the bar closes back above that low",
+      "holds": ["lowest"],
       "ask": {"text": "Which prior low should the undercut break? UCT has no published lookback for an undercut and rally.", "choices": ["The lowest low of the last 10 bars", "The lowest low of the last 20 bars", "The lowest low of the last 50 bars"]},
       "override": {"title": "Undercut and rally", "what": "lookback", "range": [2, 260], "words": "The lowest low of the last {n} bars"},
       "default": "The lowest low of the last 10 bars",
@@ -135,6 +137,13 @@
       "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.uct.high_tight_flag", "setup": "High Tight Flag (Powerplay)", "constants": ["_MIN_POLE_PCT", "_MAX_POLE_BARS", "_MIN_FLAG_BARS", "_MAX_FLAG_BARS", "_MAX_FLAG_RETRACE", "_MAX_FLAG_VOLUME_RATIO"]},
       "definition": "an up pole: in the last 65 bars the lowest low comes at most 40 bars before the highest high, which is 90% or more above it; a flag: that high 3 to 25 bars back, and the close within 25% of the pole's height below it",
       "not_built": "UCT's detector also wants the flag's volume at most 60% of the pole's, which a chart formula with fixed windows does not test"
+    },
+    {
+      "id": "power_earnings_gap",
+      "phrases": ["power earnings gap", "power earnings gaps", "earnings power gap"],
+      "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.uct.power_earnings_gap", "setup": "Power Earnings Gap", "constants": ["_MIN_GAP_PCT", "_MAX_GAP_PCT", "_MIN_VOLUME_RATIO", "_AVG_LOOKBACK"]},
+      "definition": "a gap up on an earnings report: the open 8% or more above the prior close (a move of the whole price or more is a split, not a gap), on volume at least 3 times the average of the 20 bars before it, on a session UCT's earnings gap read shows a new report",
+      "not_built": "UCT's detector also wants the gap held for the bars after it with tight ranges, which a marker on the gap day does not test; and UCT's earnings read is known the session after a report's date, so a report before the open is seen on the session after its gap"
     },
     {
       "id": "squeeze",

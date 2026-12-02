@@ -27,7 +27,7 @@ from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by 
 ROOT = Path(__file__).resolve().parents[1]
 I2 = {"UCT_US10Y_YIELD", "UCT_US2Y_YIELD", "UCT_US10Y2Y_SPREAD", "UCT_FED_FUNDS_RATE", "UCT_CPI_YOY",
       "UCT_UNEMPLOYMENT_RATE", "UCT_INITIAL_CLAIMS"}
-OWN = {"MY:OWN_ENTRIES", "MY:OWN_EXITS", "MY:OWN_SHARES", "MY:OWN_ALERTS", "MY:OWN_AVG_R", "MY:OWN_AVG_R_<SETUP>",
+OWN = {"MY:OWN_ENTRIES", "MY:OWN_EXITS", "MY:OWN_SHARES", "MY:OWN_ALERTS", "MY:OWN_AVG_R", "MY:OWN_AVG_R_<SETUP>", "MY:OWN_PNL", "MY:OWN_CUM_PNL", "MY:OWN_WINRATE",
        # ⭐ (2026-11-30, gap #8) the member's own watchlist breadth
        "MY:OWN_WL_A20", "MY:OWN_WL_A50", "MY:OWN_WL_A200", "MY:OWN_WL_A50_<LIST>"}
 DAILY = {"sym": "AAPL", "tf": "D"}

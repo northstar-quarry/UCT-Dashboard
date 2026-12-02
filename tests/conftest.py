@@ -144,6 +144,13 @@ def _isolate_fundamentals_snapshot_store(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_indicator_demand_store(tmp_path, monkeypatch):
+    """The Create Indicator demand log (api/services/indicator_demand.py) writes on every refused /converse turn; its
+    default is /data, and C:/data EXISTS on this box. Per-test temp DB, read per call."""
+    monkeypatch.setenv("INDICATOR_DEMAND_DB_PATH", str(tmp_path / "indicator_demand.db"))
+
+
+@pytest.fixture(autouse=True)
 def _isolate_daily_ref_store(tmp_path, monkeypatch):
     """The scanners' day-keyed reference maps (api/services/daily_ref_store.py) live under a per-test directory, never
     /data: a map one test kept must never answer another test's scan."""

@@ -105,7 +105,8 @@ describe('R14 — a refusal set is a property of the surface', () => {
       // C45: `valuewhenOccurrence` joined the class (`_requirement_tags.
       // occurrence_dependent`: accepted by the pane, refused for a screen by name)
       // e95 unit 2: the anchored VWAP's two entries joined it (`_requirement_tags.anchor_dependent`)
-      + 'all — this rail is reading nothing').toEqual(['cum', 'isfirst', 'valuewhenOccurrence', 'vwapAnchor', 'vwapAnchorDev'])
+      // E1 (2026-12-02): the running extremes (`extreme_dependent`) and the anchored running total (`anchor_dependent`)
+      + 'all — this rail is reading nothing').toEqual(['cum', 'cumSince', 'cummax', 'cummin', 'isfirst', 'valuewhenOccurrence', 'vwapAnchor', 'vwapAnchorDev'])
     for (const n of MEASURED_FOUR) {
       expect(findScript(n), `${n} is not on disk`).toBeTruthy()
       const { c } = lanes(n)

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement } from 'react'
+import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement } from 'react'
 import { WidgetDoorContext } from './widgetDoors'
 import { lazyDoor, DoorBoundary, DoorBody } from '../../components/lazyDoor'
 import { PanelSlotContext } from './panelSlot'
@@ -148,7 +148,12 @@ function WidgetLoadRetry({ type, retry }) {
   )
 }
 
-function WidgetBody({ groupId, type, color, opts, onOptsChange, slotReady }) {
+// ⚡ (2026-12-01, the owner board's scoreboard 46714318726: Options Flow re-rendered its whole tape, ~70 ms of Intl time
+// formatting, inside EVERY timeframe press, and every other widget with it) THE BODY RE-RENDERS FOR ITS OWN PROPS ONLY.
+// A timeframe press writes the chart widget's opts, a new board layout renders every host, and each host handed its body
+// fresh closures; the body is memoized on its props (the host passes a stable `onOptsChange`), so a widget re-renders
+// for its own opts, its colour, or what it reads from context, never for a sibling's edit.
+const WidgetBody = memo(function WidgetBody({ groupId, type, color, opts, onOptsChange, slotReady }) {
   // Color 'N' = "not linked": give the surface a UNIQUE group key so it reads/writes
   // its own ticker instead of sharing a color group with anything else (every widget
   // links purely off this `color` prop via groupSyms[color]). `groupId` is per-TAB,
@@ -181,7 +186,7 @@ function WidgetBody({ groupId, type, color, opts, onOptsChange, slotReady }) {
       </Suspense>
     </ErrorBoundary>
   )
-}
+})
 
 export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChange, onReplaceWidget, onPopOut, headerAtBottom = false, merged = false,
   // In-canvas float (pop the widget onto another widget). onFloat = grid mode;
@@ -231,6 +236,11 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
     }
     return writeActiveOpts(opts)
   }
+  // the body's opts writer, stable for the host's life: it calls the newest render's (the memoized body never re-renders
+  // for a new closure)
+  const optsChangeRef = useRef(handleActiveOptsChange)
+  optsChangeRef.current = handleActiveOptsChange
+  const stableOptsChange = useCallback((o) => optsChangeRef.current(o), [])
   const handleAddTab = onReplaceWidget && !noTabs ? (type) => replace(addWidgetTab(widget, { type, color: active.color })) : undefined
   // Non-chart widgets follow the app theme when uncustomized: on the light theme
   // the workspace otherwise keeps this .widget dark (border + chrome). This flag
@@ -335,6 +345,8 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
   // just under the header — and its buttons still go top-right, in the controls slot.
   const [subSlotEl, setSubSlotEl] = useState(null)
   const [wideHeader, setWideHeader] = useState(false)
+  // Header size (owner 12-01): the widget's Text size as a scale (useUctHeaderScale). 1 = default.
+  const [headScale, setHeadScale] = useState(1)
   // "Wide" = the widget's row actually FITS beside the icon and controls. While the row is up
   // there and overflows, the header width it would need is remembered, so the header drops
   // to two rows below that width and comes back above it (no flip-flop at the edge).
@@ -472,6 +484,7 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
     rowIsSub: !!(uct && !slotEl && tabbedUct && subSlotEl),
     controls: uct ? ctrlSlotEl : null,
     claim: uct ? setRowKey : null,
+    setScale: setHeadScale,
   }), [uct, wideHeader, slotEl, ctrlSlotEl, tabbedUct, subSlotEl])
   const ownLook = !!active.opts?.ownLook
   const lookCtx = useMemo(() => (ws ? {
@@ -494,7 +507,7 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
               type={active.type}
               color={active.color}
               opts={active.opts}
-              onOptsChange={handleActiveOptsChange}
+              onOptsChange={stableOptsChange}
               slotReady={onPanelReady ? slotReady : null}
             />
             </WidgetLookContext.Provider>
@@ -518,7 +531,7 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
             ? ' ' + styles.widgetFrozenLight            /* UNCUSTOMIZED light placement → force light chrome regardless of app theme */
             : (themeFollow && !ctxTheme ? ' ' + styles.widgetThemeFollow : '')  /* loading/sunrise: live fallback */
         }`}
-        style={widgetStyle}
+        style={uct || integrated ? { ...(widgetStyle || {}), '--uhd-s': String(headScale) } : widgetStyle}
       >
         {/* TERM-027: WidgetBody's boundary covers only the body, and the header used
             to render outside it — a header-side throw escaped to the route boundary

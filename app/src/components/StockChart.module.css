@@ -2112,3 +2112,47 @@
    destination stays readable while refused (a disabled row is greyed), bold with its white ✓. */
 .sigBack { flex: none; margin-right: 8px; font-size: 14px; line-height: 1; color: #93939a; }
 .sigChosen { color: #f8f7f3; font-weight: 600; }
+
+/* ── TC2000-style margin handles (owner 12-01, chart/ChartMarginHandles.jsx) ──
+   Positioned by `transform` from JS (no React render per move). Quiet until the chart is hovered; a handle the
+   member has SET stays a little brighter so a locked margin is visible at a glance. */
+.marginLayer { position: absolute; inset: 0; pointer-events: none; z-index: 44; }
+.marginLayer[data-off] { display: none; }
+.marginHandle {
+  position: absolute; left: 0; top: 0;
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  touch-action: none;
+}
+.wrapper:hover .marginHandle { opacity: 0.55; }
+.wrapper:hover .marginHandle[data-set] { opacity: 0.85; }
+.marginHandle:hover, .marginLayer[data-dragging] .marginHandle { opacity: 1 !important; }
+/* price-axis handles: a 16x14 hit box whose LEFT edge is the plot's right edge, centred on the margin line */
+.marginHandleY { width: 16px; height: 14px; margin-top: -7px; cursor: ns-resize; display: flex; align-items: center; }
+/* time-axis handle: centred on the newest candle, just under the plot */
+.marginHandleX { width: 22px; height: 18px; margin-left: -11px; cursor: ew-resize; display: flex; flex-direction: column; align-items: center; }
+.marginArrowLeft {
+  width: 0; height: 0; margin-left: 2px;
+  border-top: 5px solid transparent; border-bottom: 5px solid transparent;
+  border-right: 7px solid var(--text-muted, #9aa0a6);
+}
+.marginArrowUp {
+  width: 0; height: 0; margin-top: 2px;
+  border-left: 5px solid transparent; border-right: 5px solid transparent;
+  border-bottom: 7px solid var(--text-muted, #9aa0a6);
+}
+.marginHandle[data-set] .marginArrowLeft { border-right-color: var(--accent, #c9a227); }
+.marginHandle[data-set] .marginArrowUp { border-bottom-color: var(--accent, #c9a227); }
+.marginGapLabel {
+  font-size: 9px; line-height: 9px; color: var(--text-muted, #9aa0a6);
+  font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 0.15s ease;
+}
+.marginHandleX:hover .marginGapLabel, .marginLayer[data-dragging="gap"] .marginGapLabel { opacity: 1; }
+.marginGuide {
+  display: none;
+  position: absolute; left: 0; top: 0; pointer-events: none;
+  border-top: 1px dashed var(--text-muted, #9aa0a6); opacity: 0.8;
+}
+.marginGuide[data-show] { display: block; }
+.marginGuide[data-vert] { border-top: none; border-left: 1px dashed var(--text-muted, #9aa0a6); }
