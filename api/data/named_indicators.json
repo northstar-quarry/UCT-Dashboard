@@ -20277,10 +20277,7 @@
     "guppy multiple moving average",
     "guppy multiple moving averages",
     "gmma",
-    "gmma ribbon",
-    "guppy ribbon",
-    "guppy moving averages",
-    "guppy multiple moving average ribbon"
+    "guppy moving averages"
    ],
    "placement": "overlay",
    "params": [

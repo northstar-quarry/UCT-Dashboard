@@ -63,7 +63,7 @@ def test_the_whole_ribbon_is_held_and_each_line_is_bound_by_its_order():
 
 
 def test_the_door_names_the_entry_and_says_one_sentence_for_the_ribbon(conv, clean_env, model):
-    for words in ("Add the GMMA", "add guppy multiple moving average", "add the Guppy ribbon"):
+    for words in ("Add the GMMA", "add guppy multiple moving average", "add the Guppy moving averages"):
         r = conv.understand_turn(words, CHART)
         assert r["refusal"] is None and [e["id"] for e in r["named"]] == ["guppy_multiple_moving_average"], words
     outputs = [{"key": o["key"], "label": o["label"], "tree": ema(n)} for o, n in zip(GMMA["outputs"], LENGTHS)]
