@@ -504,8 +504,9 @@ def _universe_response(ticker, tf, bars):
 
 def is_screener_symbol(ticker) -> bool:
     """⭐ (2026-12-01, D3-A) A screener column read on the chart's symbol (`SCR:IV_RANK@AAPL`): served by THIS pod from
-    the screener history archive's per-ticker index (`api/services/screener_series.py`), each session's value on its
-    own bar; never the tier, never a provider, never bars.db under that name."""
+    the screener history archive's per-ticker index (`api/services/screener_series.py`), each session's value on the
+    NEXT session's bar (when the nightly build made it public); never the tier, never a provider, never bars.db under
+    that name."""
     from api.services import screener_series as _ss
     return _ss.is_ticker(ticker)
 

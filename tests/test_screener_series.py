@@ -4,7 +4,8 @@ from the screener history archive (``api/services/screener_series.py``).
 Held here (mutation-proved by ci/mutants/screener-series.json):
   * THE INDEX IS BUILT FROM SESSION FILES: real archive files (``asof_archive.encode_session``) indexed into the (column,
     year) panels, and read back per ticker;
-  * POINT-IN-TIME PLACEMENT: each session's value lands on that session's bar and never before; a session that does not
+  * POINT-IN-TIME PLACEMENT: each session's value is first drawn on the NEXT session's bar (the nightly build lands
+    around 03:00 the next morning), never on its own session's bar; a session that does not
     hold a value has none; before the archive (or the column) begins nothing is drawn, and the series says where it
     begins, and whether that is the archive's first session;
   * INCREMENTAL: an indexed session is never read again (unless the archive republished it, then its old value goes);
@@ -26,7 +27,7 @@ from api.services import screener_series as ss
 from api.services.screener import asof_archive
 
 ROOT = Path(__file__).resolve().parents[1]
-D1, D2, D3 = 20261124, 20261125, 20261126
+D1, D2, D3 = 20261117, 20261118, 20261119           # Tue, Wed, Thu: drawn on Wed, Thu and Fri (the next session)
 
 
 def _session(session, rows):
@@ -74,43 +75,44 @@ def test_the_index_is_built_from_the_session_files_and_read_per_ticker(store):
     got, _ = _index([D1, D2, D3])
     assert got["indexed"] == 3 and got["skipped"] == 0
     out = ss.build_bars("SCR:IV_RANK@AAPL")
-    assert _closes(out) == {"2026-11-24": 40.0, "2026-11-26": 60.0}        # 11-25 held no IV rank: no bar
-    assert _closes(ss.build_bars("SCR:IV_RANK@MSFT")) == {"2026-11-26": 12.5}
+    assert _closes(out) == {"2026-11-18": 40.0, "2026-11-20": 60.0}        # 11-18 held no IV rank: no bar on 11-19
+    assert _closes(ss.build_bars("SCR:IV_RANK@MSFT")) == {"2026-11-20": 12.5}
     assert out["pit"] is True and "refusal" not in out
 
 
-def test_each_value_lands_on_its_own_session_and_never_before(store):
+def test_each_value_is_drawn_from_the_next_session_never_its_own(store):
     _index([D1, D2, D3])
     from api.services import ast_data_supply as ads
     chart = [{"t": d, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}
-             for d in ("2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26")]
+             for d in ("2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20", "2026-11-23")]
     series = ads.bars_series("SCR:IV_RANK", chart, ss.build_bars("SCR:IV_RANK@AAPL"))
-    assert [(r["t"], r["c"]) for r in series] == [("2026-11-24", 40.0), ("2026-11-26", 60.0)]
-    # no value ever sits on a bar before the session it was recorded for
-    for r in series:
-        assert r["t"] >= "2026-11-24"
+    # ⛔ session T's value (built around 03:00 the next morning) is first drawn on T+1, never on T's own bar
+    assert [(r["t"], r["c"]) for r in series] == [("2026-11-18", 40.0), ("2026-11-20", 60.0)]
+    assert "2026-11-17" not in {r["t"] for r in series} and "2026-11-19" not in {r["t"] for r in series}
+    assert ss.next_session(20261127) == "2026-11-30" and ss.next_session(20261125) == "2026-11-27"   # weekend, holiday
 
 
 def test_the_history_says_where_it_begins_and_whether_that_is_the_archives_start(store):
     _index([D1, D2, D3])
     aapl = ss.build_bars("SCR:IV_RANK@AAPL")["history"]
-    assert aapl.startswith("SCR:IV_RANK on AAPL begins 2026-11-24, the first session of UCT's screener history archive")
+    assert aapl.startswith("SCR:IV_RANK on AAPL begins 2026-11-18, the session after 2026-11-17, the first session of "
+                           "UCT's screener history archive")
     msft = ss.build_bars("SCR:STAGE2@MSFT")
-    assert _closes(msft) == {"2026-11-26": 1.0}
-    assert msft["history"].startswith("SCR:STAGE2 on MSFT begins 2026-11-26, the first session UCT's screener history "
-                                      "archive holds this column for MSFT (the archive begins 2026-11-24; it first "
-                                      "kept this column on 2026-11-26)")
+    assert _closes(msft) == {"2026-11-20": 1.0}
+    assert msft["history"].startswith("SCR:STAGE2 on MSFT begins 2026-11-20, the session after 2026-11-19, the first "
+                                      "session UCT's screener history archive holds this column for MSFT")
+    assert "the archive begins 2026-11-17; it first kept this column on 2026-11-19" in msft["history"]
     none = ss.build_bars("SCR:BETA@AAPL")
     assert none["bars"] == [] and none["history"].startswith("SCR:BETA on AAPL holds no values yet")
 
 
 def test_an_indexed_session_is_never_read_again_and_a_new_one_is_added(store):
     _index([D1, D2])
-    assert _closes(ss.build_bars("SCR:IV_RANK@AAPL")) == {"2026-11-24": 40.0}
+    assert _closes(ss.build_bars("SCR:IV_RANK@AAPL")) == {"2026-11-18": 40.0}
     ss._forget()
     got, reads = _index([D1, D2, D3])
     assert reads == [D3] * len(range(0, len(ss.READS), ss.COLUMN_GROUP)) and got["indexed"] == 1
-    assert _closes(ss.build_bars("SCR:IV_RANK@AAPL")) == {"2026-11-24": 40.0, "2026-11-26": 60.0}
+    assert _closes(ss.build_bars("SCR:IV_RANK@AAPL")) == {"2026-11-18": 40.0, "2026-11-20": 60.0}
     ss._forget()
     got, reads = _index([D1, D2, D3])
     assert reads == [] and got["indexed"] == 0
@@ -123,8 +125,8 @@ def test_a_republished_session_replaces_its_old_values(store):
     rows = {**ROWS, D1: {"AAPL": {"price": 1.0}, "MSFT": {"iv_rank": 7.0}}}
     got, reads = _index([D1, D2, D3], rows=rows, at_map={D1: later})
     assert set(reads) == {D1} and got["indexed"] == 1
-    assert _closes(ss.build_bars("SCR:IV_RANK@AAPL")) == {"2026-11-26": 60.0}
-    assert _closes(ss.build_bars("SCR:IV_RANK@MSFT")) == {"2026-11-24": 7.0, "2026-11-26": 12.5}
+    assert _closes(ss.build_bars("SCR:IV_RANK@AAPL")) == {"2026-11-20": 60.0}
+    assert _closes(ss.build_bars("SCR:IV_RANK@MSFT")) == {"2026-11-18": 7.0, "2026-11-20": 12.5}
 
 
 def test_a_session_that_cannot_be_read_is_left_for_the_next_pass(store):
@@ -144,9 +146,9 @@ def test_a_pass_is_bounded_oldest_first(store):
 
 def test_text_columns_are_read_by_their_ladders_and_nothing_else(store):
     _index([D1, D2, D3])
-    assert _closes(ss.build_bars("SCR:ACCDIS@AAPL")) == {"2026-11-24": 4.0, "2026-11-26": 5.0}   # B, Z = none, A
-    assert _closes(ss.build_bars("SCR:EARNINGS_SETUP_GRADE@AAPL")) == {"2026-11-24": 10.0}       # A- on A+..F = 12..0
-    assert _closes(ss.build_bars("SCR:RRG_QUADRANT@AAPL")) == {"2026-11-24": 4.0}                # Improving
+    assert _closes(ss.build_bars("SCR:ACCDIS@AAPL")) == {"2026-11-18": 4.0, "2026-11-20": 5.0}   # B, Z = none, A
+    assert _closes(ss.build_bars("SCR:EARNINGS_SETUP_GRADE@AAPL")) == {"2026-11-18": 10.0}       # A- on A+..F = 12..0
+    assert _closes(ss.build_bars("SCR:RRG_QUADRANT@AAPL")) == {"2026-11-18": 4.0}                # Improving
     assert ss.coder("grade")("F") == 0.0 and ss.coder("grade")("A+") == 12.0 and ss.coder("grade")("Q") is None
     assert ss.coder("letter5")("E") == 1.0 and ss.coder("letter5")(3) is None
     assert ss.coder("num")(float("nan")) is None and ss.coder("num")("5") is None and ss.coder("num")(2) == 2.0
@@ -214,6 +216,7 @@ def test_the_vocabulary_the_chart_the_lanes_and_the_route_read_the_one_list():
     mine = {r["ticker"]: r for r in doc["reads"] if r["ticker"].startswith("SCR:")}
     assert set(mine) == {ss.ticker_of(c) for c in ss.READS}
     assert all(r["family"] == ss.FAMILY and r["charts"] == ["D"] and r["venue"] == "bars" for r in mine.values())
+    assert all("first drawn on the NEXT session's bar" in r["words"] for r in mine.values())
     js = (ROOT / "app/src/components/chart/engine/memberSeries.js").read_text(encoding="utf-8")
     assert re.search(r"SCREENER_SYMBOL_FAMILY = '%s'" % ss.FAMILY, js)
     from api.services import ast_data_supply as ads
@@ -229,5 +232,5 @@ def test_the_bars_route_answers_from_the_index(store):
     _index([D1, D2, D3])
     from api.routers import bars
     body = json.loads(bars._screener_response("SCR:IV_RANK@AAPL", "D", 5000).body)
-    assert _closes(body) == {"2026-11-24": 40.0, "2026-11-26": 60.0}
-    assert body["history"].startswith("SCR:IV_RANK on AAPL begins 2026-11-24")
+    assert _closes(body) == {"2026-11-18": 40.0, "2026-11-20": 60.0}
+    assert body["history"].startswith("SCR:IV_RANK on AAPL begins 2026-11-18")
