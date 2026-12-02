@@ -30695,6 +30695,41 @@
     "IR",
     "PHVS"
    ]
+  },
+  {
+   "id": "cloud/46816861929-1/ACT-score-owner-ab",
+   "at": "2026-12-02T05:28:50+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FORTY",
+    "UEC",
+    "WENN",
+    "PLD",
+    "SUPN",
+    "KGS",
+    "AAT",
+    "RUSHA",
+    "CLVT",
+    "TXN",
+    "SABR",
+    "LNZA",
+    "BOOT"
+   ],
+   "reused": [
+    "FORTY",
+    "UEC",
+    "WENN",
+    "PLD",
+    "SUPN",
+    "KGS",
+    "AAT",
+    "RUSHA",
+    "CLVT",
+    "TXN",
+    "SABR",
+    "LNZA",
+    "BOOT"
+   ]
   }
  ]
 }
