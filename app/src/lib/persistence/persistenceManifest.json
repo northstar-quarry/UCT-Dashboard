@@ -1994,6 +1994,17 @@
       ]
     },
     {
+      "key": "uct.conflation",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart drawing rollout switch",
+      "files": [
+        "app/src/components/chart/conflationSwitch.js"
+      ]
+    },
+    {
       "key": "uct.barStore",
       "store": "localStorage",
       "scope": "device-local",

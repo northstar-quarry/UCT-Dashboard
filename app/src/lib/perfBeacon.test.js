@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FIRST_CANDLES_MARK, INTERACTION_GLOBAL, MAX_API, MAX_BODY_BYTES, MAX_SWITCH_SENDS, REPORT_AFTER_MS, SWITCH_SEND_GAP_MS, SWITCH_SPEED_GLOBAL, apiTemplate, buildReport, interactionsBody, interactionsField, pageTemplate, startPerfBeacon, switchesField } from './perfBeacon'
-import { INTERACTION_GLOBAL as RUM_GLOBAL } from './interactionSpeed'
+import { INTERACTION_GLOBAL as RUM_GLOBAL, RUM_BUFFER, RUM_TYPES } from './interactionSpeed'
 import { FIRST_CHART_PAINT_EVENT } from './barsPackClient'
 import { SWITCH_SPEED_GLOBAL as INSTRUMENT_GLOBAL } from './switchSpeed'
 
@@ -345,7 +345,7 @@ describe('the interaction counts ride the same door', () => {
     const withScript = (i, v) => { const r = RUM(); r.loaf.scripts[0][i] = v; return r }
     const bad = [
       null, 'x', { ...RUM(), v: 2 }, { ...RUM(), build: 'NVDA' }, { ...RUM(), build: 'https://x/a.js' },
-      { ...RUM(), env: [4, 3, 3, 4] }, { ...RUM(), env: [4, 3, 3, 4, 16] }, { ...RUM(), env: [5, 3, 3, 4, 0] },
+      { ...RUM(), env: [4, 3, 3, 4] }, { ...RUM(), env: [4, 3, 3, 4, 32] }, { ...RUM(), env: [5, 3, 3, 4, 0] },
       { ...RUM(), counters: [0, 0, 0, 0] }, { ...RUM(), counters: [0, 0, 0, 0, 'x'] },
       withCell(7, 'NVDA'), withCell(7, 1.5), withCell(0, 2), withCell(1, 7), withCell(2, 17), withCell(3, 2 ** 27),
       withCell(18, 60001), { ...RUM(), cells: Array.from({ length: 65 }, () => RUM().cells[0]) },
@@ -362,6 +362,43 @@ describe('the interaction counts ride the same door', () => {
     env.hide()
     expect(env.beacons).toHaveLength(1)                        // the page-load report alone
     expect(env.rumTakes).toBe(0)
+  })
+
+  it('the double buffer decisions (`buf`) are REBUILT too: absent stays absent, anything but [type, outcome, count] rows and nothing is sent', async () => {
+    const withBuf = (buf) => ({ ...RUM(), buf })
+    expect('buf' in interactionsField(RUM())).toBe(false)                       // a page that decided nothing: the old field
+    const good = [[0, 0, 7], [0, 1, 2], [3, 0, 4], [6, RUM_BUFFER.length - 1, 1]]
+    const raw = withBuf(good.map((r) => r.slice()))
+    const built = interactionsField(raw)
+    expect(built).toEqual(withBuf(good))
+    expect(built.buf).not.toBe(raw.buf)
+    expect(built.buf[0]).not.toBe(raw.buf[0])                                   // rebuilt row by row, never passed through
+    const alone = { ...RUM(), cells: [], counters: [0, 0, 0, 0, 0], loaf: null, buf: [[0, 0, 1]] }
+    expect(interactionsField(alone)).toEqual(alone)                             // decisions alone are a report
+    const full = Array.from({ length: RUM_TYPES.length * RUM_BUFFER.length }, (_, k) => [Math.floor(k / RUM_BUFFER.length), k % RUM_BUFFER.length, 1])
+    expect(interactionsField(withBuf(full)).buf).toHaveLength(full.length)
+    const bad = [
+      null, [], 'x', { 0: [0, 0, 1] }, [[0, 0]], [[0, 0, 1, 1]], [[0, 0, 0]], [[RUM_TYPES.length, 0, 1]], [[0, RUM_BUFFER.length, 1]],
+      [[-1, 0, 1]], [[0, 'stale', 1]], [[0, 1, 'NVDA']], [[0, 1, 1.5]], [[0, 1, 100001]], [[0, 1, 1], [0, 1, 2]],
+      [[0, 1, 1], 'NVDA'], [...full, [0, 0, 1]],
+    ]
+    for (const b of bad) expect(interactionsField(withBuf(b)), JSON.stringify(b)).toBeUndefined()
+    // ...and it is what the door carries: the captured body, not the call site
+    const env = rumEnv(() => withBuf(good.map((r) => r.slice())))
+    startPerfBeacon({ ...env, desktop: false })
+    env.hide()
+    const [, rum] = await env.bodies()
+    expect(rum.interactions.buf).toEqual(good)
+    const refused = rumEnv(() => withBuf([[0, 'NVDA', 1]]))
+    startPerfBeacon({ ...refused, desktop: false })
+    refused.hide()
+    expect(refused.beacons).toHaveLength(1)                                     // the page-load report alone
+  })
+
+  it('the cohort mask has a bit for an automated browser (`rig`), and none past it', () => {
+    expect(interactionsField({ ...RUM(), env: [4, 3, 3, 4, 16] }).env[4]).toBe(16)
+    expect(interactionsField({ ...RUM(), env: [4, 3, 3, 4, 31] }).env[4]).toBe(31)
+    expect(interactionsField({ ...RUM(), env: [4, 3, 3, 4, 32] })).toBeUndefined()
   })
 
   it('a report over the 8 KB cap sheds its smallest long-frame scripts, then the long frames, never the histograms', async () => {

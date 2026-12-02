@@ -6,8 +6,12 @@ import styles from './AiSpend.module.css'
 // (api/services/perf_beacon.py interaction_summary), counted in each member's own page by lib/interactionSpeed.js:
 // p50 / p95 / p100 and the share at or under 40 ms per type x board shape x device class x cohort x build, and the
 // long-animation-frame scripts that cost the most, with their source line where this server holds the build's map.
+// (2026-12-02) `buffer`: how often the chart's double buffer showed its prepared layer on a press, and why it did not.
+// Cohort `rig` is an automated browser (the speed rig): "Members only" reads every table without it.
 
 const DAY_OPTIONS = [1, 7, 30]
+const RIG = 'rig'
+const WHO = { all: 'Everyone', members: 'Members only', rig: 'Rig only' }
 const n = (v) => formatNumber(v, { decimals: 0 })
 const ms = (v) => (v === null || v === undefined ? '—' : `${n(v)} ms`)
 const pct = (v) => (v === null || v === undefined ? '—' : `${formatNumber(v, { decimals: 1 })}%`)
@@ -60,6 +64,8 @@ function Select({ label, value, options, onChange }) {
 export default function PerfInteractions() {
   const [days, setDays] = useState(7)
   const [filter, setFilter] = useState({ measure: '', type: '', build: '', client: '' })
+  const [who, setWho] = useState('all')
+  const keepRig = (isRig) => who === 'all' || (who === 'rig') === !!isRig
   const { data, loading, error } = useJson(`/api/admin/perf?interaction_days=${days}`)
   const it = data?.interactions
   const options = useMemo(() => {
@@ -67,7 +73,11 @@ export default function PerfInteractions() {
     const uniq = (f) => [...new Set(cells.map(f))].filter(Boolean).sort()
     return { measure: uniq((c) => c.measure), type: uniq((c) => c.type), build: uniq((c) => c.build), client: uniq((c) => c.client) }
   }, [it])
-  const cells = useMemo(() => (it?.cells || []).filter((c) => Object.entries(filter).every(([k, v]) => !v || c[k] === v)), [it, filter])
+  const cells = useMemo(() => (it?.cells || []).filter((c) => (who === 'all' || (who === 'rig') === c.cohort.includes(RIG))
+    && Object.entries(filter).every(([k, v]) => !v || c[k] === v)), [it, filter, who])
+  // the rollup the server pooled: everyone, or without the rig's cells (rig alone has no rollup: read its rows below)
+  const byType = who === 'members' ? (it?.by_type_members || []) : who === 'rig' ? [] : (it?.by_type || [])
+  const buffer = (it?.buffer || []).filter((b) => keepRig(b.rig))
   const set = (k) => (v) => setFilter((f) => ({ ...f, [k]: v }))
 
   return (
@@ -81,6 +91,12 @@ export default function PerfInteractions() {
             symbol, text or member is in any of it.
           </p>
         </div>
+        <label className={styles.note}>
+          Who{' '}
+          <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="Who">
+            {Object.entries(WHO).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+        </label>
         <div className={styles.daysRow} role="group" aria-label="Days">
           {DAY_OPTIONS.map((d) => (
             <button key={d} type="button" className={`${styles.dayBtn} ${d === days ? styles.dayBtnActive : ''}`} onClick={() => setDays(d)}>
@@ -99,13 +115,33 @@ export default function PerfInteractions() {
             <table className={styles.table}>
               <thead><tr><th>Measure</th><th>Type</th><th>Samples</th><th>p50</th><th>p95</th><th>p100</th><th>At or under 40 ms</th></tr></thead>
               <tbody>
-                {it.by_type.map((r) => (
+                {byType.map((r) => (
                   <tr key={`${r.measure}:${r.type}`} data-testid="rum-type-row">
                     <td>{r.measure}</td><td>{r.type}</td><td>{n(r.samples)}</td>
                     <td>{ms(r.p50)}</td><td>{ms(r.p95)}</td><td>{ms(r.p100)}</td><td><Share value={r.le_40_pct} /></td>
                   </tr>
                 ))}
-                {!it.by_type.length && <tr><td colSpan={7} className={styles.note}>Nothing reported in this window yet.</td></tr>}
+                {!byType.length && <tr><td colSpan={7} className={styles.note}>{who === 'rig' ? 'The rig has no rollup: its rows are in the table below.' : 'Nothing reported in this window yet.'}</td></tr>}
+              </tbody>
+            </table>
+          </div>
+
+          <h2 className={styles.h2}>Chart double buffer</h2>
+          <p className={styles.note}>
+            Per chart, per press: did the chart show the layer it had already drawn (a flip), or take the full switch, and why.
+          </p>
+          <div className={styles.scroll}>
+            <table className={styles.table}>
+              <thead><tr><th>Press</th><th>Client</th><th>Who</th><th>Decisions</th><th>Flips</th><th>Full switches</th><th>Hit rate</th><th>Why not</th></tr></thead>
+              <tbody>
+                {buffer.map((b) => (
+                  <tr key={`${b.client}:${b.type}:${b.rig}`} data-testid="rum-buffer-row">
+                    <td>{b.type}</td><td>{b.client}</td><td>{b.rig ? 'rig' : 'members'}</td>
+                    <td>{n(b.decisions)}</td><td>{n(b.flips)}</td><td>{n(b.full)}</td><td><Share value={b.hit_pct} /></td>
+                    <td><span className={styles.surface}>{Object.entries(b.reasons).map(([k, v]) => `${k} ${n(v)}`).join(' · ') || '—'}</span></td>
+                  </tr>
+                ))}
+                {!buffer.length && <tr><td colSpan={8} className={styles.note}>No decision reported in this window yet.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -179,6 +215,8 @@ export default function PerfInteractions() {
             <p>{it.legend.percentiles}</p>
             <p>{it.legend.board}</p>
             <p>{it.legend.loaf}</p>
+            {it.legend.buffer && <p>{it.legend.buffer}</p>}
+            {it.legend.rig && <p>{it.legend.rig}</p>}
           </div>
         </>
       )}

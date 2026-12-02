@@ -26,7 +26,7 @@ import { TABLE } from '../../engine/ast/parse'
 import { declaredInputs, lintRepaint } from '../../engine/ast/lint'
 import { outputTreeOf } from '../../engine/outputType'
 import { collapseExpansions } from '../../engine/ast/callExpansions'
-import { libraryOutputOf, libraryParts, namedByTitle, settingsWords } from './checkedLibrary'
+import { libraryOutputOf, libraryParts, namedByTitle, ribbonContext, settingsWords } from './checkedLibrary'
 import { STATUS } from '../../engine/evaluability'
 import { policyLabel, numericAlertWords } from '../../engine/triggerPolicy'
 import { symTickersOf } from '../../engine/otherSymbols'
@@ -286,6 +286,11 @@ export function readback(def, state = {}, gateCtx = {}) {
   // ⭐ PHASE 5 — a colour rule's / cloud's hidden column is not an output the member
   // reads: it is said through its owner's look ("coloured green while it rises").
   const helperKeys = helpersOfDefinition(def)
+  // (lane L1 part 3) the lines are read together, in order: a line of Guppy's ribbon is one only in the whole ribbon
+  const ribbonOf = () => {
+    try { return ribbonContext(rb.outputs.filter((o) => !helperKeys.has(o.key)).map((o) => collapseExpansions(outputTreeOf(def, o.key))), Object.keys(scope)) } catch { return null }
+  }
+  const libCtx = ribbonOf()
   const outputs = rb.outputs.filter((o) => !helperKeys.has(o.key)).map((o) => {
     const tree = outputTreeOf(def, o.key)
     let sentence = null
@@ -298,7 +303,7 @@ export function readback(def, state = {}, gateCtx = {}) {
     const base = { key: o.key, label: o.label, type: o.type, words: o.words, sentence }
     const name = nameOf(o.key)
     let part = null
-    try { part = libraryOutputOf(collapseExpansions(tree), Object.keys(scope)) } catch { part = null }
+    try { part = libraryOutputOf(collapseExpansions(tree), Object.keys(scope), libCtx) } catch { part = null }
     const words = phraseOf(base, tree, scope)
     return { ...base, name, phrase: part ? libraryPhrase(part, name) : words, lane: o.lane,
       status: o.verdict.status, reason: o.verdict.reason || null, mode, forward,
@@ -307,9 +312,10 @@ export function readback(def, state = {}, gateCtx = {}) {
   })
   // a title that still names a library indicator none of whose formulas is here any more
   const claimed = namedByTitle(def.meta && def.meta.name)
+  const holdCtx = claimed ? ribbonOf() : null
   const editedAway = claimed && !outputs.some((o) => o.library && o.library.id === claimed.id)
     && !rb.outputs.some((o) => {
-      try { return libraryParts(collapseExpansions(outputTreeOf(def, o.key)), Object.keys(scope)).some((p) => p.entry.id === claimed.id) } catch { return false }
+      try { return libraryParts(collapseExpansions(outputTreeOf(def, o.key)), Object.keys(scope), holdCtx).some((p) => p.entry.id === claimed.id) } catch { return false }
     })
   const editedLine = editedAway ? noLongerChecked(claimed.name) : null
   const outputLines = outputs.map((o) => {
