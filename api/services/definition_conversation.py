@@ -3231,6 +3231,24 @@ def _held_the_other_way(before: Any, now: Any) -> bool:
     return is_ in ((was[0], was[1], not was[2]), (was[1], was[0], was[2]))
 
 
+def _first_beside(before: Any, now: Any, arm: Any) -> bool:
+    """With ``before`` and ``now`` both required by one && (``arm`` the side ``now`` is on): ``before`` says the bar
+    before did not hold what this bar holds. Either the same comparison the other way round on the bar before
+    (`close[1] <= sma[1]` beside `close > sma`), or `C[1] == 0` for a condition C required on this bar (C is ``now``
+    or the whole other side)."""
+    if _held_the_other_way(before, now):
+        return True
+    if not (isinstance(before, Mapping) and before.get("type") == "op" and before.get("name") == "=="
+            and len(before.get("args") or []) == 2):
+        return False
+    for x, zero in (before["args"], before["args"][::-1]):
+        if isinstance(x, Mapping) and x.get("type") == "offset" and x.get("value") == 1 and x.get("args") \
+                and isinstance(zero, Mapping) and zero.get("type") == "num" and zero.get("value") == 0 \
+                and _is_condition(x["args"][0]) and x["args"][0] in (now, arm):
+            return True
+    return False
+
+
 def _marks_a_first(tree: Any) -> bool:
     """Does a condition mark a FIRST bar: a cross, a "not on the bar before" (`!` of an offset), or a bars-since read on
     the bar before (barssince(X)[1], how a first-after-an-event is written)?
@@ -3244,15 +3262,13 @@ def _marks_a_first(tree: Any) -> bool:
         if node.get("type") == "call" and node.get("name") in ("crossOver", "crossUnder"):
             return True
         if node.get("type") == "op" and node.get("name") == "&&" and len(args) == 2 \
-                and any(_held_the_other_way(args[i], n) for i in (0, 1) for n in _walk(args[1 - i])):
+                and any(_first_beside(before, now, args[1 - i]) for i in (0, 1)
+                        for before in _conjuncts(args[i]) for now in _conjuncts(args[1 - i])):
             return True
         if node.get("type") == "op" and node.get("name") in (">", "!=", "==") and len(args) == 2:
             a, b = args
             off = lambda x: isinstance(x, Mapping) and x.get("type") == "offset" and (x.get("value") or 0) >= 1  # noqa: E731
             if node.get("name") == ">" and off(b) and _is_condition(a) and (b.get("args") or [None])[0] == a:
-                return True
-            if node.get("name") == "==" and any(off(x) and _is_condition((x.get("args") or [None])[0]) for x in args) \
-                    and any(isinstance(x, Mapping) and x.get("type") == "num" and x.get("value") == 0 for x in args):
                 return True
             if node.get("name") == ">" and isinstance(a, Mapping) and a.get("type") == "call" \
                     and a.get("name") == "change" and _is_condition((a.get("args") or [None])[0]) \
@@ -3296,20 +3312,29 @@ def first_claim_clauses(text: str) -> List[str]:
     """The clauses of `text` that STATE only the first bar is marked: an offer of that build ("if you'd rather", "say the
     word", "tell me") and a denial ("not only the first") are not claims."""
     out: List[str] = []
-    for clause in _CLAIM_CLAUSES.split(text or ""):
-        if clause.rstrip().endswith("?"):
+    for raw in _CLAIM_CLAUSES.split(text or ""):
+        if raw.rstrip().endswith("?"):
             continue                               # a question is never a claim (N6)
         # (round 3, L1) an aside in brackets ("(if you prefer 20, change the setting)") is its own sentence: the offer
-        # tests read the clause without it
-        clause = re.sub(r"\s*\([^()]*\)", "", clause)
+        # tests read the clause without it. ⭐⭐ (round 4, H1) the clause RETURNED is the member-visible text itself,
+        # asides and all (the fail-soft cut finds it there): `at[i]` is where the i-th character read stands in it
+        bare, at, last = [], [], 0
+        for aside in re.finditer(r"\s*\([^()]*\)", raw):
+            bare.append(raw[last:aside.start()])
+            at.extend(range(last, aside.start()))
+            last = aside.end()
+        bare.append(raw[last:])
+        at.extend(range(last, len(raw) + 1))
+        clause = "".join(bare)
         conditional = _CLAIM_CONDITIONAL.search(clause)
         if conditional and not _CLAIM_ASKS_BACK.search(clause[conditional.end():]):
             continue                               # the whole clause is conditional (N6)
         offer = _CLAIM_OFFER.search(clause)
         if offer:                                  # what is said before an offer is still said
-            clause = re.sub(r"[\s,;]*(?:\b(?:and|but|or|so)\b)?[\s,]*(?:\b(?:I|we)\b)?\s*$", "", clause[:offer.start()])
-        if any(not _CLAIM_DENIED.search(clause[:m.start()]) for m in _FIRST_ONLY.finditer(clause)):
-            out.append(clause)
+            raw = re.sub(r"[\s,;]*(?:\b(?:and|but|or|so)\b)?[\s,]*(?:\b(?:I|we)\b)?\s*$", "",
+                         raw[:at[offer.start()]])
+        if any(not _CLAIM_DENIED.search(raw[:m.start()]) for m in _FIRST_ONLY.finditer(raw)):
+            out.append(raw)
     return out
 
 
@@ -3388,12 +3413,13 @@ def check_first_claims(envelope: Mapping[str, Any]) -> None:
 def _sentences_saying(text: Any, part: str) -> List[str]:
     """The whole sentences of ``text`` that hold ``part`` (a clause of it); [part] when it cannot be found."""
     raw = text if isinstance(text, str) else ""
+    sentences = [m for m in re.finditer(r"[^.!?]*[.!?]+|[^.!?]+$", raw) if m.group(0).strip()]
     at = raw.find(part.strip()) if part and part.strip() else -1
     if at < 0:
-        return [part]
+        # (round 4, H1) never a cut of nothing: every sentence that says only the first goes
+        return [m.group(0).strip() for m in sentences if _FIRST_ONLY.search(m.group(0))] or [part]
     end = at + len(part.strip())
-    return [m.group(0).strip() for m in re.finditer(r"[^.!?]*[.!?]+|[^.!?]+$", raw)
-            if m.start() < end and m.end() > at and m.group(0).strip()]
+    return [m.group(0).strip() for m in sentences if m.start() < end and m.end() > at]
 
 
 def _keyed_outputs(envelope: Mapping[str, Any]) -> List[Tuple[str, Any, Any]]:
@@ -3900,6 +3926,8 @@ def fail_soft(envelope: Mapping[str, Any], check: Any, *args: Any, final: bool =
                 notes.append(note)                 # a note already said (an earlier pass) is not said twice
                 degraded = True
             current, cut = _degrade(current, refused.soft)
+            if not cut and not isinstance(note, str):
+                raise refused                      # (round 4, H1) it would ship the very words it refused: fail closed
             changed = changed or cut
             degraded = degraded or cut
         if not changed:

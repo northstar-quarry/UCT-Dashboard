@@ -186,7 +186,7 @@
       "id": "RR-21",
       "mutant": "a question is read as a claim",
       "file": "api/services/definition_conversation.py",
-      "from": "        if clause.rstrip().endswith(\"?\"):\n            continue",
+      "from": "        if raw.rstrip().endswith(\"?\"):\n            continue                               # a question is never a claim (N6)",
       "to": "        if False:\n            continue",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N6_an_offer_is_no_claim",
       "expectRed": "test_N6_an_offer_is_no_claim"
@@ -267,8 +267,8 @@
       "id": "RR-30",
       "mutant": "a first written as X && (the other way on the bar before) is not read (B1)",
       "file": "api/services/definition_conversation.py",
-      "from": "                and any(_held_the_other_way(args[i], n) for i in (0, 1) for n in _walk(args[1 - i])):\n",
-      "to": "                and False:\n",
+      "from": "                and any(_first_beside(before, now, args[1 - i]) for i in (0, 1)\n",
+      "to": "                and False and any(_first_beside(before, now, args[1 - i]) for i in (0, 1)\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_B1_a_first_written",
       "expectRed": "test_B1_a_first_written_another_way"
     },
@@ -283,12 +283,12 @@
     },
     {
       "id": "RR-32",
-      "mutant": "a first written as X && X[1] == 0 is not read (B1)",
+      "mutant": "X[1] == 0 marks a first beside any condition on this bar (H1 LOW)",
       "file": "api/services/definition_conversation.py",
-      "from": "            if node.get(\"name\") == \"==\" and any(off(x) and _is_condition((x.get(\"args\") or [None])[0]) for x in args) \\\n",
-      "to": "            if False \\\n",
-      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_B1_a_first_written",
-      "expectRed": "test_B1_a_first_written_another_way"
+      "from": "                and _is_condition(x[\"args\"][0]) and x[\"args\"][0] in (now, arm):\n",
+      "to": "                and _is_condition(x[\"args\"][0]):\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_H1_LOW_a_bar_before",
+      "expectRed": "test_H1_LOW_a_bar_before"
     },
     {
       "id": "RR-33",
@@ -357,8 +357,8 @@
       "id": "RR-40",
       "mutant": "an aside in brackets makes the claim an offer (L1)",
       "file": "api/services/definition_conversation.py",
-      "from": "        clause = re.sub(r\"\\s*\\([^()]*\\)\", \"\", clause)\n",
-      "to": "        pass\n",
+      "from": "        for aside in re.finditer(r\"\\s*\\([^()]*\\)\", raw):\n",
+      "to": "        for aside in re.finditer(r\"(?!)\", raw):\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_L1",
       "expectRed": "test_L1"
     },
@@ -388,6 +388,51 @@
       "to": "                                   soft={\"note\": f\"This does not: start or restart on {event!r}. It is the standard \"\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_the_standard_stop",
       "expectRed": "test_FAIL_SOFT_the_standard_stop"
+    },
+    {
+      "id": "RR-44",
+      "mutant": "a first is never read as X && X[1] == 0 (H1 LOW)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    for x, zero in (before[\"args\"], before[\"args\"][::-1]):\n",
+      "to": "    for x, zero in ():\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_B1_a_first_written",
+      "expectRed": "test_B1_a_first_written_another_way"
+    },
+    {
+      "id": "RR-45",
+      "mutant": "the clause handed to the cut is the text without its asides (H1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            out.append(raw)\n",
+      "to": "            out.append(clause)\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_H1_the_clause",
+      "expectRed": "test_H1_the_clause"
+    },
+    {
+      "id": "RR-46",
+      "mutant": "a clause that cannot be found cuts nothing (H1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        return [m.group(0).strip() for m in sentences if _FIRST_ONLY.search(m.group(0))] or [part]\n",
+      "to": "        return [part]\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_H1_a_clause_that_cannot",
+      "expectRed": "test_H1_a_clause_that_cannot"
+    },
+    {
+      "id": "RR-47",
+      "mutant": "a cut that takes nothing out ships the words it refused (H1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                raise refused                      # (round 4, H1) it would ship the very words it refused: fail closed\n",
+      "to": "                pass\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_H1_a_cut_that_takes_nothing",
+      "expectRed": "test_H1_a_cut_that_takes_nothing"
+    },
+    {
+      "id": "RR-48",
+      "mutant": "the bar-before arm is read anywhere in the other side, not as its conjunct (H1 LOW)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                        for before in _conjuncts(args[i]) for now in _conjuncts(args[1 - i])):\n",
+      "to": "                        for before in _walk(args[i]) for now in _walk(args[1 - i])):\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_H1_LOW_a_bar_before",
+      "expectRed": "test_H1_LOW_a_bar_before"
     }
   ]
 }

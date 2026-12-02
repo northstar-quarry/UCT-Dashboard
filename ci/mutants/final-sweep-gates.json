@@ -6,7 +6,7 @@
       "id": "FS-1",
       "mutant": "an offer of the first-only build is read as a claim again",
       "file": "api/services/definition_conversation.py",
-      "from": "            clause = re.sub(r\"[\\s,;]*(?:\\b(?:and|but|or|so)\\b)?[\\s,]*(?:\\b(?:I|we)\\b)?\\s*$\", \"\", clause[:offer.start()])\n",
+      "from": "            raw = re.sub(r\"[\\s,;]*(?:\\b(?:and|but|or|so)\\b)?[\\s,]*(?:\\b(?:I|we)\\b)?\\s*$\", \"\",\n                         raw[:at[offer.start()]])\n",
       "to": "            pass\n",
       "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_an_offer_or_a_denial",
       "expectRed": "test_THE_FINDING_an_offer_or_a_denial"
@@ -15,8 +15,8 @@
       "id": "FS-2",
       "mutant": "a denial ('not only the first') is read as a claim again",
       "file": "api/services/definition_conversation.py",
-      "from": "        if any(not _CLAIM_DENIED.search(clause[:m.start()]) for m in _FIRST_ONLY.finditer(clause)):",
-      "to": "        if any(True for m in _FIRST_ONLY.finditer(clause)):",
+      "from": "        if any(not _CLAIM_DENIED.search(raw[:m.start()]) for m in _FIRST_ONLY.finditer(raw)):",
+      "to": "        if any(True for m in _FIRST_ONLY.finditer(raw)):",
       "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_an_offer_or_a_denial",
       "expectRed": "test_THE_FINDING_an_offer_or_a_denial"
     },
