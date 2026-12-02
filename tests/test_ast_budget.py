@@ -498,10 +498,10 @@ def test_the_REACH_cap_is_the_alert_and_sweep_windows_own_number_read_from_both_
         assert alerts.bars_wanted(cap) >= cap + alerts.BARS_MIN
     src = io.open(_JS_BUDGET, encoding="utf-8").read()
     js = {name: int(re.search(rf"export const {name} = (\d+)\b", src).group(1))
-          for name in ("HISTORY_WINDOW_BARS", "WINDOW_PREFIX_BARS")}
-    assert js == {"HISTORY_WINDOW_BARS": ast_budget.HISTORY_WINDOW_BARS,
+          for name in ("SERVER_WINDOW_BARS", "WINDOW_PREFIX_BARS")}
+    assert js == {"SERVER_WINDOW_BARS": ast_budget.HISTORY_WINDOW_BARS,
                   "WINDOW_PREFIX_BARS": ast_budget.WINDOW_PREFIX_BARS}, js
-    assert re.search(r"\[LOOKBACK_CLASS\.REACH\]: HISTORY_WINDOW_BARS - WINDOW_PREFIX_BARS,", src)
+    assert re.search(r"\[LOOKBACK_CLASS\.REACH\]: SERVER_WINDOW_BARS - WINDOW_PREFIX_BARS,", src)
     assert re.search(r"\[LOOKBACK_CLASS\.RECURRENCE\]: DEFAULT_BUDGET\.maxLookback,", src)
 
 

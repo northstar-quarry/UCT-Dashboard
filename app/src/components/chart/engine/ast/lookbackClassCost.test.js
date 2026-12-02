@@ -28,7 +28,7 @@ import TABLE from './closedTable.json'
 import { parseFormula, RECURRENCES, MULTI_STATES, SUPERLINEAR_WINDOWS } from './parse'
 import { interpret, maxLookback, MAX_RECURRENCE_STEPS } from './interpret'
 import {
-  DEFAULT_BUDGET, LOOKBACK_CAP, LOOKBACK_CLASS, HISTORY_WINDOW_BARS, WINDOW_PREFIX_BARS, checkBudget, lookbackClass,
+  DEFAULT_BUDGET, LOOKBACK_CAP, LOOKBACK_CLASS, SERVER_WINDOW_BARS, WINDOW_PREFIX_BARS, checkBudget, lookbackClass,
 } from './budget'
 import { RUNTIME_PANE_TIME_BUDGET_MS } from '../runtime/runtimeColumns'
 
@@ -77,12 +77,12 @@ const TYPICAL = [
 
 describe('E1b: the reach class reads the chart\'s history at a bounded multiple of today\'s cost', () => {
   it('the newest 5,000 bars exist (the benchmark is not vacuous)', () => {
-    expect(ROWS.length).toBeGreaterThanOrEqual(HISTORY_WINDOW_BARS)
+    expect(ROWS.length).toBeGreaterThanOrEqual(SERVER_WINDOW_BARS)
   })
 
   it('1. a typical reach-class tree at the reach cap costs at most 5x today\'s median at the recurrence cap', () => {
-    const rows = ROWS.slice(-HISTORY_WINDOW_BARS)
-    const half = Math.floor(HISTORY_WINDOW_BARS / 2)       // where bars x window peaks
+    const rows = ROWS.slice(-SERVER_WINDOW_BARS)
+    const half = Math.floor(SERVER_WINDOW_BARS / 2)       // where bars x window peaks
     const at960 = []
     const atReach = []
     const readings = []
@@ -182,10 +182,10 @@ describe('E1b: the reach class reads the chart\'s history at a bounded multiple 
 
   it('3. the recurrence class is unchanged: the ruling\'s cap, and its arithmetic over the server window', () => {
     expect(RECURRENCE).toBe(DEFAULT_BUDGET.maxLookback)
-    expect(RECURRENCE * HISTORY_WINDOW_BARS).toBeLessThanOrEqual(MAX_RECURRENCE_STEPS)
+    expect(RECURRENCE * SERVER_WINDOW_BARS).toBeLessThanOrEqual(MAX_RECURRENCE_STEPS)
     const nested = parseFormula(`accum(close, max(self, close), ${RECURRENCE + 1})`).ast
     expect(lookbackClass(nested)).toBe(LOOKBACK_CLASS.RECURRENCE)
     expect(checkBudget(nested, null)).toMatchObject({ ok: false, guard: 'budget:lookback' })
-    expect(REACH).toBe(HISTORY_WINDOW_BARS - WINDOW_PREFIX_BARS)
+    expect(REACH).toBe(SERVER_WINDOW_BARS - WINDOW_PREFIX_BARS)
   })
 })

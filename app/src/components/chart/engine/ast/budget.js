@@ -222,7 +222,7 @@ export const DEFAULT_BUDGET = Object.freeze({
  *                   faster than the window: `median` at today's cap already costs 6.6 s a compute).
  *                   EXACTLY today's cap, `DEFAULT_BUDGET.maxLookback`: nothing the ruling measured moves.
  *    'reach'      — anything else: the deepest lookback the alert and sweep window still serves whole,
- *                   `HISTORY_WINDOW_BARS - WINDOW_PREFIX_BARS` (4,600). Both lanes fetch
+ *                   `SERVER_WINDOW_BARS - WINDOW_PREFIX_BARS`. Both lanes fetch
  *                   `min(5,000, lookback + 400)` bars for a tree (`indicator_alert_evaluator.bars_wanted`,
  *                   `scan_evaluator`'s `want`), so a lookback past 4,600 would be clipped there and answer
  *                   on fewer bars than its own prefix: the number is the window's, not chosen.
@@ -230,10 +230,10 @@ export const DEFAULT_BUDGET = Object.freeze({
  *  (`pineRuntimeFrontend.js`' offset routing, `effectiveBudget` with no tree): the strictest class is the
  *  safe default. `budgetCeiling(ast)` is the one place a tree's class raises the lookback cap, and only
  *  that cap; nodes and series are the same for both classes. */
-export const HISTORY_WINDOW_BARS = 5000
+export const SERVER_WINDOW_BARS = 5000
 /** The warm-up prefix the alert and sweep window fetch beyond a tree's own lookback
  *  (`indicator_alert_evaluator.BARS_MIN`, `scan_evaluator._MIN_BARS`; `tests/test_ast_budget.py` holds
- *  the three equal, and `HISTORY_WINDOW_BARS` to `bars_window.HISTORY_WINDOW_BARS`). */
+ *  the three equal, and `SERVER_WINDOW_BARS` to the server's own history window, `bars_window`). */
 export const WINDOW_PREFIX_BARS = 400
 
 export const LOOKBACK_CLASS = Object.freeze({ RECURRENCE: 'recurrence', REACH: 'reach' })
@@ -241,7 +241,7 @@ export const LOOKBACK_CLASS = Object.freeze({ RECURRENCE: 'recurrence', REACH: '
 /** class -> its lookback cap. `recurrence` IS `DEFAULT_BUDGET.maxLookback`, read, never restated. */
 export const LOOKBACK_CAP = Object.freeze({
   [LOOKBACK_CLASS.RECURRENCE]: DEFAULT_BUDGET.maxLookback,
-  [LOOKBACK_CLASS.REACH]: HISTORY_WINDOW_BARS - WINDOW_PREFIX_BARS,
+  [LOOKBACK_CLASS.REACH]: SERVER_WINDOW_BARS - WINDOW_PREFIX_BARS,
 })
 
 /** The calls that put a tree in the recurrence class, by name, sorted and distinct: every call that
@@ -297,34 +297,29 @@ function holdsWork(value) {
   return false
 }
 
-const DOCUMENT_BUDGET = new WeakMap()
-
 /** ⭐⭐ E1b — THE BUDGET A WHOLE DOCUMENT'S TREES RUN UNDER: its stored `compute.budget`, and when ANY
  *  part of the document holds a running value or a superlinear reducer, that budget with the lookback
  *  clamped to the recurrence class's cap for EVERY tree in it (plots, colours, the object program).
  *
- *  ⛔ WHY THE DOCUMENT AND NOT ONLY THE TREE. A document's compute is the sum of its trees: a Pine import
- *  whose plots carry `var` state (`volume-spikes`, 32.2 s a compute at the ruling's candidates) and whose
- *  one long window is recurrence-free would otherwise newly install on this lane, costing its recurrences
- *  on every update where today it is refused, and drawing table cells the vendor capture DIVERGES from.
- *  A document with no running value anywhere is window work only, which `lookbackClassCost.test.js` bounds.
- *  So a document that holds recurrence work keeps exactly today's cap everywhere: no script changes lane.
+ *  ⛔ WHY THE DOCUMENT AND NOT ONLY THE TREE. A document's compute is the sum of its trees, and the host
+ *  lane recomputes all of them on every update. A Pine import whose plots carry `var` state would
+ *  otherwise newly install on this lane for one recurrence-free long window, costing its recurrences on
+ *  every update where today it is refused (measured: with the class per tree alone, the lookback
+ *  agreement walk admitted 22 more Pine trees). A document with no running value anywhere is window work
+ *  only, which `lookbackClassCost.test.js` bounds. So a document that holds recurrence work keeps exactly
+ *  today's cap everywhere: no script changes lane through this file.
  *  ⛔ DOWNWARD ONLY, as every stored budget: it can only tighten what `effectiveBudget` already allows.
- *  The Python twin is `ast_budget.document_budget`. */
+ *  A pure function of the document (no memo: this module holds no state); callers that compute many
+ *  trees of one document ask once. The Python twin is `ast_budget.document_budget`. */
 export function documentBudget(compute) {
   if (!compute || typeof compute !== 'object') return undefined
-  if (DOCUMENT_BUDGET.has(compute)) return DOCUMENT_BUDGET.get(compute)
   const stored = compute.budget
-  let out = stored
-  if (holdsWork(compute)) {
-    const from = (stored && typeof stored === 'object' && !Array.isArray(stored)) ? stored : {}
-    const asked = from.maxLookback
-    const cap = LOOKBACK_CAP[LOOKBACK_CLASS.RECURRENCE]
-    const tighter = typeof asked === 'number' && Number.isInteger(asked) && asked >= 1 && asked < cap
-    out = Object.freeze({ ...from, maxLookback: tighter ? asked : cap })
-  }
-  DOCUMENT_BUDGET.set(compute, out)
-  return out
+  if (!holdsWork(compute)) return stored
+  const from = (stored && typeof stored === 'object' && !Array.isArray(stored)) ? stored : {}
+  const asked = from.maxLookback
+  const cap = LOOKBACK_CAP[LOOKBACK_CLASS.RECURRENCE]
+  const tighter = typeof asked === 'number' && Number.isInteger(asked) && asked >= 1 && asked < cap
+  return Object.freeze({ ...from, maxLookback: tighter ? asked : cap })
 }
 
 /** cap key → the guard that refuses it. */

@@ -18,7 +18,7 @@ import path from 'node:path'
 
 import { parseFormula } from './parse'
 import { interpret, maxLookback } from './interpret'
-import { LOOKBACK_CAP, LOOKBACK_CLASS, HISTORY_WINDOW_BARS, WINDOW_PREFIX_BARS, checkBudget, lookbackClass } from './budget'
+import { LOOKBACK_CAP, LOOKBACK_CLASS, SERVER_WINDOW_BARS, WINDOW_PREFIX_BARS, checkBudget, lookbackClass } from './budget'
 
 const ROOT = (() => {
   let dir = process.cwd()
@@ -30,7 +30,7 @@ const ROOT = (() => {
   }
 })()
 const SERIES = path.join(ROOT, 'tests', 'fixtures', 'vendor', 'harness', 'vw-deadband-ticks-aapl-1d-2026-09-28.json')
-const ROWS = JSON.parse(fs.readFileSync(SERIES, 'utf8')).bars.rows.slice(-HISTORY_WINDOW_BARS)
+const ROWS = JSON.parse(fs.readFileSync(SERIES, 'utf8')).bars.rows.slice(-SERVER_WINDOW_BARS)
 const BARS = ROWS.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))
 const REACH = LOOKBACK_CAP[LOOKBACK_CLASS.REACH]
 const col = (k) => BARS.map((b) => b[k])
@@ -65,7 +65,7 @@ const close = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.
 
 describe('E1b: reach-class values equal an independent reference where the lookback is met, blank before', () => {
   it('the series is the full window (not vacuous)', () => {
-    expect(BARS.length).toBe(HISTORY_WINDOW_BARS)
+    expect(BARS.length).toBe(SERVER_WINDOW_BARS)
   })
 
   for (const { src, ref } of CASES) {

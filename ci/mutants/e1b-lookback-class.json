@@ -24,7 +24,7 @@
    "id": "E1B-3",
    "mutant": "the reach class gets no more than the recurrence class",
    "file": "app/src/components/chart/engine/ast/budget.js",
-   "from": "  [LOOKBACK_CLASS.REACH]: HISTORY_WINDOW_BARS - WINDOW_PREFIX_BARS,",
+   "from": "  [LOOKBACK_CLASS.REACH]: SERVER_WINDOW_BARS - WINDOW_PREFIX_BARS,",
    "to": "  [LOOKBACK_CLASS.REACH]: DEFAULT_BUDGET.maxLookback,",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/budget.test.js",
    "expectRed": "failed"
@@ -34,7 +34,7 @@
    "mutant": "the recurrence class is raised to the reach cap (the ruling's 960 moves)",
    "file": "app/src/components/chart/engine/ast/budget.js",
    "from": "  [LOOKBACK_CLASS.RECURRENCE]: DEFAULT_BUDGET.maxLookback,",
-   "to": "  [LOOKBACK_CLASS.RECURRENCE]: HISTORY_WINDOW_BARS - WINDOW_PREFIX_BARS,",
+   "to": "  [LOOKBACK_CLASS.RECURRENCE]: SERVER_WINDOW_BARS - WINDOW_PREFIX_BARS,",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/budget.test.js",
    "expectRed": "failed"
   },
@@ -60,8 +60,8 @@
    "id": "E1B-7",
    "mutant": "a document holding a running value no longer clamps its other trees",
    "file": "app/src/components/chart/engine/ast/budget.js",
-   "from": "  if (holdsWork(compute)) {",
-   "to": "  if (false) {",
+   "from": "  if (!holdsWork(compute)) return stored",
+   "to": "  return stored",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/budget.test.js",
    "expectRed": "failed"
   },
@@ -105,7 +105,7 @@
    "id": "E1B-12",
    "mutant": "the compute door measures each tree alone",
    "file": "app/src/components/chart/engine/astColumns.js",
-   "from": "        out[key] = interpret(bound(trees[key]), bars, inputs, documentBudget(def.compute),",
+   "from": "        out[key] = interpret(bound(trees[key]), bars, inputs, docBudget,",
    "to": "        out[key] = interpret(bound(trees[key]), bars, inputs, def.compute.budget,",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/documentBudget.lanes.test.js",
    "expectRed": "failed"
