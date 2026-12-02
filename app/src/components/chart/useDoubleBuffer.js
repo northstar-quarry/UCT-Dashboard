@@ -89,7 +89,7 @@ const _storeBars = (key, report) => {
  *  bars were made from (`base`: 'same' = the base did not move, so a DERIVED array was made again; 'moved' = a new base
  *  snapshot; 'none' = the key is not held), the two lengths, and whether the first and last bar agree. Read-only, and
  *  only on a refusal. doubleBufferStats().log[].view.stale */
-export function staleDetail(report, pending = null) {
+export function refusedBarsDetail(report, pending = null) {
   try {
     if (!report || !report.sym || !_storeOn()) return { base: 'none' }
     const key = chartKeyFor({ sym: report.sym, resolvedTf: report.tf, showExtended: !!report.ext, replayCutoff: report.cutoff || null, hasOverride: false, viewWindow: reportWindow(report) })
@@ -380,7 +380,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       return v
     }
     let d = flipDecision(want, report, asIfCurrent ? (r) => r?.bars ?? null : barsNowFor, view)
-    if (why && !d.flip && d.why === 'stale' && !asIfCurrent) detail = { stale: staleDetail(report, hasPendingCurrent(handles[s])) }
+    if (why && !d.flip && d.why === 'stale' && !asIfCurrent) detail = { stale: refusedBarsDetail(report, hasPendingCurrent(handles[s])) }
     // ⭐ (2026-11-28, zoomed-out boards: 52 of 330 arrow presses refused 'view-short', p50 ~110 ms vs a flip's ~50) A
     // SHADOW SHORT OF ITS FRAME BECAUSE ITS SYMBOL HAS NO MORE HISTORY FLIPS. FVAV holds 828 1m rows under a 4,019-bar
     // zoomed lock: the normal switch frames the same lock on the same rows (from = lastIdx - anchorFrac x width, before
