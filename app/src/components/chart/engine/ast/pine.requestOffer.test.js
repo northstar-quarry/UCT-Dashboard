@@ -84,11 +84,17 @@ describe('the request door names its reason and its rewrite', () => {
 
   it('⭐⭐ an extended-session ticker offers `session.regular`', () => {
     const out = translatePine(read('26-spy-to-es-qqq-to-nq.pine'))
-    expect(out.ok).toBe(false)
-    expect(out.refusal.guard).toBe('pine:request')
-    expect(out.refusal.suggest).toBe('session.regular')
-    expect(out.refusal.message).toMatch(/pre- and post-market/)
-    expect(out.refusal.message).toMatch(/DIFFERENT number/)
+    // ⭐ E1b (2026-12-02): the script draws its Futures VWAP now (`sma(vwap(), 3)` holds no running value: the
+    // reach class), so the offer rides on each plot that reads the ETF, by name, never on the script.
+    expect(out.ok).toBe(true)
+    const etf = out.outputs.filter((o) => o.refusal && o.refusal.guard === 'pine:request')
+    expect(etf.length).toBeGreaterThan(0)
+    for (const o of etf) {
+      expect(o.refusal.suggest).toBe('session.regular')
+      expect(o.refusal.message).toMatch(/pre- and post-market/)
+      expect(o.refusal.message).toMatch(/DIFFERENT number/)
+    }
+    expect(out.outputs.find((o) => o.title === 'Futures VWAP').formula).toMatch(/sma\(vwap\(\), 3\)/)
   })
 
   it('⭐⭐ …and APPLYING that one makes its script translate too', () => {

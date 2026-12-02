@@ -45,8 +45,12 @@ def _sma(window):
     ]}
 
 
+#: E1b (2026-12-02): `sma` is the REACH class, so one bar past that class's cap, read from the budget
+OVER = ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_REACH] + 1
+
+
 def test_an_over_budget_tree_is_refused_at_gate_budget():
-    over = _sma(1000)
+    over = _sma(OVER)
     # ⛔ NON-VACUITY FIRST: the budget really does reject this, so the assertion
     # below is about the DOOR rather than about a tree nothing objects to.
     verdict = ast_budget.budget_result(over)
@@ -54,7 +58,7 @@ def test_an_over_budget_tree_is_refused_at_gate_budget():
     assert verdict["guard"] == "budget:lookback"
 
     with pytest.raises(sd.ScanRefused) as excinfo:
-        sd.assert_scannable(_definition(over, "close > sma(close, 1000)"))
+        sd.assert_scannable(_definition(over, f"close > sma(close, {OVER})"))
     assert "[gate:budget]" in str(excinfo.value)
 
 
@@ -62,10 +66,10 @@ def test_the_refusal_quotes_the_budget_verbatim_rather_than_rewording_it():
     """⭐ ONE AUTHORITY OVER THE NUMBER. If this gate ever starts composing its own
     sentence, the cap in the message and the cap in ``ast_budget`` can drift and
     a member is told a number nothing enforces."""
-    over = _sma(1000)
+    over = _sma(OVER)
     expected = ast_budget.budget_result(over)["error"]
     with pytest.raises(sd.ScanRefused) as excinfo:
-        sd.assert_scannable(_definition(over, "close > sma(close, 1000)"))
+        sd.assert_scannable(_definition(over, f"close > sma(close, {OVER})"))
     # The gate prefix is added by ScanRefused; the rest must be the budget's.
     assert str(excinfo.value).endswith(expected)
 
@@ -74,6 +78,25 @@ def test_a_tree_inside_the_budget_is_untouched():
     """⛔ Without this, a gate that refused everything satisfies the cases above."""
     out = sd.assert_scannable(_definition(_sma(20), "close > sma(close, 20)"))
     assert out["yields"] == "bool"
+
+
+def test_E1b_the_last_1000_and_2000_bars_SCAN_when_the_tree_holds_no_running_value():
+    """⭐⭐ E1b (2026-12-02): "above its 1,000-bar average" and "the highest close of the last 2,000 bars" are
+    the REACH class, so the scan door admits them, and the sweep's window (``lookback + 400`` bars, capped at
+    the server's 5,000) holds each whole. Beside a running value the old cap still refuses (the control)."""
+    from api.services.indicator_alert_evaluator import bars_wanted
+    for window in (1000, 2000):
+        tree = _sma(window)
+        out = sd.assert_scannable(_definition(tree, f"close > sma(close, {window})"))
+        assert out["yields"] == "bool"
+        assert bars_wanted(window) == window + ast_budget.WINDOW_PREFIX_BARS
+    running = {"type": "op", "name": "&&", "args": [_sma(1000), {"type": "op", "name": ">=", "args": [
+        {"type": "call", "name": "accum", "args": [{"type": "series", "name": "close"},
+                                                  {"type": "series", "name": "self"}, {"type": "num", "value": 1}]},
+        {"type": "num", "value": 0}]}]}
+    with pytest.raises(sd.ScanRefused) as excinfo:
+        sd.assert_scannable(_definition(running, "x"))
+    assert "[gate:budget]" in str(excinfo.value)
 
 
 def test_the_door_and_the_sweep_now_AGREE_on_every_member_formula():

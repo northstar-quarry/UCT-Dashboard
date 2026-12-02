@@ -215,7 +215,8 @@
    "1": "sha256:5edd92bc710fdcfe3ede94101ce55c3adb320b6388d79a26921b8f88cfe3ce2b"
   },
   "zero_lag_exponential_moving_average": {
-   "1": "sha256:9306d038a03ef28db8e5a0c987e79967980f3cbd2a7808be21e24c6b30f6ff33"
+   "1": "sha256:9306d038a03ef28db8e5a0c987e79967980f3cbd2a7808be21e24c6b30f6ff33",
+   "2": "sha256:0c85697965e470a3368b220558f3a010383398b184c36ebde203557bee4d3cc6"
   }
  }
 }

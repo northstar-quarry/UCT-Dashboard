@@ -1521,7 +1521,7 @@ def test_the_offset_ceiling_IS_the_existing_lookback_budget():
     DOWNWARD ONLY, so a stored blob cannot raise it.
     """
     from api.services import ast_budget as _ab
-    _cap = _ab.DEFAULT_BUDGET["maxLookback"]
+    _cap = _ab.LOOKBACK_CAP[_ab.LOOKBACK_REACH]   # E1b: an offset and an sma are the REACH class
     assert ast_interpret.max_lookback(OFF(100000, SER("close"))) == 100000
     with pytest.raises(ast_interpret.TableRefusal) as exc:
         run(OFF(100000, SER("close")))
@@ -1543,7 +1543,7 @@ def test_the_offset_ceiling_IS_the_existing_lookback_budget():
     # the ceiling the moment the ceiling moves, which is the same second-
     # authority-over-one-value defect this whole file exists to refuse.
     from api.services import ast_budget
-    cap = ast_budget.DEFAULT_BUDGET["maxLookback"]
+    cap = ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_REACH]   # E1b: the class of these trees
     run(OFF(cap - 1, SER("close")))                   # one under the cap draws
     with pytest.raises(ast_interpret.TableRefusal) as over:
         run(OFF(cap + 1, SER("close")))               # one over refuses
