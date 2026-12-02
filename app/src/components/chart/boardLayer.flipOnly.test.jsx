@@ -188,6 +188,22 @@ describe('useLayerRest: visibility: hidden follows a flip only once the member h
     expect(layerEl(r.container, 1).className.split(' ')).not.toContain(SLOT_HIDDEN_CLASS)
   })
 
+  it('T2a (red first at 300 ms) a member walking a list, a press every 1.5 s, never finds the incoming layer at rest', () => {
+    // the cloud rig's own dwell: at 300 ms every one of these presses un-rested a whole layer in its frame
+    noteBoardInput(T0)
+    const r = render(<Slot front={0} />)
+    let front = 0
+    for (let i = 0; i < 6; i++) {
+      tick(1500)
+      expect(atRest(r.container, 1 - front), `press ${i}: the layer about to be shown is at rest`).toBe(false)
+      front = 1 - front
+      press(r, front)
+    }
+    expect(layerRestStats().rested).toBe(0)
+    tick(LAYER_REST_MS + 100)   // ...and once the member has stopped, it rests
+    expect(atRest(r.container, 1 - front)).toBe(true)
+  })
+
   it('T2 (red first) LAYER_REST_MS after the last press the hidden layer rests; not before', () => {
     noteBoardInput(T0)
     const r = render(<Slot front={0} />)
@@ -214,7 +230,7 @@ describe('useLayerRest: visibility: hidden follows a flip only once the member h
     }
     expect(layerRestStats().rested).toBe(before)
     // ...and a press that is no flip (a key elsewhere, a pointer press) holds it off too
-    tick(150); noteBoardInput(Date.now()); tick(250)
+    tick(150); noteBoardInput(Date.now()); tick(LAYER_REST_MS - 50)
     expect(atRest(r.container, 1 - front)).toBe(false)
     tick(100)
     expect(atRest(r.container, 1 - front)).toBe(true)

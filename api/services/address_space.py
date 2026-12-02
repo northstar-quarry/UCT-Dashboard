@@ -174,6 +174,14 @@ _BY_PREFIX = {k.prefix: (name, k) for name, k in KINDS.items()}
 # each line is a reason, with its kind first. `no-door` means a real saved object that
 # has no URL instruction to open it yet -- the next thing to build, not a wontfix.
 EXEMPT: dict[str, str] = {
+    # #3363 (H1/H2/I1/I3, 78d4dd070b) and H7 (260704584d): a member's own data series and its TradingView reports.
+    "member_series": "no-door: a member's own data series is read by a formula as sym('MY:<NAME>') and drawn as "
+                     "a chart symbol, never opened by an address (#3363)",
+    "member_series_points": "not-a-saved-object: a dated value belongs to its member data series (#3363)",
+    "member_series_keys": "not-a-saved-object: an encrypted web-source key for a member data series; a credential "
+                          "must never become an address (#3363)",
+    "member_tv_reports": "not-a-saved-object: a member's filed TradingView disagreement (H7), a capture request on "
+                         "a bar whose name is the variable's, never opened by URL",
     "terminal_aliases": "not-a-saved-object: a member's command-alias map (a setting the parser reads), not a thing anyone opens",
     "options_spread_book": "no-door: FT-072 Spread Book is dark and no route opens one saved spread by id; give it a kind when one does",
     "playbooks": "no-door: Journal 1.0 playbooks, a retired surface with no route that opens one",

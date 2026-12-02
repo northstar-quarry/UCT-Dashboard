@@ -188,6 +188,8 @@ def test_the_published_list_IS_the_enforced_set(app, client, member):
         ("POST", "/api/j2/personal/notes"),
         ("POST", "/api/j2/personal/notes/{note_id}/append"),
         ("POST", "/api/j2/personal/daily/append"),
+        # H2 (#3363, 78d4dd070b): the member's own data series, written with a personal token.
+        ("POST", "/api/j2/personal/series/{name}/points"),
     }
 
 

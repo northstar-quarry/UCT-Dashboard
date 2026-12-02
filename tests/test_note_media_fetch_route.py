@@ -47,6 +47,15 @@ def db_path(monkeypatch):
     importlib.reload(auth_db)
     auth_db.init_db()
     yield tmp.name
+    # A stored image is handed to document extraction (Plan B R7), which runs fire-and-forget on its
+    # own pool thread with its own connection to this database. Wait for it before deleting the file:
+    # on Windows an open SQLite file cannot be unlinked (WinError 32), and on any OS the job would
+    # otherwise outlive the test that started it.
+    import threading
+    from api.services.journal_two import document_extraction
+    for t in threading.enumerate():
+        if t.name == document_extraction._EXTRACTION_POOL.name:
+            t.join(timeout=30)
     os.unlink(tmp.name)
 
 
