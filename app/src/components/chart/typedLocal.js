@@ -126,7 +126,9 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         let on = false
         try { on = live(top) !== false } catch { on = false }
         if (!on || !ready()) return
-        try { publish(c, top); named = { center: c, sym: top } } catch { /* the name is a hint */ }
+        // ⛔ `named` ONLY WHEN THIS LANE PUBLISHED (review of #3723, B). A publish skipped because the name already stands
+        // (publishTypedLocal answers false) is the OTHER lane's name: end() must not take it back.
+        try { if (publish(c, top) !== false) named = { center: c, sym: top } } catch { /* the name is a hint */ }
       }
       // the top one: read now, on the urgent lane (one read per text)
       let read

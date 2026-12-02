@@ -26,8 +26,6 @@ vi.mock('../barStoreSwitch', () => ({ BARSTORE: true }))
 const published = vi.hoisted(() => [])
 const standing = vi.hoisted(() => ({ v: null }))
 vi.mock('../neighborFrames', async (orig) => ({ ...(await orig()), publishTypedNext: (c, t) => { published.push([c, t]); standing.v = t }, typedNextFor: () => standing.v }))
-const bgReads = vi.hoisted(() => [])
-vi.mock('../../../data/barStore', async (orig) => ({ ...(await orig()), getBarStore: () => ({ persist: { refreshDevice: (key, o) => { bgReads.push([key, o]); return Promise.resolve(true) } } }) }))
 vi.mock('../../StockChart', () => ({ default: () => <div data-testid="chart" /> }))
 vi.mock('../ChartSettingsModal', () => ({ default: () => null }))
 vi.mock('../../../pages/charts/widgets/ChartMarketClock', () => ({ default: () => <span /> }))
@@ -48,7 +46,7 @@ import { viewNeed } from '../paintLog'
 const chartSearch = () => [...search.props].reverse().find((p) => typeof p.onTypedCandidates === 'function')
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 beforeEach(() => {
-  search.props.length = 0; published.length = 0; deviceOn.v = true; standing.v = null; bgReads.length = 0
+  search.props.length = 0; published.length = 0; deviceOn.v = true; standing.v = null
   for (const m of [storeWarm, poolWarm, legacyWarm, heldRows, deviceWarm, devicePaints]) m.mockReset()
   deviceWarm.mockImplementation(() => Promise.resolve(true)); devicePaints.mockImplementation(() => true); heldRows.mockImplementation(() => 0)
 })
@@ -63,13 +61,11 @@ test('one urgent device read at once (the top one); the others on the background
   expect(TYPED_LOCAL_SETTLE_MS).toBeLessThan(SETTLE)
   pane()
   chartSearch().onTypedLocal(['AMZN', 'AMD', 'AMAT'])
-  expect(deviceWarm.mock.calls.map((c) => [c[0], c[1]])).toEqual([['AMZN', 'D']])
-  expect(bgReads).toEqual([])
+  expect(deviceWarm.mock.calls.map((c) => [c[0], c[1], !!c[2]?.background])).toEqual([['AMZN', 'D', false]])
   await wait(SETTLE)
-  expect(bgReads.length).toBe(2)
-  expect(bgReads.every(([key, o]) => typeof key === 'string' && !(o && o.urgent))).toBe(true)
-  expect(bgReads.map(([key]) => key).join(' ')).toMatch(/AMD.*AMAT/)
-  expect(deviceWarm).toHaveBeenCalledTimes(1)
+  // (review of #3723, A) the others go through prefetch.deviceWarm too (it hydrates first), on its background lane
+  expect(deviceWarm.mock.calls.map((c) => [c[0], c[1], !!c[2]?.background]))
+    .toEqual([['AMZN', 'D', false], ['AMD', 'D', true], ['AMAT', 'D', true]])
   expect(poolWarm).not.toHaveBeenCalled()
   expect(storeWarm).not.toHaveBeenCalled()
   expect(legacyWarm).not.toHaveBeenCalled()
@@ -130,6 +126,38 @@ test('F1 the search closes with the read in flight: nothing is named afterwards;
   expect(published).toEqual([['NVDA', 'AMD']])
   chartSearch().onTypedLocal(null)
   expect(published).toEqual([['NVDA', 'AMD'], ['NVDA', null]])
+})
+
+test('B the search closes ON A CHOICE (Enter): the name stays for the switch under way (CONTROL: F1, a plain close withdraws)', async () => {
+  const need = viewNeed(null, 'D')
+  heldRows.mockImplementation(() => need)
+  pane()
+  chartSearch().onTypedLocal(['AMD'])
+  await wait(SETTLE)
+  expect(published).toEqual([['NVDA', 'AMD']])
+  chartSearch().onSymbolChange('AMD')              // Enter: select...
+  chartSearch().onTypedLocal(null)                 // ...and close, in one handler
+  expect(published, 'the chosen name was withdrawn').toEqual([['NVDA', 'AMD']])
+  // the flag does not outlive that close: the next search, closed without a choice, withdraws its own name
+  published.length = 0; standing.v = null
+  chartSearch().onTypedLocal(['AMZN'])
+  await wait(SETTLE)
+  chartSearch().onTypedLocal(null)
+  expect(published).toEqual([['NVDA', 'AMZN'], ['NVDA', null]])
+})
+
+test('B a name the settled-text lane published is not this lane\'s to withdraw', async () => {
+  const need = viewNeed(null, 'D')
+  heldRows.mockImplementation(() => need)
+  storeWarm.mockImplementation(() => Promise.resolve(true))
+  pane()
+  chartSearch().onTypedIntent('AMD')               // the settled-text lane names AMD first
+  await flush(); await wait(20)
+  expect(published).toEqual([['NVDA', 'AMD']])
+  chartSearch().onTypedLocal(['AMD'])              // this lane: the name already stands, nothing published
+  await wait(SETTLE)
+  chartSearch().onTypedLocal(null)                 // Escape
+  expect(published, 'withdrew the other lane\'s name').toEqual([['NVDA', 'AMD']])
 })
 
 test('F1 unmount with a name standing withdraws it', async () => {

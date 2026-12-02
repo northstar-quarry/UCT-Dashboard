@@ -190,6 +190,14 @@ describe('TL3 the search closed', () => {
     c.tl.report(['CRM'], CTX()); await c.settle(); await c.land('CRM')
     expect(c.publish.mock.calls).toEqual([['AAPL', 'CRM']])
   })
+  it('B a publish that was skipped (the name already stood: the other lane\'s) is not withdrawn on close', async () => {
+    const publish = vi.fn((c, typed) => typed === null)          // a name: skipped (false); a withdrawal would go through
+    const r = rig({ publish })
+    r.tl.report(['CRM'], CTX()); await r.land('CRM'); await r.settle()
+    expect(publish.mock.calls).toEqual([['AAPL', 'CRM']])
+    expect(r.tl.end({ withdraw: true, standing: () => 'CRM' })).toBe(false)
+    expect(publish.mock.calls, 'withdrew a name it never published').toEqual([['AAPL', 'CRM']])
+  })
   it('F1 a name this lane published is withdrawn on close while it still stands, once', async () => {
     const r = rig()
     r.tl.report(['CRM'], CTX()); await r.land('CRM'); await r.settle()

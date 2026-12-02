@@ -83,8 +83,7 @@ import { viewWindowOfMemberDate } from '../viewWindow'
 import { BARSTORE } from '../barStoreSwitch'
 import { publishTypedNext, typedNextFor } from '../neighborFrames'
 import { createTypedLocal, publishTypedLocal } from '../typedLocal'
-import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, viewKeyFor } from '../../../data/barStore/prefetch'
-import { getBarStore } from '../../../data/barStore'
+import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
@@ -1318,7 +1317,13 @@ function ChartPane({
   // The header's search (a ticker typed and entered, or one of its results picked): the same handler, with the
   // switch-speed instrument told the switch was TYPED (lib/switchSpeed.js: a picked result is a pointer event, and
   // the event alone would file it under `click`). Set, switch, cleared: one task.
+  // (review of #3723, B) the search is closing BECAUSE a ticker was chosen: the close that follows must not take the
+  // typed next symbol back (handleTypedLocal's null branch reads this). Enter selects and closes in one handler, and the
+  // hand-off may still be waiting for the panes' columns: a name withdrawn then let the hidden pane be re-planned onto
+  // the list's row ahead, and Enter's flip was lost.
+  const typedChosenRef = useRef(false)
   const handleSearchedSymbol = useCallback((s) => {
+    typedChosenRef.current = true
     try { noteOpened(s) } catch { /* the member's history is a ranking aid only */ }
     hintSwitchTrigger(TRIGGER_TYPED)
     try { handleSymbolChange(s) } finally { hintSwitchTrigger(-1) }
@@ -1362,12 +1367,10 @@ function ChartPane({
   if (!typedLocalRef.current) {
     typedLocalRef.current = createTypedLocal({
       deviceWarm: storeDeviceWarm, devicePaints: storeDevicePaints,
-      // the second and third names: the device client's BACKGROUND lane (persist.refreshDevice without `urgent`)
-      deviceWarmBackground: (s, tf, o) => {
-        const key = viewKeyFor(s, tf, o)
-        const st = getBarStore()
-        return key && st?.persist?.refreshDevice ? st.persist.refreshDevice(key) : false
-      },
+      // the second and third names: the device client's BACKGROUND lane. Through prefetch.deviceWarm, which hydrates a
+      // key the registry does not hold BEFORE the device read makes its entry (review of #3723, A: going to
+      // persist.refreshDevice directly made an empty entry that hid a deep memory copy from Enter's decision)
+      deviceWarmBackground: (s, tf, o) => storeDeviceWarm(s, tf, { ...o, background: true }),
       // one name, never one that is already the typed next symbol (the pool lane names the pair: typedLocal.js)
       publish: (c, typed) => publishTypedLocal(c, typed, { publish: publishTypedNext, topOf: typedNextFor }),
     })
@@ -1377,8 +1380,15 @@ function ChartPane({
   // resolving after the device lane named the newer text published the older name again (a wasted urgent draw).
   const typedTextRef = useRef(null)   // { top, at }
   const handleTypedLocal = useCallback((list) => {
-    // the search closed or unmounted: nothing pending names anything, and this lane's name is withdrawn (F1)
-    if (list == null) { typedLocalRef.current.end({ withdraw: true, standing: typedNextFor }); return }
+    // the search closed or unmounted: nothing pending names anything, and this lane's name is withdrawn (F1)...
+    // ⛔ ...UNLESS IT CLOSED ON A CHOICE (review of #3723, B): the name stays for the switch that is under way.
+    if (list == null) {
+      const chosen = typedChosenRef.current
+      typedChosenRef.current = false
+      typedLocalRef.current.end(chosen ? {} : { withdraw: true, standing: typedNextFor })
+      return
+    }
+    typedChosenRef.current = false                 // a text: a new search, whatever an earlier one left
     let dated = null
     try { dated = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { dated = null }
     if (dated) return
