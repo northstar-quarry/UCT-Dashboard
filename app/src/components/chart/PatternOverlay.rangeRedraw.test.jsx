@@ -1,0 +1,111 @@
+// ⚡ (2026-12-02, the pan) A RANGE CHANGE REDRAWS ONLY AN OVERLAY THAT DRAWS, ON A BOARD THAT IS SHOWN.
+//
+// BEFORE: the overlay subscribed `setRedrawTick` to both of the time scale's range events, on every chart, whatever it
+// drew. A pan frame therefore re-rendered the overlay of every chart on the board (most draw nothing: their render
+// returned null), and of every hidden layer's charts as the view was mirrored to them.
+// NOW: a range change redraws the overlay only when its last render drew, and only while its board is shown; a hidden
+// board's range change is noted, and the show redraws once.
+//   R1 (red first) an overlay that draws nothing does not re-render on a range change
+//   R2 an overlay that draws re-reads its coordinates on a range change (the control: the redraw still happens)
+//   R3 (red first) on a hidden board a range change re-renders nothing
+//   R4 the show redraws a drawing overlay once, with the coordinates of the range it missed
+//   R5 a show after no range change re-renders nothing
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { render, act, cleanup } from '@testing-library/react'
+import { Profiler } from 'react'
+import PatternOverlay from './PatternOverlay'
+import { BoardVisibilityContext, createBoardVisibility } from './boardVisibility'
+import htfDetection from './patternShapes/__fixtures__/htf_detection.json'
+
+let subs, shift
+const chart = {
+  timeScale: () => ({
+    timeToCoordinate: (t) => t / 100000 + shift,
+    subscribeVisibleTimeRangeChange: (fn) => { subs.push(fn) },
+    subscribeVisibleLogicalRangeChange: (fn) => { subs.push(fn) },
+    unsubscribeVisibleTimeRangeChange: () => {},
+    unsubscribeVisibleLogicalRangeChange: () => {},
+    options: () => ({ barSpacing: 8 }),
+  }),
+}
+const series = { priceToCoordinate: (p) => 1000 - p * 10 }
+const containerRef = { current: { clientWidth: 800, clientHeight: 400 } }
+
+beforeEach(() => {
+  subs = []
+  shift = 0
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+})
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+// both range events, as the library fires them for one pan step
+const rangeChange = () => act(() => { for (const fn of subs) fn({ from: 0, to: 1 }) })
+
+function mount({ detections, vis = null }) {
+  let commits = 0
+  const view = render(
+    <BoardVisibilityContext.Provider value={vis}>
+      <Profiler id="po" onRender={() => { commits++ }}>
+        <PatternOverlay chart={chart} series={series} containerRef={containerRef} detections={detections} enabled />
+      </Profiler>
+    </BoardVisibilityContext.Provider>,
+  )
+  return { view, commits: () => commits }
+}
+// every x the drawing holds, as one string: it changes when the coordinates were read again
+const drawnXs = (host) => [...host.querySelectorAll('svg [x1], svg [x], svg [cx]')]
+  .map((n) => n.getAttribute('x1') ?? n.getAttribute('x') ?? n.getAttribute('cx')).join(',')
+
+describe('PatternOverlay: who redraws on a range change', () => {
+  it('R1 (red first) an overlay that draws nothing does not re-render on a range change', async () => {
+    const m = mount({ detections: [] })
+    expect(m.view.container.querySelector('svg')).toBeNull()
+    expect(subs.length, 'the overlay subscribed to the range events').toBe(2)
+    const before = m.commits()
+    for (let i = 0; i < 5; i++) await rangeChange()
+    expect(m.commits() - before, 'renders of an overlay that draws nothing, over 5 range changes').toBe(0)
+  })
+
+  it('R2 an overlay that draws re-reads its coordinates on a range change', async () => {
+    const m = mount({ detections: [htfDetection] })
+    const first = drawnXs(m.view.container)
+    expect(first, 'the fixture draws something with an x').not.toBe('')
+    shift = 40
+    await rangeChange()
+    expect(drawnXs(m.view.container)).not.toBe(first)
+  })
+
+  it('R3 (red first) on a hidden board a range change re-renders nothing', async () => {
+    const vis = createBoardVisibility({ layer: true })
+    const m = mount({ detections: [htfDetection], vis })
+    act(() => { vis.set('hidden') })
+    const first = drawnXs(m.view.container)
+    const before = m.commits()
+    shift = 40
+    for (let i = 0; i < 5; i++) await rangeChange()
+    expect(m.commits() - before, 'renders of a hidden board\'s drawing overlay, over 5 range changes').toBe(0)
+    expect(drawnXs(m.view.container)).toBe(first)
+  })
+
+  it('R4 the show redraws a drawing overlay once, with the coordinates of the range it missed', async () => {
+    const vis = createBoardVisibility({ layer: true })
+    const m = mount({ detections: [htfDetection], vis })
+    act(() => { vis.set('hidden') })
+    const first = drawnXs(m.view.container)
+    shift = 40
+    for (let i = 0; i < 5; i++) await rangeChange()
+    const before = m.commits()
+    act(() => { vis.set('visible') })
+    expect(m.commits() - before, 'renders at the show').toBe(1)
+    expect(drawnXs(m.view.container)).not.toBe(first)
+  })
+
+  it('R5 a show after no range change re-renders nothing', async () => {
+    const vis = createBoardVisibility({ layer: true })
+    const m = mount({ detections: [htfDetection], vis })
+    act(() => { vis.set('hidden') })
+    const before = m.commits()
+    act(() => { vis.set('visible') })
+    expect(m.commits() - before).toBe(0)
+  })
+})
