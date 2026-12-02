@@ -593,3 +593,37 @@ def test_H1_LOW_CONTROL_the_other_way_before_beside_a_longer_chain_is_a_first():
               op("<=", back(1, S("close")), back(1, call("sma", S("close"), N(50)))))
     assert refused_by(dc.check_first_claims, patch(create([{"key": "x", "label": "Cross", "tree": tree}]),
                                                    reply=CLAIM)) is None
+
+
+# ── round 5: fail closed per ROUND, never per refusal ────────────────────────────────────────────────────────────
+
+ONLY = "Only the first bar is marked."
+
+
+@pytest.mark.parametrize("reply, assumptions", [
+    ("Built it. Only the first bar is marked.", [{"output": "x", "text": ONLY}]),
+    ("Built it. It marks only the first bar - only the first close above the band.", []),
+    ("It marks only the first bar; only the first close counts.", []),
+    ("Built it.", [{"output": "x", "text": ONLY}, {"output": "x", "text": ONLY}]),
+], ids=["reply + assumption", "two claims, one sentence (dash)", "two claims, one sentence (semicolon)",
+        "two identical assumptions"])
+def test_R5_two_refusals_of_one_sentence_are_one_cut_and_never_a_dead_end(reply, assumptions):
+    answer = patch(create([{"key": "x", "label": "Cross", "tree": EVERY}]), reply=reply, assumptions=assumptions)
+    assert refused_by(dc.check_formula_shapes, answer, "", DAILY).gate == "envelope:first-claim"
+    softened = []
+    out = dc.check_formula_shapes(answer, "", DAILY, final=True, softened=softened)
+    assert softened == ["envelope:first-claim"] and out["assumptions"] == []
+    assert "only the first" not in out["reply"].lower()
+    assert refused_by(dc.check_formula_shapes, out, "", DAILY) is None
+
+
+def test_R5_rounds_that_run_out_while_a_claim_stands_fail_closed(monkeypatch):
+    monkeypatch.setattr(dc, "_SOFT_ROUNDS", 0)
+    got = refused_by(dc.check_formula_shapes, CLAIMED, "", DAILY, final=True, softened=[])
+    assert got is not None and got.gate == "envelope:first-claim"
+
+
+def test_R5_CONTROL_rounds_that_run_out_with_only_a_note_standing_ship(monkeypatch):
+    monkeypatch.setattr(dc, "_SOFT_ROUNDS", 0)
+    out = dc.check_formula_shapes(STOP, T242, DAILY, final=True, softened=[])
+    assert out["ops"] == STOP["ops"]

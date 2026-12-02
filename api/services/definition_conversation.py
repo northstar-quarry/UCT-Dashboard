@@ -3907,13 +3907,17 @@ def fail_soft(envelope: Mapping[str, Any], check: Any, *args: Any, final: bool =
     notes: List[str] = []
     current = dict(envelope)
     degraded = False
-    for _round in range(_SOFT_ROUNDS):
+    def collect(answer: Mapping[str, Any]) -> List[_Refused]:
         sink: List[_Refused] = []
         token = _SOFT_SINK.set(sink)
         try:
-            check(current, *args)                  # a hard rule raises here, as on any attempt
+            check(answer, *args)                   # a hard rule raises here, as on any attempt
         finally:
             _SOFT_SINK.reset(token)
+        return sink
+
+    for _round in range(_SOFT_ROUNDS):
+        sink = collect(current)
         if not sink:
             break
         changed = False
@@ -3926,12 +3930,21 @@ def fail_soft(envelope: Mapping[str, Any], check: Any, *args: Any, final: bool =
                 notes.append(note)                 # a note already said (an earlier pass) is not said twice
                 degraded = True
             current, cut = _degrade(current, refused.soft)
-            if not cut and not isinstance(note, str):
-                raise refused                      # (round 4, H1) it would ship the very words it refused: fail closed
             changed = changed or cut
             degraded = degraded or cut
+        # ⭐⭐ (round 5) FAIL CLOSED PER ROUND, never per refusal: two refusals of one sentence are one cut (the second
+        # finds it gone). A round that cut nothing while a refusal with nothing to say stood ships the very words it
+        # refused: that is raised, never shipped.
+        unsaid = [r for r in sink if not isinstance(r.soft.get("note"), str)]
         if not changed:
+            if unsaid:
+                raise unsaid[0]
             break                                  # nothing more to take out: it ships with its notes
+    else:
+        # the rounds ran out while still cutting: the soft gates, run once more, are the proof
+        unsaid = [r for r in collect(current) if not isinstance(r.soft.get("note"), str)]
+        if unsaid:
+            raise unsaid[0]
     return _with_soft_notes(current, notes) if degraded else current
 
 
