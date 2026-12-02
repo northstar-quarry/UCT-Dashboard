@@ -116,10 +116,13 @@ def test_the_door_binds_the_twelve_beside_an_extra_ema_and_says_their_own_number
         outputs = [{"key": f"l{i}", "tree": ema(n)} for i, n in enumerate(LENGTHS)]
         outputs.insert(extra_at, {"key": "extra", "tree": ema(200)})
         patch = env(0, [{"op": "create", "name": GMMA["name"], "placement": "overlay", "outputs": outputs}])
+        # ONE note, on the first BOUND line: had the extra EMA been bound as line 1 the note would sit on it. (Its text
+        # cannot show which numbers were bound: twelve numbers put it past SENTENCE_MAX and `member_sentence` drops them.)
+        (note,) = conv.named_notes(patch, empty_view(0), [GMMA])
+        assert note["output"] == "l0", (extra_at, note)
+        # ... and the numbers the note was built from are the twelve lines' own, each on its own output
         found = conv._named_outputs(patch, empty_view(0), [GMMA])
         assert [(k, v) for k, _e, v in found] == [(f"l{i}", {key: float(n)}) for i, (key, n) in enumerate(zip(KEYS, LENGTHS))]
-        (note,) = conv.named_notes(patch, empty_view(0), [GMMA])
-        assert "200" not in note["text"], note["text"]
 
 
 def test_an_ema_inside_another_line_is_never_one_of_the_ribbons_lines(conv, clean_env, model):
@@ -136,3 +139,27 @@ def test_an_ema_inside_another_line_is_never_one_of_the_ribbons_lines(conv, clea
 def test_the_line_labels_carry_no_number_a_member_can_move():
     # the legend said "EMA 3" for line 1 after a member moved it to 6
     assert [o["label"] for o in GMMA["outputs"]] == [f"{g} EMA {i}" for g in ("Short-term", "Long-term") for i in range(1, 7)]
+
+
+# ── ⛔ re-review of #3677 (2026-12-02): WHICH lines are the ribbon is chosen in order, not as a run ────────────────────
+# The SAME probes are held by the window (`checkedLibrary.test.js`, "which lines are the ribbon"): one list, two halves.
+
+RIBBON_PROBES = [
+    # (lengths of the EMA-of-close lines, in order; the output each is bound to, None for a plain EMA)
+    ([3, 5, 8, 10, 12, 15, 20, 30, 35, 40, 45, 50, 60], KEYS[:6] + [None] + KEYS[6:]),     # an extra EMA 20 INSIDE
+    ([200] + [n + 1 for n in LENGTHS], [None] * 13),                                        # retuned, extra: no telling
+    ([n + 1 for n in LENGTHS], KEYS),                                                       # retuned, exactly twelve
+    ([200, 6] + LENGTHS[1:], [None] + KEYS),                                                # a tie: the run without a gap
+    ([3, 3] + LENGTHS[1:], [None] + KEYS),                                                  # a tie: fewest skipped
+]
+
+
+def test_which_lines_are_the_ribbon_is_chosen_in_order_on_the_most_defaults():
+    for lengths, want in RIBBON_PROBES:
+        assert ni.ribbon_lines([ema(n) for n in lengths], GMMA) == want, lengths
+    # the choice itself, on bare fits: in order, fewest skipped, earliest; none with extra lines and no default
+    assert ni.ribbon_choice(4, 2, lambda i, j: (i, j) in {(0, 0), (3, 1)}) == [0, 3]
+    assert ni.ribbon_choice(4, 2, lambda i, j: False) is None
+    assert ni.ribbon_choice(3, 1, lambda i, j: i > 0) == [1]                   # an equal tie: the earliest
+    assert ni.ribbon_choice(2, 2, lambda i, j: False) == [0, 1]
+    assert ni.ribbon_choice(1, 2, lambda i, j: True) is None

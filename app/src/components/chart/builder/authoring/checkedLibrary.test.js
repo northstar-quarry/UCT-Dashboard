@@ -16,7 +16,7 @@ import { collapseExpansions } from '../../engine/ast/callExpansions'
 import { applyTurn, newAuthoringState } from './index'
 import { settingsOf, settingsOfTrees, settingPatch, settingRefusal } from './derivedSettings'
 import { noLongerChecked } from './readback'
-import { CHECKED_LIBRARY, libraryParts, libraryOutputOf, libraryOutputsOf, ribbonContext, settingsWords, namedByTitle } from './checkedLibrary'
+import { CHECKED_LIBRARY, libraryParts, libraryOutputOf, libraryOutputsOf, ribbonChoice, ribbonContext, settingsWords, namedByTitle } from './checkedLibrary'
 import { compactView } from './compactView'
 import { parameterSlots } from './slots'
 
@@ -137,6 +137,30 @@ describe('the window recognises a library formula by the door\'s own rule (the s
       const ctx = ribbonContext(lines)
       const got = lines.map((tree) => libraryParts(tree, [], ctx).filter((p) => p.entry.id === e.id).map((p) => [p.output.key, p.at]))
       expect(got).toEqual([[], ...e.outputs.map((o) => [[o.key, []]]), []])
+    })
+
+    // ⛔ (re-review of #3677) the ribbon was the best RUN of twelve, so an EMA 20 between the 15 and the 30 was bound
+    // as the 30 and the 60 left out, and a retuned ribbon behind an EMA 200 bound the 200 as line 1. The door holds
+    // the same probes (`tests/test_named_gmma_l1.py::RIBBON_PROBES`).
+    it('which lines are the ribbon is chosen in order, on the most default numbers', () => {
+      const keys = gmma().outputs.map((o) => o.key)
+      const lengths = gmma().params.map((p) => p.default)
+      const probes = [
+        [[3, 5, 8, 10, 12, 15, 20, 30, 35, 40, 45, 50, 60], [...keys.slice(0, 6), null, ...keys.slice(6)]],
+        [[200, ...lengths.map((n) => n + 1)], new Array(13).fill(null)],
+        [lengths.map((n) => n + 1), keys],
+        [[200, 6, ...lengths.slice(1)], [null, ...keys]],
+        [[3, 3, ...lengths.slice(1)], [null, ...keys]],
+      ]
+      for (const [lines, want] of probes) {
+        expect(libraryOutputsOf(lines.map(ema)).map((p) => (p ? p.output.key : null)), lines.join(',')).toEqual(want)
+      }
+      const set = (pairs) => (i, j) => pairs.some(([a, b]) => a === i && b === j)
+      expect(ribbonChoice(4, 2, set([[0, 0], [3, 1]]))).toEqual([0, 3])
+      expect(ribbonChoice(4, 2, () => false)).toBeNull()
+      expect(ribbonChoice(3, 1, (i) => i > 0)).toEqual([1])            // an equal tie: the earliest
+      expect(ribbonChoice(2, 2, () => false)).toEqual([0, 1])
+      expect(ribbonChoice(1, 2, () => true)).toBeNull()
     })
 
     it('the line labels carry no number a member can move', () => {

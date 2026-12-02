@@ -97,6 +97,50 @@ for (const t of TABLES) {
 }
 
 /**
+ * ⭐ (re-review of #3677, 2026-12-02) WHICH `size` of `n` lines of one shape are the ribbon, as their indices in order;
+ * null when none is. `fit(i, j)`: line i sits on the entry's default number for its j-th line.
+ * The ribbon is the `size` lines, IN ORDER but not necessarily side by side, that sit on the most default numbers;
+ * among those the fewest lines skipped between its first and last, then the earliest. So an extra EMA 20 between the
+ * 15 and the 30 is skipped (not bound as the 30 while the 60 goes unbound), and an EMA 200 before or after them is
+ * left out. ⛔ With MORE lines than the entry has and NOT ONE on a default number there is no telling which are the
+ * ribbon, so none is bound (an exactly-`size` ribbon retuned throughout is still bound by order).
+ * A dynamic programme over (line, place in the ribbon); the door's twin is `named_indicators.ribbon_choice`.
+ */
+export function ribbonChoice(n, size, fit) {
+  if (size <= 0 || n < size) return null
+  const better = (a, b) => a[0] > b[0] || (a[0] === b[0] && a[1] > b[1])
+  const same = (a, b) => a[0] === b[0] && a[1] === b[1]
+  // best[j][i]: [lines on a default, -lines skipped] for the ribbon's places j.. with place j on line i
+  const best = Array.from({ length: size }, () => new Array(n).fill(null))
+  const via = (j, i, k, here) => [best[j + 1][k][0] + here, best[j + 1][k][1] - (k - i - 1)]
+  for (let j = size - 1; j >= 0; j -= 1) {
+    for (let i = j; i <= n - size + j; i += 1) {
+      const here = fit(i, j) ? 1 : 0
+      if (j === size - 1) { best[j][i] = [here, 0]; continue }
+      let top = null
+      for (let k = i + 1; k <= n - size + j + 1; k += 1) {
+        const c = via(j, i, k, here)
+        if (!top || better(c, top)) top = c
+      }
+      best[j][i] = top
+    }
+  }
+  let top = null
+  for (let i = 0; i <= n - size; i += 1) if (!top || better(best[0][i], top)) top = best[0][i]
+  if (n > size && top[0] === 0) return null
+  const pick = []
+  for (let i = 0; i <= n - size; i += 1) if (same(best[0][i], top)) { pick.push(i); break }
+  for (let j = 1; j < size; j += 1) {
+    const i = pick[j - 1]
+    const here = fit(i, j - 1) ? 1 : 0
+    for (let k = i + 1; k <= n - size + j; k += 1) {
+      if (same(via(j - 1, i, k, here), best[j - 1][i])) { pick.push(k); break }
+    }
+  }
+  return pick
+}
+
+/**
  * ⭐ (lane L1 part 3, 2026-12-01) THE CONTEXT ONE FORMULA'S LINES ARE READ IN: `{ribbons, plan, next}`.
  * Lines of one shape with others (one EMA of the close) say nothing on their own: an EMA 10 or an EMA 50 is not
  * Guppy's indicator. They count as the entry only when the formula holds at least as many of them as the entry has
@@ -106,10 +150,9 @@ for (const t of TABLES) {
  *
  * ⛔ (review of #3677, 2026-12-02) EXACTLY the entry's lines are bound, never more. With an extra EMA beside the
  * ribbon (an EMA 200 before or after the twelve) the binding ran past the last line and bound the extra one as line 1
- * again ("EMA 3" labelling a 200). Now the ribbon is the run of consecutive such lines, as many as the entry has, that
- * sits on the most of the entry's default numbers (the first run on a tie); inside it lines are bound by order, and a
- * line outside it is no library output (a plain EMA). A moved line still keeps its place: only the run is chosen by
- * the numbers, never a line's place in it.
+ * again ("EMA 3" labelling a 200). Now WHICH lines are the ribbon is `ribbonChoice` (in order, on the most default
+ * numbers), they are bound by their order, and a line not chosen is no library output (a plain EMA). A moved line
+ * still keeps its place: the numbers choose which lines, never a line's place among them.
  */
 export function ribbonContext(trees, inputs = []) {
   const declared = inputSet(inputs)
@@ -125,23 +168,18 @@ export function ribbonContext(trees, inputs = []) {
   }
   const plan = new Map()
   for (const [id, seen] of lines) {
-    const keys = [...TWIN_KEYS.get(id)]
-    if (seen.length < keys.length) continue
+    const keys = [...TWIN_KEYS.get(id)]                              // fewer lines than this: `ribbonChoice` binds none
     const entry = seen[0][0].entry
     const defaults = new Map(entry.params.map((p) => [p.key, p.default]))
-    const fits = (found, key) => {
-      const f = found.find((x) => x.output.key === key)
+    const fits = (i, j) => {
+      const f = seen[i].find((x) => x.output.key === keys[j])
       return !!f && Object.entries(f.values).every(([k, v]) => v === defaults.get(k))
     }
-    let best = 0
-    let bestScore = -1
-    for (let s = 0; s + keys.length <= seen.length; s += 1) {
-      const score = keys.reduce((n, key, j) => n + (fits(seen[s + j], key) ? 1 : 0), 0)
-      if (score > bestScore) { best = s; bestScore = score }
-    }
-    plan.set(id, seen.map((_f, i) => (i >= best && i < best + keys.length ? keys[i - best] : null)))
+    const pick = ribbonChoice(seen.length, keys.length, fits)
+    const at = new Map((pick || []).map((i, j) => [i, keys[j]]))
+    plan.set(id, seen.map((_f, i) => at.get(i) || null))
   }
-  return { ribbons: new Set(plan.keys()), plan, next: new Map() }
+  return { ribbons: new Set([...plan].filter(([, keys]) => keys.some(Boolean)).map(([id]) => id)), plan, next: new Map() }
 }
 
 /** The library output `node` IS, whole: `{entry, output, values, places}`; null when it is none.
