@@ -255,6 +255,15 @@ function _datedShort(store, key, dateUnix, width) {
   } catch { return false }
 }
 
+/** Is the BOARD this layer handle sits on not shown (a kept board, or the workspace away behind another page)? A hidden
+ *  slot of a shown board (a double buffer's shadow: its own state hidden, its board visible) answers false. */
+function _boardOffNow(vis) {
+  if (!vis) return false
+  let root = vis
+  for (let v = vis; v; v = v.parent) { if (v.away === true) return true; root = v }
+  return root.state !== 'visible'
+}
+
 export function useBarSnapshotBars({
   sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, breadthSeries, replayCutoff, viewWindow = null,
   // (review of #3081) the date box's anchor ('YYYY-MM-DD'): a D/W/M chart at a date is never painted short of it
@@ -786,7 +795,11 @@ export function useBarSnapshotBars({
       if (isDateTf(resolvedTf) && !_isCustomTf) {
         store.deepPrime?.(_askDeepKey, { priority, want: !hidden })?.catch?.(() => {})
         store.network?.fetchOnce?.(_askDeepKey, { priority, depth: fullBarsFor(resolvedTf) || 0, cover: _askCover })?.catch?.(() => {})
-      } else store.lakeSeed?.(_askDeepKey)?.catch?.(() => {})
+      // (review of #3710, F1) AWAITED: a chart painted short of its view is a paint waiting on this load. Not awaited, a
+      // background lake join now leaves the decoder's task and waits for input-quiet (network.lakeSeed), 220 ms to 2 s late.
+      // ...on a board that is SHOWN (the chart in front, a double buffer's shadow under it: the next flip paints it). A
+      // chart on a board that is itself hidden (a kept board, the workspace behind another page) keeps the quiet join.
+      } else store.lakeSeed?.(_askDeepKey, _boardOffNow(_askBoard) ? undefined : { awaited: true })?.catch?.(() => {})
     } catch { /* an ask never breaks the chart */ }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per key shown short while due
   }, [_askDeepKey])

@@ -112,7 +112,7 @@ export function shadowTargetFor(frontSym, frontTf, habitTf) {
  * every one 'shadow-other-row') INTERLEAVED, not every row first: with the rows first, the row ahead and the row behind
  * took both hidden panes of the third layer and a timeframe press never found its frame held.
  */
-export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherExt = null, hover = null) {
+export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherExt = null, hover = null, tfLeft = null) {
   if (!frontSym || !(n > 0)) return []
   const rows = scanNeighborsFor(frontSym).filter((x) => x && x !== frontSym).map((x) => ({ sym: x, tf: frontTf }))
   const tfs = (Array.isArray(habitTfs) ? habitTfs : [habitTfs]).filter((h) => h && frontTf && String(h) !== String(frontTf))
@@ -130,8 +130,20 @@ export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherE
   // takes the THIRD (the session layer's or the habitual timeframe's, which returns when the name is withdrawn), never
   // the row ahead's or the row behind's
   const hov = n >= 3 && hover && hover !== frontSym ? [{ sym: hover, tf: frontTf }] : []
+  // ⭐ (2026-12-02, the timeframe walk: per rig pass 3-10 timeframe presses refused 'shadow-other-tf') THE LAYERS HOLD
+  // WHAT THE MEMBER IS DOING. `tfLeft`: the timeframe the LAST press left (a timeframe press; null after a symbol press
+  // or none). While it stands the member is walking timeframes on one symbol, and the hidden layers hold that symbol's
+  // timeframes before any row: the first habitual one, the one just left (after a flip the old front already IS that
+  // frame, drawn: a press back flips at no prepare), the second habitual one; then the row ahead, the pointer's row and
+  // the session layer (which no longer takes a timeframe's place). The next symbol press restores the list order.
+  // The order changes WHICH rows are prepared, never what a flip must prove (flipDecision is not touched).
+  // ⛔ Only with two or more hidden layers: a widget with ONE hidden layer (below 8 GB) holds exactly what it held.
+  const left = n >= 2 && tfLeft && frontTf && String(tfLeft) !== String(frontTf) ? [{ sym: frontSym, tf: String(tfLeft) }] : []
+  const order = left.length
+    ? [...tfs.slice(0, 1), ...left, ...tfs.slice(1), ...rows.slice(0, 1), ...hov, ...sess, ...rows.slice(1)]
+    : [...lead, ...hov, ...sess, ...tfs.slice(0, 1), ...rows.slice(lead.length), ...tfs.slice(1)]
   const out = []
-  for (const tg of [...lead, ...hov, ...sess, ...tfs.slice(0, 1), ...rows.slice(lead.length), ...tfs.slice(1)]) {
+  for (const tg of order) {
     if (out.length >= n) break
     if (!out.some((o) => sameTarget(o, tg))) out.push(tg)
   }
