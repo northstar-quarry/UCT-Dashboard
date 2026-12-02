@@ -104,6 +104,9 @@
   "kaufman_adaptive_moving_average": {
    "1": "sha256:3438275e44468d8e2a2cca9417be7459712f1bd686eeaf4f27ce56c7a373e426"
   },
+  "klinger_volume_oscillator": {
+   "1": "sha256:0d7beeb4c9b9c5b9d01e1f697c55af36bfb43d8581178f531bef5d070cf2a1c2"
+  },
   "know_sure_thing": {
    "1": "sha256:369ce2136a66978afa1e88dc9f46c36ca58b9f644f4edab6094341f791a8af8b"
   },

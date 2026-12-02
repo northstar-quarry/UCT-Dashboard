@@ -438,6 +438,49 @@ def linreg_slope(bars, length=14):
     return out
 
 
+def _klinger_cm(bars, i):
+    """Klinger's cumulative measurement on bar i, carried the way the engine carries a running value: seeded 300 bars
+    back as at a change of trend (the prior bar's range plus this one's), then cm = cm-1 + dm while the trend holds,
+    dm-1 + dm when it turns. Trend = +1 when H + L + C is above the prior bar's, else -1."""
+    def trend(j):
+        return 1 if (bars[j]["h"] + bars[j]["l"] + bars[j]["c"]) > (bars[j - 1]["h"] + bars[j - 1]["l"] + bars[j - 1]["c"]) else -1
+
+    def dm(j):
+        return bars[j]["h"] - bars[j]["l"]
+
+    if i < WINDOW:
+        return NAN
+    # (on the chart's first bar the seed reads a bar before it and has no value; a change of trend sets cm afresh, so
+    # the first bar whose trend can be compared with the one before, bar 2, restarts it)
+    v = dm(i - WINDOW - 1) + dm(i - WINDOW) if i > WINDOW else NAN
+    for j in range(i - WINDOW + 1, i + 1):
+        held = j >= 2 and trend(j) == trend(j - 1)
+        v = (v + dm(j) if ok(v) else NAN) if held else dm(j - 1) + dm(j)
+    return v
+
+
+def _klinger_vf(bars):
+    """Volume Force = V x |2 x (dm / cm - 1)| x Trend x 100 (the bracket's absolute value as MotiveWave's published code
+    takes it, so the force has the trend's sign)."""
+    out = [NAN, NAN]
+    for i in range(2, len(bars)):
+        cm = _klinger_cm(bars, i)
+        b, p = bars[i], bars[i - 1]
+        t = 1 if (b["h"] + b["l"] + b["c"]) > (p["h"] + p["l"] + p["c"]) else -1
+        out.append(b["v"] * abs(2 * ((b["h"] - b["l"]) / cm - 1)) * t * 100 if ok(cm) and cm else NAN)
+    return out
+
+
+def klinger_kvo(bars, fast=34, slow=55, signal=13):
+    vf = _klinger_vf(bars)
+    f, s = ema(vf, fast), ema(vf, slow)
+    return [a - b if ok(a) and ok(b) else NAN for a, b in zip(f, s)]
+
+
+def klinger_signal(bars, fast=34, slow=55, signal=13):
+    return ema(klinger_kvo(bars, fast, slow), signal)
+
+
 #: Guppy's twelve (StockCharts: "3, 5, 8, 10, 12, and 15-day EMAs" and "30, 35, 40, 45, 50, and 60-day EMAs")
 GUPPY = tuple([(f"short{i + 1}", n) for i, n in enumerate((3, 5, 8, 10, 12, 15))]
               + [(f"long{i + 1}", n) for i, n in enumerate((30, 35, 40, 45, 50, 60))])
@@ -474,6 +517,7 @@ REFERENCES_L1 = {
     "hikkake_pattern": {"bullish": _hikkake(True), "bearish": _hikkake(False)},
     "linear_regression_slope": {"slope": linreg_slope},
     "guppy_multiple_moving_average": {k: _guppy(k, n) for k, n in GUPPY},
+    "klinger_volume_oscillator": {"kvo": klinger_kvo, "signal": klinger_signal},
 }
 
 #: other numbers for each setting, written at the entry's sites by the values file's second rail
@@ -498,4 +542,5 @@ OTHER_L1 = {
     "hikkake_pattern": {},
     "linear_regression_slope": {"length": 20},
     "guppy_multiple_moving_average": {k: n + 1 for k, n in GUPPY},
+    "klinger_volume_oscillator": {"fast": 20, "slow": 40, "signal": 9},
 }

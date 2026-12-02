@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Lane L1 part 3 (2026-12-01): the Klinger Volume Oscillator is a checked entry from Stephen Klinger's published form (trend of H + L + C, cm since the trend turned, VF = V x |2 x (dm / cm - 1)| x T x 100, EMA 34 - EMA 55, signal EMA 13). These mutants move the independent references off that form: each must turn the entry's value checks red.",
+ "mutants": [
+  {
+   "id": "KV-1",
+   "mutant": "the reference drops the absolute value (the printed bracket alone: the force takes the trend's opposite sign)",
+   "file": "tests/named_indicators_values_l1.py",
+   "from": "        out.append(b[\"v\"] * abs(2 * ((b[\"h\"] - b[\"l\"]) / cm - 1)) * t * 100 if ok(cm) and cm else NAN)",
+   "to": "        out.append(b[\"v\"] * (2 * ((b[\"h\"] - b[\"l\"]) / cm - 1)) * t * 100 if ok(cm) and cm else NAN)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py -k klinger",
+   "expectRed": "klinger_volume_oscillator"
+  },
+  {
+   "id": "KV-2",
+   "mutant": "the reference's cm never restarts when the trend turns (a running total of the range)",
+   "file": "tests/named_indicators_values_l1.py",
+   "from": "        held = j >= 2 and trend(j) == trend(j - 1)",
+   "to": "        held = j >= 2",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py -k klinger",
+   "expectRed": "klinger_volume_oscillator"
+  },
+  {
+   "id": "KV-3",
+   "mutant": "the full-history check's cm never restarts when the trend turns",
+   "file": "tests/test_named_klinger_l1.py",
+   "from": "        cm = cm + dm if (cm is not None and trend == prev_trend) else (p[\"h\"] - p[\"l\"]) + dm",
+   "to": "        cm = cm + dm if cm is not None else (p[\"h\"] - p[\"l\"]) + dm",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_klinger_l1.py",
+   "expectRed": "test_the_volume_force_is_klingers_carried_from_the_first_bar"
+  }
+ ]
+}

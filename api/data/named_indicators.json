@@ -20742,6 +20742,2211 @@
      "maths": "sha256:a78df6b18acd00dd2a22ec8c79907ed18a63c0521abd8006cb9878d771c212e9"
     }
    ]
+  },
+  {
+   "id": "klinger_volume_oscillator",
+   "name": "Klinger Volume Oscillator",
+   "aliases": [
+    "klinger volume oscillator",
+    "klinger oscillator",
+    "klinger volume",
+    "klinger"
+   ],
+   "acronyms": [
+    "kvo"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "fast",
+     "label": "Fast length",
+     "default": 34,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "slow",
+     "label": "Slow length",
+     "default": 55,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "signal",
+     "label": "Signal length",
+     "default": 13,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "kvo",
+     "label": "KVO",
+     "type": "value",
+     "formula": "ema(volume * abs(2 * ((high - low) / accum(high[1] - low[1] + high - low, (high + low + close > high[1] + low[1] + close[1] ? 1 : -1) == (high[1] + low[1] + close[1] > high[2] + low[2] + close[2] ? 1 : -1) ? self + high - low : high[1] - low[1] + high - low, 300) - 1)) * (high + low + close > high[1] + low[1] + close[1] ? 1 : -1) * 100, {fast}) - ema(volume * abs(2 * ((high - low) / accum(high[1] - low[1] + high - low, (high + low + close > high[1] + low[1] + close[1] ? 1 : -1) == (high[1] + low[1] + close[1] > high[2] + low[2] + close[2] ? 1 : -1) ? self + high - low : high[1] - low[1] + high - low, 300) - 1)) * (high + low + close > high[1] + low[1] + close[1] ? 1 : -1) * 100, {slow})",
+     "says": "a fast EMA minus a slow EMA of Klinger's volume force (volume signed by the trend, weighted by range)",
+     "tree": {
+      "type": "op",
+      "name": "-",
+      "args": [
+       {
+        "type": "call",
+        "name": "ema",
+        "args": [
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "*",
+            "args": [
+             {
+              "type": "op",
+              "name": "*",
+              "args": [
+               {
+                "type": "series",
+                "name": "volume"
+               },
+               {
+                "type": "call",
+                "name": "abs",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "*",
+                  "args": [
+                   {
+                    "type": "num",
+                    "value": 2
+                   },
+                   {
+                    "type": "op",
+                    "name": "-",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "/",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "-",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "high"
+                         },
+                         {
+                          "type": "series",
+                          "name": "low"
+                         }
+                        ]
+                       },
+                       {
+                        "type": "call",
+                        "name": "accum",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "-",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "+",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "-",
+                              "args": [
+                               {
+                                "type": "offset",
+                                "value": 1,
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "high"
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "offset",
+                                "value": 1,
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "low"
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "series",
+                              "name": "high"
+                             }
+                            ]
+                           },
+                           {
+                            "type": "series",
+                            "name": "low"
+                           }
+                          ]
+                         },
+                         {
+                          "type": "op",
+                          "name": "?:",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "==",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "?:",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": ">",
+                                "args": [
+                                 {
+                                  "type": "op",
+                                  "name": "+",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "series",
+                                      "name": "high"
+                                     },
+                                     {
+                                      "type": "series",
+                                      "name": "low"
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "series",
+                                    "name": "close"
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "op",
+                                  "name": "+",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "offset",
+                                      "value": 1,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "high"
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "offset",
+                                      "value": 1,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "low"
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "offset",
+                                    "value": 1,
+                                    "args": [
+                                     {
+                                      "type": "series",
+                                      "name": "close"
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "num",
+                                "value": 1
+                               },
+                               {
+                                "type": "op",
+                                "name": "u-",
+                                "args": [
+                                 {
+                                  "type": "num",
+                                  "value": 1
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "op",
+                              "name": "?:",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": ">",
+                                "args": [
+                                 {
+                                  "type": "op",
+                                  "name": "+",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "offset",
+                                      "value": 1,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "high"
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "offset",
+                                      "value": 1,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "low"
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "offset",
+                                    "value": 1,
+                                    "args": [
+                                     {
+                                      "type": "series",
+                                      "name": "close"
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "op",
+                                  "name": "+",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "offset",
+                                      "value": 2,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "high"
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "offset",
+                                      "value": 2,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "low"
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "offset",
+                                    "value": 2,
+                                    "args": [
+                                     {
+                                      "type": "series",
+                                      "name": "close"
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "num",
+                                "value": 1
+                               },
+                               {
+                                "type": "op",
+                                "name": "u-",
+                                "args": [
+                                 {
+                                  "type": "num",
+                                  "value": 1
+                                 }
+                                ]
+                               }
+                              ]
+                             }
+                            ]
+                           },
+                           {
+                            "type": "op",
+                            "name": "-",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "+",
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "self"
+                               },
+                               {
+                                "type": "series",
+                                "name": "high"
+                               }
+                              ]
+                             },
+                             {
+                              "type": "series",
+                              "name": "low"
+                             }
+                            ]
+                           },
+                           {
+                            "type": "op",
+                            "name": "-",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "+",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                 {
+                                  "type": "offset",
+                                  "value": 1,
+                                  "args": [
+                                   {
+                                    "type": "series",
+                                    "name": "high"
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "offset",
+                                  "value": 1,
+                                  "args": [
+                                   {
+                                    "type": "series",
+                                    "name": "low"
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "series",
+                                "name": "high"
+                               }
+                              ]
+                             },
+                             {
+                              "type": "series",
+                              "name": "low"
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 300
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 1
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "?:",
+              "args": [
+               {
+                "type": "op",
+                "name": ">",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "series",
+                      "name": "low"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       }
+                      ]
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 1
+               },
+               {
+                "type": "op",
+                "name": "u-",
+                "args": [
+                 {
+                  "type": "num",
+                  "value": 1
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 100
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 34
+         }
+        ]
+       },
+       {
+        "type": "call",
+        "name": "ema",
+        "args": [
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "*",
+            "args": [
+             {
+              "type": "op",
+              "name": "*",
+              "args": [
+               {
+                "type": "series",
+                "name": "volume"
+               },
+               {
+                "type": "call",
+                "name": "abs",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "*",
+                  "args": [
+                   {
+                    "type": "num",
+                    "value": 2
+                   },
+                   {
+                    "type": "op",
+                    "name": "-",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "/",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "-",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "high"
+                         },
+                         {
+                          "type": "series",
+                          "name": "low"
+                         }
+                        ]
+                       },
+                       {
+                        "type": "call",
+                        "name": "accum",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "-",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "+",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "-",
+                              "args": [
+                               {
+                                "type": "offset",
+                                "value": 1,
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "high"
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "offset",
+                                "value": 1,
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "low"
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "series",
+                              "name": "high"
+                             }
+                            ]
+                           },
+                           {
+                            "type": "series",
+                            "name": "low"
+                           }
+                          ]
+                         },
+                         {
+                          "type": "op",
+                          "name": "?:",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "==",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "?:",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": ">",
+                                "args": [
+                                 {
+                                  "type": "op",
+                                  "name": "+",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "series",
+                                      "name": "high"
+                                     },
+                                     {
+                                      "type": "series",
+                                      "name": "low"
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "series",
+                                    "name": "close"
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "op",
+                                  "name": "+",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "offset",
+                                      "value": 1,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "high"
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "offset",
+                                      "value": 1,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "low"
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "offset",
+                                    "value": 1,
+                                    "args": [
+                                     {
+                                      "type": "series",
+                                      "name": "close"
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "num",
+                                "value": 1
+                               },
+                               {
+                                "type": "op",
+                                "name": "u-",
+                                "args": [
+                                 {
+                                  "type": "num",
+                                  "value": 1
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "op",
+                              "name": "?:",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": ">",
+                                "args": [
+                                 {
+                                  "type": "op",
+                                  "name": "+",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "offset",
+                                      "value": 1,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "high"
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "offset",
+                                      "value": 1,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "low"
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "offset",
+                                    "value": 1,
+                                    "args": [
+                                     {
+                                      "type": "series",
+                                      "name": "close"
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "op",
+                                  "name": "+",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "offset",
+                                      "value": 2,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "high"
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "offset",
+                                      "value": 2,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "low"
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "offset",
+                                    "value": 2,
+                                    "args": [
+                                     {
+                                      "type": "series",
+                                      "name": "close"
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "num",
+                                "value": 1
+                               },
+                               {
+                                "type": "op",
+                                "name": "u-",
+                                "args": [
+                                 {
+                                  "type": "num",
+                                  "value": 1
+                                 }
+                                ]
+                               }
+                              ]
+                             }
+                            ]
+                           },
+                           {
+                            "type": "op",
+                            "name": "-",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "+",
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "self"
+                               },
+                               {
+                                "type": "series",
+                                "name": "high"
+                               }
+                              ]
+                             },
+                             {
+                              "type": "series",
+                              "name": "low"
+                             }
+                            ]
+                           },
+                           {
+                            "type": "op",
+                            "name": "-",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "+",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                 {
+                                  "type": "offset",
+                                  "value": 1,
+                                  "args": [
+                                   {
+                                    "type": "series",
+                                    "name": "high"
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "offset",
+                                  "value": 1,
+                                  "args": [
+                                   {
+                                    "type": "series",
+                                    "name": "low"
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "series",
+                                "name": "high"
+                               }
+                              ]
+                             },
+                             {
+                              "type": "series",
+                              "name": "low"
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 300
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 1
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "?:",
+              "args": [
+               {
+                "type": "op",
+                "name": ">",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "series",
+                      "name": "low"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       }
+                      ]
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 1
+               },
+               {
+                "type": "op",
+                "name": "u-",
+                "args": [
+                 {
+                  "type": "num",
+                  "value": 1
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 100
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 55
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {
+      "fast": [
+       [
+        0,
+        1
+       ]
+      ],
+      "slow": [
+       [
+        1,
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "signal",
+     "label": "Signal",
+     "type": "value",
+     "formula": "ema(ema(volume * abs(2 * ((high - low) / accum(high[1] - low[1] + high - low, (high + low + close > high[1] + low[1] + close[1] ? 1 : -1) == (high[1] + low[1] + close[1] > high[2] + low[2] + close[2] ? 1 : -1) ? self + high - low : high[1] - low[1] + high - low, 300) - 1)) * (high + low + close > high[1] + low[1] + close[1] ? 1 : -1) * 100, {fast}) - ema(volume * abs(2 * ((high - low) / accum(high[1] - low[1] + high - low, (high + low + close > high[1] + low[1] + close[1] ? 1 : -1) == (high[1] + low[1] + close[1] > high[2] + low[2] + close[2] ? 1 : -1) ? self + high - low : high[1] - low[1] + high - low, 300) - 1)) * (high + low + close > high[1] + low[1] + close[1] ? 1 : -1) * 100, {slow}), {signal})",
+     "says": "an EMA of the Klinger Volume Oscillator",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "op",
+        "name": "-",
+        "args": [
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "op",
+            "name": "*",
+            "args": [
+             {
+              "type": "op",
+              "name": "*",
+              "args": [
+               {
+                "type": "op",
+                "name": "*",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "volume"
+                 },
+                 {
+                  "type": "call",
+                  "name": "abs",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "*",
+                    "args": [
+                     {
+                      "type": "num",
+                      "value": 2
+                     },
+                     {
+                      "type": "op",
+                      "name": "-",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "/",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "-",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "high"
+                           },
+                           {
+                            "type": "series",
+                            "name": "low"
+                           }
+                          ]
+                         },
+                         {
+                          "type": "call",
+                          "name": "accum",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "-",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "+",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                 {
+                                  "type": "offset",
+                                  "value": 1,
+                                  "args": [
+                                   {
+                                    "type": "series",
+                                    "name": "high"
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "offset",
+                                  "value": 1,
+                                  "args": [
+                                   {
+                                    "type": "series",
+                                    "name": "low"
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "series",
+                                "name": "high"
+                               }
+                              ]
+                             },
+                             {
+                              "type": "series",
+                              "name": "low"
+                             }
+                            ]
+                           },
+                           {
+                            "type": "op",
+                            "name": "?:",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "==",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "?:",
+                                "args": [
+                                 {
+                                  "type": "op",
+                                  "name": ">",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "+",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "high"
+                                       },
+                                       {
+                                        "type": "series",
+                                        "name": "low"
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "series",
+                                      "name": "close"
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "+",
+                                      "args": [
+                                       {
+                                        "type": "offset",
+                                        "value": 1,
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "high"
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "offset",
+                                        "value": 1,
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "low"
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "offset",
+                                      "value": 1,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 1
+                                 },
+                                 {
+                                  "type": "op",
+                                  "name": "u-",
+                                  "args": [
+                                   {
+                                    "type": "num",
+                                    "value": 1
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "op",
+                                "name": "?:",
+                                "args": [
+                                 {
+                                  "type": "op",
+                                  "name": ">",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "+",
+                                      "args": [
+                                       {
+                                        "type": "offset",
+                                        "value": 1,
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "high"
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "offset",
+                                        "value": 1,
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "low"
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "offset",
+                                      "value": 1,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "+",
+                                      "args": [
+                                       {
+                                        "type": "offset",
+                                        "value": 2,
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "high"
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "offset",
+                                        "value": 2,
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "low"
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "offset",
+                                      "value": 2,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 1
+                                 },
+                                 {
+                                  "type": "op",
+                                  "name": "u-",
+                                  "args": [
+                                   {
+                                    "type": "num",
+                                    "value": 1
+                                   }
+                                  ]
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "op",
+                              "name": "-",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "+",
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "self"
+                                 },
+                                 {
+                                  "type": "series",
+                                  "name": "high"
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "series",
+                                "name": "low"
+                               }
+                              ]
+                             },
+                             {
+                              "type": "op",
+                              "name": "-",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "+",
+                                "args": [
+                                 {
+                                  "type": "op",
+                                  "name": "-",
+                                  "args": [
+                                   {
+                                    "type": "offset",
+                                    "value": 1,
+                                    "args": [
+                                     {
+                                      "type": "series",
+                                      "name": "high"
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "offset",
+                                    "value": 1,
+                                    "args": [
+                                     {
+                                      "type": "series",
+                                      "name": "low"
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "series",
+                                  "name": "high"
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "series",
+                                "name": "low"
+                               }
+                              ]
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 300
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 1
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "?:",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": ">",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       },
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     },
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "high"
+                         }
+                        ]
+                       },
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "low"
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "close"
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 1
+                 },
+                 {
+                  "type": "op",
+                  "name": "u-",
+                  "args": [
+                   {
+                    "type": "num",
+                    "value": 1
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 100
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 34
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "op",
+            "name": "*",
+            "args": [
+             {
+              "type": "op",
+              "name": "*",
+              "args": [
+               {
+                "type": "op",
+                "name": "*",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "volume"
+                 },
+                 {
+                  "type": "call",
+                  "name": "abs",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "*",
+                    "args": [
+                     {
+                      "type": "num",
+                      "value": 2
+                     },
+                     {
+                      "type": "op",
+                      "name": "-",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "/",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "-",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "high"
+                           },
+                           {
+                            "type": "series",
+                            "name": "low"
+                           }
+                          ]
+                         },
+                         {
+                          "type": "call",
+                          "name": "accum",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "-",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "+",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "-",
+                                "args": [
+                                 {
+                                  "type": "offset",
+                                  "value": 1,
+                                  "args": [
+                                   {
+                                    "type": "series",
+                                    "name": "high"
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "offset",
+                                  "value": 1,
+                                  "args": [
+                                   {
+                                    "type": "series",
+                                    "name": "low"
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "series",
+                                "name": "high"
+                               }
+                              ]
+                             },
+                             {
+                              "type": "series",
+                              "name": "low"
+                             }
+                            ]
+                           },
+                           {
+                            "type": "op",
+                            "name": "?:",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "==",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "?:",
+                                "args": [
+                                 {
+                                  "type": "op",
+                                  "name": ">",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "+",
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "high"
+                                       },
+                                       {
+                                        "type": "series",
+                                        "name": "low"
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "series",
+                                      "name": "close"
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "+",
+                                      "args": [
+                                       {
+                                        "type": "offset",
+                                        "value": 1,
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "high"
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "offset",
+                                        "value": 1,
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "low"
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "offset",
+                                      "value": 1,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 1
+                                 },
+                                 {
+                                  "type": "op",
+                                  "name": "u-",
+                                  "args": [
+                                   {
+                                    "type": "num",
+                                    "value": 1
+                                   }
+                                  ]
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "op",
+                                "name": "?:",
+                                "args": [
+                                 {
+                                  "type": "op",
+                                  "name": ">",
+                                  "args": [
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "+",
+                                      "args": [
+                                       {
+                                        "type": "offset",
+                                        "value": 1,
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "high"
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "offset",
+                                        "value": 1,
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "low"
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "offset",
+                                      "value": 1,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "op",
+                                    "name": "+",
+                                    "args": [
+                                     {
+                                      "type": "op",
+                                      "name": "+",
+                                      "args": [
+                                       {
+                                        "type": "offset",
+                                        "value": 2,
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "high"
+                                         }
+                                        ]
+                                       },
+                                       {
+                                        "type": "offset",
+                                        "value": 2,
+                                        "args": [
+                                         {
+                                          "type": "series",
+                                          "name": "low"
+                                         }
+                                        ]
+                                       }
+                                      ]
+                                     },
+                                     {
+                                      "type": "offset",
+                                      "value": 2,
+                                      "args": [
+                                       {
+                                        "type": "series",
+                                        "name": "close"
+                                       }
+                                      ]
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "num",
+                                  "value": 1
+                                 },
+                                 {
+                                  "type": "op",
+                                  "name": "u-",
+                                  "args": [
+                                   {
+                                    "type": "num",
+                                    "value": 1
+                                   }
+                                  ]
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "op",
+                              "name": "-",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "+",
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "self"
+                                 },
+                                 {
+                                  "type": "series",
+                                  "name": "high"
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "series",
+                                "name": "low"
+                               }
+                              ]
+                             },
+                             {
+                              "type": "op",
+                              "name": "-",
+                              "args": [
+                               {
+                                "type": "op",
+                                "name": "+",
+                                "args": [
+                                 {
+                                  "type": "op",
+                                  "name": "-",
+                                  "args": [
+                                   {
+                                    "type": "offset",
+                                    "value": 1,
+                                    "args": [
+                                     {
+                                      "type": "series",
+                                      "name": "high"
+                                     }
+                                    ]
+                                   },
+                                   {
+                                    "type": "offset",
+                                    "value": 1,
+                                    "args": [
+                                     {
+                                      "type": "series",
+                                      "name": "low"
+                                     }
+                                    ]
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "series",
+                                  "name": "high"
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "series",
+                                "name": "low"
+                               }
+                              ]
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 300
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 1
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "?:",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": ">",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       },
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     },
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "high"
+                         }
+                        ]
+                       },
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "low"
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "close"
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 1
+                 },
+                 {
+                  "type": "op",
+                  "name": "u-",
+                  "args": [
+                   {
+                    "type": "num",
+                    "value": 1
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 100
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 55
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 13
+       }
+      ]
+     },
+     "sites": {
+      "fast": [
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "slow": [
+       [
+        0,
+        1,
+        1
+       ]
+      ],
+      "signal": [
+       [
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::klinger_volume_oscillator",
+    "published": {
+     "by": "Stephen J. Klinger",
+     "url": "https://www.tradingview.com/support/solutions/43000589157/",
+     "sources": [
+      {
+       "title": "TradingView: Klinger Oscillator",
+       "url": "https://www.tradingview.com/support/solutions/43000589157/",
+       "kind": "reference"
+      },
+      {
+       "title": "MotiveWave: Klinger Volume Oscillator (the study's calculation code)",
+       "url": "https://docs.motivewave.com/studies/k-l",
+       "kind": "vendor documentation"
+      },
+      {
+       "title": "CQG: Klinger Volume Oscillator (KVO)",
+       "url": "https://help.cqg.com/cqgic/25/Documents/klingervolumeoscillatorkvo.htm",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-01",
+     "says": "Klinger (Technical Analysis of Stocks & Commodities, December 1997), as TradingView's page restates it: Trend = +1 if (H + L + C) > (H-1 + L-1 + C-1), -1 if it is less or equal; dm = H - L; cm = cm-1 + dm if Trend = Trend-1, else dm-1 + dm; Volume Force = V x [2 x ((dm/cm) - 1)] x T x 100; KO = 34 period EMA of VF - 55 period EMA of VF; a 13-period signal line. MotiveWave's published code takes the bracket's absolute value, temp = abs(2 * (dm/CM - 1)), so the force takes the trend's sign; its signal is an EMA of KO (13).",
+     "note": "The bracket as printed, 2 x (dm/cm - 1), is never positive (dm is part of cm), so without the absolute value the oscillator would carry the opposite sign of the trend: the entry takes MotiveWave's absolute value. cm runs from the last change of trend; it is computed over the last 300 bars, exact on every bar whose window holds a change of trend. NOT TradingView's built-in: CQG's KVO (and the common TradingView scripts) sign the whole volume by the change of the typical price, with no dm/cm weighting, which is a different line; TradingView's built-in script was not read here."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "since": "2026-12-01",
+     "why": "first entry",
+     "maths": "sha256:0d7beeb4c9b9c5b9d01e1f697c55af36bfb43d8581178f531bef5d070cf2a1c2"
+    }
+   ]
   }
  ],
  "held": [

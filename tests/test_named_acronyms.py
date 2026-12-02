@@ -65,6 +65,7 @@ def conflicts(acronym, entry_id=None):
 def test_the_admitted_acronyms_are_these_and_each_names_one_indicator_only():
     # (2026-11-18) DPO joined with its entry: the same four conditions, checked by the same code below
     assert sorted(ADMITTED) == [("dpo", "detrended_price_oscillator"), ("kst", "know_sure_thing"),
+                                ("kvo", "klinger_volume_oscillator"),     # (lane L1 part 3) with its entry
                                 ("obv", "on_balance_volume"),
                                 ("ppo", "percentage_price_oscillator"), ("pvt", "price_volume_trend")]
     for acronym, entry_id in ADMITTED:
@@ -129,7 +130,14 @@ def test_what_was_built_is_named_in_full_and_said_once(store, conv, clean_env, m
     # (2026-11-20) a library RUNNING TOTAL also carries the door's own note of where such a total starts, once;
     # whether this entry is one is read from the LIBRARY's own formula, not from the door that adds the note
     is_total = '"cum"' in json.dumps(e["outputs"])
-    assert [t for t in said if t not in built] == ([conv.RUNNING_TOTAL_NOTE] if is_total else []), said
+    # (lane L1 part 3) and a library RUNNING VALUE (`accum`: the Klinger's cumulative measurement) the door's note of
+    # the bars it is recomputed from, on each output that holds one
+    is_running = '"accum"' in json.dumps(e["outputs"])
+    rest = [t for t in said if t not in built]
+    if is_running:
+        assert rest and all(t.startswith("This value is recomputed from 300 bars back") for t in rest), said
+    else:
+        assert rest == ([conv.RUNNING_TOTAL_NOTE] if is_total else []), said
     # and the record says it came from an acronym
     assert learned(last_turn()) == {"named_built": entry_id, "acronym_built": entry_id}
 

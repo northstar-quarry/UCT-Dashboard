@@ -167,7 +167,7 @@ L1_UNGRADED = ("variable_index_dynamic_average", "chande_kroll_stop", "volume_pr
                # (lane L1 part 2)
                "hikkake_pattern", "linear_regression_slope",
                # (lane L1 part 3)
-               "guppy_multiple_moving_average")
+               "guppy_multiple_moving_average", "klinger_volume_oscillator")
 
 
 def test_what_the_library_claims_about_tradingview_is_what_was_graded():
