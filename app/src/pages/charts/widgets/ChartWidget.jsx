@@ -27,6 +27,8 @@ import ChartTabStrip from './ChartTabStrip'
 import { prefetchReplayTimeframes, prefetchAllTimeframes } from '../../../utils/barsWarm'
 import { whenFirstChartPainted } from '../../../lib/firstChartPaint'
 import { noteTfPress, habitualTfs } from '../../../components/chart/tfHabit'
+import { usePressedTf } from './usePressedTf'
+import { useGroupTfSet } from '../groupTfStore'
 import { TF_ORDER } from '../../../components/chart/keyboardShortcuts'
 import { viewCacheTf, resolveShowExtended } from '../../../utils/viewSession'
 import { makeLayerSink } from './layerSinks'
@@ -132,7 +134,8 @@ function useLayerCrosshair(crosshairBus, widgetIdRef, vis, layerSym) {
 }
 
 export default function ChartWidget({ color, opts, onOptsChange, chartId = null }) {
-  const { groupSyms, groupSymsStore, setGroupSym, setGroupTf, registerGroupTf, groupTfSets, crosshairBus, chartsTheme, activeChartRef, chartApiById, periodSortMode, onPeriodSelected: wsOnPeriodSelected, onPeriodCancel: wsOnPeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: wsOnReplayCutoffPicked, onReplayPickCancel: wsOnReplayPickCancel, floatNewWidget, applyThemeToAllCharts, applyThemeToAllWidgets, countOtherCharts, applyAppearanceToOtherCharts, canOpenCompare, matchChart, setMatchChart, markDay, markDayColor, replayWarmIntraday, showReplayExit } = useWorkspace()
+  const ws = useWorkspace()
+  const { groupSyms, groupSymsStore, setGroupSym, setGroupTf, registerGroupTf, pressChartTf, crosshairBus, chartsTheme, activeChartRef, chartApiById, periodSortMode, onPeriodSelected: wsOnPeriodSelected, onPeriodCancel: wsOnPeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: wsOnReplayCutoffPicked, onReplayPickCancel: wsOnReplayPickCancel, floatNewWidget, applyThemeToAllCharts, applyThemeToAllWidgets, countOtherCharts, applyAppearanceToOtherCharts, canOpenCompare, matchChart, setMatchChart, markDay, markDayColor, replayWarmIntraday, showReplayExit } = ws
   const navigate = useNavigate()
   // T3 integrated header: non-null only for a single chart on the /charts board grid.
   const widgetChrome = useContext(WidgetChromeContext)
@@ -162,7 +165,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
       : (activeExtra?.color || color))
   // Declared HERE, beside the other tab-derived values, because the symbol
   // handoff below needs it and `sym` is read only a few lines further down.
-  const tf = isMainTab ? (opts?.tf || 'D') : (activeExtra?.tf || 'D')
+  // (review of #3669, F6) this chart's OWN group's timeframe set: another group's press never re-renders it
+  const groupTfSet = useGroupTfSet(ws, activeColor)
+  // ⭐ (2026-12-02) `opts.tf` (an extra tab: its `tf`) stays the one stored timeframe; a PRESS is this chart's own state
+  // until its layout write lands a frame later, so the press re-renders this chart and not the board (usePressedTf.js).
+  const { tf, setTf: pressTf } = usePressedTf({ opts, tfKey: isMainTab ? 'main' : (activeExtra?.id ?? null), chartId, onOptsChange, pressChartTf })
 
   // ⭐ PHASE C TASK 12 — THE CHART ID THIS SURFACE PUBLISHES.
   //
@@ -306,7 +313,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const [dateWarm] = useState(() => createDateWarm())
   useEffect(() => () => dateWarm.cancel(), [dateWarm])
   const dateWarmCtx = useRef(null)
-  dateWarmCtx.current = { sym, tf, tfs: groupTfSets?.[activeColor] }
+  dateWarmCtx.current = { sym, tf, tfs: groupTfSet }
   const onDateDraft = useCallback((text, ms) => {
     const c = dateWarmCtx.current
     if (!c?.sym) return
@@ -417,9 +424,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const setTf = useCallback((nextTf) => {
     if (nextTf === tf) return
     noteTfPress(tf, nextTf)   // (lane C, PR 1.5) the member's habits: what the dwell below and the hidden layer prepare
-    if (isMainTab) onOptsChange?.({ ...(opts || {}), tf: nextTf })
-    else if (activeExtra) onOptsChange?.(patchChartTab(opts, activeExtra.id, { tf: nextTf }))
-  }, [opts, tf, onOptsChange, isMainTab, activeExtra])
+    pressTf(nextTf)
+  }, [tf, pressTf])
 
   // EVERY chart surface in the workspace owns its OWN settings, so editing one
   // widget (or tab) never touches another or the dashboard. The global blob is
@@ -1134,7 +1140,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           tf={layerIdx != null && layerIdx !== db.front && db.tfs?.[layerIdx] ? db.tfs[layerIdx] : tf}
           onSymbolChange={handleSymbolChange}
           onTypedIntent={handleTypedIntent}
-          typedIntentTfs={groupTfSets?.[activeColor] || null}
+          typedIntentTfs={groupTfSet}
           onTfChange={setTf}
           allowEconomic
           chartFeatures={chartFeatures}

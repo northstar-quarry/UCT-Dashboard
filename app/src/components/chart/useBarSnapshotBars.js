@@ -26,6 +26,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
 import { useBarSnapshot } from '../../data/barStore/useBarSnapshot'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
+import { listingStartOf } from './engine/listingSeed'
 import { forwardWhileShown, useLayerBoard, boardHiddenNow } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
@@ -66,6 +67,40 @@ function _noteTfEdge(seen, key, wait, proof) {
   else if (proof === 'closed') _tfEdge.closed += 1
   else if (proof === 'live') _tfEdge.live += 1
   else _tfEdge.asked += 1
+}
+// (2026-12-02) the timeframe presses whose hold RAN TO ITS BOUND (TF_SWITCH_EMPTY_HOLD_MS), for the speed rig and a member's
+// console (`window.__uctTfHold`): the bound is a last-resort guard, so every time it fires is counted with what it held
+// for. `last`: the newest 16, `key|why|ms` (why: `empty` | `rows<n>`, `+behind`, `+short`, `+answered` | `+unanswered`).
+const _tfHold = { bound: 0, last: [] }
+if (typeof window !== 'undefined') window.__uctTfHold = _tfHold
+/** A press's hold reached its bound: counted (`tfHoldStats`). Never throws. */
+function _noteTfHoldBound(key, why, ms) {
+  try {
+    _tfHold.bound += 1
+    _tfHold.last.push(`${key}|${why}|${Math.round(ms)}`)
+    if (_tfHold.last.length > 16) _tfHold.last.shift()
+  } catch { /* a count only */ }
+}
+/** How often a timeframe press's hold ran to its bound on this page, and the newest of them (diagnostics, rails). */
+export function tfHoldStats() { return { bound: _tfHold.bound, last: _tfHold.last.slice() } }
+/**
+ * ⭐ (2026-12-02) IS A HELD D / W / M SERIES THE SYMBOL'S WHOLE HISTORY, PROVED WITHOUT ASKING? True only when the server
+ * says the deep daily history itself starts on the first trade date (`history_from_first_trade`, api/services/
+ * ticker_ipo.py: the deep read exhausted, its earliest bar that very day) AND the series' FIRST bar holds that day
+ * (engine/listingSeed `listingStartOf`: the day itself on D, its week on W, its month on M). Nothing older exists to join,
+ * however few rows follow, so a press onto a young listing needs no "nothing more is coming" to paint.
+ * ⛔ `first_trade_final` IS NOT THAT PROOF (review of #3665): it is true on every resolved decision, the fallback to the
+ * vendor's raw `list_date` included (a reused ticker or a relisting whose history is OLDER than it). A page of such a
+ * symbol that happened to start in the listing period would have been painted short as "whole".
+ * Anything else (no listing read, no such fact, a first bar outside that period, numeric keys) is false: the deep
+ * history decides, as before. Pure. Never throws.
+ */
+export function wholeFromListing(rows, tf, ipo) {
+  try {
+    if (!ipo || ipo.history_from_first_trade !== true) return false
+    const day = typeof ipo.first_trade_date === 'string' ? ipo.first_trade_date.trim() : ''
+    return !!day && listingStartOf({ bars: rows, tf: String(tf), listDate: day })
+  } catch { return false }
 }
 /** (lead's rule on #3381) How long a first paint short of its view must stay DUE before "Loading full history…" shows: a
  *  normal lake / deep join lands well inside it, so the note never flashes on a common path. */
@@ -229,6 +264,9 @@ export function useBarSnapshotBars({
   _gridQ, instFetcher, _pinnedFull, _overlayActive, barCount,
   axisWidthRatchetRef, barsMutateRef, _timingIdRef, activeTfRef,
   _onScreenSrcRef, _shownTfRef = null, _chartRef = null, tfSwitchHoldRef, _developingBarISO, _effLivePrice,
+  // (2026-12-02) the symbol's listing read as the chart holds it (`{ list_date, first_trade_date, first_trade_final }`, the
+  // shell's metadata feed), or null: a series that starts at the listing is whole however short (`wholeFromListing`)
+  _listingInfo = null,
   _intradayDeepBackfillEnabled, _intradaySmoothSwitchEnabled,
   // P3-S1 review fix 1 — the developing bar's OWN channel (StockChart's refs; the legacy hook
   // ignores them): `_storeDevRef` holds the newest developing bar (legacy shape), and
@@ -631,7 +669,13 @@ export function useBarSnapshotBars({
     () => 'done',
   )
   const _deepDue = _deepState === 'due'
-  const _viewShort = _pressShort && _deepDue && chosen.length < _viewNeedRows
+  // ⛔⛔ (2026-12-02, cloud rig 46749004232: W -> 1M on FHB, 125 monthly rows since its 2016 listing, kept the weekly chart
+  // 4,141 ms) A SERIES THAT STARTS AT THE LISTING IS WHOLE, HOWEVER FEW ROWS IT HAS. "Short of the view while the deep
+  // history is due" waits for more rows; a first bar that holds the symbol's first trade proves there are none, so the
+  // press paints at once and the chart is never marked partial or unavailable for a history that does not exist. Only
+  // on D / W / M, and only on the rows the chart draws (`wholeFromListing` reads their first bar).
+  const _listingWhole = wholeFromListing(chosen, resolvedTf, _listingInfo)
+  const _viewShort = _pressShort && _deepDue && chosen.length < _viewNeedRows && !_listingWhole
   const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
     && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming || _viewShort) && !_settledEmpty
   // (review of #3457) a press holding on a KEPT copy (answered, behind the clock) asks its tail NOW: a key a dwell or a
@@ -646,11 +690,14 @@ export function useBarSnapshotBars({
     _keptKickRef.current = press
     try { store.network.kick(key) } catch { /* not subscribed yet */ }
   }, [_keptHold, key, store])  // eslint-disable-line react-hooks/exhaustive-deps
+  // (what the hold is for NOW, read if it runs to the bound: counted, `_noteTfHoldBound`)
+  const _holdWhyRef = useRef('')
+  if (_emptyHold) _holdWhyRef.current = [Array.isArray(chosen) && chosen.length ? `rows${chosen.length}` : 'empty', _behindForming ? 'behind' : '', _viewShort ? 'short' : '', _answered ? 'answered' : 'unanswered'].filter(Boolean).join('+')
   useEffect(() => {
     if (!_emptyHold) return undefined
     const sw = _emptySwitchRef.current
     const left = Math.max(0, TF_SWITCH_EMPTY_HOLD_MS - (Date.now() - sw.t0))
-    const id = setTimeout(() => { sw.done = true; _setLakeTick((n) => n + 1) }, left + 1)
+    const id = setTimeout(() => { sw.done = true; _noteTfHoldBound(key, _holdWhyRef.current, Date.now() - sw.t0); _setLakeTick((n) => n + 1) }, left + 1)
     return () => clearTimeout(id)
   }, [_emptyHold, key])
   // ⭐⭐ (2026-11-28, the cloud A/B's ACGLN M -> 1m: 125-252 ms per press, every one of them the hold below waiting on a
@@ -698,7 +745,7 @@ export function useBarSnapshotBars({
   const _shortShown = !!bars?.length && !!key && _shortPressRef.current?.key === key
   // 'press' (a timeframe press painted short: StockChart's pending marker) | 'first' (a first paint short: the loading note
   // on every host) | false
-  const _partialNow = _shortShown && _deepDue ? (_shortPressRef.current.press ? 'press' : 'first') : false
+  const _partialNow = _shortShown && _deepDue && !_listingWhole ? (_shortPressRef.current.press ? 'press' : 'first') : false
   // ⛔ (lead, after the owner removed the UPDATING pill on 11-11) A NOTE NEVER FLASHES ON A COMMON PATH. A first paint short
   // of its view is usually covered by the lake / deep join within a few hundred ms: "Loading full history…" shows only once
   // the history has STILL been due FIRST_NOTE_DELAY_MS after that paint (a timer armed on it, dropped on 'done' or covering:
@@ -715,7 +762,7 @@ export function useBarSnapshotBars({
     return () => clearTimeout(id)
   }, [_firstDueKey, _firstNoteKey])
   const _historyPartial = _partialNow === 'first' ? (_firstNoteKey === key ? 'first' : false) : _partialNow
-  const _historyUnavailable = _shortShown && _deepState === 'unavailable' ? bars.length : 0
+  const _historyUnavailable = _shortShown && _deepState === 'unavailable' && !_listingWhole ? bars.length : 0
   // ⛔⛔ (lead, on #3381's Unsure 1) A SHORT CHART WHOSE DEEP HISTORY NOBODY ASKS FOR STAYS SHORT FOREVER. A host with no warm
   // (backgroundWarm off) and no symbol hand-off never asked a plain switch's deep history: deepPending read "due" for good,
   // and the chart stayed short under its loading note. So a paint (a first paint, or a press) short of its view while the
