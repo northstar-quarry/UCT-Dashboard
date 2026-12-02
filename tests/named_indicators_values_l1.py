@@ -386,6 +386,58 @@ def _fractal(up):
     return ref
 
 
+def _hikkake(up):
+    """Chesler: an inside bar (b1 inside b0), then b2 breaking it the false way (bullish: a lower high and lower low);
+    confirmed on the first close back through b1's high (low) within three bars of b2."""
+    def ref(bars):
+        h, l, c = col(bars, "h"), col(bars, "l"), col(bars, "c")
+        n = len(bars)
+        setup = [False] * n
+        for i in range(2, n):
+            inside = h[i - 1] < h[i - 2] and l[i - 1] > l[i - 2]
+            false_move = (h[i] < h[i - 1] and l[i] < l[i - 1]) if up else (h[i] > h[i - 1] and l[i] > l[i - 1])
+            setup[i] = inside and false_move
+
+        def level(i):                          # the inside bar's high (low) of the latest setup in the last 4 bars
+            for j in range(i, max(i - 4, -1), -1):
+                if setup[j]:
+                    return h[j - 1] if up else l[j - 1]
+            return NAN
+
+        def since(i):
+            for d in range(0, 4):
+                if i - d >= 0 and setup[i - d]:
+                    return d
+            return 4
+        out = []
+        for i in range(n):
+            if i < 1:
+                out.append(0.0)
+                continue
+            now, before = level(i), level(i - 1)
+            crossed = (ok(now) and ok(before)
+                       and ((c[i] > now and c[i - 1] <= before) if up else (c[i] < now and c[i - 1] >= before)))
+            out.append(1.0 if crossed and 1 <= since(i) <= 3 else 0.0)
+        return out
+    return ref
+
+
+def linreg_slope(bars, length=14):
+    """TA-Lib's LINEARREG_SLOPE: the least-squares slope of the last n closes against their place in the window."""
+    c = col(bars, "c")
+    out = []
+    xs = list(range(length))
+    sx, sxx = sum(xs), sum(x * x for x in xs)
+    for i in range(len(c)):
+        if i < length - 1:
+            out.append(NAN)
+            continue
+        y = c[i - length + 1:i + 1]
+        sy, sxy = sum(y), sum(x * v for x, v in zip(xs, y))
+        out.append((length * sxy - sx * sy) / (length * sxx - sx * sx))
+    return out
+
+
 REFERENCES_L1 = {
     "variable_index_dynamic_average": {"vidya": vidya},
     "chande_kroll_stop": {"stop_long": chande_kroll_long, "stop_short": chande_kroll_short},
@@ -407,6 +459,8 @@ REFERENCES_L1 = {
     "fibonacci_pivot_points": {k: _fib(k) for k in ("r1", "r2", "r3", "s1", "s2", "s3")},
     "demark_pivot_points": {k: _demark(k) for k in ("p", "r1", "s1")},
     "williams_fractals": {"up": _fractal(True), "down": _fractal(False)},
+    "hikkake_pattern": {"bullish": _hikkake(True), "bearish": _hikkake(False)},
+    "linear_regression_slope": {"slope": linreg_slope},
 }
 
 #: other numbers for each setting, written at the entry's sites by the values file's second rail
@@ -428,4 +482,6 @@ OTHER_L1 = {
     "floor_pivot_points": {}, "woodie_pivot_points": {}, "camarilla_pivot_points": {},
     "fibonacci_pivot_points": {}, "demark_pivot_points": {},
     "williams_fractals": {"periods": 3},
+    "hikkake_pattern": {},
+    "linear_regression_slope": {"length": 20},
 }

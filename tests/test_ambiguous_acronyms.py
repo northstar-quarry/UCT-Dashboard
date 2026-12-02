@@ -93,6 +93,7 @@ def test_every_clash_of_initials_that_touches_the_library_is_decided(conv):
         "rvi": "not an admitted acronym; the Relative Vigor Index is RVGI and the Relative Volatility Index is asked for by name",
         "ss": "not letters anyone writes for the SafeZone Stop or the Super Smoother",
         "fpp": "not letters anyone writes for floor or Fibonacci pivot points; both are asked for by name",
+        "hp": "not letters anyone writes for the Hikkake Pattern",
     }
     asked_about = {q["acronym"] for q in acronym_questions(conv).values()}
     assert clashes == (asked_about - {"ad"}) | set(not_asked), sorted(clashes)

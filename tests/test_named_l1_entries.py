@@ -74,3 +74,14 @@ def test_the_library_woodie_pivots_said_on_the_last_finished_day_pass_the_prior_
     built = patch(create([{"key": o["key"], "label": o["label"], "tree": o["tree"]} for o in e["outputs"]]))
     built["assumptions"] = [{"text": "Woodie's pivot uses the last finished day's high and low with today's open."}]
     conv.check_prior_reads(built, "woody pivots", DAILY)
+
+
+# ── lane L1 part 2 ───────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("words, entries", [
+    ("hikake setups", ["hikkake_pattern"]),                                                     # T097, as written
+    ("linreg slope 20", ["linear_regression_slope"]),
+])
+def test_part_two_names_reach_their_entries(conv, words, entries):
+    r = conv.understand_turn(words, DAILY)
+    assert r["refusal"] is None and [e["id"] for e in r["named"]] == entries
