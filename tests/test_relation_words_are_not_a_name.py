@@ -54,16 +54,9 @@ STILL_A_NAME = [
 KNOWN_SINCE_RULING_B = [
     ("Range Filter", "range_filter"), ("Volatility Stop", "volatility_stop"), ("Arms Index", "arms_index"),
     ("Bullish Percent Index", "bullish_percent_index"),
+    # (lane L1, 2026-12-02: the Relative Vigor Index is a checked library entry now, #3642)
+    ("Trend Intensity Index", "trend_intensity_index"),
 ]
-#: (2026-12-02) KNOWN AND NOW CHECKED: lane L1 made the Relative Vigor Index a checked library entry (#3642), so the door
-#: NAMES it (offered as the entry), never withholds it; held here so its move is said, not lost.
-NOW_A_CHECKED_ENTRY = [("Relative Vigor Index", "relative_vigor_index")]
-
-
-@pytest.mark.parametrize("message, row_id", NOW_A_CHECKED_ENTRY)
-def test_a_name_that_became_a_checked_entry_is_named_not_withheld(conv, message, row_id):
-    got = conv.understand_turn(message, CHART)
-    assert got["refusal"] is None and got["withheld"] == [] and [n["id"] for n in got["named"]] == [row_id], got
 #: KNOWN AND NOT COVERED, on record so a later change has to say so here: the run holds a word that is no
 #: relation word of the table ("zero", "day", "average", "up", "days").
 STILL_REFUSED_AND_KNOWN = [

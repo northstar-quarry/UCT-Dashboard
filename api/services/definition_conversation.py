@@ -4984,6 +4984,19 @@ def held_read_as_checked(understanding: Mapping[str, Any], advisory: Any) -> Tup
         return understanding, []
 
 
+def misspelt_notes(envelope: Mapping[str, Any], misspelt: Any) -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-12-02 final sweep, T019, lane L1) The member's sentence when a misspelt name was read as a library name
+    (`named_indicators.typo_reading`): what they wrote and what it was read as, so a wrong reading is seen at once."""
+    if not misspelt or envelope.get("disposition") != "change":
+        return []
+    out = []
+    for t in misspelt:
+        e = named_indicators.entry(t.get("id")) or {}
+        out.append({"text": (f"“{t.get('wrote')}” is read as {e.get('name') or t.get('read_as')}. Say if you meant "
+                             "something else.")[:named_indicators.SENTENCE_MAX]})
+    return out
+
+
 def read_as_notes(envelope: Mapping[str, Any], read_as: Any) -> List[Dict[str, Any]]:
     """The member's sentence when a held name was built as the checked formula UCT reads it as."""
     if not read_as or envelope.get("disposition") != "change":
@@ -8858,6 +8871,13 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
         return False
 
 
+def _lexicon_term_of(phrase: Any) -> Optional[str]:
+    """The key of the door lexicon's term a whole phrase is ("average true range" -> atr), or None."""
+    stems, _cost = dc._stem_key(dc._form_tokens(str(phrase or "")))
+    rows = CHART_LEXICON["index"].get(stems) or []
+    return rows[0].get("key") if rows else None
+
+
 def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
     """The deterministic half of a turn, before any model call: the pre-flight, the
     member's own names, and the planner. ⭐ PURE (no model, no clock, no network),
@@ -8901,6 +8921,8 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
     # (`derivedName.memberCueNames`, one shared rule in `preflightRules.json`).
     member_names, unnamed = conversation_preflight.naming_split(message)
     plain = _product_nouns_plain(unnamed if member_names else message)
+    # ⭐⭐ (2026-12-02 final sweep, T019, lane L1) A MISSPELT LIBRARY NAME ("demarkr") is read as the name, and said
+    plain, typos = named_indicators.typo_reading(plain, dc._lexicon_vocabulary(CHART_LEXICON), _lexicon_term_of)
     # ⭐ 2026-11-18 -- THE WHOLE-PHRASE RULE, on this door: a short Title-Case name with an unknown word
     # in it is an unknown name even when another of its words is known (`dc._foreign_words`).
     understanding = dc.plan(plain, dc.INDICATOR_KIND, lexicon=CHART_LEXICON, strict_names=True,
@@ -9004,6 +9026,9 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
         notes["lengths_not_a_name"] = [{"wrote": r["wrote"], "rule": LENGTHS_NOT_A_NAME_RULE} for r in lengths_read]
     if modified:
         notes["modified_names"] = [{"wrote": m["wrote"], "not": m["name"], "rule": MODIFIED_NAME_RULE} for m in modified]
+    if typos:
+        notes["misspelt_names"] = [{"wrote": t["wrote"], "read_as": (named_indicators.entry(t["id"]) or {}).get("name")}
+                                   for t in typos]
     for term in notes["matched_terms"] if own_words else ():
         if term.get("rule") == NAMED_UNCHECKED_RULE:
             term["rule"] = NAMED_OWN_WORDS_RULE
@@ -9034,6 +9059,7 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
             # ⭐⭐ (2026-12-01) what the door read differently from the words' name, said in the read-back of a change
             **({"lengths_read": lengths_read} if lengths_read else {}),
             **({"read_as": read_as} if read_as else {}),
+            **({"misspelt": typos} if typos else {}),
             "member_names": list(member_names or []),
             # the chart's own symbol: naming it is not naming something to compare WITH
             "chart_sym": chart.get("sym") if isinstance(chart, Mapping) else None}
@@ -9858,7 +9884,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = _with_door_notes(envelope, days_chart_notes(envelope, message, chart, unwrapped_daily))
             envelope = _with_door_notes(envelope, current_read_notes(envelope))    # a current-only read shades no past (S184)
             envelope = _with_door_notes(envelope, lengths_read_notes(envelope, understood_turn.get("lengths_read"))
-                                        + read_as_notes(envelope, understood_turn.get("read_as")))
+                                        + read_as_notes(envelope, understood_turn.get("read_as"))
+                                        + misspelt_notes(envelope, understood_turn.get("misspelt")))
             if envelope.get("disposition") == "change":
                 envelope = _with_door_notes(envelope, as_before_notes(choices_read(as_before, envelope))
                                             + standard_notes(choices_read(standard_used, envelope))

@@ -163,7 +163,9 @@ L1_UNGRADED = ("variable_index_dynamic_average", "chande_kroll_stop", "volume_pr
                "elder_safezone_stop", "demarker", "qstick", "williams_vix_fix", "inverse_fisher_rsi", "chaikin_volatility",
                "accelerator_oscillator", "zero_lag_exponential_moving_average", "relative_vigor_index", "relative_volatility_index",
                "linear_regression_r_squared", "floor_pivot_points", "woodie_pivot_points", "camarilla_pivot_points",
-               "fibonacci_pivot_points", "demark_pivot_points", "williams_fractals")
+               "fibonacci_pivot_points", "demark_pivot_points", "williams_fractals",
+               # (lane L1 part 2)
+               "hikkake_pattern", "linear_regression_slope")
 
 
 def test_what_the_library_claims_about_tradingview_is_what_was_graded():
@@ -423,7 +425,9 @@ BUILT_ON = frozenset({("true_range", "vortex_indicator"), ("true_range", "choppi
                       # (lane L1) the Chande Kroll stop's first stops ARE the Chandelier Exit's lines at one length
                       ("chandelier_exit", "chande_kroll_stop"),
                       # (lane L1) Williams' Accelerator Oscillator is his Awesome Oscillator minus its own average
-                      ("awesome_oscillator", "accelerator_oscillator")})
+                      ("awesome_oscillator", "accelerator_oscillator"),
+                      # (lane L1 part 2) the slope is the LSMA line minus itself one bar back
+                      ("least_squares_moving_average", "linear_regression_slope")})
 
 
 def test_every_entry_holds_itself_and_no_other_entry():

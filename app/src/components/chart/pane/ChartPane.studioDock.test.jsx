@@ -159,6 +159,14 @@ describe('Create Indicator docks on the RIGHT of the whole chart section', () =>
     expect(studioDockWidth(1400)).toBe(360)
   })
 
+  it('a width the member dragged to wins, clamped so the chart keeps its minimum (2026-12-02)', () => {
+    expect(studioDockWidth(1400, 520)).toBe(520)
+    expect(studioDockWidth(1400, 200)).toBe(300)
+    expect(studioDockWidth(800, 700)).toBe(460)
+    expect(studioDockWidth(1400, 5000)).toBe(760)
+    expect(studioDockWidth(1400, null)).toBe(360)
+  })
+
   it('NARROW (pane < 300 + 340): the dock overlays the right edge instead of crushing the chart', () => {
     paneW = 600
     render(<ChartPane sym="NVDA" tf="D" onSymbolChange={() => {}} onTfChange={() => {}} />)

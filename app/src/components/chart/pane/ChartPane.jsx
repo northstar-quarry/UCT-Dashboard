@@ -661,7 +661,10 @@ function ChartPane({
     setStudioOpen(!!openNow)
     if (!openNow) setStudioRoom(null)
     else if (room && typeof room === 'object') {
-      setStudioRoom((prev) => (prev && prev.strip === room.strip && prev.sheet === room.sheet ? prev : { strip: room.strip | 0, sheet: room.sheet | 0 }))
+      // ⭐ (2026-12-02) `column`: the width the member dragged the conversation to (remembered per member by the studio)
+      const column = Number.isFinite(room.column) && room.column > 0 ? Math.round(room.column) : null
+      setStudioRoom((prev) => (prev && prev.strip === room.strip && prev.sheet === room.sheet && prev.column === column
+        ? prev : { strip: room.strip | 0, sheet: room.sheet | 0, column }))
     }
   }, [])
   // Timeframe/info collision measurement. The TF bar and the info row share one
@@ -1540,7 +1543,7 @@ function ChartPane({
   // Docked = the chart section gives up `studioDockW` on the right. Below
   // STUDIO_DOCK_W_MIN + STUDIO_DOCK_MIN_CHART_W the chart would be a sliver, so the
   // dock OVERLAYS the right edge instead (the narrow fallback) — still no backdrop.
-  const studioDockW = studioDockWidth(paneOuterWidth)
+  const studioDockW = studioDockWidth(paneOuterWidth, studioRoom && studioRoom.column)
   const studioDocked = studioOpen && (paneOuterWidth == null || paneOuterWidth >= STUDIO_DOCK_W_MIN + STUDIO_DOCK_MIN_CHART_W)
   // ── /charts integrated header (WidgetHost → ChartWidget slots.identityDragClass) ──
   // The session switch is always the short RTH|EXT form (left of the clock), the settings
