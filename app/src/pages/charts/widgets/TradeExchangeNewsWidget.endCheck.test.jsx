@@ -10,8 +10,10 @@
 //   E4 (red first) the end edge in reach (the browser says so) loads the next step, and nothing reads geometry
 //   E5 while the end stays in reach, step after step loads to the archive's start (the edge is asked afresh after
 //      each step: an edge still in reach crosses nothing, so the browser would otherwise stay silent)
+//   E6 (review of #3766) an edge with no box (a list squeezed to no width) loads nothing; given a box, it loads
+//   E7 (review of #3766) a board hidden and shown again (<Activity>) asks afresh: the end in reach on the show loads
 // The pool, the day server and the library are faked; synthetic only (the linked test's harness).
-import { useState } from 'react'
+import { Activity, useState } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -87,11 +89,19 @@ const NVDA_ALL = [...TODAY, ...PAST].filter((it) => it.tickers.includes('NVDA'))
 
 
 let rerenderHost = null
+let setShown = null
+// (the board keep-alive hides a board with <Activity mode="hidden">: its effects unmount, its state stays)
 function Host({ initial = {} }) {
   const [opts, setOpts] = useState(initial)
   const [, bump] = useState(0)
+  const [shown, set] = useState(true)
   rerenderHost = () => bump((n) => n + 1)
-  return <TradeExchangeNewsWidget color="A" opts={opts} onOptsChange={(o) => setOpts(o)} />
+  setShown = set
+  return (
+    <Activity mode={shown ? 'visible' : 'hidden'}>
+      <TradeExchangeNewsWidget color="A" opts={opts} onOptsChange={(o) => setOpts(o)} />
+    </Activity>
+  )
 }
 const READS = { n: 0 }
 const list = (c) => c.querySelector('[aria-label^="Headlines,"]')
@@ -184,4 +194,32 @@ describe('the news tape end check', () => {
     expect(feed.dayCalls.length - calls, 'CONTROL: it took several steps').toBeGreaterThan(2)
     expect(await within(container).findByText(/^Start of the UCT News archive/)).toBeTruthy()
   }, 30000)
+
+  it('E6 an edge with no box loads nothing; given a box, it loads', async () => {
+    const world = installFakeListEdges()
+    const { container } = await mountLinked()
+    const before = container.querySelectorAll('[data-seq]').length
+    const calls = feed.dayCalls.length
+    world.move({ width: 0, end: { near: true } })                   // a list squeezed to no width: its edges still "touch"
+    await settle()
+    expect(feed.dayCalls.length, 'a step asked for by an edge with no box').toBe(calls)
+    world.move({ width: 100 })
+    await waitFor(() => expect(feed.dayCalls.length).toBeGreaterThan(calls))
+    await waitFor(() => expect(container.querySelectorAll('[data-seq]').length).toBeGreaterThan(before))
+  }, 20000)
+
+  it('E7 hidden and shown again, the board asks afresh: the end in reach on the show loads the next step', async () => {
+    const world = installFakeListEdges()
+    const { container } = await mountLinked()
+    const before = container.querySelectorAll('[data-seq]').length
+    const calls = feed.dayCalls.length
+    act(() => setShown(false))
+    await settle()
+    world.end = { near: true }                                      // while hidden the list changed; nobody observed it
+    await settle()
+    expect(feed.dayCalls.length, 'CONTROL: nothing loads while hidden').toBe(calls)
+    act(() => setShown(true))
+    await waitFor(() => expect(feed.dayCalls.length).toBeGreaterThan(calls))
+    await waitFor(() => expect(container.querySelectorAll('[data-seq]').length).toBeGreaterThan(before))
+  }, 20000)
 })

@@ -23,7 +23,7 @@ export function createQuoteStore() {
   let told = 0
   const subs = new Set()
   return {
-    /** Hold the newest quotes WITHOUT telling anyone (the feed's render: the rows rendering after it read them). */
+    /** Hold the newest quotes WITHOUT telling anyone (the feed's layout effect, then publish). */
     prime(p, s) {
       const np = p || NO_PRICES
       const ns = s || NO_STALE
@@ -50,12 +50,11 @@ export function createQuoteStore() {
       for (const s of syms) out += `${tickerTone(prices[s], !!stale.has?.(s))},`
       return out
     },
-    /** For tests and the rails: how many times the subscribers were told. */
-    get published() { return told },
+    /** How many headlines are subscribed (the rails: a headline that leaves unsubscribes). */
     get size() { return subs.size },
   }
 }
 
 const NO_SUB = () => () => {}
 export const noQuotes = Object.freeze({ prime() {}, publish() {}, subscribe: NO_SUB, quote: () => undefined,
-  isStale: () => false, tones: () => '', published: 0, size: 0 })
+  isStale: () => false, tones: () => '', size: 0 })

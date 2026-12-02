@@ -294,8 +294,14 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
     }
   }, [topSeq, rows, following, newerAbove])
   // A new date, time or filter starts at its top.
+  // ⛔ (review of #3766) ONLY A NEW VIEW. The board keep-alive hides a board with <Activity mode="hidden">, which
+  // unmounts its effects and mounts them again on the show: this effect re-ran on every reveal and sent a reader who had
+  // scrolled down back to the top. The view last started is kept (a ref survives the hide), so a reveal starts nothing.
   const viewKey = `${day.allHistory ? 'all' : day.dateKey}|${day.at || ''}|${JSON.stringify(dayReq)}`
+  const startedView = useRef(null)
   useLayoutEffect(() => {
+    if (startedView.current === viewKey) return
+    startedView.current = viewKey
     if (listRef.current) listRef.current.scrollTop = 0
     setAtTop(true)
     setPending(0)
@@ -839,12 +845,15 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
   )
 }
 
-/** The widget's price stream, rendering nothing: it holds the newest quotes in `store` (read by the rows that render
- *  after it) and tells the headlines once committed; only a headline whose ticker tone moved renders again. */
+/** The widget's price stream, rendering nothing: once committed it hands the newest quotes to `store` and tells the
+ *  headlines; only a headline whose ticker tone moved renders again (before the paint: a layout effect). */
 function QuoteFeed({ syms, store }) {
   const { prices, staleSymbols } = useRealtimePrices(syms)
-  store.prime(prices, staleSymbols)
-  useLayoutEffect(() => { store.publish() })
+  // (review of #3766) written in the commit, never in the render: a render React throws away writes nothing
+  useLayoutEffect(() => {
+    store.prime(prices, staleSymbols)
+    store.publish()
+  })
   return null
 }
 
