@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "E107 (2026-11-30), UCT gaps #6 and #7: earnings as events (the next scheduled report as a CURRENT value only, past reports one report at a time, the days since a report and the move across it derived on daily bars) and UCT data on a chart below a day (U-DAILY: inside a daily read, the last finished day). Every rule, broken once, must turn its rail red.",
+ "about": "E107 (2026-11-30), UCT gaps #6 and #7: earnings as events (the next scheduled report as a CURRENT value only, past reports one report at a time, the days since a report and the move across it derived on daily bars) and UCT data on a chart below a day (U-DAILY: inside a daily read, the last finished day). Every rule, broken once, must turn its rail red. (DOOR-3, 'the member's own series is admitted through the last finished day below a day', was retired by E1 item 4 on 2026-12-02: that admission is now the rule, railed by ci/mutants/e1-intraday-data-reads.json.)",
  "mutants": [
   {
    "id": "NEXT-1",
@@ -60,8 +60,8 @@
    "id": "DOOR-1",
    "mutant": "the door never reads a data read inside the last finished day as on a daily chart",
    "file": "api/services/definition_conversation.py",
-   "from": "                daily = id(node) in in_daily and entry.get(\"venue\") != \"bars\"",
-   "to": "                daily = False",
+   "from": "            daily = id(node) in in_daily",
+   "to": "            daily = False",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py",
    "expectRed": "admitted_below_a_day"
   },
@@ -73,15 +73,6 @@
    "to": "            if (\"D\" if below else code) in entry[\"charts\"]:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py",
    "expectRed": "DID NOT RAISE"
-  },
-  {
-   "id": "DOOR-3",
-   "mutant": "the member's own series is admitted through the last finished day below a day",
-   "file": "api/services/definition_conversation.py",
-   "from": "            daily = False",
-   "to": "            daily = id(node) in in_daily",
-   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py",
-   "expectRed": "own_data_inside"
   },
   {
    "id": "JS-1",
@@ -168,7 +159,7 @@
    "id": "UD-5",
    "mutant": "the patch gate never reads a data read inside the last finished day as on a daily chart",
    "file": "app/src/components/chart/builder/authoring/applyPatch.js",
-   "from": "      const daily = !!inDaily && inDaily.has(n) && data.venue !== 'bars'",
+   "from": "      const daily = !!inDaily && inDaily.has(n)",
    "to": "      const daily = false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/earningsEventsIntraday.test.js",
    "expectRed": "patch gate admits"
