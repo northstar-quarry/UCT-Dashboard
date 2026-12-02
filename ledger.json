@@ -30660,6 +30660,41 @@
     "IR",
     "PHVS"
    ]
+  },
+  {
+   "id": "cloud/46808723383-1/ACT-score-owner-ab",
+   "at": "2026-12-02T04:22:09+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ],
+   "reused": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ]
   }
  ]
 }
