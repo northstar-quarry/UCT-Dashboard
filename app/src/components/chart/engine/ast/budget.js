@@ -297,6 +297,13 @@ function holdsWork(value) {
   return false
 }
 
+/** ⭐⭐ E1b — THE STORED-BUDGET SHAPE OF "THE RECURRENCE CLASS'S CAP, WHATEVER THE TREE": what a caller that
+ *  cannot name its tree's document hands `interpret` / `checkBudget` (downward only, so it can only hold a tree to
+ *  today's cap). The Pine RUNTIME lane's columnar subtrees pass it: each is a piece of a script whose `var` state
+ *  the runtime carries itself, so its class is not readable off the piece, and holding the runtime lane to the
+ *  ruling's cap keeps every runtime decline exactly as it was (no script changes lane through the runtime). */
+export const RECURRENCE_CLASS_BUDGET = Object.freeze({ maxLookback: LOOKBACK_CAP[LOOKBACK_CLASS.RECURRENCE] })
+
 /** ⭐⭐ E1b — THE BUDGET A WHOLE DOCUMENT'S TREES RUN UNDER: its stored `compute.budget`, and when ANY
  *  part of the document holds a running value or a superlinear reducer, that budget with the lookback
  *  clamped to the recurrence class's cap for EVERY tree in it (plots, colours, the object program).
