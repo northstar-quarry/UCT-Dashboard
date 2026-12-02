@@ -1,7 +1,7 @@
 // The canvas color a chart's own chrome samples (extracted unchanged from StockChart's `canvasSample` memo, 2026-12-02,
 // plus the BOTTOM end the margin arrows need: a gradient canvas has no single color).
 import { describe, it, expect } from 'vitest'
-import { canvasSampleFor } from './canvasSample'
+import { canvasSampleFor, LIGHT_THEME_BG } from './canvasSample'
 
 const FB = '#0e0f0d'
 const at = (o) => canvasSampleFor({ fallback: FB, canvasTheme: null, userCanvas: true, boldCandles: false, ...o })
@@ -28,5 +28,12 @@ describe('canvasSampleFor', () => {
   it('a gradient only counts on a member canvas', () => {
     const s = at({ userCanvas: false, cs: { bgMode: 'gradient', background: '#123456', bgGradient: { top: '#ffffff', bottom: '#000000' } } })
     expect(s).toEqual({ top: '#123456', low: '#123456', bottom: '#123456' })
+  })
+  it('the light theme (Shift+T) paints solid white over any member canvas, so it samples white; Sunrise still wins', () => {
+    expect(LIGHT_THEME_BG).toBe('#ffffff')
+    const g = { theme: 'light', bgMode: 'gradient', background: '#17181a', bgGradient: { top: '#000000', bottom: '#111111' } }
+    expect(at({ cs: g })).toEqual({ top: '#ffffff', low: '#ffffff', bottom: '#ffffff' })
+    expect(at({ cs: { theme: 'light', background: '#17181a' } }).top).toBe('#ffffff')
+    expect(at({ canvasTheme: 'sunrise', cs: g }).top).toBe('#eaf1fa')
   })
 })

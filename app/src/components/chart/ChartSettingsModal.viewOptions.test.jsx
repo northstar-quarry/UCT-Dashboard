@@ -455,4 +455,13 @@ describe('Chart Settings: the color of the margin arrows (owner 12-02)', () => {
     expect(last(onChange).scaleTime).toEqual({ topMargin: 20 })
     expect(withColor('#e3008c').scaleTime.handleColor).toBe('#e3008c')
   })
+  it('on Auto, opening the color panel and leaving it unchanged saves nothing (Auto keeps following the canvas)', () => {
+    const onChange = vi.fn()
+    render(<ChartSettingsModal open settings={base()} onChange={onChange} />)
+    openTab('Canvas')
+    fireEvent.click(screen.getByTitle('Arrow color'))
+    fireEvent.blur(screen.getByRole('textbox', { name: 'Hex color' }))
+    const wrote = onChange.mock.calls.some(([s]) => s?.scaleTime?.handleColor)
+    expect(wrote).toBe(false)
+  })
 })

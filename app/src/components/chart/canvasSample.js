@@ -6,7 +6,12 @@
 // Railed: canvasSample.test.js.
 import { sampleGradient } from '../../utils/dividerColor'
 
+/** The light theme's canvas (Shift+T): StockChart's `themeColors` paints it solid and opaque over any member canvas.
+ *  One authority: themeColors reads this constant too. */
+export const LIGHT_THEME_BG = '#ffffff'
+
 export function canvasSampleFor({ canvasTheme, userCanvas, boldCandles, cs, fallback }) {
+  if (canvasTheme !== 'sunrise' && cs?.theme === 'light') return { top: LIGHT_THEME_BG, low: LIGHT_THEME_BG, bottom: LIGHT_THEME_BG }
   const isGradient = userCanvas && cs?.bgMode === 'gradient' && canvasTheme !== 'sunrise'
   const gTop = cs?.bgGradient?.top || fallback
   const gBottom = cs?.bgGradient?.bottom || fallback

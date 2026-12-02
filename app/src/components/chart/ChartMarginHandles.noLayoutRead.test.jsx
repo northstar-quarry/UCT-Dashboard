@@ -180,6 +180,34 @@ describe('A: every chart is followed, and no frame reads layout', () => {
     expect(_sharedPending()).toBe(0)
     expect(frames.size).toBe(0)
   })
+  it('A6 no observer callback ever arrives (a popped-out window, an observer that never reports): a one-shot timer measures, outside any frame', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { container } = render(<Harness />)
+    await flushFrame()
+    expect(reads).toEqual({ rect: 0, offset: 0 })
+    await act(() => { vi.advanceTimersByTime(300) })
+    expect(reads).toEqual({ rect: 2, offset: 0 })
+    await flushFrame()
+    expect(tf(container, 'top')).toBe('translate(800px, 70px)')
+    vi.useRealTimers()
+  })
+
+  it('A7 the bar count is rewritten only when it changes', async () => {
+    const { container } = await mountPlaced(<Harness />)
+    const label = q(container, 'gap').querySelector('span')
+    const node = label.firstChild
+    chartState.plotW = 790      // the chart moved, the count did not
+    await sizeChange()
+    await flushFrame()
+    expect(tf(container, 'gap')).toBe('translate(735px, 412px)')
+    expect(label.firstChild).toBe(node)
+    expect(label.textContent).toBe('5')
+  })
+
+  it('A8 a mount asks for no frame before there is a box to place from', async () => {
+    render(<Harness />)
+    expect(_sharedPending()).toBe(0)
+  })
 })
 
 describe('H: a chart in a hidden layer is followed too, so revealing it shows the right spot', () => {
@@ -250,7 +278,7 @@ describe('R: right-click an arrow for its color', () => {
       ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 905, clientY: 440 })
       q(container, 'bottom').dispatchEvent(ev)
     })
-    expect(menus).toEqual([['bottom', 905, 440]])
+    expect(menus).toEqual([['bottom', 905, 440, document]])
     expect(ev.defaultPrevented).toBe(true)
     expect(behind).not.toHaveBeenCalled()
   })
@@ -261,7 +289,7 @@ describe('R: right-click an arrow for its color', () => {
     const gap = q(container, 'gap')
     await pointer(gap, 'pointerdown', { clientX: 845, clientY: 470, pointerType: 'touch' })
     await act(() => { vi.advanceTimersByTime(460) })
-    expect(menus).toEqual([['gap', 845, 470]])
+    expect(menus).toEqual([['gap', 845, 470, document]])
     await pointer(gap, 'pointerup', { clientX: 845, clientY: 470, pointerType: 'touch' })
     expect(commits).toEqual([])
     await pointer(gap, 'pointerdown', { clientX: 845, clientY: 470, pointerType: 'touch' })
@@ -269,6 +297,21 @@ describe('R: right-click an arrow for its color', () => {
     await act(() => { vi.advanceTimersByTime(460) })
     expect(menus.length).toBe(1)
     await pointer(gap, 'pointerup', { clientX: 830, clientY: 470, pointerType: 'touch' })
+    vi.useRealTimers()
+  })
+  it('R3 a finger held on the TOP arrow with a few px of jitter opens the picker and moves no margin', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const menus = []
+    const { container } = await mountPlaced(<Harness onHandleMenu={(...a) => menus.push(a.slice(0, 3))} />)
+    const top = q(container, 'top')
+    await pointer(top, 'pointerdown', { clientX: 905, clientY: 120, pointerType: 'touch' })
+    await pointer(top, 'pointermove', { clientX: 906, clientY: 122, pointerType: 'touch' })
+    await pointer(top, 'pointermove', { clientX: 904, clientY: 118, pointerType: 'touch' })
+    await act(() => { vi.advanceTimersByTime(460) })
+    expect(menus).toEqual([['top', 905, 120]])
+    await pointer(top, 'pointerup', { clientX: 904, clientY: 118, pointerType: 'touch' })
+    expect(applied).toEqual([])
+    expect(commits).toEqual([])
     vi.useRealTimers()
   })
 })

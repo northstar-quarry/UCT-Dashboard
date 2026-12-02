@@ -36,10 +36,28 @@ describe('ChartMarginColorMenu', () => {
     expect(calls.close).toBe(1)
   })
 
-  it('the custom color picks what was chosen', () => {
+  it('the custom color saves once, when the native picker commits (not on every drag tick)', () => {
     const { getByLabelText, calls } = setup()
-    fireEvent.change(getByLabelText('Custom...'), { target: { value: '#123abc' } })
+    const input = getByLabelText('Custom...')
+    fireEvent.input(input, { target: { value: '#123abd' } })
+    fireEvent.input(input, { target: { value: '#123abe' } })
+    expect(calls.pick).toEqual([])
+    input.value = '#123abc'
+    input.dispatchEvent(new Event('change', { bubbles: true }))
     expect(calls.pick).toEqual(['#123abc'])
+  })
+
+  it('a popped-out chart: the picker opens in, listens to and closes from the document the chart is in', () => {
+    const other = document.implementation.createHTMLDocument('popout')
+    const calls = { close: 0 }
+    render(<ChartMarginColorMenu x={10} y={10} doc={other} current={null} onPick={() => {}} onResetMargin={() => {}}
+      onClose={() => { calls.close++ }} />)
+    expect(other.body.querySelector('[role="menu"]')).toBeTruthy()
+    expect(document.body.querySelector('[role="menu"]')).toBeNull()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(calls.close).toBe(0)
+    other.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(calls.close).toBe(1)
   })
 
   it('Auto color picks null (the canvas-fitted ink); Reset this margin resets the margin', () => {

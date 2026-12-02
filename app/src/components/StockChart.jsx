@@ -12,7 +12,7 @@ import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, s
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
 import ChartMarginArrows from './chart/ChartMarginArrows'
-import { canvasSampleFor } from './chart/canvasSample'
+import { canvasSampleFor, LIGHT_THEME_BG } from './chart/canvasSample'
 // (`foldOffGridBars` / `keepRthBars`: the session filter is `chart/chartDerived.sessionBarsOf`)
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { markChartLayoutPresentational } from '../utils/chartLayoutTable'
@@ -4724,7 +4724,7 @@ function StockChartBody({
     }
     if (cs.theme === 'light') {
       return {
-        background: '#ffffff',
+        background: LIGHT_THEME_BG,
         textColor: '#1f2937',
         gridColor: '#e5e7eb',
         borderColor: '#d1d5db',
@@ -4765,7 +4765,7 @@ function StockChartBody({
   const canvasSample = useMemo(
     () => canvasSampleFor({ canvasTheme, userCanvas, boldCandles, cs, fallback: MB_BG }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the fields the rule reads, not the whole `cs` object
-    [canvasTheme, userCanvas, boldCandles, cs.bgMode, cs.background, cs.bgGradient?.top, cs.bgGradient?.bottom])
+    [canvasTheme, userCanvas, boldCandles, cs.theme, cs.bgMode, cs.background, cs.bgGradient?.top, cs.bgGradient?.bottom])
 
   // Price/volume pane separator. Was hardcoded near-white, so it vanished against the
   // pale bottom of a light or gradient canvas. Derived from the canvas AT THE

@@ -9,7 +9,7 @@
 //   ▲ RIGHT   on the bottom edge of the CANDLES' pane, under the newest candle → `scaleTime.rightMargin` (bars)
 //
 // Drag = live preview, release = save. Double-click a handle = back to Auto for that margin. Right-click (a touch
-// long-press) = `onHandleMenu(which, x, y)`: the host opens the arrow-color picker.
+// long-press) = `onHandleMenu(which, x, y, doc)`: the host opens the arrow-color picker in the chart's own document.
 //
 // ⭐ ALWAYS ON SCREEN, IN AN INK FITTED TO THE CANVAS (owner 12-02: they were hard to see; "we should have it be standard
 // easier to see and fit whatever color the user has as their canvas settings"; the gap arrow "always in the price
@@ -27,7 +27,9 @@
 // that is affordable only because `place()` reads no layout:
 //   - the wrapper/container offsets are MEASURED (`measure()`, the one DOM read) only by a ResizeObserver (whose callback
 //     runs after layout, and which reports every observed element once when observing starts) and at a drag's start;
-//     a `place()` with no box yet places nothing and waits for the observer;
+//     the observer is the chart's OWN window's (a popped-out chart lives in another realm: PoppedLayout.jsx), and a
+//     one-shot timer measures if no callback has come by then (never inside a frame); until a box exists nothing is
+//     placed and no frame is asked for;
 //   - `place()` uses the cached box plus the library's own numbers;
 //   - a `place()` whose inputs did not change writes nothing.
 // Railed: ChartMarginHandles.noLayoutRead.test.jsx.
@@ -48,6 +50,8 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const GAP_BOX_H = 18
 const LONG_PRESS_MS = 450
 const LONG_PRESS_SLOP = 10
+/** No observer callback by then (a realm whose observer never reports): measure once, outside any frame. */
+const MEASURE_FALLBACK_MS = 250
 
 export default function ChartMarginHandles({
   styles, chartRef, containerRef, candleSeriesRef, mainPriceScale, ready,
@@ -66,6 +70,7 @@ export default function ChartMarginHandles({
   const scrollRef = useRef(null)    // the page-scroll listener a held handle keeps
   const placedRef = useRef('')      // what the last place() wrote (its inputs, joined)
   const inkRef = useRef({})         // the last ink written per handle
+  const labelRef = useRef('')       // the last bar count written
   const pressRef = useRef(null)     // a touch long-press in progress: { timer, x, y }
   const scheduleRef = useRef(null)  // the follow effect's one frame request (every reason to re-place shares it)
   const saved = useRef({ topPct, bottomPct, gapBars, canvasTop, canvasBottom, handleColor })
@@ -158,7 +163,8 @@ export default function ChartMarginHandles({
     t.toggleAttribute('data-set', s.topPct != null)
     b.toggleAttribute('data-set', s.bottomPct != null)
     r.toggleAttribute('data-set', s.gapBars != null)
-    if (gapLabelRef.current) gapLabelRef.current.textContent = String(Math.max(0, Math.round(gap || 0)))
+    const label = String(Math.max(0, Math.round(gap || 0)))
+    if (gapLabelRef.current && label !== labelRef.current) { labelRef.current = label; gapLabelRef.current.textContent = label }
     const guide = guideRef.current
     if (guide) {
       if (d && d.which !== 'gap') {
@@ -202,13 +208,15 @@ export default function ChartMarginHandles({
     // the box moves only when the wrapper or the container changes size: measured then, after layout. The observer
     // also reports each element once when observing starts: that is the mount's measurement.
     let ro = null
-    if (typeof ResizeObserver === 'function') {
-      ro = new ResizeObserver(() => { measureRef.current(); schedule() })
+    const win = host?.ownerDocument?.defaultView || window
+    if (typeof win.ResizeObserver === 'function') {
+      ro = new win.ResizeObserver(() => { measureRef.current(); schedule() })
       if (host) ro.observe(host)
       if (containerRef.current) ro.observe(containerRef.current)
     }
-    raf = sharedRaf(frame)
+    const fallback = setTimeout(() => { if (!boxRef.current && measureRef.current()) schedule() }, MEASURE_FALLBACK_MS)
     return () => {
+      clearTimeout(fallback)
       if (raf) sharedCaf(raf)
       scheduleRef.current = null
       try { ts.unsubscribeVisibleLogicalRangeChange(schedule) } catch { /* */ }
@@ -236,7 +244,7 @@ export default function ChartMarginHandles({
     const els = [[topRef.current, 'top'], [botRef.current, 'bottom'], [gapRef.current, 'gap']]
     const offs = els.map(([el, which]) => {
       if (!el) return null
-      const fn = (e) => { e.preventDefault(); e.stopPropagation(); menuRef.current?.(which, e.clientX, e.clientY) }
+      const fn = (e) => { e.preventDefault(); e.stopPropagation(); menuRef.current?.(which, e.clientX, e.clientY, el.ownerDocument) }
       el.addEventListener('contextmenu', fn)
       return () => el.removeEventListener('contextmenu', fn)
     })
@@ -287,7 +295,7 @@ export default function ChartMarginHandles({
           pressRef.current = null
           if (dragRef.current?.moved) return
           end({ currentTarget: target, pointerId })
-          menuRef.current?.(which, x, y)
+          menuRef.current?.(which, x, y, target.ownerDocument)
         }, LONG_PRESS_MS),
       }
     }
@@ -295,8 +303,12 @@ export default function ChartMarginHandles({
   }
 
   const move = (e) => {
+    // a finger's jitter inside the slop is still a press, not a drag: nothing moves until it leaves the slop
     const p = pressRef.current
-    if (p && (Math.abs(e.clientX - p.x) > LONG_PRESS_SLOP || Math.abs(e.clientY - p.y) > LONG_PRESS_SLOP)) cancelPress()
+    if (p) {
+      if (Math.abs(e.clientX - p.x) <= LONG_PRESS_SLOP && Math.abs(e.clientY - p.y) <= LONG_PRESS_SLOP) return
+      cancelPress()
+    }
     const d = dragRef.current
     if (!d) return
     const g = geom()

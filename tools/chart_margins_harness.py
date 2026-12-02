@@ -92,6 +92,7 @@ READ_JS = r"""
     width: r ? Math.round((r.to - r.from) * 100) / 100 : null,
     sm: g && g.scaleMargins, paneH: g && g.paneHeight, paneIndex: g && g.paneIndex, paneHeights: g && g.paneHeights,
     band, layer: !!layer, layerOff: layer ? layer.hasAttribute('data-off') : null, handles, paneBottom,
+    chartBox: (layer && cb) ? { top: cb.top - layer.getBoundingClientRect().top, h: cb.height } : null,
     chartTop: cb ? cb.top : null,
     sym: new URLSearchParams(location.search).get('sym'), tf: new URLSearchParams(location.search).get('tf'),
   }
@@ -244,11 +245,16 @@ def main():
         hs = s.get("handles") or {}
         if s.get("layerOff") or sorted(hs) != ["bottom", "gap", "top"]:
             ok = False; print(f"  FAIL {tag}: arrows not on screen without a hover ({s.get('layerOff')}, {sorted(hs)})"); continue
+        box = s.get("chartBox") or {}
         for w, h in hs.items():
-            li, lh = wcag(h.get("ink")), wcag(h.get("halo"))
-            ratio = (max(li, lh) + 0.05) / (min(li, lh) + 0.05) if li is not None and lh is not None else 0
+            # the CONFIGURED canvas at the arrow's measured height (independent of what the code sampled)
+            t = min(1, max(0, (h["y"] - box.get("top", 0)) / box["h"])) if box.get("h") else 0
+            a, b = LIGHT["bgGradient"]["top"], LIGHT["bgGradient"]["bottom"]
+            rgb = [round(int(a[i:i + 2], 16) + (int(b[i:i + 2], 16) - int(a[i:i + 2], 16)) * t) for i in (1, 3, 5)]
+            li, lc = wcag(h.get("ink")), wcag(f"rgb({rgb[0]}, {rgb[1]}, {rgb[2]})")
+            ratio = (max(li, lc) + 0.05) / (min(li, lc) + 0.05) if li is not None else 0
             if h.get("op") != 1 or ratio < 4.5:
-                ok = False; print(f"  FAIL {tag}: {w} arrow opacity {h.get('op')} ink {h.get('ink')} on {h.get('halo')} = {ratio:.2f}:1")
+                ok = False; print(f"  FAIL {tag}: {w} arrow opacity {h.get('op')} ink {h.get('ink')} on canvas {rgb} = {ratio:.2f}:1")
         if s.get("paneBottom") is None or abs(hs["gap"]["bottom"] - s["paneBottom"]) > 2:
             ok = False; print(f"  FAIL {tag}: gap arrow box ends at {hs['gap']['bottom']:.1f}, price pane bottom {s.get('paneBottom')}")
         if not (hs["gap"].get("label") or "").strip().isdigit():

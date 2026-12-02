@@ -10,21 +10,35 @@ import { MARGIN_ARROW_PRESETS } from './marginArrowInk'
 
 const MENU_W = 196, MENU_H = 150, EDGE = 6
 
-export default function ChartMarginColorMenu({ x, y, current = null, onPick, onResetMargin, onClose }) {
+// `doc`: the chart's own document (a popped-out chart lives in another window: the menu opens, listens and clamps there).
+export default function ChartMarginColorMenu({ x, y, current = null, onPick, onResetMargin, onClose, doc = document }) {
   const ref = useRef(null)
+  const customRef = useRef(null)
+  const pickRef = useRef(onPick)
+  useEffect(() => { pickRef.current = onPick })
+  // The native picker fires `input` on every drag tick and `change` once when the member commits: save on `change` only
+  // (each save re-renders the chart and writes the settings; ColorPanel throttles its own ticks for the same reason).
+  useEffect(() => {
+    const el = customRef.current
+    if (!el) return undefined
+    const fn = () => pickRef.current?.(el.value)
+    el.addEventListener('change', fn)
+    return () => el.removeEventListener('change', fn)
+  }, [])
   useEffect(() => {
     const onDown = (e) => { if (!ref.current?.contains(e.target)) onClose?.() }
     const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
-    document.addEventListener('pointerdown', onDown, true)
-    document.addEventListener('keydown', onKey)
+    doc.addEventListener('pointerdown', onDown, true)
+    doc.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('pointerdown', onDown, true)
-      document.removeEventListener('keydown', onKey)
+      doc.removeEventListener('pointerdown', onDown, true)
+      doc.removeEventListener('keydown', onKey)
     }
-  }, [onClose])
+  }, [onClose, doc])
 
-  const left = Math.max(EDGE, Math.min(x, window.innerWidth - MENU_W - EDGE))
-  const top = Math.max(EDGE, Math.min(y, window.innerHeight - MENU_H - EDGE))
+  const win = doc.defaultView || window
+  const left = Math.max(EDGE, Math.min(x, win.innerWidth - MENU_W - EDGE))
+  const top = Math.max(EDGE, Math.min(y, win.innerHeight - MENU_H - EDGE))
   const pick = (v) => { onPick?.(v); onClose?.() }
 
   return createPortal(
@@ -39,8 +53,7 @@ export default function ChartMarginColorMenu({ x, y, current = null, onPick, onR
       </div>
       <label className={styles.row}>
         <span>Custom...</span>
-        <input type="color" aria-label="Custom..." className={styles.custom} value={current || '#c9a227'}
-          onChange={(e) => onPick?.(e.target.value)} />
+        <input ref={customRef} type="color" aria-label="Custom..." className={styles.custom} defaultValue={current || '#c9a227'} />
       </label>
       <button type="button" role="menuitem" className={styles.row} aria-current={current == null ? 'true' : undefined}
         onClick={() => pick(null)}>Auto color</button>
@@ -48,6 +61,6 @@ export default function ChartMarginColorMenu({ x, y, current = null, onPick, onR
         Reset this margin
       </button>
     </div>,
-    document.body,
+    doc.body,
   )
 }

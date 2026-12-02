@@ -741,7 +741,14 @@ function ChartSettingsModal({
   const setColorTarget = (target, hex) => {
     // The margin arrows' color (owner 12-02) lives in `scaleTime`, whose sanitizer keeps only `#rrggbb`: a picker's alpha
     // or rgb() form is normalized here, never silently dropped back to Auto.
-    if (target === 'marginArrow') { setScaleTime('handleColor', hex6Of(hex)); return }
+    if (target === 'marginArrow') {
+      const next = hex6Of(hex)
+      // On Auto the swatch shows the fitted ink; the panel re-emitting that same color (a blur, an opacity nudge) is not
+      // a choice, and saving it would freeze the arrows on one color while the canvas changes.
+      if (marginHandleColorOf(settings) == null && next === targetValue('marginArrow')) return
+      setScaleTime('handleColor', next)
+      return
+    }
     // ⭐⭐ THE SIGNED-HISTOGRAM PAIR, THROUGH ITS OWN WRITER. `setInstanceCandleColor`
     // stores the colour ONLY when it differs from the chart's own — pick the
     // chart's green and the key is deleted, so the series goes back to following
