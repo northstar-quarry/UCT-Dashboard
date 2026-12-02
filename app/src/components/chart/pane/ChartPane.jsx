@@ -970,6 +970,9 @@ function ChartPane({
     deferMeasure: true,
     // ...a SWITCH only (review of #3175): a live field's change reads at once, whatever task it commits in
     deferKey: `${sym}|${hdr.titleMode}`,
+    // ⚡ (2026-12-02) ...and a timeframe press, for the read only: the strip's active button moves the row's signature, and
+    // that read was a forced layout of the board inside the press's commit (useRowLadder `measureKey`)
+    measureKey: `${sym}|${hdr.titleMode}|${tf}`,
     // (b) a symbol switch starts from the level this chart last fitted that symbol at (no climb from where it was)
     startOnKeyChange: true,
     // (b) the rested re-fit's futile step down (14 -> 13 clipped -> 14), 2-4 forced layouts ~1.8 s after every press (diag
