@@ -215,13 +215,27 @@ describe('a line\'s label, through the turn', () => {
 
   it('⭐⭐ (V149) the kept name and labels fill only the room under the op cap: a long build still lands', async () => {
     const st = newAuthoringState()
-    // the door's own patch: the create and eleven more ops, all twelve the contract allows
-    const ops = [...createMacd(), ...Array.from({ length: 11 }, (_, k) => ({ op: 'set_levels', values: [k] }))]
-    expect(ops.length).toBe(12)
-    const out = await labelTurn(st, 'macd with levels', ops)
-    expect(out.changed).toBe(true)                                         // was refused: "patch.ops: at most 12"
-    expect(out.state.working.plots).toHaveLength(4)
-    expect(out.state.working.levels).toEqual([10])
+    const levels = (n) => Array.from({ length: n }, (_, k) => ({ op: 'set_levels', values: [k] }))
+    // a NAME the dock would keep (its derived one is unreadable), on a door patch of all twelve ops the contract allows
+    const named = [...createDist('Distribution Day Count'), ...levels(11)]
+    expect(named.length).toBe(12)
+    const one = await turn(st, 'count distribution days', named)
+    expect(one.changed).toBe(true)                                         // was refused: "patch.ops: at most 12"
+    expect(one.state.working.levels).toEqual([10])
+    expect(nameOf(one)).not.toBe('Distribution Day Count')                 // no room: the name is not added
+    // LABELS the dock would keep, on the same full patch
+    const labelled = [...createMacd(), ...levels(11)]
+    const two = await labelTurn(st, 'macd with levels', labelled)
+    expect(two.changed).toBe(true)
+    expect(two.state.working.levels).toEqual([10])
+  })
+
+  it('⛔ CONTROL (V149) with room for one the kept name is still added', async () => {
+    const st = newAuthoringState()
+    const ops = [...createDist('Distribution Day Count'), ...Array.from({ length: 10 }, (_, k) => ({ op: 'set_levels', values: [k] }))]
+    const out = await turn(st, 'count distribution days', ops)
+    expect(out.changed).toBe(true)
+    expect(nameOf(out)).toBe('Distribution Day Count')
   })
 
   it('⛔ CONTROL (V149) with room to spare every kept label is still added', async () => {

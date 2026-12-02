@@ -663,6 +663,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:flat-around-level": (
         "the assistant built a line that would sit flat on its centre level instead of moving, so nothing was offered "
         "to apply"),
+    # ⭐⭐ (2026-12-02, review of #3764, H1) `check_no_data_builds`: data nobody holds, with no stand-in, builds nothing
+    "envelope:no-data-build": (
+        "the assistant built something for data UCT does not hold, which has no stand-in here, so nothing was offered "
+        "to apply"),
 }
 
 #: Gates THIS door owns. The ledger, transport, unsupported-node and internal
@@ -1167,18 +1171,26 @@ STRICT_WORDS_RULE = (
 #: pending ones away), and neither half was done.
 SEVERAL_ALERTS_RULE = (
     "request_alert may be given SEVERAL times, on the same output too, one per condition and threshold (\"and one for "
-    "below -5\" is a second request_alert beside the first). To CHANGE an alert already requested, cancel_request "
-    "(kind alert) on that output takes its pending alerts away; then request each one the member still wants (the new "
-    "threshold, and any other they keep). ")
+    "below -5\" is a second request_alert beside the first). To CHANGE an alert: ONLY when "
+    "`uct_indicator_data.requests.alerts` lists a pending alert on that output, cancel_request (kind alert) on it takes "
+    "its pending alerts away; then request each one the member still wants (the new threshold, and any other they "
+    "keep). When none is pending there (the alert was already saved), never cancel_request: add the new request and "
+    "say in `reply` that a SAVED alert is changed or deleted in Alerts. ")
 SHORTHAND_RULE = (
     "A FORMULA FUNCTION IS A SHORTHAND, NEVER A LIMIT: when the member changes ONE number of it that it ties to another "
     "(kcUpper / kcLower use one length for the EMA and for its range; bbUpper / bbLower one for the average and the "
-    "deviation), write that line out from its parts: an upper band of a 20 EMA plus 1.5 times a 14 ATR is "
-    "ema(close, 20) + 1.5 * atr(high, low, close, 14), the lower band the same with minus. Never refuse a change "
-    "because a function ties two numbers. ")
+    "deviation), write that line out from its parts and change only that number. kcUpper(close, 20, 1.5) is "
+    "ema(close, 20) + 1.5 * ema(TR, 20) with TR = max(high - low, max(abs(high - close[1]), abs(low - close[1]))) "
+    "written out in full, so the same band with its range over 14 bars is ema(close, 20) + 1.5 * ema(TR, 14), the "
+    "lower band the same with minus. Never refuse a change because a function ties two numbers. ")
 DOABLE_PART_RULE = (
-    "ALWAYS BUILD THE PART YOU CAN: when one part of a request cannot be built, build the rest and name the part left "
-    "out in `reply`; never refuse the whole for one piece. ")
+    "BUILD THE PARTS THAT STAND ALONE: when a request asks for SEPARATE things (its own line, marker or alert) and one "
+    "of them cannot be built, build the others and name the one left out in `reply`; one piece that cannot be built "
+    "never refuses the separate ones beside it. Never build anything IN PLACE OF the part that cannot be built. When "
+    "the part left out is data UCT does not hold (`uct_language_notes.impossible_data`), or is what the other parts are "
+    "computed from, or a script could build it (a loop: WHICH bar, the most recent bar that ...), the stand-in and "
+    "unsupported rules win: build nothing, answer `unsupported` and say why, so the door can still have it written as "
+    "a script, and for data nobody holds say by name that UCT does not hold it. ")
 
 #: ⭐⭐ (2026-12-02, variety set V102 / V110) THE CHART'S TIMEFRAME IS SAID ON EVERY TURN, AS A FACT (`chart_turn_notes`).
 #: It was never said: on a WEEKLY chart "the last 52 weeks" was built as 251 bars (about five years), and on a 5 minute
@@ -1477,9 +1489,10 @@ CONVERSE_SYSTEM_PROMPT = (
     "reads ANOTHER SYMBOL cannot take set_calculation_timeframe at all: there, a length in weeks "
     "is the daily count (a 52-week average of a ratio against SPY is its 252-bar average), and "
     "you say so. Do not build it in "
-    "the chart's own bars and ask the member to switch charts. \"Yesterday's\", \"the prior "
-    "day's\" and \"today's\" values are DAILY values: set_calculation_timeframe D, so they hold "
-    "on an intraday chart; `high[1]` alone is only the previous BAR.\n"
+    "the chart's own bars and ask the member to switch charts. \"Yesterday's\" and \"the prior "
+    "day's\" values are DAILY values: tf(x, D), the last finished day with no offset inside, so they hold on an "
+    "intraday chart; \"today's\" are sessionOpen(), sessionHigh(), sessionLow() and close; `high[1]` alone is only "
+    "the previous BAR. set_calculation_timeframe D is for a WHOLE indicator on daily bars.\n"
     + THIS_CHART_RULE +
     "  ON A CHART BELOW A DAY A LENGTH IN DAYS IS DAYS (\"the 50 day average\", \"the 14 day ATR\", \"a new 20 day "
     "high\"): never that many bars of the chart. `uct_language_notes.day_lengths` lists each one with what that "
@@ -4977,8 +4990,9 @@ def chart_turn_notes(chart: Any) -> Dict[str, Any]:
         session = SESSION_MINUTES / minutes
         fact: Dict[str, Any] = {
             "timeframe": tf, "one_bar": f"{minutes} minute{'' if minutes == 1 else 's'}",
-            "a_session": (f"{session:g} bars (regular hours)" if session == int(session)
-                          else f"about {session:.1f} bars (regular hours)"),
+            "a_session": ((f"{session:g}" if session == int(session) else f"about {session:.1f}")
+                          + " bars of regular hours on a full day; the count varies (half days, extended hours): "
+                            "for today's values use sessionOpen(), sessionHigh(), sessionLow(), never a fixed count"),
             "a_day": "a length in days is days, never bars of this chart (see day_lengths)",
             "yesterday": "the prior day's value is a daily read, tf(x, D): the last finished day, with no offset inside",
             "today": "today's open, high and low so far are sessionOpen(), sessionHigh(), sessionLow()",
@@ -5094,13 +5108,31 @@ _PRIOR_DAY_SAID = re.compile(
     r"\byesterday'?s?\b|\b(?:prior|previous|prev|last)\s+(?:trading\s+|full\s+|finished\s+|completed\s+)?"
     r"(?:day|session)(?:'s)?\b|\bpd[hlc]\b", re.I)
 _EARLIER_DAY_SAID = re.compile(
-    r"\bday\s+before\b|\b(?:\d+|two|three|four|five)\s+(?:trading\s+)?(?:days|sessions)\s+(?:ago|back|earlier|before)\b|"
+    r"\b(?:session|day)[\s-]+before\b|\b(?:before|prior\s+to)\s+yesterday\b|\bbefore\s+last\b|"
+    r"\b(?:\d+|two|three|four|five)\s+(?:trading\s+)?(?:days|sessions)\s+(?:ago|back|earlier|before|prior)\b|"
     r"\b(?:prior|previous|last)\s+(?:\d+|two|three|four|five)\s+(?:trading\s+)?(?:days|sessions)\b", re.I)
 
 
 def _offset_one(node: Any) -> bool:
     return (isinstance(node, Mapping) and node.get("type") == "offset" and node.get("value") == 1
             and isinstance(node.get("args"), list) and len(node["args"]) == 1)
+
+
+def check_no_data_builds(envelope: Mapping[str, Any], message: Any) -> None:
+    """⭐⭐ (2026-12-02, review of #3764, H1) A REQUEST FOR DATA NOBODY HOLDS, WITH NO STAND-IN, BUILDS NOTHING. The
+    family with no stand-in (the order book: `data_catalogue.IMPOSSIBLE_FAMILIES`) is refused by name in every lane
+    (`STAND_IN_RULE`); a change built for it ("an order-book imbalance with its 10 period average") is a fake part,
+    whatever else it holds. Refused here so the model gets its repair: answer `unsupported` and say UCT does not hold
+    it. A family WITH a stand-in is not judged here (its stand-in is the build)."""
+    if envelope.get("disposition") not in (None, "change") or not envelope.get("ops"):
+        return
+    from api.services import data_catalogue
+    bare = [f for f in data_catalogue.impossible_asked(message) if not f.get("stand_in")]
+    if bare:
+        raise _Refused(
+            "envelope:no-data-build",
+            f"the request asks for {bare[0]['real']}, which UCT does not hold and which has no stand-in here, so build "
+            "nothing for it: answer `unsupported` (ops: []) and say in `reply`, by name, that UCT does not hold it.")
 
 
 def mend_prior_day_offset(candidate: Any, message: Any, chart: Any) -> Tuple[Any, bool]:
@@ -8633,8 +8665,27 @@ def _check_references(envelope: Mapping[str, Any], view: Any) -> None:
               if isinstance(o.get("key"), str) and isinstance(o.get("presentation"), Mapping)
               and o["presentation"].get("marker")}
     ops = [o for o in (envelope.get("ops") or []) if isinstance(o, Mapping)]
+    # ⭐⭐ (2026-12-02, review of #3764, H2) THE BROWSER'S `request:none`, HERE TOO: cancel_request takes away the PENDING
+    # requests of its kind on its output (`applyPatch.js::cancel_request`) and throws when there are none, so a patch
+    # that cancels a SAVED alert (never in the view's pending list) was refused after this door said ok. Judged in patch
+    # order against the view's own pending lists; a view that lists none of a kind is not judged (never stricter).
+    req = (view or {}).get("requests") if isinstance(view, Mapping) else None
+    pending = {kind: {r.get("plotKey") for r in req[field] if isinstance(r, Mapping)}
+               for kind, field in (("alert", "alerts"), ("info_value", "infoValues"))
+               if isinstance(req, Mapping) and isinstance(req.get(field), list)}
     for i, o in enumerate(ops):
         name = o.get("op")
+        kind = {"request_alert": "alert", "request_info_value": "info_value"}.get(name)
+        if kind in pending:
+            pending[kind].add(o.get("output"))
+        if name == "cancel_request" and o.get("kind") in pending:
+            if o.get("output") not in pending[o["kind"]]:
+                raise _Refused(
+                    "envelope:reference",
+                    f"ops[{i}] cancel_request: {o.get('output')!r} has no pending {o['kind']} request in "
+                    "`requests` to cancel (a saved alert is not a pending request). Drop the cancel_request: add "
+                    "the new request, and say in `reply` that a saved alert is changed or deleted in Alerts.")
+            pending[o["kind"]].discard(o.get("output"))
         if name == "set_table":
             tables.append((i, o))
         if name == "create":
@@ -11611,6 +11662,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
             check_data_reads(envelope, chart)                  # a data read is for a chart it is served on (E106)
             check_current_reads(envelope)                      # a current level's past values are never read (E106 U7)
+            check_no_data_builds(envelope, message)            # data nobody holds, with no stand-in, builds nothing (H1)
             softened: List[str] = []
             envelope = check_formula_shapes(envelope, message, chart,      # shapes that drew a wrong number
                                             final=attempts >= MAX_MODEL_CALLS, softened=softened)
