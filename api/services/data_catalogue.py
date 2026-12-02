@@ -68,6 +68,21 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
      "EV-FRV-Q0"),
     ("analyst ratings and price targets", r"analyst[\s-]+(?:ratings?|price[\s-]+targets?|upgrades?|downgrades?)|"
      r"price[\s-]+targets?", "EV-FPT-D0"),
+    # ⭐⭐ (2026-12-01, D3-A) the screener's per-stock columns, each read on the chart's symbol from the screener history
+    # archive (`screener_series.READS`): a reply saying UCT has no IV rank, no beat streak or no forward P/E is false
+    ("IV rank and IV percentile", r"\biv[\s-]+(?:rank|percentile)|implied[\s-]+volatility[\s-]+(?:rank|percentile)",
+     "SCR:IV_RANK"),
+    ("the earnings surprise", r"(?:earnings|eps)[\s-]+surprises?", "SCR:EPS_SURPRISE_LAST"),
+    ("the earnings beat streak", r"beat[\s-]+streaks?|consecutive[\s-]+(?:earnings[\s-]+)?beats", "SCR:EPS_BEAT_STREAK"),
+    ("insider buying clusters", r"insider[\s-]+(?:buying[\s-]+)?clusters?|cluster(?:ed)?[\s-]+insider[\s-]+buy",
+     "SCR:INSIDER_CLUSTER_DAYS"),
+    ("fund adds (13F fund net adds)", r"fund[\s-]+(?:net[\s-]+)?adds", "SCR:FUND_NET_ADDS"),
+    ("a stock's beta", r"\bbeta\b", "SCR:BETA"),
+    ("Weinstein stage 2 and stage 4", r"\bstage[\s-]*(?:2|two|4|four)\b", "SCR:STAGE2"),
+    ("the forward P/E", r"forward[\s-]+(?:p/?e|price[\s-]+(?:to[\s-]+)?earnings)|\bfwd[\s-]+p/?e\b", "SCR:PE_FWD"),
+    ("the PEG ratio", r"\bpeg\b", "SCR:PEG"),
+    ("the UCT Composite and the EPS, growth, SMR and A/D ratings", r"uct[\s-]+composite|composite[\s-]+rating|"
+     r"(?:eps|smr|growth|accumulation[\s/-]+distribution)[\s-]+rating", "SCR:UCT_COMPOSITE"),
     # ⭐⭐ (lane D2, 2026-12-01) the economic series: UCT's own (ECON:, PIT class V/U) and the agencies' figures it holds
     # only as a latest-revised backfill, read from ALFRED's vintages (FRED:)
     ("GDP", r"\bgdp\b|gross[\s-]+domestic[\s-]+product", "FRED:GDP"),

@@ -34,7 +34,8 @@ DOC = ("E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment ser
        "read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED "
        "from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and "
        "api/services/econ/fred.py (SERIES), and UCT's sector / industry / theme and volume breadth reads recorded each "
-       "evening from the day the record began (api/services/universe_pit.py READS) by "
+       "evening from the day the record began (api/services/universe_pit.py READS), and the screener's per-stock columns "
+       "read on the chart's symbol from the screener history archive (api/services/screener_series.py READS) by "
        "api/services/formula_data_reads_uct.py (--write / --check); never hand-typed. (Lane D2, 2026-12-01) and UCT's "
        "economic series members see under Economic (ECON:<SYMBOL>, PIT class V or U only, api/services/econ/registry/"
        "series.json), served by /api/econ/bars/ECON:<SYMBOL>, never the stock bars route.")
@@ -227,6 +228,11 @@ def derive() -> List[Dict[str, Any]]:
     from api.services import universe_pit
     have = {r["ticker"] for r in reads}
     reads.extend(r for r in universe_pit.formula_reads() if r["ticker"] not in have)
+    # ⭐⭐ (2026-12-01, D3-A) the screener's per-stock columns, each session's value from the screener history archive
+    # (`api/services/screener_series.py::READS`), read on the chart's own symbol
+    from api.services import screener_series
+    have = {r["ticker"] for r in reads}
+    reads.extend(r for r in screener_series.formula_reads() if r["ticker"] not in have)
     return sorted(reads, key=lambda r: r["ticker"])
 
 
