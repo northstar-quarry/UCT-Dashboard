@@ -7,7 +7,11 @@
 //   Q3 CONTROL: the tone does change on screen, and the hover title names the newest price when the pointer arrives
 //   L1 (red first) at the live edge, followed, an arriving headline reads no layout (scrollHeight and two boxes were a
 //      forced layout of the whole board per arrival)
-//   L2 CONTROL: scrolled away from the top, an arrival still reads the list and holds the reader's place (Jump to live)
+//   L2 CONTROL: scrolled away from the top, an arrival still reads the list and holds the reader's place (Jump to live);
+//      back at the top, the count clears
+//   S1 (red first) a scroll event nobody made (rig 46967344880: a timeframe press relays the board, the list fires
+//      `scroll`, and the handler read scrollTop / clientHeight / scrollHeight: 64 ms per press at 4x) reads no layout
+//      and renders nothing: where the reader is comes from the browser's IntersectionObserver, not from a read
 // The pool, the day server and the price stream are faked; synthetic headlines only. The stream fake re-renders only its
 // own consumer, as the real hook does (useSyncExternalStore), so the counts are what a real tick costs.
 import { useSyncExternalStore } from 'react'
@@ -77,6 +81,7 @@ vi.mock('./tradeExchangeNewsModel', async (orig) => {
 
 import TradeExchangeNewsWidget from './TradeExchangeNewsWidget'
 import { __resetFirstSliceForTests } from './tradeExchangeNewsFirstSlice'
+import { installFakeListEdges } from '../../../testing/tradeExchangeNews/fakeListEdges'
 
 globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
 
@@ -110,7 +115,7 @@ beforeEach(() => {
     return { top, bottom: top + 30, left: 0, right: 100, width: 100, height: 30, x: 0, y: top }
   })
 })
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 async function mount(opts = {}) {
   stream.tick({ NVDA: { price: 100, change_pct: 1 }, AMD: { price: 50, change_pct: 1 } })
@@ -168,16 +173,38 @@ describe('the news tape at rest: arrivals', () => {
     expect(screen.queryByRole('button', { name: /Jump to live/ })).toBeNull()
   })
 
-  it('L2 CONTROL: scrolled away, an arrival reads the list, holds the place and counts it', async () => {
+  it('L2 CONTROL: scrolled away (the browser says the top edge left), an arrival reads the list, holds the place and counts it; back at the top clears it', async () => {
+    const world = installFakeListEdges()
     const { container } = await mount()
     const list = listOf(container)
     let top = 600
     Object.defineProperty(list, 'scrollTop', { configurable: true, get: () => top, set: (v) => { top = v } })
-    fireEvent.scroll(list)                                          // the reader is no longer at the top
+    world.move({ top: { at: false, near: true } })                  // the reader is no longer at the top
+    await settle()
     reset()
     act(() => feed.set({ items: [...ITEMS, H(41, 'SYNTHETIC: arrives while reading', ['NVDA'])], lastSeq: 41 }))
     expect(LAYOUT.n).toBeGreaterThan(0)
-    expect(top, 'the reader\'s place held by the new row\'s height').toBe(630)
+    expect(top, 'the place held by the new row height').toBe(630)
     expect(screen.getByRole('button', { name: /Jump to live · 1 new/ })).toBeInTheDocument()
+    world.move({ top: { at: true } })                               // back at the top
+    await settle()
+    expect(screen.queryByRole('button', { name: /Jump to live/ })).toBeNull()
+  })
+})
+
+describe('the news tape at rest: a scroll nobody made', () => {
+  it('S1 (red first) a scroll event the reader did not make reads no layout and renders nothing', async () => {
+    installFakeListEdges()
+    const { container } = await mount()
+    const list = listOf(container)
+    const reads = { n: 0 }
+    Object.defineProperty(list, 'scrollTop', { configurable: true, get: () => { reads.n++; return 0 }, set: () => {} })
+    Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => { reads.n++; return 300 } })
+    await settle()
+    reset()
+    for (let i = 0; i < 5; i++) fireEvent.scroll(list)                // what a press's relayout fires on the list
+    await settle()
+    expect(reads.n + LAYOUT.n, 'layout reads for 5 scroll events nobody made').toBe(0)
+    expect(count.widget, 'widget renders for 5 scroll events nobody made').toBe(0)
   })
 })
