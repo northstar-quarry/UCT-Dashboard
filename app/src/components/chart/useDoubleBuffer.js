@@ -799,7 +799,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       let hover = null
       try { const h = hoverNextFor(f); if (h && barsNowFor({ sym: h, tf: ftf, ext: !!b.ext })?.length) hover = h } catch { hover = null }
       // (the timeframe walk) never in change-date mode: no timeframe target is named there at all (`habit` above)
-      const full = shadowTargetsFor(f, ftf, habit, n, otherExt, hover, cutoffRef.current ? null : b.tfLeft ?? null)
+      // ⛔ (review of #3713, F1) A TYPED CANDIDATE ENDS THE WALK ORDER: the member is typing a symbol, and the typed name
+      // must lead the targets (the urgent re-target below prepares it in the keystroke's task)
+      const typedSym = typedNextFor(f)
+      const full = shadowTargetsFor(f, ftf, habit, n, otherExt, hover, cutoffRef.current || typedSym ? null : b.tfLeft ?? null)
       if (heavy) {
         // keep the pane holding the one target (or the first holding anything); every other hidden pane goes
         const hid = hiddenOf(b)
@@ -838,7 +841,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // never render in the same stretch after a press, and a layer already on a target (the old front: the row behind)
       // is never moved.
       const last = lastFrontRef.current
-      const first = urgent ? full.slice(0, 1) : planRetarget(b, full, avoid, full, last).slice(0, 1).map(([, tg]) => tg)
+      // (review of #3713, F1) the urgent re-target moves a layer to THE TYPED SYMBOL and to nothing else: never to
+      // whatever leads the targets (a timeframe of the front's own symbol would be rendered hidden in a keystroke's task,
+      // outside the lane, and recorded as the typed candidate)
+      const first = urgent ? full.filter((tg) => typedSym && tg.sym === typedSym).slice(0, 1) : planRetarget(b, full, avoid, full, last).slice(0, 1).map(([, tg]) => tg)
       const targets = first
       if (!targets.length) return false
       const plan = planRetarget(b, targets, avoid, full, last)

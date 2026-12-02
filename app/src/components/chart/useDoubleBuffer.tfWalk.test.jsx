@@ -10,6 +10,8 @@
 //   W2  a symbol press ends the walk: the list order is back, and the arrow press itself still flips to the row ahead
 //       when a layer holds it
 //   W3  two layers (one hidden): the hidden layer follows the row ahead at the new timeframe, as before
+//   W5  (review F1) a typed candidate ends the walk order and the keystroke moves a layer to the TYPED symbol only
+//   W6  (review F3) the pointer row is not held in a walk; it is outside one (control)
 //   W4  change-date mode: no timeframe is held for a walk (a timeframe press never flips there)
 import React, { Suspense } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -25,7 +27,7 @@ const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests } = await import('.
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
-const { __resetTfHabitForTests } = await import('./tfHabit')
+const { __resetTfHabitForTests, noteTfPress } = await import('./tfHabit')
 
 const ROWS = ['AAA', 'BBB', 'CCC', 'DDD', 'EEE']
 const keyOf = (sym, tf) => chartKeyFor({ sym, resolvedTf: tf, showExtended: false, replayCutoff: null, hasOverride: false })
@@ -163,15 +165,70 @@ describe('useDoubleBuffer: the timeframe walk', () => {
     expect(held()).toEqual(['CCC@W'])
   })
 
+  it('W5 (review F1) a typed candidate ends the walk order: the keystroke moves a layer to THE TYPED SYMBOL, in its task', () => {
+    const h = start(4)
+    settle()
+    pressTf(h, 'W')
+    settle()
+    expect(held()).toEqual(['BBB@60', 'BBB@D', 'CCC@W'])
+    act(() => { nf.publishTypedNext('BBB', 'EEE') })
+    // no frame flushed: the urgent re-target ran in the publishing task, and it moved a layer to EEE, not to a timeframe
+    expect(held()).toContain('EEE@W')
+    expect(held().filter((x) => x.startsWith('BBB@')).length, 'no timeframe layer was issued by the keystroke').toBeLessThanOrEqual(2)
+    last.syms.forEach((x, i) => { if (x === 'EEE') reportOne(i) })
+    // the next keystroke's candidate: the layer holding the previous one is kept (it was recorded as the typed one)
+    act(() => { nf.publishTypedNext('BBB', 'DDD') })
+    expect(held()).toContain('DDD@W')
+    expect(held(), 'the previous typed candidate keeps its layer').toContain('EEE@W')
+    // Enter on the newest flips
+    last.syms.forEach((x, i) => { if (x === 'DDD') reportOne(i) })
+    const flips = stats().flips
+    act(() => { h.rerender(<Widget sym="DDD" tf="W" layers={4} />) })
+    expect(stats().flips).toBe(flips + 1)
+  })
+
+  it('W5b (review F1) ...also when three timeframes fill every hidden layer (both habits differ from the one left)', () => {
+    noteTfPress('W', '5'); noteTfPress('W', '5'); noteTfPress('W', '60')
+    const h = start(4)
+    settle()
+    pressTf(h, 'W')
+    expect(db.shadowTargetsFor('BBB', 'W', ['5', '60'], 3, null, null, 'D').map((t) => `${t.sym}@${t.tf}`), 'NON-VACUITY: no row in the walk order').toEqual(['BBB@5', 'BBB@D', 'BBB@60'])
+    act(() => { nf.publishTypedNext('BBB', 'EEE') })
+    expect(held()).toContain('EEE@W')
+  })
+
+  it('W6 (review F3) the pointer row in a walk: not held while the timeframes fill the layers; held again after a symbol press', () => {
+    const h = start(4)
+    settle()
+    pressTf(h, 'W')
+    settle()
+    act(() => { nf.publishHoverNext('BBB', 'EEE') })
+    settle()
+    expect(held()).toEqual(['BBB@60', 'BBB@D', 'CCC@W'])
+    // CONTROL: outside a walk the pointer row takes the third hidden layer
+    h.unmount()
+    start(4)
+    settle()
+    act(() => { nf.publishHoverNext('BBB', 'EEE') })
+    settle()
+    expect(held()).toContain('EEE@D')
+  })
+
   it('W4 change-date mode: no timeframe is held for the walk', () => {
     const cutoff = { t: 1767225600, tf: 'D' }
     const h = render(<Widget sym="BBB" layers={4} cutoff={cutoff} />)
     centre('BBB')
     settle()
     pressTf(h, 'W', { cutoff })
-    settle()
-    expect(held().filter((x) => x.startsWith('BBB@'))).toEqual([])
+    // at every step, not only at the end (a layer named and then dropped again would pass an end-state check)
+    for (let k = 0; k < 5; k++) {
+      expect(held().filter((x) => x.startsWith('BBB@')), `step ${k}`).toEqual([])
+      last.syms.forEach((x, i) => { if (x) reportOne(i) })
+      expect(held().filter((x) => x.startsWith('BBB@')), `step ${k}, reported`).toEqual([])
+      flush()
+    }
     // CONTROL: the same press outside change-date mode holds the timeframe left
+    h.unmount()
     const g = start(4)
     settle()
     pressTf(g, 'W')
