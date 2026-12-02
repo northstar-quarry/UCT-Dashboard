@@ -188,7 +188,11 @@ const WidgetBody = memo(function WidgetBody({ groupId, type, color, opts, onOpts
   )
 })
 
-export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChange, onReplaceWidget, onPopOut, headerAtBottom = false, merged = false,
+// ⚡ (2026-12-02, speed rig 46922771273) THE HOST RE-RENDERS FOR ITS OWN PROPS ONLY (memo, below the function). The board's
+// grid hands each host the same closures every time it is built (ChartsWorkspace `cellHandlersFor`) and the same widget
+// object while that widget is unchanged, so a sibling's edit, a save and a timeframe press of another chart re-render
+// neither this host's chrome nor its body. Context (the workspace, the theme) and the host's own state still do.
+function WidgetHost({ widget, onRemove, onColorChange, onOptsChange, onReplaceWidget, onPopOut, headerAtBottom = false, merged = false,
   // In-canvas float (pop the widget onto another widget). onFloat = grid mode;
   // floating + onDock/floatTabTargets/onFloatToTab/onHeaderDragStart = while floating.
   onFloat, floating = false, onDock, floatTabTargets = [], onFloatToTab, onHeaderDragStart,
@@ -549,3 +553,5 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
     </PlacedThemeContext.Provider>,
   )
 }
+
+export default memo(WidgetHost)
