@@ -135,7 +135,7 @@ describe('the real StockChart: a nonce render restores the refs a discarded rend
       return Promise.resolve({ ok: true, status: 200, headers: { get: () => null }, clone() { return this }, json: async () => body })
     }))
     M = await loadWithBarStore(true, async () => ({ StableStockChart: (await import('./chart/pane/StableStockChart')).default }))
-  })
+  }, 90_000)   // the chart module's first import alone can pass the 10 s hook default on a loaded box
   afterAll(() => cleanup())
 
   // THE INSTRUMENT: on every live publish the chart's quiet hook calls `liveRenderKey(_liveSymRef.current, ...)`, which
