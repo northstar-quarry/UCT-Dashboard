@@ -13,6 +13,7 @@
 //   LM11 the worker's own protocol: it answers a slice with idbMigrateStep's result under the request's id
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
+  startBarsLayoutMigration, __resetLayoutMigrationForTests, MIGRATE_LOCK_NAME,
   createLayoutMigration, MIGRATE_QUIET_MS, MIGRATE_STEP_GAP_MS, MIGRATE_RETRY_MS, MIGRATE_REWALK_MS, MIGRATE_MAX_ERRORS,
   MIGRATE_KEYS_PER_STEP, MIGRATE_STORE_KEY, MIGRATE_OFF_KEY,
 } from './barsLayoutMigrate'
@@ -38,15 +39,18 @@ function rig(o = {}) {
   const storage = o.storage || memStorage()
   const workers = []
   const page = []
+  const pageJobs = []
+  const inputSubs = []
   const mig = createLayoutMigration({
     makeWorker: o.noWorker ? null : () => { if (o.workerThrows) throw new Error('csp'); const w = fakeWorker(); workers.push(w); return w },
-    runOnPage: (job) => { page.push(job); return Promise.resolve(o.pageAnswer ? o.pageAnswer(job) : { after: `p${page.length}`, examined: 1, migrated: 0, done: false }) },
+    onInput: (cb) => { inputSubs.push(cb); return () => { inputSubs.splice(inputSubs.indexOf(cb), 1) } },
+    runOnPage: (job) => { pageJobs.push(job); page.push({ after: job.after, maxKeys: job.maxKeys }); return Promise.resolve(o.pageAnswer ? o.pageAnswer(job) : { after: `p${page.length}`, examined: 1, migrated: 0, done: false }) },
     idle: (fn) => fn(),
     lastInput: () => clock.input,
     storage,
   })
-  const press = (agoMs = 0) => { clock.input = Date.now() - agoMs }
-  return { mig, clock, storage, workers, page, press, stored: () => JSON.parse(storage.getItem(MIGRATE_STORE_KEY) || 'null') }
+  const press = (agoMs = 0) => { clock.input = Date.now() - agoMs; if (!agoMs) for (const cb of [...inputSubs]) cb({ type: 'pointerdown' }) }
+  return { mig, clock, storage, workers, page, pageJobs, inputSubs, press, stored: () => JSON.parse(storage.getItem(MIGRATE_STORE_KEY) || 'null') }
 }
 const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms)
 
@@ -230,12 +234,128 @@ describe('when the layout migration runs', () => {
     await globalThis.self.onmessage({ data: { id: 7, after: 'AAA_D', maxKeys: 8 } })
     await globalThis.self.onmessage({ data: { id: 8, after: 'boom', maxKeys: 8 } })
     await globalThis.self.onmessage({ data: { id: 9, maxKeys: 8 } })
-    expect(calls).toEqual([{ after: 'AAA_D', maxKeys: 8 }, { after: 'boom', maxKeys: 8 }, { after: '', maxKeys: 8 }])
+    expect(calls.map((c) => ({ after: c.after, maxKeys: c.maxKeys }))).toEqual([{ after: 'AAA_D', maxKeys: 8 }, { after: 'boom', maxKeys: 8 }, { after: '', maxKeys: 8 }])
+    // a stop message: the slice under way is told (its `shouldStop` turns true), nothing is answered for it, and the
+    // next slice starts not stopped
+    expect(calls[2].shouldStop()).toBe(false)
+    await globalThis.self.onmessage({ data: { stop: true } })
+    expect(calls[2].shouldStop(), 'the slice under way is stopped').toBe(true)
+    expect(posted.length, 'a stop is not answered').toBe(3)
+    await globalThis.self.onmessage({ data: { id: 10, after: 'ZZZ_D', maxKeys: 8 } })
+    expect(calls[3].shouldStop(), 'a new slice starts not stopped').toBe(false)
     expect(posted).toEqual([
       { id: 7, after: 'NEXT_D', examined: 2, migrated: 1, done: false },
       { id: 8, error: true },
       { id: 9, after: 'NEXT_D', examined: 2, migrated: 1, done: false },
+      { id: 10, after: 'NEXT_D', examined: 2, migrated: 1, done: false },
     ])
     vi.doUnmock('../utils/barsIDBMigrate')
+  })
+})
+
+describe('the walk yields, ends on an upgrade, and is one across windows', () => {
+  it('LM12 a press while a slice is under way tells the worker to stop it; a yielded slice is asked again after the retry wait', async () => {
+    const r = rig()
+    r.mig.start()
+    await tick(0)
+    const w = r.workers[0]
+    expect(w.jobs.length).toBe(1)
+    r.press()
+    expect(w.jobs[1], 'the worker is told to stop the slice under way').toEqual({ stop: true })
+    w.jobs.splice(1, 1)
+    w.answer({ after: '', examined: 1, migrated: 0, done: false, yielded: true })
+    await tick(MIGRATE_STEP_GAP_MS)
+    expect(w.jobs.length, 'not at the step gap: the page was just pressed').toBe(0)
+    await tick(MIGRATE_RETRY_MS)
+    expect(w.jobs, 'the same place again once the page is quiet').toEqual([{ id: 2, after: '', maxKeys: MIGRATE_KEYS_PER_STEP }])
+    expect(r.mig.stats().yielded).toBe(1)
+    // no slice under way: a press tells the worker nothing
+    w.answer({ after: 'AAA_D', examined: 1, migrated: 1, done: false })
+    await tick(0)
+    r.press()
+    expect(w.jobs).toEqual([])
+    // on the page (no worker) the slice is handed `shouldStop`, true once the page is pressed
+    const q = rig({ noWorker: true, pageAnswer: () => new Promise(() => {}) })
+    q.mig.start()
+    await tick(0)
+    expect(q.pageJobs[0].shouldStop()).toBe(false)
+    q.press()
+    expect(q.pageJobs[0].shouldStop(), 'the page was pressed').toBe(true)
+    // and the walk stops listening when it ends
+    q.mig.stop()
+    expect(q.inputSubs.length).toBe(0)
+  })
+
+  it('LM13 a slice that says stop (a schema upgrade, a blocked open) ends the walk for the page', async () => {
+    for (const answer of [{ after: 'AAA_D', examined: 1, migrated: 0, done: false, stop: true }, { error: true, stop: true }]) {
+      const r = rig()
+      let ended = 'pending'
+      r.mig.start().then((d) => { ended = d })
+      await tick(0)
+      r.workers[0].answer(answer)
+      await tick(0)
+      expect(ended, JSON.stringify(answer)).toBe(false)
+      expect(r.mig.running()).toBe(false)
+      expect(r.workers[0].terminated, 'the worker (and its connection) is gone').toBe(true)
+      await tick(60000)
+      expect(r.workers.length, 'nothing more is asked').toBe(1)
+    }
+    // CONTROL: an error without stop is retried
+    const c = rig()
+    c.mig.start()
+    await tick(0)
+    c.workers[0].answer({ error: true })
+    await tick(MIGRATE_RETRY_MS)
+    expect(c.mig.running()).toBe(true)
+    expect(c.workers[0].jobs.length).toBe(1)
+  })
+
+  it('LM14 one walker across windows: the walk runs only inside the Web Lock, held until it ends; no lock, no walk', async () => {
+    /** Web Locks as two windows see them: `ifAvailable` gives null while another holds the name. */
+    const held = new Set()
+    const asked = []
+    const locks = {
+      request: async (name, opts, cb) => {
+        asked.push({ name, opts })
+        if (held.has(name)) return cb(null)
+        held.add(name)
+        try { return await cb({ name }) } finally { held.delete(name) }
+      },
+    }
+    const walk = () => { let end; const p = new Promise((r) => { end = r }); return { start: vi.fn(() => p), stop: vi.fn(), end } }
+    // window A gets the lock and walks
+    const a = walk()
+    const doneA = startBarsLayoutMigration({ make: () => a, locks })
+    await tick(0)
+    expect(asked).toEqual([{ name: MIGRATE_LOCK_NAME, opts: { ifAvailable: true } }])
+    expect(a.start).toHaveBeenCalledTimes(1)
+    expect(held.has(MIGRATE_LOCK_NAME), 'held while the walk runs').toBe(true)
+    // window B (another page: its own module state) asks meanwhile: not given the lock, makes no walk
+    __resetLayoutMigrationForTests()
+    const made = vi.fn(() => walk())
+    expect(await startBarsLayoutMigration({ make: made, locks })).toBe(false)
+    expect(made, 'a second window does not walk').not.toHaveBeenCalled()
+    // A's walk ends: the lock is released, and its result is the walk's
+    a.end(true)
+    expect(await doneA).toBe(true)
+    expect(held.size).toBe(0)
+    // no Web Locks at all: no walk
+    __resetLayoutMigrationForTests()
+    const never = vi.fn(() => walk())
+    expect(await startBarsLayoutMigration({ make: never, locks: null })).toBe(false)
+    expect(await startBarsLayoutMigration({ make: never, locks: {} })).toBe(false)
+    expect(await startBarsLayoutMigration({ make: never, locks: { request: () => { throw new Error('denied') } } })).toBe(false)
+    expect(never).not.toHaveBeenCalled()
+    // one walk a page: a second start on the page that is walking asks for nothing
+    __resetLayoutMigrationForTests()
+    const b = walk()
+    startBarsLayoutMigration({ make: () => b, locks })
+    await tick(0)
+    const before = asked.length
+    expect(await startBarsLayoutMigration({ make: never, locks })).toBe(false)
+    expect(asked.length).toBe(before)
+    b.end(false)
+    await tick(0)
+    __resetLayoutMigrationForTests()
   })
 })

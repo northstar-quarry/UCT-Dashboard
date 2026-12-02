@@ -23,6 +23,8 @@
 //        layout 2 record, or a whole one that leaves columnar chunks behind) is served; the next migration leaves no orphan
 //   CL12 the pack's daily delta lands in a layout 2 D record and in a layout 3 one
 //   CL13 a manifest the reader refuses is not migrated
+//   CL14 `shouldStop` (the page was pressed) at any point of a row-chunk migration: 'yield', the layout 2 record
+//        untouched, nothing staged left; the manifest committed carries a stamp written in between
 // All prices are synthetic.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB, chunkRowsOf } from '../data/barStore/testing/fakeIndexedDB'
@@ -407,5 +409,31 @@ describe('layout 2 -> 3, a few chunks a call', () => {
     const putsBefore = fake._puts()
     for (const key of ['AGED_D', 'OLDV_D', 'TORN_D']) expect(await MIG.idbMigrateKey(key), key).toBe('skip')
     expect(fake._puts() - putsBefore, 'not one put').toBe(0)
+  })
+
+  it('CL14 shouldStop at any point: yield, the layout 2 record untouched; a stamp written in between is kept', async () => {
+    const s = days('2019-01-02', 1200)
+    seed2('AAA_D', 'D', s)
+    const old = snapshot('AAA_D')
+    let total = 0
+    seed2('CNT_D', 'D', s)
+    expect(await MIG.idbMigrateKey('CNT_D', { shouldStop: () => { total++; return false } })).toBe('migrated')
+    expect(total, 'asked before each chunk read, each staged chunk, and the commit').toBe(2 * rows().get('CNT_D').chunks.length + 1)
+    for (let stopAt = 1; stopAt <= total; stopAt++) {
+      let asks = 0
+      expect(await MIG.idbMigrateKey('AAA_D', { shouldStop: () => ++asks >= stopAt }), `stop at ask ${stopAt}`).toBe('yield')
+      expect(snapshot('AAA_D'), `stop at ask ${stopAt}: untouched, nothing staged left`).toBe(old)
+    }
+    expect((await IDB.idbGet('AAA', 'D')).bars).toEqual(s)
+    // the commit builds the manifest from the one ITS transaction reads: a field another writer could only have put
+    // there with a write (which moves the write count, so: conflict) never comes from the earlier read
+    let did = false
+    fake._onPut((key) => {
+      if (!did && String(key).includes('#')) { did = true; rows().set('AAA_D', { ...rows().get('AAA_D'), sha: 'theirs' }) }
+    })
+    expect(await MIG.idbMigrateKey('AAA_D')).toBe('migrated')
+    fake._onPut(null)
+    expect(rows().get('AAA_D').sha, 'the field in the record the commit read').toBe('theirs')
+    expect((await IDB.idbGet('AAA', 'D')).bars).toEqual(s)
   })
 })

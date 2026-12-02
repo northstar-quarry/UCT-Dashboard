@@ -104,6 +104,8 @@ const DAILY_MAX_AGE_MS = 48 * 60 * 60 * 1000  // 48 hours
 const INTRADAY_MAX_BARS = 3000
 
 let _db = null
+// how many times another connection asked this one to close (a schema upgrade elsewhere): the layout migration stops on it
+let _versionChanges = 0
 
 async function _open() {
   if (_db) return _db
@@ -127,7 +129,7 @@ async function _open() {
       _db = e.target.result
       // When another tab opens this DB at a higher version, close our handle
       // so the upgrade can proceed. Without this, version bumps deadlock.
-      _db.onversionchange = () => { try { _db.close() } catch { /* already closed */ }; _db = null }
+      _db.onversionchange = () => { _versionChanges++; try { _db.close() } catch { /* already closed */ }; _db = null }
       resolve(_db)
     }
     req.onerror   = (e) => { clearTimeout(timeout); reject(e.target.error) }
@@ -876,6 +878,12 @@ function _commitChunked(db, key, eRead, step) {
       const e = req.result
       const was = (x) => (!x ? 'none' : _isManifest(x) ? `m${x.wseq ?? 0}` : `w${x.savedAt ?? ''}`)
       if (was(e) !== was(eRead)) { out = 'conflict'; return }
+      // (`recheck`, the layout migration) the manifest is built from the record THIS transaction read, or nothing is put
+      let manifest = step.manifest
+      if (step.recheck) {
+        try { manifest = step.recheck(e) } catch { manifest = null }
+        if (!manifest) { out = 'conflict'; return }
+      }
       for (const d of step.dels) store.delete(chunkKey(key, d.id, d.g))
       // a key with no manifest merged into (a layout 1 record, none, or one that could not be merged): every chunk
       // record of it that the new manifest does not list goes (orphans of an old layout, a crashed write's staging)
@@ -883,7 +891,7 @@ function _commitChunked(db, key, eRead, step) {
       // a staged chunk of a write that never committed (a closed page, a failed stage) does not outlive the next commit
       {
         const range = _chunkRange(key)
-        const listed = new Set(step.manifest.chunks.map((c) => chunkKey(key, c.id, c.g)))
+        const listed = new Set(manifest.chunks.map((c) => chunkKey(key, c.id, c.g)))
         if (range) {
           const kr = store.getAllKeys(range)
           kr.onsuccess = () => { for (const k of kr.result || []) if (!listed.has(String(k))) store.delete(k) }
@@ -891,7 +899,7 @@ function _commitChunked(db, key, eRead, step) {
       }
       if (!step.staged) for (const p of step.puts) store.put(_chunkRecord(key, p))
       // (`keepSavedAt`, the layout migration: the same rows in another layout are no newer than they were)
-      store.put({ key, ...step.manifest, savedAt: step.keepSavedAt ? e?.savedAt : Date.now(), wseq: (_isManifest(e) ? (e.wseq || 0) : 0) + 1 })
+      store.put({ key, ...manifest, savedAt: step.keepSavedAt ? e?.savedAt : Date.now(), wseq: (_isManifest(e) ? (e.wseq || 0) : 0) + 1 })
       out = true
     }
     tx.oncomplete = () => resolve(out)
@@ -1315,11 +1323,50 @@ function _deltaBatch(db, batch) {
 
 // ── the layout migration (utils/barsIDBMigrate.js) is built from these. It is a module of its own so that it is loaded
 // lazily, with the walk that calls it and in the walk's worker: never in the page's entry chunk. ──
+// ⛔ THE MIGRATION NEVER TOUCHES THE STORE ITSELF AND NEVER WRITES A RECORD SHAPE OF ITS OWN: it opens, reads, lists,
+// stages and commits only through these (the store's own reader and writer helpers), and the manifest it commits is
+// built here (`wholeAsChunks`). barsIDB.migrate.test.js holds barsIDBMigrate.js to that.
+/** A whole record's rows as the chunked record's parts: the chunk puts (columns where the rows can be rebuilt exactly),
+ *  and the manifest's own fields. */
+function _wholeAsChunks(rows, tf, gen) {
+  const groups = groupByChunk(rows, tf)
+  const tk = timeKindOf(tf)
+  const puts = groups.map(([id, r]) => ({ id, g: gen, rows: r, cols: encodeColumns(r, tk) }))
+  return {
+    puts,
+    shape: {
+      layout: RECORD_LAYOUT_COLUMNAR, v: CACHE_LOGIC_VERSION,
+      chunks: groups.map(([id, r], i) => ({ ...chunkMeta(id, r, tf), g: gen, cols: puts[i].cols ? 1 : 0 })),
+      n: rows.length, firstT: rows[0].t, lastT: rows[rows.length - 1].t,
+    },
+  }
+}
+/** The put that stores a listed chunk's rows again, as columns where they can be rebuilt exactly, under `gen`. */
+const _chunkAsColumns = (c, rows, tf, gen) => ({ id: c.id, g: gen, rows, cols: encodeColumns(rows, timeKindOf(tf)) })
+/** Manifest `cur` with the chunks of `puts` listed under their new keys and marks; every other field is `cur`'s own. */
+function _manifestWithPuts(cur, puts) {
+  const byId = new Map(puts.map((p) => [p.id, p]))
+  const { key: _k, wseq: _w, savedAt: _s, ...carry } = cur
+  return {
+    ...carry, layout: RECORD_LAYOUT_COLUMNAR,
+    chunks: cur.chunks.map((c) => (byId.has(c.id) ? { ...c, g: byId.get(c.id).g, cols: byId.get(c.id).cols ? 1 : 0 } : c)),
+  }
+}
+/** Up to `n` keys after `after`, ascending (keys only: no record is read). */
+function _keysAfter(db, after, n) {
+  return new Promise((resolve, reject) => {
+    const req = db.transaction(STORE, 'readonly').objectStore(STORE).getAllKeys(IDBKeyRange.lowerBound(after, true), n)
+    req.onsuccess = () => resolve(req.result || [])
+    req.onerror = () => reject(req.error)
+  })
+}
 export const _migrateInternals = {
-  STORE, open: _open, getRecord: _getRecord, isManifest: _isManifest, daily: _daily, nextGen: _nextGen,
-  capForWrite: _capForWrite, capHistoryForWrite: _capHistoryForWrite,
+  open: _open, getRecord: _getRecord, keysAfter: _keysAfter, isManifest: _isManifest, daily: _daily, nextGen: _nextGen,
+  capForWrite: _capForWrite, capHistoryForWrite: _capHistoryForWrite, wholeAsChunks: _wholeAsChunks,
   stageChunk: _stageChunk, dropStaged: _dropStaged, commitChunked: _commitChunked,
   chunkRows: _chunkRows, manifestOk: _manifestOk, tailGappedFor: _tailGappedFor,
+  chunkAsColumns: _chunkAsColumns, manifestWithPuts: _manifestWithPuts,
+  versionChanges: () => _versionChanges,
 }
 
 // mergeDelta lives in ./barsMerge (pure, no IndexedDB) and is re-exported here.
