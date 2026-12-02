@@ -42,7 +42,7 @@ import { setFlipProbe, setFlipFreshener } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  noteFreshen, doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  noteFreshen, doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget,
   extFlipOn, sessionTf, settingsEqual, extViewParity, extMirrorFrameFor, sessionWanted, subscribeSessionUse,
 } from './doubleBuffer'
@@ -381,7 +381,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       if (v !== 'ok') { try { detail = viewDetail(fm, sm, { tf: vtf }) } catch { detail = null } }
       return v
     }
-    let d = flipDecision(want, report, asIfCurrent ? (r) => r?.bars ?? null : barsNowFor, view)
+    let nowSeen = null   // the bars the decision read as current (byContent on the view-short path below)
+    let d = flipDecision(want, report, asIfCurrent ? (r) => r?.bars ?? null : (r) => (nowSeen = barsNowFor(r)), view)
     if (why && !d.flip && d.why === 'stale' && !asIfCurrent) detail = { stale: refusedBarsDetail(report, hasPendingCurrent(handles[s])) }
     // ⭐ (2026-11-28, zoomed-out boards: 52 of 330 arrow presses refused 'view-short', p50 ~110 ms vs a flip's ~50) A
     // SHADOW SHORT OF ITS FRAME BECAUSE ITS SYMBOL HAS NO MORE HISTORY FLIPS. FVAV holds 828 1m rows under a 4,019-bar
@@ -397,7 +398,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     // (E1) nor a session press: its frame is the front's own, never re-framed by a switch
     if (!d.flip && d.why === 'view-short' && report && !tfPress && !extPress && !anch && !cut && BARSTORE) {
       try {
-        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext })) d = { flip: true, why: 'flip', short: true }
+        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext })) d = nowSeen && report.bars && nowSeen !== report.bars ? { flip: true, why: 'flip', short: true, byContent: true } : { flip: true, why: 'flip', short: true }
       } catch { /* the refusal stands */ }
     }
     // ⭐⭐ (2026-11-27, review of #2934: a typed cold ticker flipped to a shadow painted from a short page, and the deep
@@ -714,7 +715,18 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const m = mirrorRef.current
     if (!m.soon) m.soon = new Map()
     if (m.soon.has(i)) return
-    m.soon.set(i, setTimeout(() => { m.soon.delete(i); mirrorNow(i) }, 0))   // (the front is never framed: mirrorNow)
+    m.soon.set(i, setTimeout(() => {
+      m.soon.delete(i)
+      // (review of #3707) between the report and this task the layer can have become the front (a flip: mirrorNow never
+      // frames the front) or been re-targeted (its report cleared at the issue: it is framed after its next report)
+      const r = reportsRef.current[i]
+      if (!r || i === bufRef.current.front) return
+      mirrorNow(i)
+      // ⭐ (review of #3707, F1) ...and the pair a press would compare is proved HERE, off the press: when the store's
+      // array of now is already another array than the one this pass drew, the walk (at most BARS_EQUAL_MAX rows, well
+      // under a millisecond) runs in this task and the press reads the memo
+      try { const now = r.bars ? barsNowFor(r) : null; if (now && now !== r.bars) barsContentEqual(now, r.bars) } catch { /* the press walks it */ }
+    }, 0))
   }
   useEffect(() => () => {
     const m = mirrorRef.current

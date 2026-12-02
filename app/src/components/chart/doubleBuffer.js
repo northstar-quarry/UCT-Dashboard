@@ -158,23 +158,42 @@ export function thirdLayerOn() {
   try { mem = typeof navigator !== 'undefined' ? navigator.deviceMemory : null } catch { mem = null }
   return (_third = Number.isFinite(mem) && mem >= 8)
 }
-/** The most rows `barsContentEqual` compares (a press's own task: ~0.1 ms per 10,000 rows of shared bars, more when no
- *  bar object is shared); a longer pair is not compared and stays 'stale'. */
-export const BARS_EQUAL_MAX = 150_000
+/** The most rows `barsContentEqual` compares. A full walk of a MATCHING pair was measured (review of #3707, node, warm) at
+ *  0.13-0.27 ms for 30,000 rows and 1.7-3.9 ms for 150,000; a longer pair is not compared and stays 'stale'. */
+export const BARS_EQUAL_MAX = 60_000
+// ⭐ (review of #3707, F1) A PAIR IS WALKED ONCE. A press decides three or four times per chart in its own task; each pair
+// of arrays proved equal, or proved different, is remembered by the arrays' identity, and every later ask reads no bar.
+// Sound for the reason `now === report.bars` already is: a bar array is one revision and is never written again (the
+// rows are frozen, data/barStore/reducer.js freezeBar; a changed bar is a new array). Weak both ways: nothing is kept.
+const _eqMemo = new WeakMap()   // array -> WeakMap(array -> boolean)
+const _eqGet = (a, b) => { const m = _eqMemo.get(a); return m ? m.get(b) : undefined }
+const _eqSet = (a, b, v) => {
+  let m = _eqMemo.get(a)
+  if (!m) { m = new WeakMap(); _eqMemo.set(a, m) }
+  m.set(b, v)
+}
+const _eqStats = { walks: 0, memo: 0 }
+/** { walks, memo }: pairs walked and asks answered from memory (a live object; tests and the rig read it). */
+export function barsEqualStats() { return _eqStats }
 /** Two bar arrays hold the SAME bars: the same length, and every bar the same object or equal in t, o, h, l, c and v
  *  (the whole of a bar: data/barStore/adapter.js). Newest first: a tick differs at the end. Never a sample. */
 export function barsContentEqual(a, b) {
   if (a === b) return Array.isArray(a)
   if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || a.length === 0 || a.length > BARS_EQUAL_MAX) return false
+  const known = _eqGet(a, b)
+  if (known !== undefined) { _eqStats.memo += 1; return known }
+  _eqStats.walks += 1
+  let eq = true
   for (let i = a.length - 1; i >= 0; i--) {
     const x = a[i]
     const y = b[i]
     // (only BARS are compared: an element that is no bar object proves nothing about a chart)
-    if (!x || !y || typeof x !== 'object' || typeof y !== 'object') return false
+    if (!x || !y || typeof x !== 'object' || typeof y !== 'object') { eq = false; break }
     if (x === y) continue
-    if (x.t !== y.t || x.c !== y.c || x.h !== y.h || x.l !== y.l || x.o !== y.o || x.v !== y.v) return false
+    if (x.t !== y.t || x.c !== y.c || x.h !== y.h || x.l !== y.l || x.o !== y.o || x.v !== y.v) { eq = false; break }
   }
-  return true
+  _eqSet(a, b, eq); _eqSet(b, a, eq)
+  return eq
 }
 
 /** Tests: force it (null re-reads). */
