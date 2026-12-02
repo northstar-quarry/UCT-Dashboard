@@ -901,11 +901,11 @@
         },
         "TOTAL_DEBT": {
           "code": "TD",
-          "why": "UCT does not hold total debt: filers tag debt too inconsistently for one definition"
+          "why": "UCT's filings store holds no total debt figure: filers tag debt too inconsistently for one definition (the Screener shows a vendor's current debt-to-equity ratio, today's value only, which no formula reads on past bars)"
         },
         "DEBT_TO_EQUITY": {
           "code": "DE",
-          "why": "UCT does not hold total debt (filers tag debt too inconsistently for one definition), so it serves no debt to equity; `TOTAL_LIABILITIES` / `TOTAL_EQUITY` is liabilities to equity, a different ratio",
+          "why": "UCT's filings store holds no total debt (filers tag debt too inconsistently for one definition), so it serves no debt to equity a formula reads on past bars (the Screener's debt-to-equity is a vendor's current value only); `TOTAL_LIABILITIES` / `TOTAL_EQUITY` is liabilities to equity, a different ratio",
           "unblock": "one definition of total debt that holds across filers' tags, derived in UCT's filings store",
           "asked": [
             "debt to equity",
@@ -916,11 +916,11 @@
         },
         "BOOK_VALUE_PER_SHARE": {
           "code": "BV",
-          "why": "UCT does not hold book value per share"
+          "why": "the Screener holds today's book value per share, but no formula reads it on past bars: UCT keeps no point-in-time history of it as a read (`TOTAL_EQUITY` / `TOTAL_SHARES_OUTSTANDING` is book value per share as each filing reported it)"
         },
         "FLOAT_SHARES_OUTSTANDING": {
           "code": "FL",
-          "why": "UCT does not hold float shares (it holds shares outstanding, `TOTAL_SHARES_OUTSTANDING`)"
+          "why": "the Screener holds today's float, but no formula reads float on past bars: UCT keeps no point-in-time history of it as a read (it holds shares outstanding as each filing reported it, `TOTAL_SHARES_OUTSTANDING`)"
         },
         "ACCOUNTS_PAYABLE": {
           "code": "AP",
