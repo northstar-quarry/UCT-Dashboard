@@ -49,3 +49,11 @@ export function marginInkFor(canvas, custom = null) {
   }
   return { ink: rgbStr(ink), halo }
 }
+
+/** A picker's color (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`/`rgba()`) as the `#rrggbb` the saved field holds; alpha is
+ *  dropped (an arrow is drawn opaque). null when unreadable. */
+export function hex6Of(color) {
+  const rgb = parseColor(color)
+  if (!rgb) return null
+  return '#' + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('')
+}

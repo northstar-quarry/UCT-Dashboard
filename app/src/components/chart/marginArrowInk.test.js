@@ -1,7 +1,7 @@
 // The margin arrows' ink (owner 2026-12-02: "standard easier to see and fit whatever color the user has as their
 // canvas settings"). Every canvas must get an ink that clears WCAG 4.5:1 against it, in the canvas's own family.
 import { describe, it, expect } from 'vitest'
-import { contrastRatio, marginInkFor, canvasAt } from './marginArrowInk'
+import { contrastRatio, marginInkFor, canvasAt, hex6Of } from './marginArrowInk'
 import { parseColor } from '../../utils/dividerColor'
 
 const rgb = (c) => parseColor(c)
@@ -57,5 +57,16 @@ describe('canvasAt: the canvas at a height', () => {
   it('a solid canvas is itself at every height; an unreadable end falls back to the top', () => {
     expect(canvasAt('#bfe9e6', '#bfe9e6', 0.7)).toBe('rgb(191, 233, 230)')
     expect(canvasAt('#bfe9e6', 'bogus', 0.7)).toBe('#bfe9e6')
+  })
+})
+
+describe('hex6Of: what the saved field can hold', () => {
+  it('normalizes the forms a color picker emits to #rrggbb; junk is null', () => {
+    expect(hex6Of('#FF00AA')).toBe('#ff00aa')
+    expect(hex6Of('#ff00aa80')).toBe('#ff00aa')
+    expect(hex6Of('rgba(1, 2, 3, 0.5)')).toBe('#010203')
+    expect(hex6Of('rgb(255, 255, 255)')).toBe('#ffffff')
+    expect(hex6Of('nope')).toBe(null)
+    expect(hex6Of(null)).toBe(null)
   })
 })
