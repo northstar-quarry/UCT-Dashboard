@@ -1648,6 +1648,10 @@ def system_prompt() -> str:
     stop = named_indicators.entry(ATR_STOP_ENTRY)
     prompt = CONVERSE_SYSTEM_PROMPT.replace(
         "{atr_trailing_stop}", named_indicators.formula_at(stop["outputs"][0]["formula"], named_indicators.defaults(stop)))
+    # ⭐⭐ E1 (2026-12-02): "all-time" is a running extreme, never a window (`RUNNING_EXTREME_RULE`), said up front
+    head = "VOCABULARY\n"
+    if prompt.endswith(head):
+        prompt = prompt[:-len(head)] + RUNNING_EXTREME_RULE + "\n\n" + head
     return (prompt + dc.vocabulary_text(chart_table()) + "\n\nUCT DATA (each read as sym(<id>, close))\n"
             + data_catalogue.index_text() + "\n\n" + data_catalogue.STAND_IN_RULE)
 
@@ -2475,7 +2479,19 @@ def lookback_repair() -> str:
     cap = int(ast_budget.DEFAULT_BUDGET["maxLookback"])
     return (f"No formula here reads more than {cap} bars back: keep every length at most {cap}. A start at the first "
             f"loaded bar is never a window (valuewhen(isfirst, x, 5000) reaches past the cap). {FIRST_BAR_START_RULE} "
-            "Never accum(x, self, n) as the start: that is a different start on every bar.")
+            "Never accum(x, self, n) as the start: that is a different start on every bar. " + RUNNING_EXTREME_RULE)
+
+
+#: ⭐⭐ E1 (2026-12-02) "ALL-TIME" IS NEVER A WINDOW. The sweeps' all-time-high anchors, highest-volume-ever and the
+#: anchored VWAP from the all-time high were written as highest(x, 5000) and refused by the lookback cap. The table's
+#: running extremes (`cummax`, `cummin`) and anchored running total (`cumSince`) read no window.
+RUNNING_EXTREME_RULE = (
+    "\"All-time\", \"ever\" and \"since the start\" are never a window: the highest or lowest so far is cummax(x) / "
+    "cummin(x) (the all-time high is cummax(high), a new all-time high is high >= cummax(high), the highest volume ever "
+    "is cummax(volume)), and a running total since the last bar a condition was true is cumSince(x, condition) "
+    "(an anchored VWAP from the all-time high is vwapAnchor((high + low + close) / 3, high >= cummax(high), volume)). Say in `reply` that "
+    "they count from the first bar loaded on the chart, so with more history loaded they can read differently (from "
+    "the listing they are the all-time values).")
 
 
 def check_rolling_base(envelope: Mapping[str, Any]) -> None:
