@@ -36,7 +36,7 @@ import { customSpecOf, deriveCustomTf, deriveWmFromDaily } from './customTfRows'
 import { baseBarsFor } from './timeframes'
 import { BARSTORE } from './barStoreSwitch'
 import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
-import { subscribeScanNeighbors, typedNextFor } from './neighborFrames'
+import { subscribeScanNeighbors, typedNextFor, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
 import { setFlipProbe, setFlipFreshener } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete } from '../../data/barStore/prefetch'
@@ -83,6 +83,32 @@ const _storeBars = (key, report) => {
     return daily?.length ? deriveWmFromDaily(daily, tf) : null
   }
   return all
+}
+/** (diagnostics, 2026-12-02: 22 of 101 refusals on the cloud rig were 'stale' with NO hidden re-render waiting, so the
+ *  freshener never ran) WHAT DIFFERED when a press was refused 'stale': is the store's base array the one the reported
+ *  bars were made from (`base`: 'same' = the base did not move, so a DERIVED array was made again; 'moved' = a new base
+ *  snapshot; 'none' = the key is not held), the two lengths, and whether the first and last bar agree. Read-only, and
+ *  only on a refusal. doubleBufferStats().log[].view.stale */
+export function staleDetail(report, pending = null) {
+  try {
+    if (!report || !report.sym || !_storeOn()) return { base: 'none' }
+    const key = chartKeyFor({ sym: report.sym, resolvedTf: report.tf, showExtended: !!report.ext, replayCutoff: report.cutoff || null, hasOverride: false, viewWindow: reportWindow(report) })
+    const store = getBarStore()
+    const snap = key && store.registry.has(key) ? store.getBaseSnapshot(key) : null
+    const all = snap ? legacyBars(snap) : null
+    const was = report.bars || null
+    const now = barsNowFor(report)
+    const bar = (b) => (b ? `${b.t}|${b.o}|${b.h}|${b.l}|${b.c}|${b.v}` : '')
+    return {
+      tf: String(report.tf),
+      base: !all ? 'none' : (was && (derivedRowOf(was) === all || was === all)) ? 'same' : 'moved',
+      derived: !!(was && all && was !== all && derivedRowOf(was) !== was),
+      n: [was ? was.length : null, now ? now.length : null, all ? all.length : null],
+      first: !!(was && now && was.length && now.length && bar(was[0]) === bar(now[0])),
+      last: !!(was && now && was.length && now.length && bar(was[was.length - 1]) === bar(now[now.length - 1])),
+      pending,
+    }
+  } catch { return { base: 'error' } }
 }
 let _barsOf = _storeBars
 let _storeOn = () => !!BARSTORE
@@ -296,6 +322,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       return v
     }
     let d = flipDecision(want, report, asIfCurrent ? (r) => r?.bars ?? null : barsNowFor, view)
+    if (!d.flip && d.why === 'stale' && !asIfCurrent) detail = { stale: staleDetail(report, hasPendingCurrent(handles[s])) }
     // ⭐ (2026-11-28, zoomed-out boards: 52 of 330 arrow presses refused 'view-short', p50 ~110 ms vs a flip's ~50) A
     // SHADOW SHORT OF ITS FRAME BECAUSE ITS SYMBOL HAS NO MORE HISTORY FLIPS. FVAV holds 828 1m rows under a 4,019-bar
     // zoomed lock: the normal switch frames the same lock on the same rows (from = lastIdx - anchorFrac x width, before
@@ -338,6 +365,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
         : !hid.some((i) => b.syms[i] === want_sym) ? 'shadow-other-row'
           : tfPress && !hid.some((i) => holdsAt(i)) ? 'shadow-other-tf'
             : extPress && !hid.some((i) => holdsAt(i)) ? 'shadow-other-session' : 'shadow-unreported' }
+    }
+    // (diagnostics, 2026-12-02) a refusal that is about WHICH ROW a layer holds logs the rows: the front's, each hidden
+    // layer's, and what each last reported (a layer re-targeted but not yet drawn reports its old row)
+    if (!d.flip && !asIfCurrent && !detail && (d.why === 'shadow-other-row' || d.why === 'shadow-unreported' || d.why === 'sym' || d.why === 'no-front')) {
+      detail = { rows: { want: want_sym, front: b.syms[f] ?? null, frontReported: fr?.sym ?? null, held: hid.map((i) => b.syms[i] ?? null), reported: hid.map((i) => reportsRef.current[i]?.sym ?? null) } }
     }
     return { d, report, s, view: detail }
   }
