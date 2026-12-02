@@ -9,6 +9,8 @@
 //   R2 the delivery is where they are read, and the observer watches the stack and the legend
 //   R3 CONTROL: before the observer's first delivery the pass measures them itself in a frame (the spy sees real reads),
 //      once: later frames read nothing
+//   R5 (review of #3728) a legend moved by --price-pane-top or its inline top, with no delivery, is measured again by the
+//      next pass (an inline-style anchor, no layout read at rest: R1)
 //   R4 the kept boxes are what the pass acts on: a legend past the collapse line collapses at the delivery, not before
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -195,4 +197,33 @@ describe('the pass acts on the boxes the observer measured', () => {
       expect(stackOf(r.container), 'the delivered legend bottom was not acted on').toBeNull()
     } finally { Element.prototype.getBoundingClientRect = g }
   }, 30000)
+
+  // (review of #3728, F1) the legend's top follows --price-pane-top on the wrapper and its own inline `top`: neither
+  // resizes an observed node, so no delivery comes
+  for (const [name, move] of [
+    ['--price-pane-top on the wrapper', (r) => { r.container.firstElementChild.style.setProperty('--price-pane-top', '100px') }],
+    ['the legend inline top', (r, stack, chartBox) => { let leg = stack; while (leg.parentElement && leg.parentElement !== chartBox.parentElement && !leg.parentElement.contains(chartBox)) leg = leg.parentElement; leg.style.top = '106px' }],
+  ]) {
+    it(`R5 a legend moved by ${name}, with no delivery, is measured again by the next pass and acted on`, async () => {
+      vi.stubGlobal('ResizeObserver', FakeRO)
+      const { r, stack, ro, chartBox } = await mountLegend()
+      act(() => { ro.cb([{ target: chartBox, contentRect: { width: 600, height: 400 } }], ro) })
+      await frames(2)
+      expect(stackOf(r.container), 'CONTROL: the full legend is shown').not.toBeNull()
+      const g = Element.prototype.getBoundingClientRect
+      Element.prototype.getBoundingClientRect = function () {
+        const b = g.call(this)
+        const legend = this !== chartBox && this !== stack && this.contains(stack) && chartBox.parentElement.contains(this)
+        return legend ? { top: 0, bottom: 5000, left: 0, right: 0, width: 0, height: 5000 } : b
+      }
+      try {
+        await wakeFrames(stack, 4)
+        expect(stackOf(r.container), 'CONTROL: nothing moved the anchor, so the kept box stands').not.toBeNull()
+        READS.log.length = 0
+        act(() => { move(r, stack, chartBox) })
+        await wakeFrames(chartBox, 6)
+        expect(stackOf(r.container), 'the moved legend was not measured again').toBeNull()
+      } finally { Element.prototype.getBoundingClientRect = g }
+    }, 30000)
+  }
 })

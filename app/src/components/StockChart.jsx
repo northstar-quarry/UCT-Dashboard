@@ -19123,11 +19123,17 @@ function StockChartBody({
     // observer has not delivered for yet (a legend that remounted, or no ResizeObserver) is measured by the pass itself,
     // once, as before, and observed from then on.
     let ro = null
-    const chromeMeas = { stack: null, leg: null, stackTop: 0, moreRows: null, legBottom: 0 }
+    const chromeMeas = { stack: null, leg: null, anchor: '', stackTop: 0, moreRows: null, legBottom: 0 }
+    // (review of #3728, F1) WHAT MOVES THE LEGEND WITHOUT RESIZING ANYTHING OBSERVED: its `top` is
+    // `calc(28px + var(--price-pane-top))` (written on the wrapper by pinPriceChrome when a pane above Price changes height)
+    // or the inline `overlayBounds.top + 6` (the index pane appearing, going, resizing). Both are INLINE STYLE reads (no
+    // layout): a changed anchor makes the pass measure again, in that frame.
+    const chromeAnchor = (leg) => `${wrapperRef.current?.style.getPropertyValue('--price-pane-top') || ''}|${leg?.style.top || ''}`
     const measureChrome = (stack, leg) => {
       const cTop = container.getBoundingClientRect().top
       chromeMeas.stack = stack || null
       chromeMeas.leg = leg || null
+      chromeMeas.anchor = chromeAnchor(leg)
       if (stack) {
         chromeMeas.stackTop = stack.getBoundingClientRect().top - cTop
         // The disclosure's real cost, from the same stylesheet that sizes it.
@@ -19155,7 +19161,7 @@ function StockChartBody({
     }
     const chromeOf = (stack, leg) => {
       watchChrome(stack, leg)
-      if (!ro || chromeMeas.stack !== (stack || null) || chromeMeas.leg !== (leg || null)) measureChrome(stack, leg)
+      if (!ro || chromeMeas.stack !== (stack || null) || chromeMeas.leg !== (leg || null) || chromeMeas.anchor !== chromeAnchor(leg)) measureChrome(stack, leg)
       return chromeMeas
     }
     const tick = () => {
