@@ -208,7 +208,9 @@ function idleTask(fn) {
 // `notify` (synchronous): the prompt pass of a retargeted layer, flushCurrentNow (a stale shadow brought current inside
 // the press), and the show (`catchUp`): a flip that lands while the transition is pending renders the CURRENT snapshot
 // in its own task, never the old frame.
-export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idleNotify = null } = {}) {
+// (#3753) `sameAsShown`: does the data the shown chart last rendered equal the store's now in everything that is NOT bars
+// (useBarSnapshot: the snapshot's status fields)? Only with it, and only true, may a proved flip defer its catch-up.
+export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idleNotify = null, sameAsShown = null } = {}) {
   if (!vis || !vis.current) return forwardWhileShown(vis, notify, catchUp)
   let cancel = null
   // (review of #3052, G1) on a KEPT board the hidden re-render rides the board's ONE coalesced, input-quiet catch-up task
@@ -253,14 +255,21 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     cancel = () => { taskCancel(); pending().delete(runNow) }
     pending().add(runNow)
   }
-  // ⭐ (2026-12-02, rig A/B: flipped presses 28-33 -> 47-77 ms p50 at 4x) A FLIP THAT PROVED THE LAYER CURRENT CATCHES
-  // IT UP AFTER THE PAINT. The double buffer flips to a layer only when the bars its chart DREW are the store's of now (the
-  // same array, or the same bars in another array: doubleBuffer.flipDecision), and marks that show `vis.showsCurrent`.
-  // A re-render waiting then would re-render the shown chart and set its whole series again with bars it already draws,
-  // inside the key's task: it runs once the frame is painted and input is quiet instead. Nothing older is ever shown:
-  // what the chart draws is what that re-render would draw, and any store change after the flip reaches the shown chart
-  // at once (`cb` above), which drops the deferred one. A layer hidden again before it ran takes it back as a hidden
-  // re-render (pending, like any other: flushCurrentNow and the next show find it); a layer still shown keeps it.
+  // ⭐ (2026-12-02, rig A/B: flipped presses 28-33 -> 47-77 ms p50 at 4x) A FLIP THAT PROVED THE SHOWN DATA CURRENT
+  // CATCHES IT UP AFTER THE PAINT. Two proofs, both required:
+  //   - THE BARS: the double buffer flips only when the bars the layer's chart DREW are the store's of now (the same array,
+  //     or the same bars in another array: doubleBuffer.flipDecision, re-checked in the flip's commit), and marks that
+  //     show `vis.showsCurrent`;
+  //   - EVERYTHING ELSE: the bars are not all a chart renders from its snapshot (the forming flag of the newest bar, the
+  //     tail / verified / complete marks, the error and status, the device-copy flag: the strategy and indicator
+  //     context, the header's readouts). `sameAsShown()` (the caller's, useBarSnapshot) says the snapshot the chart last
+  //     committed equals the store's now in those too. Absent, or false: the catch-up runs at once, in the show's task.
+  // With both, a waiting re-render would re-render the shown chart and set its whole series again with what it already
+  // draws, inside the key's task: it runs once the frame is painted and input is quiet instead (whenInputQuiet's cap
+  // bounds the wait). Any store change after the flip reaches the shown chart at once (`cb` below drops the deferred
+  // one). A layer hidden again before it ran takes it back as a hidden re-render (pending, like any other:
+  // flushCurrentNow and the next show find it); a layer still shown keeps it. `deferring()`: a render that comes anyway
+  // meanwhile (the idle transition queued before the show) may render what the chart already draws (useBarSnapshot).
   let deferred = null
   const dropDeferred = () => { if (deferred) { const d = deferred; deferred = null; d() } }
   const deferCatchUp = () => {
@@ -287,13 +296,16 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     }
     if (!cancel) return
     cancel(); cancel = null
-    if (vis.showsCurrent === true) { deferCatchUp(); return }
+    let same = false
+    if (vis.showsCurrent === true && typeof sameAsShown === 'function') { try { same = sameAsShown() === true } catch { same = false } }
+    if (same) { deferCatchUp(); return }
     catchUp()
   })
   const forward = cb
   return {
     cb: (...args) => { if (deferred && !boardHiddenNow(vis)) dropDeferred(); forward(...args) },
     stop: () => { unVis(); dropDeferred(); if (cancel) { cancel(); cancel = null } },
+    deferring: () => deferred !== null,
   }
 }
 

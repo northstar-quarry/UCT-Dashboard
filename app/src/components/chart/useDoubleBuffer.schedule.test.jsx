@@ -70,6 +70,8 @@ describe('useDoubleBuffer retarget scheduling (real afterPaint)', () => {
 //   L3 a re-target whose chart never reports holds the lane at most RETARGET_SETTLE_MAX_MS
 //   L4 a widget that unmounts while it holds the lane lets the next one go
 //   L5 ⛔⛔ a press while a widget waits in the lane, or while its re-target has not reported, never flips
+//   L7 ⛔ (#3753 review, 4) on a HIDDEN document (afterPaint runs at once there) the next widget never starts inside the
+//      call that released the lane (a report's retargetSettled, a cleanup's cancelRetarget): in a task of its own
 describe('the re-target lane (doubleBuffer requestRetarget)', () => {
   const baseD = () => ({ ...base(), tf: 'D' })
   const two = () => {
@@ -123,6 +125,24 @@ describe('the re-target lane (doubleBuffer requestRetarget)', () => {
     flushFrame()
     expect(b.result.current.syms).toEqual(['AAA', 'BBB'])
     expect(db.retargetLaneState()).toEqual({ busy: expect.anything(), queued: [] })
+  })
+
+  it('L7 a hidden document: the next widget starts in a task of its own, never inside retargetSettled / cancelRetarget', () => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    for (const release of ['settled', 'cancel']) {
+      db.__resetRetargetLaneForTests()
+      const started = []
+      const A = {}, B = {}
+      db.requestRetarget(A, () => { started.push('A'); return true })
+      db.requestRetarget(B, () => { started.push('B'); return true })
+      expect(started).toEqual(['A'])
+      if (release === 'settled') db.retargetSettled(A)
+      else db.cancelRetarget(A)
+      expect(started, `${release}: B started inside the call that released the lane`).toEqual(['A'])
+      act(() => { vi.advanceTimersByTime(0) })
+      expect(started, release).toEqual(['A', 'B'])
+      db.retargetSettled(B)
+    }
   })
 
   it('L5 a press during the lane never flips: the waiting widget and the unreported one both take the normal path', () => {

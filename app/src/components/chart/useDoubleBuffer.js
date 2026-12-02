@@ -653,7 +653,17 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const p = pendingRef.current
     // ⭐ (2026-12-02, the flip's key task) the layer a FLIP shows drew the store's bars (flipDecision's proof, by array or
     // by content): a re-render it has waiting runs after the paint, not in this commit (boardVisibility `showsCurrent`)
-    const proved = !!(p && p.d && p.d.flip)
+    // ⛔ (#3753 review, F1-b) ...proved AGAIN here, in the commit: the bars the shown layer's chart reported are still the
+    // store's of now (the array, or by content: barsContentEqual's memo answers the press's own walk at once). Anything
+    // else (the store moved between the press's decision and this commit): the catch-up runs now, as before.
+    let proved = !!(p && p.d && p.d.flip)
+    if (proved) {
+      try {
+        const r = reportsRef.current[f]
+        const now = r && r.bars ? barsNowFor(r) : null
+        proved = !!now && (now === r.bars || barsContentEqual(now, r.bars))
+      } catch { proved = false }
+    }
     if (proved) handles[f].showsCurrent = true
     try { handles[f].flip('visible') } finally { handles[f].showsCurrent = false }
     if (!p) return
@@ -983,8 +993,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // ⛔ (2026-12-02) ONE AT A TIME NEVER MEANS NONE: the next target is issued by this layer's report, and a chart that
       // never reports (no bars, a slow first page) would keep the others empty. After RETARGET_NEXT_MS it is issued anyway.
       // (2026-12-02) only when a target is left: the last one's lost report leaves nothing to issue
-      clearTimeout(nextTimer); nextTimer = 0
-      if (!urgent && N > 2 && more) nextTimer = setTimeout(() => { nextTimer = 0; if (alive) schedule() }, RETARGET_NEXT_MS)
+      // ⛔ (#3753 review, 5) an URGENT (typed) run keeps a fallback already armed, or arms one: its own report may never
+      // come either, and the full re-target that follows it is issued by that report (or by this timer)
+      if (urgent) {
+        if (N > 2 && !nextTimer) nextTimer = setTimeout(() => { nextTimer = 0; if (alive) schedule() }, RETARGET_NEXT_MS)
+      } else {
+        clearTimeout(nextTimer); nextTimer = 0
+        if (N > 2 && more) nextTimer = setTimeout(() => { nextTimer = 0; if (alive) schedule() }, RETARGET_NEXT_MS)
+      }
       return true
     }
     // ⭐ (2026-11-28) through the page's re-target lane: two widgets of a group never re-target in the same task

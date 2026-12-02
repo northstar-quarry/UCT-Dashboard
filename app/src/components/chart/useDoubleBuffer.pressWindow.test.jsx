@@ -13,8 +13,12 @@
 //   W2b a second press before the deferred catch-up: the layer it hides keeps its re-render waiting (never run in a
 //      press, shown or hidden); W2c a layer that stays shown keeps it through presses elsewhere, and what it shows
 //      right after the flip is what the full setData would draw; a store change after the flip still lands at once
-//   W5 a fast walk (10 presses 120 ms apart) flips no less than master; W6 a lost report still issues the next layer
-//      after RETARGET_NEXT_MS
+//   W5 ⛔ NO STARVATION (#3753 review, 6): under continuous input (a key every 100 ms for 5 s) the hidden layers are still
+//      made ready within whenInputQuiet's cap (HIDDEN_GATE_MAX_MS), and the presses in it flip no less than master
+//   W6 a lost report still issues the next layer after RETARGET_NEXT_MS; W9 so does a lost report of a TYPED (urgent) run
+//   W8 the deferred catch-up waits for input QUIET, not only for the frame (whenInputQuiet in deferCatchUp)
+// The stand-in renders only bars: its `sameAsShown` is true (useBarSnapshot's compares the snapshot's other fields; its
+// rails: boardVisibility.transition.test.jsx TR6, TR7).
 import React, { Profiler, memo, useContext, useEffect, useLayoutEffect, useReducer, useRef } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act } from '@testing-library/react'
@@ -36,7 +40,7 @@ const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests } = await import('.
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
-const { BoardVisibilityContext, forwardWhileCurrent, noteBoardInput, hasPendingCurrent } = await import('./boardVisibility')
+const { BoardVisibilityContext, forwardWhileCurrent, noteBoardInput, hasPendingCurrent, HIDDEN_GATE_MAX_MS } = await import('./boardVisibility')
 const { __resetTfHabitForTests } = await import('./tfHabit')
 
 const ROWS = ['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9', 'RA', 'RB']
@@ -63,7 +67,7 @@ const Chart = memo(function Chart({ sym, tf, reporter }) {
   const bars = rows.get(k) ?? null
   bump(vis.state === 'visible' ? 'frontRenders' : 'hiddenRenders')
   useEffect(() => {
-    const { cb, stop } = forwardWhileCurrent(vis, () => force())
+    const { cb, stop } = forwardWhileCurrent(vis, () => force(), undefined, { sameAsShown: () => true })
     let set = subs.get(k)
     if (!set) subs.set(k, (set = new Set()))
     set.add(cb)
@@ -132,7 +136,7 @@ async function boot(layers) {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame'] })
   vi.stubGlobal('requestIdleCallback', undefined)
   frames.length = 0; last = null; M.phase = 'mount'; M.n = {}; DRAWN.clear(); MUTE.clear()
   rows.clear(); subs.clear()
@@ -142,11 +146,12 @@ beforeEach(() => {
   nf.__setNeighborFramesForTests(true); nf.__resetScanForTests()
   db.__resetDoubleBufferStatsForTests(); db.__resetRetargetLaneForTests()
   __resetTfHabitForTests()
+  db.__setFourthLayerForTests(true)   // (the fourth layer's default may be off: each rail names its layer count)
 })
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null) })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); db.__setFourthLayerForTests(null) })
 
-// the master build's flips on W5's walk (19b83f2ffd, this harness): the fix must not flip fewer
-const FAST_WALK_MASTER_FLIPS = 1
+// the master build's flips on W5's presses under continuous input (this harness on origin/master's chart files)
+const STARVE_MASTER_FLIPS = 3
 const WALK = ['R2', 'R3', 'R4', 'R5', 'R6', 'R7']
 const sum = (list, k) => list.reduce((a, x) => a + (x[k] || 0), 0)
 
@@ -238,13 +243,64 @@ describe('useDoubleBuffer: what a flipped press costs (the arrow walk)', () => {
     expect(DRAWN.get(last.handles[f]).bars).toBe(next)
   })
 
-  it('W5 a fast walk (10 presses, 120 ms apart): the hidden layers still get ready', async () => {
+  it('W5 continuous input (a key every 100 ms for 5 s): the row ahead is ready within the input gate cap after each press, and the presses flip no less than master', async () => {
     const h = await boot(4)
-    const walk = ['R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9', 'RA', 'RB']
-    for (const s of walk) await press(h, s, 4, { dwell: 120 })
+    const aheadReady = (ahead) => last.syms.some((x, i) => i !== last.front && x === ahead && String(last.tfs[i]) === 'D'
+      && DRAWN.get(last.handles[i])?.bars === rows.get(keyOf(ahead, 'D')))
+    const readyAfter = []
+    // a press every 2.5 s; between them a key elsewhere every 100 ms (another widget's list): input is never quiet
+    for (const s of ['R2', 'R3']) {
+      noteBoardInput(Date.now())
+      act(() => { h.rerender(<Root sym={s} layers={4} />); centre(s) })
+      const ahead = ROWS[ROWS.indexOf(s) + 1]
+      let ready = null
+      for (let t = 100; t <= 2500; t += 100) {
+        noteBoardInput(Date.now())
+        await rest(100)
+        if (ready == null && aheadReady(ahead)) ready = t
+      }
+      readyAfter.push(ready)
+    }
+    noteBoardInput(Date.now())
+    act(() => { h.rerender(<Root sym="R4" layers={4} />); centre('R4') })
     // eslint-disable-next-line no-console
-    console.log('[pressWindow fast]', JSON.stringify(stats().why))
-    expect(stats().flips).toBeGreaterThanOrEqual(FAST_WALK_MASTER_FLIPS)
+    console.log('[pressWindow starve]', JSON.stringify({ readyAfter, why: stats().why }))
+    for (const r of readyAfter) {
+      expect(r, 'the row ahead was never made ready under continuous input').not.toBe(null)
+      // the cap, plus the lane's frame and the prompt pass's own wait for input quiet (capped the same way)
+      expect(r).toBeLessThanOrEqual(2 * HIDDEN_GATE_MAX_MS)
+    }
+    expect(stats().flips).toBeGreaterThanOrEqual(STARVE_MASTER_FLIPS)
+  })
+
+  it('W8 the deferred catch-up waits for input QUIET, not only for the frame', async () => {
+    const h = await boot(4)
+    const k = keyOf('R2', 'D')
+    put(k, Object.freeze(rows.get(k).map((b) => ({ ...b }))))
+    noteBoardInput(Date.now())
+    act(() => { h.rerender(<Root sym="R2" layers={4} />); centre('R2') })
+    expect(stats().contentFlips).toBe(1)
+    M.phase = 'typing'
+    for (let t = 0; t < 1000; t += 60) { noteBoardInput(Date.now()); await rest(60) }
+    expect(M.n.typing?.frontSetData || 0, 'the shown chart was set again while keys were still coming').toBe(0)
+    M.phase = 'quiet'
+    await rest(800)
+    expect(M.n.quiet?.frontSetData || 0, 'NON-VACUITY: it is set once input is quiet').toBe(1)
+  })
+
+  it('W9 a TYPED (urgent) re-target issued while a fallback waits, both reports lost: the fallback still issues the next layer', async () => {
+    const h = await boot(4)
+    MUTE.add('R3'); MUTE.add('R9')                              // neither the row ahead's chart nor the typed one reports
+    noteBoardInput(Date.now())
+    act(() => { h.rerender(<Root sym="R2" layers={4} />); centre('R2') })
+    const r0 = stats().retargets
+    for (let t = 0; t < 1000 && stats().retargets === r0; t += 16) await rest(16)
+    expect(stats().retargets, 'NON-VACUITY: the press re-targeted the row ahead (its fallback armed)').toBe(r0 + 1)
+    act(() => { nf.publishTypedNext('R2', 'R9') })              // a keystroke: the typed candidate, at once (urgent)
+    expect(stats().retargets, 'NON-VACUITY: the typed candidate was re-targeted at once').toBe(r0 + 2)
+    await rest(1500)
+    const held = last.syms.map((s, i) => (i === last.front ? null : `${s}@${last.tfs[i]}`)).filter(Boolean).sort()
+    expect(stats().retargets, `nothing was issued after the lost reports: ${held}`).toBeGreaterThan(r0 + 2)
   })
 
   it('W6 a lost report: the next layer is still issued after RETARGET_NEXT_MS (no stuck layer)', async () => {
@@ -296,6 +352,8 @@ describe('the re-target lane: the next widget starts after the paint, once input
     db.requestRetarget(B, () => { started.push('B'); return true })
     db.retargetSettled(A)
     for (const f of frames.splice(0)) f()
+    expect(started, 'never inside the frame callback (#3753 review, 4)').toEqual(['A'])
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(started).toEqual(['A', 'B'])
     db.retargetSettled(B)
   })

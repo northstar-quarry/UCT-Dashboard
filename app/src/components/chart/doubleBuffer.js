@@ -742,14 +742,21 @@ function _releaseLane() {
     // input-quiet when it was queued, but it can wait here up to RETARGET_SETTLE_MAX_MS, and a press meanwhile (a widget
     // of another group: its own symbol did not move, so nothing cancelled it) found its transition, its hidden chart's
     // commit and setData started in the task right after the key. It starts after the next paint, once input is quiet.
+    // ⛔ (#3753 review, 4) ...and never inside the call that released it: on a hidden document afterPaint runs at once,
+    // and input may be quiet already; the start (another widget's run()) would run inside retargetSettled /
+    // cancelRetarget, in that widget's report or cleanup. It always takes a task of its own.
     let live = true
     let quiet = null
     let off = null
-    const cancel = () => { live = false; if (off) off(); if (quiet) quiet() }
+    let timer = 0
+    const cancel = () => { live = false; if (off) off(); if (quiet) quiet(); clearTimeout(timer) }
     _lane.armed = cancel
     off = afterPaint(() => {
       if (!live) return
-      quiet = whenInputQuiet(() => { if (!live) return; live = false; if (_lane.armed === cancel) _lane.armed = null; if (!_lane.busy) _pumpLane() }, { sync: true })
+      quiet = whenInputQuiet(() => {
+        if (!live) return
+        timer = setTimeout(() => { if (!live) return; live = false; if (_lane.armed === cancel) _lane.armed = null; if (!_lane.busy) _pumpLane() }, 0)
+      }, { sync: true })
     })
   }
 }
