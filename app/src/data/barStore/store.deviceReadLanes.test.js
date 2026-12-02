@@ -85,7 +85,7 @@ function boot({ device = recordingDevice(), saved = null } = {}) {
     request, device, io, stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(),
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history: null,
   })
-  return { store, device, pf: createPrefetch({ store, tickerMeta: () => {}, extended: () => false }) }
+  return { store, device, io, pf: createPrefetch({ store, tickerMeta: () => {}, extended: () => false }) }
 }
 const settle = () => vi.advanceTimersByTimeAsync(20)
 
@@ -97,6 +97,24 @@ describe('urgent: the member\'s own ask', () => {
     const lanes = lanesOf(device, 'MINE')
     expect(lanes.length).toBeGreaterThan(0)
     expect(lanes.every((l) => l === 'urgent')).toBe(true)
+    store.dispose()
+  })
+
+  it('U1b the same warm asked for the BACKGROUND lane (a typed text\'s later completions): no urgent read, and the hydrate still goes first', async () => {
+    const { store, device, io, pf } = boot({ saved: PACK_D })
+    pf.deviceWarm('MINE', 'D', { background: true })
+    await settle()
+    const lanes = lanesOf(device, 'MINE')
+    expect(lanes.length).toBeGreaterThan(0)
+    expect(lanes.every((l) => l === 'background'), lanes.join(',')).toBe(true)
+    // the hydrate ran for the key nothing held (its IndexedDB half): the entry is not left made-and-empty
+    expect(io.idbGet.mock.calls.some((a) => a[0] === 'MINE')).toBe(true)
+    // CONTROL: without the option the same call is the key press's (urgent)
+    device.read.mockClear()
+    pf.deviceWarm('OTHER', 'D')
+    await settle()
+    expect(lanesOf(device, 'OTHER').every((l) => l === 'urgent')).toBe(true)
+    expect(lanesOf(device, 'OTHER').length).toBeGreaterThan(0)
     store.dispose()
   })
 

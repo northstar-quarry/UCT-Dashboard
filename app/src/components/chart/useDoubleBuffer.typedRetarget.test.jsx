@@ -17,7 +17,7 @@ vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { frames.push(fn)
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: () => {} }))
 vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: () => 0, deepPending: () => true, lakePending: () => true }))
 
-const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
+const { useDoubleBuffer, RETARGET_PROMPT_MS, reportNamesRow, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
@@ -85,8 +85,18 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
     act(() => { nf.publishTypedNext('AAA', 'NVDA') })
     const hid = h.result.current.handles[1]
     expect(hid.promptUntil).toBeGreaterThan(performance.now())
+    // (2026-12-02) a cold row's bars land seconds after the re-target: the layer is still prompt then, until it reports
+    expect(hid.promptUntil - performance.now(), 'still prompt 5 s after the re-target').toBeGreaterThan(5000)
+    expect(RETARGET_PROMPT_MS).toBe(8000)
+    // (review of #3727) a pass of the OLD row that reports after the re-target committed does not end the window
+    report(h, 1, 'BBB')
+    expect(hid.promptUntil, 'an old-row report leaves the layer prompt').toBeGreaterThan(performance.now())
     report(h, 1, 'NVDA')
-    expect(hid.promptUntil).toBe(0)
+    expect(hid.promptUntil, 'its own row ends it').toBe(0)
+    expect(reportNamesRow({ sym: 'nvda', tf: 'D', ext: false }, { syms: ['AAA', 'NVDA'], tfs: ['D', 'D'], exts: [null, null] }, 1)).toBe(true)
+    expect(reportNamesRow({ sym: 'NVDA', tf: '5', ext: false }, { syms: ['AAA', 'NVDA'], tfs: ['D', 'D'], exts: [null, null] }, 1), 'another timeframe').toBe(false)
+    expect(reportNamesRow({ sym: 'NVDA', tf: 'D', ext: false }, { syms: ['AAA', 'NVDA'], tfs: ['D', 'D'], exts: [null, true] }, 1), 'another session than the forced one').toBe(false)
+    expect(reportNamesRow({ sym: 'NVDA', tf: 'D', ext: false }, { syms: ['AAA', null], tfs: ['D', 'D'], exts: [null, null] }, 1), 'an empty layer').toBe(false)
   })
 
   it('Y6 the same candidate published again does not restart the hidden chart', async () => {

@@ -2467,7 +2467,12 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         // registry's LRU took them first, and each came back a local copy asked for in full (2026-11-24 replay)
         // `live` (2026-11-25): the next rows the way the member is moving ride the bars stream as `ahead` pairs, so the
         // first press after a minute roll finds that row as current as the chart on screen (createNeighborHold `live`)
-        holds.get(id).set(around, tf, { deep: next, tail: [...next, ...scanNeighbors(flat, idx, dir, { ahead: 0, behind: 1 })], live: next, selected: selectedSym, keep, ...(viewWindow ? { viewWindow } : {}) })
+        // (review of #3710, F2) the two rows the hidden layers prepare, the first ahead and the first behind, deepen FIRST and
+        // their lake load is waited on (createNeighborHold `deepAwaited`); the row after stays a background join
+        const behind1 = scanNeighbors(flat, idx, dir, { ahead: 0, behind: 1 })
+        const prepared = [...new Set([next[0], ...behind1].filter(Boolean))]
+        const deepRows = [...new Set([...prepared, ...next])]
+        holds.get(id).set(around, tf, { deep: deepRows, deepAwaited: prepared, tail: [...next, ...behind1], live: next, selected: selectedSym, keep, ...(viewWindow ? { viewWindow } : {}) })
       }
       warmMemFromIDB(around, tfs)
       // (2026-11-28, plan 1.7) the rows around: device + edge only (data/barStore/prefetch `edge`), never /api/bars

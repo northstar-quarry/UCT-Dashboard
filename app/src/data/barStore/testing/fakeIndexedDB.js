@@ -16,22 +16,28 @@ const clone = (v) => (typeof structuredClone === 'function' ? structuredClone(v)
 const later = (fn) => Promise.resolve().then(fn)
 
 export function createFakeIndexedDB() {
+  const conns = []        // every connection opened
   const dbs = new Map()   // name → { version, stores: Map<name, {keyPath, rows: Map}> }
   let puts = 0
   let gets = 0
   let rowsRead = 0
   const readLog = []
   const putLog = []
+  /** `_onPut(fn)`: called with (key, value) before every put lands. A throw FAILS the put (a quota error): its
+   *  transaction aborts and everything it wrote is rolled back, as the real engine does. */
+  let onPut = null
   const txLog = []   // every readwrite transaction: the keys it put, in order
 
   function makeDb(rec) {
     const db = {
+      _closed: false,
       objectStoreNames: { contains: (n) => rec.stores.has(n) },
       createObjectStore(n, { keyPath }) { rec.stores.set(n, { keyPath, rows: new Map() }) },
       deleteObjectStore(n) { rec.stores.delete(n) },
-      close() {},
+      close() { db._closed = true },
       onversionchange: null,
       transaction(name, mode = 'readonly') {
+        if (db._closed) throw new Error('InvalidStateError: the connection is closed')
         const st = rec.stores.get(name)
         if (!st) throw new Error(`no store ${name}`)
         let pending = 0
@@ -50,11 +56,24 @@ export function createFakeIndexedDB() {
         let open = !gate
         const opening = gate ? gate.then(() => { open = true }) : null
         const settle = () => { if (pending === 0 && !finished) { finished = true; release(); later(() => tx.oncomplete?.()) } }
+        // a readwrite transaction's rollback copy, taken when its first request runs
+        let before = null
+        let aborted = false
+        const abort = (err) => {
+          if (finished) return
+          aborted = true
+          finished = true
+          if (before) { st.rows.clear(); for (const [k, v] of before) st.rows.set(k, v) }
+          release()
+          later(() => tx.onabort?.({ target: { error: err } }))
+        }
         const request = (fn) => {
           const req = { result: undefined, onsuccess: null, onerror: null }
           pending++
           const run = () => {
-            req.result = fn()
+            if (aborted) return
+            if (mode === 'readwrite' && !before) before = new Map(st.rows)
+            try { req.result = fn() } catch (err) { abort(err); return }
             try { req.onsuccess?.({ target: req }) } finally { pending--; settle() }
           }
           if (opening && !open) opening.then(() => later(run)); else later(run)
@@ -70,7 +89,7 @@ export function createFakeIndexedDB() {
             readLog.push({ key: k, rows: n })
             return v
           }),
-          put: (v) => request(() => { puts++; putLog.push(v[st.keyPath]); if (txRec) txRec.puts.push(v[st.keyPath]); st.rows.set(v[st.keyPath], clone(v)); return v[st.keyPath] }),
+          put: (v) => request(() => { if (onPut) onPut(v[st.keyPath], v); puts++; putLog.push(v[st.keyPath]); if (txRec) txRec.puts.push(v[st.keyPath]); st.rows.set(v[st.keyPath], clone(v)); return v[st.keyPath] }),
           delete: (k) => request(() => {
             if (isRange(k)) { for (const key of [...st.rows.keys()]) if (k.includes(key)) st.rows.delete(key) } else st.rows.delete(k)
           }),
@@ -96,6 +115,7 @@ export function createFakeIndexedDB() {
         const upgrade = !rec || rec.version < version
         if (!rec) { rec = { version, stores: new Map() }; dbs.set(name, rec) }
         const db = makeDb(rec)
+        conns.push(db)
         req.result = db
         if (upgrade) { rec.version = version; req.onupgradeneeded?.({ target: req }) }
         req.onsuccess?.({ target: req })
@@ -120,6 +140,11 @@ export function createFakeIndexedDB() {
       return out
     },
     _puts() { return puts },
+    /** `fn(key, value)` before every put lands (null: none). A throw fails the put and aborts its transaction. */
+    _onPut(fn) { onPut = fn },
+    /** Another connection asks for a schema upgrade: every open connection's `onversionchange` fires. */
+    _fireVersionChange() { for (const c of conns) { if (!c._closed) c.onversionchange?.({ target: c }) } },
+    _connections() { return conns },
     /** Every readwrite transaction so far, with the keys each put (in order). */
     _txLog() { return txLog },
     /** Records put so far, not counting layout 2 chunk records (`<key>#<id>`): one per write of a series. */

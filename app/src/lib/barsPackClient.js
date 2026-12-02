@@ -121,6 +121,10 @@ export function initBarsPack() {
   // prewarming (PREWARM_5M_CAP), now dialed back so 5m serves ~0.15s. The non-blocking
   // ingest below keeps a fresh full ingest from write-locking the store.
   afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_INTRADAY), () => _run(PACK_INTRADAY))).catch(() => {}) }))
+  // ⚡ (2026-12-02, no record read whole) records stored whole before their layout was chunked are rewritten lazily: one
+  // key per input-quiet idle slice, in a worker, never at boot (lib/barsLayoutMigrate.js)
+  // (a chunk of its own: the walk and the migration are not in the entry chunk)
+  afterFirstChartPaint(() => _whenIdle(() => { import('./barsLayoutMigrate').then((m) => m.startBarsLayoutMigration()).catch(() => { /* the records stay readable as they are */ }) }))
 }
 
 // Eagerly ingest the server HOT SHARD — one small edge-cached gzipped file

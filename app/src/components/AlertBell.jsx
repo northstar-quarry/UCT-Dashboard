@@ -16,6 +16,9 @@ import useSWR from 'swr'
 import { safeInternalPath } from '../utils/safeInternalPath'
 import { playAlertSound, showBrowserNotification, requestNotificationPermission } from '../utils/alertSound'
 import usePreferences from '../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['alert_sound', 'alert_sound_type']
 import { timeAgoShort as timeAgo } from '../utils/timeAgo'
 import { AuthContext } from '../context/AuthContext'
 import UIcon from './ui/UIcon'
@@ -113,7 +116,7 @@ export default function AlertBell() {
     { refreshInterval: 120000 },
   )
 
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const prevIdsRef = useRef(new Set())
