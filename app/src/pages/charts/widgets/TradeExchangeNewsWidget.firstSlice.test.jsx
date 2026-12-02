@@ -1,6 +1,7 @@
 // UCT News, linked to the chart: a view seen before is shown AT ONCE from memory under its own symbol, marked as being
-// refreshed, and replaced by its own read; the chart's next rows are read ahead once the symbol rests (2026-12-02,
-// zero-network item 6). The pool, the day server and the chart's rows are faked; synthetic only.
+// refreshed, and replaced by its own read; a refresh that fails leaves it marked; and NOTHING is read for the chart's
+// next rows (review of #3726, F1: the day server's history walk is not cheap enough to read ahead). 2026-12-02,
+// zero-network item 6. The pool, the day server and the chart's rows are faked; synthetic only.
 import { useState } from 'react'
 import { act, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,11 +11,11 @@ const feed = vi.hoisted(() => {
   const fresh = () => ({ status: 'idle', items: [], epoch: 'e', lastSeq: 0, firstSeq: 0, coverage: null, provisional: true })
   let state = fresh()
   return {
-    archive: null, dayCalls: [], hold: false, waiting: [], listeners,
+    archive: null, dayCalls: [], hold: false, fail: false, waiting: [], listeners,
     get: () => state,
     set(next) { state = { ...state, ...next }; for (const fn of [...listeners]) fn(state) },
     release() { const w = this.waiting; this.waiting = []; this.hold = false; for (const go of w) go() },
-    reset() { this.archive = null; this.dayCalls = []; this.hold = false; this.waiting = []; listeners.clear(); state = fresh() },
+    reset() { this.archive = null; this.dayCalls = []; this.hold = false; this.fail = false; this.waiting = []; listeners.clear(); state = fresh() },
   }
 })
 vi.mock('../../../lib/tradeExchangeNewsStreamManager', async () => {
@@ -26,6 +27,7 @@ vi.mock('../../../lib/tradeExchangeNewsStreamManager', async () => {
     fetchDay: async (body) => {
       feed.dayCalls.push(body)
       if (feed.hold) await new Promise((go) => feed.waiting.push(go))
+      if (feed.fail) throw new Error('archive down')
       return fakeNewsDay(feed.archive || feed.get().items, body, {})
     },
     fetchDays: async () => fakeNewsDays(feed.archive || feed.get().items, {}),
@@ -54,7 +56,7 @@ vi.mock('../../../hooks/useRealtimePrices', () => ({
   default: () => ({ prices: {}, staleSymbols: new Set(), isLoading: false, isStreaming: true }),
 }))
 
-import TradeExchangeNewsWidget, { NEIGHBOR_SETTLE_MS, NEIGHBOR_SLICES } from './TradeExchangeNewsWidget'
+import TradeExchangeNewsWidget from './TradeExchangeNewsWidget'
 import { __resetFirstSliceForTests } from './tradeExchangeNewsFirstSlice'
 
 globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
@@ -130,34 +132,26 @@ describe('WS1 a view seen before', () => {
   })
 })
 
-describe('WS2 the chart rows after this one are read ahead', () => {
-  it('the two nearest, after the symbol rests; arriving on one shows it at once', async () => {
-    rows.next = { NVDA: ['AMD', 'TSLA', 'META'] }
-    expect(NEIGHBOR_SLICES).toBe(2)
+describe('WS2 a refresh that fails; and no read for the rows ahead', () => {
+  it('F4 the seen view stays on screen and stays marked when its refresh fails', async () => {
     const utils = mount()
     const { container } = utils
     await waitFor(() => expect(seqs(container)).toEqual([3, 2]))
-    expect(asked('AMD').length + asked('TSLA').length, 'asked before the symbol rested').toBe(0)
-    await waitFor(() => expect(asked('AMD').length + asked('TSLA').length).toBe(2))
-    await act(async () => { await rest(30) })
-    expect(asked('META').length).toBe(0)
-    feed.hold = true
     move(utils, 'AMD')
-    expect(seqs(container)).toEqual([4, 1])
-    expect(list(container).getAttribute('data-from-memory')).toBe('1')
+    await waitFor(() => expect(seqs(container)).toEqual([4, 1]))
+    feed.hold = true
+    move(utils, 'NVDA')
+    feed.fail = true
     await act(async () => { feed.release() })
+    await act(async () => { await rest(20) })
+    expect(seqs(container)).toEqual([3, 2])
+    expect(list(container).getAttribute('data-from-memory'), 'the mark was dropped').toBe('1')
   })
-  it('a symbol passed through inside the rest asks for nothing of its rows', async () => {
-    rows.next = { NVDA: ['AMD'], COIN: ['TSLA'] }
-    const utils = mount()
-    move(utils, 'COIN')
-    await waitFor(() => expect(asked('TSLA').length).toBe(1))
-    expect(asked('AMD').length).toBe(0)
-  })
-  it('not linked: nothing is read ahead (CONTROL: linked reads the same rows ahead)', async () => {
-    rows.next = { NVDA: ['AMD', 'TSLA'] }
-    mount({})
-    await act(async () => { await rest(NEIGHBOR_SETTLE_MS + 120) })
-    expect(feed.dayCalls.filter((b) => b.symbol).length).toBe(0)
+  it('F1 linked, with rows ahead on the chart list: only the shown symbol is ever asked of the day server', async () => {
+    rows.next = { NVDA: ['AMD', 'TSLA', 'META'] }
+    const { container } = mount()
+    await waitFor(() => expect(seqs(container)).toEqual([3, 2]))
+    await act(async () => { await rest(400) })
+    expect([...new Set(feed.dayCalls.map((b) => b.symbol))]).toEqual(['NVDA'])
   })
 })

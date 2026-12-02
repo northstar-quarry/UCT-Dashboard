@@ -43,9 +43,7 @@ import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import { menuThemeVars } from '../../../utils/dividerColor'
 import { playAlertSound, previewSound } from '../../../utils/alertSound'
 import { declareNeed, DELIVERY } from '../../../lib/panelContract'
-import { claimAnnouncement, fetchDay } from '../../../lib/tradeExchangeNewsStreamManager'
-import { scanNeighborsFor } from '../../../components/chart/neighborFrames'
-import { cancelFirstSlicePrefetch, prefetchFirstSlices } from './tradeExchangeNewsFirstSlice'
+import { claimAnnouncement } from '../../../lib/tradeExchangeNewsStreamManager'
 import { PICKER_MY_LISTS_URL, PREBUILT_DIRECTORY_URL, usePrebuiltMembership } from '../../watchlist/prebuiltDirectory'
 import UIcon from '../../../components/ui/UIcon'
 import Input from '../../../components/ui/Input'
@@ -58,10 +56,6 @@ import { TXN_SOUND_OPTIONS, txnClampLines, txnSettingsFor, txnWidgetStyleVars } 
 import { categoriesLabel, cleanCategories, cleanPresets, coverageNotice, dayLabel, dayRequest, feedHealth, groupRelated, searchNeedles,
   liveStatus, presetPatch, presetSnapshot, quoteSymbols, viewHealth, visibleItems } from './tradeExchangeNewsModel'
 import useTradeExchangeNewsDay from './useTradeExchangeNewsDay'
-
-/** Linked: how many of the chart's next rows have their first slice read ahead, and how long the symbol rests first. */
-export const NEIGHBOR_SLICES = 2
-export const NEIGHBOR_SETTLE_MS = 150
 import * as library from '../../../lib/tradeExchangeNewsLibrary'
 import { sendHeadlineToNotebook } from '../../../lib/tradeExchangeNewsNotebook'
 import styles from './TradeExchangeNewsWidget.module.css'
@@ -165,20 +159,6 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
   // Linked to chart with a symbol to link: All history by default (every archived day).
   const day = useTradeExchangeNewsDay({ feed, matches: shown, request: dayReq, enabled: feed.status !== 'unavailable',
     history: linked && !!linkedSym })
-  // ⭐ (2026-12-02, zero-network item 6) LINKED: THE CHART'S NEXT ROWS ARE READ AHEAD (tradeExchangeNewsFirstSlice): the
-  // first All-history slice of the two rows nearest the chart's symbol, with this widget's filters, once the symbol has
-  // rested NEIGHBOR_SETTLE_MS (a held arrow key asks for nothing). Capped per minute there; a move drops what was not
-  // sent. Each is kept under its own symbol's key, so arriving on that row shows its headlines at once.
-  useEffect(() => {
-    if (!linked || !linkedSym || feed.status === 'unavailable') { cancelFirstSlicePrefetch(); return undefined }
-    const t = setTimeout(() => {
-      let next = []
-      try { next = scanNeighborsFor(linkedSym).filter((s) => s && s !== linkedSym).slice(0, NEIGHBOR_SLICES) } catch { next = [] }
-      prefetchFirstSlices(next, { requestOf: (s) => dayRequest({ ...filterArgs, linkedSym: s }), epoch: feed.epoch, fetchDay })
-    }, NEIGHBOR_SETTLE_MS)
-    return () => { clearTimeout(t); cancelFirstSlicePrefetch() }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linked, linkedSym, query, watchSet, categories, settings.graphicPlaceholders, feed.epoch, feed.status])
   const viewLabel = day.allHistory ? `All history · ${linkedSym}` : dayLabel(day.dateKey, day.todayKey)
   const rows = day.rows
   // Grouping runs AFTER the filters, so a group only ever holds headlines the reader
@@ -724,7 +704,7 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
       )}
 
       <div ref={listRef} className={`${styles.list}${(day.loading || day.refreshing) && rows.length ? ' ' + styles.listBusy : ''}`} onScroll={onScroll}
-        aria-busy={day.loading || day.refreshing || day.loadingMore || undefined} data-from-memory={day.refreshing ? '1' : undefined}
+        aria-busy={day.loading || day.refreshing || day.loadingMore || undefined} data-from-memory={day.fromMemory ? '1' : undefined}
         aria-label={`Headlines, ${viewLabel}${day.at ? ` from ${day.at} ET` : ''}`}>
         {unavailable && (
           <div className={styles.empty}>{status.title}</div>

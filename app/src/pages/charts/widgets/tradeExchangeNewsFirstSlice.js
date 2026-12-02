@@ -6,27 +6,23 @@
 // ago. This module keeps the FIRST slice of each view (what the hook's first read answers), so:
 //
 //   - a view seen before is shown at once from memory, marked as being refreshed, and the read still goes out and
-//     replaces it (useTradeExchangeNewsDay);
-//   - the chart's next rows are read ahead (`prefetchFirstSlices`), a few at a time and under a per-minute cap.
+//     replaces it (useTradeExchangeNewsDay).
+//
+// ⛔ NO READ-AHEAD OF THE CHART'S NEXT ROWS (review of #3726, F1). `POST /day` with `history: true` walks the archive
+// day by day (one COUNT a day plus a filter) until 60 matches or its budget, and every build runs in two
+// server-wide slots for all members: a read for a row the member has not opened would queue ahead of members'
+// own reads. It comes back only with a server answer that is cheap per call (a per-symbol first-slice index, or a
+// response cached at the edge) and measured. This module asks the server for nothing.
 //
 // ⛔ ONE KEY PER VIEW, AND THE SYMBOL IS IN IT. A slice is stored and read only under `sliceKey` = the whole request
 // (its `symbol` included), the date or "all", the time jump and the feed's epoch. Nothing here can hand one symbol's
 // headlines to another symbol's view. Memory only: gone with the page; a new epoch (database recreated) never matches.
-import { DAY_LIMIT } from './tradeExchangeNewsModel'
-
 /** Views kept (least recently used out first). */
 export const FIRST_SLICE_KEEP = 32
 /** A kept slice older than this is not shown (the view loads as before). */
 export const FIRST_SLICE_MAX_AGE_MS = 10 * 60_000
-/** Read-ahead: requests in flight at once, and asks per rolling minute (per page: one member). */
-export const PREFETCH_ACTIVE_MAX = 2
-export const PREFETCH_PER_MINUTE = 24
 
 const _kept = new Map()            // key -> { view, at }
-let _queue = []                    // { key, body }
-let _active = 0
-const _inflight = new Set()
-let _asked = []                    // times of the read-ahead asks of the last minute
 let _now = () => Date.now()
 
 /** The key of one view's first slice. `request`: tradeExchangeNewsModel.dayRequest(...) (it names the symbol). */
@@ -59,54 +55,7 @@ export function getFirstSlice(key) {
   return e.view
 }
 
-function _pump(fetchDay) {
-  while (_active < PREFETCH_ACTIVE_MAX && _queue.length) {
-    const now = _now()
-    _asked = _asked.filter((t) => now - t < 60_000)
-    if (_asked.length >= PREFETCH_PER_MINUTE) { _queue = []; return }
-    const { key, body } = _queue.shift()
-    if (_inflight.has(key) || getFirstSlice(key)) continue
-    _asked.push(now)
-    _active += 1
-    _inflight.add(key)
-    let p
-    try { p = Promise.resolve(fetchDay(body)) } catch (e) { p = Promise.reject(e) }
-    p.then((r) => { if (r) putFirstSlice(key, viewOf(r)) }, () => {})
-      .finally(() => { _active -= 1; _inflight.delete(key); _pump(fetchDay) })
-  }
-}
-
-/**
- * Read ahead the first slice of the all-history view of each symbol in `syms` (the chart's next rows, nearest first),
- * with the widget's own filters. ⛔ A NEW CALL REPLACES THE QUEUE: the rows asked for before the chart moved and not
- * yet sent are dropped (a request already sent finishes and is kept under its own key).
- * @param {string[]} syms
- * @param {{requestOf: (sym: string) => object, epoch: any, fetchDay: (body: object) => Promise<object>}} o
- * @returns {string[]} the keys queued
- */
-export function prefetchFirstSlices(syms, { requestOf, epoch = null, fetchDay } = {}) {
-  _queue = []
-  if (typeof requestOf !== 'function' || typeof fetchDay !== 'function') return []
-  const keys = []
-  for (const s of Array.isArray(syms) ? syms : []) {
-    const sym = String(s || '').toUpperCase()
-    if (!sym) continue
-    let request = null
-    try { request = requestOf(sym) } catch { request = null }
-    if (!request || request.symbol !== sym) continue             // the request must name THIS symbol
-    const key = sliceKey(request, { allHistory: true, epoch })
-    if (keys.includes(key) || _inflight.has(key) || getFirstSlice(key)) continue
-    keys.push(key)
-    _queue.push({ key, body: { ...request, history: true, limit: DAY_LIMIT } })
-  }
-  _pump(fetchDay)
-  return keys
-}
-
-/** Drop the read-ahead not yet sent (the widget left linked mode, or unmounted). */
-export function cancelFirstSlicePrefetch() { _queue = [] }
-
 export function __resetFirstSliceForTests({ now = null } = {}) {
-  _kept.clear(); _queue = []; _active = 0; _inflight.clear(); _asked = []
+  _kept.clear()
   _now = now || (() => Date.now())
 }
