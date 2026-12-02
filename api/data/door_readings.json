@@ -1,5 +1,5 @@
 {
-  "_": "STATED READINGS (2026-12-02 capability sweep, theme C). Short words a member writes that have ONE common reading UCT builds and says, with the other reading offered in the reply: the door never asks which. Read by api/services/door_readings.py. A trader term with a FIRM definition (a house indicator, the checked library, a house detector) is in trader_terms.json instead; these are market conventions no firm artifact holds. `match` is a case-insensitive pattern for the member's words; `build` is what is built (formula words the model writes); `said` is the member's sentence for what it was read as; `offer` the other reading, offered in one sentence; `unless` words that name another reading (the request is then left to the model); `reads` the reads a change built to this reading draws; `holds` the calls a change built to this reading uses (a change without them was built from other words and is never said to be this reading). Two more kinds are DERIVED, never listed: a bare ratio of two tickers (\"mstr/ibit\") and a level UCT holds both as a CURRENT read and as a RECORDED daily line (`current` lists the member's words for each; the reads themselves come from formulaDataReads.json).",
+  "_": "STATED READINGS (2026-12-02 capability sweep, theme C). Short words a member writes that have ONE common reading UCT builds and says, with the other reading offered in the reply: the door never asks which. Read by api/services/door_readings.py. A trader term with a FIRM definition (a house indicator, the checked library, a house detector) is in trader_terms.json instead; these are market conventions no firm artifact holds. `match` is a case-insensitive pattern for the member's words; `build` is what is built (formula words the model writes); `said` is the member's sentence for what it was read as; `offer` the other reading, offered in one sentence; `unless` words that name another reading (the request is then left to the model); `reads` the reads a change built to this reading draws; `asks` the alternatives a QUESTION about it offers (with a question asking what the word means, the only questions refused: one that merely repeats the word is the model's); `holds` the calls a change built to this reading uses (a change without them was built from other words and is never said to be this reading). Two more kinds are DERIVED, never listed: a bare ratio of two tickers (\"mstr/ibit\") and a level UCT holds both as a CURRENT read and as a RECORDED daily line (`current` lists the member's words for each; the reads themselves come from formulaDataReads.json).",
   "contract": "uct.door-readings/1",
   "readings": [
     {
@@ -10,7 +10,8 @@
       "offer": "a range wider than each of the 7 bars BEFORE it (high - low > highest(high - low, 7)[1])",
       "holds": [
         "highest"
-      ]
+      ],
+      "asks": "\\bwidest\\b|\\bwider\\s+than\\b"
     },
     {
       "id": "highest_volume",
@@ -21,7 +22,8 @@
       "holds": [
         "highest",
         "cummax"
-      ]
+      ],
+      "asks": "\\b(?:252|63)\\b|\\bhow\\s+many\\s+bars\\b[^?]{0,40}\\b(?:year|quarter)\\b|\\bwhat\\s+(?:should|does|do|would)\\b[^?]{0,40}\\bmark\\b"
     },
     {
       "id": "double_bottom_undercut",
@@ -31,7 +33,8 @@
       "offer": "other pivot sizes, a deeper or shallower undercut, or a wider spacing between the lows",
       "holds": [
         "pivotlow"
-      ]
+      ],
+      "asks": "\\bpivot(?:\\s+lows?)?\\b|\\bswing\\s+lows?\\b|\\bbars?\\s+(?:on\\s+)?(?:each|either)\\s+side\\b|\\bhow\\s+(?:far|deep|much)\\b|\\bwithin\\s+how\\s+many\\b|\\bhow\\s+many\\s+bars\\b|\\bapart\\b|\\b\\d+(?:\\.\\d+)?\\s*%\\s+below\\b"
     },
     {
       "id": "mcclellan_summation",
@@ -42,7 +45,8 @@
       "offer": "the NYSE one (NYSE:MCS, the NYSI) or the Nasdaq one (NASDAQ:MCS, the NASI)",
       "reads": [
         "US:MCS"
-      ]
+      ],
+      "asks": "\\bnyse\\b|\\bnysi\\b|\\bnasdaq\\b|\\bnasi\\b|\\buniverse\\b|\\ball\\s+(?:us[\\s-]+)?listed\\b|\\bwhich\\s+(?:mcclellan|summation|index|one|market|exchange)\\b"
     }
   ],
   "current": [

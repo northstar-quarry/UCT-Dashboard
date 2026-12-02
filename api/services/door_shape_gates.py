@@ -152,7 +152,9 @@ def higher_tf_only(tree: Any, chart_minutes: int) -> Optional[str]:
 
 def check_bars_of_a_higher_timeframe(envelope: Mapping[str, Any], chart: Any) -> None:
     """⭐⭐ (T071) RISING OR FALLING OVER A WEEKLY READ COUNTS WEEKS, NOT THE CHART'S DAYS. ``rising(tf(x, W), 2)`` on a
-    daily chart asks the weekly value to rise on two daily bars in a row; it holds still all week, so it never does."""
+    daily chart asks the weekly value to rise on two daily bars in a row; it holds still all week, so it never does.
+    Over ONE bar (``rising(tf(x, W), 1)``) it fires on the first daily bar after a higher weekly close, which is a real
+    signal, and passes."""
     if envelope.get("disposition") not in (None, "change"):
         return
     minutes = _chart_minutes(chart)
@@ -168,6 +170,8 @@ def check_bars_of_a_higher_timeframe(envelope: Mapping[str, Any], chart: Any) ->
             if code is None:
                 continue
             n = args[1].get("value") if len(args) > 1 and isinstance(args[1], Mapping) else 1
+            if not isinstance(n, (int, float)) or n < 2:
+                continue        # rising(tf(x, W), 1) fires on the first chart bar after a higher weekly close: legitimate
             raise dc._Refused(
                 HIGHER_TF_BARS_GATE,
                 f"{where}: {node['name']}(..., {n}) is taken over the chart's own {chart.get('tf')} bars of a value read "
@@ -184,10 +188,16 @@ def _reads_own(tree: Any) -> bool:
                for n in dc._walk(tree))
 
 
+#: A subtraction under these is TESTED, never drawn ("cum(own) - 1 >= 2" is true or false, never -1): not held.
+_TESTS = (">", ">=", "<", "<=", "==", "!=", "&&", "||", "!", "and", "or", "not")
+_TESTS_CALLS = ("crossOver", "crossUnder", "crossover", "crossunder", "cross")
+
+
 def check_own_count_floor(envelope: Mapping[str, Any]) -> None:
     """⭐⭐ (T235) ``cum(<the member's own entries>) - 1`` ("the adds since my first buy") draws -1 on every bar before the
     first entry, while the reply says it stays at 0. A count of the member's own events less a positive number is
-    floored at zero (``max(..., 0)``) or blank before the first event (a ``?:`` over it), or refused for that repair."""
+    floored at zero (``max(..., 0)``) or blank before the first event (a ``?:`` over it), or refused for that repair.
+    Only a DRAWN subtraction is held: one inside a comparison (``cum(own) - 1 >= 2``) is tested, never drawn."""
     if envelope.get("disposition") not in (None, "change"):
         return
     dc = _dc()
@@ -207,7 +217,8 @@ def check_own_count_floor(envelope: Mapping[str, Any]) -> None:
                     "recorded event (the running count is 0 there), so the line sits below zero. Floor it: "
                     f"max({_formula(n)}, 0), or leave it blank until the first event "
                     f"({_formula(left)} >= 1 ? {_formula(n)} : 0/0), and say which in `reply`.")
-        held = guarded or (n.get("type") == "call" and n.get("name") == "max") or (n.get("type") == "op" and n.get("name") == "?:")
+        held = (guarded or (n.get("type") == "call" and n.get("name") in ("max",) + _TESTS_CALLS)
+                or (n.get("type") == "op" and n.get("name") in ("?:",) + _TESTS))
         for a in args:
             go(a, held, where)
 
@@ -250,8 +261,12 @@ def check_read_names(envelope: Mapping[str, Any]) -> None:
         for read, row in MISNAMED_READS.items():
             if read not in reads:
                 continue
-            said = [op.get("name")] + [w for o in outputs if isinstance(o, Mapping) for w in (o.get("label"), o.get("key"))
-                                       if o.get("tree") is not None and read in _dc_reads(o.get("tree"))]
+            drawn = [o for o in outputs if isinstance(o, Mapping) and o.get("tree") is not None]
+            own = [o for o in drawn if read in _dc_reads(o.get("tree"))]
+            # the indicator's name is this read's only when EVERY output is it ("DXY Comparison" with a DXY output and
+            # a broad-dollar output names the DXY one, rightly)
+            said = ([op.get("name")] if own and len(own) == len(drawn) else []) + [
+                w for o in own for w in (o.get("label"), o.get("key"))]
             wrong = next((w for w in said if _named(w, row)), None)
             if wrong is not None:
                 raise dc._Refused(

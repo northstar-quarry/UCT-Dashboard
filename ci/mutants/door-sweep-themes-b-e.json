@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "The Create Indicator door after the 2026-12-02 capability sweep, themes B to E: a VIX9D / VIX3M ratio named for its indices is not 'VIX' (T139); a word with one stated reading is built, never asked (T143/T179/T180/T099/T049/T111/T189); one bar is never asked for two things that cannot both hold (T129); rising over a weekly read counts weeks (T071); a count of the member's entries never draws below zero (T235); FRED's broad dollar index is never titled DXY (T273); vwap() on daily bars is said to be at most the typical price (T128); a quarter's revenue is held (T211); the morning star's body sizes (T094); a rating is not the A/D line, and a proprietary name's script says it is an approximation (T050/T011). Rail: tests/test_door_sweep_themes_b_e.py.",
+  "about": "The Create Indicator door after the 2026-12-02 capability sweep, themes B to E: a VIX9D / VIX3M ratio named for its indices is not 'VIX' (T139); a word with one stated reading is built, never asked (T143/T179/T180/T099/T049/T111/T189); one bar is never asked for two things that cannot both hold (T129); rising over a weekly read counts weeks (T071); a count of the member's entries never draws below zero (T235); FRED's broad dollar index is never titled DXY (T273); vwap() on daily bars is said to be at most the typical price (T128); a quarter's revenue is held (T211); the morning star's body sizes (T094); a rating is not the A/D line, and a proprietary name's script says it is an approximation (T050/T011). After review: only a question offering the reading's alternatives is refused, a spread is not a ratio, rising over one weekly bar passes, a tested count passes, each output is named on its own, the morning star's gap is graded not required, a maximum of 50 bars is not JMA's phase, and the Cyber Cycle's blank bars are stated. Rail: tests/test_door_sweep_themes_b_e.py.",
   "mutants": [
     {
       "id": "BE1",
@@ -60,8 +60,8 @@
       "id": "BE7",
       "mutant": "a floored count is refused (over-refusal)",
       "file": "api/services/door_shape_gates.py",
-      "from": "        held = guarded or (n.get(\"type\") == \"call\" and n.get(\"name\") == \"max\") or (n.get(\"type\") == \"op\" and n.get(\"name\") == \"?:\")",
-      "to": "        held = guarded or (n.get(\"type\") == \"call\" and n.get(\"name\") == \"min\") or (n.get(\"type\") == \"op\" and n.get(\"name\") == \"?:\")",
+      "from": "        held = (guarded or (n.get(\"type\") == \"call\" and n.get(\"name\") in (\"max\",) + _TESTS_CALLS)",
+      "to": "        held = (guarded or (n.get(\"type\") == \"call\" and n.get(\"name\") in (\"min\",) + _TESTS_CALLS)",
       "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
       "expectRed": "floored"
     },
@@ -123,10 +123,118 @@
       "id": "BE14",
       "mutant": "any question in a request with a current level is refused (over-refusal)",
       "file": "api/services/door_readings.py",
-      "from": "    return not r[\"id\"].startswith(\"current:\") or bool(_WHICH_READ.search(said))",
+      "from": "        return bool(_CURRENT_WORD.search(said) and _RECORDED_WORD.search(said)) or bool(_WHICH_READ.search(said))",
+      "to": "        return True",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "max-pain-which-colour"
+    },
+    {
+      "id": "BE23",
+      "mutant": "a question that only repeats the word is refused again (review HIGH)",
+      "file": "api/services/door_readings.py",
+      "from": "    return named and offers_alternatives(r, said)",
+      "to": "    return named",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "ratio-pane"
+    },
+    {
+      "id": "BE24",
+      "mutant": "any question naming a listed word counts as asking what it means (review HIGH)",
+      "file": "api/services/door_readings.py",
+      "from": "    return bool(_DEFINE.search(said)) or bool(r.get(\"asks\") and re.search(r[\"asks\"], said, re.I))",
       "to": "    return True",
       "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
-      "expectRed": "max pain lvl"
+      "expectRed": "wr7-nr7"
+    },
+    {
+      "id": "BE25",
+      "mutant": "any question naming both tickers asks which way round (review HIGH)",
+      "file": "api/services/door_readings.py",
+      "from": "        return bool(_RATIO_WAY.search(said)) or _both_ways(a, b, said)",
+      "to": "        return True",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "ratio-log"
+    },
+    {
+      "id": "BE26",
+      "mutant": "a question offering both directions of a ratio passes",
+      "file": "api/services/door_readings.py",
+      "from": "    return way(a, b) and way(b, a)",
+      "to": "    return False",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "ratio-both-ways"
+    },
+    {
+      "id": "BE27",
+      "mutant": "a spread is read as a ratio again (review MED)",
+      "file": "api/services/door_readings.py",
+      "from": "                    r\"(?:\\s+(?:ratio|ratio\\s+line|line|chart|rs|relative\\s+strength))?\\s*[.!?]*\\s*$\")",
+      "to": "                    r\"(?:\\s+(?:ratio|ratio\\s+line|line|chart|spread|rs|relative\\s+strength))?\\s*[.!?]*\\s*$\")",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "spread"
+    },
+    {
+      "id": "BE28",
+      "mutant": "rising over ONE weekly bar on daily bars is refused (review MED)",
+      "file": "api/services/door_shape_gates.py",
+      "from": "            if not isinstance(n, (int, float)) or n < 2:",
+      "to": "            if not isinstance(n, (int, float)):",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "rising-1w"
+    },
+    {
+      "id": "BE29",
+      "mutant": "a count less one inside a comparison is refused (review LOW-MED)",
+      "file": "api/services/door_shape_gates.py",
+      "from": "                or (n.get(\"type\") == \"op\" and n.get(\"name\") in (\"?:\",) + _TESTS))",
+      "to": "                or (n.get(\"type\") == \"op\" and n.get(\"name\") in (\"?:\",)))",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "compared"
+    },
+    {
+      "id": "BE30",
+      "mutant": "the indicator's name is judged against every output again (review LOW)",
+      "file": "api/services/door_shape_gates.py",
+      "from": "            said = ([op.get(\"name\")] if own and len(own) == len(drawn) else []) + [",
+      "to": "            said = ([op.get(\"name\")] if own else []) + [",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "comparison_named_for_dxy"
+    },
+    {
+      "id": "BE31",
+      "mutant": "the morning star requires the star's gap again (review LOW)",
+      "file": "api/services/trader_terms.py",
+      "from": "        _op(\">\", _s(\"close\"), _s(\"open\")),",
+      "to": "        _op(\"<\", _call(\"max\", back(1, \"open\"), back(1, \"close\")), back(2, \"close\")), _op(\">\", _s(\"close\"), _s(\"open\")),",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "without_a_gap"
+    },
+    {
+      "id": "BE32",
+      "mutant": "a maximum of 50 that is not the phase is called wrong again (review LOW)",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        \"wrong\": (r\"\\b50\\s+(?:is|being|as)\\s+(?:the\\s+|its\\s+)?max\\w*|\\bmax\\w*\\s+phase\\s+(?:is|of)\\s+(?:\\+\\s*)?50\\b|\\bphase\\b[^.]{0,25}\\bmax\\w*\\s+(?:is|of)\\s+(?:\\+\\s*)?50\\b(?!\\s*(?:bars?|periods?|days?|sessions?|candles?))|\"",
+      "to": "        \"wrong\": (r\"\\b50\\s+(?:is|being|as)\\s+(?:the\\s+|its\\s+)?max\\w*|\\bmax\\w*\\s+(?:phase\\s+)?(?:is|of)\\s+(?:\\+\\s*)?50\\b|\\bphase\\b[^.]{0,25}\\bmax\\w*\\s+(?:is|of)\\s+(?:\\+\\s*)?50\\b(?!\\s*(?:bars?|periods?|days?|sessions?|candles?))|\"",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "max-50-bars"
+    },
+    {
+      "id": "BE33",
+      "mutant": "a maximum of 50 BARS after the phase is called wrong again (review LOW)",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        \"wrong\": (r\"\\b50\\s+(?:is|being|as)\\s+(?:the\\s+|its\\s+)?max\\w*|\\bmax\\w*\\s+phase\\s+(?:is|of)\\s+(?:\\+\\s*)?50\\b|\\bphase\\b[^.]{0,25}\\bmax\\w*\\s+(?:is|of)\\s+(?:\\+\\s*)?50\\b(?!\\s*(?:bars?|periods?|days?|sessions?|candles?))|\"",
+      "to": "        \"wrong\": (r\"\\b50\\s+(?:is|being|as)\\s+(?:the\\s+|its\\s+)?max\\w*|\\bmax\\w*\\s+phase\\s+(?:is|of)\\s+(?:\\+\\s*)?50\\b|\\bphase\\b[^.]{0,25}\\bmax\\w*\\s+(?:is|of)\\s+(?:\\+\\s*)?50\\b|\"",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "phase-then-max-bars"
+    },
+    {
+      "id": "BE34",
+      "mutant": "the Cyber Cycle's note misstates its blank bars (review LOW)",
+      "file": "api/data/named_indicators.json",
+      "from": "     \"note\": \"Alpha is fixed at the published 0.07, so the coefficients are plain numbers: (1 - 0.035)^2 = 0.931225, 2 x 0.93 = 1.86 and 0.93^2 = 0.8649. It is written as accum2, two linked running values (this bar's cycle and the last one), each a plain-number mix of the two, so where they started provably stops mattering: they are restarted from zero 400 bars back on every bar, where Ehlers starts from his first-seven-bars rule. A chart's first 404 bars have no value (the 400-bar restart and the bars its first step reads back; the trigger's first 405), where Ehlers' rule draws from the start: a chart with a short history (a recent listing) shows little or none of it. After them the restarted cycle and Ehlers' carried from the first bar agree to about a billionth of the cycle's size (held by the value check). Another alpha is not offered by this name.\"",
+      "to": "     \"note\": \"Alpha is fixed at the published 0.07, so the coefficients are plain numbers: (1 - 0.035)^2 = 0.931225, 2 x 0.93 = 1.86 and 0.93^2 = 0.8649. It is written as accum2, two linked running values (this bar's cycle and the last one), each a plain-number mix of the two, so where they started provably stops mattering: they are restarted from zero 400 bars back on every bar, where Ehlers starts from his first-seven-bars rule. A chart's first 400 bars have no value (the 400-bar restart and the bars its first step reads back; the trigger's first 405), where Ehlers' rule draws from the start: a chart with a short history (a recent listing) shows little or none of it. After them the restarted cycle and Ehlers' carried from the first bar agree to about a billionth of the cycle's size (held by the value check). Another alpha is not offered by this name.\"",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "blank_bars"
     },
     {
       "id": "BE15",

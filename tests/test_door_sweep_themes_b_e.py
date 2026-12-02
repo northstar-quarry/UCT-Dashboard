@@ -15,6 +15,8 @@ of ``test_p2_truth_server``); every tree and sentence below is the one the sweep
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from api.services import ast_interpret
@@ -261,6 +263,61 @@ def test_CONTROL_a_question_about_something_else_in_the_request_is_the_models_to
     assert refused_by(door_readings.check_questions, question, words) is None
 
 
+# ⭐⭐ (review of #3712, HIGH) A QUESTION THAT REPEATS THE WORD BUT ASKS ABOUT SOMETHING ELSE IS THE MODEL'S. The reviewer's
+# probes, word for word: each names the word with a stated reading, and none offers that reading's alternatives.
+REPEATS_THE_WORD = [
+    ("mstr/ibit", clarify("Should the MSTR/IBIT ratio go in its own pane or on the price chart?", ["Own pane", "Overlay"],
+                          "Quick question first.")),
+    ("mstr/ibit", clarify("Do you want MSTR/IBIT on a log scale?", [], "Quick question first.")),
+    ("wr7 bars and nr7 bars together", clarify("Should WR7 and NR7 be separate markers or one combined signal?",
+                                               ["Separate", "Combined"], "Quick question first.")),
+    ("mark HVE bars, and also alert me", clarify("For the HVE marker, do you want a push alert or an email alert?",
+                                                 ["Push", "Email"], "Quick question first.")),
+    ("double bottom with an undercut on the weekly",
+     clarify("This is a daily chart. Build the double bottom with undercut on daily bars, or read weekly bars?",
+             ["Daily", "Weekly"], "Quick question first.")),
+    ("mcclellan summation index crossing zero with arrows",
+     clarify("Should the McClellan Summation arrows mark crosses up only, or both directions?", ["Up", "Both"],
+             "Quick question first.")),
+    ("max pain level vs close, color green above",
+     clarify("Which color when the close is below max pain?", ["Red", "Gray"], "Quick question first.")),
+]
+
+
+@pytest.mark.parametrize("words,question", REPEATS_THE_WORD, ids=[
+    "ratio-pane", "ratio-log", "wr7-nr7", "hve-alert", "double-bottom-weekly", "mcclellan-arrows", "max-pain-which-colour"])
+def test_THE_FIX_a_question_that_repeats_the_word_but_offers_no_alternative_is_the_models(words, question):
+    assert door_readings.readings(words), words                       # the word IS read: the gate is in play
+    assert refused_by(door_readings.check_questions, question, words) is None
+
+
+@pytest.mark.parametrize("words,question", [
+    ("max pain level", clarify("Do you want today's max pain or the recorded history?", ["Current", "Recorded"],
+                               "Quick question first.")),
+    ("mstr/ibit", clarify("Should the line be MSTR / IBIT or IBIT / MSTR?", ["MSTR / IBIT", "IBIT / MSTR"], "Which?")),
+    ("wr7 bars", clarify("Should a WR7 bar be the widest of the last 7, or wider than each of the 7 before it?",
+                         ["Widest of 7", "Wider than the prior 7"], "Which?")),
+    ("HVE markers", clarify("What does HVE mean to you?", [], "I don't know that term.")),
+    ("undercut double bottom", clarify("How far below the first low may the second low dip?", ["1%", "3%"],
+                                         "A double bottom with an undercut needs its depth.")),
+    ("mcclellan summation", clarify("Should it be the NYSE one or the Nasdaq one?", ["NYSE", "Nasdaq"],
+                                                  "UCT has a McClellan Summation Index for each.")),
+], ids=["current-or-recorded", "ratio-both-ways", "wr7-readings", "hve-define", "undercut-depth", "mcclellan-universe"])
+def test_THE_RULE_a_question_that_offers_the_readings_alternatives_is_still_refused(words, question):
+    got = refused_by(door_readings.check_questions, question, words)
+    assert got is not None and got.gate == door_readings.GATE
+
+
+def test_THE_FIX_a_spread_is_not_read_as_a_ratio():
+    """(review of #3712, MED) "SPY/QQQ spread" may be a difference: the door does not read it as a ratio, so asking
+    "minus or divided by?" is the model's."""
+    assert door_readings.readings("SPY/QQQ spread") == []
+    q = clarify("By spread, do you mean SPY minus QQQ or SPY divided by QQQ?", ["SPY - QQQ", "SPY / QQQ"], "Which?")
+    assert refused_by(door_readings.check_questions, q, "SPY/QQQ spread") is None
+    for ratio in ("SPY/QQQ ratio", "spy/qqq", "GLD/SLV ratio line", "nvda/amd rs"):
+        assert [r["id"] for r in door_readings.readings(ratio)] == ["ratio"], ratio
+
+
 def test_CONTROL_a_build_is_never_refused_by_the_reading_gate():
     built = patch(create([{"key": "r", "label": "MSTR / IBIT", "tree": op("/", sym("MSTR"), sym("IBIT"))}], "pane"))
     assert refused_by(door_readings.check_questions, built, "mstr/ibit") is None
@@ -358,6 +415,19 @@ def test_CONTROL_and_PROBE_rising_over_bars_that_move_passes(tree, chart):
     assert refused_by(shapes.check_bars_of_a_higher_timeframe, env, chart) is None
 
 
+@pytest.mark.parametrize("tree", [call("rising", tf("W", S("close")), N(1)), call("falling", tf("W", HIST), N(1)),
+                                  call("rising", tf("M", S("close")), N(1))], ids=["rising-1w", "falling-1w", "rising-1m"])
+def test_THE_FIX_rising_over_ONE_higher_timeframe_bar_is_a_real_signal_and_passes(tree):
+    """(review of #3712, MED) rising(tf(close, W), 1) on a daily chart fires on the first daily bar after a higher weekly
+    close: a real signal. Only a count of 2 or more chart bars over a still value is refused."""
+    env = patch(create([{"key": "r", "label": "R", "tree": tree}], placement="pane"))
+    assert refused_by(shapes.check_bars_of_a_higher_timeframe, env, DAILY) is None
+    two = json.loads(json.dumps(tree))
+    two["args"][1] = N(2)
+    assert refused_by(shapes.check_bars_of_a_higher_timeframe,
+                      patch(create([{"key": "r", "label": "R", "tree": two}], placement="pane")), DAILY) is not None
+
+
 # ═══ D. T235: a count of the member's own entries less one ══════════════════════════════════════════════════════════
 
 ENTRIES = call("cum", sym("MY:OWN_ENTRIES"))
@@ -380,6 +450,21 @@ def test_THE_FINDING_T235_the_count_less_one_draws_below_zero_and_is_refused_wit
 ], ids=["floored", "blank-before", "plain-count", "not-own", "plus"])
 def test_CONTROL_and_PROBE_counts_that_never_go_below_zero_pass(tree):
     assert refused_by(shapes.check_own_count_floor, patch(create([{"key": "a", "label": "A", "tree": tree}], "pane"))) is None
+
+
+@pytest.mark.parametrize("tree", [
+    op(">=", op("-", ENTRIES, N(1)), N(2)),                               # the reviewer's probe: cum(own) - 1 >= 2
+    AND(op(">", op("-", ENTRIES, N(1)), N(0)), op(">", S("close"), S("open"))),
+    call("crossOver", op("-", ENTRIES, N(1)), N(0)),
+], ids=["compared", "inside-and", "crossed"])
+def test_THE_FIX_a_count_less_one_that_is_TESTED_not_drawn_passes(tree):
+    """(review of #3712, LOW-MED) The subtraction inside a comparison is true or false, never drawn as -1."""
+    assert refused_by(shapes.check_own_count_floor, patch(create([{"key": "a", "label": "A", "tree": tree}]))) is None
+    # the drawn one beside it is still held
+    drawn = patch(create([{"key": "a", "label": "A", "tree": tree}, {"key": "b", "label": "B", "tree": op("-", ENTRIES, N(1))}]))
+    assert refused_by(shapes.check_own_count_floor, drawn) is not None
+    scaled = patch(create([{"key": "a", "label": "A", "tree": op("*", op("-", ENTRIES, N(1)), N(2))}]))
+    assert refused_by(shapes.check_own_count_floor, scaled) is not None
 
 
 # ═══ E. T273: FRED's broad dollar index is not ICE's DXY ═════════════════════════════════════════════════════════════
@@ -412,6 +497,19 @@ def test_CONTROL_and_PROBE_the_read_by_its_own_name_passes(name, label, key):
 def test_CONTROL_another_read_called_the_dollar_index_is_not_this_gate():
     uup = patch(create([{"key": "dxy", "label": "US Dollar Index", "tree": sym("UUP")}], placement="pane"))
     assert refused_by(shapes.check_read_names, uup) is None
+
+
+def test_THE_FIX_a_comparison_named_for_dxy_with_a_dxy_output_is_not_refused():
+    """(review of #3712, LOW) "DXY Comparison" with a DXY output and a broad-dollar output names the DXY one, rightly:
+    each output's own label and key are checked, the indicator's name only when every output is the broad index."""
+    e = patch(create([{"key": "dxy", "label": "DXY", "tree": sym("TVC:DXY")},
+                      {"key": "b", "label": "Broad dollar", "tree": BROAD}], placement="pane", name="DXY Comparison"))
+    assert refused_by(shapes.check_read_names, e) is None
+    # the broad output still may not carry DXY's name, and a single-read indicator is still judged by its name
+    bad = patch(create([{"key": "dxy", "label": "DXY", "tree": sym("TVC:DXY")},
+                        {"key": "dxy2", "label": "DXY (FRED)", "tree": BROAD}], placement="pane", name="DXY Comparison"))
+    assert refused_by(shapes.check_read_names, bad) is not None
+    assert refused_by(shapes.check_read_names, t273("US Dollar Index", "Broad dollar", key="broad")) is not None
 
 
 def test_THE_NOTE_T273_the_door_says_which_index_it_is():
@@ -483,6 +581,23 @@ def test_THE_FINDING_T094_mornin_star_is_the_house_detectors_with_its_thresholds
     assert fires(tree, big_star)[-1] is False and fires(tree, short_first)[-1] is False
 
 
+def test_THE_FIX_the_morning_star_without_a_gap_fires_as_the_house_detector_finds_it():
+    """(review of #3712, LOW) The house detector GRADES the star's gap below the first body and never requires it, so the
+    marker does not either: on each set of bars the tree fires exactly when the detector's own extraction finds one."""
+    from api.services.pattern_engine.detectors.candlestick import morning_star as det
+    tree = trader_terms.firm_tree(trader_terms.term("morning_star"))
+    no_gap = [bar(12, 12.1, 9.9, 10), bar(10.1, 10.4, 9.8, 10.2), bar(10.0, 11.6, 9.9, 11.5)]   # star body above 10
+    sets = {"no-gap": no_gap,
+            "star": [bar(12, 12.1, 9.9, 10), bar(9.6, 9.8, 9.3, 9.5), bar(9.6, 11.6, 9.5, 11.5)],
+            "big-star": [bar(12, 12.1, 9.9, 10), bar(9.9, 9.95, 8.0, 8.2), bar(8.3, 11.6, 8.2, 11.5)],
+            "short-first": [bar(10.3, 12, 9.9, 10), bar(9.55, 9.8, 9.3, 9.5), bar(9.6, 11.6, 9.5, 11.5)]}
+    for name, bars in sets.items():
+        assert fires(tree, bars)[-1] is (det._try_extract(bars, 2) is not None), name
+    assert det._try_extract(no_gap, 2)["gap_pct"] < 0 and fires(tree, no_gap)[-1] is True
+    t = trader_terms.term("morning_star")
+    assert "below the first bar's close" not in t["definition"] and "gap" in t["not_built"]
+
+
 def test_CONTROL_morning_star_is_not_a_morningstar_rating_or_an_evening_star():
     assert trader_terms.found("morningstar rating") == [] and trader_terms.found("evening star") == []
 
@@ -497,6 +612,20 @@ def test_THE_FINDING_T028_the_cyber_cycle_is_a_checked_entry_with_the_published_
         assert k in text
     got = dc.understand_turn("ehlers cyber cycle alpha .07", DAILY)
     assert [x["id"] for x in got["named"]] == ["ehlers_cyber_cycle"]
+
+
+def test_THE_NOTE_T028_the_cyber_cycles_blank_bars_are_the_ones_its_note_states():
+    """(review of #3712, LOW) The restart is a literal 400 bars (accum2 takes no shorter start-up rule), so a short
+    history draws nothing: the entry's note says how many bars are blank, measured here on the engine's own output."""
+    e = ni.entry("ehlers_cyber_cycle")
+    bars = [bar(100 + i % 7, 101 + i % 7, 99 + i % 5, 100 + i % 3) for i in range(620)]
+    first = {}
+    for o in e["outputs"]:
+        got = ast_interpret.interpret(o["tree"], bars)
+        first[o["key"]] = next(i for i, x in enumerate(got) if x is not None and x == x)
+    assert first == {"cycle": 404, "trigger": 405}
+    note = e["evidence"]["published"]["note"]
+    assert "first 404 bars have no value" in note and "trigger's first 405" in note and "short history" in note
 
 
 # ═══ E. T050: a publisher's rating is not the A/D line ═══════════════════════════════════════════════════════════════
@@ -551,6 +680,26 @@ def test_THE_FINDING_T050_ibds_rating_on_the_script_lane_says_it_is_not_ibds():
 ])
 def test_CONTROL_and_PROBE_a_declared_approximation_or_a_public_name_passes(words, reply):
     assert sjs.proprietary_problem(words, reply) is None
+
+
+@pytest.mark.parametrize("reply", [
+    "UCT's approximation of JMA. Phase 50, length 7; the lookback is a maximum of 50 bars.",
+    "UCT's approximation of JMA: phase set to 50, with a maximum of 50 bars of warm-up.",
+    "UCT's approximation of JMA. Its length has a maximum of 50 here.",
+], ids=["max-50-bars", "phase-then-max-bars", "length-max"])
+def test_THE_FIX_a_maximum_of_50_that_is_not_the_phase_is_not_called_wrong(reply):
+    """(review of #3712, LOW) "a maximum of 50 bars" is not JMA's phase: only a phase whose maximum is 50 is wrong."""
+    assert sjs.proprietary_problem("jurik moving average JMA length 7 phase 50", reply) is None
+
+
+@pytest.mark.parametrize("reply", [
+    "UCT's approximation of JMA. The maximum phase is 50.",
+    "UCT's approximation of JMA. Its phase has a maximum of 50.",
+    "UCT's approximation of JMA. Phase 50 is the maximum forward shift.",
+], ids=["maximum-phase", "phase-maximum-of", "the-sweeps"])
+def test_THE_RULE_a_phase_whose_maximum_is_50_is_still_corrected(reply):
+    got = sjs.proprietary_problem("jurik moving average JMA length 7 phase 50", reply)
+    assert got and "phase / 100 + 1.5" in got
 
 
 # ═══ the gates say what happened ═════════════════════════════════════════════════════════════════════════════════════

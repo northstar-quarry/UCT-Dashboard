@@ -240,7 +240,7 @@ _NOT_THE_ORIGINAL = r"\bnot\s+(?:the\s+|an?\s+)?(?:{owners})(?:['’]s?)?(?!\w)"
 #: approximations phase runs -100..100 and the phase ratio is phase / 100 + 1.5, from 0.5 to 2.5.)
 PROPRIETARY_FACTS: Dict[str, Dict[str, str]] = {
     "jurik_moving_average": {
-        "wrong": (r"\b50\s+(?:is|being|as)\s+(?:the\s+|its\s+)?max\w*|\bmax\w*\s+(?:phase\s+)?(?:is|of)\s+(?:\+\s*)?50\b|"
+        "wrong": (r"\b50\s+(?:is|being|as)\s+(?:the\s+|its\s+)?max\w*|\bmax\w*\s+phase\s+(?:is|of)\s+(?:\+\s*)?50\b|\bphase\b[^.]{0,25}\bmax\w*\s+(?:is|of)\s+(?:\+\s*)?50\b(?!\s*(?:bars?|periods?|days?|sessions?|candles?))|"
                   r"\bphase\b[^.]{0,30}\b(?:up\s+to|at\s+most|capped\s+at|tops\s+out\s+at)\s+(?:\+\s*)?50\b"),
         "right": ("In the published approximations of JMA, phase runs from -100 to 100 and the phase ratio is "
                   "phase / 100 + 1.5 (0.5 to 2.5), so 50 is not its maximum: 100 is."),

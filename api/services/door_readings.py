@@ -9,7 +9,8 @@ reading SAID and the other OFFERED in the reply, so the member gets a chart and 
 the other one.
 
 THE READINGS ARE DATA (``api/data/door_readings.json``) plus two DERIVED kinds:
-  * a bare ratio of two tickers ("mstr/ibit", "SPY/QQQ ratio"): the first's close over the second's, each read by name,
+  * a bare ratio of two tickers ("mstr/ibit", "SPY/QQQ ratio"; never a "spread", which may be a difference): the
+    first's close over the second's, each read by name,
     both tickers read by the door's own ticker reader (``conversation_preflight.named_tickers``), never a vocabulary
     word ("h/l", "close/open");
   * a level UCT holds BOTH as a CURRENT read and as a RECORDED daily line (``formulaDataReads.json``: a read marked
@@ -41,12 +42,24 @@ READING_RULE = (
 
 #: "mstr/ibit", "$SPY / $QQQ ratio": the WHOLE request is two tickers divided, with at most a noun for it.
 _RATIO = re.compile(r"^\s*\$?([A-Za-z][A-Za-z.]{0,5})\s*/\s*\$?([A-Za-z][A-Za-z.]{0,5})"
-                    r"(?:\s+(?:ratio|ratio\s+line|line|chart|spread|rs|relative\s+strength))?\s*[.!?]*\s*$")
+                    r"(?:\s+(?:ratio|ratio\s+line|line|chart|rs|relative\s+strength))?\s*[.!?]*\s*$")
 #: A request that asks for a level's PAST is the recorded line's, never the current level's.
 _HISTORY_ASKED = re.compile(r"\b(?:record(?:ed|s)?|history|historical|past|over\s+time|each\s+(?:day|session)|"
                             r"every\s+(?:day|session)|day[\s-]+by[\s-]+day|daily\s+line|as\s+a\s+line)\b", re.I)
-#: A question about a current level that is about WHICH read (current or recorded), not about something else.
-_WHICH_READ = re.compile(r"\b(?:current|today['’]?s?|record(?:ed)?|history|historical|day[\s-]+by[\s-]+day|which)\b", re.I)
+#: ⭐⭐ (review of #3712) A QUESTION IS REFUSED ONLY WHEN IT OFFERS THE READING'S ALTERNATIVES, never because it repeats
+#: the word ("Do you want MSTR/IBIT on a log scale?", "Which colour when the close is below max pain?" are the model's).
+#: A current level: the question names BOTH the current level and the recorded line, or asks which read.
+_CURRENT_WORD = re.compile(r"\b(?:current|today['’]?s?|live|latest)\b", re.I)
+_RECORDED_WORD = re.compile(r"\b(?:record(?:ed|s)?|history|historical|day[\s-]+by[\s-]+day|each\s+(?:day|session)|"
+                            r"every\s+(?:day|session)|past\s+(?:days|sessions))\b", re.I)
+_WHICH_READ = re.compile(r"\bwhich\s+reads?\b|\breads\b[^?]{0,60}\bwhich\b", re.I)
+#: A bare ratio: the question asks which way round it is read.
+_RATIO_WAY = re.compile(r"\bwhich\s+way\b|\bway\s+round\b|\bother\s+way\b|\b(?:this|the)\s+chart['’]s\s+close\b|"
+                        r"\bchart\s+symbol['’]?s?\s+close\b|\bnumerator\b|\bdenominator\b|\binvert(?:ed)?\b", re.I)
+#: A listed reading: the question asks what the word MEANS (each row's own `asks` adds its alternatives).
+_DEFINE = re.compile(r"\bwhat\s+(?:does|do|should|would|is|are)\b[^?]{0,50}\b(?:mean|stand\s+for)\b|"
+                     r"\b(?:reading|meaning|definition)s?\s+of\b|\bdefin(?:e|ition|itions)\b|\bspell(?:ed)?\s+out\b|"
+                     r"\bterms?\s+I\s+(?:know|recogni[sz]e)\b|\bwhich\s+(?:reading|rule|version|definition)\b", re.I)
 
 
 @functools.lru_cache(maxsize=1)
@@ -149,18 +162,37 @@ def _question_text(envelope: Mapping[str, Any]) -> str:
     return " ".join(parts + [str(envelope.get("reply") or "")])
 
 
-def _asked_about(r: Mapping[str, Any], said: str) -> bool:
-    """Is this question about the reading itself (its words, its tickers, or which read of a level)?"""
+def _both_ways(a: str, b: str, said: str) -> bool:
+    def way(x: str, y: str) -> bool:
+        return bool(re.search(rf"\b{re.escape(x)}\b[^/?]{{0,20}}/\s*\$?{re.escape(y)}\b", said, re.I))
+    return way(a, b) and way(b, a)
+
+
+def offers_alternatives(r: Mapping[str, Any], said: str) -> bool:
+    """⭐⭐ Does this question offer the reading's ALTERNATIVES (the other way round, current or recorded, what the
+    word means, the row's own `asks`)? Repeating the word is not enough: a question about the pane, the scale, the
+    colour, the alert or another word in the same request is the model's to ask."""
     if r["id"] == "ratio":
-        return all(re.search(rf"\b{re.escape(t)}\b", said, re.I) for t in r["reads"])
-    if not any(re.search(w, said, re.I) for w in r["words"]) and r["wrote"].lower() not in said.lower():
-        return False
-    return not r["id"].startswith("current:") or bool(_WHICH_READ.search(said))
+        a, b = r["reads"]
+        return bool(_RATIO_WAY.search(said)) or _both_ways(a, b, said)
+    if r["id"].startswith("current:"):
+        return bool(_CURRENT_WORD.search(said) and _RECORDED_WORD.search(said)) or bool(_WHICH_READ.search(said))
+    return bool(_DEFINE.search(said)) or bool(r.get("asks") and re.search(r["asks"], said, re.I))
+
+
+def _asked_about(r: Mapping[str, Any], said: str) -> bool:
+    """Is this question about the reading itself: it names the word (or its tickers) AND offers its alternatives?"""
+    if r["id"] == "ratio":
+        named = all(re.search(rf"\b{re.escape(t)}\b", said, re.I) for t in r["reads"])
+    else:
+        named = any(re.search(w, said, re.I) for w in r["words"]) or r["wrote"].lower() in said.lower()
+    return named and offers_alternatives(r, said)
 
 
 def check_questions(envelope: Mapping[str, Any], message: Any) -> None:
-    """⭐⭐ A QUESTION ABOUT A WORD WITH A STATED READING IS REFUSED, with the build as the repair (T143, T179, T180, T099,
-    T049). A question about anything else in the same request is the model's to ask."""
+    """⭐⭐ A QUESTION THAT OFFERS THE ALTERNATIVES OF A WORD WITH A STATED READING IS REFUSED, with the build as the
+    repair (T143, T179, T180, T099, T049, T111, T189). Any other question, even one that repeats the word, is the
+    model's to ask."""
     if envelope.get("disposition") != "clarify":
         return
     said = _question_text(envelope)
