@@ -1243,6 +1243,14 @@ try {
   // (2026-11-29) the ONE hidden-layer test every page read calls (hidden_layer.mjs): installed for every document, and in
   // the one already open
   await c.send('Page.addScriptToEvaluateOnNewDocument', { source: HIDDEN_LAYER_JS })
+  // --noblur-side=A|B|AB (2026-12-02, the constant cost of blur over a repainting canvas): on that side of an A/B run
+  // (lane.py passes --ab-side) the chart's seven backdrop-filter overlays (StockChart.module.css) lose their blur, by a
+  // style the RIG injects; the product is unchanged. With base_ref = build_ref the pass's A/B difference is the blur.
+  {
+    const nb = String(arg('noblur-side', '')).toUpperCase(); const side = String(arg('ab-side', '')).toUpperCase()
+    out.noBlur = !!nb && (nb.includes(side) && !!side)
+    if (out.noBlur) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{const add=()=>{if(document.getElementById('__rigNoBlur'))return;const s=document.createElement('style');s.id='__rigNoBlur';s.textContent=${JSON.stringify(['rangeBar', 'paneLegend', 'volLegend', 'toPresentBtn', 'barInfo', 'studyStack', 'scaleToggle'].map((n) => `[class*="${n}"]`).join(',') + '{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}')};(document.head||document.documentElement).appendChild(s)};if(document.documentElement)add();else document.addEventListener('readystatechange',add,{once:true})})()` })
+  }
   // (2026-12-01) --page-probe=1: <head> / <html> mutations and layout reads by widget (interactions.mjs pageProbe)
   if (arg('page-probe', '') === '1') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: PAGE_PROBE_JS })
   await c.send('Runtime.evaluate', { expression: HIDDEN_LAYER_JS })

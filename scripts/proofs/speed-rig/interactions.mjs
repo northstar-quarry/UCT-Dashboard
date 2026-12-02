@@ -1316,10 +1316,16 @@ export async function runActs(ctx) {
     // linked chart with its label agreeing, the right timeframe, the popup open, the page's content in place and nothing
     // loading). Throughout: LoAF scripts, long tasks, frame times and a 1 ms CPU profile (<out>.score.cpuprofile) for
     // scoreboard.py's attribution. Then Charts opened: warm reloads and cold (storage cleared, still signed in).
-    const SC_JS = `(()=>{if(window.__scOn)return true;window.__scOn=true;const S=window.__sc={ev:[],loaf:[],long:[],frames:[],inp:[],cur:null,rec:[],res0:performance.now()};try{performance.setResourceTimingBufferSize(100000)}catch(e){}
+    const SC_JS = `(()=>{if(window.__scOn)return true;window.__scOn=true;const S=window.__sc={ev:[],loaf:[],long:[],frames:[],inp:[],rm:[],cur:null,rec:[],res0:performance.now()};try{performance.setResourceTimingBufferSize(100000)}catch(e){}
       try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.ev.length<40000)S.ev.push({n:e.name,s:Math.round(e.startTime*10)/10,d:Math.round(e.duration),id:e.interactionId||0,ps:Math.round(e.processingStart*10)/10,pe:Math.round(e.processingEnd*10)/10})}}).observe({type:'event',durationThreshold:16,buffered:true})}catch(e){}
-      try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.loaf.length<20000)S.loaf.push({s:Math.round(e.startTime),d:Math.round(e.duration),blk:Math.round(e.blockingDuration||0),scripts:(e.scripts||[]).slice(0,10).map((x)=>({inv:String(x.invoker||'').slice(0,100),src:String(x.sourceURL||'').replace(location.origin,'').slice(0,140),fn:String(x.sourceFunctionName||'').slice(0,80),pos:x.sourceCharPosition,s:Math.round(x.startTime),d:Math.round(x.duration),fs:Math.round(x.forcedStyleAndLayoutDuration||0)}))})}}).observe({type:'long-animation-frame',buffered:true})}catch(e){}
+      try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.loaf.length<20000)S.loaf.push({s:Math.round(e.startTime),d:Math.round(e.duration),blk:Math.round(e.blockingDuration||0),rs:Math.round(e.renderStart||0),sls:Math.round(e.styleAndLayoutStart||0),scripts:(e.scripts||[]).slice(0,10).map((x)=>({inv:String(x.invoker||'').slice(0,100),src:String(x.sourceURL||'').replace(location.origin,'').slice(0,140),fn:String(x.sourceFunctionName||'').slice(0,80),pos:x.sourceCharPosition,s:Math.round(x.startTime),d:Math.round(x.duration),fs:Math.round(x.forcedStyleAndLayoutDuration||0)}))})}}).observe({type:'long-animation-frame',buffered:true})}catch(e){}
       try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.long.length<20000)S.long.push({s:Math.round(e.startTime),d:Math.round(e.duration)})}}).observe({type:'longtask',buffered:true})}catch(e){}
+      // (2026-12-02, ABBA 46922771273: 7 of 144 timeframe presses removed a DOM subtree for 160-230 ms inside the click task, and
+      // React's commit stack does not say which) every REMOVED SUBTREE of RM_MIN+ elements: when, how many elements, the press
+      // it fell in, and what it was (the removed node, then its former ancestors, as tag.class[testid|guide|widget]).
+      // A MutationObserver's callback is a microtask after the mutation; the count is one live-collection length per removal.
+      const RM_MIN=50;const rmTag=(e)=>{if(!e||e.nodeType!==1)return '';const c=typeof e.className==='string'?e.className.split(' ').filter(Boolean).slice(0,2).join('.'):'';const d=e.getAttribute('data-testid')||e.getAttribute('data-guide')||e.getAttribute('data-widget-type')||'';return e.tagName.toLowerCase()+(c?'.'+c:'')+(d?'['+d+']':'')};
+      try{new MutationObserver((list)=>{const t=Math.round(performance.now()*10)/10;for(const m of list){for(const n of m.removedNodes){if(n.nodeType!==1)continue;const k=n.getElementsByTagName('*').length+1;if(k<RM_MIN||S.rm.length>=5000)continue;const chain=[rmTag(n)];for(let p=m.target,i=0;p&&p.nodeType===1&&i<7;p=p.parentElement,i++)chain.push(rmTag(p));const C=S.cur;S.rm.push({t,n:k,chain,k:C?C.k:null,cls:C?C.cls:null,dt:C&&C.t0!=null?Math.round((t-C.t0)*10)/10:null})}}}).observe(document.documentElement,{childList:true,subtree:true})}catch(e){}
       const __st=${scoreInputStarts.toString()};for(const ty of ['keydown','pointerdown','pointermove','wheel']){window.addEventListener(ty,(e)=>{if(!e.isTrusted)return;const C=S.cur;if(C&&C.t0==null&&__st(ty,C.cont))C.t0=Math.round(e.timeStamp*10)/10;if(S.inp.length<40000&&C&&C.cont)S.inp.push([C.k,ty,Math.round(e.timeStamp*10)/10])},{capture:true,passive:true})}
       const vis=(e)=>{if(!e)return false;const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&!(window.__inHidden&&__inHidden(e))};
       const H=()=>window.__uctChartDebug||{};
@@ -1461,10 +1467,16 @@ export async function runActs(ctx) {
       const sweep = async (p, ms) => { if (!p) return; const steps = Math.round(ms / 16); for (let q = 0; q <= steps; q++) { await mouse('mouseMoved', p.x + 10 + (p.w - 20) * (q / steps), p.y + p.h * (0.35 + 0.3 * Math.sin(q / 9))); await sleep(16) } }
       await one('crosshair hover', null, async () => { await sweep(p1, 3000); await sweep(p2, 3000) }, 0, true)
       // 6) DRAG-PAN
+      // --score-trace-pan=1 (2026-12-02, run 46922771273: one price-axis label paint blocked ~177 ms at 4x, 2.3-2.8 times a
+      // second while panning): a Chromium trace of the pan step alone, with stacks and invalidation tracking, beside the
+      // record as <out>.actpan.trace.json; `panTraceAlign` is the page clock of its '__actAlign' mark
+      const PAN_TRACE = arg('score-trace-pan', '') === '1'
+      if (PAN_TRACE) out.acts.panTraceAlign = await traceStart([...TRACE_CATS, 'disabled-by-default-devtools.timeline.stack', 'disabled-by-default-devtools.timeline.invalidationTracking'])
       await one('pan (drag)', null, async () => {
         if (!p1) return
         for (let r = 0; r < 3; r++) { let x = p1.x + p1.w * 0.7; const y = p1.y + p1.h * 0.5; await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount: 1 }); for (let q = 0; q < 60; q++) { x -= 6; await mouse('mouseMoved', x, y, { button: 'left', buttons: 1 }); await sleep(16) } await mouse('mouseReleased', x, y, { button: 'left', buttons: 0, clickCount: 1 }); await sleep(300) }
       }, 0, true)
+      if (PAN_TRACE) await traceStop('pan')
       // 7) WHEEL-ZOOM
       await one('zoom (wheel)', null, async () => { if (!p1) return; const x = p1.x + p1.w * 0.6, y = p1.y + p1.h * 0.5; for (let q = 0; q < 24; q++) { await mouse('mouseWheel', x, y, { deltaX: 0, deltaY: q < 12 ? -120 : 120 }); await sleep(60) } }, 0, true)
       // 8) WATCHLIST scroll
@@ -1511,7 +1523,7 @@ export async function runActs(ctx) {
     }
     const { profile } = await c.send('Profiler.stop')
     writeFileSync(OUT.replace(/\.json$/, '') + '.score.cpuprofile', JSON.stringify(profile))
-    const got = await run(`(()=>{const S=window.__sc;return {rec:S.rec,ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames,inp:S.inp}})()`)
+    const got = await run(`(()=>{const S=window.__sc;return {rec:S.rec,ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames,inp:S.inp,rm:S.rm,anim:(()=>{try{const m={};for(const x of document.getAnimations()){if(x.playState!=='running')continue;const t=x.effect&&x.effect.target;const it=x.effect&&x.effect.getComputedTiming?x.effect.getComputedTiming().iterations:1;const k=[x.animationName||x.transitionProperty||x.constructor.name,it===Infinity?'forever':'finite',t?String(t.className&&t.className.baseVal!=null?t.className.baseVal:t.className||t.tagName).slice(0,80):'?',t&&t.closest&&t.closest('[data-widget-type]')?t.closest('[data-widget-type]').getAttribute('data-widget-type'):'-'].join('|');m[k]=(m[k]||0)+1}return m}catch(e){return {error:String(e).slice(0,80)}}})()}})()`)
     acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], profMark, why: scWhy, db: scDb, dbDom: scDbDom, nf: scNf, mem: scMem, res: scRes, ...got })
     flush()
     // 11) CHARTS OPEN: warm reload x3, then cold x3 (IndexedDB, Cache Storage, service workers and the HTTP cache cleared;
