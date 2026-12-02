@@ -3502,6 +3502,10 @@ def check_unwired_inputs(envelope: Mapping[str, Any], view: Any) -> None:
 _ADJUSTABLE_WORDS = re.compile(
     r"\b(?:adjustable|adjust(?:ed)?|tunable|tune|configurable|editable|changeable|you can change|can be changed|"
     r"in (?:the|its) settings|as a setting|a setting)\b", re.I)
+#: ⭐⭐ (2026-12-02 final sweep T298) "ADJUSTED" THAT DESCRIBES THE DATA IS NOT A SETTING: "CPI (index 1982-1984 = 100,
+#: seasonally adjusted)" was read as calling 1982 adjustable, and the mend cut the reply's opening sentence.
+_ADJUSTED_DATA = re.compile(r"\b(?:seasonally|split|dividends?|inflation|risk|volatility|calendar|price|working[\s-]+day)"
+                            r"[\s-]+adjusted\b|\b(?:not|un)[\s-]?adjusted\b|\badjusted\s+for\b", re.I)
 #: a number a sentence says is adjustable; a timeframe ("the 15-minute chart") is a chart, never a setting
 _CLAIMED_NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)(?!\.?\d)(?!\s*-?\s*(?:minute|min\b|hour|hr\b|h\b|m\b|week chart|day chart))")
 #: ⭐⭐ (2026-12-01) where a sentence starts OFFERING something else, a number is an offer, not a claim about a setting
@@ -3626,7 +3630,7 @@ def _unshown_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> List[T
 
     out: List[Tuple[str, str]] = []
     for sentence in re.split(r"(?<=[.!?;])\s+", reply):
-        if not _ADJUSTABLE_WORDS.search(sentence):
+        if not _ADJUSTABLE_WORDS.search(_ADJUSTED_DATA.sub(" ", sentence)):
             continue
         offered = _OFFER_WORDS.search(sentence)
         said = sentence[:offered.start()] if offered else sentence
@@ -3670,7 +3674,12 @@ def mend_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> Tuple[Mapp
         if not claims:
             return envelope, 0
         cut = {sentence for sentence, _n in claims}
-        kept = " ".join(s for s in re.split(r"(?<=[.!?;])\s+", str(envelope.get("reply") or "")) if s not in cut).strip()
+        said = re.split(r"(?<=[.!?;])\s+", str(envelope.get("reply") or "").strip())
+        # ⭐⭐ (2026-12-02 final sweep T298) THE OPENING SENTENCE IS NEVER CUT: it says what was built. A claim in it is
+        # left for the check (`check_adjustable_claims`), whose repair rewrites the reply whole.
+        if said and said[0] in cut:
+            return envelope, 0
+        kept = " ".join(s for s in said if s not in cut).strip()
         if not kept:
             return envelope, 0
         return {**envelope, "reply": kept}, len(cut)

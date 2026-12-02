@@ -116,7 +116,9 @@ _AFTER_GAP_QUALIFIER = re.compile(r"\b(?:as\s+an?\s+(?:percent(?:age)?|share|fra
 #: the aggregate 13F").
 _BEFORE_GAP_TURN = re.compile(r"\b(?:only|just|instead|rather|except)\b", re.I)
 #: A clause ends at a stop, a colon or semicolon, or a "but" (so "no hedge-fund data, but it does read 13F" is not one).
-_CLAUSE_END = re.compile(r"[.;:!?]|\bbut\b|\bhowever\b|,\s*(?:so|which|instead|because|while)\b", re.I)
+#: ⭐⭐ (2026-12-02 final sweep T277) A spaced dash ends a clause too: "UCT doesn't serve the Hang Seng Index — this engine
+#: has no <held thing>" keeps its first clause (the refusal's why) when the second is cut.
+_CLAUSE_END = re.compile(r"[.;:!?]|\s[—–]\s|\bbut\b|\bhowever\b|,\s*(?:so|which|instead|because|while)\b", re.I)
 #: The boundaries after which a clause is SUBORDINATE ("..., so <clause>"): taking that clause out leaves a fragment
 #: ("..., so."), so such a sentence is never cut (S189): it stays as written and UCT's line is added.
 _SUBORDINATE = re.compile(r",\s*(?:so|which|instead|because|while)\s*$", re.I)
@@ -124,9 +126,17 @@ _SUBORDINATE = re.compile(r",\s*(?:so|which|instead|because|while)\s*$", re.I)
 #: NAMED holder, IBD's own (S280: "Renaissance Technologies' 13F holdings", "no per-manager 13F holdings"). Before the
 #: name, in its own noun phrase (from the word that negates it on): what kind of the thing is meant ...
 _HOLDER = r"(?:fund|manager|holder|account|investor|filer|institution)s?"
+#: ⭐⭐ (2026-12-02 final sweep T277 / T287) A MARKET OUTSIDE THE US IS NOT ONE UCT SERVES: "no economic data from Hong
+#: Kong", "no foreign economic data", "no non-US index levels" are TRUE, and cutting them took the refusal's only "why"
+#: with it (and added UCT's 10-year Treasury line to a Hang Seng request).
+_FOREIGN = (r"\bforeign\b|\bnon[\s-]?u\.?s\.?(?=[\s-])|\boverseas\b|\binternational\b|\boffshore\b|"
+            r"\b(?:hong\s+kong|chinese|china|japanese|japan|european|europe|eurozone|asian|asia|british|german|"
+            r"indian|emerging[\s-]+markets?)\b")
 _TRUE_BEFORE = re.compile(
     r"\bfuture\b|\bplanned\b|\bhedge[\s-]+funds?\b|\bibd['’]s\b|\breal[\s-]?time\b|\bdealer\b|"
     r"\b" + _HOLDER + r"['’]s?(?=\s)|\bper[\s-]+" + _HOLDER + r"\b|"
+    # (T287) "fund-level 13F data", "mutual fund 13F holdings": one fund's book, not the stock's aggregate
+    r"\b" + _HOLDER + r"[\s-]+(?:level|by[\s-]+fund)\b|\bmutual[\s-]+funds?\b|" + _FOREIGN + r"|"
     r"\b(?:single|individual|specific|named|particular)[\s-]+(?:hedge[\s-]+)?" + _HOLDER + r"\b", re.I)
 #: ... a named holder's possessive ("Renaissance Technologies' 13F", "Berkshire's"), never UCT's own (case kept) ...
 _NAMED_HOLDER = re.compile(r"\b(?!UCT\b)[A-Z][\w&.-]*(?:['’]s|s['’])(?=\s)")
@@ -137,7 +147,13 @@ _TRUE_AFTER = re.compile(
     r"(?:by|per)[\s-]+(?:a\s+|each\s+|single\s+|individual\s+)?" + _PART + r"\b|"
     r"(?:for|of|from)\s+(?:a|an|any|each|one|individual|specific|named|single|particular)\s+"
     r"(?:single\s+|individual\s+|specific\s+|one\s+|hedge[\s-]+)?" + _PART + r"\b|"
-    r"yet\b|fund['’]s\b|in\s+real[\s-]?time\b)", re.I)
+    r"yet\b|fund['’]s\b|in\s+real[\s-]?time\b|(?:from|for|in)\s+(?:outside|beyond)\s+(?:the\s+)?u\.?s\b)", re.I)
+#: ⭐⭐ (2026-12-02 final sweep T277 / T287) ... or a NAMED holder or place right after it ("13F data for Fidelity
+#: Contrafund", "economic data from Hong Kong"): a proper name (a capital, then lower case; case kept), never UCT's own
+#: words for where a read is used (Pine, JavaScript) and never a ticker (all capitals: "short interest for AAPL" is held).
+_NAMED_AFTER = re.compile(
+    r"^(?:\s+(?!(?:or|and)\b)[\w/()'’-]+){0,2}?\s+(?:for|from|of)\s+(?:the\s+)?"
+    r"(?!(?:UCT|Pine|JavaScript|TradingView|This|That|These|Those|Each|Every|Any|All)\b)[A-Z][a-z]")
 #: ... about UCT, the engine, a script or the data itself (so "bars where no figure exists yet are blank" is not one).
 _ABOUT_UCT = re.compile(r"\b(?:uct|engine|here|lane|script|available|serves?|served|holds?|held|have|has|reads?|"
                         r"access|feed|feeds|publish(?:es)?|provides?|data|source)\b", re.I)
@@ -164,7 +180,7 @@ def _claims_absence(s: str, m: "re.Match[str]") -> bool:
     negs = list(_ABSENT_BEFORE.finditer(before))
     phrase = before[negs[-1].end():] if negs else before[-30:]           # the name's own noun phrase, before it
     if (_TRUE_BEFORE.search(phrase + m.group(0)) or _NAMED_HOLDER.search(phrase)
-            or _TRUE_AFTER.search(s[m.end():])):
+            or _TRUE_AFTER.search(s[m.end():]) or _NAMED_AFTER.search(s[m.end():])):
         return False
     if negs and not _BEFORE_GAP_TURN.search(phrase):
         return True
