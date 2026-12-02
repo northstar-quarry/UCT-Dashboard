@@ -19,6 +19,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import Sheet from '../../../mobile/Sheet'
 import SettingsFields from './SettingsFields'
+import Switch from '../../../ui/Switch'
 import { VISIBILITY_PRESETS, visibilityChoices, normalizeVisibility, visibilitySummary, timeframeWord } from '../../engine/instanceTimeframe'
 import { plainText } from './plainWords'
 import dialog from '../../IndicatorSettingsDialog.module.css'
@@ -241,9 +242,9 @@ export default function StudioSettingsWindow({
                 <div className={dialog.row}>
                   <span className={dialog.label} id={`${id}-vis`}>Show it</span>
                   <span className={dialog.control}>
-                    <button type="button" role="switch" aria-labelledby={`${id}-vis`} aria-checked={!look.hidden} disabled={busy}
-                      data-testid="studio-settings-visible" className={`${dialog.toggle} ${!look.hidden ? dialog.toggleOn : ''}`}
-                      onClick={() => style(p.key, { hidden: !look.hidden })}><span className={dialog.toggleKnob} /></button>
+                    <Switch checked={!look.hidden} aria-labelledby={`${id}-vis`} disabled={busy}
+                      data-testid="studio-settings-visible" className={dialog.toggle} checkedClassName={dialog.toggleOn} knobClassName={dialog.toggleKnob}
+                      onClick={() => style(p.key, { hidden: !look.hidden })} />
                   </span>
                 </div>
                 <div className={dialog.row}>
