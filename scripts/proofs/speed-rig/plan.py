@@ -239,6 +239,13 @@ ACT_PASSES = [
     ("trace-m9", [f"--board={BOARDS_DIR}/mem9-board.json", "--board-all=1", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),
     # (2026-12-01) the same on the owner's board (his two charts and five linked widgets): what the press's React commit restyles and lays out
     ("trace-owner", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9", "--trace-invalidation=1"], 13, 0, False),
+    # (2026-12-02, run 46831408511) ⛔ THE THREE PASSES ABOVE ARE FOR ELEMENT COUNTS AND INVALIDATION ROOTS ONLY. Their
+    # MILLISECONDS ARE INFLATED: with invalidation tracking on, every class change emits an event carrying a 200-frame JS
+    # stack (31 KB), a flat 5-6 ms each at 4x: 47-54 ms of a 97-120 ms key task was the tracking itself, and every restyled
+    # element emits one too, so the side that restyles more is inflated more. Quote timings only from the plain passes
+    # below (the same walk, the same traces, no invalidation tracking) or from the scoreboard.
+    ("trace-m1-plain", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9"], 13, 0, False),
+    ("trace-owner-plain", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9"], 13, 0, False),
     # (2026-12-01) one symbol's toolbar timeframes with V8's sampling heap profile of the 4h press (flip 7: 1,5,15,30,45,60,120,240 from D) and the next
     ("tf4h-heap", ["--tf=D", "--pattern=tf", "--tf-syms=1", "--dwell=2500", "--heap-sample=7,8"], 4, 0, False),
     # the same with every press's bars / hist answers captured (the lead: which answer lands when a card's rows fall or it blanks)
@@ -525,7 +532,7 @@ def self_check() -> None:
     for bad in ("", "3;rm -rf /", "1,2,3,4,5,6,7", "a", "3,", "--x", "trace:", "trace:a", "tracex:1", "trace:1;x"):
         assert not CPU_PROFILE_RE.fullmatch(bad), bad
     led0 = L.empty()
-    led0["pool"]["tickers"] = [f"P{i:04d}" for i in range(1000)]
+    led0["pool"]["tickers"] = [f"P{i:04d}" for i in range(1100)]
     # (2026-11-29) trace:i,j reaches a COV pass as rig.mjs --trace=i,j (it reached the ACT- passes only)
     class Tr:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days, cpu_profile = "tr", "^COV-zo-m1-arrows$", 0, "browser", 1, 1, False, None, "trace:3,4,5"
