@@ -97,6 +97,24 @@ describe('a hidden current layer re-renders in idle time as a transition', () =>
     view.unmount()
   })
 
+  it('TR6 (review of #3744: THE FACT) a tick inside the bucket is no base change: a hidden layer schedules nothing for it; a new bucket is one', async () => {
+    const s = store()
+    const vis = createBoardVisibility({ layer: true, current: true })
+    const h = renderHook(() => useBarSnapshot(K, { store: s, wake: 'base' }), { wrapper: ({ children }) => createElement(BoardVisibilityContext.Provider, { value: vis }, children) })
+    act(() => { s.applyLive(K, LIVE(1762786800, 1)) })
+    act(() => { vis.set('hidden') })
+    const before = hiddenFeedStats()
+    for (let c = 2; c < 52; c++) s.applyLive(K, { ...LIVE(1762786800, c), rev: 1762786800 + c })
+    const mid = hiddenFeedStats()
+    expect(mid.scheduled + mid.coalesced + mid.prompt, '50 ticks in one bucket').toBe(before.scheduled + before.coalesced + before.prompt)
+    expect(hasPendingCurrent(vis)).toBe(false)
+    s.applyLive(K, LIVE(1762787100, 60))   // the next 5-minute bucket opens
+    const after = hiddenFeedStats()
+    expect(after.scheduled + after.coalesced, 'NON-VACUITY: a new bucket is a base change').toBeGreaterThan(mid.scheduled + mid.coalesced)
+    expect(hasPendingCurrent(vis)).toBe(true)
+    h.unmount()
+  })
+
   it('TR5 the idle transition has not committed: a show or a flush renders the current snapshot synchronously', async () => {
     for (const via of ['show', 'flush', 'settle']) {
       const prevAct = globalThis.IS_REACT_ACT_ENVIRONMENT

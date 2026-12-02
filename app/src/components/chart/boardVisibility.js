@@ -191,6 +191,8 @@ export function whileBoardShown(vis, start) {
 
 /** The least time between two hidden re-renders of one feed of a CURRENT layer (outside its prompt window). */
 export const HIDDEN_FEED_MIN_GAP_MS = 2000
+/** ...and of a HOT layer's (`vis.hot`: the double buffer's first targets). */
+export const HIDDEN_FEED_HOT_GAP_MS = 250
 const _hiddenNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
 const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0 }
 try { if (typeof window !== 'undefined') window.__uctHiddenFeed = _hiddenFeed } catch { /* no window */ }
@@ -212,15 +214,17 @@ export function __resetHiddenFeedForTests() { for (const k of Object.keys(_hidde
 export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idleNotify = null } = {}) {
   if (!vis || !vis.current) return forwardWhileShown(vis, notify, catchUp)
   let cancel = null
-  let lastRun = -Infinity   // when this feed's hidden re-render last STARTED (a slow one, a prompt one or a flush)
+  // when this feed's last RATE-LIMITED re-render started. ⛔ (review of #3744, F3) a prompt run and a press's flush do
+  // not stamp it: the first update after a re-target or a freshen is not made to wait a gap it did not cause
+  let lastRun = -Infinity
   let slow = false          // the waiting re-render is a rate-limited one (not a prompt one)
+  let dueAt = 0             // when the waiting rate-limited re-render is due
   // (review of #3052, G1) on a KEPT board the hidden re-render rides the board's ONE coalesced, input-quiet catch-up task
   const keptRun = () => { cancel = null; if (vis.state !== 'disposed' && boardHiddenNow(vis)) notify() }
   // (2026-11-28, the 'stale' refusal) a pending hidden re-render can be run NOW, in the caller's task (flushCurrentNow)
   const runNow = () => {
     if (!cancel) return
     cancel(); cancel = null
-    lastRun = _hiddenNow()
     _hiddenFeed.flushed += 1
     if (vis.state !== 'disposed') notify()
   }
@@ -231,7 +235,9 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     if (!boardHiddenNow(vis)) { notify(...args); return }
     const promptNow = Number.isFinite(vis.promptUntil) && _hiddenNow() < vis.promptUntil
     // (a layer re-targeted while a rate-limited re-render waits is PROMPT from here: its wait is dropped for the prompt one)
-    if (cancel && slow && promptNow && !awayNow(vis) && !keptCurrentNow(vis)) { cancel(); cancel = null }
+    // ...and one that became HOT while it waits out the long gap takes the short one
+    if (cancel && slow && !awayNow(vis) && !keptCurrentNow(vis)
+      && (promptNow || (vis.hot === true && dueAt - _hiddenNow() > HIDDEN_FEED_HOT_GAP_MS))) { cancel(); cancel = null }
     if (cancel) { _hiddenFeed.coalesced += 1; return }
     // the workspace away: no hidden re-render at all; marked pending, so the show catches it up in its own task
     if (awayNow(vis)) { cancel = () => {}; return }
@@ -242,7 +248,7 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     // task), so the chart has drawn the row by the next key; a member typing leaves no idle period for 500 ms. Every later
     // update stays idle-deferred, as before. Either way it is registered as pending, so flushCurrentNow can run it now.
     const prompt = promptNow
-    const run = () => { cancel = null; pending().delete(runNow); lastRun = _hiddenNow(); _hiddenFeed.prompt += 1; if (vis.state !== 'disposed') notify() }
+    const run = () => { cancel = null; pending().delete(runNow); _hiddenFeed.prompt += 1; if (vis.state !== 'disposed') notify() }
     // ⛔ (review of #3482, F1) A TRANSITION IS PENDING UNTIL IT COMMITS: `idleNotify` only SCHEDULES the render, so the entry
     // stays pending (`cancel` set, `runNow` registered) until it reports its commit (`settle`). Until then a flush
     // (flushCurrentNow) and the show (catchUp) still run `notify` synchronously: a flip in that window renders the current
@@ -263,15 +269,19 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
       // ⭐⭐ (2026-12-02, the owner's board at rest: idle 1% of the time, long frames 761 ms of every second, 150 hidden
       // canvases) A HIDDEN LAYER'S RE-RENDER IS RATE LIMITED, AND NEVER WAITS FOR IDLE TIME. It was asked of an idle
       // callback with a 500 ms timeout: a board that is never idle ran it AT the timeout, in whatever frame that was,
-      // for every hidden layer, about twice a second each. Now: at most one per HIDDEN_FEED_MIN_GAP_MS per feed, in an
-      // input-quiet task (never in front of a press), as a transition (`idleNotify`). The first update after a gap
-      // runs at once (a member who rests finds the layers current); the ones inside the gap wait for its end, as ONE.
+      // for every hidden layer, about twice a second each. Now: at most one per gap per feed, in an input-quiet task
+      // (never in front of a press), as a transition (`idleNotify`). The first update after a gap runs at once (a
+      // member who rests finds the layers current); the ones inside the gap wait for its end, as ONE.
+      // (review of #3744, F1 + F2) THE GAP IS SHORT FOR A HOT LAYER (`vis.hot`, set by the double buffer: the layers
+      // holding its first targets, the ones a press most likely takes): HIDDEN_FEED_HOT_GAP_MS, so such a layer is
+      // behind the store for about as long as an input-quiet task takes; every other layer: HIDDEN_FEED_MIN_GAP_MS.
       // ⛔ NOTHING IS LOST AND NO FLIP SHOWS OLDER BARS: the waiting re-render is registered (`pending`) from the
       // update on, so a press that finds the layer behind runs it in its own task (flushCurrentNow, the freshener),
       // and the show catches it up before its first paint (`catchUp`), exactly as with the idle wait before.
       slow = true
       _hiddenFeed.scheduled += 1
-      const wait = Math.max(0, lastRun + HIDDEN_FEED_MIN_GAP_MS - _hiddenNow())
+      const wait = Math.max(0, lastRun + (vis.hot === true ? HIDDEN_FEED_HOT_GAP_MS : HIDDEN_FEED_MIN_GAP_MS) - _hiddenNow())
+      dueAt = _hiddenNow() + wait
       if (wait <= 0) taskCancel = whenInputQuiet(runIdle)
       else {
         let inner = null

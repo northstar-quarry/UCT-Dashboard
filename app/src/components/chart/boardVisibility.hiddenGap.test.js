@@ -11,8 +11,11 @@
 //   G5 inside the prompt window nothing is rate limited; and a layer re-targeted while a slow re-render waits is prompt
 //   G6 CONTROL: the visible layer's feed is forwarded in the feed's own call, every time
 //   G7 no idle callback is ever asked for it
+//   G8 (review of #3744, F1 + F2) a HOT layer (`vis.hot`: the double buffer's first targets) keeps the short gap
+//      (HIDDEN_FEED_HOT_GAP_MS), and a layer that turns hot while it waits out the long gap takes the short one
+//   G9 (F3) a prompt run and a press's flush do not start a gap: the next update runs at once
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { createBoardVisibility, forwardWhileCurrent, flushCurrentNow, hasPendingCurrent, hiddenFeedStats, noteBoardInput, HIDDEN_FEED_MIN_GAP_MS, HIDDEN_QUIET_MS, __resetHiddenFeedForTests, __resetKeptCatchUpForTests } from './boardVisibility'
+import { createBoardVisibility, forwardWhileCurrent, flushCurrentNow, hasPendingCurrent, hiddenFeedStats, noteBoardInput, HIDDEN_FEED_MIN_GAP_MS, HIDDEN_FEED_HOT_GAP_MS, HIDDEN_QUIET_MS, __resetHiddenFeedForTests, __resetKeptCatchUpForTests } from './boardVisibility'
 
 let idleAsked
 beforeEach(() => {
@@ -114,13 +117,70 @@ describe('forwardWhileCurrent: a hidden layer is rate limited, never idle-driven
     for (let k = 0; k < 4; k++) { f.cb(); await vi.advanceTimersByTimeAsync(100) }
     expect(notify, 'every update of a layer still preparing is drawn').toHaveBeenCalledTimes(4)
     v.promptUntil = 0
-    f.cb()                                           // 100 ms after the last run: a slow one, waiting for the gap
+    f.cb()                                           // the first rate-limited one: at once, and it starts a gap
+    await vi.advanceTimersByTimeAsync(0)
+    expect(notify).toHaveBeenCalledTimes(5)
+    f.cb()                                           // inside the gap: waiting
     await vi.advanceTimersByTimeAsync(100)
-    expect(notify).toHaveBeenCalledTimes(4)
+    expect(notify).toHaveBeenCalledTimes(5)
     v.promptUntil = performance.now() + 5000         // the layer is re-targeted
     f.cb()
     await vi.advanceTimersByTimeAsync(0)
-    expect(notify, 'not left waiting for the gap').toHaveBeenCalledTimes(5)
+    expect(notify, 'not left waiting for the gap').toHaveBeenCalledTimes(6)
+    f.stop()
+  })
+
+  it('G8 a hot layer keeps the short gap; one that turns hot while waiting takes it', async () => {
+    const v = hiddenCurrent()
+    v.hot = true
+    const notify = vi.fn()
+    const f = forwardWhileCurrent(v, notify)
+    f.cb()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(notify).toHaveBeenCalledTimes(1)
+    f.cb()
+    await vi.advanceTimersByTimeAsync(HIDDEN_FEED_HOT_GAP_MS - 20)
+    expect(notify, 'still rate limited').toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(40)
+    expect(notify, 'the short gap, not the long one').toHaveBeenCalledTimes(2)
+    // a cold layer waiting out the long gap turns hot (the double buffer re-planned)
+    v.hot = false
+    await vi.advanceTimersByTimeAsync(HIDDEN_FEED_MIN_GAP_MS + 10)
+    f.cb()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(notify).toHaveBeenCalledTimes(3)
+    f.cb()
+    await vi.advanceTimersByTimeAsync(HIDDEN_FEED_HOT_GAP_MS + 50)
+    expect(notify, 'CONTROL: cold: the long gap').toHaveBeenCalledTimes(3)
+    v.hot = true
+    f.cb()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(notify, 'hot now: its short gap has already passed').toHaveBeenCalledTimes(4)
+    f.stop()
+  })
+
+  it('G9 a prompt run and a flush start no gap: the next update runs at once', async () => {
+    const v = hiddenCurrent()
+    const notify = vi.fn()
+    const f = forwardWhileCurrent(v, notify)
+    v.promptUntil = performance.now() + 1000
+    f.cb()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(notify).toHaveBeenCalledTimes(1)
+    v.promptUntil = 0                                // its chart reported
+    await vi.advanceTimersByTimeAsync(50)
+    f.cb()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(notify, 'after a prompt run').toHaveBeenCalledTimes(2)
+    // ...and after a press's flush
+    await vi.advanceTimersByTimeAsync(HIDDEN_FEED_MIN_GAP_MS + 10)
+    f.cb()
+    expect(flushCurrentNow(v)).toBe(1)
+    expect(notify).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(50)
+    f.cb()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(notify, 'after a flush').toHaveBeenCalledTimes(4)
     f.stop()
   })
 
