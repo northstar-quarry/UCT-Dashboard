@@ -13,6 +13,9 @@ describe('marginInkFor: auto ink clears 4.5:1 on any canvas', () => {
     it(`${canvas}: contrast >= 4.5, on the far side of the canvas, halo is the canvas`, () => {
       const { ink, halo } = marginInkFor(canvas)
       expect(contrastRatio(rgb(ink), rgb(canvas))).toBeGreaterThanOrEqual(4.5)
+      // and 7:1 wherever black or white could reach it
+      const best = Math.max(contrastRatio([0, 0, 0], rgb(canvas)), contrastRatio([255, 255, 255], rgb(canvas)))
+      if (best >= 7) expect(contrastRatio(rgb(ink), rgb(canvas))).toBeGreaterThanOrEqual(7)
       expect(rgb(halo)).toEqual(rgb(canvas))
       // darken when black contrasts the canvas better than white does (pure red: white tops out at 4.0:1)
       const darken = contrastRatio([0, 0, 0], rgb(canvas)) >= contrastRatio([255, 255, 255], rgb(canvas))
