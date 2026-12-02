@@ -50,7 +50,7 @@ import { useDateWindowWarm } from '../../../components/chart/useDateWindowWarm'
 import { createDateWarm } from '../../../components/chart/dateWarm'
 import { scanNeighborsFor } from '../../../components/chart/neighborFrames'
 import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart/useDoubleBuffer'
-import { thirdLayerOn } from '../../../components/chart/doubleBuffer'
+import { layerCount } from '../../../components/chart/doubleBuffer'
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
 import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/chart/layerPaint'
@@ -91,6 +91,8 @@ const ADD_WIDGET_TYPES = WORKSPACE_PICKER_TYPES
 const ADD_WIDGET_LABELS = labelMap('menu')
 /** (owner, 2026-11-27) a pan or zoom of the front chart at a date moves the date once it has rested this long. */
 const MEMBER_VIEW_REST_MS = 150
+// the double buffer's layer slots (doubleBuffer.layerCount: at most four); a widget with fewer leaves the rest unused
+const DB_SLOTS = [0, 1, 2, 3]
 
 // The chart capture (symbol, tf, visible range, merged settings) is built by ONE
 // shared builder, also used by the touch shell's Tools sheet (MobileChartsApp).
@@ -1036,9 +1038,10 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const boardVisAny = useContext(BoardVisibilityContext)   // any board handle (the <Activity> one too): it must be a layer
   const [dbEligible] = useState(() => isMainTab && doubleBufferEligible({ scope: groupScope, color: activeColor, parentVis: boardVisAny }))
   // (lane C, plan 2.4) a THIRD layer (two hidden panes) on a desktop of 8 GB or more; decided once (doubleBuffer.thirdLayerOn)
-  const [dbLayers] = useState(() => (dbEligible && thirdLayerOn() ? 3 : 2))
-  const layerInstRef = useRef([null, null, null])
-  const layerElRef = useRef([null, null, null])
+  // (2026-12-02) FOUR on such a desktop (doubleBuffer.layerCount): the row ahead, the row behind and the habitual timeframe
+  const [dbLayers] = useState(() => (dbEligible ? layerCount() : 2))
+  const layerInstRef = useRef(DB_SLOTS.map(() => null))
+  const layerElRef = useRef(DB_SLOTS.map(() => null))
   const db = useDoubleBuffer({
     eligible: dbEligible, sym, tf, tfBar: tfBarCodes, layers: dbLayers, settings: activeStoredSettings, ext: paneExt, canvas: canvasCs, cutoff: replayCutoff || null, anchor: anchorKey,
     scope: groupScope, member: switchMember, parentVis: layerBoard,
@@ -1046,8 +1049,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   })
   // each layer's pane instance; `paneRef` (the agent's, the symbol menu's door) is the FRONT one, and each layer's own
   // Time Navigator is bound to ITS pane (review of #2922, F7b)
-  const [layerPaneRefs] = useState(() => [{ current: null }, { current: null }, { current: null }])
-  const [layerElFns] = useState(() => [0, 1, 2].map((i) => (el) => { layerElRef.current[i] = el }))
+  const [layerPaneRefs] = useState(() => DB_SLOTS.map(() => ({ current: null })))
+  const [layerElFns] = useState(() => DB_SLOTS.map((i) => (el) => { layerElRef.current[i] = el }))
   // the slot's layers carry no `inert` (boardLayer.js): focus in the layer a flip hid moves to the one shown
   const [layerElsNow] = useState(() => () => layerElRef.current)
   useLayerFocusFixup(db.on ? db.front : -1, layerElsNow, db.focusFront)
@@ -1065,7 +1068,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     memberViewTimerRef.current = setTimeout(() => { memberViewTimerRef.current = 0; dateNav.fromView() }, MEMBER_VIEW_REST_MS)
   }
   useEffect(() => () => clearTimeout(memberViewTimerRef.current), [])
-  const [layerTimeRange] = useState(() => [0, 1, 2].map((i) => (r, info) => { dbViewChangedRef.current?.(i); memberViewRef.current?.(i, info) }))
+  const [layerTimeRange] = useState(() => DB_SLOTS.map((i) => (r, info) => { dbViewChangedRef.current?.(i); memberViewRef.current?.(i, info) }))
   const [paneTimeRange] = useState(() => (r, info) => { memberViewRef.current?.(null, info) })
   const dbViewChangedRef = useRef(null)
   dbViewChangedRef.current = db.viewChanged
@@ -1075,7 +1078,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   panelSlotReadyRef.current = panelSlotReady
   const dbFrontRef = useRef(0)
   dbFrontRef.current = db.front
-  const [layerRefFns] = useState(() => [0, 1, 2].map((i) => (inst) => {
+  const [layerRefFns] = useState(() => DB_SLOTS.map((i) => (inst) => {
     layerInstRef.current[i] = inst
     layerPaneRefs[i].current = inst
     if (i === dbFrontRef.current) paneRef.current = inst
@@ -1089,6 +1092,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     useLayerCrosshair(crosshairBus, widgetIdRef, db.handles[0], db.syms[0]),
     useLayerCrosshair(crosshairBus, widgetIdRef, db.handles[1], db.syms[1]),
     useLayerCrosshair(crosshairBus, widgetIdRef, db.handles[2] || db.handles[1], db.syms[2] ?? null),   // (2.4) unused with two layers
+    useLayerCrosshair(crosshairBus, widgetIdRef, db.handles[3] || db.handles[1], db.syms[3] ?? null),   // (the fourth layer) unused below four
   ]
 
   // ⭐ (E1) THE SESSION FLIP's settings per layer (useDoubleBuffer `stores`): the layer forced to the other session draws
@@ -1121,7 +1125,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   useInsertionEffect(() => { sinkRoleRef.current = { extOn: !!db.extOn, front: db.front, exts: db.exts, pins: db.pins } })
   const [layerSinks] = useState(() => {
     const w = { persist: persistRef, stored: storedNowRef, ext: extNowRef, before: dbBeforeSessionRef, showsExtended: resolveShowExtended }
-    return [0, 1, 2].map((i) => makeLayerSink(i, sinkRoleRef, w))
+    return DB_SLOTS.map((i) => makeLayerSink(i, sinkRoleRef, w))
   })
   const sinkFor = (i) => layerSinks[i]
 

@@ -38,22 +38,28 @@ let renders = 0
 const never = new Promise(() => {})
 // a layer whose chart is still rendering: its render never finishes, so the transition that set it stays pending
 const slow = new Set()
-function Layer({ sym }) {
+// ⛔ as a real chart: a ref written WHILE RENDERING from the symbol prop (it survives a render React discards)
+const renderSym = []
+// memo, as ChartPane is (memo(samePaneProps)): a layer whose props did not change is NOT rendered again
+const Layer = React.memo(function Layer({ sym, i }) {
+  const ref = React.useRef(null)
+  ref.current = sym
+  renderSym[i] = ref
   if (sym && slow.has(sym)) throw never
   return null
-}
+})
 function Widget(props) {
   const v = useDoubleBuffer({ eligible: true, tf: 'D', settings, cutoff: null, scope: SCOPE, member: MEMBER, parentVis: null, panes: () => panes, layerEls: () => [], ...props })
   renders += 1
   React.useLayoutEffect(() => { last = v })
-  return <Suspense fallback={null}>{v.syms.map((s, i) => <Layer key={i} sym={s} />)}</Suspense>
+  return <>{v.syms.map((s, i) => <Suspense key={i} fallback={null}><Layer i={i} sym={s} /></Suspense>)}</>
 }
 const SCOPE = {}, MEMBER = {}
 const report = (i, sym) => act(() => { last.reporters[i]({ sym, tf: 'D', ext: false, bars: bars[sym], cutoff: null }) })
 const flushFrames = () => act(() => { for (const f of frames.splice(0)) f() })
 
 beforeEach(() => {
-  frames.length = 0; last = null; renders = 0; slow.clear()
+  frames.length = 0; last = null; renders = 0; slow.clear(); renderSym.length = 0
   for (const s of SYMS) bars[s] = Object.freeze([s])
   const byKey = new Map(SYMS.map((s) => [keyOf(s), s]))
   __setDoubleBufferBarsSourceForTests((k) => (byKey.has(k) ? bars[byKey.get(k)] : null))
@@ -103,20 +109,40 @@ describe('useDoubleBuffer: a press is decided once', () => {
     expect(decisions()).toBe(1)
   })
 
-  it('O2 ...the front report of the pressed symbol is kept, so the next press flips', () => {
+  it('O2 ...the front report of the pressed symbol is kept; the layer whose re-target the press ABANDONED is not flipped to', () => {
     const h = start('SLOW')
+    const hid = 1
+    expect(last.syms[hid]).toBe('BBB')
+    expect(renderSym[hid].current, 'NON-VACUITY: the abandoned re-target already RENDERED its row in that layer').toBe('SLOW')
     h.rerender(<Widget sym="DDD" />)
     const f = last.front
     report(f, 'DDD')                            // the front drew the pressed symbol
     h.rerender(<Widget sym="DDD" x={1} />)      // any later render
-    // the hidden layer still holds BBB, drawn and current: a press back to it is a flip
-    const hid = last.syms.findIndex((s, i) => i !== last.front && s === 'BBB')
-    expect(hid).toBeGreaterThanOrEqual(0)
-    report(hid, 'BBB')                          // (the re-target cleared its report when it was issued; its chart draws BBB still)
+    // ⛔ (lead ruling 2026-12-02) the hidden layer still holds BBB and its canvas still shows BBB, but its component
+    // rendered SLOW in the abandoned transition and never re-rendered: its refs name SLOW. Its passes report nothing,
+    // and a press back to BBB takes the normal switch.
+    expect(last.syms[hid]).toBe('BBB')
+    expect(renderSym[hid].current).toBe('SLOW')
+    report(hid, 'BBB')
     h.rerender(<Widget sym="BBB" x={1} />)
     expect(db.doubleBufferStats().why['no-front'] || 0).toBe(0)
+    expect(db.doubleBufferStats().flips).toBe(0)
+    expect(db.doubleBufferStats().why['shadow-abandoned']).toBe(1)
+    expect(last.syms[last.front]).toBe('BBB')   // drawn by the front, the normal way
+  })
+
+  it('O2b CONTROL: the held layer is flippable again once it is re-targeted and that re-target commits', () => {
+    const h = start('SLOW')
+    h.rerender(<Widget sym="DDD" />)
+    report(last.front, 'DDD')
+    slow.clear()
+    act(() => { nf.publishScanNeighbors('DDD', ['CCC'], []) })
+    flushFrames()
+    expect(last.syms[1]).toBe('CCC')            // re-targeted, committed: its chart rendered EEE for real
+    expect(renderSym[1].current).toBe('CCC')
+    report(1, 'CCC')
+    h.rerender(<Widget sym="CCC" />)
     expect(db.doubleBufferStats().flips).toBe(1)
-    expect(last.syms[last.front]).toBe('BBB')
   })
 
   it('O3 ...the re-target planned for the previous front does not land after the press', () => {

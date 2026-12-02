@@ -510,7 +510,9 @@ describe("the double buffer's decisions (`buf`)", () => {
     for (const m of js.matchAll(/(?:return |\? |: )'((?:view|shadow)-[a-z-]+)'/g)) given.add(m[1])
     expect(given.size).toBeGreaterThan(20)
     for (const why of given) expect(RUM_BUFFER, why).toContain(why)
-    expect(RUM_BUFFER.at(-1)).toBe('other')
+    // APPEND ONLY: an index keeps its meaning, so 'other' stays where it was and newer reasons follow it
+    expect(RUM_BUFFER[30]).toBe('other')
+    expect(RUM_BUFFER.slice(31)).toEqual(['shadow-abandoned'])
     expect(new Set(RUM_BUFFER).size).toBe(RUM_BUFFER.length)
   })
 })
