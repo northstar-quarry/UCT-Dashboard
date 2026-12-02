@@ -101,6 +101,13 @@ describe('layout 3: a chunk holds columns', () => {
     expect(got.bars).toEqual(s)
     expect(Object.keys(got.bars[0]), 'a row is the six fields, in order').toEqual(['t', 'o', 'h', 'l', 'c', 'v'])
     expect(got.chunks, 'the reader does not hand out the chunk list').toBeUndefined()
+    // the same answer again: a chunk whose rows did not change is kept, and keeps its mark (nothing left to migrate)
+    await IDB.idbPutMonotonic('AAA', '5', s, { returnRows: false })
+    const again = rows().get('AAA_5')
+    expect(again.chunks.map((c) => c.g), 'no chunk was written again').toEqual(m.chunks.map((c) => c.g))
+    expect(again.chunks.every((c) => c.cols === 1), 'a kept chunk keeps its mark').toBe(true)
+    expect(await MIG.idbMigrateKey('AAA_5')).toBe('skip')
+    expect((await IDB.idbGet('AAA', '5')).bars).toEqual(s)
   })
 
   it('CL2 a D series stores columns and its labels come back as they went in', async () => {
@@ -381,6 +388,7 @@ describe('layout 2 -> 3, a few chunks a call', () => {
       expect(m.savedAt, `${sym} re-stamped`).toBe(nowMs)
       const last = m.chunks[m.chunks.length - 1]
       expect(last.cols, `${sym}: the chunk the delta wrote is columns`).toBe(1)
+      expect(isCols(rows().get(chunkKey(`${sym}_D`, last.id, last.g))), `${sym}: and its record holds columns`).toBe(true)
       expect(chunkRowsOf(rows().get(chunkKey(`${sym}_D`, last.id, last.g))).slice(-1)[0].t).toBe(d1)
       expect((await IDB.idbGet(sym, 'D')).bars, sym).toEqual(want)
       expect(chunkKeysOf(`${sym}_D`), sym).toEqual(listedKeys(`${sym}_D`))
