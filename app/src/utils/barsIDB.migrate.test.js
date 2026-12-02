@@ -37,6 +37,7 @@ beforeEach(async () => {
   fake = installFakeIndexedDB()
   IDB = await import('./barsIDB')
   V = IDB._CACHE_LOGIC_VERSION
+  await IDB.idbGet('OPEN', 'D')          // the store exists before a test seeds a record straight into it
   nowMs = T0
   vi.spyOn(Date, 'now').mockImplementation(() => nowMs)
 })
