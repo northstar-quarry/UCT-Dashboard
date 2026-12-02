@@ -2,7 +2,8 @@
 //
 // The device lane of the typed text (2026-12-02, zero-network item 1): three completions with no pause, read from the
 // device only, and the top one named the typed next symbol exactly when its device copy paints and covers the view.
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
+import { createRef } from 'react'
 import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
 import { createTypedLocal, publishTypedLocal, typedLocalList, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS } from './typedLocal'
@@ -267,5 +268,76 @@ describe('TL-S the close report of both lanes carries the choice', () => {
     await wait(60)
     expect(b.onTypedLocal.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null]])
     expect(b.onTypedCandidates.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null]])
+  })
+
+  // (review of #3719) THE CHOICE IS FORGOTTEN ONLY WHEN A SEARCH OPENS. Enter hides the dialog at once and closes it after
+  // the charts' frame (rAF + setTimeout): `open` is still true in that gap. A host that hands the search a new
+  // onTypedCandidates in the gap (its parent re-rendered) re-ran the effect that cleared the flag on every run while
+  // open: the close then went out plain, both lanes withdrew the typed names, and the chosen symbol lost its flip.
+  it('TL-S2 (red first) a new onTypedCandidates inside the closing gap after Enter: both lanes still close with { selected: true }', async () => {
+    const onTypedLocal = vi.fn()
+    const candidates = []                                     // what every onTypedCandidates identity was told, in order
+    const cand = () => (...args) => { candidates.push(args) }
+    const props = { sym: 'AAPL', onSymbolChange: vi.fn(), onTypedIntent: vi.fn(), onTypedLocal }
+    const v = render(<SymbolSearch {...props} onTypedCandidates={cand()} />)
+    fireEvent.click(screen.getByRole('button', { name: /AAPL — click to search/i }))
+    await wait(10)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search symbol or company' }), { target: { value: 'cr' } })
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    expect(onTypedLocal.mock.calls.some((c) => Array.isArray(c[0])), 'NON-VACUITY: the device lane was told a list').toBe(true)
+    expect(candidates.some((c) => Array.isArray(c[0])), 'NON-VACUITY: the fetch lane was told a list').toBe(true)
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Search symbol or company' }), { key: 'Enter' })
+    v.rerender(<SymbolSearch {...props} onTypedCandidates={cand()} />)   // a new identity, inside the gap
+    expect(candidates.filter((c) => c[0] === null), 'SCENE: the re-render landed before the close').toEqual([])
+    await wait(60)
+    expect(onTypedLocal.mock.calls.filter((c) => c[0] === null)).toEqual([[null, { selected: true }]])
+    expect(candidates.filter((c) => c[0] === null)).toEqual([[null, { selected: true }]])
+  })
+
+  // (review of #3719, L1) A REOPEN INSIDE THE GAP CALLS THE CHOICE OFF. The search stays open (reshow), so its next close
+  // is its own: an Escape after it withdraws the names. CONTROL: the same Enter with no reopen closes as a choice.
+  it('TL-S3 Enter, then openWith through the ref before the close, then Escape: both lanes get null alone; CONTROL no reopen: selected', async () => {
+    const ref = createRef()
+    const a = await openSearch({ ref })
+    fireEvent.change(a.input, { target: { value: 'cr' } })
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    expect(a.onTypedLocal.mock.calls.some((c) => Array.isArray(c[0])), 'NON-VACUITY: the device lane was told a list').toBe(true)
+    fireEvent.keyDown(a.input, { key: 'Enter' })
+    act(() => { ref.current.openWith('X') })                  // before the rAF: the close is called off
+    await wait(60)
+    expect(screen.getByRole('textbox', { name: 'Search symbol or company' }), 'SCENE: the search is open again').toBeInTheDocument()
+    expect(a.onTypedLocal.mock.calls.filter((c) => c[0] === null), 'SCENE: no close went out yet').toEqual([])
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await wait(60)
+    expect(a.onTypedLocal.mock.calls.filter((c) => c[0] === null)).toEqual([[null]])
+    expect(a.onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toEqual([[null]])
+    cleanup()
+    const b = await openSearch({ ref: createRef() })
+    fireEvent.change(b.input, { target: { value: 'cr' } })
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    fireEvent.keyDown(b.input, { key: 'Enter' })
+    await wait(60)
+    expect(b.onTypedLocal.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null, { selected: true }]])
+    expect(b.onTypedCandidates.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null, { selected: true }]])
+  })
+
+  // ...and the open edge is where it is forgotten: the same search, opened again after a chosen close, closes plain on Escape
+  it('TL-S4 a search opened again after a chosen close: its Escape tells both lanes null alone', async () => {
+    const a = await openSearch()
+    fireEvent.change(a.input, { target: { value: 'cr' } })
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    fireEvent.keyDown(a.input, { key: 'Enter' })
+    await wait(60)
+    expect(a.onTypedLocal.mock.calls.filter((c) => c[0] === null), 'SCENE: the first close was a choice').toEqual([[null, { selected: true }]])
+    a.onTypedLocal.mockClear(); a.onTypedCandidates.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: /click to search/i }))
+    await wait(10)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search symbol or company' }), { target: { value: 'cr' } })
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    expect(a.onTypedLocal.mock.calls.some((c) => Array.isArray(c[0])), 'NON-VACUITY: the second search told a list').toBe(true)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await wait(60)
+    expect(a.onTypedLocal.mock.calls.filter((c) => c[0] === null)).toEqual([[null]])
+    expect(a.onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toEqual([[null]])
   })
 })

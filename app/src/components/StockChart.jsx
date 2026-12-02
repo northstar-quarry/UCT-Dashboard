@@ -11,7 +11,8 @@ import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
-import ChartMarginHandles from './chart/ChartMarginHandles'
+import ChartMarginArrows from './chart/ChartMarginArrows'
+import { canvasSampleFor, LIGHT_THEME_BG } from './chart/canvasSample'
 // (`foldOffGridBars` / `keepRthBars`: the session filter is `chart/chartDerived.sessionBarsOf`)
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { markChartLayoutPresentational } from '../utils/chartLayoutTable'
@@ -53,7 +54,7 @@ import { barInfoFieldsOf } from './chart/barInfoFields'
 import { crosshairModeOf } from './chart/crosshairMode'
 import {
   candlePartsOf, priceLineOf, gridOptionsFor, rightMarginOf, priceDecimalsOf, priceFormatForDecimals, timeFormatOf,
-  topMarginOf, bottomMarginOf, marginFraction, scaleTimePatch,
+  topMarginOf, bottomMarginOf, marginHandleColorOf, marginFraction, scaleTimePatch,
   AUTO_PRICE_FORMAT, LINE_STYLE_NUM, sessionBreaksOf, preMarketLevelsOf, nextEarningsMarkerOf, timeZoneOf,
   priceAlertLinesOf, myTradeMarkersOf,
 } from './chart/chartViewOptions'
@@ -83,7 +84,7 @@ import { isStrategyWindowDefinition, strategyNeedsFullDailyHistory } from './cha
 import { servedFromListingOf, listingReferenceDate, listingStartOf } from './chart/engine/listingSeed'
 import { definitionWithholdsOffListing, wantsListingDeepen, listingDeepenGate } from './chart/engine/listingDeepen'
 import useWatermarkDrag from '../hooks/useWatermarkDrag'
-import { panelFor, toolbarFor, commandBarFor, sampleGradient, parseColor, luminance, menuThemeVars } from '../utils/dividerColor'
+import { panelFor, toolbarFor, commandBarFor, parseColor, luminance, menuThemeVars } from '../utils/dividerColor'
 import { legendInkVars, readLegendContextCached, legibleInk, legendValueBandVars } from './chart/legendInk'
 import { useThemeVersion } from '../lib/theme/useThemeInk'
 // ⛔⭐ THIS FILE IMPORTS **ZERO** `compute*` FUNCTIONS — B5 TASK 8, AND THAT IS
@@ -4723,7 +4724,7 @@ function StockChartBody({
     }
     if (cs.theme === 'light') {
       return {
-        background: '#ffffff',
+        background: LIGHT_THEME_BG,
         textColor: '#1f2937',
         gridColor: '#e5e7eb',
         borderColor: '#d1d5db',
@@ -4760,18 +4761,11 @@ function StockChartBody({
   // volume legend and the price/volume pane separator sit ~80% down, which on a
   // navy→white ramp is the opposite end. Sampling per-height is what stops a dark slab
   // landing on a near-white area. On a solid canvas both collapse to the same color.
-  const canvasSample = useMemo(() => {
-    const isGradient = userCanvas && cs.bgMode === 'gradient' && canvasTheme !== 'sunrise'
-    const gTop = cs.bgGradient?.top || MB_BG
-    const gBottom = cs.bgGradient?.bottom || MB_BG
-    const top = canvasTheme === 'sunrise'
-      ? '#eaf1fa'
-      : isGradient
-        ? gTop
-        : ((userCanvas || !boldCandles) ? (cs.background || MB_BG) : MB_BG)
-    const low = isGradient ? (sampleGradient(gTop, gBottom, 0.8) || top) : top
-    return { top, low }
-  }, [canvasTheme, userCanvas, boldCandles, cs.bgMode, cs.background, cs.bgGradient?.top, cs.bgGradient?.bottom])
+  // (the rule lives in chart/canvasSample.js, railed there; `bottom` is the gradient's far end, for the margin arrows)
+  const canvasSample = useMemo(
+    () => canvasSampleFor({ canvasTheme, userCanvas, boldCandles, cs, fallback: MB_BG }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the fields the rule reads, not the whole `cs` object
+    [canvasTheme, userCanvas, boldCandles, cs.theme, cs.bgMode, cs.background, cs.bgGradient?.top, cs.bgGradient?.bottom])
 
   // Price/volume pane separator. Was hardcoded near-white, so it vanished against the
   // pale bottom of a light or gradient canvas. Derived from the canvas AT THE
@@ -22095,7 +22089,7 @@ function StockChartBody({
           Drag to set, release to SAVE (chart settings, so every symbol / timeframe / layout switch keeps it),
           double-click for Auto. Not on fixed-frame surfaces (Model Book's exact range) or compact thumbnails. */}
       {!showFatalError && chartReady && !hideScaleToggle && !exactDateRange && !compactAxes && (
-        <ChartMarginHandles
+        <ChartMarginArrows
           styles={styles}
           chartRef={chartRef}
           containerRef={containerRef}
@@ -22105,6 +22099,9 @@ function StockChartBody({
           topPct={topMarginOf(cs)}
           bottomPct={bottomMarginOf(cs)}
           gapBars={memberGapBars}
+          canvasTop={canvasSample.top}
+          canvasBottom={canvasSample.bottom}
+          handleColor={marginHandleColorOf(cs)}
           onVerticalStart={() => {
             // The handle is now the ONE author of the vertical view: release a live axis pin and the stored
             // view-lock band, exactly as a double-click on the price axis does (`onDbl`), keeping the time view.

@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-02 final prod sweep, gates: the first-claim gate reads only clauses that STATE only the first bar is marked (an offer or a denial is no claim) and holds each to the output it names; T149's first-after-event repair is given its offset; a count of bars a condition held is not an average of a release; one tree under several labels, a reply that disowns its change, and a line flat on its centre level are refused. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "FS-1",
+      "mutant": "an offer of the first-only build is read as a claim again",
+      "file": "api/services/definition_conversation.py",
+      "from": "            raw = re.sub(r\"[\\s,;]*(?:\\b(?:and|but|or|so)\\b)?[\\s,]*(?:\\b(?:I|we)\\b)?\\s*$\", \"\",\n                         raw[:at[offer.start()]])\n",
+      "to": "            pass\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_an_offer_or_a_denial",
+      "expectRed": "test_THE_FINDING_an_offer_or_a_denial"
+    },
+    {
+      "id": "FS-2",
+      "mutant": "a denial ('not only the first') is read as a claim again",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if any(not _CLAIM_DENIED.search(raw[:m.start()]) for m in _FIRST_ONLY.finditer(raw)):",
+      "to": "        if any(True for m in _FIRST_ONLY.finditer(raw)):",
+      "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_an_offer_or_a_denial",
+      "expectRed": "test_THE_FINDING_an_offer_or_a_denial"
+    },
+    {
+      "id": "FS-3",
+      "mutant": "an unbound claim is held to every condition again",
+      "file": "api/services/definition_conversation.py",
+      "from": "    drawn = [k for k in conditions if k in marked]\n    return drawn if len(drawn) == 1 else []",
+      "to": "    return list(conditions)",
+      "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_CONTROL_an_unbound_claim",
+      "expectRed": "test_CONTROL_an_unbound_claim"
+    },
+    {
+      "id": "FS-5",
+      "mutant": "the first-after-event mend never writes the offset",
+      "file": "api/services/definition_conversation.py",
+      "from": "            args[0] = {\"type\": \"offset\", \"value\": 1, \"args\": [left]}\n            return True",
+      "to": "            return False",
+      "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_REPAIR_T149s_first_after_the_event",
+      "expectRed": "test_THE_REPAIR_T149s_first_after_the_event"
+    },
+    {
+      "id": "FS-6",
+      "mutant": "the mend fires on any barssince, not only the chain's own condition",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if rest and sorted(json.dumps(p, sort_keys=True) for p in _conjuncts(left[\"args\"][0])) == rest:",
+      "to": "        if rest:",
+      "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_CONTROL_the_mend_leaves",
+      "expectRed": "test_CONTROL_the_mend_leaves"
+    },
+    {
+      "id": "FS-7",
+      "mutant": "a count of bars a condition held is read as an average of the release again",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if _is_a_bar_count(source) and (all(cadences[t][0] is None for t in reads) or _counts_changes(source)):\n                continue\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_count_of_bars",
+      "expectRed": "test_THE_FINDING_a_count_of_bars"
+    },
+    {
+      "id": "FS-8",
+      "mutant": "three labels on one tree pass",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if len(names) > 1 and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))\n",
+      "to": "            if False and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_three_labels_on_one_tree",
+      "expectRed": "test_THE_FINDING_three_labels_on_one_tree"
+    },
+    {
+      "id": "FS-9",
+      "mutant": "a hidden twin is judged as a second line",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if not isinstance(tree, Mapping) or tree.get(\"type\") in (\"num\", \"series\", \"input\") or o.get(\"hidden\"):",
+      "to": "            if not isinstance(tree, Mapping) or tree.get(\"type\") in (\"num\", \"series\", \"input\"):",
+      "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_CONTROL_different_trees",
+      "expectRed": "test_CONTROL_different_trees"
+    },
+    {
+      "id": "FS-10",
+      "mutant": "a reply asking whether to build something else instead passes",
+      "file": "api/services/definition_conversation.py",
+      "from": "    hit = ask or _DISOWNING_SAID.search(reply)",
+      "to": "    hit = _DISOWNING_SAID.search(reply)",
+      "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_reply_asking",
+      "expectRed": "test_THE_FINDING_a_reply_asking"
+    },
+    {
+      "id": "FS-11",
+      "mutant": "a ratio less one divided by 100 is not seen as flat",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if name == \"/\" and num(b) not in (None, 0):",
+      "to": "    if False:",
+      "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_ratio_less_one",
+      "expectRed": "test_THE_FINDING_a_ratio_less_one"
+    },
+    {
+      "id": "FS-12",
+      "mutant": "the flat bound is raised so a line moving by a tenth is flat",
+      "file": "api/services/definition_conversation.py",
+      "from": "FLAT_MOVE = 0.01 ",
+      "to": "FLAT_MOVE = 0.2 ",
+      "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_CONTROL_a_line_that_moves_around_100",
+      "expectRed": "test_CONTROL_a_line_that_moves_around_100"
+    },
+    {
+      "id": "FS-13",
+      "mutant": "the new shape gates are never called at the door",
+      "file": "api/services/definition_conversation.py",
+      "from": "    checks = [(check_same_line_twice,), (check_reply_disowns,), (check_flat_around_level,), (check_never_true,),\n",
+      "to": "    checks = [(check_never_true,),\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k AT_THE_DOOR",
+      "expectRed": "test_AT_THE_DOOR_the_three_shape_gates_run_with_the_others"
+    }
+  ]
+}
