@@ -27,6 +27,16 @@
  *  Symbols already use. A second browser bars client would be a second answer to
  *  "what are QQQ's bars", and the two would drift. */
 export const BARS_PATH = '/api/bars/'
+/** ⭐⭐ LANE D2 (2026-12-01) AN ECONOMIC SERIES (`ECON:<SYMBOL>`) IS NEVER ASKED OF THE STOCK BARS ROUTE (owner: "do not
+ *  run stock-bars add-ons against econ sources"; `/api/bars/ECON:*` answers 404 by design, `routers/bars.py::
+ *  is_econ_symbol`). A formula's read of one is served by the econ door in the same shape (`/api/econ/bars/<id>`,
+ *  `api/services/econ/formula_bars.py`): each value from the session its release became public. */
+export const ECON_BARS_PATH = '/api/econ/bars/'
+
+/** The route a symbol's bars are asked of: the econ door for an `ECON:` id, the bars route for everything else. */
+export function barsPathOf(symbol) {
+  return /^ECON:/i.test(String(symbol || '').trim()) ? ECON_BARS_PATH : BARS_PATH
+}
 
 // ─── ⭐⭐ (e95, 2026-11-22) A CUSTOM TIMEFRAME IS BUILT HERE, THE WAY THE CHART BUILDS ITS OWN ─────────────────────────────
 // ⚰️ Measured on production 2026-11-22 (the every-timeframe Fred RS run): on a 4h chart the Fred RS legend was ABSENT.
@@ -83,7 +93,7 @@ export function secondaryBarsUrl(symbol, tf, bars, { session = null, extended } 
   // ⭐ (2026-11-25) a CUSTOM intraday code on the extended view is its own answer (its buckets start at 04:00 ET, not
   // 09:30): keyed with the session, and its base asked on the extended grid where that grid differs (`secondaryFetchOf`)
   const sess = session ?? (_extendedCustom(code, extended) ? 'eth' : null)
-  return `${BARS_PATH}${encodeURIComponent(s)}?tf=${encodeURIComponent(code)}&bars=${count}${sess ? `&session=${sess}` : ''}`
+  return `${barsPathOf(s)}${encodeURIComponent(s)}?tf=${encodeURIComponent(code)}&bars=${count}${sess ? `&session=${sess}` : ''}`
     + (PUBLISHED_ONLY_SYMBOLS.has(s) ? '&pit=1' : '')
 }
 
@@ -618,7 +628,7 @@ function _stemOf(url) {
 export function anyCachedBars(symbol) {
   const s = typeof symbol === 'string' ? symbol.trim().toUpperCase() : ''
   if (!s) return null
-  const prefix = `${BARS_PATH}${encodeURIComponent(s)}?`
+  const prefix = `${barsPathOf(s)}${encodeURIComponent(s)}?`
   for (const [url, entry] of _cache) if (url.startsWith(prefix)) return entry
   return null
 }

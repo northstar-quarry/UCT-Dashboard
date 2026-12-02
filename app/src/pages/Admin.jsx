@@ -2061,6 +2061,21 @@ export default function Admin() {
             </div>
           </div>
           <div className={styles.healthItem}>
+            <span className={styles.healthLabel}>Indicator Demand</span>
+            <div className={styles.healthSyncRow}>
+              <a
+                href="/admin/indicator-demand"
+                className="btn btn-secondary btn-sm"
+                style={{ textDecoration: 'none', display: 'inline-block' }}
+              >
+                Open Indicator Demand
+              </a>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                What members asked Create Indicator for and did not get · ranked fix list
+              </span>
+            </div>
+          </div>
+          <div className={styles.healthItem}>
             <span className={styles.healthLabel}>Wisdom Loop</span>
             <div className={styles.healthSyncRow}>
               <a

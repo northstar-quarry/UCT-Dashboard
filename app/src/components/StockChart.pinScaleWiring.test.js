@@ -20,6 +20,8 @@ describe('StockChart wires Pin to scale', () => {
   })
 
   it('the placement context carries the candles\' layout margins', () => {
-    expect(SRC).toMatch(/mainScaleMargins: _mainMargins\(paneLayout, priceScaleTopMargin, volumePaneExists \? priceScaleBottomMargin : null\)/)
+    // (12-01) the bottom is `_priceBottomOverride`: the member's own bottom margin, else the volume-pane gap as before
+    expect(SRC).toMatch(/mainScaleMargins: _mainMargins\(paneLayout, priceScaleTopMargin, _priceBottomOverride\)/)
+    expect(SRC).toMatch(/const _priceBottomOverride = _memberBotM \?\? \(volumePaneExists \? priceScaleBottomMargin : null\)/)
   })
 })

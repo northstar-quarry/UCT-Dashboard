@@ -46,6 +46,7 @@ const SENDERS = Object.freeze({
   'studio/useIndicatorConversation.js': true,      // the dock: `modelTurn` checks it, the panel shows it
   'ConverseBox.jsx': true,                         // the builder's own box: `settleScript` checks it, the box shows it
   'studio/CreateIndicatorPanel.jsx': false,        // hands `converseTurn` to the hook as its default; sends nothing itself
+  'studio/IndicatorStudio.jsx': false,             // (2026-12-01) the rebuilt dock: the same, through the same hook
   'agentAuthoring.js': false,                      // the UCT Agent door: no script entry
 })
 const FLAG = ['shows', 'Scripts'].join('')          // (built here so this file is not a match for its own search)

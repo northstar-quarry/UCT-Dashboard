@@ -50,6 +50,8 @@ DEFINED_RULE = (
 MEMBER_RULE = (
     "a TRADER TERM UCT has no published rule for. The member's own words in this request ARE the rule: build exactly "
     "what they wrote, and say in `assumptions` what you read each part as")
+NOT_BUILT_RULE = ("`not_built` is part of UCT's pattern that this chart formula does not test: say so in one sentence of "
+                  "`reply`, never claim it was built")
 UNKNOWN_TERM_RULE = (
     "a trader term the member uses that is not listed in `trader_terms` and that their words do not define (a setup "
     "or pattern name such as a 'power play' or a 'gilligan'): never guess its meaning. Answer with disposition "
@@ -184,11 +186,59 @@ def firm_tree(t: Mapping[str, Any]) -> Optional[Any]:
             # (2026-12-01) one named output of a checked entry: the squeeze is the Squeeze Momentum's `squeeze_on`
             return next((o.get("tree") for o in outs if o.get("key") == src.get("output")), None)
         return outs[0].get("tree") if len(outs) == 1 else None
+    if src.get("kind") == "detector" and t.get("id") in DETECTOR_TREES:
+        return DETECTOR_TREES[t["id"]](detector_constants(src))
     if src.get("kind") == "chart_twin":
         # ⭐ G6: a Screener column's per-bar twin (`chart_twins.TWINS`, held equal to the column by its parity test)
         from api.services import chart_twins
         return chart_twins.TWINS.get(src.get("column"))
     return None
+
+
+def _s(name: str) -> Dict[str, Any]:
+    return {"type": "series", "name": name}
+
+
+def _n(v: Any) -> Dict[str, Any]:
+    return {"type": "num", "value": v}
+
+
+def _op(name: str, *args: Any) -> Dict[str, Any]:
+    return {"type": "op", "name": name, "args": list(args)}
+
+
+def _call(name: str, *args: Any) -> Dict[str, Any]:
+    return {"type": "call", "name": name, "args": list(args)}
+
+
+def _high_tight_flag_tree(k: Mapping[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-01 re-sweep, S129) UCT's high tight flag as ONE checked tree, from the house detector's own constants
+    (`pattern_engine/detectors/uct/high_tight_flag.py`), never restated: over the last pole + flag bars, the high is
+    3 (`_MIN_FLAG_BARS`) to 25 (`_MAX_FLAG_BARS`) bars back, so no new high in the last 3 bars and a flag of at most 25;
+    the low comes BEFORE the high (an UP pole) and at most 40 (`_MAX_POLE_BARS`) bars before it; the high is 90%
+    (`_MIN_POLE_PCT`) or more above the low; the close is within 25% (`_MAX_FLAG_RETRACE`) of the pole's height below
+    the high. The flag's volume test (`_MAX_FLAG_VOLUME_RATIO`) needs windows that move with the pattern, which a fixed
+    tree cannot hold: the definition says so."""
+    pole, f_min, f_max = int(k["_MAX_POLE_BARS"]), int(k["_MIN_FLAG_BARS"]), int(k["_MAX_FLAG_BARS"])
+    span = _n(pole + f_max)
+    top, bottom = _call("highest", _s("high"), span), _call("lowest", _s("low"), span)
+    hb, lb = _call("highestbars", _s("high"), span), _call("lowestbars", _s("low"), span)
+    tests = [
+        _op(">=", hb, _n(f_min)),
+        _op("<=", hb, _n(f_max)),
+        _op(">", lb, hb),
+        _op("<=", _op("-", lb, hb), _n(pole)),
+        _op(">=", top, _op("*", _n(round(1 + float(k["_MIN_POLE_PCT"]), 6)), bottom)),
+        _op(">=", _s("close"), _op("-", top, _op("*", _n(float(k["_MAX_FLAG_RETRACE"])), _op("-", top, bottom)))),
+    ]
+    tree = tests[0]
+    for t in tests[1:]:
+        tree = _op("&&", tree, t)
+    return tree
+
+
+#: A detector-sourced term whose definition the door builds as ONE fixed tree (`firm_tree`), by term id.
+DETECTOR_TREES = {"high_tight_flag": _high_tight_flag_tree}
 
 
 PLAYBOOKS_PATH = ROOT / "app" / "src" / "pages" / "modelbook" / "setupPlaybooks.js"
@@ -288,6 +338,10 @@ def turn_notes(hits: List[Dict[str, Any]], words: Any, formula_for: Any = None) 
                     pass
             if (t.get("source") or {}).get("on") == "W":
                 row["bars"] = "weekly bars: on a weekly chart the bar itself, below a week read with tf W"
+            if t.get("not_built"):
+                # ⭐⭐ (2026-12-01 re-sweep, S109 / S129) what the house detector tests that this definition does not
+                row["not_built"] = t["not_built"]
+                row["not_built_rule"] = NOT_BUILT_RULE
             row["rule"] = DEFINED_RULE
         else:
             row["rule"] = MEMBER_RULE
@@ -295,9 +349,37 @@ def turn_notes(hits: List[Dict[str, Any]], words: Any, formula_for: Any = None) 
     return {"trader_terms": out, "unknown_trader_term_rule": UNKNOWN_TERM_RULE} if out else {}
 
 
-def door_notes(hits: List[Dict[str, Any]], words: Any, defaulted: Any = ()) -> List[Dict[str, Any]]:
+def _calls_in(tree: Any) -> set:
+    out: set = set()
+    stack = [tree]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, Mapping):
+            if n.get("type") == "call" and isinstance(n.get("name"), str):
+                out.add(n["name"])
+            stack.extend(n.get("args") or [])
+    return out
+
+
+def built_as_house(t: Mapping[str, Any], built_trees: Any) -> bool:
+    """⭐⭐ (2026-12-02 final sweep, T093, lane L1) Does the change hold the house definition's own reads? A term says
+    which calls its definition is made of (``holds``); a change that uses none of them
+    was built from the member's words, and is never said to be UCT's definition. Unknown (no trees, nothing to hold):
+    True, the sentence as before."""
+    need = set(t.get("holds") or ())
+    if not need or built_trees is None:
+        return True
+    have: set = set()
+    for tree in built_trees:
+        have |= _calls_in(tree)
+    return need <= have
+
+
+def door_notes(hits: List[Dict[str, Any]], words: Any, defaulted: Any = (),
+               built_trees: Any = None) -> List[Dict[str, Any]]:
     """The member's sentence for each term a change was built for: what the word was read as, and how to change it.
-    ``defaulted`` lists the terms whose number was UCT's house default (``apply_defaults``), never the member's."""
+    ``defaulted`` lists the terms whose number was UCT's house default (``apply_defaults``), never the member's.
+    ``built_trees``: the change's formulas, so a term built from the member's own rule is never said to be UCT's."""
     notes: List[Dict[str, Any]] = []
     by_door = {d.get("id") for d in defaulted or () if isinstance(d, Mapping)}
     for h in hits:
@@ -307,6 +389,11 @@ def door_notes(hits: List[Dict[str, Any]], words: Any, defaulted: Any = ()) -> L
             # the named library says it already ("Built to UCT's checked formula for ..."): one sentence, one authority
             continue
         said = definition_of(t, words)
+        if said and not built_as_house(t, built_trees):
+            text = (f"“{h['wrote']}” is built from your own rule, not UCT's definition, which is: {said}. Say if you "
+                    "want UCT's instead.")
+            notes.append({"text": text[:300]})
+            continue
         if said and t["id"] in by_door:
             why = f" ({t['default_said']})" if t.get("default_said") else ""
             text = f"“{h['wrote']}” is read as UCT's definition: {said}{why}. Pick another to change it."
@@ -319,4 +406,8 @@ def door_notes(hits: List[Dict[str, Any]], words: Any, defaulted: Any = ()) -> L
         else:
             text = f"“{h['wrote']}” is built from your own words, since UCT has no published rule for it."
         notes.append({"text": text[:300]})
+        if said and t.get("not_built"):
+            # ⭐⭐ (2026-12-01 re-sweep, S109 / S129) a part of the house pattern the chart formula does not test is NAMED,
+            # never silently dropped
+            notes.append({"text": f"Not tested here: {t['not_built']}."[:300]})
     return notes

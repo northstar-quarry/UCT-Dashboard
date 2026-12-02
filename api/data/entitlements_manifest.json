@@ -122,6 +122,7 @@
         "api/routers/entity_master_admin.py",
         "api/routers/hub_reports.py",
         "api/routers/inbound_alerts.py",
+        "api/routers/indicator_demand.py",
         "api/routers/indicator_support.py",
         "api/routers/indicator_telemetry.py",
         "api/routers/intelligence.py",

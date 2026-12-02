@@ -82,3 +82,28 @@ def test_an_unexpected_version_writes_nothing():
     with pytest.raises(SystemExit):
         DR.main(["--retire", "DHR", "--expect-version", "9"], client=s3, bucket="b")
     assert s3.puts == []
+
+
+def test_the_tool_never_imports_the_history_lake_pack_chain(tmp_path):
+    """2026-12-01: `daily_retire` reached `daily_publish` -> `publish` -> the pack chain -> `brotli`, which no service
+    image has, so it failed on all three pods. Run in a fresh interpreter where `brotli` cannot be imported."""
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    code = chr(10).join([
+        "import sys, json, io",
+        "sys.modules['brotli'] = None",                  # any `import brotli` now raises ImportError
+        "from tools.history_lake import daily_retire as DR",
+        "class S3:",
+        "    objs = {DR.MANIFEST_KEY: json.dumps(%r).encode()}" % (PREV,),
+        "    def get_object(self, Bucket, Key): return {'Body': io.BytesIO(self.objs[Key])}",
+        "    def put_object(self, Bucket, Key, Body, **kw): self.objs[Key] = Body",
+        "DR.main(['--retire', 'DHR', '--dry'], client=S3(), bucket='b')",
+        "bad = [m for m in sys.modules if m.startswith('tools.history_lake.') and m.split('.')[-1] in "
+        "('publish', 'daily_publish', 'pack', 'piece')]",
+        "assert not bad, bad",
+        "print('ok')",
+    ])
+    r = subprocess.run([sys.executable, "-c", code], cwd=str(root), capture_output=True, text=True)
+    assert r.returncode == 0 and "ok" in r.stdout, r.stderr[-800:]

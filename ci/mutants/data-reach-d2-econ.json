@@ -1,0 +1,150 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Lane D2 (2026-12-01, the data-reach audit #3): UCT's economic series are formula reads point in time. ECON:<SYMBOL> for exactly the enabled V/U-class series, served by the econ door (never the stock bars route), each value from the first session closing after its release, never a revision early, never an L/X vintage; an L/X-class or hidden series refused by name (econ door and Create Indicator door), naming its FRED copy, which is a read; release series average releases. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "D2E-1",
+   "mutant": "the generator writes an L-class series (the class is not read)",
+   "file": "api/services/econ/formula_bars.py",
+   "from": "    return bool(entry) and entry.get(\"status\") == \"enabled\" and series_class(entry) in READ_CLASSES",
+   "to": "    return bool(entry) and entry.get(\"status\") == \"enabled\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k exactly_the_enabled",
+   "expectRed": "exactly_the_enabled"
+  },
+  {
+   "id": "D2E-2",
+   "mutant": "the generator writes a series members are not shown (status is not read)",
+   "file": "api/services/econ/formula_bars.py",
+   "from": "    return bool(entry) and entry.get(\"status\") == \"enabled\" and series_class(entry) in READ_CLASSES",
+   "to": "    return bool(entry) and series_class(entry) in READ_CLASSES",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k exactly_the_enabled",
+   "expectRed": "exactly_the_enabled"
+  },
+  {
+   "id": "D2E-3",
+   "mutant": "an L-class series is not refused",
+   "file": "api/services/econ/formula_bars.py",
+   "from": "    if klass not in READ_CLASSES:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k \"refused_by_name_naming or x_class_series\"",
+   "expectRed": "refused_by_name"
+  },
+  {
+   "id": "D2E-4",
+   "mutant": "a value is placed on its period end, before its release",
+   "file": "api/services/econ/formula_bars.py",
+   "from": "    return [(p[\"knownFrom\"], p[\"v\"]) for p in econ_points(sym, rows)]",
+   "to": "    return [(p[\"periodEnd\"], p[\"v\"]) for p in econ_points(sym, rows)]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k first_session_closing",
+   "expectRed": "first_session_closing"
+  },
+  {
+   "id": "D2E-5",
+   "mutant": "a revision of an older period becomes the series' value",
+   "file": "api/services/pine_financial_econ.py",
+   "from": "        if newest is not None and ps < newest:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k revision_is_never",
+   "expectRed": "revision_is_never"
+  },
+  {
+   "id": "D2E-6",
+   "mutant": "an L or X vintage of a U series is read",
+   "file": "api/services/pine_financial_econ.py",
+   "from": "        if v is not None and pit not in PIT_SAFE:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k l_or_x_class_vintage",
+   "expectRed": "l_or_x_class_vintage"
+  },
+  {
+   "id": "D2E-7",
+   "mutant": "the Create Indicator door builds on an L-class economic series",
+   "file": "api/services/definition_conversation.py",
+   "from": "                why = econ_refusal(node.get(\"value\"))",
+   "to": "                why = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k door_refuses",
+   "expectRed": "door_refuses"
+  },
+  {
+   "id": "D2E-8",
+   "mutant": "the econ door serves an L-class series as if it were a read",
+   "file": "api/services/econ/formula_bars.py",
+   "from": "    why = refusal(t) if is_ticker(t) else REFUSE_SHAPE.format(t=t)",
+   "to": "    why = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k \"econ_door_serves or refused_by_name_naming\"",
+   "expectRed": "PIT class L"
+  },
+  {
+   "id": "D2E-9",
+   "mutant": "the browser asks the stock bars route for an economic series",
+   "file": "app/src/components/chart/engine/secondaryBars.js",
+   "from": "  return /^ECON:/i.test(String(symbol || '').trim()) ? ECON_BARS_PATH : BARS_PATH",
+   "to": "  return BARS_PATH",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/secondaryBars.econ.test.js",
+   "expectRed": "econ door"
+  },
+  {
+   "id": "D2E-10",
+   "mutant": "the release-averaging rule no longer reads the economic and FRED release series",
+   "file": "api/services/definition_conversation.py",
+   "from": "_RELEASE_UCT_PREFIXES = (\"ECON:\", \"FRED:\")",
+   "to": "_RELEASE_UCT_PREFIXES = (\"NONE:\",)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k average_over_daily",
+   "expectRed": "average_over_daily"
+  },
+  {
+   "id": "D2E-11",
+   "mutant": "a daily series is called a release series (the release words are written for every frequency)",
+   "file": "api/services/econ/formula_bars.py",
+   "from": "RELEASE_WORDS = {\"W\": \"each week's release, held until the next\",",
+   "to": "RELEASE_WORDS = {\"D\": \"each release\", \"W\": \"each week's release, held until the next\",",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k \"CONTROL_a_monthly or exactly_the_enabled\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "D2E-12",
+   "mutant": "the L-class series' FRED copy is not written",
+   "file": "api/services/econ/formula_bars.py",
+   "from": "        if readable(e) or not fred or fred in seen:",
+   "to": "        if True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k \"fred_copy or exactly_the_enabled\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "D2E-13",
+   "mutant": "economic data is still called missing",
+   "file": "api/services/definition_conversation.py",
+   "from": "DATA_GAPS: Tuple[Dict[str, Any], ...] = (",
+   "to": "DATA_GAPS: Tuple[Dict[str, Any], ...] = ({\"id\": \"economic_data\", \"label\": \"economic data\", \"econ\": True, \"asked\": (\"gdp\", \"payrolls\")},",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k left_the_gap_table",
+   "expectRed": "left_the_gap_table"
+  },
+  {
+   "id": "D2E-14",
+   "mutant": "the 5-year Treasury's plain words name nothing",
+   "file": "api/services/definition_conversation.py",
+   "from": "        (r\"\\b(?:5|five)[\\s-]*(?:year|yr|y)\\b\", (\"ECON:UST5Y\",)),",
+   "to": "        # (the 5-year row, removed)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k plain_word",
+   "expectRed": "UST5Y"
+  },
+  {
+   "id": "D2E-15",
+   "mutant": "the reads the plain words name are not handed first",
+   "file": "api/services/definition_conversation.py",
+   "from": "    pinned += [{\"ticker\": t, \"means\": served[t][\"means\"]} for t in econ_phrase_reads(message)",
+   "to": "    pinned += [{\"ticker\": t, \"means\": served[t][\"means\"]} for t in []",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k plain_word",
+   "expectRed": "failed"
+  },
+  {
+   "id": "D2E-16",
+   "mutant": "a maturity alone names a Treasury yield",
+   "file": "api/services/definition_conversation.py",
+   "from": "    rates = bool(re.search(r\"\\byields?\\b|\\btreasur(?:y|ies)\\b|\\bnotes?\\b|\\bbonds?\\b|\\brates?\\b\", text, re.I))",
+   "to": "    rates = True",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k maturity_alone",
+   "expectRed": "maturity_alone"
+  }
+ ]
+}

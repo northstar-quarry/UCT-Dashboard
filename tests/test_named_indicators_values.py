@@ -315,6 +315,21 @@ def tsi_signal(bars, long=25, short=13, signal=7):
     return ema(true_strength_index(bars, long, short), signal)
 
 
+def smi_line(bars, k_length=10, d_length=3, signal_length=3):
+    """Blau's SMI as TradingView ships it: 200 x emaEma(close - (HH + LL) / 2) / emaEma(HH - LL), HH and LL over the %K
+    length, each EMA over the %D length (its help page's Pine, read 2026-12-01)."""
+    hh, ll, c = highest(col(bars, "h"), k_length), lowest(col(bars, "l"), k_length), col(bars, "c")
+    rel = [x - (a + b) / 2 if ok(a) and ok(b) else NAN for x, a, b in zip(c, hh, ll)]
+    rng = [a - b if ok(a) and ok(b) else NAN for a, b in zip(hh, ll)]
+    top, bottom = ema(ema(rel, d_length), d_length), ema(ema(rng, d_length), d_length)
+    return [200.0 * a / b if ok(a) and ok(b) and b else NAN for a, b in zip(top, bottom)]
+
+
+def smi_signal(bars, k_length=10, d_length=3, signal_length=3):
+    """ONE EMA of the SMI ("the EMA calculated based on it"), never an EMA of an EMA (sweep T015)."""
+    return ema(smi_line(bars, k_length, d_length), signal_length)
+
+
 def _vortex(bars, length, plus):
     vm = [NAN]
     for i in range(1, len(bars)):
@@ -826,6 +841,14 @@ def iii_reference(bars):
     return [(2 * b["c"] - b["h"] - b["l"]) / (b["h"] - b["l"]) * b["v"] if b["h"] != b["l"] else NAN for b in bars]
 
 
+def iip_reference(bars, length=21):
+    """Bollinger's Intraday Intensity % (2026-12-01 re-sweep, S086): the N-bar sum of (2c - h - l) / (h - l) * v over the
+    N-bar sum of volume, times 100; a bar with no range counts 0 (its volume stays in the total)."""
+    ii = [0.0 if b["h"] == b["l"] else (2 * b["c"] - b["h"] - b["l"]) / (b["h"] - b["l"]) * b["v"] for b in bars]
+    top, bottom = rolling_sum(ii, length), rolling_sum(col(bars, "v"), length)
+    return [100.0 * t / v if ok(t) and ok(v) and v else NAN for t, v in zip(top, bottom)]
+
+
 def cog_reference(bars, length=10):
     """TradingView's pine_cog, as its loop reads: -sum(source[i] * (i + 1)) / sum(source), i = 0 .. length - 1."""
     c = col(bars, "c")
@@ -874,6 +897,7 @@ REFERENCES = {
     "least_squares_moving_average": {"lsma": lsma_reference},
     "center_of_gravity": {"cog": cog_reference},
     "intraday_intensity_index": {"iii": iii_reference},
+    "intraday_intensity_percent": {"iip": iip_reference},
     "ichimoku_cloud": {"conversion": ichimoku_conversion, "base": ichimoku_base, "span_a": ichimoku_span_a, "span_b": ichimoku_span_b},
     "double_exponential_moving_average": {"dema": dema},
     "triple_exponential_moving_average": {"tema": tema},
@@ -889,6 +913,7 @@ REFERENCES = {
     "awesome_oscillator": {"ao": awesome_oscillator},
     "coppock_curve": {"coppock": coppock_curve},
     "true_strength_index": {"tsi": true_strength_index, "signal": tsi_signal},
+    "stochastic_momentum_index": {"smi": smi_line, "signal": smi_signal},
     "tillson_t3": {"t3": tillson_t3},
     "atr_trailing_stop": {"stop": atr_trailing_stop},
     "vortex_indicator": {"plus": lambda bars, length=14: _vortex(bars, length, True),
@@ -922,7 +947,7 @@ OTHER = {
     "pocket_pivot": {},                                   # its numbers are the detector's: none is a setting
     "true_range": {}, "williams_variable_accumulation_distribution": {}, "symmetrically_weighted_moving_average": {},
     "least_squares_moving_average": {"length": 14},
-    "intraday_intensity_index": {},
+    "intraday_intensity_index": {}, "intraday_intensity_percent": {"length": 14},
     "center_of_gravity": {"length": 7},
     "ichimoku_cloud": {"conversion": 7, "base": 22, "span_b": 44, "ahead": 26},     # 26: the published shift
     "double_exponential_moving_average": {"length": 21},
@@ -939,6 +964,7 @@ OTHER = {
     "awesome_oscillator": {"fast": 4, "slow": 21},
     "coppock_curve": {"wma_length": 8, "long_roc": 20, "short_roc": 9},
     "true_strength_index": {"long": 20, "short": 9, "signal": 9},
+    "stochastic_momentum_index": {"k_length": 14, "d_length": 5, "signal_length": 7},
     "tillson_t3": {"length": 8, "vfactor": 0.5},
     "atr_trailing_stop": {"atr_length": 14, "multiplier": 2.5},
     "vortex_indicator": {"length": 21},
@@ -964,6 +990,12 @@ OTHER = {
     "ulcer_index": {"length": 20},
     "trix": {"length": 15},
 }
+
+# ⭐ LANE L1 (2026-12-01): the classics the 2026-12-02 sweep built from memory, each against its own plain-Python
+# reference (`tests/named_indicators_values_l1.py`), held by every rail below exactly as the others are
+from tests.named_indicators_values_l1 import OTHER_L1, REFERENCES_L1  # noqa: E402
+REFERENCES.update(REFERENCES_L1)
+OTHER.update(OTHER_L1)
 
 ENTRIES = {e["id"]: e for e in ni.entries()}
 SETTLED = 150         # compare the last bars, where a smoothing's starting convention no longer shows

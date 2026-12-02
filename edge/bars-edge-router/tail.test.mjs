@@ -348,3 +348,65 @@ test("⛔ the tier cannot spoof the copy's tier time, kept or handed over", asyn
   assert.equal(a.res.headers.get("x-bars-edge"), "tier");
   assert.equal(a.res.headers.get("x-tail-tier-ms"), null);
 });
+
+// ── TAIL_LOCAL: the copy kept in THIS data center, filled from here (2026-12-01) ─────────────────────────────────
+// Rig pass 2026-12-01 (#3607 headers, 66 fresh-key reads): edge-tier (the fill's own tier read) p50 37 ms but ~170-190 ms
+// on AAPL/NVDA/MSFT/TSLA/AMZN/BMI/TTEK, with bars-api's own Server-Timing 3-10 ms for those keys: the Worker that fills a
+// tiered miss runs at an upper tier far from bars-api for some keys. Plus the tiered hop (p50 41 / p90 81 ms) and one
+// 2.5 s stall inside the cache layer (BCPC: edge-tail 2,563 ms around a 49 ms tier read). TAIL_LOCAL=1 keeps the whole
+// answer in this data center's Cache API and fills it from here.
+function memCache() {
+  const m = new Map();
+  return { m, async match(k) { const v = m.get(String(k)); return v ? new Response(v.body, { status: 200, headers: v.headers }) : undefined; },
+           async put(k, r) { m.set(String(k), { body: await r.text(), headers: [...r.headers] }); } };
+}
+
+test("⭐ TAIL_LOCAL=1: a fill asks the tier from HERE, keeps the copy in this data center, and the next read is a hit", async () => {
+  const clock = { t: Date.now() };
+  const t = tier();
+  const cache = memCache();
+  const waits = [];
+  const entry = { fetch: async () => { throw new Error("the tiered entrypoint was asked"); } };
+  const ctx = { waitUntil: (p) => waits.push(p), exports: { [TAIL_ENTRY]: entry } };
+  const env = { TAIL_LOCAL: "1" };
+  const url = new URL("https://uctintelligence.com/api/bars/KLIC?tf=D&bars=2000");
+  const a = await readTail(url, { env, ctx, entitled: true, now: () => clock.t, cache, fetchImpl: t.impl });
+  assert.equal(a.headers.get("x-bars-edge"), "tail-fill");
+  assert.deepEqual(await a.json(), GOOD);
+  await Promise.all(waits);
+  assert.equal(t.calls.length, 1);
+  assert.ok(t.calls[0].url.startsWith(BARS_TIER_ORIGIN + "/api/bars/KLIC"));
+  assert.equal(cache.m.size, 1);
+  assert.ok([...cache.m.keys()][0].startsWith("https://bars-tail.internal/"), "the local copy lives on the internal host");
+  clock.t += 1000;
+  const b = await readTail(url, { env, ctx, entitled: true, now: () => clock.t, cache, fetchImpl: t.impl });
+  assert.equal(b.headers.get("x-bars-edge"), "tail-cache");
+  assert.equal(b.headers.get("x-tail-age-ms"), "1000");
+  assert.equal(t.calls.length, 1, "a hit asked the tier");
+  clock.t += TAIL_TTL_S.D * 1000;                                          // past the TTL: never served, filled again
+  const c = await readTail(url, { env, ctx, entitled: true, now: () => clock.t, cache, fetchImpl: t.impl });
+  assert.equal(c.headers.get("x-bars-edge"), "tail-fill");
+  assert.equal(t.calls.length, 2);
+});
+
+test("⛔ TAIL_LOCAL=1: a tier failure is TIER_FAILED, and an uncacheable answer is handed over and never kept", async () => {
+  const cache = memCache();
+  const env = { TAIL_LOCAL: "1" };
+  const waits = [];
+  const ctx = { waitUntil: (p) => waits.push(p), exports: {} };
+  const url = new URL("https://uctintelligence.com/api/bars/KLIC?tf=D&bars=2000");
+  const failing = tier(() => new TypeError("network"));
+  assert.equal(await readTail(url, { env, ctx, entitled: true, cache, fetchImpl: failing.impl }), TIER_FAILED);
+  const empty = tier(() => ({ status: 200, body: { ...GOOD, no_data: true } }));
+  const r = await readTail(url, { env, ctx, entitled: true, cache, fetchImpl: empty.impl });
+  assert.equal(r.headers.get("x-bars-edge"), "tier");
+  await Promise.all(waits);
+  assert.equal(cache.m.size, 0);
+});
+
+test("⛔ TAIL_LOCAL unset: the tiered entrypoint answers, as before", async () => {
+  const r = rig();
+  const a = await ask("/api/bars/KLIC?tf=D&bars=2000", r);
+  assert.equal(a.res.headers.get("x-bars-edge"), "tail-fill");
+  assert.equal(r.tail.log.requests.length, 1);
+});

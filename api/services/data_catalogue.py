@@ -29,7 +29,11 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 VARIANT = re.compile(r"-(?:QB|TB|YB|DB)\d+$")
 #: Families counted, never listed (too many to name one by one, and each asked for by what it is).
 COUNTED_FAMILIES = {"mi_positioning": "COT positioning series (one per futures contract)",
-                    "fred": "FRED economic series (by their FRED id)"}
+                    "fred": "FRED economic series (by their FRED id)",
+                    # ⭐⭐ (lane D2, 2026-12-01) the econ registry's series a member sees under Economic (PIT class V/U)
+                    "econ": "UCT economic series (ECON:<SYMBOL>, as listed under Add indicator > Economic)",
+                    "econ_fred": ("economic series members see under Economic, read from FRED's vintages "
+                                  "(FRED:<ID>)")}
 MEANS_MAX = 80
 VARIANT_RULE = ("A financial or earnings read ending in -Q0 / -T0 / -Y0 / -D0 is the latest one; -QB1 to -QB8, -TB1 to "
                 "-TB8, -YB1 to -YB3 and -DB1 to -DB7 are the ones before it, as UCT knew them on each bar.")
@@ -58,8 +62,24 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
     ("UCT's RS Rating", r"\brs[\s-]+(?:rating|percentile|rank(?:ing)?)|relative[\s-]+strength[\s-]+(?:rating|percentile)",
      "EV-FRR-D0"),
     ("free cash flow", r"free[\s-]+cash[\s-]+flow|\bfcf\b", "EV-FFC-T0"),
+    # ⭐⭐ (2026-12-02, final sweep T211) "derived quarters need quarterly revenue (EV-FRV-Q0) which this chart's list
+    # does not serve": it is served (T203 read it)
+    ("quarterly revenue", r"quarterly[\s-]+revenues?|revenues?[\s-]+(?:per|by|each)[\s-]+quarter|\bEV-FRV-Q0\b",
+     "EV-FRV-Q0"),
     ("analyst ratings and price targets", r"analyst[\s-]+(?:ratings?|price[\s-]+targets?|upgrades?|downgrades?)|"
      r"price[\s-]+targets?", "EV-FPT-D0"),
+    # ⭐⭐ (lane D2, 2026-12-01) the economic series: UCT's own (ECON:, PIT class V/U) and the agencies' figures it holds
+    # only as a latest-revised backfill, read from ALFRED's vintages (FRED:)
+    ("GDP", r"\bgdp\b|gross[\s-]+domestic[\s-]+product", "FRED:GDP"),
+    ("nonfarm payrolls", r"non[\s-]?farm[\s-]+payrolls?|\bpayrolls?\b|\bnfp\b|jobs[\s-]+report", "FRED:PAYEMS"),
+    ("the PCE price index", r"\bpce\b|personal[\s-]+consumption[\s-]+expenditures?", "FRED:PCEPI"),
+    ("the PPI", r"\bppi\b|producer[\s-]+price", "FRED:PPIFIS"),
+    ("retail sales", r"retail[\s-]+sales", "FRED:RSAFS"),
+    ("JOLTS job openings", r"\bjolts\b|job[\s-]+openings", "FRED:JTSJOL"),
+    ("the M2 money supply", r"\bm2\b|money[\s-]+(?:supply|stock)", "FRED:M2SL"),
+    ("Treasury yields", r"treasury[\s-]+yields?|yield[\s-]+curve|bond[\s-]+yields?", "ECON:UST10Y"),
+    ("the Fed's balance sheet", r"(?:fed(?:eral reserve)?['’]?s?|fed)[\s-]+balance[\s-]+sheet", "ECON:USFEDBAL"),
+    ("economic data", r"economic[\s-]+(?:data|series|releases?|indicators?)|macro(?:economic)?[\s-]+data", "ECON:UST10Y"),
 )
 
 #: The thing is said NOT to be there, just BEFORE its name in the same clause ("no open interest", "has no access to 13F
@@ -67,24 +87,50 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
 _ABSENT_BEFORE = re.compile(r"\b(?:no|not|never|without|nor|lacks?|lacking)\b|n['’]t\b", re.I)
 _BEFORE_CHARS = 50
 #: ... or just AFTER it ("the Cboe put/call ratio ... is not a symbol this engine serves", "filings aren't data").
-_ABSENT_AFTER = re.compile(r"^[^.;]{0,70}?\b(?:is\s+not|isn['’]t|are\s+not|aren['’]t|is\s+unavailable|are\s+unavailable|"
-                           r"not\s+available|not\s+served|cannot\s+be\s+read|can['’]t\s+be\s+read)\b", re.I)
+_ABSENT_AFTER = re.compile(r"^([^.;]{0,70}?)\b(?:is\s+not|isn['’]t|are\s+not|aren['’]t|is\s+unavailable|are\s+unavailable|"
+                           r"not\s+available|not\s+served|cannot\s+be\s+read|can['’]t\s+be\s+read|"
+                           r"(?:does|do)\s+not\s+serve|(?:doesn|don)['’]t\s+serve)\b", re.I)
+#: ⭐⭐ (2026-12-01 re-sweep, S189) THE ABSENCE BINDS TO THE NOUN IT NAMES. "short interest as a percent of float is not
+#: available" says FLOAT is absent, not short interest: a qualifier between the name and its "is not" (as a percent of,
+#: of, per, by, over, relative to) hands the absence to another noun, so the sentence is no claim.
+_AFTER_GAP_QUALIFIER = re.compile(r"\b(?:as\s+an?\s+(?:percent(?:age)?|share|fraction|ratio|multiple)|of|per|by|over|"
+                                  r"relative\s+to|divided\s+by|versus|vs\.?|against|for\s+each|from)\b", re.I)
+#: Between a "no" and the name it governs, a word that turns the absence onto something else ("no per-fund data, only
+#: the aggregate 13F").
+_BEFORE_GAP_TURN = re.compile(r"\b(?:only|just|instead|rather|except)\b", re.I)
 #: A clause ends at a stop, a colon or semicolon, or a "but" (so "no hedge-fund data, but it does read 13F" is not one).
 _CLAUSE_END = re.compile(r"[.;:!?]|\bbut\b|\bhowever\b|,\s*(?:so|which|instead|because|while)\b", re.I)
-#: What UCT truly does not hold, said beside a name it does: by strike, per trade, the future, one fund, IBD's own.
-#: (before the name, in its clause: what kind of the thing is meant; after it: which part of it)
-_TRUE_BEFORE = re.compile(r"\bfuture\b|\bplanned\b|\bhedge[\s-]+funds?\b|\bfund['’]s\b|\bibd['’]s\b|\breal[\s-]?time\b|"
-                          r"\bper[\s-]+fund\b|\bdealer\b", re.I)
-_TRUE_AFTER = re.compile(r"\b(?:by|per)[\s-]+(?:strike|trade|contract)s?\b|\byet\b|\bfund['’]s\b|\bin\s+real[\s-]?time\b",
-                         re.I)
-_TRUE_AFTER_CHARS = 15
+#: The boundaries after which a clause is SUBORDINATE ("..., so <clause>"): taking that clause out leaves a fragment
+#: ("..., so."), so such a sentence is never cut (S189): it stays as written and UCT's line is added.
+_SUBORDINATE = re.compile(r",\s*(?:so|which|instead|because|while)\s*$", re.I)
+#: What UCT truly does not hold, said beside a name it does: by strike, per trade, the future, ONE fund or manager, a
+#: NAMED holder, IBD's own (S280: "Renaissance Technologies' 13F holdings", "no per-manager 13F holdings"). Before the
+#: name, in its own noun phrase (from the word that negates it on): what kind of the thing is meant ...
+_HOLDER = r"(?:fund|manager|holder|account|investor|filer|institution)s?"
+_TRUE_BEFORE = re.compile(
+    r"\bfuture\b|\bplanned\b|\bhedge[\s-]+funds?\b|\bibd['’]s\b|\breal[\s-]?time\b|\bdealer\b|"
+    r"\b" + _HOLDER + r"['’]s?(?=\s)|\bper[\s-]+" + _HOLDER + r"\b|"
+    r"\b(?:single|individual|specific|named|particular)[\s-]+(?:hedge[\s-]+)?" + _HOLDER + r"\b", re.I)
+#: ... a named holder's possessive ("Renaissance Technologies' 13F", "Berkshire's"), never UCT's own (case kept) ...
+_NAMED_HOLDER = re.compile(r"\b(?!UCT\b)[A-Z][\w&.-]*(?:['’]s|s['’])(?=\s)")
+#: ... after it, in the same noun phrase (at most two words on, never across an "or" / "and"): which part of it.
+_PART = r"(?:strike|trade|contract|manager|fund|holder|account|filer|investor|institution)s?"
+_TRUE_AFTER = re.compile(
+    r"^(?:\s+(?!(?:or|and)\b)[\w/()'’-]+){0,2}?\s+(?:"
+    r"(?:by|per)[\s-]+(?:a\s+|each\s+|single\s+|individual\s+)?" + _PART + r"\b|"
+    r"(?:for|of|from)\s+(?:a|an|any|each|one|individual|specific|named|single|particular)\s+"
+    r"(?:single\s+|individual\s+|specific\s+|one\s+|hedge[\s-]+)?" + _PART + r"\b|"
+    r"yet\b|fund['’]s\b|in\s+real[\s-]?time\b)", re.I)
 #: ... about UCT, the engine, a script or the data itself (so "bars where no figure exists yet are blank" is not one).
 _ABOUT_UCT = re.compile(r"\b(?:uct|engine|here|lane|script|available|serves?|served|holds?|held|have|has|reads?|"
                         r"access|feed|feeds|publish(?:es)?|provides?|data|source)\b", re.I)
 #: The join a kept clause ends with ("..., but", "...:", "... —"), taken off before its stop is put back.
 _TRAILING_JOIN = re.compile(r"[\s,;:.!?—–-]*(?:\b(?:but|however)\b)?[\s,;:—–-]*$", re.I)
-#: A kept clause that says nothing alone: the door's own "This does not: {what}." with its part taken out.
-_DANGLING = frozenset({"this does not", "this does not do", "note", "however"})
+#: A kept clause that says nothing alone.
+_DANGLING = frozenset({"note", "however"})
+#: ⭐⭐ (S280) The door's own "This does not: <what>; <what>." line is NEVER dropped whole: each item is judged alone,
+#: a false item goes, and every true item stays under its heading.
+_THIS_DOES_NOT_HEAD = re.compile(r"^\s*this\s+does\s+not(?:\s+do)?\s*:\s*", re.I)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\s+[–—-]\s+(?=[A-Z])")
 
 
@@ -94,13 +140,19 @@ def _clause_start(s: str, at: int) -> int:
 
 
 def _claims_absence(s: str, m: "re.Match[str]") -> bool:
-    """Does sentence `s` say the thing matched at `m` is not there (in its own clause), and not a true absence?"""
+    """Does sentence `s` say the thing matched at `m` is not there (the absence bound to THAT noun, in its own clause),
+    and not a true absence (one fund's, a named holder's, by strike, the future ...)?"""
     start = max(m.start() - _BEFORE_CHARS, _clause_start(s, m.start()))
     before = s[start:m.start()]
-    after = s[m.end():]
-    if _TRUE_BEFORE.search(before + m.group(0)) or _TRUE_AFTER.search(s[m.end():m.end() + _TRUE_AFTER_CHARS]):
+    negs = list(_ABSENT_BEFORE.finditer(before))
+    phrase = before[negs[-1].end():] if negs else before[-30:]           # the name's own noun phrase, before it
+    if (_TRUE_BEFORE.search(phrase + m.group(0)) or _NAMED_HOLDER.search(phrase)
+            or _TRUE_AFTER.search(s[m.end():])):
         return False
-    return bool(_ABSENT_BEFORE.search(before) or _ABSENT_AFTER.search(after))
+    if negs and not _BEFORE_GAP_TURN.search(phrase):
+        return True
+    after = _ABSENT_AFTER.search(s[m.end():])
+    return bool(after and not _AFTER_GAP_QUALIFIER.search(after.group(1)))
 
 
 def reads() -> Dict[str, Mapping[str, Any]]:
@@ -120,8 +172,13 @@ def index(code: Optional[str], vocabulary: Optional[Mapping[str, Mapping[str, An
     ``{"reads": [{ticker, means}], "counted": [line], "rule": VARIANT_RULE}``."""
     vocabulary = reads() if vocabulary is None else vocabulary
     rows, counted = [], {}
+    from api.services.formula_data_reads_uct import RECORDED_FEEDS
     for ticker, r in sorted(vocabulary.items()):
         if code is not None and code not in (r.get("charts") or ()):
+            continue
+        # ⭐⭐ (2026-12-01, lane D1) a recorded feed whose liveness is asked per turn (UCTPC) is never in this constant
+        # list ("never say UCT does not have one of these"): a turn is handed it only while it is being updated
+        if ticker in RECORDED_FEEDS:
             continue
         family = r.get("family")
         if family in COUNTED_FAMILIES:
@@ -149,28 +206,62 @@ def index_text(code: Optional[str] = None) -> str:
 def claim_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[Tuple[str, "re.Pattern[str]", str]]:
     """The claims whose proving read the vocabulary serves (a read that leaves takes its claim with it)."""
     vocabulary = reads() if vocabulary is None else vocabulary
-    return [(what, re.compile(rx, re.I), ticker) for what, rx, ticker in CLAIMS if ticker in vocabulary]
+    # ⭐⭐ (2026-12-01, lane D1) A RECORDED FEED THAT IS NOT BEING UPDATED IS NOT HELD. "UCT has no Cboe put/call ratio" is
+    # TRUE while UCTPC is late by its own rule (`formula_data_reads_uct.stale_feed`): its claim stays in the list with no
+    # proving read (ticker None), so the sentence is left as written and no later claim ("the put/call ratio") cuts it
+    from api.services.formula_data_reads_uct import stale_feed
+    return [(what, re.compile(rx, re.I), None if stale_feed(ticker) else ticker) for what, rx, ticker in CLAIMS
+            if ticker in vocabulary]
 
 
 def sentences(text: Any) -> List[str]:
     return [s for s in _SENTENCE.split(str(text or "").strip()) if s.strip()]
 
 
-def false_claims(text: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[Dict[str, str]]:
-    """``[{sentence, what, ticker}]``: each sentence of ``text`` that says UCT lacks a series it holds (once each)."""
-    out: List[Dict[str, str]] = []
+def _first_claim(s: str, claims: List[Tuple[str, "re.Pattern[str]", Optional[str]]]) -> Optional[Tuple[str, str, "re.Match[str]"]]:
+    hit = next(((what, ticker, m) for what, rx, ticker in claims for m in rx.finditer(s) if _claims_absence(s, m)),
+               None)
+    # a claim with no proving read (a feed not being updated, `claim_reads`) is a TRUE absence: no claim at all
+    return hit if hit is None or hit[1] is not None else None
+
+
+def false_claims(text: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """``[{sentence, what, ticker, keep, cut}]``: each sentence of ``text`` that says UCT lacks a series it holds (once
+    each). ``keep`` is what the sentence becomes; ``cut`` False when it is kept AS WRITTEN (taking the false clause out
+    would leave a fragment: the member's text stands and UCT's line is added beside it)."""
+    out: List[Dict[str, Any]] = []
     claims = claim_reads(vocabulary)
     for s in sentences(text):
-        if not _ABOUT_UCT.search(s):
+        if not _ABOUT_UCT.search(s) and not _THIS_DOES_NOT_HEAD.match(s):
             continue
-        hit = next(((what, ticker, m) for what, rx, ticker in claims for m in rx.finditer(s) if _claims_absence(s, m)),
-                   None)
-        if hit is not None:
-            # what stays of the sentence: the clauses before the false one ("Gamma exposure by strike can't be built
-            # here" stays; "this engine reads no ... open interest" goes)
-            keep = _TRAILING_JOIN.sub("", s[:_clause_start(s, hit[2].start())]).strip()
-            keep = "" if keep.lower() in _DANGLING else keep
-            out.append({"sentence": s, "what": hit[0], "ticker": hit[1], "keep": (keep + ".") if keep else ""})
+        head = _THIS_DOES_NOT_HEAD.match(s)
+        if head:
+            # the door's "This does not: a; b." line: each item alone; a true item is never dropped
+            body = s[head.end():].rstrip()
+            stop = body[-1] if body[-1:] in ".!?" else "."
+            items = [i.strip() for i in body.rstrip(".!? ").split(";") if i.strip()]
+            hits = [(i, _first_claim(i, claims)) for i in items]
+            false = [(i, h) for i, h in hits if h is not None]
+            if not false:
+                continue
+            true = [i for i, h in hits if h is None]
+            keep = (s[:head.end()].rstrip() + " " + "; ".join(true) + stop) if true else ""
+            out.append({"sentence": s, "what": false[0][1][0], "ticker": false[0][1][1], "keep": keep, "cut": True})
+            continue
+        hit = _first_claim(s, claims)
+        if hit is None:
+            continue
+        # what stays of the sentence: the clauses before the false one ("Gamma exposure by strike can't be built
+        # here" stays; "this engine reads no ... open interest" goes) ...
+        prefix = s[:_clause_start(s, hit[2].start())]
+        if _SUBORDINATE.search(prefix):
+            # ... unless the false clause hangs off it ("..., so <clause>"): cutting it would garble the sentence,
+            # so it is never cut (S189)
+            out.append({"sentence": s, "what": hit[0], "ticker": hit[1], "keep": s, "cut": False})
+            continue
+        keep = _TRAILING_JOIN.sub("", prefix).strip()
+        keep = "" if keep.lower() in _DANGLING else keep
+        out.append({"sentence": s, "what": hit[0], "ticker": hit[1], "keep": (keep + ".") if keep else "", "cut": True})
     return out
 
 
@@ -185,14 +276,22 @@ def held_line(claims: List[Mapping[str, str]], vocabulary: Optional[Mapping[str,
     return f"UCT does hold {said}: a formula or a JavaScript indicator reads it." if said else ""
 
 
-def corrected(text: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> Tuple[str, List[Dict[str, str]]]:
-    """``text`` with every false claim taken out and UCT's line added, and the claims found ([] leaves it as it was)."""
+def corrected(text: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None,
+              reads_used: Any = ()) -> Tuple[str, List[Dict[str, Any]]]:
+    """``text`` with every false claim taken out and UCT's line added, and the claims found ([] leaves it as it was).
+
+    ⭐⭐ (2026-12-01 re-sweep, S189 / S279 / S280) Only a sentence whose absence binds to a held series is touched; a
+    sentence that cutting would garble stays as written (UCT's line is added beside it); UCT's line is never added for
+    a read the answer already reads (``reads_used``) or that the text already says UCT holds."""
     claims = false_claims(text, vocabulary)
     if not claims:
         return str(text or ""), []
     wrong = {c["sentence"]: c["keep"] for c in claims}
     kept = " ".join(wrong.get(s, s).strip() for s in sentences(text) if wrong.get(s, s).strip())
-    line = held_line(claims, vocabulary)
+    used = {str(t) for t in (reads_used or ())}
+    said = [c for c in claims if c["ticker"] not in used
+            and not re.search(r"UCT does hold[^.]*\(" + re.escape(c["ticker"]) + r"\)", kept)]
+    line = held_line(said, vocabulary)
     return (kept + " " + line).strip(), claims
 
 
@@ -214,15 +313,51 @@ _FOREX = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(_CURRENCIES) + r")\s?/?\s?("
                     + r")(?![A-Za-z0-9])", re.I)
 #: A futures contract's own price: a root with a continuation mark or the word futures ("ES futures", "/NQ", "ES1!",
 #: "CL=F"), or a market named with futures ("S&P futures", "crude oil futures").
-_FUTURES_ROOTS = r"(?:ES|NQ|YM|RTY|MES|MNQ|MYM|M2K|CL|GC|SI|NG|HG|ZB|ZN|ZF|ZT|ZC|ZS|ZW|6E|6J|6B|6A|6C|BTC|ETH)"
+_FUTURES_ROOTS = r"(?:ES|NQ|YM|RTY|MES|MNQ|MYM|M2K|CL|GC|SI|NG|HG|ZB|ZN|ZF|ZT|ZC|ZS|ZW|6E|6J|6B|6A|6C|BTC|ETH|VX)"
 _FUTURES = re.compile(
     r"(?<![A-Za-z0-9])/" + _FUTURES_ROOTS + r"\b|\b" + _FUTURES_ROOTS + r"(?:1!|=F)|\b" + _FUTURES_ROOTS
     + r"\s+(?:futures?|contracts?)\b|\b(?:e-?mini|micro)\s+(?:s&p|nasdaq|dow|russell)\b"
     r"|\b(?:s&p(?:\s*500)?|nasdaq(?:\s*100)?|dow|russell(?:\s*2000)?|crude(?:\s+oil)?|oil|gold|silver|copper|natural\s+gas|"
-    r"treasury|bond|grain|corn|wheat|soybean|currency|index|bitcoin)\s+futures\b", re.I)
+    r"treasury|bond|grain|corn|wheat|soybean|currency|index|bitcoin|vix|volatility)\s+futures\b"
+    # ⭐⭐ (2026-12-02) VIX FUTURES stay unheld while VIX spot is a read (CBOE:VIX): "VX1", "VX2" are the continuous months
+    r"|\bVX[1-9]\b"
+    # ⭐⭐ (2026-12-02, final sweep T270) a futures root's overnight (Globex) session is the contract's own bars
+    r"|\b" + _FUTURES_ROOTS + r"\s+(?:overnight|globex|night|electronic|eth)(?:\s+session)?\b", re.I)
 #: The CFTC positioning UCT does hold for futures (`mi_positioning`): a request about IT is served, never refused.
 _POSITIONING = re.compile(r"\b(?:cot|commitments?\s+of\s+traders|positioning|commercials?|large\s+spec\w*|"
                           r"small\s+spec\w*|net\s+long|net\s+short)\b", re.I)
+
+
+#: ⭐⭐ (2026-12-01 re-sweep, S150) THE INDEX SYMBOLS A FORMULA CANNOT READ BY NAME: the bare spellings the cross context
+#: holds as ambiguous (`crossContext.json::ambiguousBare`, "SPX", "GOLD", ...), less any the vocabulary serves as a read
+#: (`CBOE:VVIX` is VVIX). ⭐⭐ (2026-12-02, owner ruling) VIX spot is a read now (`CBOE:VIX`, the VIX chart's own bars:
+#: `formula_data_reads_uct.VIX_SPOT_READ`), so "the VIX index itself" is a choice a formula reads and is kept.
+
+
+def _unreadable_index_symbols() -> Tuple[str, ...]:
+    import json
+    from pathlib import Path
+    path = (Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "builder" / "authoring"
+            / "crossContext.json")
+    try:
+        bare = json.loads(path.read_text(encoding="utf-8")).get("ambiguousBare") or []
+        # ⭐⭐ (2026-12-01, lane D1) a read held under the bare spelling itself (`ADD`, NYSE advancing less declining) is
+        # readable by that name: only the colon form was taken out, so ADD was reported as an index no formula reads
+        held = {(t.split(":", 1)[1] if ":" in t else t).upper() for t in reads()}
+    except Exception:                              # noqa: BLE001 -- no list read: nothing is taken out by it
+        return ()
+    return tuple(b for b in bare if isinstance(b, str) and b.upper() not in held)
+
+
+def unreadable_indexes(choice: Any) -> List[Dict[str, str]]:
+    """``[{what, kind}]``: each index a question's CHOICE offers to read that no formula here reads by name (S150: "the
+    VIX index itself"). For choices only: a request naming one is the assistant's to answer (it may build the held
+    neighbour, VVIX, or say why not)."""
+    s = str(choice or "")
+    if _POSITIONING.search(s):
+        return []
+    return [{"what": sym, "kind": "an index no formula here reads"} for sym in _unreadable_index_symbols()
+            if re.search(r"(?<![A-Za-z0-9])" + re.escape(sym.upper()) + r"(?![A-Za-z0-9])", s)]   # (as written: "add" is a word)
 
 
 def unheld_markets(text: Any) -> List[Dict[str, str]]:
