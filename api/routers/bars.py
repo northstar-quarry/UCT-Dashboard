@@ -468,6 +468,15 @@ def _fred_response(ticker, tf, bars):
     return resp
 
 
+def _pair_alias(ticker):
+    """⭐⭐ (2026-12-01, lane D1) a formula's Bitcoin read (`CRYPTO:BTCUSD`) is the BTCUSD chart's own bars."""
+    try:
+        from api import crypto_bars as _cb
+        return _cb.pair_alias(ticker)
+    except Exception:  # noqa: BLE001 -- unchanged: the ordinary routing decides
+        return ticker
+
+
 def _unserved_read_refusal(ticker) -> "JSONResponse | None":
     """⭐⭐ (2026-12-01, lane D1) A read of the formula vocabulary that is NOT served right now (an exchange breadth series
     whose universe's authority is not serving a verified build: `formula_data_reads_uct.unserved_now`, asked of the
@@ -885,6 +894,7 @@ async def get_bars(
     _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) by name, before proxy or provider
     if _unserved is not None:
         return _unserved
+    ticker = _pair_alias(ticker)        # (2026-12-01, lane D1) CRYPTO:BTCUSD is the BTCUSD chart's own bars (get)
     if is_theme_index_symbol(ticker):   # ⛔ same place, same reason -- see is_theme_index_symbol
         return _theme_index_refusal(ticker, tf)
     if is_fred_symbol(ticker):          # ⭐ (2026-11-30) FRED by id: this pod, point in time, before proxy/provider
@@ -1367,6 +1377,7 @@ def serve_bars(
     _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) the tier enters here too
     if _unserved is not None:
         return _unserved
+    ticker = _pair_alias(ticker)        # (2026-12-01, lane D1) CRYPTO:BTCUSD is the BTCUSD chart's own bars (serve)
     _bars_fetch.set_request_interactive(not warm)
     try:
         sess = _bars_fetch.normalize_session(session) if tf in _INTRADAY_TFS else None
@@ -2566,6 +2577,7 @@ async def get_bars_history(
     _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) the sealed history: by name too
     if _unserved is not None:
         return _unserved
+    ticker = _pair_alias(ticker)        # (2026-12-01, lane D1) CRYPTO:BTCUSD is the BTCUSD chart's own bars (history)
     # ⭐ (2026-12-01) ON A WEB FOLLOWER this route answers ONLY the plain proxied case: a stock's sealed history from the
     # bars worker's deep store, through this process's own breaker and limiter (both per process by design: a follower
     # holding its own breaker is harmless). Everything composed from leader-held stores (a currency pair, a market
