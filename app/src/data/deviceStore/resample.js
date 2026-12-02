@@ -142,6 +142,20 @@ export function composeServed(w, d, tf, nowMs) {
     let hasAsof = false
     for (let j = i; j < m && d.t[j] <= asofT; j++) if (d.t[j] === asofT) hasAsof = true
     if (!hasAsof) return { cols: null, why: 'wm-daily-asof' }
+    // ⛔ NO HOLE AFTER THE AS-OF SESSION (review of #3718): every session from the copy's newest row back to the as-of
+    // one is in the copy (the calendar's sessions, sessions.js). A D copy missing one would derive a week / month
+    // without that day. A symbol that truly did not trade on a session is refused too: the server answers it.
+    {
+      let label = dayLabelOf(d.t[m - 1])
+      let p = m - 1
+      let steps = 0
+      while (label > w.asof) {
+        if (p < 0 || dayLabelOf(d.t[p]) !== label || ++steps > 400) return { cols: null, why: 'wm-daily-hole' }
+        label = prevSessionISO(label)
+        p--
+      }
+      if (label !== w.asof || p < 0 || dayLabelOf(d.t[p]) !== w.asof) return { cols: null, why: 'wm-daily-hole' }
+    }
     const part = {}
     for (const c of COLS) part[c] = d[c].subarray(i)
     const tail = deriveFromDaily(part, tf, { forming: true, whole: true })

@@ -57,7 +57,7 @@ describe('WS1 the lists', () => {
     expect([...PACK_TFS]).toEqual(['W', 'M'])
     expect([...SERVED_TFS].sort()).toEqual((DEVICE_WM_FROM_PACKS ? [...STORED_TFS, 'W', 'M'] : [...STORED_TFS]).sort())
     expect([...WORKER_SERVED_TFS]).toEqual([...FILE_TFS])
-    expect([...FILE_TFS]).toEqual(['D', 'W', 'M', '5', '60', '15', '30', '1'])
+    expect([...FILE_TFS]).toEqual(['D', '5', '60', '15', '30', '1', 'W', 'M'])
     // ⛔ never STORED_TFS: live.js / liveFeed.js roll today's minutes into every STORED timeframe
     expect([...STORED_TFS]).toEqual(['D', '5', '60', '15', '30', '1'])
   })

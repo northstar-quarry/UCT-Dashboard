@@ -141,7 +141,7 @@ function _asofMaxOf(index) {
   if (a && typeof a.length === 'number') for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]
   return m > 0 ? isoOfYmd(m) : null
 }
-const _emptyState = () => ({ v: 1, noRoom: null, bad: {} })
+const _emptyState = () => ({ v: 1, noRoom: null, packNoRoom: {}, bad: {} })
 /** A state file's contents, kept only where well-formed (anything else is forgotten: the safe direction is to try).
  *  ⭐ CAPPED WHEN READ (review of #2563, LOW-4): a record written while the clock ran ahead never locks this browser
  *  out past its schedule counted from `nowMs` (this load): "no room" at most NO_ROOM_RETRY_MS, a bad pack at most its
@@ -150,6 +150,9 @@ function _stateOf(j, nowMs) {
   const out = _emptyState()
   const n = j?.noRoom
   if (n && Number.isFinite(n.until) && Number.isFinite(n.at)) out.noRoom = { ...n, until: Math.min(n.until, nowMs + NO_ROOM_RETRY_MS) }
+  for (const [tf, p] of Object.entries(j?.packNoRoom || {})) {
+    if (PACK_TFS.includes(tf) && p && Number.isFinite(p.until) && Number.isFinite(p.at)) out.packNoRoom[tf] = { ...p, until: Math.min(p.until, nowMs + NO_ROOM_RETRY_MS) }
+  }
   for (const [tf, b] of Object.entries(j?.bad || {})) {
     if (FILE_TFS.includes(tf) && b && typeof b.build === 'string' && typeof b.sha256 === 'string' && Number.isSafeInteger(b.tries)
         && b.tries > 0 && (b.until === null || Number.isFinite(b.until))) {
@@ -523,6 +526,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      *  likeliest to find no room, and a marker that stopped every timeframe held the intraday packs and their nightly
      *  deltas (tens of KB) for three days too. The intraday seed keeps flowing; D tries again when its marker expires. */
     ingestBlocked(tf) {
+      // a W / M pack's own "no room" blocks that pack alone (see _noRoom)
+      const own = PACK_TFS.includes(String(tf)) ? state.packNoRoom?.[String(tf)] : null
+      if (own && now() < own.until) return { status: 'no-room', ...own }
       const n = state.noRoom
       if (!n || !(now() < n.until)) return null
       if (n.tf === 'D' && String(tf) !== 'D') return null
@@ -610,7 +616,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         }
         // M5: after an intraday no-room the next timeframe would not fit either; after D's (the big one) it may
         const last = out[out.length - 1]
-        if (last?.status === 'no-room' && last.tf !== 'D') break
+        // (W / M come last and block nothing: a W without room still lets M try)
+        if (last?.status === 'no-room' && last.tf !== 'D' && !PACK_TFS.includes(last.tf)) break
       }
       return out
     },
@@ -655,6 +662,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   /** M5: the browser has no room (`why` 'headroom' | 'write'): recorded for NO_ROOM_RETRY_MS. The status to answer. */
   async function _noRoom(tf, why, extra = {}) {
     const at = now()
+    // ⛔ A W / M PACK WITHOUT ROOM IS ITS OWN RECORD (review of #3718): never the marker every other download reads.
+    if (PACK_TFS.includes(String(tf))) {
+      const rec = { at, until: at + NO_ROOM_RETRY_MS, tf, why, ...extra }
+      state.packNoRoom = { ...(state.packNoRoom || {}), [tf]: rec }
+      await _saveState()
+      return { tf, status: 'no-room', why, until: rec.until, ...extra }
+    }
     state.noRoom = { at, until: at + NO_ROOM_RETRY_MS, tf, why, ...extra }
     await _saveState()
     return { tf, status: 'no-room', why, until: state.noRoom.until, ...extra }

@@ -62,8 +62,12 @@ export function resolveDeviceWmReads({ dflt = DEVICE_WM_READS_DEFAULT, read = nu
 export const DEVICE_WM_FROM_PACKS = resolveDeviceWmReads()
 /** The timeframes held as a pack with no live rollup (held whatever the read switch says). */
 export const PACK_TFS = Object.freeze(['W', 'M'])
-/** Every timeframe the engine keeps a FILE for, in ingest order (D first, then the two small ones, 1m last). */
-export const FILE_TFS = Object.freeze([STORED_TFS[0], ...PACK_TFS, ...STORED_TFS.slice(1)])
+/** Every timeframe the engine keeps a FILE for, in ingest order: the stored ones as before, W and M LAST.
+ *  ⛔ LAST, and a W / M pack without room never holds anything else up (review of #3718): while the W / M reads are
+ *  off nobody reads those two files, and placed before the intraday packs a W / M "no room" broke the ingest loop and
+ *  set the marker that blocks every non-D download, so an unread pack could stop 5m / 60m and their nightly deltas
+ *  (engine.js ingestAll, _noRoom). */
+export const FILE_TFS = Object.freeze([...STORED_TFS, ...PACK_TFS])
 /** The timeframes the WORKER and its page client answer for: the ones it holds a file for. A W / M read is answered
  *  only from its own pack (workerCore: never the engine's D derivation; review of #2549, P2-L2). */
 export const WORKER_SERVED_TFS = FILE_TFS

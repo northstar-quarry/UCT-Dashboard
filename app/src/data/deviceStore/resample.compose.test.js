@@ -11,6 +11,7 @@ import { composeServed, periodKeyOf, periodStartOf, sessionBegunSince } from './
 
 const DAY = 86400
 const dayUnix = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 1000
+import { sessionISO } from './sessions'
 const iso = (t) => new Date(t * 1000).toISOString().slice(0, 10)
 // ET clock (November / December: EST, UTC-5)
 const et = (d, hh, mm = 0) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10), hh + 5, mm)
@@ -19,7 +20,7 @@ const ASOF = '2026-11-18'                                   // a Wednesday
 /** Weekday D columns from `first` to `last` (inclusive), values from the row's index. */
 function dailyCols(first, last, { whole = true } = {}) {
   const t = []
-  for (let x = dayUnix(first); x <= dayUnix(last); x += DAY) { const wd = new Date(x * 1000).getUTCDay(); if (wd && wd !== 6) t.push(x) }
+  for (let x = dayUnix(first); x <= dayUnix(last); x += DAY) { if (sessionISO(iso(x))) t.push(x) }   // sessions only (a holiday has no bar)
   const n = t.length
   const cols = { t: Float64Array.from(t), o: new Float64Array(n), h: new Float64Array(n), l: new Float64Array(n), c: new Float64Array(n), v: new Float64Array(n) }
   for (let i = 0; i < n; i++) { cols.o[i] = 10 + i; cols.h[i] = 12 + i; cols.l[i] = 9 + i; cols.c[i] = 11 + i; cols.v[i] = 100 + i }
@@ -162,5 +163,31 @@ describe('C3 any doubt answers null', () => {
   })
   it('a timeframe that is not W or M is never composed', () => {
     expect(composeServed(W(), null, 'D', NOW)).toEqual({ cols: null, why: 'tf' })
+  })
+})
+
+describe('C5 no hole in the D copy after the as-of session (review of #3718)', () => {
+  const without = (d, day) => {
+    const keep = [...d.t].map((t, i) => (iso(t) === day ? -1 : i)).filter((i) => i >= 0)
+    const out = { through: d.through, whole: d.whole }
+    for (const c of ['t', 'o', 'h', 'l', 'c', 'v']) out[c] = Float64Array.from(keep.map((i) => d[c][i]))
+    return out
+  }
+  it('a session missing between the as-of session and today refuses (W and M)', () => {
+    const d = dailyCols('2026-08-03', '2026-11-24')                       // through Tuesday of the next week
+    const NOW = et('2026-11-24', 11)
+    expect(composeServed(W(), d, 'W', NOW).why).toBe('ok')                // CONTROL: the whole copy
+    for (const day of ['2026-11-19', '2026-11-20', '2026-11-23']) {
+      expect(composeServed(W(), without(d, day), 'W', NOW), day).toEqual({ cols: null, why: 'wm-daily-hole' })
+      expect(composeServed(M(), without(d, day), 'M', NOW), day).toEqual({ cols: null, why: 'wm-daily-hole' })
+    }
+  })
+  it('a market holiday is no hole: the Friday after Thanksgiving 2026 composes', () => {
+    expect(sessionISO('2026-11-26')).toBe(false)                          // the fixture's calendar knows the holiday
+    const d = dailyCols('2026-08-03', '2026-11-27')
+    expect([...d.t].map(iso)).not.toContain('2026-11-26')
+    const { cols, why } = composeServed(W(), d, 'W', et('2026-11-27', 11))
+    expect(why).toBe('ok')
+    expect(iso(cols.t[cols.t.length - 1])).toBe('2026-11-27')
   })
 })
