@@ -10,6 +10,8 @@
 //   E1  restWarm primes the lake and NEVER reads through the store: no `tf` reaches the warm (the argument that makes
 //       the warm read the pane's window through the store, which can reach the origin), and `ensure` is never called;
 //   E2  the widget hands the popover's rest to restWarm (source rail: ChartWidget is not mounted here).
+//   L1  (review of #3748) a rest never stops a live typed draft (CONTROL: a rest replaces a rest; typed replaces a rest);
+//   U1  the popover's rest timer dies with it (unmount, Escape).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import ChartDateNav, { CalendarPopover, CALENDAR_REST_MS } from './ChartDateNav'
@@ -181,5 +183,83 @@ describe('restWarm: the edge only', () => {
   it('E2: the widget hands the popover\'s rest to restWarm', () => {
     expect(widgetSrc).toMatch(/onRest=\{onDateRest\}/)
     expect(widgetSrc).toMatch(/const onDateRest = useCallback\(\(ms\) => \{\s*restWarm\(dateWarm, dateWarmCtx\.current, ms,/)
+  })
+})
+
+// (review of #3748) the widget's one warm holds one draft: a rest must never stop a live TYPED draft (its prime and its
+// read-ahead are what Go reads), and the popover's rest timer must die with the popover.
+describe('a rest never stops a typed draft (review of #3748)', () => {
+  const NOW = Date.UTC(2026, 10, 27, 17)
+  const TYPED = Date.UTC(2006, 2, 14)
+  function rig(touchRef = { v: false }) {
+    const primeSignals = []
+    const ensureSignals = []
+    const store = {
+      primeLake: vi.fn((key, o) => { primeSignals.push(o?.signal) }),
+      lakeCarriesWindow: vi.fn(() => true),
+      ensure: vi.fn((key, o) => { ensureSignals.push(o?.signal); return new Promise(() => {}) }),   // in flight
+    }
+    const dw = createDateWarm({ store: () => store, enabled: true, touch: () => touchRef.v, now: () => NOW })
+    return { dw, store, primeSignals, ensureSignals }
+  }
+  const ctx = { sym: 'AAA', tf: '5', tfs: new Set(['5', '15']) }
+  const typed = (dw, ms = TYPED) => dw.draft(ms, { sym: 'AAA', neighbors: [], tfs: ['5', '15'], tf: '5' })
+
+  it('L1: a typed draft in flight, then a rest on another day, the same day, the present, or on the touch tier: the typed warm is not aborted', () => {
+    const touchRef = { v: false }
+    const { dw, store, primeSignals, ensureSignals } = rig(touchRef)
+    expect(typed(dw).length).toBe(2)
+    expect(store.ensure).toHaveBeenCalledTimes(1)
+    const primed = store.primeLake.mock.calls.length
+    expect(restWarm(dw, ctx, Date.UTC(2006, 2, 15))).toEqual([])          // another day
+    expect(restWarm(dw, ctx, TYPED)).toEqual([])                          // the typed day itself
+    expect(restWarm(dw, ctx, Date.UTC(2026, 11, 31))).toEqual([])         // the current year's Dec 31 (the present)
+    touchRef.v = true
+    expect(restWarm(dw, ctx, Date.UTC(2006, 2, 16))).toEqual([])          // the touch tier
+    expect(store.primeLake.mock.calls.length, 'a rest primes nothing over a typed draft').toBe(primed)
+    expect(store.ensure).toHaveBeenCalledTimes(1)
+    expect(ensureSignals[0].aborted, 'the typed read-ahead is still pending').toBe(false)
+    expect(primeSignals.every((s) => !s.aborted), 'the typed prime is still pending').toBe(true)
+    // the typed draft's own end still ends it
+    touchRef.v = false
+    dw.draft(null, { sym: 'AAA', tfs: ['5', '15'], tf: '5' })
+    expect(ensureSignals[0].aborted).toBe(true)
+  })
+  it('L1 CONTROL: a rest then a rest replaces (the older is aborted); a typed draft replaces a rest', () => {
+    const { dw, store, primeSignals } = rig()
+    expect(restWarm(dw, ctx, Date.UTC(2006, 2, 14)).length).toBe(2)
+    const first = primeSignals.slice()
+    expect(restWarm(dw, ctx, Date.UTC(2006, 2, 15)).length).toBe(2)
+    expect(first.every((s) => s.aborted), 'the older rest is given up').toBe(true)
+    const second = primeSignals.slice(first.length)
+    expect(second.every((s) => !s.aborted)).toBe(true)
+    expect(typed(dw).length).toBe(2)
+    expect(second.every((s) => s.aborted), 'a typed draft replaces a rest').toBe(true)
+    expect(store.ensure).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the popover rest timer dies with the popover', () => {
+  it('U1: a day entered, then the popover unmounted before the rest: onRest is never called', () => {
+    const onRest = vi.fn()
+    const p = { anchor: null, seedMs: SEED, minMs: Date.UTC(2000, 0, 3), maxMs: SEED, years: [2026], loadingYears: false,
+      onPickDate: vi.fn(), onPickYear: vi.fn(), onClose: vi.fn(), onRest }
+    const { unmount } = render(<CalendarPopover {...p} />)
+    fireEvent.mouseEnter(day(5))
+    tick(CALENDAR_REST_MS - 1)
+    unmount()
+    tick(CALENDAR_REST_MS * 4)
+    expect(onRest).not.toHaveBeenCalled()
+  })
+  it('U1b: through ChartDateNav, Escape closes the popover and the pending rest is never heard', () => {
+    const onRest = vi.fn()
+    render(<ChartDateNav paneRef={{ current: { getDateMeta: meta } }} nav={{ goToDate: vi.fn(), goToYear: vi.fn() }} onRest={onRest} onDraft={vi.fn()} />)
+    fireEvent.click(screen.getByLabelText('Pick a date or year'))
+    fireEvent.mouseEnter(day(5))
+    tick(CALENDAR_REST_MS - 1)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    tick(CALENDAR_REST_MS * 4)
+    expect(onRest).not.toHaveBeenCalled()
   })
 })

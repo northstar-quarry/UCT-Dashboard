@@ -10,6 +10,8 @@
 // every key, and ALSO reads the front pane's own window through the store when it is told the pane's timeframe (`tf`).
 // That read asks the lake first and the ORIGIN when the lake is short or refuses. A hover is not a decision to go
 // anywhere, so this never names `tf`: nothing a rested day does can reach the origin, at any member count.
+// ⛔ A REST NEVER STOPS A TYPED DRAFT (review of #3748). The widget's one warm holds one draft at a time; a rest is sent
+// as `rest: true`, so it never aborts a live typed draft's prime and read-ahead (dateWarm.draft `rest`).
 // (The popover's own typed field is a typed date: it goes through the widget's `onDraft`, like the header field.)
 
 /**
@@ -25,6 +27,6 @@ export function restWarm(dateWarm, ctx, ms, { neighbors = () => [], showExtended
   let near = []
   try { near = neighbors(ctx.sym) || [] } catch { near = [] }
   try {
-    return dateWarm.draft(ms, { sym: ctx.sym, neighbors: near, tfs, showExtended: !!showExtended }) || []
+    return dateWarm.draft(ms, { sym: ctx.sym, neighbors: near, tfs, showExtended: !!showExtended, rest: true }) || []
   } catch { return [] }
 }
