@@ -1,5 +1,8 @@
 import { useEffect } from 'react'
 import usePreferences from './usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['chart_settings']
 import { subscribeIndicatorAdds } from '../utils/chartBusIndicators'
 import { mergeChartSettings } from '../components/chart/chartDefaults'
 import { applyRowPatch } from '../components/chart/indicatorRegistry'
@@ -74,7 +77,7 @@ function patchRowFor(row) {
 }
 
 export default function useChartIndicatorBus() {
-  const { setPrefMerged } = usePreferences()
+  const { setPrefMerged } = usePreferences(true, { keys: PREF_KEYS })
 
   useEffect(() => subscribeIndicatorAdds((row) => {
     setPrefMerged('chart_settings', (current) => {

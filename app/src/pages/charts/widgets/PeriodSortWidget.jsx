@@ -5,6 +5,9 @@
 import { useRef, useState } from 'react'
 import PeriodSortResults from './PeriodSortResults'
 import usePreferences, { parsePref } from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = [WATCHLIST_SETTINGS_KEY]
 import { WATCHLIST_SETTINGS_KEY } from '../../watchlist/watchlistSettings'
 import { useWidgetDoor } from '../widgetDoors'
 
@@ -25,7 +28,7 @@ export default function PeriodSortWidget({ color, opts = {}, onOptsChange }) {
   // leaves opts.settings empty, so WidgetHost keeps themeFollow ON — the header/border still
   // auto-adjusts to the light/dark theme. Once the user edits THIS widget, it persists to
   // opts.settings and diverges.
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const globalTemplate = parsePref(prefs?.[WATCHLIST_SETTINGS_KEY], null)
   const settingsOverride = opts?.settings || globalTemplate || null
   const persistSettings = (next) => onOptsChange?.({ ...opts, settings: next })

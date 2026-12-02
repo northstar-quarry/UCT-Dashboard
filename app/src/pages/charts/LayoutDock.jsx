@@ -33,6 +33,9 @@
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import usePreferences from '../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = [DOCK_PREF]
 import UIcon from '../../components/ui/UIcon'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../../components/artifactHistory/ArtifactHistory'
 import RecentlyDeleted from '../../components/artifactHistory/RecentlyDeleted'
@@ -58,8 +61,8 @@ export default function LayoutDock({
   // (review of #3433) the signed-in member: the dock's remembered width is theirs (layoutDockWidth.js)
   memberId = null,
 }) {
-  const { prefs, setPref, loading: prefsLoading } = usePreferences()
-  const stored = useMemo(() => readDockPref(prefs?.[DOCK_PREF]), [prefs])
+  const { prefs, setPref, loading: prefsLoading } = usePreferences(true, { keys: PREF_KEYS })
+  const stored = useMemo(() => readDockPref(prefs?.[DOCK_PREF]), [prefs?.[DOCK_PREF]])
 
   const byId = useMemo(() => new Map(entries.map(e => [e.id, e])), [entries])
   const dock = useMemo(() => reconcilePins(stored, entries), [stored, entries])

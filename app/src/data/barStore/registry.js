@@ -131,6 +131,9 @@ export function createRegistry({
   const entries = new Map()
   /** onAcquire's listeners (a display pin taken on a key). */
   const acquireFns = new Set()
+  // (2026-12-02) `onSubscribe`: told of every subscriber as it arrives (persist's quiet gate: something now waits on the key)
+  const subscribeFns = new Set()
+  const _notifySubscribe = (key) => { for (const fn of [...subscribeFns]) { try { fn(key) } catch { /* a listener never breaks a subscribe */ } } }
   const _notifyDisplay = (key) => { for (const fn of [...acquireFns]) { try { fn(key) } catch { /* a listener never breaks a pin */ } } }
   let clock = 0
   let totalBars = 0
@@ -286,6 +289,8 @@ export function createRegistry({
     },
     /** Called with `key` whenever a DISPLAY pin is taken (acquire's `display`, holdUntilShown). Returns the unsubscribe. */
     onAcquire(fn) { acquireFns.add(fn); return () => { acquireFns.delete(fn) } },
+    /** Called with `key` whenever a subscriber is added to it (any `wake`). Returns the unsubscribe. */
+    onSubscribe(fn) { subscribeFns.add(fn); return () => { subscribeFns.delete(fn) } },
     release(key) {
       const e = entries.get(key)
       if (e && e.refs > 0) e.refs--
@@ -304,6 +309,7 @@ export function createRegistry({
       _noteShown(key)
       // the switch target's chart is here: its handoff hold has done its job (the subscriber pins it now)
       for (const h of handoffs.filter((x) => x.key === key)) h.end()
+      if (subscribeFns.size) _notifySubscribe(key)
       return () => {
         if (!e.subs.delete(sub)) return
         // the last subscriber gone: the symbol is one just shown, its entry as recent as the moment it left the screen
