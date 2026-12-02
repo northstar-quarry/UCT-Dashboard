@@ -200,8 +200,21 @@ describe('StockChart uses the adaptive loop for its chrome placement', () => {
     const effect = src.slice(at, src.indexOf('}, [showRangeSelector, showVolLegend, verticalLegend', at))
     expect(effect).toContain('loop.start({ inFrame: true })')
     // the safety net: an effect run inside an animation frame (a flushSync from a frame callback) asks for the NEXT
-    // frame; the observer's first delivery comes after this frame's layout and before its paint, and runs it there
-    expect(effect).toMatch(/new ResizeObserver\(\(\) => \{ readBox\(\); boxLive = true; if \(!loop\.runPendingStart\(\)\) wake\(\) \}\)/)
+    // frame; the observer's first delivery comes after this frame's layout and before its paint, and runs it there.
+    // (2026-12-02, #3728: the delivery also measures the legend and the study stack, `measureChrome`, and a delivery for
+    // them alone nudges the loop once instead of waking it) The invariant is unchanged: the delivery keeps the box, then
+    // runs a first pass still waiting BEFORE it wakes or nudges anything, and a delivery for the container wakes the loop.
+    const roAt = effect.indexOf('new ResizeObserver(')
+    expect(roAt).toBeGreaterThan(0)
+    const cb = effect.slice(roAt, effect.indexOf('ro.observe(container)', roAt))
+    expect(cb).toMatch(/^new ResizeObserver\(\(entries\) => \{\s*readBox\(\); boxLive = true\r?\n/)
+    const pending = cb.indexOf('if (loop.runPendingStart()) return')
+    expect(pending).toBeGreaterThan(0)
+    for (const call of ['wake()', 'loop.nudge()', 'loop.wake()']) {
+      const first = cb.indexOf(call)
+      if (first >= 0) expect(first, `${call} before the waiting first pass runs`).toBeGreaterThan(pending)
+    }
+    expect(cb.slice(pending)).toMatch(/const own = [^\n]*e\?\.target === container\)\s*if \(own\) wake\(\); else loop\.nudge\(\)/)
   })
 
   // ⚡ (2026-12-01, live open 46709388220: ~53k of ~54k product layout reads in 10 min on an idle 9-chart board were this
