@@ -22,7 +22,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from api.services import breadth_symbols
 
@@ -37,7 +37,9 @@ DOC = ("E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment ser
        "evening from the day the record began (api/services/universe_pit.py READS) by "
        "api/services/formula_data_reads_uct.py (--write / --check); never hand-typed. (Lane D2, 2026-12-01) and UCT's "
        "economic series members see under Economic (ECON:<SYMBOL>, PIT class V or U only, api/services/econ/registry/"
-       "series.json), served by /api/econ/bars/ECON:<SYMBOL>, never the stock bars route.")
+       "series.json), served by /api/econ/bars/ECON:<SYMBOL>, never the stock bars route; and the "
+       "Breadth Library's US: / NYSE: / NASDAQ: identities (api/services/breadth_symbols.py library_rows), each read "
+       "over that session's own members (?pit=1), refused by name where not point in time or not published.")
 _SOURCE_WORDS = {
     "uct_exposure": "the Morning Wire's published rating",
     "cnn_fear_greed": "CNN's index as UCT records it",
@@ -124,6 +126,37 @@ def econ_refusal(ticker: Any) -> Optional[str]:
     return formula_bars.refusal(ticker)
 
 
+#: ⭐⭐ LANE D2 (2026-12-01, the data-reach audit #4) THE BREADTH LIBRARY'S OTHER UNIVERSES: every identity members can
+#: see in breadth search and charts (``breadth_symbols.library_rows``: US: / NYSE: / NASDAQ: x every metric) whose
+#: universe's membership is point in time (``breadth_universes`` source ``pit``), read as ``sym('US:A50', close)`` from
+#: ``/api/bars/<id>?pit=1`` (`breadth_published.build_library_bars`): each session's value over that session's own
+#: members. Written whatever the deploy publishes; gated where it is READ (`breadth_published.library_refusal`: not
+#: published right now, or NYSE / Nasdaq while the exchange authority does not serve them, is refused by name).
+BREADTH_LIBRARY_FAMILY = "breadth_library"
+
+
+def _breadth_library_reads() -> List[Dict[str, Any]]:
+    from api.services import breadth_universes as bu
+    out = []
+    for row in breadth_symbols.library_rows():
+        sym, uni = (row.get("symbol") or "").upper(), bu.normalize(row["universe"])
+        if not sym or sym in breadth_symbols.SYMBOLS or uni == bu.DEFAULT_UNIVERSE or not bu.is_pit(uni):
+            continue
+        out.append({"ticker": sym, "family": BREADTH_LIBRARY_FAMILY, "field": row["metric"], "period": None,
+                    "venue": "bars",
+                    "words": (f"{row['name']} over {row['universe_label']} ({bu.DESCRIPTIONS.get(uni, '')} Each "
+                              "session's value is measured over that session's own members, never today's list run "
+                              "back over the past)"),
+                    "charts": ["D"]})
+    return out
+
+
+def breadth_refusal(ticker: Any) -> Optional[str]:
+    """⭐⭐ (lane D2) Why a Breadth Library read is NOT served right now (a clause the member reads), or None."""
+    from api.services import breadth_published
+    return breadth_published.library_refusal(str(ticker or ""))
+
+
 def derive() -> List[Dict[str, Any]]:
     reads = []
     for symbol, spec in sorted(breadth_symbols.SYMBOLS.items()):
@@ -155,6 +188,8 @@ def derive() -> List[Dict[str, Any]]:
     from api.services import universe_pit
     have = {r["ticker"] for r in reads}
     reads.extend(r for r in universe_pit.formula_reads() if r["ticker"] not in have)
+    have = {r["ticker"] for r in reads}
+    reads.extend(r for r in _breadth_library_reads() if r["ticker"] not in have)   # (lane D2) PIT-membership universes
     return sorted(reads, key=lambda r: r["ticker"])
 
 

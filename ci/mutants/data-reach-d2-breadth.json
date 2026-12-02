@@ -1,0 +1,114 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Lane D2 (2026-12-01, the data-reach audit #4): the Breadth Library's US / NYSE / Nasdaq identities are formula reads, each the universe's own series over each session's members (?pit=1), written for exactly the point-in-time universes and refused by name while not published, while NYSE / Nasdaq are not served by the exchange authority, or for a universe whose membership is not point in time (bars door, Create Indicator door, turn notes, catalogue). Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "D2B-1",
+   "mutant": "the generator writes a universe whose membership is not point in time",
+   "file": "api/services/formula_data_reads_uct.py",
+   "from": "        if not sym or sym in breadth_symbols.SYMBOLS or uni == bu.DEFAULT_UNIVERSE or not bu.is_pit(uni):",
+   "to": "        if not sym or sym in breadth_symbols.SYMBOLS or uni == bu.DEFAULT_UNIVERSE:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_breadth.py -k never_written",
+   "expectRed": "never_written"
+  },
+  {
+   "id": "D2B-2",
+   "mutant": "the generator writes no library identity",
+   "file": "api/services/formula_data_reads_uct.py",
+   "from": "    reads.extend(r for r in _breadth_library_reads() if r[\"ticker\"] not in have)",
+   "to": "    reads.extend(r for r in [] if r[\"ticker\"] not in have)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_breadth.py -k \"every_identity_of_a_point_in_time or everything_a_member\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "D2B-3",
+   "mutant": "a universe whose membership is not point in time is served",
+   "file": "api/services/breadth_published.py",
+   "from": "    if not bu.is_pit(uni):",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_breadth.py -k not_point_in_time",
+   "expectRed": "not_point_in_time"
+  },
+  {
+   "id": "D2B-4",
+   "mutant": "NYSE / Nasdaq are served while the exchange authority does not serve them",
+   "file": "api/services/breadth_published.py",
+   "from": "        if not served:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_breadth.py -k exchange_authority_does_not",
+   "expectRed": "exchange_authority_does_not"
+  },
+  {
+   "id": "D2B-5",
+   "mutant": "an unpublished identity is served",
+   "file": "api/services/breadth_published.py",
+   "from": "    if not bs.is_published(uni, row[\"metric\"]):",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_breadth.py -k \"unpublished_identity or door_refuses\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "D2B-6",
+   "mutant": "the published read builds the series before refusing",
+   "file": "api/services/breadth_published.py",
+   "from": "    why = library_refusal(req)",
+   "to": "    why = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_breadth.py -k unpublished_identity",
+   "expectRed": "unpublished_identity"
+  },
+  {
+   "id": "D2B-7",
+   "mutant": "the pit=1 door does not answer a library identity",
+   "file": "api/services/breadth_published.py",
+   "from": "    return t in bs.SYMBOLS or library_row(t) is not None",
+   "to": "    return t in bs.SYMBOLS",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_breadth.py -k serves_the_universes_series",
+   "expectRed": "serves_the_universes_series"
+  },
+  {
+   "id": "D2B-8",
+   "mutant": "a PIT universe's series splices in the UCT collector's record (another population)",
+   "file": "api/services/breadth_symbols.py",
+   "from": "    for row in history:",
+   "to": "    for row in (history or breadth_monitor.get_history(want_daily)):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_breadth.py -k never_the_collector",
+   "expectRed": "never_the_collector"
+  },
+  {
+   "id": "D2B-9",
+   "mutant": "the Create Indicator door builds on an unserved breadth read",
+   "file": "api/services/definition_conversation.py",
+   "from": "                why = _breadth_refusal(node.get(\"value\")) if entry.get(\"family\") == \"breadth_library\" else None",
+   "to": "                why = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_breadth.py -k door_refuses",
+   "expectRed": "door_refuses"
+  },
+  {
+   "id": "D2B-10",
+   "mutant": "a turn is handed a breadth read that is not served",
+   "file": "api/services/definition_conversation.py",
+   "from": "             and (r.get(\"family\") != \"breadth_library\" or _breadth_refusal(t) is None)]",
+   "to": "             ]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_breadth.py -k only_while_it_is_served",
+   "expectRed": "only_while_it_is_served"
+  },
+  {
+   "id": "D2B-11",
+   "mutant": "the catalogue lists the library while it is not served",
+   "file": "api/services/data_catalogue.py",
+   "from": "            if breadth_refusal(ticker):",
+   "to": "            if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_breadth.py -k catalogue_counts",
+   "expectRed": "catalogue_counts"
+  },
+  {
+   "id": "D2B-12",
+   "mutant": "the browser asks the chart's route (no pit=1) for a library identity",
+   "file": "app/src/components/chart/engine/secondaryBars.js",
+   "from": "  .filter((r) => r && (r.family === 'uct_breadth' || r.family === 'breadth_library'))",
+   "to": "  .filter((r) => r && (r.family === 'uct_breadth'))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/publishedOnlyReads.test.js",
+   "expectRed": "45"
+  }
+ ]
+}

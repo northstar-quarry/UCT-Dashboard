@@ -18,8 +18,12 @@ def test_the_committed_file_is_the_registry():
     # (the exact V/U set is railed off the registry's own JSON in tests/test_data_reach_d2_econ.py)
     econ = {r["ticker"] for r in reads if r["family"] in ("econ", "econ_fred")}
     assert len({t for t in econ if t.startswith("ECON:")}) == 30 and len(econ) == 30 + 71
+    # ⭐⭐ (lane D2, 2026-12-01) and the Breadth Library's identities over universes with point-in-time membership
+    from api.services import breadth_universes as bu
+    library = {r["symbol"] for r in breadth_symbols.library_rows()
+               if r["symbol"] and r["universe"] != bu.DEFAULT_UNIVERSE and bu.is_pit(r["universe"])}
     assert tickers == (set(breadth_symbols.SYMBOLS) | published | fred_ids | set(universe_pit.READS)
-                       | {u.VIX_SPOT_READ["ticker"]} | econ)   # the five registries and VIX spot
+                       | {u.VIX_SPOT_READ["ticker"]} | econ | library)   # the six registries and VIX spot
     assert {r["ticker"] for r in reads if r["family"] == "fred"} == fred_ids
     assert all(r["venue"] == "bars" for r in reads)
     by = {r["ticker"]: r for r in reads}
