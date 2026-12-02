@@ -6,8 +6,8 @@
       "id": "RR-1",
       "mutant": "a wording gate dead-ends on the last attempt",
       "file": "api/services/definition_conversation.py",
-      "from": "            if not final or refused.gate not in SOFT_GATES or refused.soft is None:\n                raise\n",
-      "to": "            raise\n",
+      "from": "    sink = _SOFT_SINK.get()\n",
+      "to": "    sink = None\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_a_first_claim",
       "expectRed": "test_FAIL_SOFT_a_first_claim"
     },
@@ -33,8 +33,8 @@
       "id": "RR-4",
       "mutant": "a hard gate fails soft too",
       "file": "api/services/definition_conversation.py",
-      "from": "            if not final or refused.gate not in SOFT_GATES or refused.soft is None:\n",
-      "to": "            if not final:\n",
+      "from": "            check(current, *args)                  # a hard rule raises here, as on any attempt\n",
+      "to": "            try:\n                check(current, *args)\n            except _Refused:\n                pass\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_CONTROL_a_hard_gate",
       "expectRed": "test_FAIL_SOFT_CONTROL_a_hard_gate"
     },
@@ -87,8 +87,8 @@
       "id": "RR-10",
       "mutant": "the stop-variant gate has no soft form",
       "file": "api/services/definition_conversation.py",
-      "from": "_variant_stop_repair(where, event, own), soft={\n",
-      "to": "_variant_stop_repair(where, event, own), soft=None and {\n",
+      "from": "_variant_stop_repair(where, event, own, chart),\n                                   soft={",
+      "to": "_variant_stop_repair(where, event, own, chart),\n                                   soft=None and {",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_the_standard_stop",
       "expectRed": "test_FAIL_SOFT_the_standard_stop"
     },
@@ -141,8 +141,8 @@
       "id": "RR-16",
       "mutant": "the member's sells are read as their entries",
       "file": "api/services/definition_conversation.py",
-      "from": "    series = \"MY:OWN_EXITS\" if _STOP_OWN_SELL.search(event) else \"MY:OWN_ENTRIES\"",
-      "to": "    series = \"MY:OWN_ENTRIES\"",
+      "from": "    return \"MY:OWN_EXITS\" if _STOP_OWN_SELL.search(str(event or \"\")) else \"MY:OWN_ENTRIES\"\n",
+      "to": "    return \"MY:OWN_ENTRIES\"\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N3_the_members_own_trades",
       "expectRed": "test_N3_the_members_own_trades"
     },
@@ -150,8 +150,8 @@
       "id": "RR-17",
       "mutant": "a stop on an unheld bar carries no note",
       "file": "api/services/definition_conversation.py",
-      "from": "    if kind != \"unheld\" or envelope.get(\"disposition\") != \"change\" or not any(",
-      "to": "    if True or not any(",
+      "from": "    if kind != \"unheld\":\n        return []\n",
+      "to": "    if True:\n        return []\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N3_a_bar_no_chart_condition",
       "expectRed": "test_N3_a_bar_no_chart_condition"
     },
@@ -244,6 +244,150 @@
       "to": "    bare = None\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N3_the_members_own_trades",
       "expectRed": "test_N3_the_members_own_trades"
+    },
+    {
+      "id": "RR-28",
+      "mutant": "a first-claim that ships says the every-bar line in place of the claim (B1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            soft={\"cut\": _sentences_saying(said, text)})\n",
+      "to": "            soft={\"cut\": _sentences_saying(said, text), \"note\": \"This marks every bar its condition holds, not only the first.\"})\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_a_first_claim",
+      "expectRed": "test_FAIL_SOFT_a_first_claim"
+    },
+    {
+      "id": "RR-29",
+      "mutant": "a first-claim is cut as its clause, not its whole sentence (B2)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            soft={\"cut\": _sentences_saying(said, text)})\n",
+      "to": "            soft={\"cut\": [text]})\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_B2",
+      "expectRed": "test_B2_a_reply_that_is_all_claim"
+    },
+    {
+      "id": "RR-30",
+      "mutant": "a first written as X && (the other way on the bar before) is not read (B1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                and any(_held_the_other_way(args[i], n) for i in (0, 1) for n in _walk(args[1 - i])):\n",
+      "to": "                and False:\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_B1_a_first_written",
+      "expectRed": "test_B1_a_first_written_another_way"
+    },
+    {
+      "id": "RR-31",
+      "mutant": "a first written as X > X[1] is not read (B1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if node.get(\"name\") == \">\" and off(b) and _is_condition(a) and (b.get(\"args\") or [None])[0] == a:\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_B1_a_first_written",
+      "expectRed": "test_B1_a_first_written_another_way"
+    },
+    {
+      "id": "RR-32",
+      "mutant": "a first written as X && X[1] == 0 is not read (B1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if node.get(\"name\") == \"==\" and any(off(x) and _is_condition((x.get(\"args\") or [None])[0]) for x in args) \\\n",
+      "to": "            if False \\\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_B1_a_first_written",
+      "expectRed": "test_B1_a_first_written_another_way"
+    },
+    {
+      "id": "RR-33",
+      "mutant": "a first written as change(X) > 0 is not read (B1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if node.get(\"name\") == \">\" and isinstance(a, Mapping) and a.get(\"type\") == \"call\" \\\n",
+      "to": "            if False \\\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_B1_a_first_written",
+      "expectRed": "test_B1_a_first_written_another_way"
+    },
+    {
+      "id": "RR-34",
+      "mutant": "any arm on the bar before is read as a first (B1, too wide)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return is_ in ((was[0], was[1], not was[2]), (was[1], was[0], was[2]))\n",
+      "to": "    return True\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_B1_CONTROL",
+      "expectRed": "test_B1_CONTROL"
+    },
+    {
+      "id": "RR-35",
+      "mutant": "a softened stop ends the check: the stops after it are never checked (B3)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                if _soft_refusal(refused):\n                    continue\n",
+      "to": "                if _soft_refusal(refused):\n                    return\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_B3_a_stop_that_never_resets",
+      "expectRed": "test_B3_a_stop_that_never_resets"
+    },
+    {
+      "id": "RR-36",
+      "mutant": "a note already said is said again on each re-check (B3)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if isinstance(note, str) and note not in notes and note not in said:\n",
+      "to": "            if isinstance(note, str) and note not in notes:\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_B3_CONTROL",
+      "expectRed": "test_B3_CONTROL"
+    },
+    {
+      "id": "RR-37",
+      "mutant": "only the first house rule held is said (B3)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                continue                           # every term held is said, not only the first (round 3, B3)\n",
+      "to": "                return\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_B3_every_house_rule",
+      "expectRed": "test_B3_every_house_rule"
+    },
+    {
+      "id": "RR-38",
+      "mutant": "the member's own stop below a day is repaired with a bare journal read (B4)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    read = f\"tf(sym('{series}', close), 'D')\" if below else f\"sym('{series}', close)\"\n",
+      "to": "    read = f\"sym('{series}', close)\"\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_B4",
+      "expectRed": "test_B4_the_members_own_stop_below_a_day"
+    },
+    {
+      "id": "RR-39",
+      "mutant": "the member's own stop says nothing of their first entry (B4)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if kind == \"own\":\n",
+      "to": "    if False:\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_B4",
+      "expectRed": "test_B4"
+    },
+    {
+      "id": "RR-40",
+      "mutant": "an aside in brackets makes the claim an offer (L1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        clause = re.sub(r\"\\s*\\([^()]*\\)\", \"\", clause)\n",
+      "to": "        pass\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_L1",
+      "expectRed": "test_L1"
+    },
+    {
+      "id": "RR-41",
+      "mutant": "a conditional caveat is read as a disowning (L2)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"(?!(?:\\s+\\w+){0,3}?\\s*,?\\s+(?:if|when|whenever|unless|once|in\\s+case)\\b)\", re.I)\n",
+      "to": "    r\"\", re.I)\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_L2",
+      "expectRed": "test_L2"
+    },
+    {
+      "id": "RR-42",
+      "mutant": "'on my entries' anywhere is the stop's own when a stop is asked for (L3)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"\\b(?:stops?|trail(?:ing)?|chandelier(?:\\s+exit)?)\\s+(?:\\w+\\s+){0,3}?(?:for|after|from|since|off|on)\\s+\"\n",
+      "to": "    r\"\\b(?:for|after|from|since|off|on)\\s+\"\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_L3",
+      "expectRed": "test_L3"
+    },
+    {
+      "id": "RR-43",
+      "mutant": "the stop note has a stray colon (L7)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                   soft={\"note\": f\"This does not start or restart on {event!r}. It is the standard \"\n",
+      "to": "                                   soft={\"note\": f\"This does not: start or restart on {event!r}. It is the standard \"\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_the_standard_stop",
+      "expectRed": "test_FAIL_SOFT_the_standard_stop"
     }
   ]
 }

@@ -47,6 +47,7 @@ concierge's own so a member cannot double their allowance by switching door):
 """
 from __future__ import annotations
 
+import contextvars
 import copy
 import functools
 import json
@@ -2543,8 +2544,11 @@ _STOP_OWN_TRADE = re.compile(r"\bmy\s+(?:own\s+)?(?:entr(?:y|ies)|buys?|sells?|e
 _STOP_OWN_SELL = re.compile(r"\b(?:sells?|sold|exits?|exited|get\s+out)\b", re.I)
 #: (re-review of 2026-12-02, N3) a stop tied to the member's own trade with no start or reset word ("atr stop for my
 #: entry", "trailing stop after my buy signal"): read as if they had said it starts there
+#: (re-review round 3, L3) only when the phrase is ATTACHED to the stop ("atr stop for my entry"): "rsi on my entries
+#: plus a 3 atr trailing stop" reads the entries for the RSI, and the stop is the standard one
 _STOP_BARE_OWN = re.compile(
-    r"\b(?:for|after|from|since|off|on)\s+(?P<event>my\s+(?:own\s+|last\s+|latest\s+|next\s+)?"
+    r"\b(?:stops?|trail(?:ing)?|chandelier(?:\s+exit)?)\s+(?:\w+\s+){0,3}?(?:for|after|from|since|off|on)\s+"
+    r"(?P<event>my\s+(?:own\s+|last\s+|latest\s+|next\s+)?"
     r"(?:entr(?:y|ies)|buys?|sells?|exits?|trades?)(?:\s+(?:signals?|triggers?|bars?))?)\b", re.I)
 
 
@@ -2570,7 +2574,7 @@ def stop_event_reading(message: Any) -> Tuple[Optional[str], Optional[str]]:
         rest = re.match(r"(?:\s+(?!(?:and|then|or|but|so|it|and)\b)[\w%$.'-]+){0,6}", message[m.end("event"):])
         return "variant", (event + (rest.group(0) if rest else "")).strip().rstrip(".")
     bare = _STOP_BARE_OWN.search(message)
-    if bare and re.search(r"\bstops?\b|\btrail", message, re.I):
+    if bare:
         event = bare.group("event").strip()
         signal = re.search(r"\b(?:signals?|triggers?)\s*$", event, re.I)
         return ("unheld" if signal else "own"), event
@@ -2589,16 +2593,34 @@ def stop_variant_event(message: Any) -> Optional[str]:
     return event if kind in ("variant", "own") else None
 
 
-def stop_event_notes(envelope: Mapping[str, Any], message: Any) -> List[Dict[str, Any]]:
+def stop_event_notes(envelope: Mapping[str, Any], message: Any, chart: Any = None) -> List[Dict[str, Any]]:
     """⭐⭐ (re-review of 2026-12-02, N3) The note a stop that starts on a bar no chart condition says ("the signal bar")
-    carries: it was built as the standard stop, and why. [] otherwise."""
+    carries: it was built as the standard stop, and why. ⭐⭐ (round 3, B4) A stop built on the member's own entries
+    (exits) says it draws from their first one in the journal (the door does not know how many there are), and, below a
+    day, that the journal is read on daily bars. [] otherwise."""
     kind, event = stop_event_reading(message)
-    if kind != "unheld" or envelope.get("disposition") != "change" or not any(
-            _accum_nodes(tree) for _w, tree in _trees_of(envelope)):
+    trees = [tree for _w, tree in _trees_of(envelope)]
+    if envelope.get("disposition") != "change" or not any(_accum_nodes(tree) for tree in trees):
+        return []
+    if kind == "own":
+        series = _own_stop_series(event)
+        if not any(node.get("type") == "sym" and node.get("value") == series for tree in trees for node in _walk(tree)):
+            return []
+        what = "exit" if series.endswith("EXITS") else "entry"
+        below = ast_interpret.is_below_a_day(chart.get("tf") if isinstance(chart, Mapping) else None)
+        return [{"text": f"It draws from your first journal {what} in this symbol: before one it draws nothing."
+                         + (f" Your journal is read on daily bars, so below a day the stop starts on the first bar of "
+                            f"the session after the {what}." if below else "")}]
+    if kind != "unheld":
         return []
     return [{"text": f"This does not start or restart on {event!r}: no chart condition says which bar that is, so it "
                      "is the standard trailing stop. Name the condition (a cross, a breakout, a level), or say \"my "
                      "entries\" for the entries your journal holds."}]
+
+
+def _own_stop_series(event: Any) -> str:
+    """The journal series a stop on the member's own trades starts on: their exits for a sell, else their entries."""
+    return "MY:OWN_EXITS" if _STOP_OWN_SELL.search(str(event or "")) else "MY:OWN_ENTRIES"
 
 
 _EVENT_BREAKOUT = re.compile(r"break\s*-?\s*out|breaks?\s+(?:out|above)|breaking\s+out|new\s+(?:\S+\s+){0,3}?highs?", re.I)
@@ -2622,12 +2644,16 @@ def _reseeds_on_event(body: Any) -> bool:
     return False
 
 
-def _variant_stop_repair(where: str, event: str, own: bool = False) -> str:
-    """The repair toward the member's own stop, on THEIR event (never one made up for them)."""
+def _variant_stop_repair(where: str, event: str, own: bool = False, chart: Any = None) -> str:
+    """The repair toward the member's own stop, on THEIR event (never one made up for them). ⭐⭐ (round 3, B4) the
+    journal is daily: below a day its read is written inside the last finished day (`check_data_reads`), never bare."""
     length = re.search(r"(\d+)[\s-]*(?:day|bar|session|week)", event, re.I)
-    series = "MY:OWN_EXITS" if _STOP_OWN_SELL.search(event) else "MY:OWN_ENTRIES"
-    shape = (f" (the member's own trades, which their journal holds: sym('{series}', close) > 0 on a session with "
-             f"one)" if own else
+    series = _own_stop_series(event)
+    below = ast_interpret.is_below_a_day(chart.get("tf") if isinstance(chart, Mapping) else None)
+    read = f"tf(sym('{series}', close), 'D')" if below else f"sym('{series}', close)"
+    shape = (f" (the member's own trades, which their journal holds: {read} > 0 on a session with one"
+             + (", read on daily bars inside the last finished day, so the stop starts on the first bar of the "
+                "session after it" if below else "") + ")" if own else
              f" (a breakout above the highest high of the {length.group(1)} bars before is close > highest(high, "
              f"{length.group(1)})[1])" if length and _EVENT_BREAKOUT.search(event) else
              " (a breakout above the highest high of the N bars before, N the member's, is close > highest(high, N)[1])"
@@ -2641,7 +2667,7 @@ def _variant_stop_repair(where: str, event: str, own: bool = False) -> str:
             "it to flip).")
 
 
-def check_stop_resets(envelope: Mapping[str, Any], message: Any = None) -> None:
+def check_stop_resets(envelope: Mapping[str, Any], message: Any = None, chart: Any = None) -> None:
     """A TRAILING STOP RESETS WHEN PRICE CLOSES THROUGH IT. S060 was `accum(close - 3 ATR, max(self, close - 3 ATR),
     300)`: the 300-bar high of close - 3 ATR, still above price after every breakdown. A member who asks for a stop
     that ONLY moves one way gets exactly that (`_ONE_WAY_ASK`).
@@ -2666,13 +2692,17 @@ def check_stop_resets(envelope: Mapping[str, Any], message: Any = None) -> None:
                 continue                           # the member's own stop, re-seeded on their event
             if variant and _resets_on_self(body):
                 # a WORDING gate (what the member's words name): on the last attempt the standard stop ships, saying
-                # which event it does not start on (`fail_soft`)
-                raise _Refused("envelope:stop-variant-dropped", _variant_stop_repair(where, event, own), soft={
-                    "note": f"This does not: start or restart on {event!r}. It is the standard trailing stop, which "
-                            "restarts when price closes through it."})
+                # which event it does not start on (`fail_soft`); every other stop of the change is still checked
+                refused = _Refused("envelope:stop-variant-dropped", _variant_stop_repair(where, event, own, chart),
+                                   soft={"note": f"This does not start or restart on {event!r}. It is the standard "
+                                                 "trailing stop, which restarts when price closes through it."})
+                if _soft_refusal(refused):
+                    continue
+                raise refused
             if variant or not _resets_on_self(body):
                 raise _Refused("envelope:stop-no-reset",
-                               _variant_stop_repair(where, event, own) if variant else _standard_stop_repair(where))
+                               _variant_stop_repair(where, event, own, chart) if variant else
+                               _standard_stop_repair(where))
 
 
 def _standard_stop_repair(where: str) -> str:
@@ -3030,13 +3060,86 @@ _FIRST_ONLY = re.compile(
     re.I)
 
 
+def _is_condition(node: Any) -> bool:
+    return isinstance(node, Mapping) and node.get("type") == "op" and node.get("name") in _BOOL_OPS
+
+
+def _reads_only_before(node: Any) -> bool:
+    """Is every price or series read of ``node`` on a bar before (under an offset of 1 or more)?"""
+    found = False
+    stack = [(node, False)]
+    while stack:
+        n, under = stack.pop()
+        if not isinstance(n, Mapping):
+            continue
+        if n.get("type") == "offset":
+            under = under or (n.get("value") or 0) >= 1
+        if n.get("type") in ("series", "sym"):
+            if not under:
+                return False
+            found = True
+        stack.extend((a, under) for a in n.get("args") or [])
+    return found
+
+
+def _one_bar_on(node: Any) -> Any:
+    """``node`` read on this bar: each offset of 1 taken off (an offset of more stays)."""
+    if not isinstance(node, Mapping):
+        return node
+    if node.get("type") == "offset" and node.get("value") == 1 and node.get("args"):
+        return node["args"][0]
+    if node.get("args"):
+        return {**node, "args": [_one_bar_on(a) for a in node["args"]]}
+    return node
+
+
+def _comparison(node: Any) -> Optional[Tuple[Any, Any, bool]]:
+    """(left, right, up) of a comparison (up: left above right), None for anything else."""
+    if not (isinstance(node, Mapping) and node.get("type") == "op" and len(node.get("args") or []) == 2
+            and node.get("name") in (">", ">=", "<", "<=")):
+        return None
+    left, right = node["args"]
+    return left, right, node.get("name") in (">", ">=")
+
+
+def _held_the_other_way(before: Any, now: Any) -> bool:
+    """Is ``before`` a comparison read only on the bar before that is ``now`` the other way round
+    (`close[1] <= sma[1]` beside `close > sma`): the bar before did not hold what this bar holds."""
+    if not _is_condition(before) or not _reads_only_before(before):
+        return False
+    was, is_ = _comparison(_one_bar_on(before)), _comparison(now)
+    if not was or not is_:
+        return False
+    return is_ in ((was[0], was[1], not was[2]), (was[1], was[0], was[2]))
+
+
 def _marks_a_first(tree: Any) -> bool:
     """Does a condition mark a FIRST bar: a cross, a "not on the bar before" (`!` of an offset), or a bars-since read on
-    the bar before (barssince(X)[1], how a first-after-an-event is written)?"""
+    the bar before (barssince(X)[1], how a first-after-an-event is written)?
+
+    ⭐⭐ (re-review round 3, B1) and the other ways a first is written: X && (a condition read only on the bar before),
+    as `close > sma && close[1] <= sma[1]`; a condition above itself a bar ago (X > X[1]); a condition's bar before
+    equal to 0 (X && X[1] == 0); and change(X) > 0 of a condition. A true claim is never refused for its shape. An
+    arm on the bar before that says something else (`close > sma && close[1] > 0`) marks no first."""
     for node in _walk(tree):
         args = node.get("args") or []
         if node.get("type") == "call" and node.get("name") in ("crossOver", "crossUnder"):
             return True
+        if node.get("type") == "op" and node.get("name") == "&&" and len(args) == 2 \
+                and any(_held_the_other_way(args[i], n) for i in (0, 1) for n in _walk(args[1 - i])):
+            return True
+        if node.get("type") == "op" and node.get("name") in (">", "!=", "==") and len(args) == 2:
+            a, b = args
+            off = lambda x: isinstance(x, Mapping) and x.get("type") == "offset" and (x.get("value") or 0) >= 1  # noqa: E731
+            if node.get("name") == ">" and off(b) and _is_condition(a) and (b.get("args") or [None])[0] == a:
+                return True
+            if node.get("name") == "==" and any(off(x) and _is_condition((x.get("args") or [None])[0]) for x in args) \
+                    and any(isinstance(x, Mapping) and x.get("type") == "num" and x.get("value") == 0 for x in args):
+                return True
+            if node.get("name") == ">" and isinstance(a, Mapping) and a.get("type") == "call" \
+                    and a.get("name") == "change" and _is_condition((a.get("args") or [None])[0]) \
+                    and isinstance(b, Mapping) and b.get("type") == "num" and b.get("value") == 0:
+                return True
         if node.get("type") == "op" and node.get("name") == "!" and args and isinstance(args[0], Mapping) \
                 and args[0].get("type") == "offset" and (args[0].get("value") or 0) >= 1:
             return True
@@ -3078,6 +3181,9 @@ def first_claim_clauses(text: str) -> List[str]:
     for clause in _CLAIM_CLAUSES.split(text or ""):
         if clause.rstrip().endswith("?"):
             continue                               # a question is never a claim (N6)
+        # (round 3, L1) an aside in brackets ("(if you prefer 20, change the setting)") is its own sentence: the offer
+        # tests read the clause without it
+        clause = re.sub(r"\s*\([^()]*\)", "", clause)
         conditional = _CLAIM_CONDITIONAL.search(clause)
         if conditional and not _CLAIM_ASKS_BACK.search(clause[conditional.end():]):
             continue                               # the whole clause is conditional (N6)
@@ -3138,21 +3244,38 @@ def check_first_claims(envelope: Mapping[str, Any]) -> None:
                 labels[o.get("key")] = label
     marked = _marked_outputs(envelope)
     reply = envelope.get("reply") if isinstance(envelope.get("reply"), str) else ""
-    claims = [(output, clause) for output, text in _assumption_texts(envelope) for clause in first_claim_clauses(text)]
-    claims += [(None, clause) for clause in first_claim_clauses(reply)]
-    for output, text in claims:
+    claims = [(output, clause, text) for output, text in _assumption_texts(envelope)
+              for clause in first_claim_clauses(text)]
+    claims += [(None, clause, reply) for clause in first_claim_clauses(reply)]
+    for output, text, said in claims:
         about = [conditions[k] for k in _claim_about(text, output, conditions, labels, marked)]
         if not about or any(_marks_a_first(tree) for _where, tree in about):
             continue
         where = about[0][0]
-        raise _Refused(
+        # (round 3, B1/B2) a WORDING gate: on the last attempt the SENTENCES saying it are taken out, whole, and
+        # nothing is said in their place (the tree may mark a first in a shape this gate does not read)
+        refused = _Refused(
             "envelope:first-claim",
             f"{where}: the change says {text[:120]!r}, and its condition marks EVERY bar it holds "
             "(barssince(X, n) == 0 is X itself). Mark the first bar: X && !(offset 1 of X) for the first of a run, "
             "or X && offset 1 of barssince(X, n) >= barssince(<the event>, n) for the first after each event (the "
             "offset 1 is what makes it the first: on a bar where X holds, barssince(X, n) is 0); or, if every bar is "
             "meant, say that instead.",
-            soft={"cut": [text], "note": "This marks every bar its condition holds, not only the first."})
+            soft={"cut": _sentences_saying(said, text)})
+        if _soft_refusal(refused):
+            continue
+        raise refused
+
+
+def _sentences_saying(text: Any, part: str) -> List[str]:
+    """The whole sentences of ``text`` that hold ``part`` (a clause of it); [part] when it cannot be found."""
+    raw = text if isinstance(text, str) else ""
+    at = raw.find(part.strip()) if part and part.strip() else -1
+    if at < 0:
+        return [part]
+    end = at + len(part.strip())
+    return [m.group(0).strip() for m in re.finditer(r"[^.!?]*[.!?]+|[^.!?]+$", raw)
+            if m.start() < end and m.end() > at and m.group(0).strip()]
 
 
 def _keyed_outputs(envelope: Mapping[str, Any]) -> List[Tuple[str, Any, Any]]:
@@ -3275,7 +3398,9 @@ _BUILT_SAID = re.compile(r"\b(?:built|added|drew|draws|drawn|created|plotted|plo
                          r"marked|colou?rs?|colou?red|shades?|shaded|puts?|here\s+is|here's)\b", re.I)
 _DISOWNING_SAID = re.compile(
     r"\b(?:all|both|the)\s+(?:\w+\s+){0,2}(?:lines|outputs|averages|vwaps?)\s+would\s+(?:all\s+)?be\s+"
-    r"(?:the\s+same|identical)\b", re.I)
+    r"(?:the\s+same|identical)\b"
+    # (round 3, L2) "...would be identical IF the lows coincide" is a true caveat, never a disowning
+    r"(?!(?:\s+\w+){0,3}?\s*,?\s+(?:if|when|whenever|unless|once|in\s+case)\b)", re.I)
 
 
 def check_reply_disowns(envelope: Mapping[str, Any]) -> None:
@@ -3294,12 +3419,14 @@ def check_reply_disowns(envelope: Mapping[str, Any]) -> None:
                      if s.start() < hit.end() and s.end() > hit.start()]
         tail = reply[sentences[-1].end():] if sentences else ""
         follow = re.match(r"\s*(?:say\s+the\s+word|just\s+say|let\s+me\s+know|tell\s+me)[^.!?]*[.!?]+", tail, re.I)
-        raise _Refused(
+        refused = _Refused(
             "envelope:reply-disowns",
             f"`reply` says {hit.group(0)[:140]!r} about a change that builds something: the reply disowns what the ops "
             "ship. Either build what can be built, and say in `reply` what was built, or ask the member with "
             "`questions` and no ops.",
             soft={"cut": [s.group(0).strip() for s in sentences] + ([follow.group(0).strip()] if follow else [])})
+        if not _soft_refusal(refused):
+            raise refused
 
 
 #: ⭐⭐ (2026-12-02 final sweep, T059) A LINE CENTRED ON A LEVEL MUST MOVE. "RS-Momentum ... centred on 100" was
@@ -3408,7 +3535,7 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = No
         dropped = trader_terms.dropped_numbers(t, trees, tf) if trees else []
         if dropped:
             said = ", ".join(named_indicators.number_text(v) for v in dropped)
-            raise _Refused(
+            refused = _Refused(
                 "envelope:house-rule-dropped",
                 f"the member asked for {hit['wrote']!r}, {t['source']['by']}'s published rule, which UCT builds as "
                 f"written: {t['definition']}. On this chart ({tf}) its formula is "
@@ -3418,6 +3545,9 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = No
                 # a WORDING gate (the member's words name the term): on the last attempt it ships, saying so
                 soft={"note": f"This differs from {t['source']['by']}'s published rule for {hit['wrote']!r}: it does "
                               f"not use {said}."})
+            if _soft_refusal(refused):
+                continue                           # every term held is said, not only the first (round 3, B3)
+            raise refused
 
 
 #: ⭐⭐ (re-review of 2026-12-02, coordinator's ruling) THE WORDING GATES FAIL SOFT. Each round of rules over the
@@ -3486,59 +3616,80 @@ def _with_soft_notes(envelope: Mapping[str, Any], notes: List[str]) -> Dict[str,
     return out
 
 
+#: ⭐⭐ (re-review round 3, B3) WHERE A WORDING GATE'S REFUSAL GOES ON THE LAST ATTEMPT. Set by `fail_soft` while a check
+#: runs; a soft gate hands its refusal here (`_soft_refusal`) and the check goes on to every rule after it, so a hard
+#: gate later in the same check (stop-no-reset after stop-variant-dropped) is never skipped.
+_SOFT_SINK: "contextvars.ContextVar[Optional[List[_Refused]]]" = contextvars.ContextVar("door_soft_sink", default=None)
+
+
+def _soft_refusal(refused: "_Refused") -> bool:
+    """True when ``refused`` is a wording gate's on the last attempt: it is collected for `fail_soft`, and the check
+    goes on. False otherwise: the caller raises it."""
+    sink = _SOFT_SINK.get()
+    if sink is None or refused.gate not in SOFT_GATES or refused.soft is None:
+        return False
+    sink.append(refused)
+    return True
+
+
 def fail_soft(envelope: Mapping[str, Any], check: Any, *args: Any, final: bool = False,
               softened: Optional[List[str]] = None) -> Dict[str, Any]:
     """⭐⭐ (re-review of 2026-12-02) ONE CHECK, RUN SO THAT A WORDING GATE NEVER DEAD-ENDS ON THE LAST ATTEMPT.
-    ``check(envelope, *args)`` as it is on every attempt before the last, and for every gate outside `SOFT_GATES`. On the
-    last attempt (``final``) a soft gate's refusal degrades the patch instead (`_degrade`: its ``cut`` taken out; its
-    ``note`` said after the reply) and the check runs again on what is left, until it passes or nothing more is cut;
-    each gate degraded is appended to ``softened``. Returns the patch to go on with."""
+    ``check(envelope, *args)`` as it is on every attempt before the last. On the last attempt (``final``) every hard rule
+    of the check still raises; a soft gate's refusal is collected instead (`_soft_refusal`) and the check runs on to
+    its end. The patch is then degraded by what was collected (`_degrade`: its whole sentences taken out; its ``note``
+    said after the reply) and the check runs again, hard rules included, until nothing new is collected or nothing
+    more can be taken out (`_SOFT_ROUNDS` at most); each gate degraded is appended to ``softened``. Returns the patch
+    to go on with."""
+    if not final:
+        check(envelope, *args)
+        return dict(envelope)
     notes: List[str] = []
     current = dict(envelope)
     degraded = False
     for _round in range(_SOFT_ROUNDS):
+        sink: List[_Refused] = []
+        token = _SOFT_SINK.set(sink)
         try:
-            check(current, *args)
+            check(current, *args)                  # a hard rule raises here, as on any attempt
+        finally:
+            _SOFT_SINK.reset(token)
+        if not sink:
             break
-        except _Refused as refused:
-            if not final or refused.gate not in SOFT_GATES or refused.soft is None:
-                raise
-            degraded = True
+        changed = False
+        said = current.get("reply") if isinstance(current.get("reply"), str) else ""
+        for refused in sink:
             if softened is not None and refused.gate not in softened:
                 softened.append(refused.gate)
             note = refused.soft.get("note")
-            if isinstance(note, str) and note not in notes:
-                notes.append(note)
-            current, changed = _degrade(current, refused.soft)
-            if not changed:
-                break                              # nothing more to take out: it ships with its note
+            if isinstance(note, str) and note not in notes and note not in said:
+                notes.append(note)                 # a note already said (an earlier pass) is not said twice
+                degraded = True
+            current, cut = _degrade(current, refused.soft)
+            changed = changed or cut
+            degraded = degraded or cut
+        if not changed:
+            break                                  # nothing more to take out: it ships with its notes
     return _with_soft_notes(current, notes) if degraded else current
 
 
 def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, *, final: bool = False,
                          softened: Optional[List[str]] = None) -> Dict[str, Any]:
     """The checks above, in one call at the door. Returns the patch to go on with: on the last attempt (``final``) a
-    wording gate's refusal has degraded it (`fail_soft`), and the gates degraded are in ``softened``."""
+    wording gate's refusal has degraded it (`fail_soft`), and the gates degraded are in ``softened``. ⭐⭐ (round 3, B3)
+    a degraded patch runs every check again, hard ones included, until it stands still."""
+    checks = [(check_same_line_twice,), (check_reply_disowns,), (check_flat_around_level,), (check_never_true,),
+              (check_release_averages, chart), (check_first_claims,), (check_prior_reads, message, chart),
+              (check_signal_transitions, message), (check_blend_weights,), (check_stop_resets, message, chart),
+              (check_house_rules, message, chart), (check_rolling_base,), (check_event_windows, message),
+              (check_price_over_company_total,)]
     out = dict(envelope)
-
-    def run(check: Any, *args: Any) -> None:
-        nonlocal out
-        out = fail_soft(out, check, *args, final=final, softened=softened)
-
-    run(check_same_line_twice)
-    run(check_reply_disowns)
-    run(check_flat_around_level)
-    run(check_never_true)
-    run(check_release_averages, chart)
-    run(check_first_claims)
-    run(check_prior_reads, message, chart)
-    run(check_signal_transitions, message)
-    run(check_blend_weights)
-    run(check_stop_resets, message)
-    run(check_house_rules, message, chart)
-    run(check_rolling_base)
-    run(check_event_windows, message)
-    run(check_price_over_company_total)
+    for _pass in range(3 if final else 1):
+        before = out
+        for check, *args in checks:
+            out = fail_soft(out, check, *args, final=final, softened=softened)
+        if out == before:
+            break
     return out
 
 
@@ -11008,7 +11159,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = _with_door_notes(envelope, withheld_notes(envelope, withheld))
             envelope = _with_door_notes(envelope, days_chart_notes(envelope, message, chart, unwrapped_daily))
             envelope = _with_door_notes(envelope, current_read_notes(envelope))    # a current-only read shades no past (S184)
-            envelope = _with_door_notes(envelope, stop_event_notes(envelope, message))   # a stop on an unheld bar (N3)
+            envelope = _with_door_notes(envelope, stop_event_notes(envelope, message, chart))   # an unheld bar; the own stop (N3/B4)
             envelope = _with_door_notes(envelope, door_shape_gates.notes(envelope, chart)   # DTWEXBGS is not DXY; daily vwap() (T273/T128)
                                         + door_readings.door_notes(envelope, message))   # the reading the door built (C)
             envelope = _with_door_notes(envelope, lengths_read_notes(envelope, understood_turn.get("lengths_read"))

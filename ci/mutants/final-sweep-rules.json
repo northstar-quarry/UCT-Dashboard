@@ -24,7 +24,7 @@
       "id": "FR-3",
       "mutant": "the variant repair is dropped for the standard one",
       "file": "api/services/definition_conversation.py",
-      "from": "_variant_stop_repair(where, event, own) if variant else _standard_stop_repair(where))",
+      "from": "_variant_stop_repair(where, event, own, chart) if variant else\n                               _standard_stop_repair(where))",
       "to": "_standard_stop_repair(where))",
       "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_ratchet_that_neither_restarts",
       "expectRed": "test_THE_FINDING_a_ratchet_that_neither_restarts"
@@ -60,8 +60,8 @@
       "id": "FR-7",
       "mutant": "the house-rule gate is never called at the door",
       "file": "api/services/definition_conversation.py",
-      "from": "    run(check_house_rules, message, chart)\n",
-      "to": "",
+      "from": "              (check_house_rules, message, chart), (check_rolling_base,), (check_event_windows, message),\n",
+      "to": "              (check_rolling_base,), (check_event_windows, message),\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_AT_THE_DOOR_T237",
       "expectRed": "test_AT_THE_DOOR_T237"
     },

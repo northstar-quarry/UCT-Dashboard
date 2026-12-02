@@ -105,8 +105,8 @@
       "id": "FS-13",
       "mutant": "the new shape gates are never called at the door",
       "file": "api/services/definition_conversation.py",
-      "from": "    run(check_same_line_twice)\n    run(check_reply_disowns)\n    run(check_flat_around_level)\n",
-      "to": "",
+      "from": "    checks = [(check_same_line_twice,), (check_reply_disowns,), (check_flat_around_level,), (check_never_true,),\n",
+      "to": "    checks = [(check_never_true,),\n",
       "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k AT_THE_DOOR",
       "expectRed": "test_AT_THE_DOOR_the_three_shape_gates_run_with_the_others"
     }
