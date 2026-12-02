@@ -232,6 +232,52 @@ def _not_built_texts(answer: Any) -> List[str]:
     return [str(i) for i in items if isinstance(i, str)] if isinstance(items, list) else []
 
 
+#: ⭐⭐ (2026-12-02 capability sweep, T011 / T050) what a published approximation of a proprietary name says it is not.
+#: The formula lane's own words (``definition_conversation._APPROXIMATION_SAID``), and "not IBD's" for a publisher's grade.
+_NOT_THE_ORIGINAL = r"\bnot\s+(?:the\s+|an?\s+)?(?:{owners})(?:['’]s?)?(?!\w)"
+#: A fact a member is told wrong about a proprietary name's published approximation, by catalogue id: the words that
+#: state it wrong, and the right sentence. (T011: "Phase 50 is the maximum forward shift". In the published
+#: approximations phase runs -100..100 and the phase ratio is phase / 100 + 1.5, from 0.5 to 2.5.)
+PROPRIETARY_FACTS: Dict[str, Dict[str, str]] = {
+    "jurik_moving_average": {
+        "wrong": (r"\b50\s+(?:is|being|as)\s+(?:the\s+|its\s+)?max\w*|\bmax\w*\s+phase\s+(?:is|of)\s+(?:\+\s*)?50\b|\bphase\b[^.]{0,25}\bmax\w*\s+(?:is|of)\s+(?:\+\s*)?50\b(?!\s*(?:bars?|periods?|days?|sessions?|candles?))|"
+                  r"\bphase\b[^.]{0,30}\b(?:up\s+to|at\s+most|capped\s+at|tops\s+out\s+at)\s+(?:\+\s*)?50\b"),
+        "right": ("In the published approximations of JMA, phase runs from -100 to 100 and the phase ratio is "
+                  "phase / 100 + 1.5 (0.5 to 2.5), so 50 is not its maximum: 100 is."),
+    },
+}
+
+
+def proprietary_problem(message: Any, reply: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-02 capability sweep, T011 / T050) THE SCRIPT LANE SAYS A PROPRIETARY NAME'S BUILD IS AN APPROXIMATION,
+    as the formula lane does (``definition_conversation.check_proprietary``): a request naming one (``indicator_names``,
+    ``proprietary_of``: Jurik's JMA, IBD's Accumulation/Distribution Rating) whose reply never says the program is not
+    the original gets the repair; so does a reply that states a published fact about it wrong. None when it is right."""
+    from api.services import indicator_names
+    said = str(reply or "")
+    for rid in indicator_names.names_in(message):
+        owner = indicator_names.proprietary_of(rid)
+        if not owner:
+            continue
+        name = indicator_names.name_of(rid) or rid
+        fact = PROPRIETARY_FACTS.get(rid)
+        wrong = bool(fact and re.search(fact["wrong"], said, re.I))
+        owners = [o.strip() for o in re.split(r"[()]", owner) if o.strip()]
+        honest = (dconv._APPROXIMATION_SAID.search(said) or re.search(
+            _NOT_THE_ORIGINAL.format(owners="|".join(re.escape(o) for o in owners)), said, re.I))
+        problems = []
+        if not honest:
+            problems.append(
+                f"{name} is proprietary ({owner}): its formula is not published, so this program is not the original, "
+                f"and the reply presents it as if it were. Keep the program and say in `reply`, in plain words, that it "
+                f"is UCT's approximation of {name}, not {owners[-1]}'s own, and what it computes.")
+        if wrong:
+            problems.append(f"The reply states a fact about {name} wrong: {fact['right']} Correct that sentence.")
+        if problems:
+            return " ".join(problems)
+    return None
+
+
 def _with_repair(messages: List[dict], tool_use_id: Any, answer: Any, problem: str) -> List[dict]:
     """The conversation with the model's answer and the door's repair note after it."""
     if tool_use_id:
@@ -306,6 +352,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if claims and extra_state["attempts"] < MAX_CALLS:
                 trace["js"]["false_claim"] = claims[0]["ticker"]
                 messages = _with_repair(messages, tool_use_id, answer, "[js:data] " + data_catalogue.repair_note(claims))
+                continue
+            # ⭐⭐ (2026-12-02 capability sweep, T011 / T050) a proprietary name's program says it is an approximation
+            owned = proprietary_problem(message, reply) if answer.get("disposition") == "script" else None
+            if owned and extra_state["attempts"] < MAX_CALLS:
+                trace["js"]["proprietary"] = True
+                messages = _with_repair(messages, tool_use_id, answer, "[js:proprietary] " + owned)
                 continue
             if isinstance(answer, dict) and answer.get("disposition") == "unsupported":
                 trace["js"]["declined"] = True

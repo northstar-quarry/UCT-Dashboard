@@ -70,6 +70,7 @@ from api.services import code_paste
 from api.services import named_indicators
 from api.services import trader_terms
 from api.services import house_terms
+from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-02 capability sweep, themes C-E)
 from api.services.ast_budget import LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget
 from api.services.ast_table import superlinear_windows
 from api.services.ast_interpret import TableRefusal
@@ -666,6 +667,21 @@ REFUSALS: Mapping[str, str] = {
     # ⭐⭐ (2026-12-02, final sweep T300) a neighbouring Cboe index is never called VIX
     "envelope:vix-named": (
         "the UCT Agent called a different Cboe index VIX, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-02 capability sweep, themes C-E) `door_shape_gates`, `door_readings`
+    "envelope:never-together": (
+        "the assistant asked one bar for two things that cannot both be true, so the signal would never fire, and "
+        "nothing was offered to apply"),
+    "envelope:higher-tf-bars": (
+        "the assistant compared the chart's own bars of a weekly or monthly value that holds still between closes, so "
+        "the test would never fire, and nothing was offered to apply"),
+    "envelope:own-count-below-zero": (
+        "the assistant drew a count of your own journal entries that sits below zero before your first one, so "
+        "nothing was offered to apply"),
+    "envelope:read-misnamed": (
+        "the UCT Agent gave a data series the name of a different index, so nothing was offered to apply"),
+    "envelope:asked-a-stated-reading": (
+        "the UCT Agent asked about a word UCT has a stated reading for instead of building it, so nothing was offered "
+        "to apply"),
     # ⭐⭐ (2026-12-02, T198) an assumption that names a timeframe is one the formula reads
     "envelope:timeframe-claim": (
         "the UCT Agent said a value was taken on a timeframe its formula does not read, so nothing was offered to "
@@ -4736,6 +4752,22 @@ _VIX_NEIGHBOURS = {"CBOE:VIX9D": r"9[\s-]?d(?:ay)?", "CBOE:VIX3M": r"3[\s-]?m(?:
                    "CBOE:VVIX": r"vvix|vix\s+of\s+vix|vol(?:atility)?\s+of\s+(?:the\s+)?vix"}
 
 
+#: ⭐⭐ (2026-12-02 capability sweep, T139) "the 9-day VIX divided by the 3-month VIX" and "CBOE:VIX9D / CBOE:VIX3M ...
+#: neither is VIX spot" name the index they read, before or after the word, or DENY that it is VIX spot: neither calls the
+#: line VIX. What is left of a reply once those are taken out is what may not say "VIX".
+_VIX_DENIED = re.compile(
+    r"\b(?:not|neither|nor|never|isn['’]t|aren['’]t|rather\s+than|instead\s+of|unlike|other\s+than|than)\b"
+    r"(?:\s+(?:is|are|the|a|an|cboe['’]?s?|uct['’]?s?|itself|of))*\s+(?:cboe:)?vix\b(?:\s+(?:spot|itself|index))?", re.I)
+
+
+def vix_names_left(reply: str) -> str:
+    """The reply with every mention that names a neighbouring Cboe index (its own words before or after "VIX", or the
+    index's read id) and every denial that a line is VIX spot taken out."""
+    owns = "|".join(_VIX_NEIGHBOURS.values())
+    named = (rf"(?:cboe:)?vix[\s-]*(?:{owns})|(?<![\w-])(?:{owns})[\s-]*(?:cboe\s+)?vix\b|\bvvix\b")
+    return _VIX_DENIED.sub(" ", re.sub(named, " ", reply, flags=re.I))
+
+
 def check_vix_names(envelope: Mapping[str, Any]) -> None:
     """⛔ A NEIGHBOURING CBOE INDEX IS NEVER CALLED VIX (T300). An output reading VIX9D, VIX3M, VIX6M or VVIX whose label
     says VIX without that index's own words, or a reply that calls the line VIX while no formula reads VIX spot
@@ -4756,7 +4788,7 @@ def check_vix_names(envelope: Mapping[str, Any]) -> None:
     used = [r for r in _VIX_NEIGHBOURS if r in reads]
     reply = envelope.get("reply")
     if used and "CBOE:VIX" not in reads and isinstance(reply, str):
-        bare = re.sub("|".join(rf"vix\s*(?:{own})" for own in _VIX_NEIGHBOURS.values()) + r"|\bvvix\b", " ", reply, flags=re.I)
+        bare = vix_names_left(reply)
         if re.search(r"\bvix\b", bare, re.I):
             raise _Refused("envelope:vix-named", f"the reply calls the line VIX and it reads {', '.join(used)}, not VIX "
                            "spot: say which Cboe index it is, or read VIX spot as sym('CBOE:VIX', close).")
@@ -5064,8 +5096,12 @@ def lengths_over_a_name(understanding: Mapping[str, Any], words: Any) -> Tuple[M
 #: JavaScript lane recovered it. A word right before a library name that changes WHAT it computes takes the match away
 #: (unless the library's own spelling holds that word, "Kaufman Adaptive Moving Average").
 _MODIFIER_WORDS = ("inverse", "inverted", "reverse", "smoothed", "adaptive")
-MODIFIED_NAME_RULE = ("a word before this name changes what it computes, so it is NOT the library indicator named in "
-                      "`not`: build the modified indicator as it is published (or as the member describes it), name it "
+#: ⭐⭐ (2026-12-02 capability sweep, T050) ...and a word right AFTER it that makes it a publisher's grade of the stock, not
+#: the indicator: "IBD accumulation/distribution rating A to E" matched the Accumulation Distribution LINE, and the
+#: named-formula gate refused a build of UCT's own A-E grade.
+_GRADE_WORDS = ("rating", "ratings", "grade", "grades")
+MODIFIED_NAME_RULE = ("a word before this name (or a rating or grade after it) changes what it computes, so it is NOT "
+                      "the library indicator named in `not`: build the modified indicator as it is published (or as the member describes it), name it "
                       "for what it computes, and say what it is in `reply`. Never build the plain library formula.")
 
 
@@ -5085,6 +5121,12 @@ def modified_names(understanding: Mapping[str, Any], words: Any) -> Tuple[Mappin
                 if hit:
                     e = named_indicators.entry(t.get("name")) or {}
                     dropped.append({"wrote": f"{hit.group(1)} {wrote}", "entry": t.get("name"),
+                                    "name": e.get("name") or t.get("name")})
+                    continue
+                graded = re.search(rf"\b{said}\s+({'|'.join(_GRADE_WORDS)})\b", text, re.I)
+                if graded and not any(w in wrote.lower().split() for w in _GRADE_WORDS):
+                    e = named_indicators.entry(t.get("name")) or {}
+                    dropped.append({"wrote": f"{wrote} {graded.group(1)}", "entry": t.get("name"),
                                     "name": e.get("name") or t.get("name")})
                     continue
             kept.append(t)
@@ -9980,6 +10022,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     if term_notes:
         notes = {**notes, **term_notes}
         trace["trader_terms"] = [h["id"] for h in term_hits]
+    reading_notes = door_readings.turn_notes(message)               # ⭐⭐ (2026-12-02 sweep, C) a word with one reading
+    if reading_notes:
+        notes = {**notes, **reading_notes}
     if picture:
         notes = {**notes, "picture": PICTURE_NOTE}                  # ⭐⭐ G1: every number from it is an assumption
     from api.services import worked_examples
@@ -10145,6 +10190,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_named_not_said(envelope, asked_words, view)   # never "because you named X" of an X never named (T072)
             check_timeframe_claims(envelope, chart)             # an assumption's timeframe is one the tree reads (T198)
             check_vix_names(envelope)                           # VIX9D / VIX3M / VIX6M are never called "VIX" (T300)
+            door_shape_gates.check_all(envelope, chart)         # never-together, weekly bars, own counts, read names (T129/T071/T235/T273)
+            if attempts >= MAX_MODEL_CALLS and door_readings.asked_about(envelope, message):
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
+            door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked
+                                          final=attempts >= MAX_MODEL_CALLS)   # (T143...T189); the last attempt fails soft
             check_built_in_reads(envelope, built_in_reads)     # a built-in's value is its recorded read (T052)
             check_withheld(envelope, withheld, understood_turn.get("member_names"))   # an unchecked name is never written
             check_proprietary(envelope, withheld)              # a proprietary name's build says it is an approximation
@@ -10157,6 +10207,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = _with_door_notes(envelope, withheld_notes(envelope, withheld))
             envelope = _with_door_notes(envelope, days_chart_notes(envelope, message, chart, unwrapped_daily))
             envelope = _with_door_notes(envelope, current_read_notes(envelope))    # a current-only read shades no past (S184)
+            envelope = _with_door_notes(envelope, door_shape_gates.notes(envelope, chart)   # DTWEXBGS is not DXY; daily vwap() (T273/T128)
+                                        + door_readings.door_notes(envelope, message))   # the reading the door built (C)
             envelope = _with_door_notes(envelope, lengths_read_notes(envelope, understood_turn.get("lengths_read"))
                                         + read_as_notes(envelope, understood_turn.get("read_as"))
                                         + misspelt_notes(envelope, understood_turn.get("misspelt")))

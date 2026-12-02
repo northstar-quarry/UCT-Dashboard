@@ -165,6 +165,30 @@ describe('the neighbor hold deepens the next rows once the member rests', () => 
     expect(t.scrolls.filter(([key]) => key === t.k('BBB')).length).toBe(PREFETCH_WINDOWS)
   })
 
+  // (review of #3710, F2) a background lake join waits for input-quiet, and the rows deepen one at a time
+  it('the rows a hidden layer prepares (`deepAwaited`) ask the lake AWAITED; a row farther off stays a background join', async () => {
+    const t = await boot()
+    t.store.lakeCarries = () => true
+    t.store.lakeSeed = vi.fn(async () => 'join')
+    t.seed('AAA'); t.seed('BBB'); t.seed('CCC')
+    const hold = t.pf.createNeighborHold()
+    hold.set(['AAA', 'BBB', 'CCC'], '5', { deep: ['AAA', 'BBB', 'CCC'], deepAwaited: ['AAA', 'BBB'] })
+    await t.fire()
+    expect(t.store.lakeSeed.mock.calls).toEqual([[t.k('AAA'), { awaited: true }], [t.k('BBB'), { awaited: true }], [t.k('CCC')]])
+  })
+  it('(review of #3710, F2) a local copy the hidden layer prepares gets the lake depth AWAITED too', async () => {
+    const t = await boot()
+    t.store.lakeCarries = () => true
+    t.store.lakeSeed = vi.fn(async () => 'seed')
+    const local = { key: t.k('AAA'), restSeen: false, status: STATUS.CONTEXT, bars: [{ t: 1 }], depth: 1034, gen: 0 }
+    t.snaps.set(t.k('AAA'), local)
+    t.store.ensure = vi.fn(async () => local)
+    const hold = t.pf.createNeighborHold()
+    hold.set(['AAA'], '5', { deep: ['AAA'], deepAwaited: ['AAA'] })
+    await t.fire()
+    expect(t.store.lakeSeed.mock.calls).toEqual([[t.k('AAA'), { awaited: true }]])
+  })
+
   it('one request at a time', async () => {
     const t = await boot({ hold: true })
     t.seed('AAA'); t.seed('BBB')

@@ -22,6 +22,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import usePreferences from '../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['indicator_templates']
 import {
   indicatorTemplatesEnabled, captureIndicatorTemplate, applyIndicatorTemplate,
   parseIndicatorTemplates, planTemplateSave, withoutTemplate, applySummary,
@@ -37,7 +40,7 @@ export default function IndicatorTemplatesBar(props) {
 const landed = (answer) => !!answer && answer.ok === true
 
 function IndicatorTemplatesBarInner({ settings, onChange, registry }) {
-  const { prefs, setPrefMerged } = usePreferences()
+  const { prefs, setPrefMerged } = usePreferences(true, { keys: PREF_KEYS })
   // keyed on the stored STRING: `prefs` is a fresh object every render
   const raw = prefs?.indicator_templates
   const templates = useMemo(() => parseIndicatorTemplates(raw), [raw])

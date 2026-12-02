@@ -436,15 +436,27 @@ export function formatTimeEt(value, { seconds = false, zoneSuffix = null, absent
   if (!value) return absent
   const d = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(d.getTime())) return absent
-  const opts = {
-    timeZone: MARKET_TIME_ZONE,
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  }
-  if (seconds) opts.second = '2-digit'
-  const text = d.toLocaleTimeString(LOCALE, opts)
+  const text = etFormatter(seconds ? 'timeSec' : 'time').format(d)
   return zoneSuffix ? `${text} ${zoneSuffix}` : text
+}
+
+// ⚡ (2026-12-02, speed rig 46922771273 at 4x CPU: 15 ms of every second on the owner's board AT REST in these two
+// functions, the news tape formatting a time per row per render) ONE FORMATTER PER SHAPE, MADE ONCE.
+// `toLocaleTimeString(locale, options)` and `toLocaleString(locale, options)` build an Intl.DateTimeFormat on every
+// call; `Intl.DateTimeFormat(locale, options).format(date)` is the same algorithm with the same options (every time
+// field is named, so neither method adds a default), built once. Same text: presentationPrimitives.etFormatters.test.js.
+const ET_FORMAT_OPTIONS = {
+  time: { timeZone: MARKET_TIME_ZONE, hour: 'numeric', minute: '2-digit', hour12: true },
+  timeSec: { timeZone: MARKET_TIME_ZONE, hour: 'numeric', minute: '2-digit', hour12: true, second: '2-digit' },
+  dateTime: {
+    timeZone: MARKET_TIME_ZONE,
+    year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true,
+  },
+}
+const etFormatters = {}
+function etFormatter(shape) {
+  return etFormatters[shape] || (etFormatters[shape] = new Intl.DateTimeFormat(LOCALE, ET_FORMAT_OPTIONS[shape]))
 }
 
 /**
@@ -487,11 +499,9 @@ export function formatTimeEt(value, { seconds = false, zoneSuffix = null, absent
  */
 export function formatDateTimeEt(epochSeconds, { absent = null } = {}) {
   if (!Number.isFinite(epochSeconds)) return absent
-  const text = new Date(epochSeconds * 1000).toLocaleString(LOCALE, {
-    timeZone: MARKET_TIME_ZONE,
-    year: 'numeric', month: 'numeric', day: 'numeric',
-    hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true,
-  })
+  const d = new Date(epochSeconds * 1000)
+  // (a finite number past the Date range: `toLocaleString` answered "Invalid Date"; a formatter throws)
+  const text = Number.isNaN(d.getTime()) ? 'Invalid Date' : etFormatter('dateTime').format(d)
   return `${text} ET`
 }
 

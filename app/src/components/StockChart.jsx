@@ -19115,6 +19115,55 @@ function StockChartBody({
     // ResizeObserver, the pass reads it itself, as before.
     let box = null, boxLive = false
     const readBox = () => { box = { w: container.clientWidth || 0, h: container.clientHeight || 0 } }
+    // ⚡ (2026-12-02, speed rig 46922771273 at 4x CPU: 98 of the 111 ms of getBoundingClientRect in a timeframe press, every
+    // one of 72 presses, were THIS pass: the study stack's and the legend's rects, two getComputedStyle and the disclosure's
+    // offsetHeight, read in each awake frame after the frame's DOM writes, so each read laid the page out again, once per
+    // chart) THE LEGEND'S AND THE STUDY STACK'S BOXES COME FROM THE RESIZE OBSERVER TOO. They are measured inside its
+    // delivery (layout is clean there) for the nodes mounted then, and kept; the pass reads the kept numbers. A node the
+    // observer has not delivered for yet (a legend that remounted, or no ResizeObserver) is measured by the pass itself,
+    // once, as before, and observed from then on.
+    let ro = null
+    const chromeMeas = { stack: null, leg: null, anchor: '', stackTop: 0, moreRows: null, legBottom: 0 }
+    // (review of #3728, F1) WHAT MOVES THE LEGEND WITHOUT RESIZING ANYTHING OBSERVED: its `top` is
+    // `calc(28px + var(--price-pane-top))` (written on the wrapper by pinPriceChrome when a pane above Price changes height)
+    // or the inline `overlayBounds.top + 6` (the index pane appearing, going, resizing). Both are INLINE STYLE reads (no
+    // layout): a changed anchor makes the pass measure again, in that frame.
+    const chromeAnchor = (leg) => `${wrapperRef.current?.style.getPropertyValue('--price-pane-top') || ''}|${leg?.style.top || ''}`
+    const measureChrome = (stack, leg) => {
+      const cTop = container.getBoundingClientRect().top
+      chromeMeas.stack = stack || null
+      chromeMeas.leg = leg || null
+      chromeMeas.anchor = chromeAnchor(leg)
+      if (stack) {
+        chromeMeas.stackTop = stack.getBoundingClientRect().top - cTop
+        // The disclosure's real cost, from the same stylesheet that sizes it.
+        // The rendered button's own height when one is drawn (it is sized by CSS alone, never
+        // by the budget, so measuring it is not a feedback loop); before that, the variable.
+        const stackCs = getComputedStyle(stack)
+        const moreBtn = stack.querySelector('[data-study-more]')
+        const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize)
+        const moreH = moreBtn ? moreBtn.offsetHeight
+          : cssLengthPx(stackCs.getPropertyValue('--study-more-h'), rootPx)
+        chromeMeas.moreRows = studyDisclosureRows(moreH, cssLengthPx(stackCs.rowGap))
+      }
+      if (leg) chromeMeas.legBottom = leg.getBoundingClientRect().bottom - cTop
+    }
+    // the nodes the observer watches beside the container: the legend and the stack (their size), and each one's parent (a
+    // sibling above that wraps moves them without resizing them)
+    let watched = []
+    const watchChrome = (stack, leg) => {
+      if (!ro) return
+      const want = [...new Set([stack, stack?.parentElement, leg, leg?.parentElement].filter((n) => n && n !== container))]
+      if (want.length === watched.length && want.every((n, i) => n === watched[i])) return
+      for (const n of watched) { try { ro.unobserve(n) } catch { /* gone */ } }
+      watched = want
+      for (const n of watched) { try { ro.observe(n) } catch { /* the pass measures it */ } }
+    }
+    const chromeOf = (stack, leg) => {
+      watchChrome(stack, leg)
+      if (!ro || chromeMeas.stack !== (stack || null) || chromeMeas.leg !== (leg || null) || chromeMeas.anchor !== chromeAnchor(leg)) measureChrome(stack, leg)
+      return chromeMeas
+    }
     const tick = () => {
       let settled = true
       let sig = ''
@@ -19262,6 +19311,8 @@ function StockChartBody({
             // bar-info strip that WRAPS when the pane is narrow, so a constant
             // offset would over-count by a line exactly when space is tightest.
             const stack = studyStackRef.current
+            // (2026-12-02) the kept boxes of the stack and the legend (the observer's; measured here only for a node it has not seen)
+            const meas = chromeOf(stack, legendRef.current)
             // The legend on screen was drawn with the budget this frame computes (see
             // `nextCompactLegend`): false the frame a new budget or disclosure cost is set.
             let foldSettled = true
@@ -19271,25 +19322,17 @@ function StockChartBody({
               // SHORT pane fold. (2) THE SHARE: `STUDY_STACK_MAX_FRAC` of the price
               // pane, which is what stops a TALL one printing twenty-eight rows over
               // the candles. Neither alone is the rule the brief states.
-              const room = plan.collapseThresholdPx
-                - (stack.getBoundingClientRect().top - container.getBoundingClientRect().top)
+              const room = plan.collapseThresholdPx - meas.stackTop
               const share = plan.priceHeight * STUDY_STACK_MAX_FRAC
               const fit = Math.max(0, Math.floor(Math.min(room, share) / STUDY_ROW_PX))
               if (fit !== studyRowBudgetRef.current) { setStudyRowBudget(fit); foldSettled = false }
-              // The disclosure's real cost, from the same stylesheet that sizes it.
-              // The rendered button's own height when one is drawn (it is sized by CSS alone, never
-              // by the budget, so measuring it is not a feedback loop); before that, the variable.
-              const stackCs = getComputedStyle(stack)
-              const moreBtn = stack.querySelector('[data-study-more]')
-              const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize)
-              const moreH = moreBtn ? moreBtn.offsetHeight
-                : cssLengthPx(stackCs.getPropertyValue('--study-more-h'), rootPx)
-              const moreRows = studyDisclosureRows(moreH, cssLengthPx(stackCs.rowGap))
+              // The disclosure's real cost (measured with the stack: `measureChrome`)
+              const moreRows = meas.moreRows
               if (moreRows !== null && moreRows !== studyMoreRowsRef.current) { setStudyMoreRows(moreRows); foldSettled = false }
             }
             const leg = legendRef.current
             if (leg && fullLegendMeasurable(foldSettled, compactLegendRef.current, chipsExpandedRef.current)) {
-              lastFullBottomRef.current = leg.getBoundingClientRect().bottom - container.getBoundingClientRect().top
+              lastFullBottomRef.current = meas.legBottom
             }
             // The PRICE pane's own bottom, in container coordinates — the legend
             // lives in Price, so "does it still fit" is a question about Price.
@@ -19324,10 +19367,21 @@ function StockChartBody({
     const pointerEvents = ['pointerdown', 'pointermove', 'pointerup', 'wheel']
     for (const ev of pointerEvents) container.addEventListener(ev, wake, { passive: true })
     window.addEventListener('resize', wake)
-    let ro = null
     // Its first delivery comes after this frame's layout and before its paint: a first pass still waiting (this effect
     // ran inside an animation-frame callback, so the start above asked for the NEXT frame) runs there instead.
-    try { ro = new ResizeObserver(() => { readBox(); boxLive = true; if (!loop.runPendingStart()) wake() }); ro.observe(container) } catch { /* no ResizeObserver: the safety pass covers it */ }
+    // (2026-12-02) ...and it measures the legend and the study stack mounted now (`measureChrome`), in the same delivery.
+    try {
+      ro = new ResizeObserver((entries) => {
+        readBox(); boxLive = true
+        try { measureChrome(studyStackRef.current, legendRef.current) } catch { /* the pass measures it */ }
+        if (loop.runPendingStart()) return
+        // the container resized: every frame again. Only the legend or the stack did (a readout's text on a live tick, a
+        // crosshair move): one pass, which goes back to every frame if what it measures changed
+        const own = !Array.isArray(entries) || entries.some((e) => e?.target === container)
+        if (own) wake(); else loop.nudge()
+      })
+      ro.observe(container)
+    } catch { ro = null /* no ResizeObserver: the pass measures, and the safety pass covers it */ }
     const unsub = []
     const sub = (fn) => { try { fn() } catch { /* API missing: the safety pass covers it */ } }
     // ⛔ NO crosshair subscription here: the chart has exactly TWO crosshair subscribers (the

@@ -12,6 +12,8 @@
 //   D7 ⛔ after a date flip a layer held at the PRESENT flips to nothing: a symbol press to its row is a normal switch
 //   D8 intraday: the flip asks the store for the WINDOW at the date (the key the dated chart read), not the plain key
 //   D9 the pure half: dateViewParity, flipDecision's 'date-replay', anchorOfKey, planRetarget and the overlay with dates
+//   D10 ⛔ (merge with #3711/#3727) a hold ends only on a report AT THE DATE it was issued for: the old chart's late pass of
+//       the same symbol and timeframe at another date neither ends it, nor is taken as the same hold, nor ends the prompt
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
@@ -20,7 +22,7 @@ vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { fn(); return ()
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: () => {} }))
 vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: () => 0, deepPending: () => true, lakePending: () => true, historyComplete: () => false }))
 
-const { useDoubleBuffer, planRetarget, withOverlay, overlayWrite, anchorOfKey, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
+const { useDoubleBuffer, planRetarget, withOverlay, overlayWrite, anchorOfKey, holdNamesAnchor, takeHold, reportNamesRow, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
@@ -276,5 +278,31 @@ describe('the date layer: the pure half', () => {
     const o = overlayWrite(b, (x) => ({ ...x, anchs: x.anchs.map((v, i) => (i === 1 ? KEY : v)) }))({ gen: -1, hid: null, pinsOff: false })
     expect(withOverlay(b, o).anchs).toEqual([null, KEY, KEY, null])
     expect(withOverlay({ ...b, gen: 4 }, o).anchs, 'an overlay of an older press is ignored').toEqual(b.anchs)
+  })
+})
+
+describe('D10 a hold names its date (merge with #3711/#3727)', () => {
+  const r = (anchor) => ({ sym: 'AAA', tf: 'D', ext: false, anchor })
+  it('a hold issued for a date ends only on a report at that date', () => {
+    const iss = { sym: 'AAA', tf: 'D', ext: null, anch: KEY, fromAnch: null }
+    expect(holdNamesAnchor(iss, r(null), null), 'the old present pass').toBe(false)
+    expect(holdNamesAnchor(iss, r('2026-09-01|160'), null), 'another date').toBe(false)
+    expect(holdNamesAnchor(iss, r(KEY), null)).toBe(true)
+  })
+  it("a layer leaving a forced date for the widget's ends only on a report at the widget's date", () => {
+    const iss = { sym: 'AAA', tf: 'D', ext: null, anch: null, fromAnch: KEY }
+    expect(holdNamesAnchor(iss, r(KEY), null), 'the old dated pass').toBe(false)
+    expect(holdNamesAnchor(iss, r(null), null)).toBe(true)
+    expect(holdNamesAnchor({ ...iss, fromAnch: null }, r('x|1'), null), "no date either side: today's rule").toBe(true)
+  })
+  it('takeHold keeps a hold only for the same date; reportNamesRow names the forced date', () => {
+    const holds = [null, { sym: 'AAA', tf: 'D', ext: null, anch: null }]
+    expect(takeHold(holds, 1, { sym: 'AAA', tf: 'D', anchor: KEY }, () => ({ sym: 'AAA', tf: 'D', ext: null, anch: KEY }))).toBe(true)
+    expect(holds[1].anch).toBe(KEY)
+    expect(takeHold(holds, 1, { sym: 'AAA', tf: 'D', anchor: KEY }, () => ({}))).toBe(false)
+    const b = { syms: ['AAA', 'AAA'], tfs: ['D', 'D'], exts: [null, null], anchs: [null, KEY] }
+    expect(reportNamesRow(r(null), b, 1)).toBe(false)
+    expect(reportNamesRow(r(KEY), b, 1)).toBe(true)
+    expect(reportNamesRow(r(null), { ...b, anchs: [null, db.ANCHOR_PRESENT] }, 1), 'held at the present reports no date').toBe(true)
   })
 })

@@ -15,7 +15,7 @@ def _wire(monkeypatch, nc, *, needs, rows):
     monkeypatch.setattr(nc, "needs_catalysts", lambda sym: needs)
     monkeypatch.setattr(nc, "_gen_async", lambda sym: started.append(sym))
     monkeypatch.setattr(nc, "_combined_has_rows", lambda sym: bool(rows))
-    monkeypatch.setattr(nc, "_combined", lambda sym: list(rows))
+    monkeypatch.setattr(nc, "_combined", lambda sym, refresh=True: list(rows))
     return started
 
 
@@ -56,3 +56,59 @@ def test_the_route_passes_generate_0_through(monkeypatch):
     assert c.get("/api/news-catalysts/ABC?generate=0").status_code == 200
     assert c.get("/api/news-catalysts/ABC").status_code == 200
     assert seen == [("ABC", False), ("ABC", True)]
+
+
+def _recent_rig(monkeypatch, nc):
+    """The real feed -> _combined -> _recent_layer path, with the paid search and the other layers stubbed."""
+    import threading
+    searched = []
+    done = threading.Event()
+
+    def fake_search(sym):
+        searched.append(sym)
+        done.set()
+        return [{"type": "catalyst", "date": "2026-12-01", "title": "Fresh from the web", "ts": 2}]
+
+    hist = [{"type": "catalyst", "date": "2026-10-01", "title": "Guidance raised", "ts": 1}]
+    monkeypatch.setattr(nc, "_recent_enabled", lambda: True)
+    monkeypatch.setattr(nc, "_breaking_enabled", lambda: False)
+    monkeypatch.setattr(nc, "_recent_catalysts", fake_search)
+    monkeypatch.setattr(nc, "_hist_and_earnings", lambda sym: list(hist))
+    monkeypatch.setattr(nc, "_combined_has_rows", lambda sym: True)
+    monkeypatch.setattr(nc, "needs_catalysts", lambda sym: False)
+    for k in ("news_recent_PEEKX", "news_recent_PEEKX_last"):
+        nc.cache.invalidate(k)
+    with nc._recent_lock:
+        nc._recent_inflight.discard("PEEKX")
+    return searched, done
+
+
+def test_a_peek_of_a_covered_symbol_starts_no_web_search(monkeypatch):
+    """The recent layer's refresh is a paid search on its own thread: a peek serves what is cached and starts nothing."""
+    import threading
+    from api.services.news_catalysts import service as nc
+    searched, done = _recent_rig(monkeypatch, nc)
+    out = nc.feed("PEEKX", generate=False)
+    assert not done.wait(0.3), "the peek started the web search"
+    assert searched == []
+    assert [e["title"] for e in out["events"]] == ["Guidance raised"] and out["status"] == "ready"
+    # CONTROL: the ordinary read of the same symbol does start it (once), and a later peek serves what it found
+    nc.feed("PEEKX")
+    assert done.wait(5), "the ordinary read no longer refreshes the recent layer"
+    assert searched == ["PEEKX"]
+    for _ in range(100):
+        if nc.cache.get("news_recent_PEEKX") is not None:
+            break
+        threading.Event().wait(0.02)
+    titles = [e["title"] for e in nc.feed("PEEKX", generate=False)["events"]]
+    assert "Fresh from the web" in titles and searched == ["PEEKX"]
+
+
+def test_a_peek_serves_the_last_known_recent_layer_when_the_fresh_one_lapsed(monkeypatch):
+    from api.services.news_catalysts import service as nc
+    searched, done = _recent_rig(monkeypatch, nc)
+    nc.cache.set("news_recent_PEEKX_last", [{"type": "catalyst", "date": "2026-11-30", "title": "Last known", "ts": 3}], ttl=60)
+    titles = [e["title"] for e in nc.feed("PEEKX", generate=False)["events"]]
+    assert "Last known" in titles
+    assert not done.wait(0.2) and searched == []
+    nc.cache.invalidate("news_recent_PEEKX_last")

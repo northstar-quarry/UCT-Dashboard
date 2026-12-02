@@ -66,7 +66,11 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
     ("free cash flow", r"free[\s-]+cash[\s-]+flow|\bfcf\b", "EV-FFC-T0"),
     # ⭐⭐ (2026-12-02, final sweep T211) "derived quarters need quarterly revenue (EV-FRV-Q0) which this chart's list
     # does not serve": it is served (T203 read it)
-    ("quarterly revenue", r"quarterly[\s-]+revenues?|revenues?[\s-]+(?:per|by|each)[\s-]+quarter|\bEV-FRV-Q0\b",
+    # ⭐⭐ (2026-12-02 capability sweep, T211 again) "no per-quarter revenue or cost of goods": a quarter's revenue IS
+    # held (only quarterly cost of goods and gross profit are not), however the quarter is said
+    ("quarterly revenue", r"quarterly[\s-]+revenues?|revenues?[\s-]+(?:per|by|each|for\s+(?:each|a|one))[\s-]+quarter|"
+     r"\b(?:per|each|single|one)[\s-]+quarter(?:['’]s)?[\s-]+(?:of[\s-]+)?revenues?|\bquarter['’]s\s+revenues?|"
+     r"\bEV-FRV-Q0\b",
      "EV-FRV-Q0"),
     ("analyst ratings and price targets", r"analyst[\s-]+(?:ratings?|price[\s-]+targets?|upgrades?|downgrades?)|"
      r"price[\s-]+targets?", "EV-FPT-D0"),

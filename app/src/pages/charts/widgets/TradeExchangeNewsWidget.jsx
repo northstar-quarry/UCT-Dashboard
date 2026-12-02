@@ -38,6 +38,9 @@ import { forwardWhileShown, useLayerBoard } from '../../../components/chart/boar
 import useSWR from 'swr'
 import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import usePreferences from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['theme']
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import { menuThemeVars } from '../../../utils/dividerColor'
@@ -92,7 +95,7 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
   const feed = useSyncExternalStore(NEED.subscribe, NEED.read)
 
   // ── settings (per-widget, the News & Catalysts pattern) ──
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const placedTheme = usePlacedTheme()
   const settings = useMemo(() => txnSettingsFor(opts?.settings, placedTheme),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -284,11 +287,17 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
     setPending(0)
   }, [viewKey])
   // Continuous scrolling: the next step of the day loads before the reader reaches it.
+  // ⚡ (2026-12-02, speed rig 46922771273 at 4x CPU: 76 ms of this check per timeframe press, with nothing scrolled)
+  // ITS OWN FOUR PARTS, not `day`: the day hook returns a NEW object on every render, so the check was a new function on
+  // every render and the effect below ran after EVERY render of the tape (a preferences save, a tick of the feed's
+  // state), each time reading scrollTop / clientHeight / scrollHeight: a forced layout of the board with nothing new
+  // to check. Now it runs when the list's length, an end or the cursor moved, and on a scroll.
+  const { hasOlder, hasNewer, loadOlder, loadNewer } = day
   const nearEnds = useCallback((el) => {
     if (!el) return
-    if (day.hasOlder && el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_END_PX) day.loadOlder()
-    if (day.hasNewer && el.scrollTop < NEAR_END_PX) { anchorNext.current = true; day.loadNewer() }
-  }, [day])
+    if (hasOlder && el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_END_PX) loadOlder()
+    if (hasNewer && el.scrollTop < NEAR_END_PX) { anchorNext.current = true; loadNewer() }
+  }, [hasOlder, hasNewer, loadOlder, loadNewer])
   // ...and keeps loading while what is loaded does not fill the list.
   // (cursorKey: an All-history step that found nothing in its budget still asks for the next)
   useEffect(() => { nearEnds(listRef.current) }, [rows.length, day.hasOlder, day.hasNewer, day.cursorKey, nearEnds])
@@ -703,8 +712,8 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
         </button>
       )}
 
-      <div ref={listRef} className={`${styles.list}${day.loading && rows.length ? ' ' + styles.listBusy : ''}`} onScroll={onScroll}
-        aria-busy={day.loading || day.loadingMore || undefined}
+      <div ref={listRef} className={`${styles.list}${(day.loading || day.refreshing) && rows.length ? ' ' + styles.listBusy : ''}`} onScroll={onScroll}
+        aria-busy={day.loading || day.refreshing || day.loadingMore || undefined} data-from-memory={day.fromMemory ? '1' : undefined}
         aria-label={`Headlines, ${viewLabel}${day.at ? ` from ${day.at} ET` : ''}`}>
         {unavailable && (
           <div className={styles.empty}>{status.title}</div>
