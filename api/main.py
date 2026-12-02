@@ -2289,8 +2289,46 @@ def _run_snapshot_resume() -> None:
                       f"samples={vc.get('samples')} reason={vc.get('reason')}")
             except Exception as e:  # noqa: BLE001
                 print(f"[scheduler] screener snapshot resume: volume curve error: {e}")
+            # The rows are now a complete build, so the two after-steps that need one run here too.
+            # Before 12-02 they did not: with web redeployed through 03:00 ET most nights, the history
+            # archive had never written a single nightly session (each day reached the archive only
+            # from the worker's rebuild, two sessions later).
+            _record_screen_membership("resume")
+            _archive_screener_history("resume")
     except Exception as e:  # noqa: BLE001
         print(f"[scheduler] screener snapshot resume error: {type(e).__name__}: {e}")
+
+
+def _record_screen_membership(source: str) -> None:
+    """"New today" (dark): record each screen's tickers. Call only after a COMPLETE build -- a
+    short build's membership would mark real names as dropped tomorrow. Never raises."""
+    try:
+        from api.services.screener import membership
+        if membership.job_enabled():
+            mr = membership.record_all()
+            print(f"[scheduler] screener membership ({source}): {mr}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[scheduler] screener membership ({source}) error: {e}")
+
+
+def _archive_screener_history(source: str) -> None:
+    """The history archive (Scanner "As of", owner 11-28): the built rows become the session they
+    describe, so a past-day scan reads them later. Call only after a COMPLETE build. Runs in its own
+    process (reading every row on a web thread costs minutes: asof_scan's GIL note). Never raises.
+    Kill switch: SCREENER_HISTORY_ARCHIVE_ENABLED=0."""
+    try:
+        if os.environ.get("SCREENER_HISTORY_ARCHIVE_ENABLED", "1") != "1":
+            return
+        import subprocess
+        import sys as _sys
+        cmd = [_sys.executable, "-m", "api.services.screener.asof_archive", "--tonight"]
+        if os.name == "posix":
+            cmd = ["nice", "-n", "10", *cmd]
+        ar = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
+        print(f"[scheduler] screener history archive ({source}): rc={ar.returncode} "
+              f"{(ar.stdout or '').strip()[-300:]}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[scheduler] screener history archive ({source}) error: {e}")
 
 
 # -- UCT Relative Strength: the IBD-style rating history (engineering map --------
@@ -3052,31 +3090,11 @@ def register_screener_jobs(scheduler):
                           f"samples={vc.get('samples')} reason={vc.get('reason')}")
                 except Exception as e:  # noqa: BLE001
                     print(f"[scheduler] screener volume curve error: {e}")
-                # "New today" (dark): record each screen's tickers, but only after a
-                # COMPLETE build -- a short build's membership would mark real names
-                # as dropped tomorrow.
-                try:
-                    from api.services.screener import membership
-                    if membership.job_enabled() and _nightly_shortfall(stats) is None:
-                        mr = membership.record_all()
-                        print(f"[scheduler] screener membership: {mr}")
-                except Exception as e:  # noqa: BLE001
-                    print(f"[scheduler] screener membership error: {e}")
-                # The history archive (Scanner "As of", owner 11-28): tonight's rows become the session they
-                # describe, so a past-day scan reads them later. Only after a COMPLETE build, and in its own
-                # process (reading every row on a web thread costs minutes: asof_scan's GIL note).
-                # Kill switch: SCREENER_HISTORY_ARCHIVE_ENABLED=0.
-                try:
-                    if os.environ.get("SCREENER_HISTORY_ARCHIVE_ENABLED", "1") == "1" and _nightly_shortfall(stats) is None:
-                        import subprocess
-                        import sys as _sys
-                        cmd = [_sys.executable, "-m", "api.services.screener.asof_archive", "--tonight"]
-                        if os.name == "posix":
-                            cmd = ["nice", "-n", "10", *cmd]
-                        ar = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
-                        print(f"[scheduler] screener history archive: rc={ar.returncode} {(ar.stdout or '').strip()[-300:]}")
-                except Exception as e:  # noqa: BLE001
-                    print(f"[scheduler] screener history archive error: {e}")
+                # "New today" + the history archive: only after a COMPLETE build (see the helpers). A
+                # build a deploy killed gets both from `_run_snapshot_resume` once it catches up.
+                if _nightly_shortfall(stats) is None:
+                    _record_screen_membership("nightly")
+                    _archive_screener_history("nightly")
             _alert_if_nightly_short(stats)
         except Exception as e:
             print(f"[scheduler] screener snapshot build error: {e}")
