@@ -145,7 +145,17 @@ BIG_ALLOWLIST = {
     "tests/fixtures/vendor/harness/vw-fcmp-builtins-v2-spy-1d-2026-11-18.json",
 }
 #: Source files read as text by a person and a parser: a control byte in one is an accident (FOURTH CHECK).
-CONTROL_BYTE_SUFFIXES = (".py", ".js", ".json")
+CONTROL_BYTE_SUFFIXES = (".py", ".js", ".json", ".jsx", ".mjs", ".ts", ".tsx")
+#: The files that carry control bytes ON PURPOSE (or are not this change's to edit), each with its reason. Anything
+#: not listed here is held to the check; a file is listed by its path, never by a pattern.
+CONTROL_BYTE_ALLOWED = {
+    # The Pine runtime's hostile-input rail, kept as it is by the re-review's ruling (round 3, L5). ⚠ Its TOKEN
+    # regex holds two 0x08 bytes where `\b` looks meant, so its two `doesNotMatch(..., TOKEN)` asserts cannot fail:
+    # reported to the owner, not this change's to edit.
+    "services/pine_runtime/test/hostile.test.mjs",
+    # Raw 0x01-0x03 bytes in the owner-intake readiness rail; outside the door's scope, reported to the owner.
+    "tests/test_hub_owner_intake_readiness.py",
+}
 #: Every byte below 0x20 except tab (0x09), line feed (0x0A) and carriage return (0x0D).
 CONTROL_BYTE = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 #: Non-vacuity for the fourth check: this repo tracked 21,610 such files on 2026-12-02.
@@ -262,8 +272,9 @@ def eol_violations(root: str, staged: bool) -> list[str]:
 
 
 def control_byte_violation(rel: str, blob: bytes) -> str | None:
-    """The pure predicate of the fourth check: the first control byte of a .py / .js / .json, by line, or None."""
-    if not rel.endswith(CONTROL_BYTE_SUFFIXES):
+    """The pure predicate of the fourth check: the first control byte of a source file (`CONTROL_BYTE_SUFFIXES`), by
+    line, or None. A file in `CONTROL_BYTE_ALLOWED` is not read."""
+    if not rel.endswith(CONTROL_BYTE_SUFFIXES) or rel in CONTROL_BYTE_ALLOWED:
         return None
     m = CONTROL_BYTE.search(blob)
     if not m:
@@ -275,7 +286,7 @@ def control_byte_violation(rel: str, blob: bytes) -> str | None:
 
 
 def control_byte_violations(root: str, files: list[str]) -> tuple[int, list[str]]:
-    """(files scanned, violations) over the tracked .py / .js / .json files."""
+    """(files scanned, violations) over the tracked source files (`CONTROL_BYTE_SUFFIXES`)."""
     scanned, bad = 0, []
     for rel in files:
         if not rel.endswith(CONTROL_BYTE_SUFFIXES):
@@ -321,7 +332,7 @@ def check(root: str, staged: bool = False) -> tuple[int, str]:
     bad = violations(root, files)
     scanned, control = control_byte_violations(root, files)
     if not staged and scanned < MIN_CONTROL_SCANNED:
-        return 2, (f"REFUSING TO PASS: the control-byte check read only {scanned} .py/.js/.json file(s), expected "
+        return 2, (f"REFUSING TO PASS: the control-byte check read only {scanned} source file(s), expected "
                    f">= {MIN_CONTROL_SCANNED}; a clean result here would be meaningless.")
     bad += control
     try:
@@ -332,7 +343,7 @@ def check(root: str, staged: bool = False) -> tuple[int, str]:
     if bad:
         return 1, f"{len(bad)} repo-hygiene violation(s) among {len(files)} {scope} file(s):\n  " + "\n  ".join(bad)
     return 0, (f"clean: {len(files)} {scope} file(s), no oversized file, no .env* outside the "
-               f"allowlist, no control byte in {scanned} .py/.js/.json file(s), and no line-ending flip against the "
+               f"allowlist, no control byte in {scanned} source file(s), and no line-ending flip against the "
                "stored blobs")
 
 
@@ -384,6 +395,12 @@ def self_check(root: str) -> tuple[int, str]:
         ("tab, LF, CRLF in a .py    -> quiet   ", control_byte_violation("x.py", b"a\tb\r\nc\n") is None),
         ("the escape written out    -> quiet   ", control_byte_violation("x.py", b'r"\\bstop\\b"') is None),
         ("a backspace in a .png     -> quiet   ", control_byte_violation("x.png", b"\x08") is None),
+        ("a backspace in a .jsx     -> reported", control_byte_violation("x.jsx", b"/\x08a\x08/") is not None),
+        ("a backspace in a .mjs     -> reported", control_byte_violation("x.mjs", b"/\x08a\x08/") is not None),
+        ("a backspace in a .ts      -> reported", control_byte_violation("x.ts", b"/\x08a\x08/") is not None),
+        ("a backspace in a .tsx     -> reported", control_byte_violation("x.tsx", b"/\x08a\x08/") is not None),
+        ("an allowlisted fixture    -> quiet   ",
+         control_byte_violation("services/pine_runtime/test/hostile.test.mjs", b"/\x08a\x08/") is None),
     ]
     lines += [f"{label} {ok}" for label, ok in ctl_cases]
     if not all(ok for _, ok in ctl_cases):

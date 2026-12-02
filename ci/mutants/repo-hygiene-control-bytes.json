@@ -24,7 +24,7 @@
       "id": "HY-3",
       "mutant": "the control-byte check reads every file type",
       "file": "tools/check_repo_hygiene.py",
-      "from": "    if not rel.endswith(CONTROL_BYTE_SUFFIXES):\n        return None\n    m = CONTROL_BYTE.search(blob)",
+      "from": "    if not rel.endswith(CONTROL_BYTE_SUFFIXES) or rel in CONTROL_BYTE_ALLOWED:\n        return None\n    m = CONTROL_BYTE.search(blob)",
       "to": "    m = CONTROL_BYTE.search(blob)",
       "rail": "python -m pytest tests/test_repo_hygiene.py -q -p no:cacheprovider -k test_tab_line_ends",
       "expectRed": "test_tab_line_ends"
@@ -37,6 +37,33 @@
       "to": "",
       "rail": "python -m pytest tests/test_repo_hygiene.py -q -p no:cacheprovider -k test_the_gate_refuses_a_planted_control_byte",
       "expectRed": "test_the_gate_refuses_a_planted_control_byte"
+    },
+    {
+      "id": "HY-5",
+      "mutant": "a .jsx / .mjs / .ts / .tsx is never read (L5)",
+      "file": "tools/check_repo_hygiene.py",
+      "from": "CONTROL_BYTE_SUFFIXES = (\".py\", \".js\", \".json\", \".jsx\", \".mjs\", \".ts\", \".tsx\")",
+      "to": "CONTROL_BYTE_SUFFIXES = (\".py\", \".js\", \".json\")",
+      "rail": "python -m pytest tests/test_repo_hygiene.py -q -p no:cacheprovider -k test_a_control_byte_in_source_is_reported",
+      "expectRed": "test_a_control_byte_in_source_is_reported"
+    },
+    {
+      "id": "HY-6",
+      "mutant": "the allowlist is never consulted (L5)",
+      "file": "tools/check_repo_hygiene.py",
+      "from": "    if not rel.endswith(CONTROL_BYTE_SUFFIXES) or rel in CONTROL_BYTE_ALLOWED:\n        return None\n",
+      "to": "    if not rel.endswith(CONTROL_BYTE_SUFFIXES):\n        return None\n",
+      "rail": "python -m pytest tests/test_repo_hygiene.py -q -p no:cacheprovider -k test_L5_an_allowlisted_file",
+      "expectRed": "test_L5_an_allowlisted_file"
+    },
+    {
+      "id": "HY-7",
+      "mutant": "the allowlist lets every .mjs through (L5)",
+      "file": "tools/check_repo_hygiene.py",
+      "from": "    if not rel.endswith(CONTROL_BYTE_SUFFIXES) or rel in CONTROL_BYTE_ALLOWED:\n        return None\n",
+      "to": "    if not rel.endswith(CONTROL_BYTE_SUFFIXES) or rel in CONTROL_BYTE_ALLOWED or rel.endswith('.mjs'):\n        return None\n",
+      "rail": "python -m pytest tests/test_repo_hygiene.py -q -p no:cacheprovider -k test_L5_an_allowlisted_file",
+      "expectRed": "test_L5_an_allowlisted_file"
     }
   ]
 }

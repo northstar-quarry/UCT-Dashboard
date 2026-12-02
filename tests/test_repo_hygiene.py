@@ -146,6 +146,10 @@ def test_both_modes_run_as_a_subprocess(args, expect_rc):
     ("a.py", b'claim = re.compile(r"\x08on average\x08")\n'),     # a `\\b` written through a heredoc
     ("a.js", b"const ANSI = /\x1b\\[[0-9;]*m/;\n"),
     ("a.json", b'{"k": "\x01"}'),
+    ("a.jsx", b"const RE = /\x08buy\x08/\n"),                       # (round 3, L5) the other source suffixes
+    ("a.mjs", b"const RE = /\x08[a-z]+\.outcome\x08/g\n"),
+    ("a.ts", b"const RE = /\x08stop\x08/\n"),
+    ("a.tsx", b"const RE = /\x08stop\x08/\n"),
 ])
 def test_a_control_byte_in_source_is_reported(rel, blob):
     """(re-review of 2026-12-02, #3703 M7) a regex meant as `\\bstop\\b` was committed with literal backspaces: it
@@ -178,3 +182,29 @@ def test_the_gate_refuses_a_planted_control_byte(tmp_path, monkeypatch):
     monkeypatch.setattr(hyg, "eol_violations", lambda root, staged: [])
     rc, msg = hyg.check(str(tmp_path))
     assert rc == 1 and "planted.py:1" in msg and "control byte 0x08" in msg
+
+
+# ── (re-review round 3, L5) the other source suffixes, and the files allowed to keep a control byte ─────────────────
+
+ALLOWED = {"services/pine_runtime/test/hostile.test.mjs", "tests/test_hub_owner_intake_readiness.py"}
+
+
+def test_L5_the_allowlist_is_exactly_its_files_and_each_still_holds_a_control_byte():
+    """A file on the list that no longer holds a control byte is a stale entry: take it off."""
+    assert hyg.CONTROL_BYTE_ALLOWED == ALLOWED
+    for rel in sorted(ALLOWED):
+        with open(os.path.join(ROOT, rel), "rb") as fh:
+            assert hyg.CONTROL_BYTE.search(fh.read()), rel
+
+
+def test_L5_an_allowlisted_file_is_not_read_and_the_same_bytes_elsewhere_are():
+    blob = b"const TOKEN = /\x08[A-Z]+\x08/\n"
+    assert hyg.control_byte_violation("services/pine_runtime/test/hostile.test.mjs", blob) is None
+    assert hyg.control_byte_violation("services/pine_runtime/test/other.test.mjs", blob) is not None   # CONTROL
+
+
+def test_L5_the_remeasure_recorder_reads_word_boundaries_not_backspaces():
+    with open(os.path.join(ROOT, "docs/agent/program/evidence/remeasure-1016/rec.mjs"), "rb") as fh:
+        blob = fh.read()
+    assert not hyg.CONTROL_BYTE.search(blob)
+    assert b"|\\b[a-z][A-Za-z]+\\.outcome\\b|\\bagent[A-Z][A-Za-z]+\\b/g" in blob
