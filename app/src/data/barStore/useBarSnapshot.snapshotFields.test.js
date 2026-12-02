@@ -6,12 +6,18 @@
 //      answer) is classified; the lists do not overlap
 //   F2 every `snap.<field>` useBarSnapshotBars reads is COMPARED, the bars, or IGNORED
 //   F3 control: the classification fails on a field it does not know
+//   F4 sameNonBarFields DOES what the list says: a copy differing only in one COMPARED field is not the same; a copy
+//      differing only in its bars is (the list alone cannot catch a comparison deleted from sameNonBarFields)
+// ⚠️ F2 sees only `snap.<field>` reads. A whole-snapshot hand-off (useBarSnapshotBars: legacyBars(snap) :321,
+// deviceRefusalOf(snap, ...) :379, heldRowsWhole(..., snap) :738, newestBarIsFormingOf(snap) :851,
+// viewDevelopingOf(src, snap, ...) :953) reads fields F2 cannot see: those are covered only by F1 (every field the
+// reducer builds is classified), so a field such a helper reads must be one the reducer's snapshots carry.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { initialState, reduce } from './reducer'
 import { ACTION, keyOf } from './types'
-import { SNAPSHOT_FIELDS_COMPARED } from './useBarSnapshot'
+import { SNAPSHOT_FIELDS_COMPARED, sameNonBarFields } from './useBarSnapshot'
 
 const BARS = ['bars']   // proved by the double buffer (flipDecision, re-checked in the flip's commit)
 /** fields that cannot change what a shown chart draws once its bars and the compared fields are equal */
@@ -64,6 +70,11 @@ describe('every snapshot field is compared or deliberately ignored', () => {
     expect(unclassified(fields), 'classify each in useBarSnapshot NON_BAR_FIELDS or in IGNORED (with its reason)').toEqual([])
     for (const k of SNAPSHOT_FIELDS_COMPARED) expect(k in IGNORED, k).toBe(false)
     expect(SNAPSHOT_FIELDS_COMPARED.includes('bars')).toBe(false)
+    // the initial state carries every field but the device / no-data ones: a field only a later action adds is a
+    // field these four snapshots may miss (add a snapshot that builds it, then list it here)
+    const ADDED_LATER = ['deviceRows', 'deviceThrough', 'noDataReason']
+    for (const s of [dev, noData, rest]) expect(Object.keys(s).filter((k) => !(k in s0) && !ADDED_LATER.includes(k))).toEqual([])
+    expect(ADDED_LATER.every((k) => fields.includes(k) && !(k in s0)), 'NON-VACUITY: each is added later').toBe(true)
   })
 
   it('F2 every snap.<field> useBarSnapshotBars reads is classified', () => {
@@ -79,5 +90,33 @@ describe('every snapshot field is compared or deliberately ignored', () => {
     const less = { ...IGNORED }
     delete less.deviceThrough
     expect(unclassified(Object.keys({ ...s0, deviceThrough: 1 }), less)).toEqual(['deviceThrough'])
+  })
+})
+
+describe('sameNonBarFields compares every field it lists', () => {
+  const base = () => {
+    const { rest } = snapshotsBuilt()
+    return { ...rest, deviceRows: false, noDataReason: null, developing: { ...ROW, t: '2026-10-02', src: 'server' } }
+  }
+  /** a copy of `b` differing only in field k */
+  const differIn = (b, k) => {
+    if (k === 'developing') return { ...b, developing: { ...b.developing, c: b.developing.c + 1 } }
+    if (k === 'newestForming') return { ...b, newestForming: { ...b.newestForming, forming: !b.newestForming.forming } }
+    return { ...b, [k]: `differs:${k}` }
+  }
+
+  it.each(SNAPSHOT_FIELDS_COMPARED.map((k) => [k]))('F4 a copy differing only in %s is not the same', (k) => {
+    const b = base()
+    expect(b.newestForming, 'NON-VACUITY: the base has a forming flag').toMatchObject({ forming: true })
+    expect(sameNonBarFields(b, { ...b }), 'control: an equal copy is the same').toBe(true)
+    expect(sameNonBarFields(b, differIn(b, k))).toBe(false)
+    expect(sameNonBarFields(differIn(b, k), b)).toBe(false)
+  })
+
+  it('F4 control: a copy differing only in its bars (or an equal developing bar, a new object) is the same', () => {
+    const b = base()
+    const more = { ...b, bars: [...b.bars, { ...ROW, t: '2026-10-02' }], developing: { ...b.developing } }
+    expect(more.bars).not.toBe(b.bars)
+    expect(sameNonBarFields(b, more)).toBe(true)
   })
 })
