@@ -34,7 +34,10 @@ const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z
 
 let navigate
 function Nav() { navigate = useNavigate(); return null }
-function Shell() { return (<><Nav /><ChartsDeskHost /><Outlet /></>) }
+// `routeKeep={false}`: this file pins the DESK-HOLD contract (a workspace with nothing popped unmounts off /charts) in
+// both lanes. The layer lane sets UCT_TEST_KEEPALIVE=2, which turns the route keep on by default (#3464), and these
+// tests then saw a kept workspace. The route keep has its own file, ChartsDeskHost.routeKeep.test.jsx.
+function Shell() { return (<><Nav /><ChartsDeskHost routeKeep={false} /><Outlet /></>) }
 
 async function settle() { await act(async () => { await new Promise((r) => setTimeout(r, 30)) }) }
 async function renderAt(route) {
