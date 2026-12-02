@@ -91,6 +91,24 @@
    "to": "        prompt = prompt",
    "rail": "python -m pytest tests/test_running_extremes.py -q",
    "expectRed": "test_the_door_says_all_time_is_never_a_window"
+  },
+  {
+   "id": "R11",
+   "mutant": "JS: under Pine's meaning an extreme is served off the listing as if nothing before the chart could change it",
+   "file": "app/src/components/chart/engine/ast/barIndexShift.js",
+   "from": "    if (RUNNING_EXTREME_CALLS.includes(name)) unprovable()",
+   "to": "    if (false) unprovable()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremes.test.js",
+   "expectRed": "an extreme is never a running total"
+  },
+  {
+   "id": "R12",
+   "mutant": "Python: the same, the twin's arm gone",
+   "file": "api/services/ast_bar_index_shift.py",
+   "from": "        if name in RUNNING_EXTREME_CALLS:          # E1: a running extreme never cancels off the listing",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_running_extremes.py -q",
+   "expectRed": "test_an_extreme_is_never_a_running_total_under_pines_meaning"
   }
  ]
 }

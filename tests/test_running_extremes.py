@@ -104,6 +104,17 @@ def test_no_look_ahead_and_no_window(tree):
     ast_budget.check_budget(tree, None)                     # inside the budget (raises when it is not)
 
 
+def test_an_extreme_is_never_a_running_total_under_pines_meaning():
+    """`barIndexShift.js` twin: off the listing `cum(x) - cum(x)[n]` cancels its unseen constant; an extreme does not,
+    so a tree reading one is unprovable (withheld whole), never served by the additive-constant algebra."""
+    from api.services import ast_bar_index_shift as bis
+    assert bis.RUNNING_TOTAL_CALLS == ("cum",) and bis.RUNNING_EXTREME_CALLS == ("cummax", "cummin")
+    lag = lambda tree: {"type": "offset", "value": 5, "args": [tree]}  # noqa: E731
+    assert bis.bar_index_class(op("-", call("cum", S("close")), lag(call("cum", S("close"))))) == "inv"
+    assert bis.bar_index_class(op("-", call("cummax", S("close")), lag(call("cummax", S("close"))))) == "dep"
+    assert bis.bar_index_class(call("cummin", S("low"))) == "dep"
+
+
 def test_a_window_of_the_whole_history_still_refuses():
     with pytest.raises((ast_budget.BudgetExceeded, ast_interpret.TableRefusal)):
         ast_budget.check_budget(call("highest", S("high"), {"type": "num", "value": 5000}), None)

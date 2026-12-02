@@ -341,6 +341,12 @@ describe('🔴 the two that CANNOT be expressed, and say so by name', () => {
     sessionLow: 'no Pine name collides — the running regular-session low; Pine spells it with a var',
     openingRangeHigh: 'no Pine name collides — the first N minutes\' high, frozen; Pine spells it with a var',
     openingRangeLow: 'no Pine name collides — the first N minutes\' low, frozen; Pine spells it with a var',
+    // ⭐⭐ E1 (2026-12-02) — not Pine names. Pine's own all-time extreme is `ta.max(source)` / `ta.min(source)`
+    // (chart-anchored); `ta.cummax` / `ta.cummin` / `ta.cumSince` are spelled by no Pine script, so no published
+    // definition can disagree with ours under these names. (`ta.cumSince` opens no door: its condition slot refuses
+    // a price, so the sweep's `close` probe is refused by role.)
+    cummax: 'ta.cummax is not a Pine builtin; Pine spells the all-time high ta.max(source)',
+    cummin: 'ta.cummin is not a Pine builtin; Pine spells the all-time low ta.min(source)',
   })
 
   it('⛔⛔ EVERY declared name, offered under `ta.` — a door that OPENS lands RED', () => {

@@ -17,7 +17,7 @@ import { describe, it, expect } from 'vitest'
 import { parseFormula, TABLE, requirementNotesOf, hostAdmissible } from '../ast/parse.js'
 import { interpret, maxLookback, FN } from '../ast/interpret.js'
 import { checkBudget } from '../ast/budget.js'
-import { ANCHOR_RESET_CALLS } from '../ast/barIndexShift.js'
+import { ANCHOR_RESET_CALLS, RUNNING_TOTAL_CALLS, RUNNING_EXTREME_CALLS, barIndexVerdict } from '../ast/barIndexShift.js'
 
 const N = 160
 const T0 = Date.UTC(2024, 0, 2) / 1000
@@ -148,6 +148,15 @@ describe('the containment: disclosed on a pane, refused where values are compare
     expect(notes.extreme_dependent.names).toEqual(['cummax', 'cummin'])
     expect(notes.extreme_dependent.memberNote).toMatch(/<bars> bars here/)
     expect(notes.extreme_dependent.memberNote).toMatch(/all-time value/)
+  })
+
+  it('an extreme is never a running total: under Pine\'s meaning off the listing it never cancels, it is withheld', () => {
+    expect(RUNNING_TOTAL_CALLS).toEqual(['cum'])
+    expect(RUNNING_EXTREME_CALLS).toEqual(['cummax', 'cummin'])
+    // `cum(x) - cum(x)[5]` cancels its unseen constant; an extreme's difference does not, and is not served
+    expect(barIndexVerdict(P('cum(close) - cum(close)[5]')).cls).toBe('inv')
+    expect(barIndexVerdict(P('cummax(close) - cummax(close)[5]')).cls).toBe('dep')
+    expect(barIndexVerdict(P('cummin(low)')).cls).toBe('dep')
   })
 
   it('cumSince is an anchored sum, with the anchored VWAP', () => {
