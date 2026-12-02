@@ -2787,6 +2787,10 @@ export default function ChartDrawingOverlay({
       // **Trendline**. The member then clicks the chart to carry on and starts
       // drawing instead. `e.target.isContentEditable` is here for the same reason
       // one level down: the builder's formula surfaces are not <input> either.
+      // ⚡ (2026-12-02) An arrow key with NO drawing selected does nothing below (the arrow branch nudges the selected
+      // drawing and returns; no other branch reads an arrow): it leaves before the modal question, a query over the
+      // whole page on every press of a list walk. With a drawing selected the question is asked, as before.
+      if (!selectedId && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return
       if (isModalOpen(e.target)) return
       if (e.target.isContentEditable) return
 
