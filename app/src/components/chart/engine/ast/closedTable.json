@@ -1101,6 +1101,7 @@
         "period"
       ],
       "lookback": "arg1",
+      "windowWork": "superlinear",
       "yields": "num",
       "sentence": "the {1}-bar median of {0}"
     },
@@ -1257,6 +1258,7 @@
         "percentage"
       ],
       "lookback": "arg1",
+      "windowWork": "superlinear",
       "yields": "num",
       "sentence": "the {2}th percentile of {0} over the last {1} bars, linearly interpolated between the two nearest ranks"
     },
@@ -1272,6 +1274,7 @@
         "percentage"
       ],
       "lookback": "arg1",
+      "windowWork": "superlinear",
       "yields": "num",
       "sentence": "the nearest-rank {2}th percentile of {0} over the last {1} bars"
     },
@@ -1385,6 +1388,7 @@
         "period"
       ],
       "lookback": "arg1",
+      "windowWork": "superlinear",
       "yields": "num",
       "sentence": "the {1}-bar rank correlation index of {0}"
     },

@@ -459,7 +459,21 @@ def _memo(memo: Optional[dict], key: tuple, load: Callable[[], Any]) -> Any:
 
 def series(name: str, symbol: Optional[str], conn=None, closes_of: Callable[[str], dict] = _closes,
            memo: Optional[dict] = None) -> dict:
-    """``{bars, begins, segments?, leftOut?}`` for one read, from the record only. ``memo``: a sweep's (``SweepReader``)."""
+    """``{bars, begins, segments?, leftOut?}`` for one read, from the record only. ``memo``: a sweep's (``SweepReader``).
+
+    ⛔ WHY A VALUE IS DRAWN ON THE SESSION IT DESCRIBES (D), NOT D+1 (reviewed 2026-12-02 with the screener fix that
+    moved a past-day scan's entry to T+1's close, ``screener/asof_scan.entry_session``). The evening record holds two
+    kinds of fact about D, and neither is a vendor figure published later:
+      * MEMBERSHIP: which sector / industry / themes a stock was in on D. That is who was in the group that day, a
+        fact true AT D's close; drawing it on D is the point-in-time answer (drawing it on D+1 would put the old group
+        on the first day of a new one).
+      * MEASURES: a sector fund's close, a group's share above its averages and its rank, UCT's up / down volume. Each
+        is arithmetic over D's own closing bars (the same inputs an SMA on D's bar reads), so it is knowable at D's close
+        to anyone holding those bars, exactly like a close-based indicator on the chart.
+    The trading consumers act on them no earlier than the NEXT session: a universe sweep's screen backtest fills at the
+    next session's open (``screener/backtest._forward_return``, which ``setup_history_calc`` reuses), and a chart strategy fills on the next bar by default.
+    So same-session placement here is correct. The screener's rows differ: the nightly build publishes them ~03:00 on
+    T+1, so they are drawn on T+1 (``screener_series.next_session``) and a past-day scan enters at T+1's close."""
     own = conn is None
     conn = conn or _connect()
     try:

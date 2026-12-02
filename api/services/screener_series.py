@@ -7,7 +7,9 @@ Screener, and each now a formula read, ``sym('SCR:IV_RANK', close)``, on a daily
 
 ⛔⛔ POINT IN TIME FROM THE ARCHIVE ONLY. Every value is read from the screener's HISTORY ARCHIVE
 (``screener/asof_archive.py``: one file per market session, the rows of that session as the nightly build showed them,
-or as the history backfill rebuilt them point in time). A session's value lands on THAT session's bar, never earlier.
+or as the history backfill rebuilt them point in time). A session's value is first drawn on the NEXT session's bar
+(``next_session``): the nightly build describing session T lands around 03:00 the next morning, so it is public in
+T+1 (UCT's rule: a value sits on the session it became public), never earlier.
 Nothing here computes a column: a session file that does not hold a column holds no value for it
 (``asof_columns``: "a column a past day cannot hold stays absent"), so its bar has none. Each series says, by name,
 where its history begins, and whether that is the archive's first session.
@@ -37,7 +39,7 @@ import struct
 import threading
 import time
 import zlib
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import numpy as np
@@ -51,9 +53,9 @@ FORMAT = b"UCTS1"
 TICKER_RE = re.compile(r"^SCR:([A-Z0-9_]{2,40})(?:@([A-Z][A-Z0-9.\-]{0,9}))?$")
 FAMILY = "uct_screener_symbol"
 
-_AS_SHOWN = ("as UCT's screener held it for that session (the nightly screener build of that evening, or the history "
-             "backfill's point-in-time rebuild of that day), each session's value on that session's bar and never "
-             "earlier")
+_AS_SHOWN = ("as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the "
+             "next morning, or the history backfill's point-in-time rebuild of that day), each session's value first "
+             "drawn on the NEXT session's bar, the session it became public, and never earlier")
 
 #: column -> (kind, words). kind: ``num`` (the stored number), ``letter5`` (A..E -> 5..1), ``grade`` (A+..F -> 12..0),
 #: ``quadrant`` (Leading 1, Weakening 2, Lagging 3, Improving 4). ⭐ THE ONE LIST: the formula vocabulary, the route and
@@ -500,9 +502,23 @@ def _iso(session: int) -> str:
     return f"{s[:4]}-{s[4:6]}-{s[6:]}"
 
 
+def next_session(session: int) -> Optional[str]:
+    """The ISO day of the first market session AFTER ``session`` (YYYYMMDD), or None when none follows within the
+    calendar's search window. ⛔ UCT's point-in-time rule: a value is placed on the session it became public, and the
+    nightly screener build describing session T lands around 03:00 the next morning, so T's value is public in T+1."""
+    from api.services import pine_financial as pf
+    d = date.fromisoformat(_iso(session)) + timedelta(days=1)
+    for _ in range(pf._SESSION_SEARCH_DAYS):
+        if pf._session_close_utc(d) is not None:
+            return d.isoformat()
+        d += timedelta(days=1)
+    return None
+
+
 def series(column: str, symbol: str, m: Optional[dict] = None) -> dict:
-    """``{bars, begins, column_begins, archive_begins}``: the symbol's value of one column on every archived session
-    that holds it, each on its own session's bar."""
+    """``{bars, begins, first_session, column_begins, archive_begins}``: the symbol's value of one column on every
+    archived session that holds it, each drawn on the NEXT session's bar (``next_session``); ``first_session`` is the
+    archive session the first value describes."""
     m = m or manifest()
     bars = []
     for year, published in sorted(((int(y), float(at or 0.0)) for y, at in (m["panels"].get(column) or {}).items())):
@@ -514,9 +530,14 @@ def series(column: str, symbol: str, m: Optional[dict] = None) -> dict:
             continue
         for s, v in zip(p.sessions, row):
             f = float(v)
-            if math.isfinite(f):
-                bars.append({"t": _iso(s), "o": f, "h": f, "l": f, "c": f, "v": 0})
+            if not math.isfinite(f):
+                continue
+            day = next_session(s)
+            if day is None:
+                continue
+            bars.append({"t": day, "o": f, "h": f, "l": f, "c": f, "v": 0, "session": _iso(s)})
     return {"bars": bars, "begins": bars[0]["t"] if bars else None,
+            "first_session": bars[0]["session"] if bars else None,
             "column_begins": _iso(m["begins"][column]) if m["begins"].get(column) else None,
             "archive_begins": _iso(m["archive_begins"]) if m.get("archive_begins") else None}
 
@@ -557,12 +578,15 @@ def _history(col: str, symbol: str, got: dict) -> str:
     if not got["begins"]:
         return (f"{name} holds no values yet: UCT's screener history archive holds no session with this column for "
                 f"{symbol}" + (f" (the archive begins {arch})" if arch else "") + ", so no bar is drawn.")
-    if got["begins"] == arch:
-        return (f"{name} begins {got['begins']}, the first session of UCT's screener history archive: the archive "
-                "holds no earlier session, so no earlier bar is drawn.")
-    return (f"{name} begins {got['begins']}, the first session UCT's screener history archive holds this column for "
-            f"{symbol} (the archive begins {arch}; it first kept this column on {got.get('column_begins')}); no earlier "
-            "bar is drawn and no value is carried back.")
+    first = got.get("first_session")
+    if first == arch:
+        return (f"{name} begins {got['begins']}, the session after {first}, the first session of UCT's screener history "
+                "archive (each session's value is drawn from the next session, when the nightly build made it public): "
+                "the archive holds no earlier session, so no earlier bar is drawn.")
+    return (f"{name} begins {got['begins']}, the session after {first}, the first session UCT's screener history "
+            f"archive holds this column for {symbol} (each session's value is drawn from the next session, when the "
+            f"nightly build made it public; the archive begins {arch}; it first kept this column on "
+            f"{got.get('column_begins')}); no earlier bar is drawn and no value is carried back.")
 
 
 def build_bars(ticker: str, tf: str = "D", bars: int = 5000) -> dict:
@@ -584,7 +608,7 @@ def build_bars(ticker: str, tf: str = "D", bars: int = 5000) -> dict:
         _log.warning("[screener-series] %s could not be read (%s)", t, type(exc).__name__)
         out["note"] = f"{ticker_of(col)} could not be read just now."
         return out
-    rows = got["bars"]
+    rows = [{k: v for k, v in b.items() if k != "session"} for b in got["bars"]]
     if bars and len(rows) > int(bars):
         rows = rows[-int(bars):]
     out["bars"] = rows

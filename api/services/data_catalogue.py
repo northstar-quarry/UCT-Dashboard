@@ -33,7 +33,9 @@ COUNTED_FAMILIES = {"mi_positioning": "COT positioning series (one per futures c
                     # ⭐⭐ (lane D2, 2026-12-01) the econ registry's series a member sees under Economic (PIT class V/U)
                     "econ": "UCT economic series (ECON:<SYMBOL>, as listed under Add indicator > Economic)",
                     "econ_fred": ("economic series members see under Economic, read from FRED's vintages "
-                                  "(FRED:<ID>)")}
+                                  "(FRED:<ID>)"),
+                    # ⭐⭐ (lane D2, 2026-12-01) the Breadth Library's US / NYSE / Nasdaq identities (US:A50 ...)
+                    "breadth_library": "breadth series over US, NYSE and Nasdaq (<UNIVERSE>:<CODE>, e.g. US:A50)"}
 MEANS_MAX = 80
 VARIANT_RULE = ("A financial or earnings read ending in -Q0 / -T0 / -Y0 / -D0 is the latest one; -QB1 to -QB8, -TB1 to "
                 "-TB8, -YB1 to -YB3 and -DB1 to -DB7 are the ones before it, as UCT knew them on each bar.")
@@ -196,6 +198,11 @@ def index(code: Optional[str], vocabulary: Optional[Mapping[str, Mapping[str, An
         if ticker in RECORDED_FEEDS:
             continue
         family = r.get("family")
+        if family == "breadth_library":
+            # ⭐⭐ (lane D2) a Breadth Library read not served right now is never in the list of what UCT holds
+            from api.services.formula_data_reads_uct import breadth_refusal
+            if breadth_refusal(ticker):
+                continue
         if family in COUNTED_FAMILIES:
             counted[family] = counted.get(family, 0) + 1
             continue
@@ -371,7 +378,11 @@ def unreadable_indexes(choice: Any) -> List[Dict[str, str]]:
     s = str(choice or "")
     if _POSITIONING.search(s):
         return []
-    return [{"what": sym, "kind": "an index no formula here reads"} for sym in _unreadable_index_symbols()
+    from api.services.formula_data_reads_uct import CASH_INDEX_SCALED
+    return [{"what": sym, "kind": (f"the same index as {CASH_INDEX_SCALED[sym][0]} divided by {CASH_INDEX_SCALED[sym][1]}, "
+                                   f"read as {CASH_INDEX_SCALED[sym][0]} / {CASH_INDEX_SCALED[sym][1]}"
+                                   if sym in CASH_INDEX_SCALED else "an index no formula here reads")}
+            for sym in _unreadable_index_symbols()
             if re.search(r"(?<![A-Za-z0-9])" + re.escape(sym.upper()) + r"(?![A-Za-z0-9])", s)]   # (as written: "add" is a word)
 
 
@@ -402,8 +413,13 @@ def market_refusal(markets: List[Mapping[str, str]], vocabulary: Optional[Mappin
     cot = sum(1 for r in vocabulary.values() if r.get("family") == "mi_positioning")
     held = (f" UCT does hold the CFTC's weekly Commitments of Traders positioning for futures contracts ({cot} series, "
             "commercials and large and small speculators), if that is what you want to chart." if cot else "")
+    # ⭐⭐ (2026-12-01, lane D1) Bitcoin's own price IS read (CRYPTO:BTCUSD) while it is served: never refused with these
+    from api.services.formula_data_reads_uct import unserved_now
+    crypto = [t for t, r in vocabulary.items() if r.get("family") == "crypto" and unserved_now(t) is None]
+    spot = (f" UCT does read Bitcoin's own daily price ({', '.join(sorted(crypto))}), not its futures." if crypto
+            else "")
     return (f"UCT does not serve price bars for {named}: a formula reads US stocks and ETFs (and UCT's own data "
-            f"series), not currency or futures prices, so nothing was built.{held}")
+            f"series), not currency or futures prices, so nothing was built.{held}{spot}")
 
 
 # ── a stand-in for data nobody holds (2026-12-01, capability sweep cluster 10: S265, S266, S273, S274) ──────────────

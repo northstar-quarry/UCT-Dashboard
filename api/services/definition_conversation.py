@@ -70,7 +70,8 @@ from api.services import code_paste
 from api.services import named_indicators
 from api.services import trader_terms
 from api.services import house_terms
-from api.services.ast_budget import BudgetExceeded, check_budget
+from api.services.ast_budget import LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget
+from api.services.ast_table import superlinear_windows
 from api.services.ast_interpret import TableRefusal
 from api.services.catalyst import cost_guard
 
@@ -225,6 +226,12 @@ def script_data_read_known(value: Any) -> bool:
     series (``MY:OWN_*``, ``member_own_data.is_door_ticker``): the chart's ``defSchema.js`` asks the same question. Each is
     supplied as the formula lane's own ``sym(<id>, close)``, so where it is served and what it refuses are that lane's."""
     return isinstance(value, str) and (value in formula_data_reads() or _own_ticker(value))
+
+
+def _breadth_refusal(value: Any) -> Optional[str]:
+    """⭐⭐ (lane D2) Why a Breadth Library read (``US:A50``) is not served right now, or None."""
+    from api.services.formula_data_reads_uct import breadth_refusal
+    return breadth_refusal(value)
 
 
 def _own_ticker(value: Any) -> bool:
@@ -580,6 +587,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
     # ⭐⭐ (2026-12-01, lane D2) an economic series a formula never reads (PIT class L or X: `formula_bars.refusal`)
     "envelope:data-read-econ": (
         "the assistant read an economic series UCT does not serve to a formula, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-01, lane D2) a Breadth Library read not served right now (`breadth_published.library_refusal`)
+    "envelope:data-read-breadth": (
+        "the assistant read a breadth series that is not served to a formula right now, so nothing was offered to apply"),
     # ⭐⭐ (2026-11-30) a data read of another symbol UCT does not serve that way (`EV-FRG-D0@NVDA`)
     "envelope:data-read-symbol": (
         "the assistant read UCT data of another symbol that UCT serves for the chart's own symbol only, so nothing was "
@@ -1171,6 +1181,19 @@ LOOK_BACK_RULE = (
     "compares each bar with the one before it. Neither is \"an earlier close above today's close\"."
     + WHICH_BAR_EXIT + " When you decline, the door can have it written as a script.\n")
 
+#: ⭐⭐ E1b (2026-12-02) -- HOW FAR BACK A FORMULA MAY READ IS A PROPERTY OF THE FORMULA. The budget's lookback cap is
+#: split by what the tree holds (`ast_budget.LOOKBACK_CAP`, `lookback_class`): with no running value (accum, accum2..4)
+#: and no median, rci or percentile, every window and offset together may reach the reach class's cap; with one, the
+#: recurrence class's. Both numbers read from the budget, never typed, so "the highest high of the last 2000 bars" is
+#: built (highest(high, 2000)) instead of being cut to the old cap. The reducers' names are the manifest's own
+#: `windowWork: "superlinear"` declarations, read.
+_SUPERLINEAR_WORDS = " or ".join(sorted(superlinear_windows()))
+HOW_FAR_BACK_RULE = (
+    f"HOW FAR BACK: windows and offsets add up along a formula. A formula with no accum (accum2..4 included) and no "
+    f"{_SUPERLINEAR_WORDS} may reach back {LOOKBACK_CAP[LOOKBACK_REACH]} bars in total, so \"the last 1000 bars\" "
+    f"or \"the last 2000 bars\" is that window as asked (highest(high, 2000), sma(close, 1000)); never shorten it. A "
+    f"formula holding one of those may reach back {LOOKBACK_CAP[LOOKBACK_RECURRENCE]} bars in total, warm-up included. ")
+
 #: ⭐ 2026-11-26 -- A MARKER SHAPE THE CHART CANNOT DRAW IS SAID, NEVER SWAPPED IN SILENCE (coordinator's ruling). The
 #: community-words probe (live, admin measurement): "a gray triangle above the bar when ... 2 times the ATR" was built as an
 #: ARROW, and the reply said "an arrow" without saying a triangle is not drawn here. The chart draws four marker shapes
@@ -1499,8 +1522,9 @@ CONVERSE_SYSTEM_PROMPT = (
     "its previous value. A streak of up days: accum(0, close > offset 1 of close ? self + 1 : 0, "
     "100). A stop that only rises: accum(low, max(self, close - 3 * atr(high, low, close, 14)), "
     "300). An adaptive average: accum(close, self + k * (close - self), 300) with k any formula "
-    "between 0 and 1. `warmup` is a plain whole number up to 960: use 300 unless the member "
-    "asks. `self` exists ONLY inside an accum's update; one accum never sits inside another "
+    "between 0 and 1. `warmup` is a plain whole number up to "
+    + str(LOOKBACK_CAP[LOOKBACK_RECURRENCE]) + ": use 300 unless the member asks. " + HOW_FAR_BACK_RULE
+    + "`self` exists ONLY inside an accum's update; one accum never sits inside another "
     "(give the inner one its own output's formula instead). A TOTAL THAT NEVER FORGETS (on-balance "
     "volume, an accumulation and distribution line, any \"running total\" or \"cumulative\" value with no "
     "window) is cum(x): the running total of x over every bar of the loaded history. On-balance volume is "
@@ -2477,14 +2501,30 @@ FIRST_BAR_START_RULE = (
     "`reply` that the start is the first bar loaded on the chart, so it moves if more or less history is loaded.")
 
 
-def lookback_repair() -> str:
-    """What the model is told when a formula reaches past the lookback cap (`ast_budget.DEFAULT_BUDGET`, the engine's
-    own, held at compute too): keep every length within it, and "from the start" is `FIRST_BAR_START`, which `check_rolling_base`
-    and the repaint lint both accept, so the repair of one gate is never refused by the next (S097)."""
+def lookback_repair(tree: Any = None) -> str:
+    """What the model is told when a formula reaches past the lookback cap (`ast_budget.LOOKBACK_CAP`, the engine's
+    own, held at compute too): keep every length within THIS formula's cap, and "from the start" is `FIRST_BAR_START`,
+    which `check_rolling_base` and the repaint lint both accept, so the repair of one gate is never refused by the next
+    (S097). ⭐⭐ E1b (2026-12-02): the cap is the formula's class's (`ast_budget.lookback_class`), so a formula with no
+    running value is told it may reach the reach cap, and one holding a running value is told which call keeps it on
+    the smaller cap and that the long window can be built without it."""
     from api.services import ast_budget
-    cap = int(ast_budget.DEFAULT_BUDGET["maxLookback"])
-    return (f"No formula here reads more than {cap} bars back: keep every length at most {cap}. A start at the first "
-            f"loaded bar is never a window (valuewhen(isfirst, x, 5000) reaches past the cap). {FIRST_BAR_START_RULE} "
+    reach = int(ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_REACH])
+    short = int(ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_RECURRENCE])
+    work = ast_budget.work_calls_in(tree) if tree is not None else None
+    if work is None:
+        head = (f"No formula here reads more than {reach} bars back in total, and one holding an accum (accum2..4 "
+                f"included) or {_SUPERLINEAR_WORDS} no more than {short}: keep every length within that.")
+    elif work:
+        listed = ", ".join(work)
+        head = (f"This formula holds {listed}, so it may read at most {short} bars back in total, warm-up included: "
+                f"keep every length at most {short}. A window over the last {short + 1} to {reach} bars is allowed "
+                f"only in a formula without {listed}.")
+    else:
+        head = (f"No formula here reads more than {reach} bars back in total: keep every length, added up along the "
+                f"formula, at most {reach}.")
+    return (f"{head} A start at the first loaded bar is never a window (valuewhen(isfirst, x, 5000) reaches past the "
+            f"cap). {FIRST_BAR_START_RULE} "
             "Never accum(x, self, n) as the start: that is a different start on every bar. " + RUNNING_EXTREME_RULE)
 
 
@@ -2955,6 +2995,13 @@ _DATA_PHRASE_READS: Tuple[Tuple["re.Pattern[str]", Tuple[str, ...]], ...] = tupl
         (r"\bnew\s+(?:52[\s-]*w(?:ee)?k\s+)?highs?\b", ("UCTNH", "UCTATH")),
         (r"\bnew\s+(?:52[\s-]*w(?:ee)?k\s+)?lows?\b", ("UCTNL",)),
         (r"\bbalance\s+sheet\b|\bwalcl\b", ("FRED:WALCL",)),
+        # (part 2) the indexes and Bitcoin: each its chart's own bars (`formula_data_reads_uct`)
+        (r"(?<![A-Za-z0-9:])\^?vix\b", ("CBOE:VIX",)),
+        (r"\bs\s*&\s*p(?:[\s-]*500)?\b|\bspx\b|\bsp[\s-]?500\b", ("INDEX:SPX",)),
+        (r"\bnasdaq[\s-]*100\b|\bndx\b", ("INDEX:NDX",)),
+        (r"\brussell[\s-]*2000\b|\brut\b", ("INDEX:RUT",)),
+        (r"\bdow\s+jones\b|\bthe\s+dow\b|\bdjx\b|\bdjia\b", ("INDEX:DJX",)),
+        (r"\bbitcoin\b|\bbtc(?:usd)?\b", ("CRYPTO:BTCUSD",)),
     ))
 
 
@@ -3176,7 +3223,10 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     every = [{"ticker": t, "means": r["words"], "family": r.get("family")}
              for t, r in sorted(formula_data_reads().items()) if code in r["charts"]
              and (where is None or not r.get("current")) and unserved_now(t) is None
-             and stale_feed(t) is None]
+             and stale_feed(t) is None
+             # ⭐⭐ (lane D2) a Breadth Library read not served right now (not published, or not point in time) is never
+             # handed to a turn (`breadth_published.library_refusal`)
+             and (r.get("family") != "breadth_library" or _breadth_refusal(t) is None)]
     if not every:
         return {"data_reads_inside": [], "data_reads_where": where} if where else {}
     asked = _data_tokens(message)
@@ -3206,11 +3256,14 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     # a read served on this chart, or an ordinary fund symbol with its own words; anything else is never named
     served = {r["ticker"]: r for r in every}
     pinned = []
+    named_not_now: List[Dict[str, str]] = []
     for t in phrase_reads(message):
         if t in served:
             pinned.append({"ticker": t, "means": served[t]["means"]})
         elif t in _PLAIN_SYMBOL_WORDS and t not in data:
             pinned.append({"ticker": t, "means": _PLAIN_SYMBOL_WORDS[t]})
+        elif t in data and (unserved_now(t) or stale_feed(t)):
+            named_not_now.append({"ticker": t, "why": unserved_now(t) or stale_feed(t)})   # said by name, never built
     # ⭐⭐ (lane D2, 2026-12-01) and the economic reads the member's plain words name (`econ_phrase_reads`)
     pinned += [{"ticker": t, "means": served[t]["means"]} for t in econ_phrase_reads(message)
                if t in served and t not in {p["ticker"] for p in pinned}]
@@ -3236,7 +3289,7 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     from api.services import formula_data_recipes
     recipes = formula_data_recipes.recipes_for(message, formula_data_reads(), code)
     # ⭐⭐ (2026-12-01, lane D1) a recipe over a read not served right now is not handed; the read is said by name instead
-    not_now: List[Dict[str, str]] = []
+    not_now: List[Dict[str, str]] = list(named_not_now)
     for rec in list(recipes):
         for t in formula_data_recipes.tickers_of(rec):
             why = unserved_now(t) or stale_feed(t)
@@ -3283,6 +3336,12 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 why = unserved_now(node.get("value")) or stale_feed(node.get("value"))
                 if why:
                     raise _Refused("envelope:data-read-unserved", f"{where}: sym {node['value']}: {why}. Build it "
+                                   "without that read, or say it is not served right now.", member=why)
+                # ⭐⭐ (lane D2, 2026-12-01) a Breadth Library read not served right now (not published, or a universe
+                # whose membership is not point in time) is refused BY NAME, never built and left to draw nothing
+                why = _breadth_refusal(node.get("value")) if entry.get("family") == "breadth_library" else None
+                if why:
+                    raise _Refused("envelope:data-read-breadth", f"{where}: sym {node['value']}: {why}. Build it "
                                    "without that read, or say it is not served right now.", member=why)
             else:
                 # ⭐⭐ (lane D2, 2026-12-01) an economic series that is NOT a read (PIT class L or X, not shown to members,
@@ -6781,7 +6840,7 @@ RUNNING_VALUES_FNS = ("accum2", "accum3", "accum4")
 #: (`_converse_turn` hands such a refusal on, T244).
 SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE})
 #: The most bars a formula may reach back (the budget gate's own cap): a warm-up past it is refused there.
-RUNNING_VALUE_WINDOW_CAP = 960
+RUNNING_VALUE_WINDOW_CAP = LOOKBACK_CAP[LOOKBACK_RECURRENCE]   # E1b: the recurrence class's cap, read
 
 
 def _is_call(node: Any, names: Any) -> bool:
@@ -6987,7 +7046,7 @@ def _check_tree(where: str, tree: Any, inputs: frozenset = frozenset()) -> None:
             # spelling is refused next (a data read is its value), and the turn dead-ended there
             detail += " " + DATA_READ_RELEASES_REPAIR.format(read=reads_in_tf[0])
         if exc.guard == LOOKBACK_GUARD:
-            detail += " " + lookback_repair()
+            detail += " " + lookback_repair(tree)
             if any(n.get("type") == "call" and n.get("name") in _OPENING_RANGE_CALLS for n in _walk(tree)):
                 detail += " " + OPENING_RANGE_ONCE_RULE          # ⭐⭐ T114: the budget-safe once-a-session shape
         raise _Refused(exc.guard, detail) from exc

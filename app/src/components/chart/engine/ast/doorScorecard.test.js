@@ -190,9 +190,10 @@ const OFFERED = {
   // nothing, so an OFFERED label with no offer behind it became a false claim the
   // moment the win landed. That is exactly the staleness this scorecard exists for,
   // and it is why the entry is recorded-and-removed rather than quietly deleted.
-  '26-spy-to-es-qqq-to-nq.pine': 'it asks for the ETF\'s EXTENDED session and this engine '
-    + 'serves the regular one — the door hands back `session.regular` rather than '
-    + 'answering a real but different number on every bar',
+  // ⚰️ '26-spy-to-es-qqq-to-nq.pine' WAS HERE AS **OFFERED** and it TRANSLATES now (E1b, 2026-12-02): its
+  // Futures VWAP plot, `sma(vwap(), 3)`, holds no running value, so the reach class's lookback cap holds it.
+  // The plots reading the ETF still refuse `pine:request` by name with the `session.regular` offer, per plot
+  // (`pine.requestOffer.test.js`); a script that draws needs no script-level offer. Recorded, not deleted.
   // ⛔ `01-supertrend-mobius` WAS CONSIDERED AND LEFT OPEN. Its refusal already
   // names `CompoundValue(length, thisExpression, startingValue)` in prose, which is
   // genuinely useful — but the thinkScript `Resolver` does not hold the source text,

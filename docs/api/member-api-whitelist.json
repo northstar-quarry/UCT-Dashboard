@@ -1403,6 +1403,14 @@
     {
       "limit": "600/minute",
       "method": "GET",
+      "params": "{symbol}, tf=D, bars=5000",
+      "path": "/api/econ/bars/{symbol}",
+      "rate_limit_family": "market-analytics",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
       "params": "",
       "path": "/api/econ/catalog",
       "rate_limit_family": "market-analytics",
@@ -6045,6 +6053,14 @@
       "method": "GET",
       "params": "{def_id}, bar",
       "path": "/api/user-definitions/{def_id}/comments",
+      "rate_limit_family": "screener",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "{def_id}",
+      "path": "/api/user-definitions/{def_id}/find-more",
       "rate_limit_family": "screener",
       "tier": "paid"
     },

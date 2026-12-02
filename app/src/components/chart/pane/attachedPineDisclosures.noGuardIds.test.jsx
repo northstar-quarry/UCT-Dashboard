@@ -114,7 +114,9 @@ export const SITES = [
   ['components/chart/builder/ConverseBox.jsx', ['c.text', 'editability.text']],
   ['components/chart/builder/ImageBox.jsx', ['refusal.reason', 'c.sentence', 'r.reason']],
   ['components/chart/builder/StarterLibrary.jsx', ['entry.sentence', 'reason']],
-  ['components/chart/builder/studio/CreateIndicatorPanel.jsx', ['editability.text', 'conv.dropped.reason', 'o.reason', 'p.text']],
+  // the dock's panel (CreateIndicatorPanel.jsx until 2026-12-02); its editability.text goes through plainWords.plainText,
+  // which runs withoutGuardIds itself
+  ['components/chart/builder/studio/IndicatorStudio.jsx', ['conv.dropped.reason', 'o.reason']],
   ['components/chart/builder/studio/SaveReceipt.jsx', ['it.text']],
   ['components/chart/builder/memberPane/MemberPane.jsx', ['built.reason', 'n.note']],
   ['components/chart/builder/RunsOnLine.jsx', ['s.sentence']],

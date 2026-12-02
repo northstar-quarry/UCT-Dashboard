@@ -3,7 +3,7 @@
   "tickerPattern": "^[A-Z]{1,5}(\\.[A-Z])?$",
   "maxOtherSymbols": 12,
   "ambiguousBare": ["ADVN", "DECN", "UVOL", "DVOL", "TICK", "TRIN", "ADD", "VIX", "VXN", "VVIX",
-    "GOLD", "SILVER", "DXY", "USOIL", "UKOIL", "NDX", "SPX", "RUT", "DJI"],
+    "GOLD", "SILVER", "DXY", "USOIL", "UKOIL", "NDX", "SPX", "RUT", "DJI", "DJX", "XSP", "XND"],
   "tfCodes": ["W", "M"],
   "tfBelowADayCodes": ["D"],
   "tfIntradayCodes": ["30", "60", "120", "240"],

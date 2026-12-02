@@ -20,7 +20,9 @@ describe('UCT breadth series are read as published', () => {
   beforeEach(() => clearSecondaryBars())
 
   it('every one of the 45 UCT series asks pit=1; a listed ticker and the chart symbol path do not', () => {
-    expect(PUBLISHED_ONLY_SYMBOLS.size).toBe(45)
+    // (lane D2, 2026-12-01) and the 123 Breadth Library identities over US / NYSE / Nasdaq (read over each session's members)
+    expect(PUBLISHED_ONLY_SYMBOLS.size).toBe(45 + 123)
+    expect(secondaryBarsUrl('US:A50', 'D', 400)).toBe('/api/bars/US%3AA50?tf=D&bars=400&pit=1')
     for (const s of ['UCTEXP', 'UCTHS', 'UCTA50', 'UCTFG']) {
       expect(secondaryBarsUrl(s, 'D', 400)).toBe(`/api/bars/${s}?tf=D&bars=400&pit=1`)
     }
