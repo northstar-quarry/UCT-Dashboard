@@ -157,6 +157,9 @@ export const DEEP_WANT_MS = 5_000
  *  risen history_rev) is held while the new identity's deeper rows are fetched (`_stageDeep`), so the chart keeps its
  *  frame and then swaps to the whole depth in one task. Past it the answer lands alone, as before. */
 export const STAGE_DEEP_MAX_MS = 800
+/** (TERM-033) what a staged deeper-history read that FAILED answers (`_fetchStaged`): the stage is then `{ failed: true }`,
+ *  exactly as a window that answered nothing; named, so the failure is never the same `null` an answer could be. */
+const STAGE_READ_FAILED = Symbol('staged read failed')
 /** ⭐⭐ (2026-11-29, run 46252538603: DAR / WTM / TJX 15m, 23k rows -> ~11k after a server-wide history_rev bump) NEVER THE
  *  SHALLOW ANSWER ALONE. A deeper window that misses STAGE_DEEP_MAX_MS keeps the held frame (`historyStaging(key)` reads
  *  true meanwhile: the honest loading state) until it lands, at most this long in all; past it the answer the server
@@ -1442,7 +1445,9 @@ export function createNetwork({
       ? Promise.resolve(history.olderBars(r.key, oldest, { bars: want, signal }))
         .then((got) => (got && Array.isArray(got.bars) && got.bars.length ? { lake: got } : server()))
       : server()
-    const got = read.catch(() => null)
+    // (TERM-033) a window read that FAILED answers STAGE_READ_FAILED, and is `{ failed: true }` below, as one that answered
+    // nothing is: never the shallow answer, never data
+    const got = read.catch(() => STAGE_READ_FAILED)
     const within = (ms) => {
       let timer = null
       const cap = new Promise((resolve) => { timer = setTimeout(() => resolve(undefined), ms) })
@@ -1450,7 +1455,7 @@ export function createNetwork({
     }
     const out = await within(STAGE_DEEP_MAX_MS)
     if (out) return { ...out, why, want }
-    if (out === null) return { failed: true, why, want }   // the window answered nothing (or failed): nothing to wait for
+    if (out === null || out === STAGE_READ_FAILED) return { failed: true, why, want }   // the window answered nothing (or failed): nothing to wait for
     // ⛔⛔ (c) MISSED THE CAP: NEVER THE SHALLOW ANSWER ALONE. The held frame stays (the old rows, shown as they were, never
     // relabelled as the new series) and `historyStaging(key)` says the deeper rows are on their way, until they land or
     // STAGE_DEEP_HOLD_MS has passed in all.

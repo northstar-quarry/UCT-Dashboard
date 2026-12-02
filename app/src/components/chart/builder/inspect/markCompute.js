@@ -30,6 +30,14 @@ export function loadMarkCompute() {
   return pending
 }
 
+/** ⛔ (TERM-033, 2026-12-02) What the marks read when the engine's chunk FAILED to load (a network error, a deploy that
+ *  removed the old chunk): a refusal that says so. Before, the three callers wrote `loadMarkCompute().catch(() => null)`,
+ *  and a failed load read "the check is still loading" for good. */
+export const LOAD_FAILED = Object.freeze(() => ({
+  outputs: null,
+  refusal: { message: 'the check could not be loaded (a network error); close and open it again' },
+}))
+
 /** `computeHeadless` if it has loaded, the named refusal where the gate is off, else `null` (loading). */
 export const markComputeNow = () => (memberPaneEnabled() ? loaded : UNAVAILABLE)
 
