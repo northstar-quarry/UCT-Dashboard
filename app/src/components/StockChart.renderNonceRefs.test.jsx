@@ -182,6 +182,29 @@ describe('the real StockChart: a nonce render restores the refs a discarded rend
     expect(closeNow()).toBe(106.25)
   })
 
+  // (review of #3711) THE MEMO CHAIN, link by link: ChartWidget puts the nonce in `stockChartProps` (pinned in
+  // useDoubleBuffer.pressOnce: source) -> ChartPane's memo comparator sees it -> ChartPane spreads `stockChartProps` onto
+  // StableStockChart -> StableStockChart hands every prop on -> memo(StockChart) renders (the two tests above: the real
+  // components). NOT covered: one mount of the real ChartWidget down to the chart.
+  it('the memo chain passes a nonce: samePaneProps sees it, ChartPane spreads it onto StableStockChart', async () => {
+    const { samePaneProps } = await import('./chart/pane/samePaneProps')
+    const fn = () => {}
+    const base = { sym: 'DTX', stockChartProps: { onX: fn, hideHeader: true } }
+    expect(samePaneProps(base, { sym: 'DTX', stockChartProps: { onX: fn, hideHeader: true } }), 'CONTROL: rebuilt, alike: no render').toBe(true)
+    expect(samePaneProps(base, { sym: 'DTX', stockChartProps: { onX: fn, hideHeader: true, layerRenderNonce: 1 } }), 'a first nonce').toBe(false)
+    expect(samePaneProps({ sym: 'DTX', stockChartProps: { onX: fn, layerRenderNonce: 1 } }, { sym: 'DTX', stockChartProps: { onX: fn, layerRenderNonce: 2 } }), 'a later nonce').toBe(false)
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const strip = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+    const pane = strip(fs.readFileSync(path.resolve(import.meta.dirname, 'chart/pane/ChartPane.jsx'), 'utf8'))
+    const el = pane.match(/<StableStockChart\b[\s\S]*?\n\s*\/>/g) || []
+    expect(el.length, 'CONTROL: the pane renders StableStockChart').toBeGreaterThanOrEqual(1)
+    expect(el.filter((x) => x.includes('{...(stockChartProps || {})}')).length).toBe(el.length)
+    const stable = strip(fs.readFileSync(path.resolve(import.meta.dirname, 'chart/pane/StableStockChart.jsx'), 'utf8'))
+    expect(stable.match(/const out = \{ \.\.\.props \}/g), 'every prop is handed on').toHaveLength(1)
+    expect(stable.match(/const MemoStockChart = memo\(StockChart\)/g), 'no comparator that could drop a prop').toHaveLength(1)
+  })
+
   it('the refs named in the review are written at the top level of the render function (comments stripped, with a control)', async () => {
     const fs = await import('node:fs')
     const path = await import('node:path')

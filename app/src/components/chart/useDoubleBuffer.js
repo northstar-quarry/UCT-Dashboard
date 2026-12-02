@@ -724,7 +724,6 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     return { sym: tg.sym, tf: tg.tf, ext: tg.ext ?? null, symMoved: String(b.syms[i] || '').toUpperCase() !== String(tg.sym || '').toUpperCase(),
       was: r ? { report: r, at: timesRef.current.report[i] } : (issuedRef.current[i]?.was ?? null) }
   }
-  const sameHold = (h, tg) => !!h && h.sym === tg.sym && String(h.tf) === String(tg.tf) && h.ext === (tg.ext ?? null)
   const [reporters] = useState(() => IDX.map((i) => (r) => {
     // (E1) with the session flip on, the settings THIS layer drew with (`stores`), not the widget's
     const st = layerStoresRef.current
@@ -884,7 +883,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
         // rendered its chart with the issued row.
         const p2 = x.front !== b.front ? [] : planRetarget(x, targets, avoid, full, last)
         // (idempotent: a second run of this updater finds the hold it wrote and leaves it)
-        for (const [j, tg] of p2) if (!plan.some(([i]) => i === j) && !sameHold(issuedRef.current[j], tg)) { issuedRef.current[j] = holdFor(j, tg, x); reportsRef.current[j] = null; timesRef.current.report[j] = null }
+        // ⛔ (review of #3711, L1) ...but a hold found there that is HEALING (its layer's nonce render is on its way) is
+        // this re-target's from here on: the nonce commit must not end it while this transition may render the layer with
+        // the issued row (it ends, as any hold, on the issued row's report or this re-target's commit)
+        for (const [j, tg] of p2) {
+          if (plan.some(([i]) => i === j)) continue
+          if (takeHold(issuedRef.current, j, tg, () => holdFor(j, tg, x))) { reportsRef.current[j] = null; timesRef.current.report[j] = null }
+        }
         if (!p2.length) return x
         const syms = x.syms.slice()
         const tfs = x.tfs.slice()
@@ -970,12 +975,24 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   // row it is not committed to: its re-target was abandoned (a press re-planned) or landed on another layer. Its chart
   // may have rendered the issued row and will not render again by itself (its props did not change). Its nonce moves,
   // in a transition; the commit of that render ends the hold (the layout effect below).
+  // ⛔ (review of #3711, L2) NEVER IN FRONT OF A PRESS: the render it asks for is one whole chart body (one fiber, not
+  // interruptible), and the abandoning press is usually followed by another 60-220 ms later. Asked after the paint and
+  // once the page is input-quiet (boardVisibility.whenInputQuiet), exactly as a re-target is (`schedule`); a press
+  // meanwhile changes `buf`, which drops the wait and asks again under the new press.
   useEffect(() => {
-    if (retPending || !eligible) return
-    const stuck = IDX.filter((i) => { const h = issuedRef.current[i]; return h && !h.healing && i !== buf.front && buf.syms[i] != null })
-    if (!stuck.length) return
-    for (const i of stuck) issuedRef.current[i].healing = true
-    startRet(() => setNonces((n) => n.map((v, i) => (stuck.includes(i) ? v + 1 : v))))
+    if (retPending || !eligible) return undefined
+    const stuckNow = () => { const b = bufRef.current; return IDX.filter((i) => { const h = issuedRef.current[i]; return h && !h.healing && i !== b.front && b.syms[i] != null }) }
+    if (!stuckNow().length) return undefined
+    let quiet = null
+    const painted = afterPaint(() => {
+      quiet = whenInputQuiet(() => {
+        const stuck = stuckNow()
+        if (!stuck.length) return
+        for (const i of stuck) issuedRef.current[i].healing = true
+        startRet(() => setNonces((n) => n.map((v, i) => (stuck.includes(i) ? v + 1 : v))))
+      }, { sync: true })
+    })
+    return () => { painted(); if (quiet) quiet() }
   }, [retPending, buf, eligible])   // eslint-disable-line react-hooks/exhaustive-deps -- IDX is fixed for the widget's life
   const prevNoncesRef = useRef(nonces)
   useLayoutEffect(() => {
@@ -1025,6 +1042,19 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
 
   return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, exts: buf.exts, pins: buf.pins, stores, extOn, front: buf.front, layers: N, renderNonces: nonces, handles, reporters, viewChanged, focusFront, beforeSession }),
     [eligible, buf, stores, extOn, N, nonces, handles, reporters, viewChanged, focusFront, beforeSession])
+}
+
+/**
+ * (review of #3711, L1) Layer `j` is re-targeted to `tg` by an overlay updater (which React may run twice). A hold it
+ * already has for that very row is KEPT (the same object, its stashed report with it) and returns false; but it is no
+ * longer `healing`: a nonce render on its way must not end a hold a live re-target now owns. Any other state: a new
+ * hold from `make()`, true (the caller clears the layer's report).
+ */
+export function takeHold(holds, j, tg, make) {
+  const h = holds[j]
+  if (h && h.sym === tg.sym && String(h.tf) === String(tg.tf) && h.ext === (tg.ext ?? null)) { h.healing = false; return false }
+  holds[j] = make()
+  return true
 }
 
 /** (one hidden layer at a time) how long the next target waits for the issued layer's report before it is issued anyway. */

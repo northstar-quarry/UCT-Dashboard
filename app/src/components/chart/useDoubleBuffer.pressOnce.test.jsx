@@ -24,7 +24,7 @@ vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { frames.push(fn)
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: () => {} }))
 vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: () => 0, deepPending: () => true, lakePending: () => true }))
 
-const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests, withOverlay, overlayWrite } = await import('./useDoubleBuffer')
+const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests, withOverlay, overlayWrite, takeHold } = await import('./useDoubleBuffer')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
@@ -144,6 +144,7 @@ describe('useDoubleBuffer: a press is decided once', () => {
     const hid = 1
     h.rerender(<Widget sym="DDD" />)
     report(last.front, 'DDD')
+    flushFrames()                               // (L2) asked after the paint, the page input-quiet
     await act(async () => { await Promise.resolve() })
     expect(last.renderNonces[hid]).toBe(1)      // the hook asked for the layer to render again
     expect(renderSym[hid].current, 'the commit put the ref back on the row the layer holds').toBe('BBB')
@@ -155,6 +156,48 @@ describe('useDoubleBuffer: a press is decided once', () => {
     expect(last.front).toBe(hid)
   })
 
+  it('O2e (review L2) the re-render is never asked in front of a press: after the paint, and only once the page is input-quiet', async () => {
+    const bv = await import('./boardVisibility')
+    vi.useFakeTimers()
+    try {
+      const h = start('SLOW')
+      const hid = 1
+      h.rerender(<Widget sym="DDD" />)
+      report(last.front, 'DDD')
+      await act(async () => { await Promise.resolve() })
+      expect(last.renderNonces[hid], 'not in the press task: it waits for the paint').toBe(0)
+      bv.noteBoardInput(Date.now())               // the member pressed again just now
+      flushFrames()
+      await act(async () => { await Promise.resolve() })
+      expect(last.renderNonces[hid], 'painted, but a press is ' + bv.HIDDEN_QUIET_MS + ' ms young: still not asked').toBe(0)
+      await act(async () => { await vi.advanceTimersByTimeAsync(bv.HIDDEN_QUIET_MS - 20) })
+      expect(last.renderNonces[hid]).toBe(0)
+      await act(async () => { await vi.advanceTimersByTimeAsync(40) })
+      expect(last.renderNonces[hid], 'input-quiet: asked').toBe(1)
+      expect(renderSym[hid].current).toBe('BBB')
+    } finally { vi.useRealTimers(); bv.__resetKeptCatchUpForTests() }
+  })
+
+  it('O2f (review L1) takeHold: a healing hold re-issued for the same row is kept and is no longer healing; another row gets a new hold', () => {
+    const was = { report: { sym: 'BBB' }, at: 1 }
+    const holds = [null, { sym: 'SLOW', tf: 'D', ext: null, healing: true, abandoned: true, was }]
+    const made = { sym: 'CCC', tf: 'D', ext: null }
+    expect(takeHold(holds, 1, { sym: 'SLOW', tf: 'D' }, () => made)).toBe(false)
+    expect(holds[1].healing, 'the nonce commit must not end it (O2d: a hold that is not healing stands)').toBe(false)
+    expect(holds[1].was, 'the stashed report stays with it').toBe(was)
+    // run twice (React may): the same answer
+    expect(takeHold(holds, 1, { sym: 'SLOW', tf: 'D' }, () => made)).toBe(false)
+    // CONTROLS: another row, another timeframe, another session, no hold: a new hold, and the caller clears the report
+    expect(takeHold(holds, 1, { sym: 'SLOW', tf: 'W' }, () => made)).toBe(true)
+    expect(holds[1]).toBe(made)
+    expect(takeHold(holds, 0, { sym: 'CCC', tf: 'D' }, () => made)).toBe(true)
+    expect(takeHold([{ sym: 'CCC', tf: 'D', ext: null }], 0, { sym: 'CCC', tf: 'D', ext: true }, () => made)).toBe(true)
+    // the updater uses it (comments stripped, with a control)
+    const src = fs.readFileSync(path.resolve(import.meta.dirname, 'useDoubleBuffer.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+    expect(src.match(/if \(takeHold\(issuedRef\.current, j, tg, \(\) => holdFor\(j, tg, x\)\)\)/g)).toHaveLength(1)
+    expect(src.match(/export function takeHold\(/g), 'CONTROL').toHaveLength(1)
+  })
+
   it('O2c the pass the old chart made WHILE held is the report it gets back (newer bars, never the stashed ones)', async () => {
     const h = start('SLOW')
     const hid = 1
@@ -164,6 +207,7 @@ describe('useDoubleBuffer: a press is decided once', () => {
     const ticked = Object.freeze(['BBB', 'tick'])
     bars.BBB = ticked                           // the store moved on, and the old chart drew it (its report is dropped: held)
     act(() => { last.reporters[hid]({ sym: 'BBB', tf: 'D', ext: false, bars: ticked, cutoff: null }) })
+    flushFrames()
     await act(async () => { gate.open(); await gate.p; await Promise.resolve() })
     expect(renderSym[hid].current).toBe('BBB')
     h.rerender(<Widget sym="BBB" x={1} />)
@@ -177,7 +221,9 @@ describe('useDoubleBuffer: a press is decided once', () => {
     closeGate()
     h.rerender(<Widget sym="DDD" />)
     report(last.front, 'DDD')
+    flushFrames()                               // the re-render is asked (and held by the gate)
     await act(async () => { await Promise.resolve() })
+    expect(last.renderNonces[hid], 'NON-VACUITY: the nonce render was on its way, not committed').toBe(0)
     act(() => { nf.publishScanNeighbors('DDD', ['SLOW'], []) })   // the layer is re-targeted again (it never commits: SLOW)
     flushFrames()
     await act(async () => { gate.open(); await gate.p; await Promise.resolve() })
