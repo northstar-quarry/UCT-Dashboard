@@ -1847,6 +1847,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         }
         opsIn = g.ops
         if (suggested === 'apply') suggested = 'propose'
+        // (AUDIT-1, 12-02) said, never silent: the part that would have changed a chart the words leave alone is not on the card
+        push({ role: 'agent', text: 'I left part of this out: it would have changed a chart your request leaves alone. Nothing has changed yet.' })
       }
     }
     // boardDetach.setMerged (AUDIT, D21): a capability that declares `askedBy` runs only when the member's OWN words ask for it —

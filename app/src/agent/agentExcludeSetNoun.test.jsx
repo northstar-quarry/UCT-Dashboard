@@ -1,0 +1,174 @@
+// AUDIT-1 / AUDIT-2 (12-02) — THE SET NOUN DECIDES. An exclusion over a set of CHARTS ("every chart except the daily one") excludes
+// charts — by ticker, "this one", "mine" or an attribute; an exclusion over a set that is NOT charts ("every timeframe except the
+// daily", "remove every line except the trendline", "all indicators except RSI") excludes NO chart. Through the REAL panel
+// (AgentPanel + useAgent + the board writer), the model plan scripted, asserting what is WRITTEN (op survival), not a reader:
+//   ONE chart, DAILY:  "every chart except the daily one" → nothing left, nothing written; the timeframe / line forms → APPLIED (master)
+//   daily + weekly:    "every chart except the daily one" → only the weekly chart changes; the timeframe / line forms → as master
+//   generated negatives: non-chart set nouns × exclusion cues on a one-chart daily board → the op survives (applied)
+//   MULTI-STEP (the board at the step that runs): ONE chart, WEEKLY — "make it daily, then add RSI to every chart except the daily one"
+//     → RSI never written; and its mirror ("…except the weekly one"), pinned as the code behaves (named in the test).
+// Under the shadow census (UCT_TEST_LEDGER set) the rows run in shadow only — the census' own mode; no skip.
+// Evidence: LOCAL / SIMULATED (jsdom, scripted plans, no model call).
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import process from 'node:process'
+import { cleanup, screen, fireEvent } from '@testing-library/react'
+import { registerBuiltins } from './builtins'
+import { setupPanel, bareSettings } from './testing/panelHarness'
+import { _setLedgerTestMode } from './ledger/flag'
+import { _resetLedger } from './ledger/ledger'
+
+vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
+registerBuiltins()
+
+const MODES = process.env.UCT_TEST_LEDGER ? ['shadow'] : ['off', 'shadow', 'on']
+let p
+let cur = null
+// charts: [[symbol, tf], …] → widgets w0, w1 …
+const mount = (charts, sel = null) => {
+  const widgets = charts.map(([, tf], i) => ({ id: `w${i}`, x: i * 12, y: 0, w: 12, h: 20, type: 'chart', color: 'N', opts: { tf, settings: bareSettings() } }))
+  cur = p.mount(widgets, Object.fromEntries(widgets.map((w, i) => [`N:${w.id}`, charts[i][0]])))
+  if (sel) p.select(sel)
+  return cur
+}
+const chartRef = (body, sym) => body.context.charts.find(c => c.label === `Chart (${sym})`).ref
+const ixeRef = (body, sym) => body.context.indicatorEdits.find(x => x.symbol === sym).ref
+const OP = {
+  log: (b, s) => ({ action: 'chart.setScale', target: chartRef(b, s), args: { scale: 'log' } }),
+  bars: (b, s) => ({ action: 'chart.setType', target: chartRef(b, s), args: { type: 'bars' } }),
+  daily: (b, s) => ({ action: 'chart.setTimeframe', target: chartRef(b, s), args: { timeframe: 'D' } }),
+  rsi: (b, s) => ({ action: 'indicator.add', target: ixeRef(b, s), args: { defId: 'rsi', inputs: [] } }),
+}
+const widgetOf = (b, id) => JSON.stringify(b.state.widgets.find(w => w.id === id) ?? null)
+const tfOf = (b, id) => b.state.widgets.find(w => w.id === id)?.opts?.tf
+const written = {
+  log: (b, id) => /"logScale":true/.test(widgetOf(b, id)),
+  bars: (b, id) => /"chartType":"bars"/.test(widgetOf(b, id)),
+  rsi: (b, id) => p.brief(b, id).some(x => /^rsi/.test(x)),
+}
+const transcript = () => screen.getByTestId('agent-transcript').textContent
+const reply = (said) => { const t = transcript(); const i = t.lastIndexOf(`${said}UCT Agent`); const j = i < 0 ? t.lastIndexOf(said) : i; return j < 0 ? '' : t.slice(j + said.length) }
+const NOTHING_LEFT = /leaves nothing to change\. Nothing has changed\./
+const TOLD = /\?|which chart|did you mean|nothing (?:has )?changed|leaves nothing|didn['’]?t change/i
+async function pressApplies() {
+  for (let n = 0; n < 4; n++) {
+    const b = screen.queryAllByRole('button').find(x => /^(?:Apply|Approve)\b/i.test(x.textContent.trim()))
+    if (!b) return
+    fireEvent.click(b)
+    await p.idle(); await new Promise(r => setTimeout(r, 0)); await p.idle()
+  }
+}
+const say = async (m, text, plan) => { p.st.envelopes.push((body) => p.env(plan.disp, plan.ops(body))); await m.say(text) }
+
+// the timeframe / line forms (a set that is not charts) and the chart form, each carrying a chart-backed op the plan makes
+const TF_FORM = 'put it on a log scale on every timeframe except the daily'
+const LINE_FORM = 'remove every line except the trendline and put it on a log scale'
+const CHART_FORM = 'switch every chart except the daily one to bars'
+// generated negatives: a set that is NOT charts × an exclusion cue — the op survives on a one-chart board
+const NON_CHART_NOUNS = ['timeframe', 'interval', 'indicator', 'line', 'drawing', 'pane', 'level', 'day', 'study', 'average']
+const CUES = ['except', 'other than', 'apart from', 'excluding', 'but not']
+
+describe('the set noun decides which exclusions remove a chart', () => {
+  for (const mode of MODES) describe(`[ledger ${mode}]`, () => {
+    beforeEach(() => { _resetLedger(); _setLedgerTestMode(mode); p = setupPanel() })
+    afterEach(() => { vi.restoreAllMocks(); cleanup(); _setLedgerTestMode(null) })
+    const fresh = () => { cleanup(); _resetLedger(); _setLedgerTestMode(mode); p = setupPanel() }
+
+    it(`ONE chart (daily): "${CHART_FORM}" → nothing left, nothing written (apply and propose)`, async () => {
+      for (const disp of ['apply', 'propose']) {
+        fresh()
+        const m = mount([['NVDA', 'D']])
+        const before = widgetOf(m.board, 'w0')
+        await say(m, CHART_FORM, { disp, ops: (b) => [OP.bars(b, 'NVDA')] })
+        expect(widgetOf(m.board, 'w0'), `[${disp}] ${transcript()}`).toBe(before)
+        expect(reply(CHART_FORM), `[${disp}] ${transcript()}`).toMatch(NOTHING_LEFT)
+        await pressApplies()
+        expect(widgetOf(m.board, 'w0')).toBe(before)
+      }
+    }, 60000)
+    it.each([[TF_FORM], [LINE_FORM]])('ONE chart (daily): "%s" — a set that is not charts → APPLIED, as master', async (text) => {
+      const m = mount([['NVDA', 'D']])
+      await say(m, text, { disp: 'apply', ops: (b) => [OP.log(b, 'NVDA')] })
+      expect(written.log(m.board, 'w0'), transcript()).toBe(true)
+    }, 60000)
+    // (two charts: the existing every-except question — "Did you mean Chart (SPY)?" — then the member's pick; master's path)
+    const pickSpy = async () => { const b = screen.queryAllByRole('button').find(x => x.textContent.trim() === 'Chart (SPY)'); expect(b, transcript()).toBeTruthy(); fireEvent.click(b); await p.idle(); await new Promise(r => setTimeout(r, 0)); await p.idle(); await pressApplies() }
+    it(`daily + weekly: "${CHART_FORM}", the plan writes both → asked "Did you mean Chart (SPY)?", then only the weekly chart changes`, async () => {
+      const m = mount([['NVDA', 'D'], ['SPY', 'W']])
+      const d0 = widgetOf(m.board, 'w0')
+      await say(m, CHART_FORM, { disp: 'apply', ops: (b) => [OP.bars(b, 'NVDA'), OP.bars(b, 'SPY')] })
+      expect(written.bars(m.board, 'w1'), transcript()).toBe(false)
+      await pickSpy()
+      expect(widgetOf(m.board, 'w0'), transcript()).toBe(d0)
+      expect(written.bars(m.board, 'w1'), transcript()).toBe(true)
+    }, 60000)
+    // two charts: the timeframe form is MASTER's reading — the daily chart set aside (a two-chart board keeps every reader as master
+    // has it); the line form excludes no chart (master too)
+    it(`daily + weekly: "${TF_FORM}", the plan writes both → as master: asked "Did you mean Chart (SPY)?", then the daily chart untouched, the weekly one logged`, async () => {
+      const m = mount([['NVDA', 'D'], ['SPY', 'W']])
+      const d0 = widgetOf(m.board, 'w0')
+      await say(m, TF_FORM, { disp: 'apply', ops: (b) => [OP.log(b, 'NVDA'), OP.log(b, 'SPY')] })
+      await pickSpy()
+      expect(widgetOf(m.board, 'w0'), transcript()).toBe(d0)
+      expect(written.log(m.board, 'w1'), transcript()).toBe(true)
+    }, 60000)
+    it(`daily + weekly: "${LINE_FORM}", the plan writes both → as master: no chart excluded — "it" on two charts, nothing clicked, is asked with BOTH charts offered`, async () => {
+      const m = mount([['NVDA', 'D'], ['SPY', 'W']])
+      const before = [widgetOf(m.board, 'w0'), widgetOf(m.board, 'w1')]
+      await say(m, LINE_FORM, { disp: 'apply', ops: (b) => [OP.log(b, 'NVDA'), OP.log(b, 'SPY')] })
+      expect([widgetOf(m.board, 'w0'), widgetOf(m.board, 'w1')], transcript()).toEqual(before)
+      const offered = screen.queryAllByRole('button').map(x => x.textContent.trim())
+      expect(offered, transcript()).toEqual(expect.arrayContaining(['Chart (NVDA)', 'Chart (SPY)']))
+    }, 60000)
+    it.each(NON_CHART_NOUNS.flatMap(n => CUES.map(c => [n, c])))('ONE chart (daily): "put it on a log scale on every %s %s the daily" — not a chart set → the op survives', async (n, c) => {
+      const m = mount([['NVDA', 'D']])
+      const text = `put it on a log scale on every ${n} ${c} the daily`
+      await say(m, text, { disp: 'apply', ops: (b) => [OP.log(b, 'NVDA')] })
+      expect(written.log(m.board, 'w0'), transcript()).toBe(true)
+    }, 60000)
+
+    // ── MULTI-STEP: the exclusion is read against the board AT THE STEP that runs ──
+    const STEP = 'make it daily, then add RSI to every chart except the daily one'
+    it(`ONE chart (weekly): "${STEP}" → RSI never written; step 2 asked / nothing left (apply and propose)`, async () => {
+      for (const disp of ['apply', 'propose']) {
+        fresh()
+        const m = mount([['NVDA', 'W']], 'w0')
+        await say(m, STEP, { disp, ops: (b) => [OP.daily(b, 'NVDA'), OP.rsi(b, 'NVDA')] })
+        const why = `[${disp}] ${transcript()}`
+        expect(written.rsi(m.board, 'w0'), why).toBe(false)
+        expect(TOLD.test(reply(STEP)), why).toBe(true)
+        await pressApplies()
+        expect(written.rsi(m.board, 'w0'), why).toBe(false)
+      }
+    }, 60000)
+    // the same order with a CHART op for step 2 (no other rail asks here: the exclusion gate alone decides): step 1 runs on the card,
+    // step 2 is left out and SAID; the bars / log never reach the (now daily) chart — apply, propose, the card's Apply pressed
+    it.each([['bars', 'switch every chart except the daily one to bars'], ['log', 'put every chart except the daily one on a log scale']])('ONE chart (weekly): "make it daily, then %s…" — the board at step 2 is daily → step 2 left out (said), only the daily switch offered', async (k, tail) => {
+      for (const disp of ['apply', 'propose']) {
+        fresh()
+        const m = mount([['NVDA', 'W']], 'w0')
+        const text = `make it daily, then ${tail}`
+        await say(m, text, { disp, ops: (b) => [OP.daily(b, 'NVDA'), OP[k](b, 'NVDA')] })
+        const why = `[${disp}] ${transcript()}`
+        expect(written[k](m.board, 'w0'), why).toBe(false)
+        expect(reply(text), why).toMatch(/I left part of this out/)
+        await pressApplies()
+        expect(written[k](m.board, 'w0'), why).toBe(false)
+        expect(tfOf(m.board, 'w0'), why).toBe('D')
+      }
+    }, 60000)
+    // the MIRROR, pinned as the code behaves: "…except the weekly one" — read at step 1 the chart IS weekly, so step 1 is left out;
+    // step 2 then meets the same (still weekly) chart: nothing is left — said plainly, nothing changed
+    it.each([['bars', 'switch every chart except the weekly one to bars'], ['rsi', 'add RSI to every chart except the weekly one']])('MIRROR — ONE chart (weekly): "make it daily, then %s…" → read on the board at each step: nothing left / asked, nothing changed', async (k, tail) => {
+      for (const disp of ['apply', 'propose']) {
+        fresh()
+        const m = mount([['NVDA', 'W']], 'w0')
+        const before = widgetOf(m.board, 'w0')
+        const text = `make it daily, then ${tail}`
+        await say(m, text, { disp, ops: (b) => [OP.daily(b, 'NVDA'), OP[k](b, 'NVDA')] })
+        const why = `[${disp}] ${transcript()}`
+        expect(widgetOf(m.board, 'w0'), why).toBe(before)
+        expect(TOLD.test(reply(text)), why).toBe(true)
+      }
+    }, 60000)
+  })
+})
