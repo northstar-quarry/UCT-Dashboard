@@ -62,3 +62,25 @@ def test_the_instructions_say_both_numbers_read_from_the_budget():
     for name in ("median", "rci", "percentileLinearInterpolation", "percentileNearestRank"):
         assert name in dc.HOW_FAR_BACK_RULE
     assert dc.RUNNING_VALUE_WINDOW_CAP == RECURRENCE
+
+
+def test_the_server_save_gate_holds_a_document_to_its_class():
+    """⭐⭐ E1b — ``user_definitions._admit_new_maths`` measures each plot under the DOCUMENT's budget
+    (``ast_budget.document_budget``): a long window saves beside a plain plot and is refused beside a running value,
+    the same verdict the browser's install door gives (``documentBudget.lanes.test.js``)."""
+    from api.services import user_definitions as ud
+    long = CALL("highest", S("high"), N(2000))
+
+    def doc(trees):
+        first = next(iter(trees))
+        return {"compute": {"kind": "ast", "ast": trees[first], "trees": trees, "scanPlot": first},
+                "plots": [{"key": k} for k in trees], "inputs": []}
+
+    ud._admit_new_maths(doc({"long": long, "avg": CALL("sma", S("close"), N(20))}), {})
+    running = CALL("accum", S("close"), CALL("max", S("self"), S("close")), N(20))
+    try:
+        ud._admit_new_maths(doc({"long": long, "run": running}), {})
+    except ud.SaveRefused as exc:
+        assert "budget:lookback" in str(exc) and "'long'" in str(exc)
+    else:
+        raise AssertionError("a long window beside a running value was saved")
