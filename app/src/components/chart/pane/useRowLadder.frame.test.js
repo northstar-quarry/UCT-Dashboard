@@ -6,6 +6,9 @@
 //   F3  several content changes before the frame: one read, of the latest content;
 //   F4  a width change, the first measure and the rested re-fit still read at once (their commits may follow the frame);
 //   F5  CONTROL: without the option every read is in the commit, as before.
+//   F8  (2026-12-02) a TIMEFRAME press (`measureKey` moves, `deferKey` does not) reads in the frame, keeps its level and
+//       does not restart it; a row the new strip clips is stepped inside that frame; F9 control: the same change with the
+//       measure key unchanged reads in the commit.
 // jsdom lays nothing out: `isClipped` is a fake (the row clips below `need`); requestAnimationFrame is a manual queue.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
@@ -104,6 +107,34 @@ describe('useRowLadder deferMeasure', () => {
     expect(result.current, 'stepped in that very commit').toBe(3)
     expect(frames.length, 'nothing left for a later frame').toBe(0)
     expect(reads).toBeGreaterThan(0)
+  })
+
+  it('F8 a timeframe press (measureKey moves, deferKey does not) reads in the frame, from the level it has', () => {
+    need = 3
+    const starts = []
+    const p0 = { width: 800, content: 'AAPL', deferKey: 'AAPL', measureKey: 'AAPL|D', startOnKeyChange: true, startLevelFor: (w) => { starts.push(w); return 0 } }
+    const { result, rerender } = renderHook((p) => useHarness(p), { initialProps: p0 })
+    expect(result.current).toBe(3)
+    reads = 0; renders = 0; starts.length = 0
+    rerender({ ...p0, measureKey: 'AAPL|5' })
+    expect([reads, frames.length], 'no read in the press commit; one frame pending').toEqual([0, 1])
+    expect(starts, 'the timeframe does not restart the level').toEqual([])
+    expect(result.current).toBe(3)
+    need = 5                                         // the intraday strip is wider: the row clips at 3
+    act(() => runFrame())
+    expect(result.current, 'stepped inside the frame, before its paint').toBe(5)
+    expect(frames.length).toBe(0)
+  })
+
+  it('F9 CONTROL: the same re-render with the measure key unchanged reads in its commit', () => {
+    need = 3
+    const p0 = { width: 800, content: 'AAPL', deferKey: 'AAPL', measureKey: 'AAPL|D' }
+    const { result, rerender } = renderHook((p) => useHarness(p), { initialProps: p0 })
+    reads = 0
+    need = 4
+    rerender({ ...p0 })
+    expect(reads).toBeGreaterThan(0)
+    expect([result.current, frames.length]).toEqual([4, 0])
   })
 
   it('F7 a switch (the key changes) with live fields is still deferred to the frame', () => {
