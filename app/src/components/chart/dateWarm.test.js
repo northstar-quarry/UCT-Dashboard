@@ -15,6 +15,49 @@ function rig({ touch = false } = {}) {
 const ms = (iso) => Date.parse(`${iso}T00:00:00Z`)
 const ctx = { sym: 'AAA', neighbors: ['BBB', 'CCC', 'DDD'], tfs: ['5', '15', 'D'], showExtended: false }
 
+describe('the front chart's own window is read into the store ahead of Go (2026-12-02, zero-network item 3)', () => {
+  const rig2 = ({ carries = true } = {}) => {
+    const ensured = []
+    const store = {
+      primeLake: vi.fn(),
+      lakeCarriesWindow: vi.fn(() => carries),
+      ensure: vi.fn((key, o) => { ensured.push({ key, o }); return Promise.resolve({}) }),
+    }
+    return { dw: createDateWarm({ store: () => store, enabled: true, touch: () => false, now: () => NOW }), ensured, store }
+  }
+  const keyOf = (s, tf, iso = '2006-03-14') => viewKeyFor(s, tf, { showExtended: false, window: viewWindowOfDate(iso, tf) })
+  it('ONE read: the front symbol on the pane's own timeframe, background, a warm, under the draft's signal', () => {
+    const { dw, ensured, store } = rig2()
+    dw.draft(ms('2006-03-14'), { ...ctx, tf: '5' })
+    expect(ensured.map((e) => e.key)).toEqual([keyOf('AAA', '5')])
+    expect(ensured[0].o).toMatchObject({ priority: 'background', warm: true })
+    expect(ensured[0].o.signal.aborted).toBe(false)
+    expect(store.primeLake).toHaveBeenCalledTimes(6)                      // the primes are unchanged
+    dw.draft(ms('2006-03-15'), { ...ctx, tf: '5' })
+    expect(ensured[0].o.signal.aborted, 'a newer date gives the older read up').toBe(true)
+    expect(ensured.map((e) => e.key)).toEqual([keyOf('AAA', '5'), keyOf('AAA', '5', '2006-03-15')])
+  })
+  it('no read: no pane timeframe told (CONTROL of the rail above), a D pane, a window the lake does not answer, a store without ensure', async () => {
+    const a = rig2(); a.dw.draft(ms('2006-03-14'), ctx)
+    expect(a.ensured).toEqual([])
+    const b = rig2(); b.dw.draft(ms('2006-03-14'), { ...ctx, tf: 'D' })
+    expect(b.ensured).toEqual([])
+    const c = rig2({ carries: false }); c.dw.draft(ms('2006-03-14'), { ...ctx, tf: '5' })
+    expect(c.ensured).toEqual([])
+    const { dw, calls } = rig()                                           // the older stub store: primeLake only
+    expect(() => dw.draft(ms('2006-03-14'), { ...ctx, tf: '5' })).not.toThrow()
+    expect(calls.length).toBe(6)
+  })
+  it('a read that rejects or throws breaks nothing', async () => {
+    const store = { primeLake: vi.fn(), lakeCarriesWindow: () => true, ensure: vi.fn(() => Promise.reject(new Error('x'))) }
+    const dw = createDateWarm({ store: () => store, enabled: true, touch: () => false, now: () => NOW })
+    expect(dw.draft(ms('2006-03-14'), { ...ctx, tf: '5' }).length).toBe(6)
+    await Promise.resolve(); await Promise.resolve()
+    store.ensure = vi.fn(() => { throw new Error('y') })
+    expect(dw.draft(ms('2006-03-15'), { ...ctx, tf: '5' }).length).toBe(6)
+  })
+})
+
 describe('createDateWarm', () => {
   it('a whole date primes the window keys of the front symbol and its next row each side, on every intraday tf', () => {
     const { dw, calls } = rig()
