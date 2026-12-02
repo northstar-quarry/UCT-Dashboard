@@ -412,7 +412,12 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   const typedOpenRef = useRef(false)
   const typedSelectedRef = useRef(false)   // the close in progress chose a symbol
   useEffect(() => {
-    if (open) { typedOpenRef.current = true; typedSelectedRef.current = false; return }
+    // ⛔ (review of #3719) THE CHOICE IS FORGOTTEN ONLY WHEN A SEARCH OPENS (closed -> open; `typedOpenRef` is what this
+    // effect last saw). This effect also re-runs while open whenever the host hands a new onTypedCandidates, and Enter
+    // leaves `open` true until its close (rAF + setTimeout, see `submit`): clearing on every open run let a host
+    // re-render in that gap turn the chosen close into a plain one (both lanes withdrew the names; the flip was lost).
+    // A reopen inside the gap never closed, so `reshow` clears it instead. Rail: typedLocal.test.jsx TL-S2, TL-S3.
+    if (open) { if (!typedOpenRef.current) { typedOpenRef.current = true; typedSelectedRef.current = false } return }
     if (!typedOpenRef.current) return
     typedOpenRef.current = false
     // (read, not cleared: the device lane's close report below reads the same flag; a search that OPENS clears it)
