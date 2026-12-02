@@ -1,0 +1,155 @@
+// ⚡ (2026-12-02) WHICH HYDRATES MAY WAIT FOR INPUT QUIET (persist.hydrate `warm`, inputQuiet.js).
+// prefetch.js reads the device caches through one helper, `_hydrate(key, lane)`, from every kind of caller: the switch's
+// own prepares, the typed ticker's warm, the handoff's first looks, the neighbour hold, and the lists' background warms.
+// Only a read NOTHING WAITS ON passes WARM; a caller that passes nothing is never held. `URGENT` is the device store's
+// lane priority and says nothing about waiting.
+//   L1 EVERY `_hydrate(` call site of prefetch.js is in the table below, by the function it sits in and its lane. A new
+//      call site fails this rail until it is classified here: awaited by a paint (pass nothing, or URGENT) or a warm.
+//   L2 the WARM sites are exactly the three warms no display waits on
+//   L3 behaviour: a list's background warm asks the store's hydrate with `warm: true`; the urgent next-row warm, the
+//      grid warm and the visible ask do not
+//   L4 behaviour: the IDB -> memory promotion and the list's warm from the edge ask with `warm: true`
+//   L5 behaviour: a synchronous look (peekBars, holdsBars) at a key whose entry exists tells the store (wakeRead)
+//   C1 CONTROL: the scanner ignores comments and finds calls in code (it can miss nothing by being blind)
+import { describe, it, expect, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { stripComments } from '../../components/chart/engine/__tests__/sourceScan'
+import { createPrefetch } from './prefetch'
+
+vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
+
+/** Every `_hydrate(...)` call in `source` (comments stripped; the helper's own definition left out): the nearest
+ *  function declared before it, its lane, its arguments. */
+function hydrateCalls(source) {
+  const src = stripComments(source)
+  const fns = [...src.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => ({ at: m.index, name: m[1] }))
+  const out = []
+  for (const m of src.matchAll(/\b_hydrate\(/g)) {
+    if (/function\s+$/.test(src.slice(Math.max(0, m.index - 12), m.index))) continue      // the definition
+    let i = m.index + m[0].length, depth = 1
+    while (i < src.length && depth > 0) { const c = src[i]; if (c === '(') depth++; else if (c === ')') depth--; i++ }
+    const args = src.slice(m.index + m[0].length, i - 1).trim()
+    let fn = '(top)'
+    for (const f of fns) { if (f.at < m.index) fn = f.name; else break }
+    const lane = /\bWARM\b/.test(args) ? 'warm' : /\bURGENT\b/.test(args) ? 'urgent' : 'plain'
+    out.push({ fn, lane, args })
+  }
+  return out
+}
+
+// THE CLASSIFICATION (in source order). 'plain' and 'urgent' are never held; 'warm' waits for input quiet.
+const TABLE = [
+  ['ensure', 'plain'],                    // a caller without a snapshot: the typed warm, the deep join (asks at visible / urgent / grid)
+  ['_warmOne', 'warm'],                   // WARM only at priority 'background' (L3): the lists' warms
+  ['peekDisplayable', 'plain'],           // the switch's first look
+  ['peekBars', 'plain'],                  // a synchronous reader's first look
+  ['holdsBars', 'plain'],                 // a synchronous reader's first look
+  ['prepareForDisplay', 'urgent'],        // the switch's intraday prepare (raced HYDRATE_WAIT_MS)
+  ['_joinDeepDate', 'plain'],             // the neighbour rows' and the hovered row's deep history
+  ['deviceWarm', 'urgent'],               // the key press's own device read
+  ['prepareDailyForDisplay', 'urgent'],   // the switch's daily prepare (raced HYDRATE_WAIT_MS)
+  ['_warmFromEdge', 'warm'],              // the list's rows around the selection, from the device and the edge
+  ['deepen', 'plain'],                    // (the neighbour hold's `set`, declared after `deepen`): the rows the flip shows next
+  ['warmMemFromIDB', 'warm'],             // IDB -> memory promotion of a list
+  ['_warmTypedIntraday', 'plain'],        // the typed ticker: the daily pack's vouch (raced INTENT_HYDRATE_RACE_MS)
+  ['_warmTypedIntraday', 'plain'],        // the typed ticker's own key (raced INTENT_HYDRATE_RACE_MS)
+  ['warmTypedSymbol', 'plain'],           // the typed ticker, D / W / M
+  ['warmTypedCandidates', 'plain'],       // the typed candidates: the pane Enter flips to
+]
+
+const SOURCE = readFileSync(new URL('./prefetch.js', import.meta.url), 'utf8')
+
+describe('which hydrates may wait for input quiet', () => {
+  it('L1 every _hydrate call site is classified', () => {
+    const got = hydrateCalls(SOURCE).map((c) => [c.fn, c.lane])
+    expect(got, 'a new, moved or re-laned call site: classify it in TABLE (does a paint wait on it?)').toEqual(TABLE)
+  })
+
+  it('L2 the warm sites are exactly the three warms no display waits on', () => {
+    const warm = hydrateCalls(SOURCE).filter((c) => c.lane === 'warm')
+    expect(warm.map((c) => c.fn)).toEqual(['_warmOne', '_warmFromEdge', 'warmMemFromIDB'])
+    // the list warm's lane is conditional on its priority, and names no other condition
+    expect(warm[0].args.replace(/\s+/g, ' ')).toBe("key, priority === 'background' ? WARM : undefined")
+    expect(SOURCE.includes("const WARM = Object.freeze({ warm: true })")).toBe(true)
+  })
+
+  function stub({ entry = null } = {}) {
+    const lanes = []
+    const looks = []
+    const store = {
+      peek: () => entry,
+      registry: { acquire() {}, release() {}, has: () => false, setDwell() {} },
+      persist: {
+        hydrate: (key, lane) => { lanes.push({ key, warm: lane?.warm === true, urgent: lane?.urgent === true }); return Promise.resolve(null) },
+        wakeRead: (key) => { looks.push(key) },
+      },
+      ensure: () => Promise.resolve(null),
+      network: {},
+    }
+    return { store, lanes, looks, pf: createPrefetch({ store }) }
+  }
+  const settle = async () => { for (let i = 0; i < 30; i++) await Promise.resolve() }
+
+  it('L3 only a background warm asks the store with warm: true', async () => {
+    for (const [priority, opts, wantWarm] of [
+      ['background', { warm: true }, true],
+      ['background', { warm: true, front: true }, true],
+      ['grid', {}, false],
+      ['urgent', { front: true }, false],
+      ['visible', {}, false],
+    ]) {
+      const s = stub()
+      const key = s.pf.keyFor('AAA', '5')
+      Promise.resolve(s.pf.prefetch([key], { priority, ...opts })).catch(() => {})
+      await settle()
+      expect(s.lanes.length, `${priority}: the warm hydrated its key`).toBeGreaterThanOrEqual(1)
+      expect(s.lanes[0], `${priority} ${JSON.stringify(opts)}`).toEqual({ key, warm: wantWarm, urgent: false })
+    }
+  })
+
+  it('L4 the IDB -> memory promotion and the warm from the edge ask with warm: true', async () => {
+    const a = stub()
+    a.pf.warmMemFromIDB(['AAA', 'BBB'], ['D', '5'])
+    await settle()
+    expect(a.lanes.length).toBe(4)
+    expect(a.lanes.every((l) => l.warm === true && l.urgent === false)).toBe(true)
+    const b = stub()
+    try { b.pf.prefetchBarsToIDB(['AAA'], '5', { priority: true, edge: true, warmers: false }) } catch { /* the stub store has no edge */ }
+    await settle()
+    expect(b.lanes.length, 'the edge warm read the device').toBeGreaterThanOrEqual(1)
+    expect(b.lanes[0].warm).toBe(true)
+  })
+
+  it('L5 a synchronous look at a key whose entry exists tells the store', () => {
+    const empty = Object.freeze({ bars: [], developing: null, depth: 0, restSeen: false })
+    const s = stub({ entry: empty })
+    const key = s.pf.keyFor('AAA', 'D')
+    s.pf.holdsBars('AAA', 'D')
+    expect(s.looks).toEqual([key])
+    try { s.pf.peekBars('AAA', 'D') } catch { /* the stub entry is not a full snapshot */ }
+    expect(s.looks).toEqual([key, key])
+    expect(s.lanes, 'no read of its own: the entry exists').toEqual([])
+    // CONTROL: a key with no entry is hydrated instead (a read of its own, never held)
+    const none = stub()
+    none.pf.holdsBars('AAA', 'D')
+    expect(none.looks).toEqual([])
+    expect(none.lanes).toEqual([{ key, warm: false, urgent: false }])
+  })
+
+  it('C1 CONTROL: the scanner reads code, not comments', () => {
+    const fixture = [
+      'function a() { _hydrate(k) }',
+      '// _hydrate(k, WARM) in a line comment',
+      '/* _hydrate(k, WARM) in a block comment */',
+      'function b() { return _hydrate(keyFor(T, "D"), URGENT) }',
+      'function _hydrate(key, lane) { return lane }',
+      'function c() { x(_hydrate(k, cond ? WARM : undefined)) }',
+    ].join('\n')
+    expect(hydrateCalls(fixture).map((c) => [c.fn, c.lane, c.args])).toEqual([
+      ['a', 'plain', 'k'],
+      ['b', 'urgent', 'keyFor(T, "D"), URGENT'],
+      ['c', 'warm', 'k, cond ? WARM : undefined'],
+    ])
+    expect(hydrateCalls(SOURCE).length, 'the real file has call sites').toBeGreaterThan(10)
+  })
+})
