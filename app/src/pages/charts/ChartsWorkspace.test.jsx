@@ -729,6 +729,26 @@ test('(red first) the layout save never starts inside a press: a key before it i
   expect(layoutSaves(), 'NON-VACUITY: the save lands once the key is 300 ms old').toBe(before + 1)
 })
 
+test('a layout save held by a press is flushed at once by leaving the board, and by the page being hidden', () => {
+  const layoutSaves = () => setPref.mock.calls.filter(([k]) => k === 'charts_workspace_layout').length
+  for (const leave of ['unmount', 'hide']) {
+    const view = renderWS()
+    act(() => { vi.advanceTimersByTime(1000) })
+    act(() => { screen.getByTestId('rgl-fire-change').click() })
+    act(() => { vi.advanceTimersByTime(450) })
+    act(() => { window.dispatchEvent(new Event('keydown')) })
+    act(() => { vi.advanceTimersByTime(100) })
+    const before = layoutSaves()                               // past its 500 ms, held
+    if (leave === 'unmount') view.unmount()
+    else act(() => { window.dispatchEvent(new Event('pagehide')) })
+    expect(layoutSaves(), `${leave}: the held save was not written at once`).toBe(before + 1)
+    act(() => { vi.advanceTimersByTime(5000) })
+    expect(layoutSaves(), `${leave}: written twice`).toBe(before + 1)
+    if (leave !== 'unmount') view.unmount()
+    act(() => { vi.advanceTimersByTime(5000) })
+  }
+})
+
 test('debounced save fires setPref after layout change', () => {
   renderWS()
   act(() => { screen.getByTestId('rgl-fire-change').click() })

@@ -1554,6 +1554,15 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // the LAST change instead of 400 ms after each. A pick on its own is saved as before. The
   // same symbol announced again for one move (a list and its chart both report it) is not a
   // second change.
+  // ⛔ (2026-12-02, review of #3717) A WRITE OF THE LINKED TICKERS DROPS A SAVE OF OLDER ONES THAT HAS NOT STARTED. The
+  // pending save is held past inputs now (armQuietSave), and the click that makes a new layout is an input: left armed,
+  // it wrote the tickers of the board that was left over the new board's, after the new board's own write. Called by
+  // every path that writes `charts_workspace_groups` itself (a board commit whose writes name it, Save layout). A commit
+  // that keeps the tickers on screen (opening a layout) leaves it armed: it is still the save of what is on screen.
+  const dropPendingGroupsSave = useCallback(() => {
+    if (groupsSaveTimerRef.current) { clearTimeout(groupsSaveTimerRef.current); groupsSaveTimerRef.current = null }
+    groupsPendingRef.current = null
+  }, [])
   const groupsScanTimerRef = useRef(null)     // armed by each change; a change while armed is a scan
   const groupsScanningRef = useRef(false)     // how the pending save was scheduled
   const groupsLastSetRef = useRef({})         // color -> the symbol last announced for it
@@ -3031,6 +3040,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // its own operation for the same member.
     const op = beginPrefsOp()
     const steps = recordBoardWrites(build)
+    // (review of #3717) this commit writes the linked tickers: a held save of the board's older ones must not land after it
+    if (steps.some((s) => s.kind === 'pref' && s.key === 'charts_workspace_groups')) dropPendingGroupsSave()
     const defer = !!keptShow && keptShowMayDeferPrefs(steps, prefsRef.current)
     const pointerStep = steps.find((s) => s.kind === 'pref' && s.key === 'charts_active_template')
     const showPointer = () => { if (pointerStep) setDockActiveOverride(parsePref(pointerStep.serialized, null)) }
@@ -3132,7 +3143,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     if (pressSettled && hydratedRef.current) scheduleSave(beforeLayout)
     workspaceNoticeRef.current?.('That did not go through, and your board was not changed. Try again in a moment.')
     return 'failed'
-  }, [setPref, switchLayout, flushDeferredCommit, scheduleSave])
+  }, [setPref, switchLayout, flushDeferredCommit, scheduleSave, dropPendingGroupsSave])
 
   // Apply a saved/prebuilt layout: restore the arrangement (+ its color-group
   // tickers) and persist so it sticks across refreshes. Runs through parseLayout
@@ -3525,6 +3536,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // this before the switch replaces the board and its origin, and its `layout` and pointer are the leaving board's
     const origin = boardOriginRef.current
     if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
+    dropPendingGroupsSave()   // (review of #3717) the linked tickers are written just below, as they are now
     // ⛔ REVISION SAFETY: the named layout is written ONLY after the board itself was accepted.
     // A board the server refused as stale (another tab or device changed it) must never be
     // copied into the open layout's saved row — that is how a stale tab contaminated a layout.
@@ -3569,7 +3581,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     }
     flashSaved()
     return { ok: named !== 'failed', named }
-  }, [layout, groupSymsStore, setPref, flashSaved, prefs?.charts_active_template, prefs?.chart_settings, prefs?.watchlist_settings, prefs?.theme_tracker_settings, prefs?.fundamentals_settings, isAdmin, globalLayouts, myLayouts, saveLayout])
+  }, [layout, groupSymsStore, setPref, flashSaved, prefs?.charts_active_template, prefs?.chart_settings, prefs?.watchlist_settings, prefs?.theme_tracker_settings, prefs?.fundamentals_settings, isAdmin, globalLayouts, myLayouts, saveLayout, dropPendingGroupsSave])
 
   // The keep-alive keeps no board of a layout that no longer exists (nothing can switch back to it): every door that
   // deletes a layout (the menu's delete, the Agent's remove) drops a kept board of it.

@@ -48,8 +48,9 @@ vi.mock('../../hooks/usePreferences', () => ({
 }))
 vi.mock('../../hooks/useMediaQuery', () => ({ default: () => false }))
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 1, role: 'user' } }) }))
+let mockMine = []
 vi.mock('../../hooks/useChartLayouts', () => ({
-  default: () => ({ global: [], mine: [], isLoading: false, saveLayout: async () => ({}), deleteLayout: async () => {}, refresh: () => {} }),
+  default: () => ({ global: [], mine: mockMine, isLoading: false, saveLayout: async () => ({}), deleteLayout: async () => {}, refresh: () => {} }),
 }))
 
 import ChartsWorkspace from './ChartsWorkspace'
@@ -72,6 +73,7 @@ beforeEach(() => {
   __resetPrefsSessionForTests()
   publishPrefsUser('A')
   mockPrefs = { charts_workspace_layout: BOARD }
+  mockMine = []
   globalThis.fetch = vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) }))
 })
 afterEach(() => {
@@ -267,6 +269,71 @@ describe('a board save never starts inside a press', () => {
     clearTimeout(ref.current)
     vi.advanceTimersByTime(10_000)
     expect(fn2).not.toHaveBeenCalled()
+  })
+
+  // ── review of #3717: the hold made an old race wide (a save of the board that was left, landing after the new board's)
+  const guide = (name) => document.querySelector(`[data-guide="${name}"]`)
+  const click = (el) => { expect(el, 'the control is offered').toBeTruthy(); act(() => { el.click() }) }
+  const groupWrites = () => setPref.mock.calls.filter(([k]) => k === 'charts_workspace_groups').map(([, v]) => JSON.parse(v).C)
+  const pickThenHold = () => {
+    renderWS()
+    pick('AAA')
+    pass(GROUP_SAVE_MS - 10)
+    press('pointerdown')                         // the click that opens the menu: an input, and it holds the save
+    pass(50)
+    expect(saved(), 'NON-VACUITY: the ticker save is held').toEqual([])
+    click(guide('workspace.layoutsMenuBtn'))
+  }
+
+  test('Q8 (red first) New layout while the ticker save is held: the tickers of the board that was left are never written after the new board has written its own', () => {
+    pickThenHold()
+    press('pointerdown')
+    click(guide('workspace.newLayout'))
+    pass(4000)
+    expect(groupWrites(), 'NON-VACUITY: the new board wrote its (empty) tickers').toContain(null)
+    expect(groupWrites().at(-1), 'the ticker of the board that was left landed over the new one').toBe(null)
+    expect(groupWrites().slice(groupWrites().indexOf(null))).toEqual([null])
+  })
+
+  test('Q9 CONTROL: opening a layout keeps the tickers on screen, so the held save is still theirs and still lands', async () => {
+    mockMine = [{ id: 7, name: 'Second board', scope: 'user', layout: JSON.parse(BOARD) }]
+    pickThenHold()
+    click(guide('workspace.openLayout'))
+    press('pointerdown')
+    click([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Second board'))
+    pass(4000)
+    expect(groupWrites(), 'a switch that keeps the tickers lost the last one').toContain('AAA')
+  })
+
+  test('Q10 (red first) Save layout while the ticker save is held writes the tickers once, not again when the hold ends', () => {
+    pickThenHold()
+    click(guide('workspace.saveLayout'))
+    press('pointerdown')
+    click(guide('workspace.saveCurrent'))
+    expect(groupWrites()).toEqual(['AAA'])
+    pass(4000)
+    expect(groupWrites()).toEqual(['AAA'])
+  })
+
+  test('Q11 a newer pick supersedes a held save: one write, the newer ticker', () => {
+    renderWS()
+    pick('AAA')
+    pass(GROUP_SAVE_MS - 10)
+    press()
+    pass(50)
+    expect(saved(), 'NON-VACUITY: held').toEqual([])
+    pick('BBB')                                  // while the first is still held
+    pass(4000)
+    expect(saved()).toEqual(['BBB'])
+  })
+
+  test('Q12 (red first) the bound is exact: a save under constant input starts SAVE_INPUT_HOLD_MAX_MS after its time, not later', () => {
+    const fn = vi.fn()
+    armQuietSave({ current: null }, fn, 400, () => Date.now() - 10)
+    vi.advanceTimersByTime(400 + SAVE_INPUT_HOLD_MAX_MS - 1)
+    expect(fn, 'NON-VACUITY: held to the bound').not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(fn).toHaveBeenCalledTimes(1)
   })
 
   test('Q6 (red first) the input clock is read when the save is ARMED (the press clock starts on its first read)', () => {

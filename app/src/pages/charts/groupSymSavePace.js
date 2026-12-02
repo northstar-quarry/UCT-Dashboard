@@ -50,7 +50,8 @@ export function armQuietSave(ref, fn, ms, lastInput, { now = Date.now, setT = se
     try { last = lastInput() } catch { last = -Infinity }
     if (last > now()) last = -Infinity   // (a clock set back: an input "in the future" holds nothing)
     const left = last + SAVE_INPUT_QUIET_MS - now()
-    if (left > 0 && now() - due < SAVE_INPUT_HOLD_MAX_MS) { ref.current = setT(fire, Math.min(left, SAVE_INPUT_QUIET_MS)); return }
+    const room = due + SAVE_INPUT_HOLD_MAX_MS - now()   // (review of #3717) the bound is exact: never armed past it
+    if (left > 0 && room > 0) { ref.current = setT(fire, Math.min(left, SAVE_INPUT_QUIET_MS, room)); return }
     fn()
   }
   ref.current = setT(fire, ms)
