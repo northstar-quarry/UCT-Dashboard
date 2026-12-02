@@ -32535,6 +32535,76 @@
     "YELP",
     "IPGP"
    ]
+  },
+  {
+   "id": "cloud/46990435020-1/ACT-score-owner-ab",
+   "at": "2026-12-02T23:05:04+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CION",
+    "TYRA",
+    "PAC",
+    "NAUT",
+    "BEKE",
+    "TTEK",
+    "ONTO",
+    "DVN",
+    "BANF",
+    "DFTX",
+    "LWAC",
+    "DJT",
+    "CENX"
+   ],
+   "reused": [
+    "CION",
+    "TYRA",
+    "PAC",
+    "NAUT",
+    "BEKE",
+    "TTEK",
+    "ONTO",
+    "DVN",
+    "BANF",
+    "DFTX",
+    "LWAC",
+    "DJT",
+    "CENX"
+   ]
+  },
+  {
+   "id": "cloud/46990435020-1/ACT-score-owner-traces-ab",
+   "at": "2026-12-02T23:05:04+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SGP",
+    "BBWI",
+    "NN",
+    "BLX",
+    "SWBI",
+    "ALM",
+    "PURR",
+    "RYAN",
+    "ANGX",
+    "PDFS",
+    "RBA",
+    "BOH",
+    "PMT"
+   ],
+   "reused": [
+    "SGP",
+    "BBWI",
+    "NN",
+    "BLX",
+    "SWBI",
+    "ALM",
+    "PURR",
+    "RYAN",
+    "ANGX",
+    "PDFS",
+    "RBA",
+    "BOH",
+    "PMT"
+   ]
   }
  ]
 }
