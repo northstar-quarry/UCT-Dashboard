@@ -12,6 +12,8 @@ import { withoutExcludedCharts, excludedCharts } from './spatialCheck'
 import { chartsLandedOn } from './chartLanding'
 import { stateFixture } from './__fixtures__/stateBoard'
 import { buildDrawingSource } from './host'
+import { makeBoard } from './__fixtures__/board'
+import { bareSettings } from './testing/panelHarness'
 
 registerBuiltins()
 
@@ -117,5 +119,24 @@ describe('excludedCharts — a ticker a set sets aside is excluded, even with a 
   })
   it.each(['change NVDA to AAPL', 'AAPL instead of NVDA', 'put AAPL in place of NVDA', 'switch NVDA to AAPL and every chart to weekly', 'change all charts to AAPL'])('negative "%s": NVDA is the chart changed (or no exclusion) — not excluded', (t) => {
     expect([...excludedCharts(t, B2, null)]).toEqual([])
+  })
+})
+
+// ── the board at each op, read as the EXECUTOR plans it (review, #3706): a change only the executor's env can read —
+// chartSetup.copyLook reads the other chart through env.peer — makes NVDA a bars chart; the later op on "every chart except the bars
+// ones" must then be dropped. Read with a raw snapshot and no env the copy cannot be read (and, before the fail-closed rule, the later
+// op ran on the pre-run reading). Pure: the gate alone, on a board whose SPY chart is bars.
+describe('the board at each op — through the executor env (copyLook)', () => {
+  const board = () => {
+    const ws = [['NVDA', bareSettings()], ['SPY', { ...bareSettings(), chartType: 'bars' }]].map(([, settings], i) => ({ id: `w${i}`, x: i * 12, y: 0, w: 12, h: 20, type: 'chart', color: 'N', opts: { tf: 'D', settings } }))
+    return makeBoard(ws, { 'N:w0': 'NVDA', 'N:w1': 'SPY' }).host
+  }
+  it.each([['to weekly', { action: 'chart.setTimeframe', args: { timeframe: 'W' } }], ['on a log scale', { action: 'chart.setScale', args: { scale: 'log' } }]])('"make the NVDA chart look like the SPY one, then put every chart except the bars ones %s": the later op on NVDA is dropped', (tail, later) => {
+    const host = board()
+    const text = `make the NVDA chart look like the SPY one, then put every chart except the bars ones ${tail}`
+    const ops = [{ action: 'chartSetup.copyLook', target: 'w0', args: { from: 'w1' } }, { ...later, target: 'w0' }]
+    const g = withoutExcludedCharts(ops, [text], { host, getTargetKind, getCapability })
+    expect(g.ops.map(o => o.action)).toEqual(['chartSetup.copyLook'])
+    expect(g.dropped).toBe(1)
   })
 })

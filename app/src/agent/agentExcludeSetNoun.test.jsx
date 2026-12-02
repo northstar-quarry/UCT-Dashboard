@@ -233,23 +233,23 @@ describe('the board at each op — every attribute an exclusion describes (symbo
 })
 
 // ── the same, through a capability that READS ITS ENV (chartSetup.copyLook reads the other chart through env.peer — the executor's
-// contract): "make the NVDA chart look like the SPY one, then put every chart except the bars ones on a log scale" — after step 1
-// NVDA is a bars chart, so the log never reaches it (read with a raw snapshot and no env, step 1 could not be read at all)
+// contract): "make the NVDA chart look like the SPY one, then switch every chart except the bars ones to weekly" — after step 1
+// NVDA is a bars chart, so weekly never reaches it (read with a raw snapshot and no env, step 1 could not be read at all)
 describe('the board at each op — a change read through the executor env (copyLook via env.peer)', () => {
   for (const mode of MODES) describe(`[ledger ${mode}]`, () => {
     beforeEach(() => { _resetLedger(); _setLedgerTestMode(mode); p = setupPanel() })
     afterEach(() => { vi.restoreAllMocks(); cleanup(); _setLedgerTestMode(null) })
-    it('NVDA (candles) + SPY (bars): "make the NVDA chart look like the SPY one, then put every chart except the bars ones on a log scale" → NVDA never logged', async () => {
+    it('NVDA (candles) + SPY (bars): "make the NVDA chart look like the SPY one, then switch every chart except the bars ones to weekly" → NVDA never weekly', async () => {
       for (const disp of ['apply', 'propose']) {
         cleanup(); _resetLedger(); _setLedgerTestMode(mode); p = setupPanel()
         const widgets = [['NVDA', bareSettings()], ['SPY', { ...bareSettings(), chartType: 'bars' }]].map(([, settings], i) => ({ id: `w${i}`, x: i * 12, y: 0, w: 12, h: 20, type: 'chart', color: 'N', opts: { tf: 'D', settings } }))
         const m = p.mount(widgets, { 'N:w0': 'NVDA', 'N:w1': 'SPY' })
-        const text = 'make the NVDA chart look like the SPY one, then put every chart except the bars ones on a log scale'
-        await say(m, text, { disp, ops: (b) => [{ action: 'chartSetup.copyLook', target: chartRef(b, 'NVDA'), args: { from: chartRef(b, 'SPY') } }, OP.log(b, 'NVDA')] })
+        const text = 'make the NVDA chart look like the SPY one, then switch every chart except the bars ones to weekly'
+        await say(m, text, { disp, ops: (b) => [{ action: 'chartSetup.copyLook', target: chartRef(b, 'NVDA'), args: { from: chartRef(b, 'SPY') } }, { action: 'chart.setTimeframe', target: chartRef(b, 'NVDA'), args: { timeframe: 'W' } }] })
         const why = `[${disp}] ${transcript()}`
-        expect(written.log(m.board, 'w0'), why).toBe(false)
+        expect(tfOf(m.board, 'w0'), why).toBe('D')
         await pressApplies()
-        expect(written.log(m.board, 'w0'), why).toBe(false)
+        expect(tfOf(m.board, 'w0'), why).toBe('D')
       }
     }, 60000)
   })
