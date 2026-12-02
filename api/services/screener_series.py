@@ -664,7 +664,8 @@ def start_worker_job(boot_delay: float = 900.0) -> bool:
             except Exception as exc:  # noqa: BLE001 -- the schedule outlives any surprise
                 _log.warning("[screener-series] pass failed (%s)", type(exc).__name__)
             time.sleep(INTERVAL_S)
-    threading.Thread(target=loop, daemon=True, name="screener-series").start()
+    from api.services import bars_cpu_pin as _cpu_pin   # the job's thread leaves the serving CPU (census)
+    threading.Thread(target=_cpu_pin.bg(loop), daemon=True, name="screener-series").start()
     return True
 
 
