@@ -94,6 +94,7 @@ import styles from '../../../pages/charts/ChartsWorkspace.module.css'
 import { STUDIO_DOCK_W_MAX, STUDIO_DOCK_W_MIN, STUDIO_DOCK_MIN_CHART_W, studioDockWidth } from './studioDock'
 import { resolveShowExtended, sessionToggleWrite } from '../../../utils/viewSession'
 import { noteSessionUse, noteSessionHover } from '../doubleBuffer'
+import { uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
 
 // Letters only, no modifier combos. Period allowed for class-share tickers
 // (BRK.B). Digits are deliberately EXCLUDED — they are timeframe shortcuts,
@@ -741,6 +742,11 @@ function ChartPane({
   const effTfCodes = Array.isArray(tfCodes) ? tfCodes : ((isBreadthLike || isEcon || isPair) ? DWM : null)
   // The /charts integrated header is ONE row at every width (owner 11-14).
   const oneRowMode = !!slots?.identityDragClass && !mini && showTfBar
+  // Header size (owner 12-01): on the board the header is drawn zoomed by the chart's scale text size
+  // (ChartsWorkspace.module.css --uhd-z), so every header fit below is keyed on the width in HEADER units: a bigger
+  // header at the same pane width is a narrower row and re-fits (sheds timeframes / abbreviates) instead of overlapping.
+  const fitWidth = paneWidth == null ? null
+    : slots?.identityDragClass ? Math.round(paneWidth / uctHeaderZoom((canvasCs?.textSize ?? 11) / 11)) : paneWidth
   const visibleTfs = (() => {
     if (Array.isArray(effTfCodes)) return effTfCodes.map(c => [c, tfLabel(c)])
     const fav = Array.isArray(hdr.timeframes) ? hdr.timeframes : []
@@ -874,7 +880,7 @@ function ChartPane({
     () => metaItems.map((i) => `${i.label.length}:${String(i.value ?? '').length}${i.style ? `:${i.style.size || ''}${i.style.box ? 'b' : ''}` : ''}`).join(','),
     [metaItems],
   )
-  useLayoutEffect(() => { setTfCap(99); setInfoForceAbbrev(false) }, [paneWidth, infoSig])
+  useLayoutEffect(() => { setTfCap(99); setInfoForceAbbrev(false) }, [fitWidth, infoSig])
   useLayoutEffect(() => {
     if (oneRowMode || compact || mini || !showTfBar || Array.isArray(effTfCodes)) return
     const el = tfBarRef.current
@@ -889,7 +895,7 @@ function ChartPane({
     } else if (!infoForceAbbrev && metaItems.length) {
       setInfoForceAbbrev(true)
     }
-  }, [tfCap, infoForceAbbrev, paneWidth, infoSig, compact, mini, showTfBar, effTfCodes, metaItems.length])
+  }, [tfCap, infoForceAbbrev, fitWidth, infoSig, compact, mini, showTfBar, effTfCodes, metaItems.length])
 
   // Identity-row collision. Measured EVERY render (no dep array) so it also catches
   // the live %-change growing wide enough to touch the session buttons, not just
@@ -906,7 +912,7 @@ function ChartPane({
   const identityFitRef = useRef(null)
   const identityResetRef = useRef(null)
   useLayoutEffect(() => {
-    const resetKey = `${paneWidth}|${headerLabel}|${sym}`
+    const resetKey = `${fitWidth}|${headerLabel}|${sym}`
     if (identityResetRef.current !== resetKey) {
       identityResetRef.current = resetKey
       if (sessionForceAbbrev || titleForceCollapse) {
@@ -918,7 +924,7 @@ function ChartPane({
     if (mini || oneRowMode) return
     const el = identityRef.current
     if (!el) return
-    const sig = `${paneWidth}|${sessionForceAbbrev ? 1 : 0}${titleForceCollapse ? 1 : 0}|${sym}|${effHeaderLabel}|${rowFitSig(el)}`
+    const sig = `${fitWidth}|${sessionForceAbbrev ? 1 : 0}${titleForceCollapse ? 1 : 0}|${sym}|${effHeaderLabel}|${rowFitSig(el)}`
     if (identityFitRef.current === sig) return
     identityFitRef.current = sig
     if (el.scrollWidth <= el.clientWidth + 1) return
@@ -946,8 +952,8 @@ function ChartPane({
     subscribeVisibility: ladderBoard ? ladderBoard.subscribe : null,
     // (2026-11-29) not before the pane's width is read (the mount's own layout effect, below): a fit at an unknown width was
     // a whole climb of forced layouts thrown away by the measured one
-    on: oneRowMode && paneWidth != null,
-    width: paneWidth,
+    on: oneRowMode && fitWidth != null,
+    width: fitWidth,
     // (2026-11-29, item 2) the SYMBOL and title mode, not the full label: a company name landing later is not new content
     // (its room is reserved, and at the ticker-only levels it is not even shown); a re-fit for it moved the row after paint
     content: ladderContent,
@@ -955,7 +961,7 @@ function ChartPane({
     setLevel: setRowLevel,
     max: ROW_LEVEL_MAX,
     startLevelFor: (w) => ladderFitAt(chartId, w, sym, hdr.titleMode),
-    onSettled: (l, proved) => rememberLadderFit(chartId, paneWidth, l, sym, hdr.titleMode, proved, ladderContent),
+    onSettled: (l, proved) => rememberLadderFit(chartId, fitWidth, l, sym, hdr.titleMode, proved, ladderContent),
     startProvedFor: (w) => ladderFitProvedAt(chartId, w, sym, hdr.titleMode, ladderContent),
     // ⚡ (2026-11-29) a new symbol's fit is read in the next frame, before paint, not inside the commit (useRowLadder)
     deferMeasure: true,
@@ -965,8 +971,8 @@ function ChartPane({
     startOnKeyChange: true,
     // (b) the rested re-fit's futile step down (14 -> 13 clipped -> 14), 2-4 forced layouts ~1.8 s after every press (diag
     // 46329845263): remembered per (chart, content, width bucket), so the same row at the same width never re-tries it
-    onDescentFailed: (l) => rememberFutileRefit(chartId, ladderContent, paneWidth, l),
-    skipRefit: () => futileRefitAt(chartId, ladderContent, paneWidth) === rowLevel,
+    onDescentFailed: (l) => rememberFutileRefit(chartId, ladderContent, fitWidth, l),
+    skipRefit: () => futileRefitAt(chartId, ladderContent, fitWidth) === rowLevel,
     isClipped: () => {
       // ⭐ (2026-11-21, the switch-task trace) the layout read only when the row's text, the timeframe strip's,
       // the width or the level moved since the last read; otherwise the last answer stands (it was taken on this
@@ -975,7 +981,7 @@ function ChartPane({
       const tf = tfBarRef.current
       // (review of #3350, A1) the EXACT width: a fit cached at 466 px must never answer for 465 (a 1 px clip); only the
       // start-level memory is bucketed
-      const sig = ladderClipSig(paneWidth, rowLevel, sym, effHeaderLabel, rowFitSig(row), rowFitSig(tf))
+      const sig = ladderClipSig(fitWidth, rowLevel, sym, effHeaderLabel, rowFitSig(row), rowFitSig(tf))
       const last = ladderFitRef.current
       if (last && last.sig === sig) return last.clipped
       // the same row on this chart before this pane mounted (`_ladderClips`): the answer it read stands

@@ -29,8 +29,9 @@ import UIcon from '../../../components/ui/UIcon'
 import { parseCSV } from '../../optionsFlow/flowCompute'
 import NewsSettingsPanel from './NewsSettingsPanel'
 import {
-  mergeOptionsFlowWidgetSettings, optionsFlowWidgetStyleVars, optionsFlowDefaultsForTheme,
+  mergeOptionsFlowWidgetSettings, optionsFlowWidgetStyleVars, optionsFlowDefaultsForTheme, OPTIONS_FLOW_TEXT_SIZES,
 } from './optionsFlowWidgetSettings'
+import { useUctHeaderScale, headerScaleFor } from '../uctHeaderSlot'
 import styles from './OptionsFlowWidget.module.css'
 import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
@@ -182,6 +183,8 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
     [opts, onOptsChange],
   )
   const rootStyle = useMemo(() => optionsFlowWidgetStyleVars(settings), [settings])
+  // The board header follows the Text size too (owner 12-01).
+  useUctHeaderScale(headerScaleFor(OPTIONS_FLOW_TEXT_SIZES[settings.textSize] || OPTIONS_FLOW_TEXT_SIZES.m, OPTIONS_FLOW_TEXT_SIZES.m))
   const menuVars = useMemo(() => {
     const canvas = settings.bgMode === 'gradient' ? (settings.bgGradient?.top || settings.bg) : settings.bg
     return menuThemeVars(canvas) || {}

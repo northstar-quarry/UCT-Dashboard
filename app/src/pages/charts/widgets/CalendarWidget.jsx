@@ -32,10 +32,10 @@ import NewsSettingsPanel from './NewsSettingsPanel'
 // CalendarWidget.weekIntent.test.jsx traces both intents back to an import from
 // weekAnchor and fails on anything locally declared.
 import { mondayOf, lastSessionDay } from '../../calendar/weekAnchor'
-import { calendarWidgetStyleVars } from './calendarWidgetSettings'
+import { calendarWidgetStyleVars, CALENDAR_TEXT_SIZES } from './calendarWidgetSettings'
 import styles from './CalendarWidget.module.css'
 import { nextSort } from '../../../lib/presentation/dataGrid'
-import { useUctHeaderSlotAlways, useUctControlsSlot } from '../uctHeaderSlot'
+import { useUctHeaderSlotAlways, useUctControlsSlot, useUctHeaderScale, headerScaleFor } from '../uctHeaderSlot'
 import CalendarTimeline from './CalendarTimeline'
 // LOCAL PREVIEW fakes (dev only, only while the local week has no earnings) — remove before shipping.
 import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
@@ -293,6 +293,8 @@ export default function CalendarWidget({ color, opts, onOptsChange, journalDoor 
   )
   const resetSettings = useCallback(() => onOptsChange?.({ ...(opts || {}), settings: null }), [opts, onOptsChange])
   const rootStyle = useMemo(() => calendarWidgetStyleVars(settings), [settings])
+  // The board header follows the Text size too (owner 12-01).
+  useUctHeaderScale(headerScaleFor(CALENDAR_TEXT_SIZES[settings.textSize] || CALENDAR_TEXT_SIZES.m, CALENDAR_TEXT_SIZES.m))
   const menuVars = useMemo(() => {
     const canvas = settings.bgMode === 'gradient' ? (settings.bgGradient?.top || settings.bg) : settings.bg
     return menuThemeVars(canvas) || {}

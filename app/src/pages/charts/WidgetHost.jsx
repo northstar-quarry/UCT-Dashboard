@@ -335,6 +335,8 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
   // just under the header — and its buttons still go top-right, in the controls slot.
   const [subSlotEl, setSubSlotEl] = useState(null)
   const [wideHeader, setWideHeader] = useState(false)
+  // Header size (owner 12-01): the widget's Text size as a scale (useUctHeaderScale). 1 = default.
+  const [headScale, setHeadScale] = useState(1)
   // "Wide" = the widget's row actually FITS beside the icon and controls. While the row is up
   // there and overflows, the header width it would need is remembered, so the header drops
   // to two rows below that width and comes back above it (no flip-flop at the edge).
@@ -472,6 +474,7 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
     rowIsSub: !!(uct && !slotEl && tabbedUct && subSlotEl),
     controls: uct ? ctrlSlotEl : null,
     claim: uct ? setRowKey : null,
+    setScale: setHeadScale,
   }), [uct, wideHeader, slotEl, ctrlSlotEl, tabbedUct, subSlotEl])
   const ownLook = !!active.opts?.ownLook
   const lookCtx = useMemo(() => (ws ? {
@@ -518,7 +521,7 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
             ? ' ' + styles.widgetFrozenLight            /* UNCUSTOMIZED light placement → force light chrome regardless of app theme */
             : (themeFollow && !ctxTheme ? ' ' + styles.widgetThemeFollow : '')  /* loading/sunrise: live fallback */
         }`}
-        style={widgetStyle}
+        style={uct || integrated ? { ...(widgetStyle || {}), '--uhd-s': String(headScale) } : widgetStyle}
       >
         {/* TERM-027: WidgetBody's boundary covers only the body, and the header used
             to render outside it — a header-side throw escaped to the route boundary
