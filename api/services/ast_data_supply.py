@@ -223,6 +223,11 @@ def lane_refusal(ticker: Any, tf: Any = None, *, sweep: bool = False) -> Optiona
     if not r:
         return None
     what = "`sym('%s', close)` is %s" % (t, r.get("words") or "UCT data")
+    # ⭐⭐ (2026-12-01, lane D1) an exchange breadth series whose universe is not verified right now: by name, never stale
+    from api.services.formula_data_reads_uct import unserved_now
+    unserved = unserved_now(t)
+    if unserved:
+        return (UNAVAILABLE, "`sym('%s', close)`: %s" % (t, unserved))
     if not is_server_read(t):
         return (NOT_ON_SERVER, "%s, which the chart computes from UCT's own data; alerts, scans and backtests do not "
                                "read it yet, so this answers nothing rather than a value nobody measured" % what)

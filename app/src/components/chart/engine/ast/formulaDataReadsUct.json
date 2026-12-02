@@ -3856,6 +3856,182 @@
       ]
     },
     {
+      "ticker": "NASDAQ:AD",
+      "family": "mi_breadth",
+      "field": "NASDAQ:AD",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · Advance/Decline Line (NAAD) (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:ADP",
+      "family": "mi_breadth",
+      "field": "NASDAQ:ADP",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · Advance/Decline Percent (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:ADR",
+      "family": "mi_breadth",
+      "field": "NASDAQ:ADR",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · Advance/Decline Ratio (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:HLI",
+      "family": "mi_breadth",
+      "field": "NASDAQ:HLI",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · High-Low Index (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:MCO",
+      "family": "mi_mcclellan",
+      "field": "NASDAQ:MCO",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · McClellan Oscillator (NAMO) (UCT's own McClellan calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:MCS",
+      "family": "mi_mcclellan",
+      "field": "NASDAQ:MCS",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · McClellan Summation Index (NASI) (UCT's own McClellan calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:RHP",
+      "family": "mi_breadth",
+      "field": "NASDAQ:RHP",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · Record High Percent (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:UNCH",
+      "family": "mi_breadth",
+      "field": "NASDAQ:UNCH",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · Unchanged Issues (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:AD",
+      "family": "mi_breadth",
+      "field": "NYSE:AD",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · Advance/Decline Line (NYAD) (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:ADP",
+      "family": "mi_breadth",
+      "field": "NYSE:ADP",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · Advance/Decline Percent (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:ADR",
+      "family": "mi_breadth",
+      "field": "NYSE:ADR",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · Advance/Decline Ratio (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:HLI",
+      "family": "mi_breadth",
+      "field": "NYSE:HLI",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · High-Low Index (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:MCO",
+      "family": "mi_mcclellan",
+      "field": "NYSE:MCO",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · McClellan Oscillator (NYMO) (UCT's own McClellan calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:MCS",
+      "family": "mi_mcclellan",
+      "field": "NYSE:MCS",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · McClellan Summation Index (NYSI) (UCT's own McClellan calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:RHP",
+      "family": "mi_breadth",
+      "field": "NYSE:RHP",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · Record High Percent (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:UNCH",
+      "family": "mi_breadth",
+      "field": "NYSE:UNCH",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · Unchanged Issues (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "SCR:ACCDIS",
       "family": "uct_screener_symbol",
       "field": "accdis",
