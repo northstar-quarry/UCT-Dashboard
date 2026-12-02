@@ -176,7 +176,6 @@ let _page = null
  *  Lock, not waited for: a second window simply does not walk). */
 export function startBarsLayoutMigration() {
   if (_page) return
-  try { if (import.meta.env?.VITE_BARS_LAYOUT_MIGRATE === '0') return } catch { /* no env */ }
   // no test pays for the walk by accident (a page test that boots the packs); the walk's own tests build it directly
   try { if (import.meta.env?.MODE === 'test') return } catch { /* no env */ }
   _page = createLayoutMigration()
