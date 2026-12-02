@@ -253,14 +253,48 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     cancel = () => { taskCancel(); pending().delete(runNow) }
     pending().add(runNow)
   }
+  // ⭐ (2026-12-02, rig A/B: flipped presses 28-33 -> 47-77 ms p50 at 4x) A FLIP THAT PROVED THE LAYER CURRENT CATCHES
+  // IT UP AFTER THE PAINT. The double buffer flips to a layer only when the bars its chart DREW are the store's of now (the
+  // same array, or the same bars in another array: doubleBuffer.flipDecision), and marks that show `vis.showsCurrent`.
+  // A re-render waiting then would re-render the shown chart and set its whole series again with bars it already draws,
+  // inside the key's task: it runs once the frame is painted and input is quiet instead. Nothing older is ever shown:
+  // what the chart draws is what that re-render would draw, and any store change after the flip reaches the shown chart
+  // at once (`cb` above), which drops the deferred one. A layer hidden again before it ran takes it back as a hidden
+  // re-render (pending, like any other: flushCurrentNow and the next show find it); a layer still shown keeps it.
+  let deferred = null
+  const dropDeferred = () => { if (deferred) { const d = deferred; deferred = null; d() } }
+  const deferCatchUp = () => {
+    let live = true
+    let quiet = null
+    const cancel = () => { live = false; if (quiet) quiet() }
+    deferred = cancel
+    afterPaint(() => {
+      if (!live) return
+      quiet = whenInputQuiet(() => {
+        if (!live) return
+        live = false
+        if (deferred === cancel) deferred = null
+        if (vis.state === 'visible') catchUp()
+      }, { sync: true })
+    })
+  }
   const unVis = vis.subscribe(() => {
+    if (vis.state === 'disposed') { dropDeferred(); if (cancel) { cancel(); cancel = null } return }
+    if (vis.state !== 'visible') {
+      // hidden again with its catch-up still deferred: it waits as a hidden re-render
+      if (deferred) { dropDeferred(); cb() }
+      return
+    }
     if (!cancel) return
-    if (vis.state === 'disposed') { cancel(); cancel = null; return }
-    if (vis.state !== 'visible') return
     cancel(); cancel = null
+    if (vis.showsCurrent === true) { deferCatchUp(); return }
     catchUp()
   })
-  return { cb, stop: () => { unVis(); if (cancel) { cancel(); cancel = null } } }
+  const forward = cb
+  return {
+    cb: (...args) => { if (deferred && !boardHiddenNow(vis)) dropDeferred(); forward(...args) },
+    stop: () => { unVis(); dropDeferred(); if (cancel) { cancel(); cancel = null } },
+  }
 }
 
 // ⭐ (2026-11-28, the cloud sweep's 'stale' refusals: MEM50 NXJ 137 ms, ASH 45 ms) the hidden re-renders a CURRENT layer
