@@ -15,7 +15,7 @@
 //   T5 (red first) a group's timeframe alone re-renders only the widgets whose render reads it
 //   T4 an options write made from before the press, landing after it, does not lose the press
 // Review of #3669:
-//   T6 (red first, F6) a press re-renders, after the frame, only the charts whose OWN group's timeframe set changed: a
+//   T6 (red first, F6) a group's timeframe set changing re-renders only the charts of THAT group: a
 //      chart of another colour group renders nothing (the stub reads the set as ChartWidget does, `useGroupTfSet`), and
 //      ChartWidget's source never takes `groupTfSets` / `groupTfs` off the workspace value in its render
 //   T7 (red first, F2) another writer moves the stored timeframe inside the press's frame: the press never writes over it
@@ -58,6 +58,7 @@ vi.mock('./WidgetHost', async () => {
         <span data-testid={`chart-set${t}`}>{(tfSet || []).join(',')}</span>
         <button data-testid={`press-W${t}`} onClick={() => setTf('W')}>W</button>
         <button data-testid={`other-write${t}`} onClick={() => onOptsChange({ ...(widget.opts || {}), dock: 'x' })}>dock</button>
+        <button data-testid={`add-set-60${t}`} onClick={() => registerGroupTf(widget.color, 'another-chart', '60')}>60</button>
         <button data-testid={`other-tf-M${t}`} onClick={() => onOptsChange({ ...(widget.opts || {}), tf: 'M' })}>M</button>
       </>
     )
@@ -207,11 +208,14 @@ describe('a timeframe press on the board', () => {
     mount()
     expect(screen.getByTestId('chart-set').textContent).toBe('D')
     expect(screen.getByTestId('chart-set-w2').textContent).toBe('5')
-    act(() => { screen.getByTestId('press-W').click() })
-    const before = { ...N.chartOf }
+    // colour C gains a timeframe (another chart of that group registers one): the registry republishes EVERY colour's
+    // array, and no layout is written, so the store's readers are all that can render
+    const before = { ...N.chartOf, board: N.board }
+    act(() => { screen.getByTestId('add-set-60').click() })
     act(() => { vi.advanceTimersByTime(300) })
-    expect(screen.getByTestId('chart-set').textContent, 'NON-VACUITY: the pressed chart\'s own set never followed').toBe('W')
-    expect(N.chartOf.w2 - before.w2, 'renders of a chart of ANOTHER colour group for this press').toBe(0)
+    expect(screen.getByTestId('chart-set').textContent, 'NON-VACUITY: the chart of the group whose set changed never followed').toBe('60,D')
+    expect(N.board - before.board, 'SCENE: the board rendered, so a chart render proves nothing').toBe(0)
+    expect(N.chartOf.w2 - before.w2, 'renders of a chart of ANOTHER colour group for this set change').toBe(0)
     // ...and a group timeframe published alone (no set changes) renders no chart
     const mid = { ...N.chartOf }
     act(() => { screen.getByTestId('publish-5').click() })
