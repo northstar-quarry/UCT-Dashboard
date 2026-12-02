@@ -48,6 +48,7 @@ import { groupChartEntry, noteGroupChartWhileShown } from '../../../components/c
 import { createDateBoxNav } from './dateBoxNav'
 import { useDateWindowWarm } from '../../../components/chart/useDateWindowWarm'
 import { createDateWarm } from '../../../components/chart/dateWarm'
+import { restWarm } from './dateRest'
 import { scanNeighborsFor } from '../../../components/chart/neighborFrames'
 import { useDoubleBuffer, doubleBufferEligible, anchorOfKey } from '../../../components/chart/useDoubleBuffer'
 import { layerCount, dateLayerOn } from '../../../components/chart/doubleBuffer'
@@ -312,6 +313,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // intraday timeframe the colour group shows (chart/dateWarm.js; a newer text aborts the older)
   const [dateWarm] = useState(() => createDateWarm())
   useEffect(() => () => dateWarm.cancel(), [dateWarm])
+  // ⭐ (2026-12-02, never-seen paths row 7) a calendar day or year RESTED ON in the date popover: primed like a typed
+  // date, from the EDGE ONLY (dateRest.js: no pane timeframe is named, so nothing is read through the store)
+  const onDateRest = useCallback((ms) => {
+    restWarm(dateWarm, dateWarmCtx.current, ms, { neighbors: scanNeighborsFor, showExtended: !!paneExtRef.current })
+  }, [dateWarm])
   const dateWarmCtx = useRef(null)
   dateWarmCtx.current = { sym, tf, tfs: groupTfSet }
   // ⭐ (2026-12-02, the date layer; measurement key `uct.dateLayer`) the date being typed, as the anchor Go WOULD set
@@ -1317,7 +1323,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // Time Navigator — seated right after the timeframe buttons, before the
             // MARKET CAP / NEXT EARNINGS / UCT RATING info fields.
             tfBarAfterTf: <ChartDateNav paneRef={layerIdx != null ? layerPaneRefs[layerIdx] : paneRef} themeVars={menuVars}
-              nav={dateNav} anchored={!!anchorKey} onLatest={clearViewDate} onDraft={onDateDraft} />,
+              nav={dateNav} anchored={!!anchorKey} onLatest={clearViewDate} onDraft={onDateDraft} onRest={onDateRest} />,
             tfBarRight: (
               <>
                 {/* TERM-055 split-adjustment label + "As traded" toggle: removed from the chart
