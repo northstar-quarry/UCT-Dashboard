@@ -82,6 +82,9 @@ import { memberViewDate } from '../viewDate'
 import { viewWindowOfMemberDate } from '../viewWindow'
 import { BARSTORE } from '../barStoreSwitch'
 import { publishTypedNext, typedNextFor } from '../neighborFrames'
+import { createTypedLocal, publishTypedLocal } from '../typedLocal'
+import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints } from '../../../data/barStore/prefetch'
+import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
 const TYPED_INTENT_SAME_MS = 10_000
@@ -1314,6 +1317,8 @@ function ChartPane({
   // The header's search (a ticker typed and entered, or one of its results picked): the same handler, with the
   // switch-speed instrument told the switch was TYPED (lib/switchSpeed.js: a picked result is a pointer event, and
   // the event alone would file it under `click`). Set, switch, cleared: one task.
+  // (review of #3723, B; one mechanism since #3719) a search closing BECAUSE a ticker was chosen keeps the typed next
+  // symbol: the SEARCH says so on its close (`selected`, to handleTypedCandidates and handleTypedLocal alike).
   const handleSearchedSymbol = useCallback((s) => {
     try { noteOpened(s) } catch { /* the member's history is a ranking aid only */ }
     hintSwitchTrigger(TRIGGER_TYPED)
@@ -1391,11 +1396,61 @@ function ChartPane({
     const dateTf = effectiveTf === 'D' || effectiveTf === 'W' || effectiveTf === 'M'
     Promise.resolve(dateTf ? storeDeepJoined(S, effectiveTf, { showExtended: extOnRef.current }) : storeLakeJoined(S, effectiveTf)).then(tell).catch(() => {})
   }, [effectiveTf, coversTyped])
+  // ⭐ (2026-12-02, zero-network item 1) THE DEVICE LANE OF THE TYPED TEXT (../typedLocal): on every text change, with no
+  // pause, the top three completions are read from the device store (no network), and the top one is named this chart's
+  // typed next symbol as soon as its device copy paints and covers the view: its hidden pane starts a keystroke before
+  // the candidate pool's 70 ms pause and its fetches would have named it. Only where the device store is on; never at a
+  // member date on an intraday chart (that view reads a window key the device does not hold).
+  const typedLocalRef = useRef(null)
+  if (!typedLocalRef.current) {
+    typedLocalRef.current = createTypedLocal({
+      deviceWarm: storeDeviceWarm, devicePaints: storeDevicePaints,
+      // the second and third names: the device client's BACKGROUND lane. Through prefetch.deviceWarm, which hydrates a
+      // key the registry does not hold BEFORE the device read makes its entry (review of #3723, A: going to
+      // persist.refreshDevice directly made an empty entry that hid a deep memory copy from Enter's decision)
+      deviceWarmBackground: (s, tf, o) => storeDeviceWarm(s, tf, { ...o, background: true }),
+      // one name, never one that is already the typed next symbol (the pool lane names the pair: typedLocal.js)
+      publish: (c, typed) => publishTypedLocal(c, typed, { publish: publishTypedNext, topOf: typedNextFor }),
+    })
+  }
+  // ⛔ THE NEWEST TYPED TEXT'S TOP NAME, WHICHEVER LANE TOLD IT (review of #3723, F3): the device lane and the settled-text
+  // lane both stamp it, and both drop a publish whose name is not the newest. Without it an OLDER settled-text warm
+  // resolving after the device lane named the newer text published the older name again (a wasted urgent draw).
+  const typedTextRef = useRef(null)   // { top, at }
+  const handleTypedLocal = useCallback((list, opts) => {
+    // the search closed or unmounted: nothing pending names anything, and this lane's name is withdrawn (F1)...
+    // ⛔ ...UNLESS IT CLOSED ON A CHOICE (review of #3723, B; `selected`, told by the search): the name stays for the
+    // switch that is under way.
+    if (list == null) {
+      typedLocalRef.current.end(opts?.selected ? {} : { withdraw: true, standing: typedNextFor })
+      return
+    }
+    let dated = null
+    try { dated = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { dated = null }
+    if (dated) return
+    const center = symRef.current
+    const tf = effectiveTf
+    const ext = extOnRef.current
+    const topU = String((Array.isArray(list) ? list : []).find((x) => x && String(x).toUpperCase() !== String(center || '').toUpperCase()) || '').toUpperCase()
+    if (topU) typedTextRef.current = { top: topU, at: Date.now() }
+    typedLocalRef.current.report(list, {
+      center, tf, showExtended: ext,
+      covers: (s) => {
+        const need = viewNeed(paintMemberRef.current, tf)
+        return (storeHeldRows(s, tf, { showExtended: ext, upTo: need }) || 0) >= need
+      },
+      // the same chart symbol, and this is still the newest typed text's top name on either lane
+      live: (top) => symRef.current === center && typedTextRef.current?.top === String(top).toUpperCase(),
+    })
+  }, [effectiveTf])
+  useEffect(() => { typedLocalRef.current?.end() }, [chartSym, effectiveTf])
+  useEffect(() => () => { typedLocalRef.current?.end({ withdraw: true, standing: typedNextFor }) }, [])
   const handleTypedIntent = useCallback((s) => {
     // (2026-11-28, plan 1.4) the same text told twice (the candidate pool's top one, then the search's own exact or unique
     // match) is ONE intent: the second call would replace the first's pending hidden-pane decision with a slower one
     const cur = typedNextRef.current
     const typedU = String(s || '').toUpperCase()
+    if (typedU) typedTextRef.current = { top: typedU, at: Date.now() }
     // (review of #2979) ...on the same timeframe: a re-type after a timeframe change is a new key, warmed again
     if (cur && cur.s === typedU && cur.tf === effectiveTf && cur.center === symRef.current && Date.now() - cur.at < TYPED_INTENT_SAME_MS) return
     // (review of #2934, B1) the typed key and its linked keys ask the rows this chart's view will draw (D/W/M: a cover page)
@@ -1411,7 +1466,8 @@ function ChartPane({
     const center = symRef.current
     const mine = { s: typedU, tf: effectiveTf, center, at: Date.now() }
     typedNextRef.current = mine
-    const live = () => typedNextRef.current === mine && symRef.current === center   // no newer text; same chart symbol
+    // no newer text (on this lane or the device lane: typedTextRef); same chart symbol
+    const live = () => typedNextRef.current === mine && symRef.current === center && typedTextRef.current?.top === typedU
     // (item 3) the hidden pane is told only on rows that cover the view's need (dated at a member date)
     const covers = () => {
       try {
@@ -1747,6 +1803,7 @@ function ChartPane({
           onSymbolChange={onSymbolChange ? handleSearchedSymbol : null}
           onTypedIntent={onSymbolChange ? handleTypedIntent : null}
           onTypedCandidates={onSymbolChange && BARSTORE ? handleTypedCandidates : null}
+          onTypedLocal={onSymbolChange && BARSTORE && deviceStoreEnabled() ? handleTypedLocal : null}
           economic={allowEconomic}
           showChange={!rowHideChange && !exhibit && !_themeViewLabel && hdr.showChange && !isDelisted && !isBreadthLike && !isEcon && !(themeIdx.isIndex && !idxGain)}
           dayGain={themeIdx.isIndex ? idxGain : null}

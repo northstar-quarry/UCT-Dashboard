@@ -282,6 +282,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   // to layer i's chart as a prop (ChartWidget `layerRenderNonce`): a new value renders the pane and its chart with the
   // row the layer is COMMITTED to, and that commit puts every ref written while rendering back on that row.
   const [nonces, setNonces] = useState(() => IDX.map(() => 0))
+  // (review of #3719, L2) moved by an URGENT re-target: the heal below looks again (see there)
+  const [healKick, setHealKick] = useState(0)
   const [retPending, startRet] = useTransition()   // the re-target transition: pending until it committed or was dropped
   const pendingRef = useRef(null)           // the press's decision, applied in its commit (F8: no side effect in render)
   const mirrorRef = useRef({ timer: 0, idle: 0 })
@@ -934,7 +936,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // ⭐ (lane C, typed Enter: 'shadow-other-row' was most refusals with the data already in memory) a TYPED next symbol
       // retargets URGENTLY: not a transition the next keystroke's render abandons, not after another frame. The same
       // candidate published again holds already (no restart); only a new candidate moves the layer.
-      if (urgent) set()
+      // ⛔ (review of #3719, L2) the urgent write is no transition, and its updater may move NOTHING (the state it lands on
+      // already differs): then neither `buf` nor `retPending` changes, and the hold issued above would wait for the next
+      // press to be healed. The kick makes the heal effect look again in this same render batch.
+      if (urgent) { set(); setHealKick((k) => k + 1) }
       else startRet(set)
       // ⛔ (2026-12-02) ONE AT A TIME NEVER MEANS NONE: the next target is issued by this layer's report, and a chart that
       // never reports (no bars, a slow first page) would keep the others empty. After RETARGET_NEXT_MS it is issued anyway.
@@ -1035,7 +1040,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       }, { sync: true })
     })
     return () => { painted(); if (quiet) quiet() }
-  }, [retPending, buf, eligible])   // eslint-disable-line react-hooks/exhaustive-deps -- IDX is fixed for the widget's life
+  }, [retPending, buf, eligible, healKick])   // eslint-disable-line react-hooks/exhaustive-deps -- IDX is fixed for the widget's life
   const prevNoncesRef = useRef(nonces)
   useLayoutEffect(() => {
     const was = prevNoncesRef.current

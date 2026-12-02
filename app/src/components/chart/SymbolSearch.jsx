@@ -9,6 +9,7 @@ import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
 import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
 import { localSuggestionRows, hasLocalRows, mergeServerRows, typedFirst } from './localSuggestions'
+import { useTypedLocalReport } from './typedLocal'
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
 export { POPULAR_RESULTS }
 
@@ -90,7 +91,7 @@ function splitSymLabel(label, customColor = false, reserveName = false) {
   return <><span data-sym-ticker="" {...c}>{m[1]}</span> <span data-sym-name="" {...c} {...r}>{m[2]}</span></>
 }
 
-const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null }, ref) {
+const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null, onTypedLocal = null }, ref) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(POPULAR_RESULTS)
@@ -153,6 +154,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   const reshow = () => {
     if (!closingRef.current) return
     closingRef.current = false
+    // (review of #3719, L1) the close a choice started is called off: the search stays open, and its next close is its own
+    typedSelectedRef.current = false
     setMountKey(k => k + 1)
     lastIntentRef.current = null
   }
@@ -412,8 +415,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     if (open) { typedOpenRef.current = true; typedSelectedRef.current = false; return }
     if (!typedOpenRef.current) return
     typedOpenRef.current = false
+    // (read, not cleared: the device lane's close report below reads the same flag; a search that OPENS clears it)
     const selected = typedSelectedRef.current
-    typedSelectedRef.current = false
     if (!lastCandidatesRef.current && !lastIntentRef.current) return   // nothing was told this session: nothing to withdraw
     try { if (selected) onTypedCandidates?.(null, { selected: true }); else onTypedCandidates?.(null) } catch { /* a close never breaks search */ }
   }, [open, onTypedCandidates])
@@ -431,6 +434,10 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // (2026-11-28) and the common shares beyond the cap universe (a small cap is known at its last key too)
   useEffect(() => { if (open && onTypedIntent) { ensureTickerUniverse(); ensureCommonShares() } }, [open, onTypedIntent])
 
+  // (2026-12-02, zero-network item 1) ...and, with no pause, the completions the host reads from the DEVICE store alone
+  // (no network: the pause and the cap of two above are budgets for fetches). All of it lives in ./typedLocal.
+  useTypedLocalReport({ open, query, chip, sym, breadthAll, onTypedLocal, openRef, selectedRef: typedSelectedRef })
+
   // Auto-scroll active item into view during keyboard navigation
   useEffect(() => {
     const el = listRef.current?.children?.[activeIdx]
@@ -444,6 +451,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const token = {}
     closingRef.current = token
     openRef.current = false
+    typedSelectedRef.current = false   // (review of #3719, L1) an earlier close's choice never marks this one
     abortRef.current?.abort()
     clearTimeout(intentTimerRef.current)
     const d = dialogRef.current
