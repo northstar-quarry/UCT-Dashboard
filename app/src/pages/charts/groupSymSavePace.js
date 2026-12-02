@@ -23,3 +23,33 @@ export const GROUP_SAVE_MS = 400
 export const GROUP_SCAN_GAP_MS = 1500
 /** A scan is saved once, this long after its last change. */
 export const GROUP_SCAN_SAVE_MS = 1500
+
+// ─── NEVER INSIDE A PRESS ────────────────────────────────────────────────────
+// ⛔ (2026-12-02, key-task census of the owner board: the linked-ticker save's timer started a 227 ms task inside a
+// press, the layout save's a 57 ms one) A SAVE OF THE BOARD TO THE ACCOUNT WAITS FOR THE MEMBER'S HANDS. The timer's
+// own work is small; what follows it is not: the write is an optimistic update of the preferences cache, and every
+// reader of the preferences on the page renders again. A save whose time comes within SAVE_INPUT_QUIET_MS of a key, a
+// pointer press, the wheel or a typed character waits until that long has passed since the last one,
+// SAVE_INPUT_HOLD_MAX_MS at most. Every flush (leaving the board, the page going away, a layout switch) still clears
+// the timer in `ref` and writes at once: the timer in `ref` is always the one that is armed.
+
+/** A board save never starts within this long after an input. */
+export const SAVE_INPUT_QUIET_MS = 300
+/** ...and is never held longer than this past its own time by inputs. */
+export const SAVE_INPUT_HOLD_MAX_MS = 3000
+
+/**
+ * Arm `fn` in `ref.current` (a timer id, as setTimeout's): `ms` from now, then once input has been quiet.
+ * `lastInput`: () => ms of the page's last input (Date.now clock; -Infinity: none).
+ */
+export function armQuietSave(ref, fn, ms, lastInput, { now = Date.now, setT = setTimeout } = {}) {
+  const due = now() + ms
+  const fire = () => {
+    let last = -Infinity
+    try { last = lastInput() } catch { last = -Infinity }
+    const left = last + SAVE_INPUT_QUIET_MS - now()
+    if (left > 0 && now() - due < SAVE_INPUT_HOLD_MAX_MS) { ref.current = setT(fire, Math.min(left, SAVE_INPUT_QUIET_MS)); return }
+    fn()
+  }
+  ref.current = setT(fire, ms)
+}

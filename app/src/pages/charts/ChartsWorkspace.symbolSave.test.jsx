@@ -54,7 +54,7 @@ vi.mock('../../hooks/useChartLayouts', () => ({
 
 import ChartsWorkspace from './ChartsWorkspace'
 import { publishPrefsUser, __resetPrefsSessionForTests } from '../../lib/prefsSession'
-import { GROUP_SAVE_MS, GROUP_SCAN_GAP_MS, GROUP_SCAN_SAVE_MS } from './groupSymSavePace'
+import { GROUP_SAVE_MS, GROUP_SCAN_GAP_MS, GROUP_SCAN_SAVE_MS, SAVE_INPUT_QUIET_MS, SAVE_INPUT_HOLD_MAX_MS, armQuietSave } from './groupSymSavePace'
 
 const BOARD = JSON.stringify({ widgets: [{ id: 'a1', type: 'scanner', color: 'C', x: 0, y: 0, w: 24, h: 20, opts: {} }], cols: 24, version: 1 })
 const saved = () => setPref.mock.calls.filter(([k]) => k === 'charts_workspace_groups').map(([, v]) => JSON.parse(v).C)
@@ -182,5 +182,90 @@ describe('saving the linked ticker', () => {
     } finally {
       add.mockRestore(); remove.mockRestore()
     }
+  })
+})
+
+// ⛔ (2026-12-02, key-task census: the save's timer started a 227 ms task inside a press) a save never starts within
+// SAVE_INPUT_QUIET_MS of an input (groupSymSavePace.js armQuietSave). The whole clock is faked here (the press clock
+// reads Date.now).
+describe('a board save never starts inside a press', () => {
+  const press = (type = 'keydown') => act(() => { window.dispatchEvent(new Event(type)) })
+  // (each test an hour after the last: the press clock is the page's, and a press of an earlier test must be old)
+  let hour = 0
+  beforeEach(() => { vi.useRealTimers(); vi.useFakeTimers(); vi.setSystemTime(Date.UTC(2026, 11, 2, 15, 0) + (++hour) * 3_600_000) })
+
+  test('Q1 (red first) a key 100 ms before the save is due: the save waits until the key is SAVE_INPUT_QUIET_MS old', () => {
+    renderWS()
+    pick('AAA')
+    pass(GROUP_SAVE_MS - 100)
+    press()
+    pass(100)
+    expect(saved(), 'saved 100 ms after a key').toEqual([])
+    pass(SAVE_INPUT_QUIET_MS - 100 - 1)
+    expect(saved()).toEqual([])
+    pass(1)
+    expect(saved()).toEqual(['AAA'])
+  })
+
+  test('Q2 (red first) the wheel and a typed character count as a key does', () => {
+    for (const type of ['wheel', 'input', 'pointerdown']) {
+      setPref.mockReset()
+      const { unmount } = renderWS()
+      pass(5000)
+      pick('BBB')
+      pass(GROUP_SAVE_MS - 50)
+      press(type)
+      pass(50)
+      expect(saved(), type).toEqual([])
+      pass(SAVE_INPUT_QUIET_MS)
+      expect(saved(), type).toEqual(['BBB'])
+      unmount()
+      setPref.mockReset()
+    }
+  })
+
+  test('Q3 CONTROL: no input near it: saved GROUP_SAVE_MS after the pick, to the millisecond', () => {
+    renderWS()
+    press()
+    pass(SAVE_INPUT_QUIET_MS)
+    pick('AAA')
+    pass(GROUP_SAVE_MS - 1)
+    expect(saved()).toEqual([])
+    pass(1)
+    expect(saved()).toEqual(['AAA'])
+  })
+
+  test('Q4 (red first) leaving the page while the save is held by inputs saves it at once, once', () => {
+    renderWS()
+    pick('AAA')
+    pass(GROUP_SAVE_MS - 10)
+    press()
+    pass(50)                                     // past its time, held
+    expect(saved()).toEqual([])
+    act(() => { window.dispatchEvent(new Event('pagehide')) })
+    expect(saved()).toEqual(['AAA'])
+    pass(10_000)
+    expect(saved()).toEqual(['AAA'])
+  })
+
+  test('Q5 the helper: held while inputs keep coming, SAVE_INPUT_HOLD_MAX_MS at most; the armed timer is always in the ref', () => {
+    const ref = { current: null }
+    let last = -Infinity
+    const fn = vi.fn()
+    armQuietSave(ref, fn, 400, () => last)
+    const first = ref.current
+    for (let t = 0; t < 400 + SAVE_INPUT_HOLD_MAX_MS - 200; t += 100) { vi.advanceTimersByTime(100); last = Date.now() }
+    expect(fn, 'NON-VACUITY: still held').not.toHaveBeenCalled()
+    expect(ref.current, 'a re-armed timer the flush paths cannot clear').not.toBe(first)
+    for (let t = 0; t < 600; t += 100) { vi.advanceTimersByTime(100); last = Date.now() }
+    expect(fn, 'held for as long as the member presses').toHaveBeenCalledTimes(1)
+    // ...and clearing the ref's timer cancels a held save
+    const fn2 = vi.fn()
+    armQuietSave(ref, fn2, 400, () => Date.now() - 10)   // a press 10 ms before whenever it looks
+    vi.advanceTimersByTime(450)
+    expect(fn2, 'NON-VACUITY: held').not.toHaveBeenCalled()
+    clearTimeout(ref.current)
+    vi.advanceTimersByTime(10_000)
+    expect(fn2).not.toHaveBeenCalled()
   })
 })

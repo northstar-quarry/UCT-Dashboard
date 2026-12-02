@@ -24,7 +24,8 @@ import UIcon from '../../components/ui/UIcon'
 import useIndicatorDoors from '../../components/indicatorKit/useIndicatorDoors'
 import { WorkspaceContext } from './WorkspaceContext'
 import { flushSync } from 'react-dom'
-import { GROUP_SAVE_MS, GROUP_SCAN_GAP_MS, GROUP_SCAN_SAVE_MS } from './groupSymSavePace'
+import { GROUP_SAVE_MS, GROUP_SCAN_GAP_MS, GROUP_SCAN_SAVE_MS, armQuietSave } from './groupSymSavePace'
+import { lastPress, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 // UCT Agent (admin-dark): lazy, so nothing of the Agent reaches the board's chunk
 // for anyone who never opens it. The host only READS the chart registry below.
 import useSWR, { SWRConfig, unstable_serialize, useSWRConfig } from 'swr'
@@ -951,6 +952,8 @@ const SLOT_REVALIDATE_AFTER_MS = 2000
 // state, so when nothing it writes is read by a widget's render (the keys below are the board's identity: the workspace
 // and the dock read them) and every other key it writes is unchanged, its preference and document writes wait for the
 // show's first paint (flushed earlier by the next switch, a hidden page or a page leaving: never lost, never reordered)
+/** The page's last key, pointer press, wheel turn or typed character (lib/pressClock). */
+const lastBoardInput = () => Math.max(lastPress(PRESS), lastPress(PRESS_OR_TYPE))
 export const BOARD_IDENTITY_PREF_KEYS = new Set(['charts_workspace_layout', 'charts_active_template', 'charts_workspace_groups'])
 /** May a kept show's preference steps wait for its first paint? Only the board's identity keys may differ from `prefs`. */
 export function keptShowMayDeferPrefs(steps, prefs) {
@@ -1577,11 +1580,12 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       if (groupsSaveTimerRef.current) clearTimeout(groupsSaveTimerRef.current)
       const pending = { next, op: beginPrefsOp() }
       groupsPendingRef.current = pending
-      groupsSaveTimerRef.current = setTimeout(() => {
+      // (never inside a press: groupSymSavePace.js armQuietSave)
+      armQuietSave(groupsSaveTimerRef, () => {
         groupsSaveTimerRef.current = null
         groupsPendingRef.current = null
         writeGroups(pending)
-      }, wait)
+      }, wait, lastBoardInput)
       return next
     })
   }, [writeGroups, setGroupSymsState, groupSymsStore])
@@ -1994,9 +1998,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
     const op = beginPrefsOp()
     saveOpRef.current = op
-    saveTimerRef.current = setTimeout(() => {
+    // (never inside a press: groupSymSavePace.js armQuietSave)
+    armQuietSave(saveTimerRef, () => {
       autosaveLayout(nextLayout, op)
-    }, 500)
+    }, 500, lastBoardInput)
   }, [autosaveLayout])
 
   // ⭐ (2026-12-02) THE TIMEFRAME PRESSES WHOSE LAYOUT WRITE IS STILL TO COME (tfPressQueue.js). After the paint the
