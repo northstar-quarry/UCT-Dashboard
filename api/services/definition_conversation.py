@@ -2814,8 +2814,6 @@ _CLAIM_OFFER = re.compile(
     re.I)
 #: the words just before the match that deny it: "not only the first", "not just the first bar", "rather than only"
 _CLAIM_DENIED = re.compile(r"(?:\bnot|\bnever|n't|\brather\s+than|\binstead\s+of|\bnor)\s+(?:\w+\s+)?$", re.I)
-#: a mark's own nouns: a clause that says "the arrow" is about the output drawn as one
-_MARK_NOUNS = re.compile(r"\b(?:arrows?|markers?|dots?|triangles?|circles?|diamonds?|squares?|flags?|crosses|shapes?)\b", re.I)
 
 
 def first_claim_clauses(text: str) -> List[str]:
@@ -2838,17 +2836,15 @@ def _marked_outputs(envelope: Mapping[str, Any]) -> set:
 def _claim_about(clause: str, output: Any, conditions: Mapping[Any, Any], labels: Mapping[Any, str],
                  marked: set) -> List[Any]:
     """The condition outputs a claim is about: the one its assumption names; else the ones its clause names (by label
-    or key, or "the arrow" for the one output drawn as a mark); else the build's only condition, or its only marked
-    condition. [] when it cannot be told which: an unbound claim is not held to every output."""
+    or key); else the build's only condition, or its only marked condition ("the arrow marks ..." is held to the one
+    output drawn as a mark by this rule alone). [] when it cannot be told which: an unbound claim is not held to every
+    output."""
     if output is not None:
         return [output] if output in conditions else []
     low = clause.lower()
     named = [k for k in conditions
              if any(len(w) >= 3 and re.search(r"(?<![\w])" + re.escape(w.lower()) + r"(?![\w])", low)
                     for w in (labels.get(k), k) if isinstance(w, str))]
-    if not named and _MARK_NOUNS.search(clause):
-        named = [k for k in conditions if k in marked]
-        named = named if len(named) == 1 else []
     if named:
         return named
     if len(conditions) == 1:

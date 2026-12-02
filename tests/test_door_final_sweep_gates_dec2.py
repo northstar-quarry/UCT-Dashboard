@@ -220,8 +220,8 @@ def test_CONTROL_different_trees_a_hidden_twin_and_a_plain_read_pass():
 
 def test_THE_FINDING_a_reply_asking_whether_to_build_something_else_instead_is_refused():
     built = patch(create([{"key": "vwap1", "label": "AVWAP", "tree": VWAP_FROM_LAST}]),
-                  reply="I can only anchor to the most recent pivot, so all three lines would be the same VWAP. Would "
-                        "you like just the single anchored VWAP? Say the word and I'll build that one line only.")
+                  reply="I can only anchor to the most recent pivot. Would you like just the single anchored VWAP? "
+                        "Say the word and I'll build that one line only.")
     got = refused_by(dc.check_reply_disowns, built)
     assert got is not None and got.gate == "envelope:reply-disowns"
     said = patch(create([{"key": "v", "label": "AVWAP", "tree": VWAP_FROM_LAST}]),
@@ -262,6 +262,17 @@ def test_THE_FINDING_a_ratio_less_one_divided_by_100_around_100_is_refused():
 ])
 def test_CONTROL_a_line_that_moves_around_100_passes(tree):
     assert refused_by(dc.check_flat_around_level, patch(create([{"key": "m", "tree": tree}], placement="pane"))) is None
+
+
+def test_AT_THE_DOOR_the_three_shape_gates_run_with_the_others():
+    chart = {"sym": "AAPL", "tf": "D"}
+    twice = patch(create([{"key": f"v{k}", "label": f"AVWAP {k}", "tree": VWAP_FROM_LAST} for k in (1, 2)]))
+    assert refused_by(dc.check_formula_shapes, twice, "avwaps", chart).gate == "envelope:same-line-twice"
+    disowns = patch(create([{"key": "v", "tree": VWAP_FROM_LAST}]), reply="Would you like just the single VWAP instead?")
+    assert refused_by(dc.check_formula_shapes, disowns, "avwaps", chart).gate == "envelope:reply-disowns"
+    flat = op("+", N(100), op("/", op("-", op("/", RS, back(10, RS)), N(1)), N(100)))
+    flat_built = patch(create([{"key": "m", "tree": flat}], placement="pane"))
+    assert refused_by(dc.check_formula_shapes, flat_built, "rrg", chart).gate == "envelope:flat-around-level"
 
 
 def test_the_flat_line_shape_is_the_models_not_a_library_entrys():
