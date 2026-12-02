@@ -22,6 +22,8 @@
 //      send a second request whose answer nobody takes
 //   R5 a display asks while the hidden layer's request waits and its own tail is still out: raised at the ask, so the
 //      job that later takes that request finds it already on its way
+//   G1 / G3 / G4 / G5 (red first; review of #3665): a grid joiner never ends a yield; a failed taken request is asked
+//      again at the raised rank; a hand-off outlives the hidden layer's job; a prime every caller gave up is no prime
 //   C1 CONTROL: no press: the hidden layer's ask stays at the background rank (it never competes with the charts on screen)
 //   C2 CONTROL: a caller at the SAME or a worse rank raises nothing
 //   R6 (red first) the yield's own caller gives up after a display joined: the display keeps the request
@@ -50,8 +52,9 @@ const bar = (t, c = 100) => ({ t, o: c, h: c + 1, l: c - 1, c, v: 10 })
 const HELD = new Set(['background', 'grid'])   // the ranks the lane holds (the pack is ingesting)
 
 /** `listing`: the months the symbol has traded (every row it has). `tailGate`: holds the key's tail answers. */
-function world({ listing = 125, tailGate = null } = {}) {
+function world({ listing = 125, tailGate = null, held = HELD, promoteReleases = true, failFirstHistory = false } = {}) {
   const calls = []
+  let failed = false
   const waiting = new Map()   // url -> the lane's waiting requests of it
   const answer = (url) => {
     if (url.startsWith('/api/bars-history/')) {
@@ -64,17 +67,19 @@ function world({ listing = 125, tailGate = null } = {}) {
     calls.push({ url, priority })
     if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
     if (url.startsWith('/api/bars/') && tailGate) await tailGate
-    if (HELD.has(priority)) {
-      await new Promise((resolve) => {
+    if (held.has(priority)) {
+      await new Promise((resolve, reject) => {
         const list = waiting.get(url) || []
         list.push(resolve)
         waiting.set(url, list)
+        signal?.addEventListener?.('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true })
       })
     }
+    if (failFirstHistory && !failed && url.startsWith('/api/bars-history/')) { failed = true; throw Object.assign(new Error('500'), { status: 500 }) }
     return answer(url)
   })
   const promote = vi.fn((url, priority) => {
-    if (HELD.has(priority)) return 0
+    if (held.has(priority) || !promoteReleases) return 0
     const list = waiting.get(url) || []
     waiting.delete(url)
     for (const go of list) go()
@@ -95,21 +100,19 @@ function chartAsks(w, { hidden }) {
 }
 
 describe('a history request is raised to the best rank waiting on it', () => {
-  it('R1 a hidden layer asked first and its request waits in the lane: the press raises it and the join settles', async () => {
+  it('R1 a hidden layer asked first and its request waits in the lane: the history job of the press takes it RAISED', async () => {
     const w = world()
     // the hidden layer's ask, before anything subscribes the key: the prime waits in the lane at `background`
     w.net.deepPrime(w.key, { priority: 'background', want: false })
     await tick()
     expect(w.hist().map((c) => c.priority)).toEqual(['background'])
     expect(w.waiting.size, 'the fake lane is not holding the background request').toBe(1)
-    // the press: the shown chart subscribes and asks at `visible`
+    // the press: the shown chart subscribes and reads its tail (it has not asked the history itself yet); the tail
+    // lands and the key's history job takes the waiting request
     w.net.start(w.key, { depth: 600, priority: 'visible' })
+    w.net.fetchOnce(w.key, { priority: 'visible', depth: fullBarsFor('M') || 0, cover: 600 })
     await tick()
-    expect(w.registry.peek(w.key).bars.length + 1, 'the tail did not land').toBe(125)
-    expect(w.net.deepPending(w.key)).toBe(true)
-    chartAsks(w, { hidden: false })
-    await tick()
-    expect(w.promote, 'the visible ask joined the background request without raising it').toHaveBeenCalledWith(w.hist()[0].url, 'visible')
+    expect(w.promote, 'the job took a background request and left it at that rank').toHaveBeenCalledWith(w.hist()[0].url, 'urgent')
     expect(w.net.deepPending(w.key), 'the press still waits for "nothing more is coming"').toBe(false)
     expect(w.net.historyComplete(w.key)).toBe(true)
     expect(w.hist().length, 'the history was asked twice').toBe(1)
@@ -185,6 +188,71 @@ describe('a history request is raised to the best rank waiting on it', () => {
     await tick()
     expect(w.net.deepPending(w.key)).toBe(false)
     expect(w.hist().length).toBe(1)
+  })
+
+  it('G1 (review of #3665) a GRID list joins a yielding background read: it goes on yielding, and leaves at the grid rank', async () => {
+    let openTail = null
+    const w = world({ tailGate: new Promise((resolve) => { openTail = resolve }), held: new Set() })
+    const other = keyOf({ sym: 'OTHR', tf: 'D' })
+    w.net.start(other, { depth: 600, priority: 'visible' })
+    await tick()
+    w.registry.dispatch(w.key, { key: w.key, gen: w.registry.getSnapshot(w.key).gen, type: 'rest-full', payload: { ticker: 'YNG', tf: 'M', bars: months(125, '2026-11-01').map((t) => bar(t)) } })
+    w.net.deepPrime(w.key, { priority: 'background', want: false })
+    await tick()
+    w.net.deepPrime(w.key, { priority: 'grid', want: false })
+    await tick(LIST_DEEP_YIELD_MAX_MS - 200)
+    expect(w.hist().length, 'a list\'s deep read ended another list\'s yield to a shown chart').toBe(0)
+    await tick(400)
+    expect(w.hist().map((c) => c.priority), 'the better list rank was not taken').toEqual(['grid'])
+    openTail()
+  })
+
+  it('G3 (review of #3665) the request the job took FAILS after a press raised it: asked again at the raised rank', async () => {
+    const w = world({ failFirstHistory: true })
+    w.net.deepPrime(w.key, { priority: 'background', want: false })                       // the hidden layer's, held in the lane
+    w.net.fetchOnce(w.key, { priority: 'visible', depth: fullBarsFor('M') || 0, cover: 600 })
+    await tick()
+    expect(w.hist().map((c) => c.priority)).toEqual(['background'])
+    w.net.start(w.key, { depth: 600, priority: 'visible' })
+    w.net.deepPrime(w.key, { priority: 'visible', want: true })                           // raised: the lane lets it go, and it fails
+    await tick()
+    expect(w.hist().map((c) => c.priority), 'the retry went back to the rank the lane holds').toEqual(['background', 'visible'])
+    expect(w.net.deepPending(w.key)).toBe(false)
+  })
+
+  it('G4 (review of #3665) the key\'s only subscriber (a hidden layer) leaves while a hand-off waits on its job: the hand-off asks for itself', async () => {
+    const w = world({ held: new Set(['background', 'grid', 'urgent']), promoteReleases: false })
+    const stopHidden = w.net.start(w.key, { depth: 600, priority: 'visible', hidden: true })
+    w.net.fetchOnce(w.key, { priority: 'visible', depth: fullBarsFor('M') || 0, cover: 600 })
+    await tick()
+    expect(w.hist().map((c) => c.priority), 'SCENE: the hidden layer\'s history job is out on its own request, held').toEqual(['urgent'])
+    // the symbol hand-off's ask (prefetch.js): no subscription of its own
+    const mine = w.net.deepPrime(w.key, { priority: 'visible', want: true })
+    await tick()
+    expect(w.hist().length).toBe(1)
+    stopHidden()                                                                           // the layer is retargeted: the job is aborted
+    await tick()
+    expect(w.hist().map((c) => c.priority), 'the hand-off lost the answer it was promised').toEqual(['urgent', 'visible'])
+    expect(await mine).toBe(true)
+  })
+
+  it('G5 (review of #3665) a list warm gives up during its yield, then a press asks inside the 1.5 s: the press is served', async () => {
+    let openTail = null
+    const w = world({ tailGate: new Promise((resolve) => { openTail = resolve }) })
+    const other = keyOf({ sym: 'OTHR', tf: 'D' })
+    w.net.start(other, { depth: 600, priority: 'visible' })
+    await tick()
+    w.registry.dispatch(w.key, { key: w.key, gen: w.registry.getSnapshot(w.key).gen, type: 'rest-full', payload: { ticker: 'YNG', tf: 'M', bars: months(125, '2026-11-01').map((t) => bar(t)) } })
+    const ac = new AbortController()
+    w.net.deepPrime(w.key, { priority: 'background', want: false, signal: ac.signal })
+    await tick()
+    ac.abort()                                                                             // the warm's text is gone: the prime is dead
+    await tick()
+    const press = w.net.deepPrime(w.key, { priority: 'visible', want: true })
+    await tick()
+    expect(w.hist().map((c) => c.priority), 'the press joined a prime nobody holds').toEqual(['visible'])
+    expect(await press, 'the press was refused at once').toBe(true)
+    openTail()
   })
 
   it('C1 CONTROL: with no press the hidden layer\'s ask stays at the background rank', async () => {

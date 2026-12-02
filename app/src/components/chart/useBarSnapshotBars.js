@@ -26,7 +26,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
 import { useBarSnapshot } from '../../data/barStore/useBarSnapshot'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
-import { listingReferenceDate, listingStartOf } from './engine/listingSeed'
+import { listingStartOf } from './engine/listingSeed'
 import { forwardWhileShown, useLayerBoard, boardHiddenNow } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
@@ -84,18 +84,22 @@ function _noteTfHoldBound(key, why, ms) {
 /** How often a timeframe press's hold ran to its bound on this page, and the newest of them (diagnostics, rails). */
 export function tfHoldStats() { return { bound: _tfHold.bound, last: _tfHold.last.slice() } }
 /**
- * ⭐ (2026-12-02) IS A HELD D / W / M SERIES THE SYMBOL'S WHOLE HISTORY, PROVED WITHOUT ASKING? True only when the listing
- * read is the server's FINAL, corroborated answer (`first_trade_final`: hooks/useTickerIpo) and the series' FIRST bar holds
- * the symbol's first trade (engine/listingSeed `listingStartOf`: the listing day itself on D, its week on W, its month on
- * M). A bar that holds the first trade has nothing older to join, however few rows follow it, so a press onto a young
- * listing needs no "nothing more is coming" from the deep history to paint. Anything else (no listing read yet, a
- * non-final one, a first bar before or after the listing period, numeric keys) is false: the deep history decides, as before.
- * Pure. Never throws.
+ * ⭐ (2026-12-02) IS A HELD D / W / M SERIES THE SYMBOL'S WHOLE HISTORY, PROVED WITHOUT ASKING? True only when the server
+ * says the deep daily history itself starts on the first trade date (`history_from_first_trade`, api/services/
+ * ticker_ipo.py: the deep read exhausted, its earliest bar that very day) AND the series' FIRST bar holds that day
+ * (engine/listingSeed `listingStartOf`: the day itself on D, its week on W, its month on M). Nothing older exists to join,
+ * however few rows follow, so a press onto a young listing needs no "nothing more is coming" to paint.
+ * ⛔ `first_trade_final` IS NOT THAT PROOF (review of #3665): it is true on every resolved decision, the fallback to the
+ * vendor's raw `list_date` included (a reused ticker or a relisting whose history is OLDER than it). A page of such a
+ * symbol that happened to start in the listing period would have been painted short as "whole".
+ * Anything else (no listing read, no such fact, a first bar outside that period, numeric keys) is false: the deep
+ * history decides, as before. Pure. Never throws.
  */
 export function wholeFromListing(rows, tf, ipo) {
   try {
-    if (!ipo || ipo.first_trade_final !== true) return false
-    return listingStartOf({ bars: rows, tf: String(tf), listDate: listingReferenceDate(ipo) })
+    if (!ipo || ipo.history_from_first_trade !== true) return false
+    const day = typeof ipo.first_trade_date === 'string' ? ipo.first_trade_date.trim() : ''
+    return !!day && listingStartOf({ bars: rows, tf: String(tf), listDate: day })
   } catch { return false }
 }
 /** (lead's rule on #3381) How long a first paint short of its view must stay DUE before "Loading full history…" shows: a

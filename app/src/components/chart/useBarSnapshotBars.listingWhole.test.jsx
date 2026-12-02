@@ -12,7 +12,8 @@
 //   L4 (red first) past the bound nothing was counted: the hold never started (`tfHoldStats`)
 //   L5 (red first) a first paint (a symbol switch) of a young listing while the deep read is unavailable: no note
 //   C1 CONTROL: no listing read: held for the deep history, as before
-//   C2 CONTROL: a listing read that is not FINAL (the server still resolving the first trade): held
+//   C2 CONTROL (review of #3665): a FINAL read that is the list_date fallback (`first_trade_final` true, no
+//      `history_from_first_trade`), or one with no first trade date: held. `first_trade_final` alone proves nothing
 //   C3 CONTROL: the first bar is AFTER the listing period (a shallow store): held; and one BEFORE it (a predecessor's
 //      rows: the series may reach further back): held
 //   C4 CONTROL: D needs the listing day exactly (a first bar a session later is not the listing): held
@@ -28,7 +29,7 @@ import { memClear } from '../../utils/barsMemCache'
 import { viewNeedOfSpan } from './paintLog'
 
 const LISTED = '2016-08-04'   // a Thursday
-const IPO = Object.freeze({ list_date: LISTED, first_trade_date: LISTED, first_trade_final: true })
+const IPO = Object.freeze({ list_date: LISTED, first_trade_date: LISTED, first_trade_final: true, history_from_first_trade: true })
 
 /** `n` first-of-month dates from `first`, oldest first */
 function months(n, first = '2016-08-01') {
@@ -164,9 +165,10 @@ describe('a series that starts at the listing is whole, however few rows it has'
     expect(result.current.bars?.length).toBe(125)
   })
 
-  it('C2 CONTROL: a listing read that is not final: held', () => {
+  it('C2 CONTROL: a final read that does not say the history starts at the first trade: held', () => {
     arm('M')
-    for (const info of [{ ...IPO, first_trade_final: false }, { list_date: LISTED }, { list_date: null, pending: true }]) {
+    // (the FINAL read that is the list_date fallback: `first_trade_final` true, the deep history not proved to start there)
+    for (const info of [{ ...IPO, history_from_first_trade: false }, { list_date: LISTED, first_trade_date: LISTED, first_trade_final: true }, { list_date: LISTED }, { ...IPO, first_trade_date: null }]) {
       const { result, unmount } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('M', { _listingInfo: info }) })
       land('M', SERIES.M())
       expect(result.current.bars, `painted on ${JSON.stringify(info)}`).toBeNull()
@@ -219,7 +221,9 @@ describe('wholeFromListing (pure)', () => {
   })
   it('false for everything else', () => {
     expect(wholeFromListing(rows(months(125)), 'M', null)).toBe(false)
-    expect(wholeFromListing(rows(months(125)), 'M', { ...IPO, first_trade_final: false })).toBe(false)
+    expect(wholeFromListing(rows(months(125)), 'M', { ...IPO, history_from_first_trade: false }), 'the list_date fallback read as proof').toBe(false)
+    expect(wholeFromListing(rows(months(125)), 'M', { list_date: LISTED, first_trade_date: LISTED, first_trade_final: true }), 'a final read without the fact').toBe(false)
+    expect(wholeFromListing(rows(months(125)), 'M', { ...IPO, first_trade_date: undefined }), 'list_date stood in for the first trade').toBe(false)
     expect(wholeFromListing(rows(months(125)), 'M', { list_date: LISTED })).toBe(false)
     expect(wholeFromListing(rows(months(125, '2016-09-01')), 'M', IPO)).toBe(false)
     expect(wholeFromListing(rows(weeks(10, '2016-08-12')), 'W', IPO)).toBe(false)
@@ -230,7 +234,7 @@ describe('wholeFromListing (pure)', () => {
     expect(wholeFromListing(null, 'M', IPO)).toBe(false)
   })
   it('the first TRADE date wins over the listing date (an ETF\'s inception is days before its first session)', () => {
-    const etf = { list_date: '2016-07-29', first_trade_date: '2016-08-04', first_trade_final: true }
+    const etf = { list_date: '2016-07-29', first_trade_date: '2016-08-04', first_trade_final: true, history_from_first_trade: true }
     expect(wholeFromListing(rows(months(125)), 'M', etf)).toBe(true)
     expect(wholeFromListing(rows(days(10)), 'D', etf)).toBe(true)
   })
