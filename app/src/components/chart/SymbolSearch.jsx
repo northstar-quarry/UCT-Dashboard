@@ -416,7 +416,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // effect last saw). This effect also re-runs while open whenever the host hands a new onTypedCandidates, and Enter
     // leaves `open` true until its close (rAF + setTimeout, see `submit`): clearing on every open run let a host
     // re-render in that gap turn the chosen close into a plain one (both lanes withdrew the names; the flip was lost).
-    // A reopen inside the gap never closed, so `reshow` clears it instead. Rail: typedLocal.test.jsx TL-S2, TL-S3.
+    // A reopen inside the gap never closed, so `reshow` clears it instead. Rail: typedLocal.test.jsx TL-S2, TL-S3, TL-S4.
+    // ⛔ THE ONE OWNER of "a new session starts unchosen" (with `reshow` for the reopen in the gap): `submit` does not clear it again.
     if (open) { if (!typedOpenRef.current) { typedOpenRef.current = true; typedSelectedRef.current = false } return }
     if (!typedOpenRef.current) return
     typedOpenRef.current = false
@@ -456,7 +457,6 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const token = {}
     closingRef.current = token
     openRef.current = false
-    typedSelectedRef.current = false   // (review of #3719, L1) an earlier close's choice never marks this one
     abortRef.current?.abort()
     clearTimeout(intentTimerRef.current)
     const d = dialogRef.current
