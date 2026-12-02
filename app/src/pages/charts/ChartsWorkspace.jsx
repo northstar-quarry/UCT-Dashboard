@@ -23,6 +23,7 @@ import { useAuth } from '../../context/AuthContext'
 import UIcon from '../../components/ui/UIcon'
 import useIndicatorDoors from '../../components/indicatorKit/useIndicatorDoors'
 import { WorkspaceContext } from './WorkspaceContext'
+import { flushSync } from 'react-dom'
 import { GROUP_SAVE_MS, GROUP_SCAN_GAP_MS, GROUP_SCAN_SAVE_MS } from './groupSymSavePace'
 // UCT Agent (admin-dark): lazy, so nothing of the Agent reaches the board's chunk
 // for anyone who never opens it. The host only READS the chart registry below.
@@ -110,6 +111,9 @@ import useExtraGroupsEnabled from './useExtraGroupsEnabled'
 import { planLayoutUndo, layoutUndoDecision } from './layoutUndo'
 import { commitResizeBoxes } from './resizeCommit'
 import { createBoardGroupSymsView, createGroupSymsStore } from './groupSymsStore'
+import { createGroupTfStore } from './groupTfStore'
+import { applyTfPresses, createTfPressQueue } from './tfPressQueue'
+import { afterPaint } from '../../utils/afterPaint'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
@@ -827,11 +831,30 @@ const HIDDEN_GRID_HANDLERS = {
 // The layer keep-alive's per-board workspace (boardKeepAlive.js '2'): the workspace's value with the groups' symbols
 // read through the board's own view (groupSymsStore.js `createBoardGroupSymsView`), which holds them while the board
 // is hidden. The view is the slot's for life, so a hide or a show changes nothing a reader keys on.
-function withGroupSymsView(base, view) {
+// (2026-12-02) ...and the groups' timeframes through `tfView`, the board's own view of groupTfStore.js, the same way.
+const SLOT_STORE_FIELDS = new Set(['groupSyms', 'groupSymsStore', 'groupTfs', 'groupTfSets', 'groupTfStore'])
+const SLOT_PRESS_DOORS = new WeakMap()   // the slot's tf view (its for life) -> { door, press, vis }
+function slotPressDoor(tfView, press, vis) {
+  let rec = SLOT_PRESS_DOORS.get(tfView)
+  if (!rec) {
+    rec = { press, vis, door: (...a) => (!boardHiddenNow(rec.vis) && typeof rec.press === 'function' ? rec.press(...a) : false) }
+    SLOT_PRESS_DOORS.set(tfView, rec)
+  }
+  rec.press = press
+  rec.vis = vis
+  return rec.door
+}
+function withGroupSymsView(base, view, tfView, vis) {
   const out = {}
-  for (const k of Object.keys(base)) if (k !== 'groupSyms' && k !== 'groupSymsStore') out[k] = base[k]
+  for (const k of Object.keys(base)) if (!SLOT_STORE_FIELDS.has(k)) out[k] = base[k]
+  // (review of #3669) a press reaches the board's queue only from the board in FRONT: the queue patches the layout in
+  // front by chart id, and a kept board's chart of the same id is another layout's
+  out.pressChartTf = slotPressDoor(tfView, base.pressChartTf, vis)
   Object.defineProperty(out, 'groupSyms', { enumerable: true, configurable: true, get: () => view.get() })
   out.groupSymsStore = view
+  Object.defineProperty(out, 'groupTfs', { enumerable: true, configurable: true, get: () => tfView.get().tfs })
+  Object.defineProperty(out, 'groupTfSets', { enumerable: true, configurable: true, get: () => tfView.get().sets })
+  out.groupTfStore = tfView
   return out
 }
 // Two slot values carry the same content: every field the same, or (plain data, e.g. `widgetCanvasById` recomputed
@@ -844,10 +867,10 @@ function plainData(v) {
 // (review of #2901, D8) only these fields are compared by value: each is arrays / objects of primitives. Every other
 // field must be the same object, so a future field holding functions or a Map can never compare equal while it differs.
 // (Lane G) `matchChart` too: { on, chartId }, remade whenever the board in front changes, the same content for a slot's own board
-const SLOT_VALUE_DATA_FIELDS = new Set(['groupTfs', 'groupTfSets', 'widgetCanvasById', 'widgetCanvasByType', 'matchChart'])
+const SLOT_VALUE_DATA_FIELDS = new Set(['widgetCanvasById', 'widgetCanvasByType', 'matchChart'])
 function sameSlotValue(a, b) {
   for (const k of Object.keys(b)) {
-    if (k === 'groupSyms') continue   // read through the slot's view, the same object in both
+    if (k === 'groupSyms' || k === 'groupTfs' || k === 'groupTfSets') continue   // read through the slot's views, the same objects in both
     const x = a[k], y = b[k]
     if (x === y) continue
     if (!SLOT_VALUE_DATA_FIELDS.has(k) || !plainData(x) || !plainData(y)) return false
@@ -859,8 +882,8 @@ function sameSlotValue(a, b) {
 // timeframe, the theme or anything else that changes on the board in front reaches the hidden board's widgets only at
 // its show (as the group symbols do, through the view). A shown slot keeps its value object whenever the content is
 // the same, so a switch between two boards re-renders neither board's workspace readers.
-function BoardSlotWorkspace({ base, view, vis, children }) {
-  const live = useMemo(() => withGroupSymsView(base, view), [base, view])
+function BoardSlotWorkspace({ base, view, tfView, vis, children }) {
+  const live = useMemo(() => withGroupSymsView(base, view, tfView, vis), [base, view, tfView, vis])
   const lastRef = useRef(null)
   let value
   if (boardHiddenNow(vis) && lastRef.current) value = lastRef.current
@@ -1180,6 +1203,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const [layout, setLayout] = useState(() => parseLayout(prefs?.charts_workspace_layout) || DEFAULT_LAYOUT)
   const layoutRef = useRef(layout)
   layoutRef.current = layout
+  // the layout this render shows: `layoutRef` can be AHEAD of it (a timeframe press written and not yet rendered)
+  const renderedLayoutRef = useRef(layout)
+  renderedLayoutRef.current = layout
   // ⚡ (2026-11-26, the board switch; owner: "jumpy") A LAYOUT SWITCH NEVER ANIMATES THE WIDGETS. react-grid-layout's item
   // transition (`all 200ms`) belongs to drag and resize gestures. A switch to a layout that keeps a widget's id (a layout
   // saved from another keeps them) kept its grid item and ANIMATED the new size and place over 200 ms: the chart resized
@@ -1219,6 +1245,35 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const mainGridHandlersRef = useRef(null)
   // what a layer hide resets that lives further down this component (set there: the active chart / watchlist refs)
   const onLayerHideRef = useRef(null)
+  const tfPressQueueRef = useRef(null)   // tfPressQueue.js, made below (it needs scheduleSave)
+  // ⛔ (review of #3669, N1) only a chart that is IN this board's layout: the queue patches this layout by chart id, so
+  // a press from anywhere else (a popped-out board owns its own widgets) is refused and written by its own host
+  const pressChartTf = useCallback((chartId, key, base, tf) => {
+    const id = String(chartId)
+    const onBoard = !!layoutRef.current?.widgets?.some((w) => { const wid = String(w?.id); return wid === id || id.startsWith(`${wid}:`) })
+    return onBoard ? (tfPressQueueRef.current?.press(chartId, key, base, tf) ?? false) : false
+  }, [])
+  // ⛔ (review of #3669, N2) BEFORE the board is saved, swapped or split: a press still waiting is written into the
+  // layout AND rendered, synchronously, so everything after reads the board exactly as a press that wrote at once left
+  // it (the named save of the leaving layout, its dirty check, a pop-out's widget list). It schedules NO save of its
+  // own: the caller is about to save or replace the board, and a timer armed here would write the board being left
+  // over the one arriving.
+  // ⛔ (third review, R1) ...and a press already written after its frame whose render has NOT committed yet (the write
+  // runs in a timer; a click can land before React renders it): the same synchronous render, and the save its updater
+  // then arms is dropped here, as the caller owns the save. ANY save timer is dropped: it is the leaving board's (React
+  // usually runs a press's updater at once, so its timer is armed before the member's next click), and every caller
+  // saves, replaces or re-arms the board itself.
+  // (flushSync does not throw where React cannot render at once, an effect or a render: it logs and the render follows;
+  // `layoutRef` holds the press either way. No catch: a render error is not this function's to swallow.)
+  const settleTfPresses = useCallback(() => {
+    const q = tfPressQueueRef.current
+    const unrendered = layoutRef.current !== renderedLayoutRef.current
+    if (!q?.pending() && !unrendered) return false
+    let wrote = false
+    flushSync(() => { wrote = q.flush({ now: true }) })
+    if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
+    return wrote || unrendered
+  }, [])
   const boardSlotSeqRef = useRef(0)
   const currentBoardRef = useRef(null)   // { slot, key, vis } of the board in front
   // (Lane G) a LAYER board's handle is CURRENT: kept, its base bars stay forwarded and its opted-in feeds are caught up
@@ -1277,6 +1332,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const templatesRef = useRef([])
   const loadedOpenedRef = useRef(null)
   const switchLayout = useCallback((next, { user = false, key, fresh = false } = {}) => {
+    // ⛔ (review of #3669, F2 + F3) a timeframe press whose layout write is still to come belongs to the layout being
+    // LEFT: written now, synchronously, so the leaving board keeps it (and its save carries it) and no late write by
+    // chart id can land in the layout coming in
+    tfPressQueueRef.current?.flush({ now: true })
     boardSwitchSeqRef.current += 1
     const body = bodyRef.current
     const grid = body?.querySelector?.('[data-board-current] .react-grid-layout') || body?.querySelector?.('.react-grid-layout')
@@ -1555,18 +1614,15 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // ⚠️ EPHEMERAL ONLY — deliberately NOT written to prefs. `opts.tf` on the
   // chart widget already persists the timeframe; a second stored copy would be
   // a competing authority on layout restore.
-  const [groupTfs, setGroupTfsState] = useState({ A: 'D', B: 'D', C: 'D', D: 'D' })
-  const setGroupTf = useCallback((color, tf) => {
-    if (!color || !tf) return
-    // Bail when unchanged: ChartWidget publishes from an effect, so returning a
-    // new object every time would re-render every workspace consumer per paint.
-    setGroupTfsState(prev => (prev[color] === tf ? prev : { ...prev, [color]: tf }))
-  }, [])
+  // ⭐ (the timeframe press, 2026-12-02) in a STORE the board owns, not board state (groupTfStore.js): a chart
+  // publishes from an effect of the press's own render, and as state that re-rendered the whole board and every
+  // workspace reader inside the key's task. Neither name is in this scope: a reader takes `groupTfStore.get()`.
+  const [groupTfStore] = useState(() => createGroupTfStore())
+  const setGroupTf = groupTfStore.setTf
   // ⭐ EVERY CHART'S TIMEFRAME, PER COLOUR GROUP (2026-11-19): a linked list warms each chart's
   // timeframe, not only the last one published (groupTfRegistry.js). Ephemeral, like groupTfs.
-  const [groupTfSets, setGroupTfSets] = useState({})
   const tfRegistryRef = useRef(null)
-  if (!tfRegistryRef.current) tfRegistryRef.current = createGroupTfRegistry(setGroupTfSets)
+  if (!tfRegistryRef.current) tfRegistryRef.current = createGroupTfRegistry(groupTfStore.setSets)
   const registerGroupTf = useCallback((color, id, tf) => tfRegistryRef.current.register(color, id, tf), [])
 
   // If prefs arrive AFTER initial render (the SWR fetch usually resolves a beat after
@@ -1854,8 +1910,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     setMatchChart: (on, chartId) => setMatchChartRef.current?.(on, chartId),
   }), [])   // eslint-disable-line react-hooks/exhaustive-deps
   const workspaceValue = useMemo(
-    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfs, setGroupTf, groupTfSets, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState }),
-    [matchChartState, groupSymsStore, setGroupSym, groupTfs, setGroupTf, groupTfSets, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, periodSortMode, handlePeriodSelected, handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, handleReplayCutoffPicked, cancelReplayPick, isMobile],
+    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfStore, pressChartTf, get groupTfs() { return groupTfStore.get().tfs }, setGroupTf, get groupTfSets() { return groupTfStore.get().sets }, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState }),
+    [matchChartState, groupSymsStore, setGroupSym, groupTfStore, pressChartTf, setGroupTf, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, periodSortMode, handlePeriodSelected, handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, handleReplayCutoffPicked, cancelReplayPick, isMobile],
   )
 
   // ── TERM-021 read-new: the Watchlist column layout rides the board document ──
@@ -1943,18 +1999,65 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     }, 500)
   }, [autosaveLayout])
 
+  // ⭐ (2026-12-02) THE TIMEFRAME PRESSES WHOSE LAYOUT WRITE IS STILL TO COME (tfPressQueue.js). After the paint the
+  // write is a functional patch of `tf` alone against the layout as it then stands; `now` (the layout is about to be
+  // swapped, saved or left) it also lands in `layoutRef` at once, so whoever reads the layout next reads the press.
+  const tfPressWriteRef = useRef(null)
+  if (!tfPressQueueRef.current) {
+    tfPressQueueRef.current = createTfPressQueue({
+      defer: afterPaint,
+      write: (presses, { now }) => tfPressWriteRef.current(presses, now),
+    })
+  }
+  tfPressWriteRef.current = (presses, now) => {
+    if (now) {
+      // (the caller owns the save: a switch saves the leaving layout itself and must arm no timer, N2)
+      const next = applyTfPresses(layoutRef.current, presses)
+      if (next === layoutRef.current) return false
+      layoutRef.current = next
+      setLayout(prev => applyTfPresses(prev, presses))
+      return true
+    }
+    // ⛔ (third review, R1) `layoutRef` takes the press here too: this runs in a timer and its render comes in a later
+    // task, and a board switch or a page going away in between reads the layout from the ref
+    layoutRef.current = applyTfPresses(layoutRef.current, presses)
+    setLayout(prev => {
+      const next = applyTfPresses(prev, presses)
+      if (next !== prev && hydratedRef.current) scheduleSave(next)
+      return next
+    })
+    return true
+  }
+
   // Flush any pending debounced save when leaving the page (SPA nav / unmount) so
   // the last arrangement is always what loads next time — no dependence on the
   // 500ms window having elapsed before the user navigates away.
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current && hydratedRef.current) {
-        clearTimeout(saveTimerRef.current)
-        saveTimerRef.current = null
-        autosaveLayout(layoutRef.current, saveOpRef.current)
-      }
+  const flushLayoutSaveRef = useRef(null)
+  flushLayoutSaveRef.current = () => {
+    // (a press made in the last frame is part of the arrangement: it is written, and saved here with or without a timer)
+    // (...or was written after its frame and is not rendered yet: its updater has armed no save so far, R1)
+    const pressed = tfPressQueueRef.current?.flush({ now: true }) === true || layoutRef.current !== renderedLayoutRef.current
+    const timed = !!saveTimerRef.current
+    if ((timed || pressed) && hydratedRef.current) {
+      if (timed) clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+      autosaveLayout(layoutRef.current, timed ? saveOpRef.current : beginPrefsOp())
     }
-  }, [autosaveLayout])
+  }
+  useEffect(() => () => { flushLayoutSaveRef.current() }, [])
+  // ⛔ (review of #3669, F4) ...and when the PAGE is hidden or closed: a reload, a closed tab or a switched app inside
+  // the 500 ms window sent nothing before (the unmount above never runs for a page that goes away), so the last change
+  // (a timeframe press included) was lost. The save leaves at once; nothing is sent when nothing is pending.
+  useEffect(() => {
+    const onPageHide = () => flushLayoutSaveRef.current()
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flushLayoutSaveRef.current() }
+    window.addEventListener('pagehide', onPageHide)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pagehide', onPageHide)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
 
   // react-grid-layout fires onLayoutChange with the new x/y/w/h array.
   // Merge it back into our widget objects.
@@ -2914,7 +3017,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       flushDeferredCommit()
     }
   }, [flushDeferredCommit])
-  const commitBoard = useCallback(async ({ build, applyLocal, onCommitted, keptShow = false }) => {
+  const commitBoard = useCallback(async ({ build, applyLocal, onCommitted, keptShow = false, pressSettled = false }) => {
     // (2026-11-28) a switch inside an earlier kept show's wait applies that commit first: board writes stay in order
     flushDeferredCommit()
     // the member this commit is for, begun before the document write's await: every branch after
@@ -3017,9 +3120,14 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     putColsBack()
     boardOriginRef.current = beforeOrigin
     switchLayout(beforeLayout, back)
+    // ⛔ (third review, R3) the caller settled a timeframe press into the board before this switch and armed no save
+    // (the switch owned it). The board is back on screen with the press: its save is armed now. Only here: after a
+    // conflict or another member's sign-in the board on screen is not what the server holds, and a save would write
+    // the old board over it.
+    if (pressSettled && hydratedRef.current) scheduleSave(beforeLayout)
     workspaceNoticeRef.current?.('That did not go through, and your board was not changed. Try again in a moment.')
     return 'failed'
-  }, [setPref, switchLayout, flushDeferredCommit])
+  }, [setPref, switchLayout, flushDeferredCommit, scheduleSave])
 
   // Apply a saved/prebuilt layout: restore the arrangement (+ its color-group
   // tickers) and persist so it sticks across refreshes. Runs through parseLayout
@@ -3036,6 +3144,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // COV-06: a version-history restore of the OPEN layout must not flush the
     // board on screen into it first — that would save the replaced board over
     // the restore it is about to show.
+    const pressSettled = settleTfPresses()   // (N2) before the leaving layout is saved
     if (!skipFlush) flushNamedSaveRef.current?.()
     userRemovedRef.current = false
     suppressAutoSave()
@@ -3051,6 +3160,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // charts_workspace_layout arrangement blob.
     const { chartSettings, watchlistSettings, themeTrackerSettings, fundamentalsSettings, breadthSettings, watchlistColumns, ...boardLayout } = parseLayout(tpl.layout) || tpl.layout
     commitBoard({
+      pressSettled,
       // (review of #3117) a dock TAB return shows a board as it was left; an explicit open of a PREBUILT (locked, scope
       // 'global') layout from the menu shows it PRISTINE (a fresh mount of the template)
       // (2026-11-28) the test switchLayout makes for a kept show: a member switch to a kept board of this key
@@ -3312,6 +3422,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // onClick with a MouseEvent) it opens nothing, as before.
   const handleNewLayout = useCallback((opts) => {
     const activeTemplate = opts && typeof opts === 'object' && opts.activeTemplate ? opts.activeTemplate : null
+    settleTfPresses()   // (N2) before the leaving layout is saved
     flushNamedSaveRef.current?.()
     suppressAutoSave()
     const blank = { widgets: [], cols: GRID_COLS }
@@ -3595,8 +3706,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // twice under StrictMode, which would queue a second popped board and open a
   // duplicate window.
   const handlePopOutLayout = useCallback(() => {
+    // (review of #3669) a press still waiting goes with its chart: written first, and the board read as it then stands
+    if (!layoutRef.current.widgets.some(w => !poppedWidgetIds.includes(w.id))) return
+    settleTfPresses()
+    const layout = layoutRef.current
     const live = layout.widgets.filter(w => !poppedWidgetIds.includes(w.id))
-    if (!live.length) return
     const id = `pl-${Date.now()}`
     // ⛔ BEFORE the save below: the moment that lands, this record is the only copy of these widgets.
     poppedBoardsRef.current.set(id, live)
@@ -3607,7 +3721,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     const next = { ...layout, widgets: layout.widgets.filter(w => poppedWidgetIds.includes(w.id)) }
     setLayout(next)
     scheduleSave(next)
-  }, [layout, poppedWidgetIds, scheduleSave, saveBoardRecord])
+  }, [poppedWidgetIds, scheduleSave, saveBoardRecord, settleTfPresses])
 
   const handleDockLayout = useCallback((popId, returning) => {
     setPoppedLayouts(ls => ls.filter(l => l.id !== popId))
@@ -3696,6 +3810,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // after a 200 it RE-READS the preferences and re-seeds from what came back.
   const handleVersionRestored = useCallback(async (res) => {
     setHistoryOpen(false)
+    settleTfPresses()   // (N2) a waiting press is the replaced board's: written now, so no late write arms a save of it
     // A pending autosave belongs to the board being replaced; firing it now
     // would write the old arrangement over the one just restored.
     if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
@@ -5113,6 +5228,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         if (isFront) deferredSlotsRef.current?.delete(rec.slot)
         const deferred = !isFront && !!deferredSlotsRef.current?.has(rec.slot)
         if (!rec.groupView) rec.groupView = createBoardGroupSymsView(groupSymsStore, rec.vis)
+        if (!rec.tfView) rec.tfView = createBoardGroupSymsView(groupTfStore, rec.vis)
         if (!rec.gridSlot) {
           const { slot, vis } = rec
           const isSlotFront = () => currentBoardRef.current?.slot === slot && !boardHiddenNow(vis)
@@ -5147,7 +5263,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         return (
           <BoardVisibilityContext.Provider key={`board-slot-${rec.slot}`} value={rec.vis}>
             <Activity mode={deferred ? 'hidden' : 'visible'}>
-              <BoardSlotWorkspace base={workspaceValue} view={rec.groupView} vis={rec.vis}>
+              <BoardSlotWorkspace base={workspaceValue} view={rec.groupView} tfView={rec.tfView} vis={rec.vis}>
                 <SWRConfig value={rec.swr}>
                   <div
                     {...boardLayerProps(!isFront, styles.boardSlotPinned)}

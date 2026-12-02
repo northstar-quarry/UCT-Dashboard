@@ -165,3 +165,16 @@ describe('useTickerIpo', () => {
     })
   })
 })
+
+// (2026-12-02, review of #3665) the fetcher names every field it keeps: the fact `wholeFromListing` reads must be one
+describe('the listing read carries history_from_first_trade', () => {
+  it('kept when the server sends it, absent when it does not', async () => {
+    const res = (j) => ({ ok: true, json: async () => j })
+    globalThis.fetch = vi.fn().mockResolvedValueOnce(res({ list_date: '2016-08-04', first_trade_date: '2016-08-04', first_trade_final: true, history_from_first_trade: true }))
+      .mockResolvedValueOnce(res({ list_date: '2021-05-20', first_trade_date: '2021-05-20', first_trade_final: true, history_from_first_trade: false }))
+      .mockResolvedValueOnce(res({ list_date: '2016-08-04', first_trade_date: '2016-08-04', first_trade_final: true }))
+    expect((await fetcher('/api/ticker-ipo/FHB')).history_from_first_trade).toBe(true)
+    expect((await fetcher('/api/ticker-ipo/OWL')).history_from_first_trade).toBe(false)
+    expect('history_from_first_trade' in (await fetcher('/api/ticker-ipo/FHB'))).toBe(false)
+  })
+})
