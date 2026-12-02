@@ -860,6 +860,31 @@ export function createNetwork({
     if (now() - e.at >= DEEP_PRIME_TTL_MS) { deepPrimes.delete(url); return null }
     return e.p
   }
+  /**
+   * ⛔⛔ (2026-12-02, cloud rig 46749004232, both builds: W -> 1M on a young listing held the old chart to its 4 s bound)
+   * A HISTORY REQUEST IS RAISED TO THE BEST RANK WAITING ON IT, as a tail is (`_tail`). A hidden layer (the double buffer's
+   * shadow, a kept board) asks its deep history at the `background` rank, and that rank waits: for a shown chart's first
+   * answer (LIST_DEEP_YIELD_MAX_MS) and then in the lane, which holds every background request while the bars pack is
+   * ingesting or the server sheds. The press that then SHOWS the key asked at `visible`, found that request and joined it
+   * as it stood, so "nothing more is coming" could only arrive when the background lane opened. Now the joiner's rank
+   * ends the yield (`go`) or raises the waiting lane request (`promote`); a request already on the network is the answer
+   * coming. `e`: the prime's entry (deepPrimes, or the one a running history job took).
+   */
+  function _raisePrime(url, e, priority) {
+    if (!e || _best(e.rank, priority) === e.rank) return false
+    e.rank = priority
+    if (e.go) e.go()
+    else { try { promote?.(url, priority) } catch { /* the lane is best-effort here */ } }
+    return true
+  }
+  /** ...and the history JOB in flight for `r` (`r.hist`): the prime it took, or its own lane request. */
+  function _raiseHistory(r, priority) {
+    const h = r?.hist
+    if (!h || _best(h.priority, priority) === h.priority) return
+    h.priority = priority
+    if (h.prime) _raisePrime(h.url, h.prime, priority)
+    else { try { promote?.(h.url, priority) } catch { /* the lane is best-effort here */ } }
+  }
   const _wantedNow = (key) => {
     const until = deepWanted.get(key)
     if (until == null) return false
@@ -968,7 +993,12 @@ export function createNetwork({
     // The answer a prime already fetched (or is fetching) is taken, once: no second request, no
     // second parse. A prime that failed asks again here.
     const primed = _primed(url)
-    if (primed) { const e = deepPrimes.get(url); if (e) e.pinned = true; deepPrimes.delete(url) }   // the job holds it now
+    const took = primed ? deepPrimes.get(url) || null : null
+    if (primed) { if (took) took.pinned = true; deepPrimes.delete(url) }   // the job holds it now
+    // (2026-12-02) what this job waits on, so a display that asks while it runs can raise it (`_raiseHistory`: a display
+    // that asked BEFORE the job took the prime raised it then, deepPrime's join)
+    const hist = { url, prime: took, priority: took ? (took.rank ?? priority) : priority }
+    r.hist = hist
     const viaPrime = primed
       ? { fetch: (signal) => primed.catch(() => request(url, { priority, signal })) }
       : undefined
@@ -988,6 +1018,7 @@ export function createNetwork({
       const after = registry.dispatch(r.key, { type: ACTION.SCROLL_BACK, key: r.key, gen, payload: { bars: rows, ticker: p.sym } })
       return { ok: true, added: (after?.depth ?? 0) - before.depth, source: 'history', partial }
     }, viaPrime).then((res) => {
+      if (r.hist === hist) r.hist = null
       if (res?.error && keys.get(r.key) === r) {
         // the edge could not give it: the full depth from /api/bars, as before the split
         r.splitOff = true
@@ -2210,6 +2241,12 @@ export function createNetwork({
       if (r?.histAsked && !(r.inflight?.kind === 'scroll') && deepSettled.has(key)) r.histAsked = false
       const url = _deepUrl(key)
       if (!url) return Promise.resolve(false)
+      // (2026-12-02) the key's history job is already out on this URL: it is raised to this caller's rank, never asked twice
+      // beside itself (the second answer was nobody's: the job kept waiting on its own request)
+      if (r?.hist && r.hist.url === url && r.inflight?.kind === 'scroll') {
+        _raiseHistory(r, priority)
+        return r.inflight.promise.then((res) => !!res?.ok, () => false)
+      }
       // ⛔ (2026-11-28, lead's capacity rules) A JOINED PRIME IS DETACHED, NEVER ABORTED. Each caller attaches with its own
       // signal (none: held for good, as the switch's own and the history job's are); the request is aborted only when every
       // attached caller has aborted, so the next text cancels a prime nobody else is waiting on, and never Enter's.
@@ -2221,14 +2258,23 @@ export function createNetwork({
       }
       const held = deepPrimes.get(url)
       const have = _primed(url)
-      if (have) { attach(held); return have.then(() => true, () => false) }
+      if (have) { attach(held); _raisePrime(url, held, priority); return have.then(() => true, () => false) }
       const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
       // ⭐ (2026-12-01) a LIST's deep read waits while a shown chart's first answer is out (LIST_DEEP_YIELD_MAX_MS at most);
       // the shown chart's own (visible / urgent) and a display that waits on the join (`want`) never wait
       const yieldFirst = (priority === 'grid' || priority === 'background') && !want
-      const p = (yieldFirst ? _afterShownFirst(LIST_DEEP_YIELD_MAX_MS) : Promise.resolve())
-        .then(() => { if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' }); return request(url, { priority, ...(signal && ac ? { signal: ac.signal } : {}) }) })
-      const entry = { p, at: now(), ac, holders: 0, pinned: false }
+      // (`rank`: the best rank asked of this request so far, read when it leaves; `go`: ends the yield, `_raisePrime`)
+      const entry = { p: null, at: now(), ac, holders: 0, pinned: false, rank: priority, go: null }
+      const yielded = yieldFirst
+        ? Promise.race([_afterShownFirst(LIST_DEEP_YIELD_MAX_MS), new Promise((resolve) => { entry.go = resolve })])
+        : Promise.resolve()
+      const p = yielded.then(() => {
+        entry.go = null
+        // (given up only when EVERY caller has: a display that joined during the yield keeps it)
+        if (signal?.aborted && entry.holders <= 0 && !entry.pinned) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
+        return request(url, { priority: entry.rank, ...(signal && ac ? { signal: ac.signal } : {}) })
+      })
+      entry.p = p
       attach(entry)
       deepPrimes.set(url, entry)
       p.catch(() => { if (deepPrimes.get(url)?.p === p) deepPrimes.delete(url) })
