@@ -223,7 +223,7 @@ const _now = () => (typeof performance !== 'undefined' && performance.now ? perf
  * @param {string|null} o.tf          (lane C, PR 2.1) the widget's timeframe now: a change of it alone is a TIMEFRAME press,
  *                                    which flips when the hidden layer holds this symbol at that timeframe
  * @param {string[]|null} o.tfBar     the codes on the chart's timeframe bar (the habitual timeframe is one of them)
- * @param {2|3} o.layers              (plan 2.4) the widget's layer count for its life: 3 = two hidden panes (thirdLayerOn)
+ * @param {2|3|4} o.layers            the widget's layer count for its life (doubleBuffer.layerCount): 3 = two hidden panes, 4 = three
  * @param {object|null} o.settings    the pane's stored settings (identity)
  * @param {boolean|null} o.ext        (E1) the session the widget's settings resolve to NOW (resolveShowExtended over its canvas
  *                                    settings): a change of it alone is a SESSION press
@@ -245,10 +245,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   // each layer's handle: NESTED in the board's and CURRENT, made once, disposed at unmount
   // (lane C, plan 2.4) the layer count is the widget's for its life: 2 (one hidden pane) or 3 (two) on a desktop that can
   // hold them (doubleBuffer.thirdLayerOn; ChartWidget decides it once)
-  const [N] = useState(() => (layers === 3 ? 3 : 2))
+  const [N] = useState(() => (layers === 3 || layers === 4 ? layers : 2))   // (2026-12-02) 4: three hidden panes (doubleBuffer.layerCount)
   // ⭐ (E1) THE SESSION FLIP, for the widget's life: three layers (the spare holds the front in the other session) and the
   // page's switch (doubleBuffer.extFlipOn). Off: every layer draws the widget's settings, exactly as before.
-  const [extOn] = useState(() => !!eligible && N === 3 && extFlipOn())
+  const [extOn] = useState(() => !!eligible && N >= 3 && extFlipOn())
   const [IDX] = useState(() => Array.from({ length: N }, (_, i) => i))
   const hiddenOf = (b) => IDX.filter((i) => i !== b.front)
   const [handles] = useState(() => IDX.map((i) => {
@@ -753,6 +753,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     if (!eligible || !slotOk || !frontSym) return undefined
     let alive = true
     let pending = null
+    let nextTimer = 0   // (one layer at a time) the wait for the issued layer's report before the next is issued anyway
     // (returns true when it issued a re-target: it then holds the page's re-target lane until its layers report)
     const run = (urgent = false) => {
       if (!alive) return false
@@ -808,15 +809,21 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
           })))
         }
       }
-      const targets = urgent ? full.slice(0, 1) : full
-      if (!targets.length) return false
       const avoid = urgent && N > 2 ? lastTypedRef.current : null
+      // ⭐ (2026-12-02, owner ruling) ONE HIDDEN LAYER AT A TIME, the most likely press first: the first target no layer
+      // holds (the row ahead after a press). Its chart's report kicks the next (retargetKickRef), so two hidden charts
+      // never render in the same stretch after a press, and a layer already on a target (the old front: the row behind)
+      // is never moved.
+      const first = urgent ? full.slice(0, 1) : planRetarget(b, full, avoid, full).slice(0, 1).map(([, tg]) => tg)
+      const targets = first
+      if (!targets.length) return false
       const plan = planRetarget(b, targets, avoid, full)
       if (!plan.length) return false
       if (urgent) lastTypedRef.current = targets[0].sym
       for (const [i] of plan) {
-        reportsRef.current[i] = null
-        timesRef.current.report[i] = null   // (its `set` time is stamped when the retarget COMMITS: LOW-4, below)
+        // ⛔ (2026-12-02) THE LAYER'S REPORT IS NOT CLEARED HERE. Until the re-target COMMITS the layer is still fully drawn
+        // on the row it holds and stays flippable to THAT row; its report goes at the commit (the effect below), and the
+        // flip rule never takes a report of another row for the new one (flipDecision: 'sym' / 'tf' / 'session').
         timesRef.current.ask[i] = _now()
         // (lane C) the layer's FIRST pass of its new row is rendered in its own task, not left for idle time
         handles[i].promptUntil = _now() + RETARGET_PROMPT_MS
@@ -838,6 +845,12 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // candidate published again holds already (no restart); only a new candidate moves the layer.
       if (urgent) set()
       else startTransition(set)
+      // ⛔ (2026-12-02) ONE AT A TIME NEVER MEANS NONE: the next target is issued by this layer's report, and a chart that
+      // never reports (no bars, a slow first page) would keep the others empty. After RETARGET_NEXT_MS it is issued anyway.
+      if (!urgent && N > 2) {
+        clearTimeout(nextTimer)
+        nextTimer = setTimeout(() => { nextTimer = 0; if (alive) schedule() }, RETARGET_NEXT_MS)
+      }
       return true
     }
     // ⭐ (2026-11-28) through the page's re-target lane: two widgets of a group never re-target in the same task
@@ -870,7 +883,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       } else schedule()
     })
     return () => {
-      alive = false; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan(); if (offUse) offUse()
+      alive = false; clearTimeout(nextTimer); if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan(); if (offUse) offUse()
       retargetWantRef.current = null; cancelRetarget(owner)
     }
   }, [eligible, slotOk, frontSym, frontTf, cutoff, N, owner, buf.ext, extOn ? anchor : null])   // (F4) entering or leaving change-date mode retargets; (E1) so does the front's session (and, with the session flip, a date)
@@ -888,7 +901,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const wasExts = prevExtsRef.current
     prevExtsRef.current = buf.exts
     for (const i of IDX) {
-      if (i !== buf.front && buf.syms[i] != null && (buf.syms[i] !== was[i] || buf.tfs[i] !== wasTfs[i] || buf.exts[i] !== wasExts[i])) timesRef.current.set[i] = _now()
+      if (i !== buf.front && buf.syms[i] != null && (buf.syms[i] !== was[i] || buf.tfs[i] !== wasTfs[i] || buf.exts[i] !== wasExts[i])) {
+        timesRef.current.set[i] = _now()
+        // ⭐ (2026-12-02) the re-target COMMITTED: the layer's report of the row it held goes now (it was kept while the
+        // re-target waited, the layer still drawn on that row). A report that already names the new row stays (its chart
+        // can report in this very commit, before this effect).
+        const r = reportsRef.current[i]
+        if (r && !reportNames(r, buf.syms[i], buf.tfs[i], buf.exts[i])) { reportsRef.current[i] = null; timesRef.current.report[i] = null }
+      }
     }
   }, [buf])   // eslint-disable-line react-hooks/exhaustive-deps -- IDX is fixed for the widget's life
 
@@ -919,6 +939,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
 
   return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, exts: buf.exts, pins: buf.pins, stores, extOn, front: buf.front, layers: N, handles, reporters, viewChanged, focusFront, beforeSession }),
     [eligible, buf, stores, extOn, N, handles, reporters, viewChanged, focusFront, beforeSession])
+}
+
+/** (one hidden layer at a time) how long the next target waits for the issued layer's report before it is issued anyway. */
+export const RETARGET_NEXT_MS = 700
+
+/** A layer's report is of the row the layer is set to (`ext` null: the widget's session, not compared). */
+export function reportNames(r, sym, tf, ext) {
+  return !!r && String(r.sym || '').toUpperCase() === String(sym || '').toUpperCase() && String(r.tf) === String(tf) && (ext == null || !!r.ext === !!ext)
 }
 
 /** (2026-12-02) The press's stage clocks, ms before `now` (null: never): the hidden layer `s` last re-target issued (`sinceAsk`),

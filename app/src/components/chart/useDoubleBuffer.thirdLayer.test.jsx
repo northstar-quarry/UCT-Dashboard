@@ -36,6 +36,8 @@ const base = () => ({ eligible: true, sym: 'AAA', tf: 'D', tfBar: ['60', 'D', 'W
 const mount = () => renderHook((p) => useDoubleBuffer(p), { initialProps: base() })
 const reportAll = (h) => act(() => { h.result.current.syms.forEach((sym, i) => { if (sym) h.result.current.reporters[i]({ sym, tf: h.result.current.tfs[i], ext: false, bars: bars.get(keyOf(sym, h.result.current.tfs[i])), cutoff: null }) }) })
 const idle = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(400) }) }
+// (2026-12-02) one hidden layer is re-targeted at a time: its chart's report issues the next
+const settle = async (h) => { for (let k = 0; k < 3; k++) { reportAll(h); await idle() } }
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -53,8 +55,7 @@ describe('useDoubleBuffer: three layers', () => {
     nf.publishScanNeighbors('AAA', ['BBB'], ['ZZZ'])
     const h = mount()
     expect(h.result.current.handles).toHaveLength(3)
-    reportAll(h)
-    await idle()
+    await settle(h)
     expect(h.result.current.syms).toEqual(['AAA', 'BBB', 'AAA'])
     expect(h.result.current.tfs).toEqual(['D', 'D', 'W'])
     reportAll(h)
@@ -110,8 +111,7 @@ describe('useDoubleBuffer: three layers', () => {
 
   it('L3 no list: the two habitual timeframes; either timeframe press flips', async () => {
     const h = mount()
-    reportAll(h)
-    await idle()
+    await settle(h)
     expect(h.result.current.syms).toEqual(['AAA', 'AAA', 'AAA'])
     expect(h.result.current.tfs).toEqual(['D', 'W', '60'])
     reportAll(h)
@@ -120,18 +120,21 @@ describe('useDoubleBuffer: three layers', () => {
     expect(db.doubleBufferStats().flips).toBe(1)
   })
 
-  it('L10 (merge of #3052/#3104 lane) a re-target that moves BOTH hidden panes holds the page lane until both reported', async () => {
+  it('L10 one hidden pane is re-targeted at a time: each holds the page lane until ITS pane reported, then the next is issued', async () => {
     db.__resetRetargetLaneForTests()
     nf.publishScanNeighbors('AAA', ['BBB'], ['ZZZ'])
     const h = mount()
     const r = (i) => act(() => { const c = h.result.current; c.reporters[i]({ sym: c.syms[i], tf: c.tfs[i], ext: false, bars: bars.get(keyOf(c.syms[i], c.tfs[i])), cutoff: null }) })
     r(0)   // the front's first pass: the mount's re-target runs (afterPaint is immediate here)
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(h.result.current.syms).toEqual(['AAA', 'BBB', null])   // the row ahead FIRST, alone
+    expect(db.retargetLaneState().busy).not.toBe(null)
+    r(1)   // it reported: the lane is released, and its report issues the next (the habitual timeframe)
+    await act(async () => { await vi.advanceTimersByTimeAsync(60) })   // (under the lane's own 400 ms release)
     expect(h.result.current.syms).toEqual(['AAA', 'BBB', 'AAA'])
+    expect(h.result.current.tfs).toEqual(['D', 'D', 'W'])
     expect(db.retargetLaneState().busy).not.toBe(null)
-    r(1)   // one of the two re-targeted panes reported: the lane is still held
-    expect(db.retargetLaneState().busy).not.toBe(null)
-    r(2)   // both: released
+    r(2)
     expect(db.retargetLaneState().busy).toBe(null)
   })
 
@@ -157,8 +160,7 @@ describe('(P1) a heavy front keeps both hidden panes', () => {
     const { THIRD_LAYER_MAX_SPAN } = await import('./useDoubleBuffer')
     nf.publishScanNeighbors('AAA', ['BBB'], ['ZZZ'])
     const h = mount()
-    reportAll(h)
-    await idle()
+    await settle(h)
     expect(h.result.current.syms).toEqual(['AAA', 'BBB', 'AAA'])
     const wide = THIRD_LAYER_MAX_SPAN + 200
     panes[0].m = { ...meta(), frame: { fromRight: wide - 8, toRight: -8, locked: false } }
@@ -172,6 +174,7 @@ describe('(P1) a heavy front keeps both hidden panes', () => {
     const h = renderHook((p) => useDoubleBuffer(p), { initialProps: { ...base(), tf: '240', tfBar: ['60', '240', 'D'] } })
     act(() => { h.result.current.reporters[0]({ sym: 'AAA', tf: '240', ext: false, bars: bars.get(keyOf('AAA', 'D')), cutoff: null }) })
     await idle()
+    await settle(h)
     expect(h.result.current.syms.filter(Boolean)).toHaveLength(3)   // the front and BOTH hidden panes
   })
 
