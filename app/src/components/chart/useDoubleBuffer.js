@@ -653,21 +653,15 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   }, [eligible, buf, handles, member])   // eslint-disable-line react-hooks/exhaustive-deps -- panes / layerEls / IDX are read when it runs
 
   // ── (F1) the shadow mirrors the front's zoom, in idle time, debounced ──
-  const scheduleMirror = () => {
-    const m = mirrorRef.current
-    if (m.timer) clearTimeout(m.timer)
-    m.timer = setTimeout(() => {
-      m.timer = 0
-      if (m.idle) return
-      m.idle = _ric(() => {
-        m.idle = 0
+  // `only`: one hidden layer (mirrorSoon), else every one
+  const mirrorNow = (only = null) => {
         const b = bufRef.current
         const p = panes ? panes() : []
         const front = p[b.front]
         if (!front) return
         for (const i of IDX) {   // (plan 2.4) every hidden pane
           const shadow = p[i]
-          if (i === b.front || !shadow || !b.syms[i]) continue
+          if (i === b.front || !shadow || !b.syms[i] || (only != null && i !== only)) continue
           let frame = null
           // (review of #3008, F5) a hidden chart at ANOTHER timeframe never takes a replay view lock (its bars are the front
           // timeframe's, and a timeframe switch clears it)
@@ -695,13 +689,32 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
           try { fits = mirrorStillFits(frame, front.getDateMeta?.()) } catch { fits = false }
           if (frame && fits) { try { shadow.viewDo?.('restoreView', frame) } catch { /* a mirror is best effort */ } }
         }
-      })
+  }
+  const scheduleMirror = () => {
+    const m = mirrorRef.current
+    if (m.timer) clearTimeout(m.timer)
+    m.timer = setTimeout(() => {
+      m.timer = 0
+      if (m.idle) return
+      m.idle = _ric(() => { m.idle = 0; mirrorNow() })
     }, MIRROR_DEBOUNCE_MS)
+  }
+  // ⭐ (2026-12-02, PR 4: 'view-short' with the hidden chart's view left at the OLDEST end of its rows, the press 580 and
+  // 741 ms after the layer's report) A HIDDEN LAYER THAT REPORTED IS FRAMED IN THE NEXT TASK, not after the 120 ms debounce
+  // and an idle callback (up to 1 s more): a pass can move its view (a history page joined in front of its rows), and a
+  // press can arrive first. One layer, one `restoreView`; the front's own zooms and pans keep the debounced path, which
+  // also runs after this one (a frame it finds in place is written again, as before).
+  const mirrorSoon = (i) => {
+    const m = mirrorRef.current
+    if (!m.soon) m.soon = new Map()
+    if (m.soon.has(i)) return
+    m.soon.set(i, setTimeout(() => { m.soon.delete(i); mirrorNow(i) }, 0))   // (the front is never framed: mirrorNow)
   }
   useEffect(() => () => {
     const m = mirrorRef.current
     if (m.timer) clearTimeout(m.timer)
     if (m.idle) _cic(m.idle)
+    if (m.soon) { for (const t of m.soon.values()) clearTimeout(t); m.soon.clear() }
   }, [])
 
   // each layer's chart reports its passes here (LayerPaintContext), with the widget's settings at that commit
@@ -726,7 +739,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     // (review of #2930, LOW-2) the mount's retarget waits for the FRONT's first pass: the shadow does not compete with
     // the board's first paint, and is still set long before the first press
     if (i === bufRef.current.front && waitFrontRef.current) { const w = waitFrontRef.current; waitFrontRef.current = null; w() }
-    if (i !== bufRef.current.front) { scheduleMirror(); if (N > 2) retargetKickRef.current?.() }
+    if (i !== bufRef.current.front) { mirrorSoon(i); scheduleMirror(); if (N > 2) retargetKickRef.current?.() }
   }))
   // each layer's view changed (its time range moved: a zoom, a pan, a range): the front's moves the shadow's
   const [viewChanged] = useState(() => (i) => { if (i === bufRef.current.front) { scheduleMirror(); if (N > 2) retargetKickRef.current?.() } })
