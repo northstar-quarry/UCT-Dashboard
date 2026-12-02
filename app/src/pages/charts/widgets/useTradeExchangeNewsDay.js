@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { forwardWhileShown, useLayerBoard } from '../../../components/chart/boardVisibility'
 import { fetchDay, fetchDays } from '../../../lib/tradeExchangeNewsStreamManager'
 import { addDays, DAY_LIMIT, etDateKey, mergeDay } from './tradeExchangeNewsModel'
+import { getFirstSlice, putFirstSlice, sliceKey, viewOf } from './tradeExchangeNewsFirstSlice'
 
 const DAYS_REFRESH_MS = 5 * 60_000
 const EMPTY = Object.freeze({ rows: [], total: null, dayTotal: null, hidden: null, top: 0, hasOlder: false,
@@ -51,6 +52,8 @@ export default function useTradeExchangeNewsDay({ feed, matches, request, enable
   const [busy, setBusy] = useState(null)                           // 'init' | 'older' | 'newer' | null
   const [error, setError] = useState(null)
   const [nonce, setNonce] = useState(0)
+  // the view key whose rows on screen came from memory and whose own read has not answered yet (see the first slice)
+  const [fromMemory, setFromMemory] = useState(null)
   const [clock, setClock] = useState(() => Date.now())
   const epoch = feed.epoch
   const layerBoard = useLayerBoard()
@@ -95,13 +98,21 @@ export default function useTradeExchangeNewsDay({ feed, matches, request, enable
     let dead = false
     setBusy('init')
     setError(null)
+    // ⭐ (2026-12-02, zero-network item 6) THIS VIEW'S FIRST SLICE FROM MEMORY, AT ONCE, when it was read before on this
+    // page (or read ahead for the chart's next row): tradeExchangeNewsFirstSlice. Held under the view's OWN key (the
+    // request names the symbol), so it is this symbol's headlines or nothing. It is shown as being refreshed
+    // (`refreshing`) and the read below still goes out and replaces it.
+    const kept = sliceKey(request, { allHistory, dateKey, at: sel.at, epoch })
+    const mem = getFirstSlice(kept)
+    if (mem) { setView({ ...mem, key }); setFromMemory(key) } else setFromMemory(null)
     fetchDay(allHistory ? { ...request, history: true, limit: DAY_LIMIT }
       : { ...request, date: dateKey, at: sel.at || undefined, limit: DAY_LIMIT })
       .then((r) => {
+        const v = viewOf(r)
+        putFirstSlice(kept, v)                       // (kept even when this view has moved on: it is that view's)
         if (dead) return
-        setView({ rows: r.items || [], total: r.total, dayTotal: r.day_total, hidden: r.hidden_placeholders,
-          top: r.top || 0, hasOlder: !!r.has_older, hasNewer: !!r.has_newer, olderCursor: r.older_cursor,
-          newerCursor: r.newer_cursor, atMatch: r.at_match || null, searchedTo: r.searched_to || null, key })
+        setView({ ...v, key })
+        setFromMemory(null)
       })
       .catch((e) => { if (!dead) setError(e) })
       .finally(() => { if (!dead) setBusy(null) })
@@ -185,7 +196,9 @@ export default function useTradeExchangeNewsDay({ feed, matches, request, enable
     dayTotal: shownView && shownView.dayTotal != null ? shownView.dayTotal + arrivedAll : null,
     hidden: shownView && shownView.hidden != null ? shownView.hidden + arrivedHidden : null,
     hasOlder: !!shownView?.hasOlder, hasNewer: !!shownView?.hasNewer,
-    loading: busy === 'init' || (enabled && !current && !error), loadingMore: busy === 'older' || busy === 'newer',
+    // (with rows from memory on screen the view is not loading: it is `refreshing`)
+    loading: !current && (busy === 'init' || (enabled && !error)), loadingMore: busy === 'older' || busy === 'newer',
+    refreshing: !!current && fromMemory === key && busy === 'init',
     error, retry, loadOlder, loadNewer, select, prevDay, nextDay, jumpTo, toLatest,
     live: (allHistory || isToday) && !sel.at && !shownView?.hasNewer,
   }
