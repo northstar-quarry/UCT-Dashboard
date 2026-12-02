@@ -105,6 +105,8 @@ on:
       - 'api/services/code_paste.py'
       - 'api/services/setup_history_calc.py'
       - 'api/services/starter_library.py'
+      # D3-C (2026-12-01): the recorded levels a census file (test_level_history.py) reads through the financial door
+      - 'api/services/level_history.py'
       - 'api/routers/bars.py'
       - 'tools/pine_test_census.py'
       - 'app/src/components/chart/builder/memberPane/**'
