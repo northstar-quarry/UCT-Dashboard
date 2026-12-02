@@ -424,7 +424,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       d = { flip: false, why: !okSlot ? 'no-slot' : hid.every((i) => b.syms[i] == null) ? 'no-shadow'
         : !hid.some((i) => b.syms[i] === want_sym) ? 'shadow-other-row'
           : tfPress && !hid.some((i) => holdsAt(i)) ? 'shadow-other-tf'
-            : extPress && !hid.some((i) => holdsAt(i)) ? 'shadow-other-session' : 'shadow-unreported' }
+            : extPress && !hid.some((i) => holdsAt(i)) ? 'shadow-other-session'
+              // (lead ruling 2026-12-02) the layer on the pressed row is HELD: a re-target issued for it was abandoned
+              // (a press re-planned before it committed), and its chart may have rendered that other row
+              : hid.some((i) => b.syms[i] === want_sym && issuedRef.current[i]?.abandoned) ? 'shadow-abandoned' : 'shadow-unreported' }
     }
     // (diagnostics, 2026-12-02) a refusal that is about WHICH ROW a layer holds logs the rows: the front's, each hidden
     // layer's, and what each last reported (a layer re-targeted but not yet drawn reports its old row)
@@ -715,6 +718,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     // ⛔⛔ (re-review of #3704) A RE-TARGET IS ISSUED AND PENDING FOR THIS LAYER: only a report of THAT row counts. The old
     // chart is still committed and still ticks; its late pass would write the old row's report back and make the layer
     // flippable to the old row while its component has already rendered the new one (the F1 hole, by another door).
+    // The hold ends when the issued row is reported or the re-target commits; never by time, never by the plan's end.
     const iss = issuedRef.current[i]
     if (iss) {
       const names = String(r.sym || '').toUpperCase() === String(iss.sym).toUpperCase() && String(r.tf) === String(iss.tf) && (iss.ext == null || !!r.ext === iss.ext)
@@ -855,10 +859,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       retargetWantRef.current = plan.map(([i, tg]) => ({ s: i, sym: tg.sym, tf: tg.tf, ext: tg.ext ?? null }))
       noteRetarget()
       const set = () => setOvl(overlayWrite(base, (x) => {
-        // the plan is made again on the state the write lands on: a layer it no longer moves is released (its chart's
-        // next pass reports the row it holds), a layer it moves instead is held the same way
+        // the plan is made again on the state the write lands on: a layer it moves instead of the planned one is held
+        // the same way. ⛔ A planned layer it no longer moves STAYS held: an earlier pass of this transition may have
+        // rendered its chart with the issued row.
         const p2 = x.front !== b.front ? [] : planRetarget(x, targets, avoid, full, last)
-        for (const [i] of plan) if (!p2.some(([j]) => j === i)) issuedRef.current[i] = null
         for (const [j, tg] of p2) if (!plan.some(([i]) => i === j)) { reportsRef.current[j] = null; timesRef.current.report[j] = null; issuedRef.current[j] = { sym: tg.sym, tf: tg.tf, ext: tg.ext ?? null } }
         if (!p2.length) return x
         const syms = x.syms.slice()
@@ -911,9 +915,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     })
     return () => {
       alive = false; clearTimeout(nextTimer); if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan(); if (offUse) offUse()
-      // the holds go with the re-target's own lifetime (as retargetWantRef): a press or a mode change re-plans. KNOWN
-      // LIMIT: a re-target abandoned by a press never commits, and its layer reports the row it holds again
-      issuedRef.current = []
+      // ⛔⛔ (lead ruling 2026-12-02) THE HOLDS OUTLIVE THE RE-TARGET THAT ISSUED THEM. A press re-plans, and the re-target
+      // it abandons never commits: its layer keeps the old row, its props never change, so its chart never re-renders,
+      // yet React may already have rendered it with the issued row (refs written while rendering). Such a layer reports
+      // nothing and flips to nothing ('shadow-abandoned') until it is re-targeted and that re-target commits.
+      for (const h of issuedRef.current) if (h) h.abandoned = true
       retargetWantRef.current = null; cancelRetarget(owner)
     }
   }, [eligible, slotOk, frontSym, frontTf, cutoff, N, owner, buf.ext, extOn ? anchor : null])   // (F4) entering or leaving change-date mode retargets; (E1) so does the front's session (and, with the session flip, a date)
