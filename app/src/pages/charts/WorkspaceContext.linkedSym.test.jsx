@@ -74,10 +74,10 @@ test('L4 lane sync and a plain host answer at once', () => {
 // L5 the linked widgets of the owner's board read their symbol through useLinkedSym, never through `groupSyms` (a read
 // of the getter subscribes the widget to the switch's own task); Themes, which publishes the group's symbol from its own
 // arrows, through useOwnLinkedSym (L6)
-test('L5 News, Options Flow, Themes and Trade Exchange news read no groupSyms', async () => {
+test('L5 News, Options Flow, Themes, Trade Exchange news, Profile and Fundamentals read no groupSyms', async () => {
   const fs = await import('node:fs')
   const path = await import('node:path')
-  for (const f of ['NewsWidget.jsx', 'OptionsFlowWidget.jsx', 'ThemesWidget.jsx', 'TradeExchangeNewsWidget.jsx']) {
+  for (const f of ['NewsWidget.jsx', 'OptionsFlowWidget.jsx', 'ThemesWidget.jsx', 'TradeExchangeNewsWidget.jsx', 'ProfileWidget.jsx', 'FundamentalsWidget.jsx']) {
     const src = fs.readFileSync(path.resolve(__dirname, 'widgets', f), 'utf8').replace(/\/\/.*$/gm, '')
     expect(src.includes('groupSyms'), `${f} reads groupSyms`).toBe(false)
     if (f === 'ThemesWidget.jsx') expect(src.includes('useOwnLinkedSym('), 'Themes publishes through setGroupSym, not useOwnLinkedSym').toBe(true)
