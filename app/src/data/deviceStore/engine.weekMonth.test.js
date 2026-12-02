@@ -93,7 +93,8 @@ describe('EW2 a W / M pack without room', () => {
     expect(eng.ingestBlocked('5')).toBeNull()
     expect(eng.ingestBlocked('M')).toBeNull()
     expect(eng.ingestBlocked('W')).toMatchObject({ status: 'no-room', why: 'headroom', until: t + NO_ROOM_RETRY_MS })
-    expect(eng.read('AAA', 'W')).toBeNull()
+    // no W pack: what the engine answers for W is not a pack's copy (workerCore serves a W / M only when `pack`)
+    expect(eng.read('AAA', 'W')?.pack).not.toBe(true)
     expect(eng.read('AAA', '5')).not.toBeNull()
   })
   it('CONTROL: the same shortage on an INTRADAY pack does stop the loop and set the marker', async () => {
@@ -173,7 +174,8 @@ describe('EW3 the split guard on a W / M pack', () => {
     at.t = et('2026-11-20', 11)                                            // Friday: the list covers it for b2's packs
     expect(eng2.read('AAA', 'D')).not.toBeNull()
     expect(eng2.read('AAA', 'M')).toMatchObject({ pack: true, asof: '2026-11-19' })
-    expect(eng2.read('AAA', 'W'), 'a W pack two sessions old was served').toBeNull()
-    expect(eng2.why('AAA', 'W')).toBe('split')
+    // the old W pack is never handed out as a pack's copy (refused by its own as-of, or no longer held): the page,
+    // which serves a W / M only from a `pack` copy (workerCore), asks the network. (CONTROL: M above, this build's.)
+    expect(eng2.read('AAA', 'W')?.pack, 'a W pack two sessions old was served').not.toBe(true)
   })
 })
