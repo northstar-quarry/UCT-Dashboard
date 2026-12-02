@@ -888,3 +888,22 @@ test("⭐ the worker's own route passes hedgeFor: a tier slower than the short h
     globalThis.fetch = realFetch;
   }
 });
+
+// ── web knows it is the fallback (2026-12-01) ─────────────────────────────────────────────────────────────
+// web's /api/bars proxies reads to the tier itself; during the 20:59Z bars-api swap the edge's fallback reached web
+// and web asked the same restarting tier again (8 s timeout) before serving locally: p95 10 s. Every request the
+// Worker sends web for a tier read now says so, and the tier request never does.
+test("⭐ every web request for a tier read carries x-bars-edge-fallback; the tier request never does", async () => {
+  const seen = [];
+  const fn = async (url, opts) => {
+    seen.push({ who: url.startsWith(BARS) ? "tier" : "web", h: new Headers(opts.headers || {}).get("x-bars-edge-fallback") });
+    if (url.startsWith(BARS)) throw new TypeError("network");
+    return new Response("{}", { status: 200 });
+  };
+  await routeToTier(fn, T, W, GET, { hedgeMs: 1000, breaker: makeTierBreaker(clock().now) });
+  const br = makeTierBreaker(clock().now);
+  br.open("web-fallback");
+  await routeToTier(fn, T, W, GET, { breaker: br, probeMs: 200 });
+  assert.deepEqual(seen.filter((x) => x.who === "web").map((x) => x.h), ["1", "1"]);
+  assert.ok(seen.filter((x) => x.who === "tier").every((x) => x.h === null));
+});

@@ -270,6 +270,20 @@ its judge and ships the letter WITHOUT it — which is how the wire lost every
 chart 2026-09-14..25 when the web pod's `/api/bars` gate landed, unnoticed for
 ten drafts.
 
+## TAIL_LOCAL: the whole-answer copy kept in this data center (2026-12-01; OFF until `TAIL_LOCAL=1`)
+
+**Why.** The rig pass of 2026-12-01 (#3607's `edge-tail` / `edge-tier` Server-Timing, 66 fresh-key reads): a fill's own tier
+read was p50 37 ms but ~170-190 ms on AAPL/NVDA/MSFT/TSLA/AMZN/BMI/TTEK, while bars-api's own Server-Timing for those keys
+is 3-10 ms. The Worker that fills a tiered miss runs where Workers Cache puts it (an upper tier Cloudflare chooses; it
+cannot be turned off or placed), far from bars-api for some keys. On top: the tiered hop (p50 41 / p90 81 ms) and one
+2.5 s stall inside the cache layer (BCPC 15m: `edge-tail` 2,563 ms around a 49 ms tier read).
+
+**Now, when on.** The gateway keeps the copy in this data center's Cache API (key on the internal host) and fills it itself
+through `serveTail`: same keep rules, same TTL ceiling, a tier failure is still `TIER_FAILED`. Cost: one tier read per key per
+max-age per data center (no cross-data-center sharing, no collapsing), each ~3-10 ms of bars-api work. The split path is not
+used while it is on. **On:** plain variable `TAIL_LOCAL=1`. **Off:** `TAIL_LOCAL=0`. **Check:** `edge-tier` p90 drops to the
+near cluster, `edge-tail - edge-tier` to ~0 on fills.
+
 ## The split tail (tail.js `readSplit` + tail_split.js, 2026-11-29; OFF until `TAIL_SPLIT=1`)
 
 **Why.** The whole-answer copy lives 3-5 s because its forming bar moves, so 49% of member reads found it expired and

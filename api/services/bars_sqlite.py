@@ -280,6 +280,15 @@ def _conn() -> sqlite3.Connection:
         # The WAL FILE shrinks back to 64 MB after a burst (2026-11-30: 118-157 MB high-water files on bars-api, every
         # frame long since checkpointed). Size only: when and how often SQLite checkpoints is unchanged.
         c.execute(f"PRAGMA journal_size_limit={_JOURNAL_SIZE_LIMIT}")
+        # (2026-12-01, flag, default OFF) a writer's COMMIT stops running SQLite's automatic WAL checkpoint.
+        # #3610 measured commit=1,360-2,222 ms on every put_bars_many inside the store write lock (bars-api 19:09-19:11Z);
+        # in WAL + synchronous=NORMAL a commit does not fsync, but the commit that grows the WAL past
+        # wal_autocheckpoint (1000 pages) checkpoints it in place. bars_wal_checkpointer already does that work off the
+        # write path (PASSIVE / 20 s, TRUNCATE past its high-water mark), so with BARS_SQLITE_AUTOCHECKPOINT_OFF=1 the
+        # writers leave it there. Never while that checkpointer is disabled: the WAL must always have one.
+        if (os.environ.get("BARS_SQLITE_AUTOCHECKPOINT_OFF", "0") == "1"
+                and os.environ.get("BARS_WAL_CHECKPOINT_ENABLED", "1") == "1"):
+            c.execute("PRAGMA wal_autocheckpoint=0")
         if _multiprocess_tier():
             # ⛔ Several processes on one file (review of #2962, H1). A connection still on a REPLACED file shares
             # the -wal/-shm NAMES with the new one; closing it as "the last connection" of its (old) inode would
