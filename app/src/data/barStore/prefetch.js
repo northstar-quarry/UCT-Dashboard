@@ -1790,7 +1790,7 @@ export function createPrefetch(o = {}) {
         // ('tail': a visible row's page in the chart's own URL, shared by the edge's tail cache; never `&warm=1`)
         if (tail) { if (!(S().peek(k)?.restSeen && HANDOFF_PAINTS.includes(S().peek(k).status))) await prefetch([k], { priority: 'grid', ...(signal ? { signal } : {}) }); return }
         if (!network) return                                                 // ('device': a whole list, the device alone)
-        if (date) { if (S().deepPending?.(k)) await S().deepPrime?.(k, { priority: 'grid', ...(signal ? { signal } : {}) }); return }   // the edge's history
+        if (date) { if (S().deepPending?.(k)) await S().deepPrime?.(k, { priority: 'grid', skipFetched: true, ...(signal ? { signal } : {}) }); return }   // the edge's history
         try { S().primeLake?.(k) } catch { /* a warm only */ }                // the edge's lake pieces
       }).catch(() => {})
       tickerMeta(sym)
