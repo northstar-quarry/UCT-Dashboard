@@ -1,0 +1,123 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Sweep fix lane 'patterns' (2026-12-02 final capability sweep): T277 / T287 / T298 (a reply's opening sentence survives the held-data corrector and the adjustable-claim mend), T104 / T106 / T107 (checked library entries; their text is held to the shipped parser's trees, which the values file holds to independent references), T110 (the Fair Value Gaps recipe), T165 (the post-earnings ADR recipe). Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "SP-1",
+   "mutant": "a foreign market named in a refusal's why is read as a false claim (T277)",
+   "file": "api/services/data_catalogue.py",
+   "from": "\\bmutual[\\s-]+funds?\\b|\" + _FOREIGN + r\"|\"",
+   "to": "\\bmutual[\\s-]+funds?\\b|\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "opening_why_survives"
+  },
+  {
+   "id": "SP-2",
+   "mutant": "a named holder or place after the data word no longer marks it a true absence (T277, T287)",
+   "file": "api/services/data_catalogue.py",
+   "from": " or _NAMED_AFTER.search(s[m.end():])):",
+   "to": "):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "opening_why_survives"
+  },
+  {
+   "id": "SP-3",
+   "mutant": "a spaced dash no longer ends the clause, so a cut takes the why before it",
+   "file": "api/services/data_catalogue.py",
+   "from": "[.;:!?]|\\s[—–]\\s|\\bbut\\b",
+   "to": "[.;:!?]|\\bbut\\b",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "spaced_dash"
+  },
+  {
+   "id": "SP-4",
+   "mutant": "'seasonally adjusted' describing the data is read as an adjustable claim (T298)",
+   "file": "api/services/definition_conversation.py",
+   "from": "_ADJUSTABLE_WORDS.search(_ADJUSTED_DATA.sub(\" \", sentence))",
+   "to": "_ADJUSTABLE_WORDS.search(sentence)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py tests/test_door_adjustable_claim.py",
+   "expectRed": "adjusted_describing_the_data"
+  },
+  {
+   "id": "SP-5",
+   "mutant": "the adjustable-claim mend may cut the reply's opening sentence (T298)",
+   "file": "api/services/definition_conversation.py",
+   "from": "if said and said[0] in cut:",
+   "to": "if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py tests/test_door_adjustable_claim.py",
+   "expectRed": "opening_sentence_that_does_claim"
+  },
+  {
+   "id": "SP-6",
+   "mutant": "Smash Day reads the CURRENT bar's close against the prior low (T106's build)",
+   "file": "api/data/named_indicators.json",
+   "from": "\"formula\": \"close[1] < low[2] && high > high[1]\"",
+   "to": "\"formula\": \"close < low[1] && high > high[1]\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators.py",
+   "expectRed": "shipped_parser"
+  },
+  {
+   "id": "SP-7",
+   "mutant": "Holy Grail takes ADX above the level ANY time in 100 bars, not at the touch (T107's build)",
+   "file": "api/data/named_indicators.json",
+   "from": "\"formula\": \"adx(high, low, close, {adx_length})[1] > {level} && low[1] <= ema(",
+   "to": "\"formula\": \"highest(adx(high, low, close, {adx_length}), 100)[1] > {level} && low[1] <= ema(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators.py",
+   "expectRed": "shipped_parser"
+  },
+  {
+   "id": "SP-8",
+   "mutant": "the Heikin Ashi open is the real bar's (o + c) / 2, not the recursion (T104's build)",
+   "file": "api/data/named_indicators.json",
+   "from": "\"formula\": \"accum((open + close) / 2, (self + (open[1] + high[1] + low[1] + close[1]) / 4) / 2, 300)\"",
+   "to": "\"formula\": \"(open[1] + close[1]) / 2\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators.py",
+   "expectRed": "shipped_parser"
+  },
+  {
+   "id": "SP-9",
+   "mutant": "an FVG box's top and bottom are swapped, so the creation bar fills its own gap (T110)",
+   "file": "app/src/components/chart/supportLoop/assistantRecipes/fair-value-gaps.pine",
+   "from": "box.new(bar_index - 2, low, bar_index, high[2],",
+   "to": "box.new(bar_index - 2, high[2], bar_index, low,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/assistantRecipes.values.test.js",
+   "expectRed": "fair-value-gaps"
+  },
+  {
+   "id": "SP-10",
+   "mutant": "an FVG is filled on first touch of its top, not when a later low reaches high[2]",
+   "file": "app/src/components/chart/supportLoop/assistantRecipes/fair-value-gaps.pine",
+   "from": "if low <= box.get_bottom(b)",
+   "to": "if low <= box.get_top(b)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/assistantRecipes.values.test.js",
+   "expectRed": "fair-value-gaps"
+  },
+  {
+   "id": "SP-11",
+   "mutant": "the post-earnings ADR sum is not restarted at the report (T165)",
+   "file": "api/services/formula_data_recipes.py",
+   "from": "accum(high / low - 1, {_REPORT_KNOWN} ? high / low - 1 : self + high / low - 1, 300)",
+   "to": "accum(high / low - 1, self + high / low - 1, 300)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "read_stood_in"
+  },
+  {
+   "id": "SP-12",
+   "mutant": "a tuple in `asked` matches on ANY of its phrases (\"after earnings\" alone hands the ADR recipe)",
+   "file": "api/services/formula_data_recipes.py",
+   "from": "return any(all(_words(q) in w for q",
+   "to": "return any(any(_words(q) in w for q",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "not_handed_it"
+  },
+  {
+   "id": "SP-13",
+   "mutant": "an FVG request is no longer handed its recipe (T110)",
+   "file": "app/src/components/chart/supportLoop/assistantRecipes.json",
+   "from": "\"fair value gap\",",
+   "to": "\"fair value gap zzz\",",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "fair_value_gap_recipe"
+  }
+ ]
+}
