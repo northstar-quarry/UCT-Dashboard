@@ -2,7 +2,7 @@
 // pick, the Code tab (live status, apply), the mic, the versions list from the card, Save as new, Open in editor for a
 // draft, the resizable split and the phone sheet's snap points. The door and the store are stubs.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react'
 import * as registry from '../../engine/nativeRegistry'
 import { mergeChartSettings } from '../../chartDefaults'
 
@@ -277,5 +277,72 @@ describe('the split and the phone sheet (items 4, 7)', () => {
     expect(screen.getByTestId('create-indicator-peek').textContent).toMatch(/Undercut and Rally · Fired 7 times/)
     fireEvent.click(screen.getByTestId('create-indicator-peek'))
     expect(panel.dataset.snap).toBe('half')
+  })
+})
+
+const openWindow = async () => {
+  await say(STEM)
+  fireEvent.click(screen.getByTestId('create-indicator-settings-toggle'))
+  return screen.getByTestId('studio-settings-window')
+}
+
+describe('the settings window, in the generated shape (item 6)', () => {
+  it('Inputs grouped by the line they sit in, in plain words; tabs move with the arrow keys', async () => {
+    mount()
+    await openWindow()
+    expect(['inputs', 'style', 'visibility'].map((k) => screen.getByTestId(`studio-settings-tab-${k}`).textContent)).toEqual(['Inputs', 'Style', 'Visibility'])
+    const group = screen.getAllByTestId('studio-settings-group')[0]
+    expect(group.textContent).toMatch(/^Undercut/)
+    expect(group.textContent).not.toMatch(/#\d|\buar\b/)
+    fireEvent.keyDown(screen.getByTestId('studio-settings-tab-inputs'), { key: 'ArrowRight' })
+    expect(screen.getByTestId('studio-settings-tab-style').getAttribute('aria-selected')).toBe('true')
+  })
+  it('Style: one row per output; Show it and Colour are one Undo step each', async () => {
+    mount()
+    await openWindow()
+    fireEvent.click(screen.getByTestId('studio-settings-tab-style'))
+    expect(screen.getAllByTestId('studio-settings-style-row')).toHaveLength(1)
+    await act(async () => { fireEvent.change(screen.getByTestId('studio-settings-color'), { target: { value: '#ff8800' } }) })
+    expect(screen.getByTestId('studio-settings-color').value).toBe('#ff8800')
+    expect(screen.getByTestId('studio-settings-visible').getAttribute('aria-checked')).toBe('true')
+    await act(async () => { fireEvent.click(screen.getByTestId('studio-settings-visible')) })
+    expect(screen.getByTestId('studio-settings-visible').getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(screen.getByTestId('studio-settings-done'))
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-undo')) })
+    fireEvent.click(screen.getByTestId('create-indicator-settings-toggle'))
+    fireEvent.click(screen.getByTestId('studio-settings-tab-style'))
+    expect(screen.getByTestId('studio-settings-visible').getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByTestId('studio-settings-color').value).toBe('#ff8800')
+  })
+  it('Defaults: save as my defaults, reset to how it was built, load my defaults', async () => {
+    mount()
+    await openWindow()
+    fireEvent.click(screen.getByTestId('studio-settings-tab-style'))
+    const built = screen.getByTestId('studio-settings-color').value
+    await act(async () => { fireEvent.change(screen.getByTestId('studio-settings-color'), { target: { value: '#123456' } }) })
+    const item = (name) => {
+      fireEvent.click(screen.getByTestId('studio-settings-defaults'))
+      return within(screen.getByTestId('studio-settings-defaults-menu')).getByRole('menuitem', { name })
+    }
+    { const el = item('Save as my defaults'); await act(async () => { fireEvent.click(el) }) }
+    expect(JSON.parse(window.localStorage.getItem('uct.createIndicator.lookDefaults:anon')).looks[0].color).toBe('#123456')
+    { const el = item('Reset to how it was built'); await act(async () => { fireEvent.click(el) }) }
+    expect(screen.getByTestId('studio-settings-color').value).toBe(built)
+    { const el = item('Load my defaults'); await act(async () => { fireEvent.click(el) }) }
+    expect(screen.getByTestId('studio-settings-color').value).toBe('#123456')
+  })
+  it('Visibility per timeframe rides on the chart copy when it is added', async () => {
+    const { onChange } = mount()
+    await openWindow()
+    fireEvent.click(screen.getByTestId('studio-settings-tab-visibility'))
+    fireEvent.click(screen.getByTestId('studio-settings-vis-custom'))
+    expect(screen.getByTestId('studio-settings-tfs')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('studio-settings-vis-intraday'))
+    expect(screen.getByTestId('studio-settings-vis-summary').textContent).toMatch(/^Intraday only/)
+    fireEvent.click(screen.getByTestId('studio-settings-done'))
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-card-save')) })
+    const next = onChange.mock.calls.at(-1)[0]
+    const added = next.indicatorInstances.find((i) => /^u_/.test(i.defId))
+    expect(added.visibility).toEqual({ preset: 'intraday' })
   })
 })

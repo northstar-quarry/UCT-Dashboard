@@ -325,13 +325,39 @@ export function settingsTurn(before, changes, { gateCtx = {} } = {}) {
  * @returns `{ok, state|null, changed, entries, message?}`
  */
 export function styleTurn(before, output, change, { gateCtx = {} } = {}) {
+  return looksTurn(before, [{ output, change }], { gateCtx })
+}
+
+/** The ops for one output's look. A MARKS output keeps its marks: its colour is its marker's (`set_marker`), and its
+ *  visibility the ordinary `set_style hidden`; a line, histogram or area output takes `set_style` whole. */
+function lookOps(def, output, change) {
   const allowed = ['hidden', 'style', 'color', 'lineStyle', 'width']
   const picked = Object.fromEntries(Object.entries(change || {}).filter(([k, v]) => allowed.includes(k) && v !== undefined))
-  if (!before || !before.working || typeof output !== 'string' || !Object.keys(picked).length) {
-    return { ok: false, state: null, changed: false, entries: [], message: 'Nothing to change.' }
+  if (typeof output !== 'string' || !Object.keys(picked).length) return []
+  const plot = ((def && def.plots) || []).find((p) => p && p.key === output)
+  if (plot && plot.style === 'markers' && plot.marker) {
+    const ops = []
+    if (picked.color) {
+      const m = plot.marker
+      ops.push({ op: 'set_marker', output, shape: m.shape || 'circle', ...(m.position ? { position: m.position } : {}),
+        ...(typeof m.text === 'string' && m.text ? { text: m.text } : {}), color: picked.color })
+    }
+    if (picked.hidden !== undefined) ops.push({ op: 'set_style', output, hidden: picked.hidden })
+    return ops
   }
-  const patch = { contract: PATCH_CONTRACT, baseRevision: before.revision, disposition: 'change',
-    ops: [{ op: 'set_style', output, ...picked }], assumptions: [] }
+  return [{ op: 'set_style', output, ...picked }]
+}
+
+/**
+ * ⭐ (2026-12-02) SEVERAL OUTPUTS' LOOKS AT ONCE (the settings window's Defaults menu: reset, load my defaults), as ONE
+ * patch: one revision, one Undo step.
+ * @param {{output: string, change: object}[]} changes
+ */
+export function looksTurn(before, changes, { gateCtx = {} } = {}) {
+  if (!before || !before.working) return { ok: false, state: null, changed: false, entries: [], message: 'Nothing to change.' }
+  const ops = (Array.isArray(changes) ? changes : []).flatMap((c) => lookOps(before.working, c && c.output, c && c.change))
+  if (!ops.length) return { ok: false, state: null, changed: false, entries: [], message: 'Nothing to change.' }
+  const patch = { contract: PATCH_CONTRACT, baseRevision: before.revision, disposition: 'change', ops, assumptions: [] }
   const out = applyTurn(before, patch, { gateCtx })
   if (out.result.status !== 'applied') {
     const errors = out.result.errors || []
