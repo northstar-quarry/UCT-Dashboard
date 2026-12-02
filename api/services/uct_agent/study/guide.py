@@ -57,7 +57,8 @@ RULE = (
     "other action's line that says a study is NOT available, and agent.capabilities' \"planned\" topics: never decline or "
     "call such a question future or roadmap work while study.run can express it. Asked which data you can study, plan "
     "study.catalog with ids null and match null (UCT lists the datasets to the member). Map a named index to its ETF "
-    "symbol (S&P 500 = SPY, Nasdaq 100 = QQQ). The reply states no figure: UCT shows the member the answer.")
+    "symbol (S&P 500 = SPY, Nasdaq 100 = QQQ) and say so in reply in plain words (e.g. using SPY as the S&P 500 proxy); "
+    "UCT's answer also names every symbol studied. The reply states no figure: UCT shows the member the answer.")
 
 
 def _field_text(f: dict) -> str:

@@ -60,6 +60,12 @@ beforeEach(() => {
     if (url === '/api/agent/turn' || url === '/api/agent/turn/stream') { turns.push(body); return json(script(body)) }
     if (url === '/api/agent/config') return json(cfg)
     if (url === '/api/agent/data' && body?.kind === 'catalog.describe') return json({ contract: 'MD-1.0', kind: body.kind, status: 'ok', notes: [], data: DESCRIBE })
+    if (url === '/api/agent/data' && body?.kind === 'study.run') {
+      const iso = (o) => ({ ...o, isolated: true })
+      return json({ contract: 'MD-1.0', kind: body.kind, status: 'ok', notes: [], isolated: true,
+        data: iso({ nodes: [iso({ id: 'n3', status: 'ok', handle: iso({ type: 'table', ref: 'rs:t1:n3' }) })],
+          answer: iso({ header: 'Source: UCT breadth and price history.', text: 'Study summary.', notes: [], tables: [] }) }) })
+    }
     if (url === '/api/agent/record') return json({ conversationId: 'c1' })
     if (String(url).startsWith('/api/live-prices')) return json({})
     return json({ conversations: [] })
@@ -150,5 +156,34 @@ describe('(a) "What data can you study?" names EXACTLY the armed datasets', () =
     const listed = [...shown.matchAll(/•[^•]*\(([a-z]+\.[a-z]+)\)/g)].map(m => m[1])
     expect(listed).toEqual(SIX.map(([id]) => id))
     expect(transcript()).not.toContain('{"datasets"')
+  }, 30000)
+})
+
+describe('a limitation is lifted ONLY in a request that carries the lifting domain (C6)', () => {
+  it('an outside-budget extra of ANOTHER domain leaves history.afterEvent\'s "NOT available" text as it is; study.* lifts it', async () => {
+    await mount(ARMED)
+    const { pool, extras } = plannerV1Manifest(manifestFor({ surface: 'charts' }), { armed: studyArmed() })
+    const other = [{ name: 'zz.extra', domain: 'zz', target: 'market', summary: 'another outside-budget domain', hints: null, args: { type: 'object', properties: {}, required: [], additionalProperties: false } }]
+    const pick = (m) => m.find(c => c.name === 'history.afterEvent')
+    const withOther = withOutsideBudget({ manifest: pool, routing: null }, other, Infinity).manifest
+    expect(pick(withOther).summary).toContain('Breadth / earnings-date studies: NOT available (hints).')
+    expect(pick(withOther).hints).toContain('is NOT available: plan nothing and say so in one line')
+    const withStudy = withOutsideBudget({ manifest: pool, routing: null }, extras, Infinity).manifest
+    expect(pick(withStudy).summary).not.toContain('NOT available')
+    expect(pick(withStudy).hints).not.toContain('NOT available')
+  }, 30000)
+})
+
+describe('an index studied through its ETF is named to the member (F2)', () => {
+  it('the study answer says which symbol was actually studied ("the S&P 500" planned as SPY)', async () => {
+    const say = await mount(ARMED)
+    const plan = JSON.stringify({ v: 1, nodes: [
+      { id: 'n1', op: 'find', in: { x: { ds: 'price.daily', key: { symbol: 'SPY' }, field: 'day_pct' } }, args: { cond: { s: 'x', op: 'lte', v: -3 }, episodes: 'all' } },
+      { id: 'n2', op: 'forward', in: { s: { ds: 'breadth.daily', key: { universe: 'us' }, field: ['pct_above_50sma'] }, at: '$n1' }, args: { horizons: [{ sessions: 20 }], kind: 'change', entry: 'event_close' } },
+      { id: 'n3', op: 'stats', in: { t: '$n2' }, args: { of: 'pct_above_50sma.20s' } }], show: { tables: ['$n2', '$n3'], summary: 'stats.v1' } })
+    script = (body) => answer({ disposition: 'apply', reply: '', ops: [{ action: 'study.run', target: ref(body, 'stockData'), args: { plan } }] })
+    await say(B)
+    await waitFor(() => expect(transcript()).toContain('Symbols studied: SPY.'), { timeout: 8000 })
+    expect(transcript()).toContain('Study summary.')
   }, 30000)
 })

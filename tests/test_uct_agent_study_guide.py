@@ -167,3 +167,14 @@ def test_the_guide_is_value_free(live_env):
     import re
     assert not re.search(r"\b(19|20)\d\d-\d\d-\d\d\b", text)
     assert not re.search(r"\d+\.\d+", text)
+
+
+def test_the_guide_carries_the_priority_clause_and_the_proxy_disclosure(live_env):
+    """S4: the core of the fix — study.run OUTRANKS the HISTORICAL rule and every "not available" / "planned" line — is in the
+    text the armed owner's model gets; and an index mapped to its ETF is said to the member (F2)."""
+    text = _prompt(ROUTED + STUDY)
+    assert "This outranks the HISTORICAL rule's" in text
+    assert "any other action's line that says a study is NOT available" in text
+    assert "agent.capabilities' \"planned\" topics" in text
+    assert "never decline or call such a question future or roadmap work while study.run can express it" in text
+    assert "say so in reply in plain words (e.g. using SPY as the S&P 500 proxy)" in text
