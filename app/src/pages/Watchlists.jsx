@@ -2348,9 +2348,22 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // the member is about to look at" meant in the first place. `allTickers` is
   // already exactly that: the visible window for a virtualized list, the whole list
   // for a short one.
+  // ⚡ (2026-12-02, the timeframe press) A TIMEFRAME CHANGE WARMS ONLY THE TIMEFRAME THAT IS NEW. A press on a linked
+  // chart changes `warmTfs` (every linked chart's timeframe), and this effect re-walked the visible list for EVERY
+  // timeframe in it, the unchanged ones included: 23 ms a press at 4x CPU on the owner's board (cloud rig 46967344880),
+  // after the frame, in front of the next input. Now a run for the same rows warms only the timeframes the previous run
+  // did not have (a timeframe left and come back to is new again, so it is re-warmed as before); a new row set (a list,
+  // scroll or tag change) warms every timeframe, as before.
+  const _listWarmedRef = useRef({ tickers: null, tfs: new Set() })
   useEffect(() => {
     if (!allTickers.length) return
-    for (const tf of warmTfs) prewarmVisibleList(allTickers, { chartTf: tf })
+    const w = _listWarmedRef.current
+    // the rows by CONTENT: a render that rebuilds the same rows (a hook answering a new array) is the same row set
+    const rowsKey = allTickers.join(',')
+    const had = w.tickers === rowsKey ? w.tfs : new Set()
+    for (const tf of warmTfs) if (!had.has(tf)) prewarmVisibleList(allTickers, { chartTf: tf })
+    w.tickers = rowsKey
+    w.tfs = new Set(warmTfs)
   }, [allTickers, warmTfs])
 
   // Same-frame scan paint: promote the ±6 arrow-nav neighbors' cached bars from
