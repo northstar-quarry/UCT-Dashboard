@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Sweep fix lane 'patterns' (2026-12-02 final capability sweep): T277 / T287 / T298 (a reply's opening sentence survives the held-data corrector and the adjustable-claim mend), T104 / T106 / T107 (checked library entries; their text is held to the shipped parser's trees, which the values file holds to independent references), T110 (the Fair Value Gaps recipe), T165 (the post-earnings ADR recipe), and the reviews of #3715 (a fund exempts only a 13F claim and a place outside the US any claim, the report's session used only when it stepped with the report and only on a report date that was a session, the opening sentence never rewritten, the FVG box ceiling, the Darvas windows). Every rule, broken once, must turn its rail red.",
+ "about": "Sweep fix lane 'patterns' (2026-12-02 final capability sweep): T277 / T287 / T298 (a reply's opening sentence survives the held-data corrector and the adjustable-claim mend), T104 / T106 / T107 (checked library entries; their text is held to the shipped parser's trees, which the values file holds to independent references), T110 (the Fair Value Gaps recipe), T165 (the post-earnings ADR recipe), and the reviews of #3715 (a fund exempts only a 13F claim and a place outside the US any claim, the report's session read on the report-known bar and used only on a report date that was a session, the opening sentence never rewritten, the FVG box ceiling, the Darvas windows). Every rule, broken once, must turn its rail red.",
  "mutants": [
   {
    "id": "SP-1",
@@ -62,6 +62,24 @@
    "file": "api/services/data_catalogue.py",
    "from": "r\"(?!\\s+(?i:corp(?:oration)?|inc|co|ltd|plc|group|holdings|stock|shares?|options|common)\\b)\")",
    "to": "r\"\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-2i",
+   "mutant": "a firm noun the name goes on past exempts again (final re-review of #3715: Capital One)",
+   "file": "api/services/data_catalogue.py",
+   "from": "r\"(?!\\s+[A-Z])(?!['’])\"",
+   "to": "r\"(?!['’])\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-2j",
+   "mutant": "a possessive firm noun exempts again (final re-review of #3715: Ares Management's shares)",
+   "file": "api/services/data_catalogue.py",
+   "from": "r\"(?!\\s+[A-Z])(?!['’])\"",
+   "to": "r\"(?!\\s+[A-Z])\"",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "company_an_exchange_or_the_us"
   },
@@ -202,10 +220,10 @@
   },
   {
    "id": "SP-11f",
-   "mutant": "the calendar's session is used even when it did not step with the report (re-review of #3715)",
+   "mutant": "the calendar's session is used only when it changed on the report-known bar, so a consistent before-the-open reporter loses its report day (final re-review of #3715)",
    "file": "api/services/formula_data_recipes.py",
-   "from": "_FLS_THIS_REPORT = f\"(!na({_FLS}) && (na({_FLS}[1]) || {_FLS} != {_FLS}[1]))\"",
-   "to": "_FLS_THIS_REPORT = f\"(!na({_FLS}))\"",
+   "from": "_FLS_KNOWN = f\"(!na({_FLS}))\"",
+   "to": "_FLS_KNOWN = f\"(!na({_FLS}) && (na({_FLS}[1]) || {_FLS} != {_FLS}[1]))\"",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "reads_stood_in"
   },

@@ -89,6 +89,11 @@ NAMED_BUT_HELD = [
     "UCT has no short interest for the Fundamental Global stock.",
     "UCT has no 13F holdings for Fundamental Global.",
     "UCT has no short interest for the Invesco QQQ Trust fund.",
+    # (final re-review of #3715) the name goes on past the firm noun, or is a possessive: a stock
+    "UCT has no institutional ownership data for Capital One.",
+    "UCT has no institutional ownership for Ares Management's shares.",
+    "UCT has no institutional ownership for Fundrise.",          # "fund" only as a WHOLE word
+    "UCT has no 13F holdings for Blackstone Capital stock.",     # a company's own word after the firm noun
 ]
 
 
@@ -480,17 +485,17 @@ def _pea_bars(reports, seed=5, timed=True):
 def _pea_reference(bars, reports):
     """On each bar from the report-known bar K (the first session after the report date R): mean(high / low - 1) over the
     sessions from the first reaction day through this one while there are at most 10, over the classic ADR % 20 of the
-    20 sessions ending before the first reaction day; blank elsewhere. The first reaction day is R's own session (K - 1)
-    only when K - 1 IS R and the calendar's session for THIS report (its date R) is before the open or during it; the ADR
-    ends on K - 1 when K - 1 is before R or the calendar says after the close for R; else on K - 2. A chart whose bars
-    carry no time knows neither. Reads no bar after the one it is on."""
+    20 sessions ending before the first reaction day; blank elsewhere. The session read is the calendar's as it stands
+    on K: its latest row dated before K's day (for a calendar that lacks or misdates the report, the PREVIOUS report's:
+    the accepted stale-carry risk). The first reaction day is R's own session (K - 1) only when K - 1 IS R and that
+    session is before the open or during it; the ADR ends on K - 1 when K - 1 is before R or the session is after the
+    close; else on K - 2. A chart whose bars carry no time knows neither. Reads no bar after the one it is on."""
     timed = bars[0]["t"] > 10 ** 9
-    sess = {r: s for r, cal, s in reports if cal == r and s is not None}
-    prev_sess = {}
-    known_cal = sorted(((cal, s) for _r, cal, s in reports if cal is not None), key=lambda p: p[0])
-    for r, cal, s in reports:
-        before = [p for p in known_cal if p[0] < r]
-        prev_sess[r] = before[-1][1] if before else NO_SESSION
+    calendar = sorted([(_dt.date(2023, 6, 1), NO_SESSION)] + [(cal, s) for _r, cal, s in reports if cal is not None],
+                      key=lambda p: p[0])
+
+    def session_on(day):
+        return [s for d, s in calendar if d < day][-1]
     rr = [b["h"] / b["l"] - 1 for b in bars]
     out, known, rep = [], None, None
     for i, b in enumerate(bars):
@@ -500,7 +505,7 @@ def _pea_reference(bars, reports):
             out.append(float("nan"))
             continue
         prior = bars[known - 1]["day"]
-        session = sess.get(rep) if timed and prior == rep and sess.get(rep) != prev_sess.get(rep) else None
+        session = session_on(bars[known]["day"]) if timed and prior == rep else None
         first = known - 1 if session in (BMO, DURING) else known
         if timed and (prior < rep or session == AMC):
             end = known - 1
@@ -533,11 +538,13 @@ PEA_CASES = {
     # is neither a reaction day nor out of the ADR before it, whatever the session says
     "before the open, a Saturday": [(_D(2024, 11, 2), _D(2024, 11, 2), BMO), (_D(2025, 2, 4), _D(2025, 2, 4), AMC)],
     "before the open, a holiday": [(_D(2024, 11, 28), _D(2024, 11, 28), BMO), (_D(2025, 2, 4), _D(2025, 2, 4), BMO)],
-    # the calendar's session did not step on the report-known bar: read as no session given
+    # (final re-review of #3715) a company that always reports before the open: the session never changes, and is read
     "the calendar repeats the session": [(_D(2024, 8, 6), _D(2024, 8, 6), BMO), (_D(2024, 11, 6), _D(2024, 11, 6), BMO),
                                          (_D(2025, 2, 4), _D(2025, 2, 4), BMO)],
     "the calendar dates it a day later": [(_D(2024, 11, 6), _D(2024, 11, 7), BMO), (_D(2025, 2, 4), _D(2025, 2, 4), BMO)],
-    "the calendar lacks the report": [(_D(2024, 11, 6), None, BMO), (_D(2025, 2, 4), _D(2025, 2, 4), BMO)],
+    # the calendar lacks the report: the PREVIOUS report's session (after the close) is still carried and read (accepted)
+    "the calendar lacks the report": [(_D(2024, 8, 6), _D(2024, 8, 6), AMC), (_D(2024, 11, 6), None, BMO),
+                                      (_D(2025, 2, 4), _D(2025, 2, 4), BMO)],
     "the calendar gives no session": [(_D(2024, 11, 6), _D(2024, 11, 6), NO_SESSION), (_D(2025, 2, 4), _D(2025, 2, 4), BMO)],
 }
 
@@ -566,9 +573,9 @@ def _first_known(bars, from_day):
     ("after the close, a weekday", False, True),
     ("before the open, a Saturday", False, True),      # Friday came before the report: pre-report, in the ADR
     ("before the open, a holiday", False, True),
-    ("the calendar repeats the session", False, False),
+    ("the calendar repeats the session", True, False),   # a consistent before-the-open reporter keeps its report day
     ("the calendar dates it a day later", False, False),
-    ("the calendar lacks the report", False, False),
+    ("the calendar lacks the report", False, True),      # the stale carry (after the close) is read: the accepted risk
 ])
 def test_the_report_session_decides_the_window_and_nothing_is_read_ahead(case, reaction_day_is_report_day,
                                                                          adr_ends_on_prior_bar):

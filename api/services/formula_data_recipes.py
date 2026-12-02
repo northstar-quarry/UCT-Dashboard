@@ -58,15 +58,16 @@ def _nm(k: int) -> str:
 _FRD = 'sym("EV-FRD-D0", close)'
 _REPORT_KNOWN = f"({_FRD} < {_FRD}[1])"
 #: (reviews of #3715) EV-FLS-D0 is the report's session: 1 before the open, 2 after the close, 3 during the session,
-#: blank when the calendar gives none. ⛔ IT IS A SECOND VENDOR'S ROW FOR THE REPORT, NOT THE SAME ROW: EV-FRD-D0 is placed
-#: from the reported quarters (`pine_financial_uct.report_points`), EV-FLS-D0 from the earnings calendar's `hour`
-#: (`pine_financial_more.session_points`). Both are placed the same way (known from the session after the report date,
-#: `_after_day` -> `known_from`), but the two can disagree on the DATE or the calendar can lack the report (then the
-#: previous report's session is still carried). So the session is used ONLY when EV-FLS-D0 itself stepped on the same
-#: bar EV-FRD-D0 fell (a new value, or a value after a blank); otherwise the report is read as one with no session given.
-#: (A report whose session repeats the previous one's cannot be told from a stale carry, so it too is read that way.)
+#: blank when the calendar gives none. It is read on the bar EV-FRD-D0 falls, whenever it is there: a company that
+#: always reports in the same session never changes it, so it is NEVER required to change on that bar (the final
+#: re-review of #3715: that rule dropped the report day of every consistent before-the-open reporter).
+#: ⚠️ THE STALE-CARRY RISK, ACCEPTED: it is a SECOND VENDOR'S ROW FOR THE REPORT. EV-FRD-D0 is placed from the reported
+#: quarters (`pine_financial_uct.report_points`), EV-FLS-D0 from the earnings calendar's `hour`
+#: (`pine_financial_more.session_points`); both are placed the same way (known from the session after the report date,
+#: `_after_day` -> `known_from`), but where the calendar lacks this report or dates it differently, the bar EV-FRD-D0
+#: falls on still carries the PREVIOUS report's session, and that is what is read.
 _FLS = 'sym("EV-FLS-D0", close)'
-_FLS_THIS_REPORT = f"(!na({_FLS}) && (na({_FLS}[1]) || {_FLS} != {_FLS}[1]))"
+_FLS_KNOWN = f"(!na({_FLS}))"
 #: the calendar days from the previous bar to this one: on the report-known bar, equal to EV-FRD-D0 when the previous
 #: bar IS the report date's session, greater when the report date was not a session (a Saturday report, a holiday), so
 #: the previous bar came before it. Blank where the chart's bars carry no time (then neither is claimed).
@@ -75,7 +76,7 @@ _PRIOR_BAR_IS_REPORT_DAY = f"(!na(time) && !na(time[1]) && {_DAYS_FROM_PRIOR_BAR
 _PRIOR_BAR_BEFORE_REPORT_DAY = f"(!na(time) && !na(time[1]) && {_DAYS_FROM_PRIOR_BAR} > {_FRD})"
 #: Before the open or during the session, the report date's own session (the previous bar, when it IS that date) is the
 #: first reaction day.
-_REPORT_DAY_REACTS = (f"({_FLS_THIS_REPORT} && {_PRIOR_BAR_IS_REPORT_DAY} && "
+_REPORT_DAY_REACTS = (f"({_FLS_KNOWN} && {_PRIOR_BAR_IS_REPORT_DAY} && "
                       f"({_FLS} == 1 || {_FLS} == 3))")
 #: ... 1 when the report date's session counts (frozen on the report-known bar), else 0
 _REPORT_DAY_COUNTS = f"valuewhen({_REPORT_KNOWN}, {_REPORT_DAY_REACTS} ? 1 : 0, 300)"
@@ -88,7 +89,7 @@ _ADR_SINCE_REPORT = (f"(100 * accum(high / low - 1, {_REPORT_KNOWN} ? high / low
 #: UCT's ADR % (100 * (sma(high / low, 20) - 1)) FROZEN at the report: the 20 sessions before the first reaction day. They
 #: end on the previous bar when it is wholly before the report (a report after the close, or a report date that was no
 #: session); else on the bar before it (a report before the open or during the session, or no session known).
-_ADR_ENDS_ON_PRIOR_BAR = (f"({_PRIOR_BAR_BEFORE_REPORT_DAY} || ({_FLS_THIS_REPORT} && {_PRIOR_BAR_IS_REPORT_DAY} && "
+_ADR_ENDS_ON_PRIOR_BAR = (f"({_PRIOR_BAR_BEFORE_REPORT_DAY} || ({_FLS_KNOWN} && {_PRIOR_BAR_IS_REPORT_DAY} && "
                           f"{_FLS} == 2))")
 _ADR_AT_REPORT = (f"valuewhen({_REPORT_KNOWN}, 100 * (({_ADR_ENDS_ON_PRIOR_BAR} ? sma(high / low, 20)[1] : "
                   f"sma(high / low, 20)[2]) - 1), 300)")
@@ -222,9 +223,10 @@ RECIPES: tuple = (
               "session 1 once the report is known (only when the report date was itself a session); a report after "
               "the close reacts on the next session, and the ADR before it then ends on the report date; a report "
               "dated on a day with no session (a Saturday, a holiday) reacts on the next session, its ADR ending on "
-              "the session before. The session is used only when the calendar's session for THIS report is known on "
-              "the same bar as the report (it changed there); otherwise, and where the calendar gives no session, the "
-              "window starts on the session after the report date. Shown for the first 10 sessions only, so the value on the 10th is the "
+              "the session before. The session is the calendar's as it stands on the bar the report becomes known; "
+              "where the calendar lacks the report or dates it differently, that is still the PREVIOUS report's "
+              "session (a risk this recipe accepts). Where the calendar gives no session, the window starts on the "
+              "session after the report date. Shown for the first 10 sessions only, so the value on the 10th is the "
               "10-day reading; nothing is drawn before the report is known. Its two parts, to draw as lines: the "
               "post-report ADR % is "
               f"{_ADR_SINCE_REPORT}, the ADR % before the report is {_ADR_AT_REPORT}. A rolling 10-bar average is "

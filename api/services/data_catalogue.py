@@ -164,10 +164,12 @@ _FOREIGN_AFTER = re.compile(_AFTER_LEAD + r"(?:" + _FOREIGN + r")", re.I)
 _HOLDINGS_CLAIMS = frozenset({"EV-FHS-D0", "SCR:FUND_NET_ADDS"})
 #: The fund or filer: a capitalised name (up to four words between the claim and its "for": "13F institutional ownership
 #: data for ...") ending in a WHOLE word Fund / Contrafund or a firm noun, and NOT then a company's own word (Corp, Inc,
-#: stock, shares: "Ares Management Corp" is a stock, whose holders UCT holds).
+#: stock, shares: "Ares Management Corp" is a stock, whose holders UCT holds), a possessive ("Ares Management's shares")
+#: or another capitalised word (the name goes on: "Capital One").
 _FUND_AFTER = re.compile(
     r"^(?:\s+(?!(?:or|and)\b)[\w/()'’-]+){0,4}?\s+(?:for|of|from|by|in)\s+(?:the\s+)?(?:[A-Z][\w&.'’-]*\s+){0,5}"
     r"(?:(?=[A-Z])\w*(?i:fund)|Capital|Management|Partners|Advisors|Advisers|Investments|LLC|LP)\b"
+    r"(?!\s+[A-Z])(?!['’])"
     r"(?!\s+(?i:corp(?:oration)?|inc|co|ltd|plc|group|holdings|stock|shares?|options|common)\b)")
 #: ... about UCT, the engine, a script or the data itself (so "bars where no figure exists yet are blank" is not one).
 _ABOUT_UCT = re.compile(r"\b(?:uct|engine|here|lane|script|available|serves?|served|holds?|held|have|has|reads?|"
