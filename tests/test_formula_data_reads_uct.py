@@ -15,8 +15,9 @@ def test_the_committed_file_is_the_registry():
     from api.services import universe_pit                                # ⭐ (2026-11-30) sector / industry / theme / volume
     # (and VIX spot, owner ruling 2026-12-02: the VIX chart's own bars, `index_bars.index_alias`)
     # ⭐⭐ (lane D2, 2026-12-01) and the econ registry: ECON:<SYMBOL> for its V/U series, FRED:<ID> for its L series' copy
-    from api.services.econ import formula_bars
-    econ = {r["ticker"] for r in formula_bars.reads() + formula_bars.fred_reads(held=fred.SERIES)}
+    # (the exact V/U set is railed off the registry's own JSON in tests/test_data_reach_d2_econ.py)
+    econ = {r["ticker"] for r in reads if r["family"] in ("econ", "econ_fred")}
+    assert len({t for t in econ if t.startswith("ECON:")}) == 30 and len(econ) == 30 + 71
     assert tickers == (set(breadth_symbols.SYMBOLS) | published | fred_ids | set(universe_pit.READS)
                        | {u.VIX_SPOT_READ["ticker"]} | econ)   # the five registries and VIX spot
     assert {r["ticker"] for r in reads if r["family"] == "fred"} == fred_ids
