@@ -58,6 +58,10 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
     ("UCT's RS Rating", r"\brs[\s-]+(?:rating|percentile|rank(?:ing)?)|relative[\s-]+strength[\s-]+(?:rating|percentile)",
      "EV-FRR-D0"),
     ("free cash flow", r"free[\s-]+cash[\s-]+flow|\bfcf\b", "EV-FFC-T0"),
+    # ⭐⭐ (2026-12-02, final sweep T211) "derived quarters need quarterly revenue (EV-FRV-Q0) which this chart's list
+    # does not serve": it is served (T203 read it)
+    ("quarterly revenue", r"quarterly[\s-]+revenues?|revenues?[\s-]+(?:per|by|each)[\s-]+quarter|\bEV-FRV-Q0\b",
+     "EV-FRV-Q0"),
     ("analyst ratings and price targets", r"analyst[\s-]+(?:ratings?|price[\s-]+targets?|upgrades?|downgrades?)|"
      r"price[\s-]+targets?", "EV-FPT-D0"),
 )
@@ -68,7 +72,8 @@ _ABSENT_BEFORE = re.compile(r"\b(?:no|not|never|without|nor|lacks?|lacking)\b|n[
 _BEFORE_CHARS = 50
 #: ... or just AFTER it ("the Cboe put/call ratio ... is not a symbol this engine serves", "filings aren't data").
 _ABSENT_AFTER = re.compile(r"^([^.;]{0,70}?)\b(?:is\s+not|isn['’]t|are\s+not|aren['’]t|is\s+unavailable|are\s+unavailable|"
-                           r"not\s+available|not\s+served|cannot\s+be\s+read|can['’]t\s+be\s+read)\b", re.I)
+                           r"not\s+available|not\s+served|cannot\s+be\s+read|can['’]t\s+be\s+read|"
+                           r"(?:does|do)\s+not\s+serve|(?:doesn|don)['’]t\s+serve)\b", re.I)
 #: ⭐⭐ (2026-12-01 re-sweep, S189) THE ABSENCE BINDS TO THE NOUN IT NAMES. "short interest as a percent of float is not
 #: available" says FLOAT is absent, not short interest: a qualifier between the name and its "is not" (as a percent of,
 #: of, per, by, over, relative to) hands the absence to another noun, so the sentence is no claim.
@@ -287,7 +292,9 @@ _FUTURES = re.compile(
     r"|\b(?:s&p(?:\s*500)?|nasdaq(?:\s*100)?|dow|russell(?:\s*2000)?|crude(?:\s+oil)?|oil|gold|silver|copper|natural\s+gas|"
     r"treasury|bond|grain|corn|wheat|soybean|currency|index|bitcoin|vix|volatility)\s+futures\b"
     # ⭐⭐ (2026-12-02) VIX FUTURES stay unheld while VIX spot is a read (CBOE:VIX): "VX1", "VX2" are the continuous months
-    r"|\bVX[1-9]\b", re.I)
+    r"|\bVX[1-9]\b"
+    # ⭐⭐ (2026-12-02, final sweep T270) a futures root's overnight (Globex) session is the contract's own bars
+    r"|\b" + _FUTURES_ROOTS + r"\s+(?:overnight|globex|night|electronic|eth)(?:\s+session)?\b", re.I)
 #: The CFTC positioning UCT does hold for futures (`mi_positioning`): a request about IT is served, never refused.
 _POSITIONING = re.compile(r"\b(?:cot|commitments?\s+of\s+traders|positioning|commercials?|large\s+spec\w*|"
                           r"small\s+spec\w*|net\s+long|net\s+short)\b", re.I)
