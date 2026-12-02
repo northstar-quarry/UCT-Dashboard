@@ -679,6 +679,24 @@ def output_in(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
     return None
 
 
+def output_at(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
+              inputs: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
+    """Is `tree` this library output AT ITS ROOT -- the whole line, not a line that holds it inside?
+    The same match as `output_in` (shape, numbers, one parameter one number), read at the root only.
+
+    ⭐ E1 (2026-12-02): `output_in` answers "is the checked formula anywhere inside", which is right for
+    a rule over the named line (crosses, thresholds) and wrong for the line itself: a double-smoothed
+    signal wrapped around a checked SMI held the SMI inside it and was accepted as the SMI."""
+    if not isinstance(tree, dict):
+        return None
+    params = {p["key"]: p for p in e["params"]}
+    sites = {tuple(path): key for key, paths in (output.get("sites") or {}).items() for path in paths}
+    bound: Dict[str, Any] = {}
+    if _same(tree, output["tree"], (), sites, params, frozenset(inputs), bound):
+        return {k: (v[1] if v[0] == "num" else None) for k, v in bound.items()}
+    return None
+
+
 def held(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = ()) -> List[Tuple[int, str, Dict[str, Any]]]:
     """Which of these trees hold which of the entry's outputs: (index of the tree, output key, numbers)."""
     out: List[Tuple[int, str, Dict[str, Any]]] = []

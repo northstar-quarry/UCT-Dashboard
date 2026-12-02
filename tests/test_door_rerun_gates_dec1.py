@@ -165,10 +165,17 @@ def test_THE_FINDING_S029_the_schaff_trend_cycle_copied_exactly_is_held():
     assert refused_by(dc.check_named, stc, empty_view(0), [e]) is None
 
 
-def test_an_added_zero_term_around_a_checked_formula_still_holds_it_and_the_repair_says_add_nothing():
+def test_an_added_zero_term_around_a_checked_formula_is_no_longer_the_named_line_and_the_repair_says_add_nothing():
+    """⚰️ Until E1 (2026-12-02) a `+ 0 * volume[20]` warm-up term around the checked formula still HELD it (the match
+    read anywhere inside the tree). It changes the line (twenty more blank bars) and it is the same hole a
+    double-smoothed signal wrapped around a checked SMI went through: a line named for a checked indicator is now that
+    checked formula at its root (`check_named_lines_exact`). The repair already said "Add NOTHING"; it is now held."""
     e = ni.entry("chaikin_money_flow")
     plus_zero = op("+", e["outputs"][0]["tree"], op("*", N(0), {"type": "offset", "value": 20, "args": [S("volume")]}))
-    assert refused_by(dc.check_named, patch(create([{"key": "cmf", "tree": plus_zero}], placement="pane")),
+    got = refused_by(dc.check_named, patch(create([{"key": "cmf", "tree": plus_zero}], placement="pane")),
+                     empty_view(0), [e])
+    assert got is not None and got.gate == "named:formula" and "is not its checked formula" in got.detail
+    assert refused_by(dc.check_named, patch(create([{"key": "cmf", "tree": e["outputs"][0]["tree"]}], placement="pane")),
                       empty_view(0), [e]) is None
     wrong = patch(create([{"key": "cmf", "tree": call("sma", S("close"), N(20))}], placement="pane"))
     got = refused_by(dc.check_named, wrong, empty_view(0), [e])
