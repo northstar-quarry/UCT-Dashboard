@@ -36,7 +36,7 @@ import { helperKeysOfRows, sameTree } from './colorRules'
 import { tableSpecOf } from './tables'
 import PREFLIGHT_RULES from './preflightRules.json'
 import { recogniseExpansion, collapseExpansions } from '../../engine/ast/callExpansions'
-import { libraryParts, libraryOutputOf, namedByTitle } from './checkedLibrary'
+import { libraryParts, libraryOutputsOf, namedByTitle, ribbonContext } from './checkedLibrary'
 
 const OP_WORDS = Object.freeze({
   '>': '>', '<': '<', '>=': '≥', '<=': '≤', '==': '=', '!=': '≠',
@@ -450,7 +450,11 @@ function libraryLabelOf(row, model) {
   if (!row || !row.ast) return null
   try {
     const inputs = ((model && model.memberInputs) || []).map((x) => x && x.key)
-    const part = libraryOutputOf(collapseExpansions(row.ast), inputs)
+    // (lane L1 part 3) read with the definition's other lines: a line of Guppy's ribbon is one only in the whole ribbon
+    const rows = ((model && model.rows) || []).filter((r) => r && r.ast)
+    const at = rows.indexOf(row)
+    const part = at >= 0 ? libraryOutputsOf(rows.map((r) => collapseExpansions(r.ast)), inputs)[at]
+      : libraryOutputsOf([collapseExpansions(row.ast)], inputs)[0]
     const label = part && part.output && part.output.label
     return typeof label === 'string' && label.trim() ? label.trim() : null
   } catch { return null }
@@ -503,8 +507,10 @@ const notPrimary = (model, row) => !!model.scanKey && model.scanKey !== row.key
 // themselves in the same change keeps their own words, as always.
 function heldLibraryIndicator(model, entry) {
   const inputs = ((model && model.memberInputs) || []).map((x) => x && x.key)
+  let ctx = null
+  try { ctx = ribbonContext(((model && model.rows) || []).filter((r) => r && r.ast).map((r) => collapseExpansions(r.ast)), inputs) } catch { ctx = null }
   return ((model && model.rows) || []).some((r) => {
-    try { return !!(r && r.ast) && libraryParts(collapseExpansions(r.ast), inputs).some((p) => p.entry.id === entry.id) } catch { return false }
+    try { return !!(r && r.ast) && libraryParts(collapseExpansions(r.ast), inputs, ctx).some((p) => p.entry.id === entry.id) } catch { return false }
   })
 }
 /** The library indicator `model`'s title names AND its formulas hold, or null. */

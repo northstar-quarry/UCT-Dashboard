@@ -32,7 +32,7 @@ import { nameOfTree } from './derivedName'
 import { PATCH_CONTRACT, PATCH_LIMITS } from './patchValidate'
 import { collapseExpansions } from '../../engine/ast/callExpansions'
 import { MULTI_STATES } from '../../engine/ast/parse'
-import { libraryParts } from './checkedLibrary'
+import { libraryParts, ribbonContext } from './checkedLibrary'
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const isOp = (n, name) => isObj(n) && n.type === 'op' && n.name === name
@@ -135,10 +135,10 @@ export function settingsOf(def) {
 const pathKey = (segs) => segs.join('.')
 
 /** `{slot path → {part, param}}` for every setting place, and the paths of the parts themselves. */
-function libraryPlaces(tree, inputs) {
+function libraryPlaces(tree, inputs, ctx) {
   const sites = new Map()
   const roots = []
-  for (const part of libraryParts(tree, inputs)) {
+  for (const part of libraryParts(tree, inputs, ctx)) {
     roots.push(pathKey(part.at))
     const params = new Map(part.entry.params.map((p) => [p.key, p]))
     for (const place of part.places) {
@@ -237,7 +237,10 @@ function libraryRefusal(setting, value) {
 export function settingsOfTrees(list, { inputs = [] } = {}) {
   const outputs = (Array.isArray(list) ? list : []).filter((o) => o && typeof o.key === 'string' && isObj(o.tree))
   const trees = new Map(outputs.map((o) => [o.key, collapseExpansions(o.tree)]))
-  const library = new Map([...trees].map(([key, tree]) => [key, libraryPlaces(tree, inputs)]))
+  // (lane L1 part 3) one context across the lines, in order: lines of one shape (Guppy's twelve EMAs) are read as
+  // the ribbon only when it is whole, and bound by their order (`ribbonContext`)
+  const ctx = ribbonContext([...trees.values()], inputs)
+  const library = new Map([...trees].map(([key, tree]) => [key, libraryPlaces(tree, inputs, ctx)]))
   const groups = new Map()
   for (const slot of outputs.flatMap((o) => slotsOfTree(o.key, o.tree))) {
     if (slot.kind !== 'number' || typeof slot.value !== 'number' || !Number.isFinite(slot.value)) continue
