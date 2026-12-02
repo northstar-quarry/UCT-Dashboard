@@ -70,6 +70,9 @@ export async function fetcher(url) {
   const out = { list_date: j?.list_date ?? null }
   if (typeof j?.first_trade_date === 'string') out.first_trade_date = j.first_trade_date
   if (typeof j?.first_trade_final === 'boolean') out.first_trade_final = j.first_trade_final
+  // (2026-12-02) the server's statement that the deep history STARTS on the first trade date (ticker_ipo.py
+  // `history_from_first_trade`): what lets a chart call a short D / W / M series whole (`wholeFromListing`)
+  if (typeof j?.history_from_first_trade === 'boolean') out.history_from_first_trade = j.history_from_first_trade
   return out
 }
 

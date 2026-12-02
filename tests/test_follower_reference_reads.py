@@ -101,7 +101,7 @@ def test_ticker_ipo_final_is_identical_on_the_follower_and_non_final_hands_off(i
     monkeypatch.setattr(massive, "get_ticker_details", _boom)
     monkeypatch.setattr(ipo, "_submit_resolve", _boom)
     ipo._disk_put("SPY", {"symbol": "SPY", "list_date": "1993-01-22", "first_trade_date": "1993-01-29",
-                          "first_trade_final": True})
+                          "first_trade_final": True, "history_from_first_trade": True})
     (lb, lc), (fb, fc) = _both(monkeypatch, r.ticker_ipo_route, ticker="spy")
     assert lb == fb and lc == fc and fb["first_trade_final"] is True and fc
     ipo._disk_put("NEW", {"symbol": "NEW", "list_date": "2026-11-01", "first_trade_date": "2026-11-01",
