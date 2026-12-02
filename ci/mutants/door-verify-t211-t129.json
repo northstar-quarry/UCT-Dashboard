@@ -6,8 +6,8 @@
       "id": "VT1",
       "mutant": "a daily read beside the chart's bars is unwrapped to the same bar again (the T129 mend)",
       "file": "api/services/definition_conversation.py",
-      "from": "    if below_a_day(message, None):",
-      "to": "    if False and below_a_day(message, None):",
+      "from": "    if names_a_chart_below_a_day(message):          # the CHART below a day, never a bare \"intraday\" (review of #3751)",
+      "to": "    if False and names_a_chart_below_a_day(message):          # the CHART below a day, never a bare \"intraday\" (review of #3751)",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "last_finished_day"
     },
@@ -40,7 +40,7 @@
     },
     {
       "id": "VT5",
-      "mutant": "the inside-day breakout is the inside bar alone (no break)",
+      "mutant": "the inside-day breakout tests the inside day on the break bar itself (not moved one bar back)",
       "file": "api/services/trader_terms.py",
       "from": "            return _op(\"&&\", _one_bar_back(compute[\"ast\"]), _call(\"crossOver\", _s(\"close\"), back(1, \"high\")))",
       "to": "            return _op(\"&&\", compute[\"ast\"], _call(\"crossOver\", _s(\"close\"), back(1, \"high\")))",
@@ -69,8 +69,8 @@
       "id": "VT8",
       "mutant": "a sentence that says it is NOT a quarter is a claim",
       "file": "api/services/data_catalogue.py",
-      "from": "            if (_TTM_QUARTER_CLAIM.search(s) and not _TTM_QUARTER_NEGATED.search(s)",
-      "to": "            if (_TTM_QUARTER_CLAIM.search(s)",
+      "from": "    return not _TTM_QUARTER_NEGATED.search(said) and not _TTM_QUARTER_COMPARED.search(said)",
+      "to": "    return not _TTM_QUARTER_COMPARED.search(said)",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "honest_sentences"
     },
@@ -78,8 +78,8 @@
       "id": "VT9",
       "mutant": "the honest comparison (same quarter a year ago, pts) is a claim",
       "file": "api/services/data_catalogue.py",
-      "from": "                    and not _TTM_QUARTER_COMPARED.search(s)):",
-      "to": "                    and True):",
+      "from": "    return not _TTM_QUARTER_NEGATED.search(said) and not _TTM_QUARTER_COMPARED.search(said)",
+      "to": "    return not _TTM_QUARTER_NEGATED.search(said) and True",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "honest_sentences"
     },
@@ -87,8 +87,8 @@
       "id": "VT10",
       "mutant": "'<field> for the quarter' is not read",
       "file": "api/services/data_catalogue.py",
-      "from": "    r\"|(?:\" + _TTM_FIELD + r\")\\s+(?:for|of|in)\\s+(?:the|each|a|one|this|that|every)\\s+(?:single\\s+)?quarter\\b\",",
-      "to": "    r\"|(?!)(?:\" + _TTM_FIELD + r\")\\s+(?:for|of|in)\\s+(?:the|each|a|one|this|that|every)\\s+(?:single\\s+)?quarter\\b\",",
+      "from": "    r\"|(?:\" + _TTM_FIELD + r\")\\s+(?:(?:for|of|in)\\s+(?:the|each|a|one|this|that|every)\\s+(?:single\\s+)?quarter|\"",
+      "to": "    r\"|(?:\" + _TTM_FIELD + r\")\\s+(?:(?:zzz)\\s+(?:the|each|a|one|this|that|every)\\s+(?:single\\s+)?quarter|\"",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "ways_of_presenting"
     },
@@ -199,6 +199,150 @@
       "to": "            out.append({**row, \"wrote\": m.group(0), \"words\": [row[\"match\"]]})",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "handed_the_tree_printed"
+    },
+    {
+      "id": "VT23",
+      "mutant": "a house term needing a break of the high is read without one",
+      "file": "api/services/trader_terms.py",
+      "from": "        if (t.get(\"requires\") and not re.search(t[\"requires\"], text, re.I)) or (",
+      "to": "        if False or (",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "REVIEW_F1"
+    },
+    {
+      "id": "VT24",
+      "mutant": "a request that contradicts a house term (a short) still reads it",
+      "file": "api/services/trader_terms.py",
+      "from": "                t.get(\"unless\") and re.search(t[\"unless\"], text, re.I)):",
+      "to": "                False):",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "REVIEW_F1"
+    },
+    {
+      "id": "VT25",
+      "mutant": "the breakout is read with 'lower' / 'low' / 'to the downside' right after it",
+      "file": "api/data/trader_terms.json",
+      "from": "      \"not_followed_by\": [\"low\", \"lows\", \"lower\", \"down\", \"to the downside\", \"to the down side\"],",
+      "to": "      \"not_followed_by\": [],",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "not_followed_by"
+    },
+    {
+      "id": "VT26",
+      "mutant": "'not TTM' / 'no TTM' / 'vs TTM' / 'change in TTM' clear a quarter claim again",
+      "file": "api/services/data_catalogue.py",
+      "from": "    said = _TTM_DISOWNED.sub(\" \", s)",
+      "to": "    said = s",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "REVIEW_F2"
+    },
+    {
+      "id": "VT27",
+      "mutant": "'<field> per / by quarter' is not read",
+      "file": "api/services/data_catalogue.py",
+      "from": "    r\"(?:per|by|each)\\s+quarter)\\b\",",
+      "to": "    r\"(?:zzz)\\s+quarter)\\b\",",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "REVIEW_F2"
+    },
+    {
+      "id": "VT28",
+      "mutant": "GM is not read as gross margin",
+      "file": "api/services/data_catalogue.py",
+      "from": "              r\"return[\\s-]+on[\\s-]+equity|\\broe\\b|\\bgm\\b|\\bgpm\\b|\\bopm\\b|\\bnpm\\b\")",
+      "to": "              r\"return[\\s-]+on[\\s-]+equity|\\broe\\b|\\bgpm\\b|\\bopm\\b|\\bnpm\\b\")",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "Quarterly GM"
+    },
+    {
+      "id": "VT29",
+      "mutant": "TTM set on the field no longer names the TTM value",
+      "file": "api/services/data_catalogue.py",
+      "from": "    if not any(not _ttm_qualified(said, m) for m in _TTM_QUARTER_CLAIM.finditer(said)):",
+      "to": "    if not any(True for m in _TTM_QUARTER_CLAIM.finditer(said)):",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "REVIEW_F3"
+    },
+    {
+      "id": "VT30",
+      "mutant": "'the quarter margins' (a time) is read as a quarter's margin",
+      "file": "api/services/data_catalogue.py",
+      "from": "    r\"(?:each|every)\\s+quarter(?:['’]s)?|(?:the|this|that|a|latest|newest|last)\\s+quarter['’]s)\\s+\"",
+      "to": "    r\"(?:each|every)\\s+quarter(?:['’]s)?|(?:the|this|that|a|latest|newest|last)\\s+quarter(?:['’]s)?)\\s+\"",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "quarter margins"
+    },
+    {
+      "id": "VT31",
+      "mutant": "a bare 'intraday' or 'the 30 minute average' shifts a daily read again",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if names_a_chart_below_a_day(message):          # the CHART below a day, never a bare \"intraday\" (review of #3751)",
+      "to": "    if below_a_day(message, None):          # the CHART below a day, never a bare \"intraday\" (review of #3751)",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "REVIEW_F4"
+    },
+    {
+      "id": "VT32",
+      "mutant": "a bare 'intraday' names a chart below a day",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"|\\b(?:\\d{1,3}[\\s-]*\" + _UNIT_BELOW_A_DAY + r\"|hourly|intraday)[\\s-]+(?:charts?|bars?|candles?|timeframe|tf)\\b\",",
+      "to": "    r\"|\\b(?:\\d{1,3}[\\s-]*\" + _UNIT_BELOW_A_DAY + r\"|hourly|intraday)(?:[\\s-]+(?:charts?|bars?|candles?|timeframe|tf))?\\b\",",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "intraday reversal"
+    },
+    {
+      "id": "VT33",
+      "mutant": "the member's own double bottom numbers are overridden by the reading",
+      "file": "api/data/door_readings.json",
+      "from": "      \"unless\": \"\\\\b\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b|\\\\bwithin\\\\s+\\\\d+|\\\\bpivots?\\\\s+(?:of|length|strength)\\\\s+\\\\d+\",",
+      "to": "      \"unless_off\": \"\\\\b\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b|\\\\bwithin\\\\s+\\\\d+|\\\\bpivots?\\\\s+(?:of|length|strength)\\\\s+\\\\d+\",",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "REVIEW_F5_a_member"
+    },
+    {
+      "id": "VT34",
+      "mutant": "the member's own HVY look-back is overridden by 252 bars",
+      "file": "api/data/door_readings.json",
+      "from": "      \"unless\": \"\\\\b\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|weeks?|months?|years?)\\\\b\",",
+      "to": "      \"unless_off\": \"\\\\b\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|weeks?|months?|years?)\\\\b\",",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "HVY over"
+    },
+    {
+      "id": "VT35",
+      "mutant": "the member's own WR window is overridden by 7 bars",
+      "file": "api/data/door_readings.json",
+      "from": "      \"unless\": \"\\\\b(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b\",",
+      "to": "      \"unless_off\": \"\\\\b(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b\",",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "wr7 over"
+    },
+    {
+      "id": "VT36",
+      "mutant": "the door says the 5% reading of a double bottom built with another number",
+      "file": "api/services/door_readings.py",
+      "from": "    if r.get(\"tree\"):",
+      "to": "    if False:",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "never_says_5_percent"
+    },
+    {
+      "id": "VT37",
+      "mutant": "the formula lane's soft pass is not on the trace",
+      "file": "api/services/definition_conversation.py",
+      "from": "                trace[\"softened\"] = \",\".join(x for x in (trace.get(\"softened\"), door_shape_gates.TTM_QUARTER_GATE) if x)",
+      "to": "                pass",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "formula_lane_records"
+    },
+    {
+      "id": "VT38",
+      "mutant": "the script lane's soft pass is not on the trace",
+      "file": "api/services/script_js_conversation.py",
+      "from": "                    trace[\"softened\"] = \",\".join(x for x in (trace.get(\"softened\"), TTM_QUARTER_GATE) if x)",
+      "to": "                    pass",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "script_lane_records"
     }
   ]
 }

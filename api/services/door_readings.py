@@ -304,6 +304,11 @@ def _built_with(r: Mapping[str, Any], trees: List[Any]) -> bool:
     if r.get("reads"):
         syms = {str(n.get("value")).upper() for n in nodes if n.get("type") == "sym"}
         return all(str(t).upper() in syms for t in r["reads"][:1 if r["id"].startswith("current:") else None])
+    if r.get("tree"):
+        # ⭐⭐ (review of #3751) a reading with ONE tree is built only when that tree is: a double bottom built with the
+        # member's 10% rally (or the model's own numbers) is never told it was read with the stated 5%
+        key = json.dumps(r["tree"], sort_keys=True)
+        return any(json.dumps(n, sort_keys=True) == key for n in nodes)
     calls = {n.get("name") for n in nodes if n.get("type") == "call"}
     return bool(set(r.get("holds") or ()) & calls)
 

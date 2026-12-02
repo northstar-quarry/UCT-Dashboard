@@ -506,18 +506,52 @@ TTM_QUARTER_NOTE = (
 
 #: A quarter's value named: quarterly / single-quarter / a quarter's ... of a field held only as TTM ...
 _TTM_FIELD = (r"(?:(?:gross|operating|net|profit|ebit|ebitda)[\s-]+)?margins?|free[\s-]+cash[\s-]+flow|\bfcf\b|"
-              r"return[\s-]+on[\s-]+equity|\broe\b")
+              r"return[\s-]+on[\s-]+equity|\broe\b|\bgm\b|\bgpm\b|\bopm\b|\bnpm\b")
+#: (review of #3751) "the quarter margins" is a time, never a claim: only a POSSESSIVE "the quarter's margin" is one,
+#: while "each / every / one / single / per quarter" need none; and "<field> per / by quarter" is one too
 _TTM_QUARTER_CLAIM = re.compile(
-    r"\b(?:quarterly|single[\s-]+quarter|one[\s-]+quarter|per[\s-]+quarter|"
-    r"(?:each|the|this|that|a|one|latest|newest|last|every)\s+quarter(?:['’]s)?|q/?q|qoq)\s+"
+    r"\b(?:quarterly|single[\s-]+quarter|one[\s-]+quarter|per[\s-]+quarter|q/?q|qoq|"
+    r"(?:each|every)\s+quarter(?:['’]s)?|(?:the|this|that|a|latest|newest|last)\s+quarter['’]s)\s+"
     r"(?:(?:est\w*|approx\w*|derived|implied|actual|real)\s+)?(?:" + _TTM_FIELD + r")"
-    r"|(?:" + _TTM_FIELD + r")\s+(?:for|of|in)\s+(?:the|each|a|one|this|that|every)\s+(?:single\s+)?quarter\b",
+    r"|(?:" + _TTM_FIELD + r")\s+(?:(?:for|of|in)\s+(?:the|each|a|one|this|that|every)\s+(?:single\s+)?quarter|"
+    r"(?:per|by|each)\s+quarter)\b",
     re.I)
+_TTM_WORD = r"(?:ttm|trailing(?:[\s-]+(?:twelve|12)[\s-]+months?)?(?:[\s-]+basis)?|trailing[\s-]+twelve[\s-]+month)"
+#: (review of #3751) "not TTM", "no TTM smoothing", "vs TTM", "the change in TTM" say what the line is NOT made of, or
+#: what it is set against: they are cut before the sentence is read for a negation or a comparison
+_TTM_DISOWNED = re.compile(
+    r"\b(?:not|no|without|rather\s+than|instead\s+of|vs\.?|versus)\s+(?:the\s+|a\s+)?" + _TTM_WORD + r"\b"
+    r"|\b(?:the\s+)?changes?\s+in\s+(?:the\s+)?" + _TTM_WORD + r"\b|\b" + _TTM_WORD + r"\s+changes?\b", re.I)
+#: (review of #3751) TTM or "trailing" set right on the field ("the TTM gross margin for each quarter", "the quarterly
+#: gross margin ladder (TTM)") names the TTM value: no claim. Only RIGHT on it: the T211 reply's "from consecutive TTM
+#: readings" further on is no qualifier
+_TTM_BEFORE = re.compile(_TTM_WORD + r"[\s,-]*$", re.I)
+_TTM_AFTER = re.compile(r"^\s*(?:ladder|line|series|figure|value)?\s*\(?\s*" + _TTM_WORD + r"\b", re.I)
 #: ... unless the sentence says it is not that (a negation) or names the honest comparison
 _TTM_QUARTER_NEGATED = re.compile(r"\b(?:not|cannot|can['’]t|never|no|isn['’]t|without)\b", re.I)
 _TTM_QUARTER_COMPARED = re.compile(
     r"\bsame\s+quarter\s+(?:a|one|last)\s+year\b|\byear[\s-]+(?:over|on)[\s-]+year\b|\by/?o/?y\b|\bvs\.?(?=\s)|"
     r"\bversus\b|\bchange\b|\bpts\b|\bpoints\b", re.I)
+
+
+def _field_at(s: str, m: "re.Match[str]") -> Tuple[int, int]:
+    """Where the field itself sits in a claim match (the field ends a "quarterly ..." match, starts the other)."""
+    f = re.search(_TTM_FIELD, m.group(0), re.I)
+    return (m.start() + f.start(), m.start() + f.end()) if f else (m.start(), m.end())
+
+
+def _ttm_qualified(s: str, m: "re.Match[str]") -> bool:
+    """Is TTM / trailing set right on this claim's field (before it, or just after it)?"""
+    a, b = _field_at(s, m)
+    return bool(_TTM_BEFORE.search(s[:m.start()]) or _TTM_BEFORE.search(s[:a]) or _TTM_AFTER.search(s[b:]))
+
+
+def ttm_quarter_claim(s: str) -> bool:
+    """Does this one sentence present a single quarter's value (``ttm_quarter_claims``'s reading of a sentence)?"""
+    said = _TTM_DISOWNED.sub(" ", s)
+    if not any(not _ttm_qualified(said, m) for m in _TTM_QUARTER_CLAIM.finditer(said)):
+        return False
+    return not _TTM_QUARTER_NEGATED.search(said) and not _TTM_QUARTER_COMPARED.search(said)
 
 
 def ttm_only_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> frozenset:
@@ -543,8 +577,7 @@ def ttm_quarter_claims(texts: Any, read_ids: Any,
     out: List[str] = []
     for text in texts or ():
         for s in sentences(text):
-            if (_TTM_QUARTER_CLAIM.search(s) and not _TTM_QUARTER_NEGATED.search(s)
-                    and not _TTM_QUARTER_COMPARED.search(s)):
+            if ttm_quarter_claim(s):
                 out.append(s.strip())
     return out
 

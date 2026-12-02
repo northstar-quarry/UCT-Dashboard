@@ -93,6 +93,12 @@ def found(words: Any) -> List[Dict[str, Any]]:
     taken: List[tuple] = []
     hits: List[tuple] = []
     for pattern, t in _patterns():
+        # ⭐⭐ (review of #3751) A HOUSE TERM NEVER OVERRIDES WHAT THE WORDS SAY: a term whose reading needs words the
+        # request does not have (`requires`: a break of the HIGH), or that the request contradicts (`unless`: a break
+        # of the low, to the downside), is not read at all ("an inside day yesterday" alone is no breakout)
+        if (t.get("requires") and not re.search(t["requires"], text, re.I)) or (
+                t.get("unless") and re.search(t["unless"], text, re.I)):
+            continue
         for m in pattern.finditer(text):
             span = (m.start(), m.end())
             if any(span[0] < b and a < span[1] for a, b in taken):

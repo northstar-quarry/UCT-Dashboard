@@ -453,3 +453,162 @@ def test_AT_THE_DOOR_T111_the_reading_tree_is_accepted():
                 {"op": "set_marker", "output": "db", "shape": "arrowUp", "position": "belowBar"})
     out = dc.check_envelope(env, 0, empty_view(0))
     assert out["disposition"] == "change"
+
+
+# ═══ REVIEW OF #3751: a house term or reading never overrides what the member's words say ═════════════════════════════
+
+# F1: the inside-day breakout is read only for a break of the HIGH
+@pytest.mark.parametrize("words", [
+    "color the bar blue if there was an inside day yesterday",          # no break at all
+    "short when price breaks the inside day low",
+    "alert on a break of the inside day low",
+    "inside day breakout to the downside",
+    "inside day break lower",
+    "inside day yesterday and today an outside day",
+])
+def test_REVIEW_F1_words_that_ask_no_break_of_the_high_are_not_the_breakout(words):
+    assert "inside_day_breakout" not in [h["id"] for h in trader_terms.found(words)]
+
+
+@pytest.mark.parametrize("words", [
+    T129_WORDS,
+    "inside day breakout",
+    "arrow on a break of the inside day high",
+    "inside day yesterday, alert when it breaks above the high",
+])
+def test_REVIEW_F1_CONTROL_a_break_of_the_high_is_still_the_breakout(words):
+    assert "inside_day_breakout" in [h["id"] for h in trader_terms.found(words)]
+
+
+@pytest.mark.parametrize("words, guard", [
+    ("inside day yesterday, mark it", "requires"),                              # no break of the high named
+    ("inside day breakout, short it below the range", "unless"),               # a short, past every phrase guard
+    ("inside day break lower, or a break above its high", "not_followed_by"),  # a break of the high named too
+])
+def test_REVIEW_F1_each_guard_alone_keeps_the_term_out(words, guard):
+    t = trader_terms.term("inside_day_breakout")
+    assert t.get(guard) and "inside_day_breakout" not in [h["id"] for h in trader_terms.found(words)]
+
+
+# F2 / F3: what clears and what does not clear the TTM-quarter rule
+@pytest.mark.parametrize("said", [
+    "Quarterly gross margin (not TTM), estimated from consecutive TTM readings.",
+    "Quarterly gross margin, no TTM smoothing.",
+    "Quarterly gross margin vs TTM",
+    "Quarterly gross margin, derived from the change in TTM",
+    "Gross margin per quarter (est, %)",
+    "Quarterly GM (est, %)",
+    "Gross margin by quarter",
+])
+def test_REVIEW_F2_disowning_ttm_does_not_clear_a_quarter_claim(said):
+    assert data_catalogue.ttm_quarter_claims([said], ["EV-FGM-T0"]) == [said]
+
+
+@pytest.mark.parametrize("said", [
+    "Shows the TTM gross margin for each quarter since 2020.",
+    "TTM gross margin in the quarter it was reported.",
+    "The quarterly gross margin ladder (TTM).",
+    "The line steps up the quarter margins expanded.",
+    "The last quarter ROE jumped on a trailing basis.",
+])
+def test_REVIEW_F3_ttm_set_on_the_field_or_a_quarter_as_a_time_is_no_claim(said):
+    assert data_catalogue.ttm_quarter_claims([said], ["EV-FGM-T0"]) == []
+
+
+def test_REVIEW_F3_CONTROL_the_verify_runs_reply_is_still_caught():
+    # it names TTM ("from consecutive TTM readings"), but not ON the field: still a claim
+    got = data_catalogue.ttm_quarter_claims([T211_REPLY], ["EV-FGM-T0"])
+    assert len(got) == 1 and "which is the single-quarter margin" in got[0]
+
+
+# F4: a bare "intraday" or a length in minutes is no chart below a day
+@pytest.mark.parametrize("words", [
+    "mark days with an intraday reversal: low under the daily 20 EMA but close back above it",
+    "volume over the 30 minute average",
+    "the intraday range against the daily ATR",
+    "an intraday reversal off the daily low",
+])
+def test_REVIEW_F4_no_chart_below_a_day_named_leaves_a_daily_read_as_the_value(words):
+    ema = tf("D", call("ema", S("close"), N(20)))
+    tree = op("&&", op("<", S("low"), ema), op(">", S("close"), ema))
+    env, unwrapped = dc.mend_daily_read_on_days(patch(create([{"key": "r", "label": "Reversal", "tree": tree}])),
+                                                DAILY, words)
+    assert unwrapped and formula(env["ops"][0]["outputs"][0]["tree"]) == "((low < ema(close, 20)) && (close > ema(close, 20)))"
+    assert not dc.names_a_chart_below_a_day(words)
+
+
+@pytest.mark.parametrize("words", [T129_WORDS, "on a 5 minute chart", "5-min bars", "on the hourly", "15m chart",
+                                   "on intraday bars", "on the 5m"])
+def test_REVIEW_F4_CONTROL_words_that_put_the_chart_below_a_day_do(words):
+    assert dc.names_a_chart_below_a_day(words)
+
+
+# F5: the member's own numbers are theirs, never the stated reading's
+@pytest.mark.parametrize("words, rid", [
+    ("double bottom undercut, lows within 30 bars and a 10% rally between", "double_bottom_undercut"),
+    ("double bottom that undercuts the first by up to 1%, lows at most 20 bars apart", "double_bottom_undercut"),
+    ("double bottom undercut on 3-bar pivots", "double_bottom_undercut"),
+    ("wr7 over the last 10 bars", "wide_range_7"),
+    ("Show HVY over 250 or 500 bars", "highest_volume"),
+])
+def test_REVIEW_F5_a_member_number_leaves_the_reading_to_the_member(words, rid):
+    assert rid not in [r["id"] for r in door_readings.readings(words)]
+
+
+@pytest.mark.parametrize("words, rid", [
+    ("double bottom where the 2nd low undercuts the 1st a little", "double_bottom_undercut"),   # 2nd / 1st: no number
+    ("double bottom undercut", "double_bottom_undercut"),
+    ("wr7 wide range bars", "wide_range_7"),
+    ("HVE HVY HVQ markers", "highest_volume"),
+    ("highest volume in a year", "highest_volume"),
+])
+def test_REVIEW_F5_CONTROL_without_a_number_the_reading_stands(words, rid):
+    assert rid in [r["id"] for r in door_readings.readings(words)]
+
+
+def test_REVIEW_F5_every_reading_that_pins_a_number_yields_to_the_members():
+    pinned = {"wide_range_7", "highest_volume", "double_bottom_undercut"}
+    rows = {r["id"]: r for r in door_readings.load()["readings"]}
+    assert pinned <= set(rows) and all(rows[i].get("unless") for i in pinned)
+
+
+def test_REVIEW_F5_the_door_never_says_5_percent_of_a_build_with_another_number():
+    tree = reading()["tree"]
+    ten = json.loads(json.dumps(tree).replace('{"type": "num", "value": 1.05}', '{"type": "num", "value": 1.1}'))
+    assert ten != tree
+
+    def built(t):
+        return patch(create([{"key": "db", "label": "Double bottom", "tree": t}]))
+    assert door_readings.door_notes(built(tree), "double bottom undercut")            # the reading, built: said
+    assert door_readings.door_notes(built(ten), "double bottom undercut") == []       # another number: never said
+
+
+# F6: the last attempt's soft pass is on the turn's trace in both lanes
+def test_REVIEW_F6_the_script_lane_records_the_softened_gate(js_model):
+    js_model["answers"] += [script(T211_SOURCE, T211_REPLY), script(T211_SOURCE, T211_REPLY)]
+    trace = {}
+    r = sjs.js_turn(T211_WORDS, user_id="u1", chart=DAILY, cap_usd=3.0, calls=[], revision=0,
+                    contract_id="uct.authoring.patch/1", trace=trace)
+    assert r["ok"] and shapes.TTM_QUARTER_GATE in trace.get("softened", "").split(",")
+
+
+def test_REVIEW_F6_the_formula_lane_records_the_softened_gate(conv, clean_env, model, monkeypatch):
+    seen = []
+    turn = dc._converse_turn
+
+    def keep(*a, **k):
+        k["trace"] = k.get("trace") if k.get("trace") is not None else {}
+        seen.append(k["trace"])
+        return turn(*a, **k)
+    monkeypatch.setattr(dc, "_converse_turn", keep)
+    model([emits(t211_formula()), emits(t211_formula())])
+    r = conv.converse(T211_WORDS, user_id="u1", view=empty_view(0), chart=DAILY, accepts=["note.by"])
+    assert r["ok"] is True and seen and shapes.TTM_QUARTER_GATE in seen[-1].get("softened", "").split(",")
+
+
+def test_REVIEW_F6_CONTROL_an_honest_build_softens_nothing(js_model):
+    js_model["answers"] += [script(HONEST_SOURCE, HONEST_REPLY)]
+    trace = {}
+    sjs.js_turn(T211_WORDS, user_id="u1", chart=DAILY, cap_usd=3.0, calls=[], revision=0,
+                contract_id="uct.authoring.patch/1", trace=trace)
+    assert "softened" not in trace

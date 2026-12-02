@@ -394,6 +394,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = _sc.with_not_built(said, answer)
                 if quarter:                            # the last attempt still says it: built, with the door's sentence
                     trace["js"]["ttm_quarter_soft"] = True
+                    from api.services.door_shape_gates import TTM_QUARTER_GATE   # noqa: PLC0415 -- one gate name
+                    trace["softened"] = ",".join(x for x in (trace.get("softened"), TTM_QUARTER_GATE) if x)
                     said = data_catalogue.with_ttm_quarter_line(said)
                 trace["js"]["chars"] = len(source)
                 return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,

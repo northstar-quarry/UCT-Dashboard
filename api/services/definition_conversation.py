@@ -1991,6 +1991,21 @@ def chart_minutes(message: Any, chart: Any) -> Optional[int]:
     return None
 
 
+#: ⭐⭐ (review of #3751) the member's words put the CHART or the TRIGGER on bars below a day: "on the 5 min", "a 5 minute
+#: chart", "5-min bars", "the hourly chart", "on intraday bars". A bare "intraday" ("an intraday reversal", "the intraday
+#: range") or a length in minutes ("the 30 minute average") is no chart
+_UNIT_BELOW_A_DAY = r"(?:m|min|mins|minutes?|h|hr|hrs|hours?)"
+_CHART_BELOW_A_DAY = re.compile(
+    r"\bon\s+(?:the\s+|a\s+|an\s+|my\s+|this\s+)?(?:\d{1,3}[\s-]*" + _UNIT_BELOW_A_DAY + r"|hourly|intraday)\b"
+    r"|\b(?:\d{1,3}[\s-]*" + _UNIT_BELOW_A_DAY + r"|hourly|intraday)[\s-]+(?:charts?|bars?|candles?|timeframe|tf)\b",
+    re.I)
+
+
+def names_a_chart_below_a_day(message: Any) -> bool:
+    """Do the member's words put the chart (or the trigger) on bars below a day (``_CHART_BELOW_A_DAY``)?"""
+    return isinstance(message, str) and bool(_CHART_BELOW_A_DAY.search(message))
+
+
 def below_a_day(message: Any, chart: Any) -> bool:
     """Is this request about a chart below a day: the chart itself is, or the member's words name one."""
     return chart_minutes(message, chart) is not None or (isinstance(message, str) and bool(_INTRADAY_WORD.search(message)))
@@ -3912,7 +3927,7 @@ def mend_daily_read_on_days(candidate: Any, chart: Any, message: Any = None) -> 
     hits = [0]
     prior = {json.dumps(tree, sort_keys=True) for _where, words, tree in _labelled_outputs(candidate)
              if _PRIOR_WORDS.search(words) and _is_daily_read(tree)}
-    if below_a_day(message, None):
+    if names_a_chart_below_a_day(message):          # the CHART below a day, never a bare "intraday" (review of #3751)
         prior |= {json.dumps(d, sort_keys=True) for _where, tree in _trees_of(candidate)
                   if _reads_chart_bars(tree) for d in _daily_reads_in(tree)}
 
@@ -10227,6 +10242,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_timeframe_claims(envelope, chart)             # an assumption's timeframe is one the tree reads (T198)
             check_vix_names(envelope)                           # VIX9D / VIX3M / VIX6M are never called "VIX" (T300)
             door_shape_gates.check_all(envelope, chart)         # never-together, weekly bars, own counts, read names (T129/T071/T235/T273)
+            if attempts >= MAX_MODEL_CALLS and door_shape_gates.ttm_quarter_claims(envelope):   # softened, said (#3751)
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), door_shape_gates.TTM_QUARTER_GATE) if x)
             door_shape_gates.check_ttm_quarter(envelope,         # never a quarter's value from TTM reads (T211, live
                                                final=attempts >= MAX_MODEL_CALLS)   # verify); the last attempt fails soft
             if attempts >= MAX_MODEL_CALLS and door_readings.asked_about(envelope, message):

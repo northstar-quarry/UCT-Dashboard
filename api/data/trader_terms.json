@@ -36,6 +36,9 @@
     {
       "id": "inside_day_breakout",
       "phrases": ["inside day breakout", "inside day breakouts", "inside-day breakout", "inside day break", "inside day yesterday", "break of an inside day", "break of the inside day", "breaks the inside day"],
+      "not_followed_by": ["low", "lows", "lower", "down", "to the downside", "to the down side"],
+      "requires": "\\bbreak\\w*\\b[^.]{0,60}\\bhigh\\b|\\bbreak[\\s-]*outs?\\b|\\bbreak\\w*\\s+(?:above|higher|up)\\b",
+      "unless": "\\b(?:short|shorts|shorting|bearish|breakdowns?)\\b|\\bbreak\\w*\\b[^.]{0,60}\\b(?:lows?|below)\\b",
       "source": {"kind": "house", "slug": "inside_outside_bars", "on": "D", "then": "break_high"},
       "definition": "a day whose high is at or below the prior day's high and whose low is at or above the prior day's low (the inside day), then a close above the inside day's high, marked on the first bar that closes through it"
     },
