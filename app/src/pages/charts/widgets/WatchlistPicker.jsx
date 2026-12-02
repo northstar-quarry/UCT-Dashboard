@@ -11,7 +11,6 @@ import { writeListIntoCaches } from '../../../lib/watchlistCache'
 import { useState, useCallback, useMemo, useRef } from 'react'
 import useSWR from 'swr'
 import { useFlagged } from '../../../hooks/useFlagged'
-import usePreferences from '../../../hooks/usePreferences'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import UIcon from '../../../components/ui/UIcon'
 import { useWatchlistTemplates } from '../../watchlist/watchlistTemplates'
@@ -38,13 +37,12 @@ export default function WatchlistPicker({ onPick, settingsOverride = null, onSet
   // Match the widget's own watchlist appearance (canvas / colors), and expose the
   // SAME ⚙ settings panel used inside a picked list, so the landing page is styled
   // and configurable exactly like the list view that follows it.
-  const { prefs } = usePreferences()
   const placedTheme = usePlacedTheme()
   // Always widget context — ignore the legacy global pref so the picker follows the
   // app theme (white on light) unless this widget has its own saved override.
   const wlSettings = useMemo(
     () => mergeWatchlistSettings(settingsOverride ?? watchlistDefaultsForTheme(placedTheme)),
-    [settingsOverride, prefs],
+    [settingsOverride, placedTheme],
   )
   // The picker's OWN CHROME (root canvas, tab bar, count badges, search) follows the
   // widget's saved appearance when it HAS one — so when a UCT theme is applied to "all
@@ -54,7 +52,7 @@ export default function WatchlistPicker({ onPick, settingsOverride = null, onSet
   // contrast-match every chrome var (text/accent/divider/badge) to the chosen canvas.
   const chromeSettings = useMemo(
     () => mergeWatchlistSettings(settingsOverride ?? watchlistDefaultsForTheme(placedTheme)),
-    [settingsOverride, prefs],
+    [settingsOverride, placedTheme],
   )
   const wlStyle = useMemo(() => watchlistStyleVars(chromeSettings), [chromeSettings])
   const menuVars = useMemo(() => {

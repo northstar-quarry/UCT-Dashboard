@@ -247,3 +247,25 @@ describe('TL4 one name, never the standing one (the pair of the pool is never cl
     expect(pair.get('AAPL').second, 'a one-name publish cleared the second').toBe('CRWD')
   })
 })
+
+// (#3719 x #3723) ONE "the close was a choice" mechanism: the search tells BOTH lanes `selected`
+describe('TL-S the close report of both lanes carries the choice', () => {
+  it('Enter on a result: onTypedLocal(null, { selected: true }) and onTypedCandidates(null, { selected: true }); CONTROL Escape: null alone', async () => {
+    const a = await openSearch()
+    fireEvent.change(a.input, { target: { value: 'cr' } })
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    expect(a.onTypedLocal.mock.calls.some((c) => Array.isArray(c[0])), 'NON-VACUITY: the device lane was told a list').toBe(true)
+    fireEvent.keyDown(a.input, { key: 'Enter' })
+    await wait(60)
+    expect(a.onTypedLocal.mock.calls.filter((c) => c[0] === null)).toEqual([[null, { selected: true }]])
+    expect(a.onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toEqual([[null, { selected: true }]])
+    cleanup()
+    const b = await openSearch()
+    fireEvent.change(b.input, { target: { value: 'cr' } })
+    await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await wait(60)
+    expect(b.onTypedLocal.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null]])
+    expect(b.onTypedCandidates.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null]])
+  })
+})

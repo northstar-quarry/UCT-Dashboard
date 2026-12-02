@@ -9,7 +9,6 @@
 //   • CREATE YOUR OWN — disabled until the custom scan-builder ships
 // Preset scans are intentionally EMPTY for now (the widget shell only).
 import { useState, useCallback, useMemo } from 'react'
-import usePreferences from '../../../hooks/usePreferences'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import UIcon from '../../../components/ui/UIcon'
 import WatchlistSettingsPanel from '../../watchlist/WatchlistSettingsPanel'
@@ -50,11 +49,10 @@ export default function ScannerPicker({ onPick, settingsOverride = null, onSetti
   // SAME ⚙ settings panel a picked scan's table will use, so the landing page is
   // styled and configurable exactly like the results view that follows it. No
   // saved override → DEFAULTS FOR THE CURRENT APP THEME (white on light).
-  const { prefs } = usePreferences()
   const placedTheme = usePlacedTheme()
   const wlSettings = useMemo(
     () => mergeWatchlistSettings(settingsOverride ?? watchlistDefaultsForTheme(placedTheme)),
-    [settingsOverride, prefs],
+    [settingsOverride, placedTheme],
   )
   const wlStyle = useMemo(() => watchlistStyleVars(wlSettings), [wlSettings])
   const menuVars = useMemo(() => {

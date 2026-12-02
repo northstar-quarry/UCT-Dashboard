@@ -14,6 +14,9 @@ import { Link } from 'react-router-dom'
 import { useLinkedSym } from '../WorkspaceContext'
 import { ChartHostOverlayContext } from './chartHostOverlay'
 import usePreferences from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['theme']
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import { menuThemeVars } from '../../../utils/dividerColor'
 import useNewsCatalysts from '../../../hooks/useNewsCatalysts'
@@ -153,7 +156,7 @@ export default function NewsWidget({
   // another — or the same widget in a different layout. A widget with NO explicit look
   // uses the DEFAULTS FOR THE CURRENT APP THEME (light → white canvas + dark text), so
   // both the ⚙ swatches AND the rendered widget follow the site theme until edited.
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const placedTheme = usePlacedTheme()
   const settings = useMemo(
     () => newsCaptureSettings(opts?.settings, placedTheme),

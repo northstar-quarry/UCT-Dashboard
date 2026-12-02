@@ -53,6 +53,9 @@ import TradeExchangeNewsWidget from './TradeExchangeNewsWidget'
 import { highlightRuns, searchNeedles } from './tradeExchangeNewsModel'
 import { _resetLibraryForTests } from '../../../lib/tradeExchangeNewsLibrary'
 import { fakeLibraryServer } from '../../../testing/tradeExchangeNews/fakeLibraryServer'
+import { __resetFirstSliceForTests } from './tradeExchangeNewsFirstSlice'
+import { beforeEach as _beforeEachSlice } from 'vitest'
+_beforeEachSlice(() => { __resetFirstSliceForTests() })
 
 globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
 

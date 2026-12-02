@@ -28,6 +28,9 @@ const parseStored = (raw) => parsePref(raw, undefined)
 /** The one preference key this hook owns — one JSON blob, one key, exactly the
  *  `chart_settings` precedent (`usePreferences.js`'s `CHART_SETTINGS_KEY`). */
 export const JOYSTICK_HUB_PREF_KEY = 'joystick_hub'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): the shell reads this on every page (Layout, useHubActive),
+// and it rendered again on every save of any preference
+const PREF_KEYS = [JOYSTICK_HUB_PREF_KEY]
 
 /**
  * Defaults for every field of the `joystick_hub` preference. Exported so the
@@ -150,7 +153,7 @@ function withDefaults(stored) {
  * @returns {{ settings: object, storedEnabled: (boolean|undefined), updateHubSettings: (updater: (current: object) => (object|undefined)) => Promise<void>, loading: boolean }}
  */
 export default function useHubSettings() {
-  const { prefs, setPrefMerged, loading } = usePreferences()
+  const { prefs, setPrefMerged, loading } = usePreferences(true, { keys: PREF_KEYS })
 
   // `useContext(AuthContext)` directly, never the throwing `useAuth()` — this
   // hook must stay callable with no <AuthProvider> mounted (several existing
@@ -160,7 +163,7 @@ export default function useHubSettings() {
   const authCtx = useContext(AuthContext)
   const isAdmin = authCtx?.user?.role === 'admin'
 
-  const stored = useMemo(() => parseStored(prefs[JOYSTICK_HUB_PREF_KEY]), [prefs])
+  const stored = useMemo(() => parseStored(prefs[JOYSTICK_HUB_PREF_KEY]), [prefs[JOYSTICK_HUB_PREF_KEY]])
   const baseSettings = useMemo(() => withDefaults(stored), [stored])
 
   /**

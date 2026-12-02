@@ -24,7 +24,8 @@ import UIcon from '../../components/ui/UIcon'
 import useIndicatorDoors from '../../components/indicatorKit/useIndicatorDoors'
 import { WorkspaceContext } from './WorkspaceContext'
 import { flushSync } from 'react-dom'
-import { GROUP_SAVE_MS, GROUP_SCAN_GAP_MS, GROUP_SCAN_SAVE_MS } from './groupSymSavePace'
+import { GROUP_SAVE_MS, GROUP_SCAN_GAP_MS, GROUP_SCAN_SAVE_MS, armQuietSave } from './groupSymSavePace'
+import { lastPress, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 // UCT Agent (admin-dark): lazy, so nothing of the Agent reaches the board's chunk
 // for anyone who never opens it. The host only READS the chart registry below.
 import useSWR, { SWRConfig, unstable_serialize, useSWRConfig } from 'swr'
@@ -951,6 +952,8 @@ const SLOT_REVALIDATE_AFTER_MS = 2000
 // state, so when nothing it writes is read by a widget's render (the keys below are the board's identity: the workspace
 // and the dock read them) and every other key it writes is unchanged, its preference and document writes wait for the
 // show's first paint (flushed earlier by the next switch, a hidden page or a page leaving: never lost, never reordered)
+/** The page's last key, pointer press, wheel turn or typed character (lib/pressClock). */
+const lastBoardInput = () => Math.max(lastPress(PRESS), lastPress(PRESS_OR_TYPE))
 export const BOARD_IDENTITY_PREF_KEYS = new Set(['charts_workspace_layout', 'charts_active_template', 'charts_workspace_groups'])
 /** May a kept show's preference steps wait for its first paint? Only the board's identity keys may differ from `prefs`. */
 export function keptShowMayDeferPrefs(steps, prefs) {
@@ -1551,6 +1554,15 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // the LAST change instead of 400 ms after each. A pick on its own is saved as before. The
   // same symbol announced again for one move (a list and its chart both report it) is not a
   // second change.
+  // ⛔ (2026-12-02, review of #3717) A WRITE OF THE LINKED TICKERS DROPS A SAVE OF OLDER ONES THAT HAS NOT STARTED. The
+  // pending save is held past inputs now (armQuietSave), and the click that makes a new layout is an input: left armed,
+  // it wrote the tickers of the board that was left over the new board's, after the new board's own write. Called by
+  // every path that writes `charts_workspace_groups` itself (a board commit whose writes name it, Save layout). A commit
+  // that keeps the tickers on screen (opening a layout) leaves it armed: it is still the save of what is on screen.
+  const dropPendingGroupsSave = useCallback(() => {
+    if (groupsSaveTimerRef.current) { clearTimeout(groupsSaveTimerRef.current); groupsSaveTimerRef.current = null }
+    groupsPendingRef.current = null
+  }, [])
   const groupsScanTimerRef = useRef(null)     // armed by each change; a change while armed is a scan
   const groupsScanningRef = useRef(false)     // how the pending save was scheduled
   const groupsLastSetRef = useRef({})         // color -> the symbol last announced for it
@@ -1577,11 +1589,12 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       if (groupsSaveTimerRef.current) clearTimeout(groupsSaveTimerRef.current)
       const pending = { next, op: beginPrefsOp() }
       groupsPendingRef.current = pending
-      groupsSaveTimerRef.current = setTimeout(() => {
+      // (never inside a press: groupSymSavePace.js armQuietSave)
+      armQuietSave(groupsSaveTimerRef, () => {
         groupsSaveTimerRef.current = null
         groupsPendingRef.current = null
         writeGroups(pending)
-      }, wait)
+      }, wait, lastBoardInput)
       return next
     })
   }, [writeGroups, setGroupSymsState, groupSymsStore])
@@ -1994,9 +2007,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
     const op = beginPrefsOp()
     saveOpRef.current = op
-    saveTimerRef.current = setTimeout(() => {
+    // (never inside a press: groupSymSavePace.js armQuietSave)
+    armQuietSave(saveTimerRef, () => {
       autosaveLayout(nextLayout, op)
-    }, 500)
+    }, 500, lastBoardInput)
   }, [autosaveLayout])
 
   // ⭐ (2026-12-02) THE TIMEFRAME PRESSES WHOSE LAYOUT WRITE IS STILL TO COME (tfPressQueue.js). After the paint the
@@ -3026,6 +3040,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // its own operation for the same member.
     const op = beginPrefsOp()
     const steps = recordBoardWrites(build)
+    // (review of #3717) this commit writes the linked tickers: a held save of the board's older ones must not land after it
+    if (steps.some((s) => s.kind === 'pref' && s.key === 'charts_workspace_groups')) dropPendingGroupsSave()
     const defer = !!keptShow && keptShowMayDeferPrefs(steps, prefsRef.current)
     const pointerStep = steps.find((s) => s.kind === 'pref' && s.key === 'charts_active_template')
     const showPointer = () => { if (pointerStep) setDockActiveOverride(parsePref(pointerStep.serialized, null)) }
@@ -3127,7 +3143,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     if (pressSettled && hydratedRef.current) scheduleSave(beforeLayout)
     workspaceNoticeRef.current?.('That did not go through, and your board was not changed. Try again in a moment.')
     return 'failed'
-  }, [setPref, switchLayout, flushDeferredCommit, scheduleSave])
+  }, [setPref, switchLayout, flushDeferredCommit, scheduleSave, dropPendingGroupsSave])
 
   // Apply a saved/prebuilt layout: restore the arrangement (+ its color-group
   // tickers) and persist so it sticks across refreshes. Runs through parseLayout
@@ -3520,6 +3536,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // this before the switch replaces the board and its origin, and its `layout` and pointer are the leaving board's
     const origin = boardOriginRef.current
     if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
+    dropPendingGroupsSave()   // (review of #3717) the linked tickers are written just below, as they are now
     // ⛔ REVISION SAFETY: the named layout is written ONLY after the board itself was accepted.
     // A board the server refused as stale (another tab or device changed it) must never be
     // copied into the open layout's saved row — that is how a stale tab contaminated a layout.
@@ -3564,7 +3581,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     }
     flashSaved()
     return { ok: named !== 'failed', named }
-  }, [layout, groupSymsStore, setPref, flashSaved, prefs?.charts_active_template, prefs?.chart_settings, prefs?.watchlist_settings, prefs?.theme_tracker_settings, prefs?.fundamentals_settings, isAdmin, globalLayouts, myLayouts, saveLayout])
+  }, [layout, groupSymsStore, setPref, flashSaved, prefs?.charts_active_template, prefs?.chart_settings, prefs?.watchlist_settings, prefs?.theme_tracker_settings, prefs?.fundamentals_settings, isAdmin, globalLayouts, myLayouts, saveLayout, dropPendingGroupsSave])
 
   // The keep-alive keeps no board of a layout that no longer exists (nothing can switch back to it): every door that
   // deletes a layout (the menu's delete, the Agent's remove) drops a kept board of it.

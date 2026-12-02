@@ -44,8 +44,12 @@ KIND = "ffseed"
 BASIS = "served"
 GRID = "rth"
 #: Seconds per bar-time unit. 60m is 1800: its regular-session buckets start on :30 (09:30 ...).
-T_UNIT = {"1": 60, "5": 300, "15": 900, "30": 1800, "60": 1800, "D": 86400}
+#: W and M (2026-12-02): the SERVED weekly / monthly rows, one pack each. Their `t` is a date like D's: the week's
+#: Friday, the month's first day (bars_fetch `_wm_key_of`), UTC midnight, so the unit is a day.
+T_UNIT = {"1": 60, "5": 300, "15": 900, "30": 1800, "60": 1800, "D": 86400, "W": 86400, "M": 86400}
 TFS = tuple(T_UNIT)
+#: The timeframes whose served `t` is a 'YYYY-MM-DD' date (the others: whole epoch seconds).
+DATE_TFS = ("D", "W", "M")
 COMPRESSIONS = ("gzip", "raw")
 #: The trailer entry of one symbol, in this order.
 ENTRY_FIELDS = ("off", "len", "bars", "first", "last", "asof", "crc", "body", "pscale", "vscale")
@@ -121,7 +125,7 @@ def served_to_ints(bars: List[dict], tf: str) -> dict:
         raise SeedError(f"unknown timeframe {tf!r}")
     if not bars:
         raise SeedError("no bars")
-    if tf == "D":
+    if tf in DATE_TFS:
         t = np.asarray([_day_seconds(b.get("t")) for b in bars], dtype=np.int64)
     else:
         ts = []
@@ -159,7 +163,7 @@ def ints_to_served(cols: dict, tf: str) -> List[dict]:
         t = int(cols["t"][i])
         v = int(cols["v"][i])
         out.append({
-            "t": iso_of_day_seconds(t) if tf == "D" else t,
+            "t": iso_of_day_seconds(t) if tf in DATE_TFS else t,
             "o": int(cols["o"][i]) / ps, "h": int(cols["h"][i]) / ps,
             "l": int(cols["l"][i]) / ps, "c": int(cols["c"][i]) / ps,
             "v": v if cols["vscale"] == 1 else v / vs,

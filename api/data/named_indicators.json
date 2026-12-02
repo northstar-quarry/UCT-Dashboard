@@ -22013,6 +22013,2838 @@
      "why": "first entry (2026-12-02 capability sweep T028: a Cyber Cycle built from memory had the wrong high-pass coefficients)"
     }
    ]
+  },
+  {
+   "id": "heikin_ashi_trend",
+   "name": "Heikin Ashi Trend",
+   "aliases": [
+    "heikin ashi trend",
+    "heikin ashi strong trend",
+    "heiken ashi strong trend",
+    "heikin ashi trend strength",
+    "strong heikin ashi",
+    "heikin ashi no lower wick",
+    "heikin ashi no lower shadow",
+    "heikin ashi no upper wick",
+    "heikin ashi strong candles",
+    "heikin ashi open and close"
+   ],
+   "placement": "overlay",
+   "params": [],
+   "outputs": [
+    {
+     "key": "ha_open",
+     "label": "HA open",
+     "type": "value",
+     "formula": "accum((open + close) / 2, (self + (open[1] + high[1] + low[1] + close[1]) / 4) / 2, 300)",
+     "says": "the Heikin Ashi open: half the prior HA open plus half the prior HA close",
+     "tree": {
+      "type": "call",
+      "name": "accum",
+      "args": [
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "op",
+          "name": "+",
+          "args": [
+           {
+            "type": "series",
+            "name": "open"
+           },
+           {
+            "type": "series",
+            "name": "close"
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 2
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "op",
+          "name": "+",
+          "args": [
+           {
+            "type": "series",
+            "name": "self"
+           },
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "open"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 4
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 2
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 300
+       }
+      ]
+     },
+     "sites": {}
+    },
+    {
+     "key": "ha_close",
+     "label": "HA close",
+     "type": "value",
+     "formula": "(open + high + low + close) / 4",
+     "says": "the Heikin Ashi close: the average of the bar's open, high, low and close",
+     "tree": {
+      "type": "op",
+      "name": "/",
+      "args": [
+       {
+        "type": "op",
+        "name": "+",
+        "args": [
+         {
+          "type": "op",
+          "name": "+",
+          "args": [
+           {
+            "type": "op",
+            "name": "+",
+            "args": [
+             {
+              "type": "series",
+              "name": "open"
+             },
+             {
+              "type": "series",
+              "name": "high"
+             }
+            ]
+           },
+           {
+            "type": "series",
+            "name": "low"
+           }
+          ]
+         },
+         {
+          "type": "series",
+          "name": "close"
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 4
+       }
+      ]
+     },
+     "sites": {}
+    },
+    {
+     "key": "strong_bull",
+     "label": "Strong bull HA",
+     "type": "condition",
+     "formula": "(open + high + low + close) / 4 > accum((open + close) / 2, (self + (open[1] + high[1] + low[1] + close[1]) / 4) / 2, 300) && min(low, min(accum((open + close) / 2, (self + (open[1] + high[1] + low[1] + close[1]) / 4) / 2, 300), (open + high + low + close) / 4)) == accum((open + close) / 2, (self + (open[1] + high[1] + low[1] + close[1]) / 4) / 2, 300)",
+     "says": "a rising Heikin Ashi candle with no lower shadow (its open is its low)",
+     "tree": {
+      "type": "op",
+      "name": "&&",
+      "args": [
+       {
+        "type": "op",
+        "name": ">",
+        "args": [
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "op",
+            "name": "+",
+            "args": [
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "open"
+                 },
+                 {
+                  "type": "series",
+                  "name": "high"
+                 }
+                ]
+               },
+               {
+                "type": "series",
+                "name": "low"
+               }
+              ]
+             },
+             {
+              "type": "series",
+              "name": "close"
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 4
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "accum",
+          "args": [
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "series",
+                "name": "open"
+               },
+               {
+                "type": "series",
+                "name": "close"
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 2
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "series",
+                "name": "self"
+               },
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "open"
+                         }
+                        ]
+                       },
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "high"
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 4
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 2
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 300
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "==",
+        "args": [
+         {
+          "type": "call",
+          "name": "min",
+          "args": [
+           {
+            "type": "series",
+            "name": "low"
+           },
+           {
+            "type": "call",
+            "name": "min",
+            "args": [
+             {
+              "type": "call",
+              "name": "accum",
+              "args": [
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "open"
+                   },
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 2
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "self"
+                   },
+                   {
+                    "type": "op",
+                    "name": "/",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "+",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "+",
+                          "args": [
+                           {
+                            "type": "offset",
+                            "value": 1,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "open"
+                             }
+                            ]
+                           },
+                           {
+                            "type": "offset",
+                            "value": 1,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "high"
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "offset",
+                          "value": 1,
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "low"
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "close"
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 4
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 2
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 300
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "open"
+                     },
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 4
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "accum",
+          "args": [
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "series",
+                "name": "open"
+               },
+               {
+                "type": "series",
+                "name": "close"
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 2
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "series",
+                "name": "self"
+               },
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "open"
+                         }
+                        ]
+                       },
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "high"
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 4
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 2
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 300
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {}
+    },
+    {
+     "key": "strong_bear",
+     "label": "Strong bear HA",
+     "type": "condition",
+     "formula": "(open + high + low + close) / 4 < accum((open + close) / 2, (self + (open[1] + high[1] + low[1] + close[1]) / 4) / 2, 300) && max(high, max(accum((open + close) / 2, (self + (open[1] + high[1] + low[1] + close[1]) / 4) / 2, 300), (open + high + low + close) / 4)) == accum((open + close) / 2, (self + (open[1] + high[1] + low[1] + close[1]) / 4) / 2, 300)",
+     "says": "a falling Heikin Ashi candle with no upper shadow (its open is its high)",
+     "tree": {
+      "type": "op",
+      "name": "&&",
+      "args": [
+       {
+        "type": "op",
+        "name": "<",
+        "args": [
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "op",
+            "name": "+",
+            "args": [
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "open"
+                 },
+                 {
+                  "type": "series",
+                  "name": "high"
+                 }
+                ]
+               },
+               {
+                "type": "series",
+                "name": "low"
+               }
+              ]
+             },
+             {
+              "type": "series",
+              "name": "close"
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 4
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "accum",
+          "args": [
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "series",
+                "name": "open"
+               },
+               {
+                "type": "series",
+                "name": "close"
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 2
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "series",
+                "name": "self"
+               },
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "open"
+                         }
+                        ]
+                       },
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "high"
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 4
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 2
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 300
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "==",
+        "args": [
+         {
+          "type": "call",
+          "name": "max",
+          "args": [
+           {
+            "type": "series",
+            "name": "high"
+           },
+           {
+            "type": "call",
+            "name": "max",
+            "args": [
+             {
+              "type": "call",
+              "name": "accum",
+              "args": [
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "open"
+                   },
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 2
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "self"
+                   },
+                   {
+                    "type": "op",
+                    "name": "/",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "+",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "+",
+                          "args": [
+                           {
+                            "type": "offset",
+                            "value": 1,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "open"
+                             }
+                            ]
+                           },
+                           {
+                            "type": "offset",
+                            "value": 1,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "high"
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "offset",
+                          "value": 1,
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "low"
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "close"
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 4
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 2
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 300
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "open"
+                     },
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 4
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "accum",
+          "args": [
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "series",
+                "name": "open"
+               },
+               {
+                "type": "series",
+                "name": "close"
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 2
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "series",
+                "name": "self"
+               },
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "open"
+                         }
+                        ]
+                       },
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "high"
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 4
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 2
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 300
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {}
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::heikin_ashi_trend",
+    "published": {
+     "by": "Dan Valcu (Stocks & Commodities, February 2004), as published by StockCharts",
+     "url": "https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-types/heikin-ashi",
+     "sources": [
+      {
+       "title": "StockCharts ChartSchool: Heikin-Ashi",
+       "url": "https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-types/heikin-ashi",
+       "kind": "reference"
+      }
+     ],
+     "read": "2026-12-02",
+     "says": "HA-Close = (Open + High + Low + Close) / 4; HA-Open = (prior HA-Open + prior HA-Close) / 2; HA-High = the maximum of the High, HA-Open and HA-Close; HA-Low = the minimum of the Low, HA-Open and HA-Close. The first HA-Open is (Open + Close) / 2. A strong advance is a series of Heikin-Ashi candlesticks without lower shadows: the HA open marks the low.",
+     "note": "The HA open is one running value that keeps half of itself each bar, so where it started stops mattering: UCT seeds it with (open + close) / 2 300 bars back on every bar, which equals the recursion carried from the first bar. Strong bull: HA close above HA open and the HA low (the minimum of low, HA open and HA close) equal to the HA open; strong bear mirrors it with the HA high. These are lines and yes/no marks on the real bars; drawing Heikin Ashi CANDLES is a script (the held name Heikin Ashi)."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:ecb9fb601c4459e7320db259c1cf556ebbbc9e63f221c27bab6291377763d6b1",
+     "since": "2026-12-02",
+     "why": "first entry (sweep fix lane: the 2026-12-02 final sweep built it from recall)"
+    }
+   ]
+  },
+  {
+   "id": "smash_day_reversal",
+   "name": "Smash Day Reversal",
+   "aliases": [
+    "smash day reversal",
+    "smash day",
+    "smash days",
+    "smash day pattern",
+    "smash day reversals",
+    "larry williams smash day",
+    "larry williams smash day reversal",
+    "williams smash day",
+    "naked smash day",
+    "smash day setup"
+   ],
+   "placement": "overlay",
+   "params": [],
+   "outputs": [
+    {
+     "key": "buy",
+     "label": "Smash day buy",
+     "type": "condition",
+     "formula": "close[1] < low[2] && high > high[1]",
+     "says": "the bar after a close below the prior bar's low trades above that smash bar's high",
+     "tree": {
+      "type": "op",
+      "name": "&&",
+      "args": [
+       {
+        "type": "op",
+        "name": "<",
+        "args": [
+         {
+          "type": "offset",
+          "value": 1,
+          "args": [
+           {
+            "type": "series",
+            "name": "close"
+           }
+          ]
+         },
+         {
+          "type": "offset",
+          "value": 2,
+          "args": [
+           {
+            "type": "series",
+            "name": "low"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": ">",
+        "args": [
+         {
+          "type": "series",
+          "name": "high"
+         },
+         {
+          "type": "offset",
+          "value": 1,
+          "args": [
+           {
+            "type": "series",
+            "name": "high"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {}
+    },
+    {
+     "key": "sell",
+     "label": "Smash day sell",
+     "type": "condition",
+     "formula": "close[1] > high[2] && low < low[1]",
+     "says": "the bar after a close above the prior bar's high trades below that smash bar's low",
+     "tree": {
+      "type": "op",
+      "name": "&&",
+      "args": [
+       {
+        "type": "op",
+        "name": ">",
+        "args": [
+         {
+          "type": "offset",
+          "value": 1,
+          "args": [
+           {
+            "type": "series",
+            "name": "close"
+           }
+          ]
+         },
+         {
+          "type": "offset",
+          "value": 2,
+          "args": [
+           {
+            "type": "series",
+            "name": "high"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "<",
+        "args": [
+         {
+          "type": "series",
+          "name": "low"
+         },
+         {
+          "type": "offset",
+          "value": 1,
+          "args": [
+           {
+            "type": "series",
+            "name": "low"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {}
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::smash_day_reversal",
+    "published": {
+     "by": "Larry Williams (Long-Term Secrets to Short-Term Trading), as published by RoboForex",
+     "url": "https://roboforex.com/blog/education/catch-your-smash-day-with-larry-williams/",
+     "sources": [
+      {
+       "title": "RoboForex: Catch your Smash Day with Larry Williams",
+       "url": "https://roboforex.com/blog/education/catch-your-smash-day-with-larry-williams/",
+       "kind": "reference"
+      }
+     ],
+     "read": "2026-12-02",
+     "says": "Smash Day to buy: a session that closes below the previous session's low; if the next day renews the high of the Smash Day, a buy is opened, with the stop below the Smash Day's low. Smash Day to sell: a close above the previous high; a sell when the next day renews the Smash Day's low.",
+     "note": "Marked on the CONFIRMING bar (the day after the smash day), never painted back on the smash day. The entry is a stop order, so a bar that trades through the smash bar's high counts whatever it closes at. Williams' larger-reversal variants (a close below the lowest low of several bars) are not this entry."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:7ea7cdce8aff789497302a2e1d246c6675becb1eee052f506fd3f50ca9b6c09e",
+     "since": "2026-12-02",
+     "why": "first entry (sweep fix lane: the 2026-12-02 final sweep built it from recall)"
+    }
+   ]
+  },
+  {
+   "id": "holy_grail_setup",
+   "name": "Holy Grail Setup",
+   "aliases": [
+    "holy grail setup",
+    "holy grail",
+    "holy grail setups",
+    "holy grail pattern",
+    "raschke holy grail",
+    "raschkes holy grail",
+    "raschke's holy grail",
+    "linda raschke holy grail",
+    "holy grail trade",
+    "holy grail setup raschke"
+   ],
+   "placement": "overlay",
+   "params": [
+    {
+     "key": "adx_length",
+     "label": "ADX length",
+     "default": 14,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "level",
+     "label": "ADX above",
+     "default": 30,
+     "min": 0.001,
+     "max": 100,
+     "integer": false
+    },
+    {
+     "key": "ema_length",
+     "label": "EMA length",
+     "default": 20,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "buy",
+     "label": "Holy Grail buy",
+     "type": "condition",
+     "formula": "adx(high, low, close, {adx_length})[1] > {level} && low[1] <= ema(close, {ema_length})[1] && low[2] > ema(close, {ema_length})[2] && high > high[1]",
+     "says": "with ADX above 30, the bar after price first dips to the 20 EMA trades above that bar's high",
+     "tree": {
+      "type": "op",
+      "name": "&&",
+      "args": [
+       {
+        "type": "op",
+        "name": "&&",
+        "args": [
+         {
+          "type": "op",
+          "name": "&&",
+          "args": [
+           {
+            "type": "op",
+            "name": ">",
+            "args": [
+             {
+              "type": "offset",
+              "value": 1,
+              "args": [
+               {
+                "type": "call",
+                "name": "adx",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 },
+                 {
+                  "type": "series",
+                  "name": "low"
+                 },
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "num",
+                  "value": 14
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 30
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "<=",
+            "args": [
+             {
+              "type": "offset",
+              "value": 1,
+              "args": [
+               {
+                "type": "series",
+                "name": "low"
+               }
+              ]
+             },
+             {
+              "type": "offset",
+              "value": 1,
+              "args": [
+               {
+                "type": "call",
+                "name": "ema",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "num",
+                  "value": 20
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": ">",
+          "args": [
+           {
+            "type": "offset",
+            "value": 2,
+            "args": [
+             {
+              "type": "series",
+              "name": "low"
+             }
+            ]
+           },
+           {
+            "type": "offset",
+            "value": 2,
+            "args": [
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "num",
+                "value": 20
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": ">",
+        "args": [
+         {
+          "type": "series",
+          "name": "high"
+         },
+         {
+          "type": "offset",
+          "value": 1,
+          "args": [
+           {
+            "type": "series",
+            "name": "high"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {
+      "adx_length": [
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        3
+       ]
+      ],
+      "level": [
+       [
+        0,
+        0,
+        0,
+        1
+       ]
+      ],
+      "ema_length": [
+       [
+        0,
+        0,
+        1,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        1,
+        0,
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "sell",
+     "label": "Holy Grail sell",
+     "type": "condition",
+     "formula": "adx(high, low, close, {adx_length})[1] > {level} && high[1] >= ema(close, {ema_length})[1] && high[2] < ema(close, {ema_length})[2] && low < low[1]",
+     "says": "with ADX above 30, the bar after price first rallies to the 20 EMA trades below that bar's low",
+     "tree": {
+      "type": "op",
+      "name": "&&",
+      "args": [
+       {
+        "type": "op",
+        "name": "&&",
+        "args": [
+         {
+          "type": "op",
+          "name": "&&",
+          "args": [
+           {
+            "type": "op",
+            "name": ">",
+            "args": [
+             {
+              "type": "offset",
+              "value": 1,
+              "args": [
+               {
+                "type": "call",
+                "name": "adx",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 },
+                 {
+                  "type": "series",
+                  "name": "low"
+                 },
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "num",
+                  "value": 14
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 30
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": ">=",
+            "args": [
+             {
+              "type": "offset",
+              "value": 1,
+              "args": [
+               {
+                "type": "series",
+                "name": "high"
+               }
+              ]
+             },
+             {
+              "type": "offset",
+              "value": 1,
+              "args": [
+               {
+                "type": "call",
+                "name": "ema",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "num",
+                  "value": 20
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "<",
+          "args": [
+           {
+            "type": "offset",
+            "value": 2,
+            "args": [
+             {
+              "type": "series",
+              "name": "high"
+             }
+            ]
+           },
+           {
+            "type": "offset",
+            "value": 2,
+            "args": [
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "num",
+                "value": 20
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "<",
+        "args": [
+         {
+          "type": "series",
+          "name": "low"
+         },
+         {
+          "type": "offset",
+          "value": 1,
+          "args": [
+           {
+            "type": "series",
+            "name": "low"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {
+      "adx_length": [
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        3
+       ]
+      ],
+      "level": [
+       [
+        0,
+        0,
+        0,
+        1
+       ]
+      ],
+      "ema_length": [
+       [
+        0,
+        0,
+        1,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        1,
+        0,
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::holy_grail_setup",
+    "published": {
+     "by": "Linda Bradford Raschke and Laurence Connors (Street Smarts, 1995), as restated by The Right Trader",
+     "url": "https://therighttrader.com/learn/trading-strategies/holy-grail-setup",
+     "sources": [
+      {
+       "title": "The Right Trader: Holy Grail Setup",
+       "url": "https://therighttrader.com/learn/trading-strategies/holy-grail-setup",
+       "kind": "reference"
+      }
+     ],
+     "read": "2026-12-02",
+     "says": "The 14-period ADX must initially be greater than 30 and rising. Look for a retracement to the 20-period exponential moving average. When price touches that average, place a buy stop above the high of the previous bar. For a short, sells reversed: a sell stop below the low of the previous bar.",
+     "note": "Read as: the touch bar is the FIRST bar whose low reaches the 20 EMA after a bar whose low was above it, with ADX(14) above 30 ON that bar; the signal is the next bar trading above the touch bar's high (the buy stop filled). ADX's rise before the pullback is not tested: ADX often turns down while price pulls back, so 'above 30 at the touch' is the test that holds. The short mirrors it."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:23ecb5ec0807acbfe23912c62092935af8d7bbca195fcd220e5d6868ecce7df2",
+     "since": "2026-12-02",
+     "why": "first entry (sweep fix lane: the 2026-12-02 final sweep built it from recall)"
+    }
+   ]
+  },
+  {
+   "id": "darvas_box",
+   "name": "Darvas Box",
+   "aliases": [
+    "darvas box",
+    "darvas boxes",
+    "darvas boxs",
+    "darvas box theory",
+    "nicolas darvas box",
+    "darvas box method"
+   ],
+   "placement": "overlay",
+   "params": [
+    {
+     "key": "lookback",
+     "label": "New high over",
+     "default": 252,
+     "min": 3,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "top",
+     "label": "Box top",
+     "type": "value",
+     "formula": "valuewhen(high[3] >= highest(high, {lookback})[3] && high[3] > highest(high, 3), high[3], 300)",
+     "says": "a new high that the next three bars did not exceed, shown from the third of them for 300 bars",
+     "tree": {
+      "type": "call",
+      "name": "valuewhen",
+      "args": [
+       {
+        "type": "op",
+        "name": "&&",
+        "args": [
+         {
+          "type": "op",
+          "name": ">=",
+          "args": [
+           {
+            "type": "offset",
+            "value": 3,
+            "args": [
+             {
+              "type": "series",
+              "name": "high"
+             }
+            ]
+           },
+           {
+            "type": "offset",
+            "value": 3,
+            "args": [
+             {
+              "type": "call",
+              "name": "highest",
+              "args": [
+               {
+                "type": "series",
+                "name": "high"
+               },
+               {
+                "type": "num",
+                "value": 252
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": ">",
+          "args": [
+           {
+            "type": "offset",
+            "value": 3,
+            "args": [
+             {
+              "type": "series",
+              "name": "high"
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "highest",
+            "args": [
+             {
+              "type": "series",
+              "name": "high"
+             },
+             {
+              "type": "num",
+              "value": 3
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "offset",
+        "value": 3,
+        "args": [
+         {
+          "type": "series",
+          "name": "high"
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 300
+       }
+      ]
+     },
+     "sites": {
+      "lookback": [
+       [
+        0,
+        0,
+        1,
+        0,
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "bottom",
+     "label": "Box bottom",
+     "type": "value",
+     "formula": "!na(valuewhen(high[3] >= highest(high, {lookback})[3] && high[3] > highest(high, 3), high[3], 300)) && lowest(low, 3) > accum(low, high[3] >= highest(high, {lookback})[3] && high[3] > highest(high, 3) ? lowest(low, 4) : min(self, low), 300) ? accum(low, high[3] >= highest(high, {lookback})[3] && high[3] > highest(high, 3) ? lowest(low, 4) : min(self, low), 300) : 0 / 0",
+     "says": "the lowest low since the box top, shown once three bars have held above it",
+     "tree": {
+      "type": "op",
+      "name": "?:",
+      "args": [
+       {
+        "type": "op",
+        "name": "&&",
+        "args": [
+         {
+          "type": "op",
+          "name": "!",
+          "args": [
+           {
+            "type": "call",
+            "name": "na",
+            "args": [
+             {
+              "type": "call",
+              "name": "valuewhen",
+              "args": [
+               {
+                "type": "op",
+                "name": "&&",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": ">=",
+                  "args": [
+                   {
+                    "type": "offset",
+                    "value": 3,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 3,
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "highest",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       },
+                       {
+                        "type": "num",
+                        "value": 252
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": ">",
+                  "args": [
+                   {
+                    "type": "offset",
+                    "value": 3,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "call",
+                    "name": "highest",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "num",
+                      "value": 3
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "offset",
+                "value": 3,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 300
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": ">",
+          "args": [
+           {
+            "type": "call",
+            "name": "lowest",
+            "args": [
+             {
+              "type": "series",
+              "name": "low"
+             },
+             {
+              "type": "num",
+              "value": 3
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "accum",
+            "args": [
+             {
+              "type": "series",
+              "name": "low"
+             },
+             {
+              "type": "op",
+              "name": "?:",
+              "args": [
+               {
+                "type": "op",
+                "name": "&&",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": ">=",
+                  "args": [
+                   {
+                    "type": "offset",
+                    "value": 3,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 3,
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "highest",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       },
+                       {
+                        "type": "num",
+                        "value": 252
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": ">",
+                  "args": [
+                   {
+                    "type": "offset",
+                    "value": 3,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "call",
+                    "name": "highest",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "num",
+                      "value": 3
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "call",
+                "name": "lowest",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "low"
+                 },
+                 {
+                  "type": "num",
+                  "value": 4
+                 }
+                ]
+               },
+               {
+                "type": "call",
+                "name": "min",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "self"
+                 },
+                 {
+                  "type": "series",
+                  "name": "low"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 300
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "call",
+        "name": "accum",
+        "args": [
+         {
+          "type": "series",
+          "name": "low"
+         },
+         {
+          "type": "op",
+          "name": "?:",
+          "args": [
+           {
+            "type": "op",
+            "name": "&&",
+            "args": [
+             {
+              "type": "op",
+              "name": ">=",
+              "args": [
+               {
+                "type": "offset",
+                "value": 3,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 }
+                ]
+               },
+               {
+                "type": "offset",
+                "value": 3,
+                "args": [
+                 {
+                  "type": "call",
+                  "name": "highest",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "num",
+                    "value": 252
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": ">",
+              "args": [
+               {
+                "type": "offset",
+                "value": 3,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 }
+                ]
+               },
+               {
+                "type": "call",
+                "name": "highest",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 },
+                 {
+                  "type": "num",
+                  "value": 3
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "lowest",
+            "args": [
+             {
+              "type": "series",
+              "name": "low"
+             },
+             {
+              "type": "num",
+              "value": 4
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "min",
+            "args": [
+             {
+              "type": "series",
+              "name": "self"
+             },
+             {
+              "type": "series",
+              "name": "low"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 300
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "num",
+          "value": 0
+         },
+         {
+          "type": "num",
+          "value": 0
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {
+      "lookback": [
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        1,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::darvas_box",
+    "published": {
+     "by": "Nicolas Darvas (How I Made $2,000,000 in the Stock Market, 1960), as published by ShareScope",
+     "url": "https://www.sharescope.co.uk/sharescope_tutorial33.jsp",
+     "sources": [
+      {
+       "title": "ShareScope tutorial: Darvas Boxes",
+       "url": "https://www.sharescope.co.uk/sharescope_tutorial33.jsp",
+       "kind": "reference"
+      }
+     ],
+     "read": "2026-12-02",
+     "says": "Top: a new high, normally the highest high over a 252-day lookback; then three subsequent days must print lower highs (any value as long as they are all lower than the first high), and the first high becomes the top. Bottom: from the low of the first bar, three consecutive days where a new lowest low is not made; the lowest low since the first high becomes the bottom of the box. A breach above the top is a buy signal.",
+     "note": "Confirmed late, never painted back: the top appears on the third bar after the high that set it, and the bottom once three bars have held above the lowest low since that high (the bottom is never before the top). A new low below the bottom moves it down once three bars hold above the new low. Each line holds until the next box: the breakout is a close above the top line."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:20f72c3644459fc0b6dbd587973e962d002472f3b5597d4513442c8ca7d93529",
+     "since": "2026-12-02",
+     "why": "first entry (sweep fix lane: the 2026-12-02 final sweep built it from recall)"
+    },
+    {
+     "version": 2,
+     "maths": "sha256:a9250a84f0d0bb070c08719ff5a54c6a7d9959d25f8c8645c5ddd7ec0a4944a7",
+     "since": "2026-12-02",
+     "why": "the top is held 300 bars, as long as the bottom can be (review of #3715: the top was held 500, so an old box drew a top with no bottom)"
+    }
+   ]
+  },
+  {
+   "id": "kalman_filter",
+   "name": "Kalman Filter",
+   "aliases": [
+    "kalman filter",
+    "kalman",
+    "kalman smoother",
+    "kalman filter smoother",
+    "kalman filter on close",
+    "one dimensional kalman filter",
+    "1d kalman filter",
+    "kalman filter line"
+   ],
+   "placement": "overlay",
+   "params": [
+    {
+     "key": "q",
+     "label": "Process noise (Q)",
+     "default": 0.01,
+     "min": 0.005,
+     "max": 1000,
+     "integer": false
+    },
+    {
+     "key": "r",
+     "label": "Measurement noise (R)",
+     "default": 1,
+     "min": 0.001,
+     "max": 1,
+     "integer": false
+    }
+   ],
+   "outputs": [
+    {
+     "key": "kalman",
+     "label": "Kalman",
+     "type": "value",
+     "formula": "accum(close, self + ({q} + sqrt({q} * {q} + 4 * {q} * {r})) / 2 / (({q} + sqrt({q} * {q} + 4 * {q} * {r})) / 2 + {r}) * (close - self), 300)",
+     "says": "the close smoothed by the standard one-dimensional Kalman filter at its settled gain, noises Q and R",
+     "tree": {
+      "type": "call",
+      "name": "accum",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "op",
+        "name": "+",
+        "args": [
+         {
+          "type": "series",
+          "name": "self"
+         },
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "num",
+                  "value": 0.01
+                 },
+                 {
+                  "type": "call",
+                  "name": "sqrt",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "*",
+                      "args": [
+                       {
+                        "type": "num",
+                        "value": 0.01
+                       },
+                       {
+                        "type": "num",
+                        "value": 0.01
+                       }
+                      ]
+                     },
+                     {
+                      "type": "op",
+                      "name": "*",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "*",
+                        "args": [
+                         {
+                          "type": "num",
+                          "value": 4
+                         },
+                         {
+                          "type": "num",
+                          "value": 0.01
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 1
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 2
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "num",
+                    "value": 0.01
+                   },
+                   {
+                    "type": "call",
+                    "name": "sqrt",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "*",
+                        "args": [
+                         {
+                          "type": "num",
+                          "value": 0.01
+                         },
+                         {
+                          "type": "num",
+                          "value": 0.01
+                         }
+                        ]
+                       },
+                       {
+                        "type": "op",
+                        "name": "*",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "*",
+                          "args": [
+                           {
+                            "type": "num",
+                            "value": 4
+                           },
+                           {
+                            "type": "num",
+                            "value": 0.01
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 1
+                         }
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 2
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 1
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "series",
+              "name": "self"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 300
+       }
+      ]
+     },
+     "sites": {
+      "q": [
+       [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0
+       ],
+       [
+        1,
+        1,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+       ],
+       [
+        1,
+        1,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+       ]
+      ],
+      "r": [
+       [
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        1,
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::kalman_filter",
+    "published": {
+     "by": "Rudolf E. Kalman (1960), as published by Wikipedia",
+     "url": "https://en.wikipedia.org/wiki/Kalman_filter",
+     "sources": [
+      {
+       "title": "Wikipedia: Kalman filter",
+       "url": "https://en.wikipedia.org/wiki/Kalman_filter",
+       "kind": "reference"
+      }
+     ],
+     "read": "2026-12-02",
+     "says": "Predict: x = F x, P = F P F' + Q. Update: S = H P H' + R, K = P H' / S, x = x + K (z - H x), P = (I - K H) P. With constant noises the gain converges to an asymptotic K found from the discrete Riccati equation, and the filter becomes linear time-invariant.",
+     "note": "The standard one-dimensional form (F = H = 1, z the close): predict P += Q; K = P / (P + R); x += K (z - x); P *= (1 - K). P never reads a price, so it settles to the Riccati solution: the predicted P is (Q + sqrt(Q^2 + 4QR)) / 2 and the gain K = P / (P + R). UCT runs x with that settled gain, restarted 300 bars back on every bar; tests/test_named_indicators_values.py holds it to the recursion carried from the first bar. Q is kept at least 0.005 and R at most 1 so the slowest filter still forgets its start within those 300 bars; only Q / R moves the line."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:67ff7170edc85a701b8aef7c72f0ad469fe6144da7c7dc8db4cc01ccc1bb1ce3",
+     "since": "2026-12-02",
+     "why": "first entry (sweep fix lane: the 2026-12-02 final sweep built it from recall)"
+    }
+   ]
   }
  ],
  "held": [
@@ -22082,7 +24914,7 @@
     "heikin ashi candles",
     "heiken ashi candles"
    ],
-   "why": "Each Heikin Ashi candle is made from the bar and the candle before it, so its open carries from candle to candle. A formula here cannot carry that, and it draws candles, which only a script does.",
+   "why": "Heikin Ashi CANDLES are drawn candles, which only a script does. Its open and close as lines, and the strong-trend candle with no lower or upper shadow, are the checked Heikin Ashi Trend.",
    "describe": "the average of the open, high, low and close of each bar, as a line",
    "needs_script": "each candle is made from the candle before it",
    "since": "2026-11-18"
