@@ -92,24 +92,26 @@ export default function ChartMarginHandles({
     if (guide) {
       if (d && d.which !== 'gap') {
         const y = d.which === 'top' ? top * g.paneH : (1 - bot) * g.paneH
-        guide.style.display = 'block'
+        guide.setAttribute('data-show', '')
         guide.style.width = `${g.plotW}px`; guide.style.height = '0px'
         guide.style.transform = `translate(${g.ox}px, ${g.oy + g.paneTop + y}px)`
         guide.removeAttribute('data-vert')
       } else if (d && d.which === 'gap') {
-        guide.style.display = 'block'
+        guide.setAttribute('data-show', '')
         guide.style.width = '0px'; guide.style.height = `${g.chartH - g.timeH}px`
         guide.style.transform = `translate(${g.ox + clamp(gx, 0, g.plotW)}px, ${g.oy}px)`
         guide.setAttribute('data-vert', '')
       } else {
-        guide.style.display = 'none'
+        guide.removeAttribute('data-show')
       }
     }
   }
 
   useLayoutEffect(() => { placeRef.current = place })
 
-  // Follow the chart: pan / zoom / resize / crosshair moves (the cheapest "something changed" signal it gives).
+  // Follow the chart: pan / zoom / resize, and any pointer move over it (a plain price-axis drag changes the margins
+  // with no chart event). ⛔ NOT `subscribeCrosshairMove`: StockChart's crosshair fan-out has exactly two subscribers
+  // (the legend's and the hovered-bar recorder's), and engine/__tests__/legendFromDefinitions pins that count.
   useEffect(() => {
     if (!ready) return undefined
     const chart = chartRef.current
@@ -120,16 +122,16 @@ export default function ChartMarginHandles({
     try { ts = chart.timeScale() } catch { return undefined }
     try { ts.subscribeVisibleLogicalRangeChange(schedule) } catch { /* */ }
     try { ts.subscribeSizeChange(schedule) } catch { /* */ }
-    try { chart.subscribeCrosshairMove(schedule) } catch { /* */ }
     const host = layerRef.current?.parentElement
     host?.addEventListener('pointerenter', schedule)
+    host?.addEventListener('pointermove', schedule, { passive: true })
     schedule()
     return () => {
       if (raf) cancelAnimationFrame(raf)
       try { ts.unsubscribeVisibleLogicalRangeChange(schedule) } catch { /* */ }
       try { ts.unsubscribeSizeChange(schedule) } catch { /* */ }
-      try { chart.unsubscribeCrosshairMove(schedule) } catch { /* */ }
       host?.removeEventListener('pointerenter', schedule)
+      host?.removeEventListener('pointermove', schedule)
     }
   }, [ready, chartRef])
 
@@ -205,7 +207,8 @@ export default function ChartMarginHandles({
 
   return (
     <div ref={layerRef} className={styles.marginLayer} data-off="" data-testid="chart-margin-handles">
-      <div ref={guideRef} className={styles.marginGuide} style={{ display: 'none' }} />
+      {/* hidden by CSS until `data-show` (⛔ never an inline display:none: tests read that as ChartToolbar's hiddenHost) */}
+      <div ref={guideRef} className={styles.marginGuide} />
       <div ref={topRef} className={`${styles.marginHandle} ${styles.marginHandleY}`} data-which="top"
         {...handleProps('top', 'topMargin', 'Top margin')}>
         <span className={styles.marginArrowLeft} />

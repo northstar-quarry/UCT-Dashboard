@@ -2150,7 +2150,9 @@
 }
 .marginHandleX:hover .marginGapLabel, .marginLayer[data-dragging="gap"] .marginGapLabel { opacity: 1; }
 .marginGuide {
+  display: none;
   position: absolute; left: 0; top: 0; pointer-events: none;
   border-top: 1px dashed var(--text-muted, #9aa0a6); opacity: 0.8;
 }
+.marginGuide[data-show] { display: block; }
 .marginGuide[data-vert] { border-top: none; border-left: 1px dashed var(--text-muted, #9aa0a6); }
