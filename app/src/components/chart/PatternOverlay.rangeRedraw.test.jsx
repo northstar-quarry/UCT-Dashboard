@@ -10,6 +10,9 @@
 //   R3 (red first) on a hidden board a range change re-renders nothing
 //   R4 the show redraws a drawing overlay once, with the coordinates of the range it missed
 //   R5 a show after no range change re-renders nothing
+//   R7 an overlay that draws nothing costs nothing at the show
+//   R6 (review of #3752, red first) the show's redraw commits in the show's task, before any frame or timer: a flip that is
+//      not an input event (a timer or frame flip) never paints the drawing a frame behind the canvas
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, act, cleanup } from '@testing-library/react'
 import { Profiler } from 'react'
@@ -95,7 +98,7 @@ describe('PatternOverlay: who redraws on a range change', () => {
     shift = 40
     for (let i = 0; i < 5; i++) await rangeChange()
     const before = m.commits()
-    act(() => { vis.set('visible') })
+    await act(async () => { vis.set('visible') })   // the catch-up runs in a microtask of the show's task (R6)
     expect(m.commits() - before, 'renders at the show').toBe(1)
     expect(drawnXs(m.view.container)).not.toBe(first)
   })
@@ -106,6 +109,37 @@ describe('PatternOverlay: who redraws on a range change', () => {
     act(() => { vis.set('hidden') })
     const before = m.commits()
     act(() => { vis.set('visible') })
+    expect(m.commits() - before).toBe(0)
+  })
+
+  it("R6 (red first) the show redraws in its own task: before any frame or timer, the drawing is the missed range's", async () => {
+    const vis = createBoardVisibility({ layer: true })
+    const m = mount({ detections: [htfDetection], vis })
+    act(() => { vis.set('hidden') })
+    const first = drawnXs(m.view.container)
+    shift = 40
+    await rangeChange()
+    // a show from no React event and no act: what a timer or frame flip is
+    const prev = globalThis.IS_REACT_ACT_ENVIRONMENT
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false
+    try {
+      vis.flip('visible')
+      for (let i = 0; i < 4; i++) await Promise.resolve()   // the show's task ends: microtasks only, no timer, no frame
+      const atShow = drawnXs(m.view.container)
+      await new Promise((r) => setTimeout(r, 40))
+      const settled = drawnXs(m.view.container)
+      expect(settled, 'NON-VACUITY: the missed range change moves the drawing').not.toBe(first)
+      expect(atShow, "the drawing at the end of the show's task").toBe(settled)
+    } finally { globalThis.IS_REACT_ACT_ENVIRONMENT = prev }
+  })
+
+  it('R7 an overlay that draws nothing is not re-rendered by the show, a missed range change or not', async () => {
+    const vis = createBoardVisibility({ layer: true })
+    const m = mount({ detections: [], vis })
+    act(() => { vis.set('hidden') })
+    await rangeChange()
+    const before = m.commits()
+    await act(async () => { vis.set('visible') })
     expect(m.commits() - before).toBe(0)
   })
 })

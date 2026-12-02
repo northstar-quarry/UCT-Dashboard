@@ -9,9 +9,9 @@
 //    bars. Now a list that reads the same is the same state.
 // StockChart renders are counted by a hook its body calls once per render (the switchRenders rail's counter).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, cleanup, act } from '@testing-library/react'
+import { render, cleanup, act, fireEvent } from '@testing-library/react'
 
-const S = vi.hoisted(() => ({ paneHeights: [300], volPane: null, axisH: 28, axisW: 76, axisVisible: true, sizeSubs: [], rangeSubs: [], scRenders: 0 }))
+const S = vi.hoisted(() => ({ paneHeights: [300], volPane: null, axisH: 28, axisW: 76, axisVisible: true, sizeSubs: [], rangeSubs: [], scRenders: 0, container: null }))
 // THE RENDER COUNTER: StockChart calls this hook once per render of its body, and nothing else calls it
 vi.mock('./chart/legacyLiveWriters', async (orig) => {
   const m = await orig()
@@ -49,7 +49,7 @@ vi.mock('lightweight-charts', () => {
     chartElement: () => document.createElement('div'),
   }
   return {
-    createChart: () => chart,
+    createChart: (el) => { S.container = el; return chart },
     ColorType: { Solid: 'solid', VerticalGradient: 'gradient' },
     CrosshairMode: { Normal: 0, Magnet: 1 }, LineStyle: { Solid: 0, Dotted: 1, Dashed: 2, LargeDashed: 3 },
     LineType: { Simple: 0, WithSteps: 1, Curved: 2 },
@@ -152,6 +152,24 @@ describe('the price-axis reserve of the legend is one style write, never a Stock
     expect(S.scRenders, 'the control: StockChart did render').toBeGreaterThan(before)
     expect(reserved()).toHaveLength(1)
     expect(reserved()[0].style.maxWidth).toBe('calc(100% - 98px)')
+  })
+
+  // (review of #3752) A LEGEND THAT MOUNTS AFTER THE WIDTH WAS MEASURED: in 'hold' mode the box exists only while the
+  // pointer is down, so the reserve is measured with no legend on screen and the legend's ref callback is the only writer
+  it('A7 a legend mounted after the axis was measured (hold mode, the press) takes the reserve as it mounts', async () => {
+    mount({ header: { legendMode: 'hold' } })
+    await vi.waitFor(() => expect(S.sizeSubs.length, 'SCENE: the axis width was measured').toBeGreaterThan(0), { timeout: 5000 })
+    await frames(); await wait(50); await frames()
+    // the legend box: its first class is the module's `legend` (`_legend_<hash>` under vitest)
+    const legends = () => [...document.querySelectorAll('div')].filter((d) => /^_?legend(_|$)/.test(String(d.className).split(' ')[0]))
+    const before = legends().length
+    expect(reserved(), 'SCENE: no legend before the press').toHaveLength(0)
+    expect(S.container, 'SCENE: the chart container').toBeTruthy()
+    act(() => { fireEvent.pointerDown(S.container, { button: 0 }) })
+    await frames()
+    expect(legends().length, 'NON-VACUITY: the press mounted the legend').toBeGreaterThan(before)
+    expect(reserved()).toHaveLength(1)
+    expect(reserved()[0].style.maxWidth).toBe('calc(100% - 90px)')   // 14 + 76
   })
 
   it('A5 the rule: grow now, shrink later, within a pixel keep', () => {

@@ -63,6 +63,7 @@
 //   anchor to the break bar, with a dot on each anchor high. Malformed => nothing drawn.
 import { useContext, useEffect, useRef, useState, useCallback } from 'react'
 import { BoardVisibilityContext, forwardWhileShown } from './boardVisibility'
+import { flushSync } from 'react-dom'
 import TrendlinePair from './patternShapes/TrendlinePair'
 import Neckline from './patternShapes/Neckline'
 import CupCurve from './patternShapes/CupCurve'
@@ -679,12 +680,27 @@ export default function PatternOverlay({
     // hidden board's range change is only noted and the show redraws once (`forwardWhileShown`).
     // Rail: PatternOverlay.rangeRedraw.test.jsx.
     const onRange = () => { if (drawsRef.current) forceRedraw() }
-    const { cb: onRangeShown, stop } = forwardWhileShown(boardVisibility, onRange)
+    // ⛔ (review of #3752) THE SHOW'S CATCH-UP COMMITS BEFORE THE PAINT. Before this change a hidden layer's overlay
+    // followed every range change, so it was current when shown. A plain `forceRedraw` from the show is an ordinary
+    // update: from a show outside an input event (a timer or frame flip) React can commit it after the next paint, and
+    // the drawing sits a frame behind the canvas. So it is flushed in a microtask of the show's task: after the commit
+    // that ran the show (a layout effect: flushSync there is refused), before the paint. Only for an overlay that draws
+    // and missed a range change while hidden; nothing for one that draws nothing.
+    let alive = true
+    const catchUp = () => {
+      if (!drawsRef.current) return
+      queueMicrotask(() => {
+        if (!alive || !drawsRef.current) return
+        try { flushSync(forceRedraw) } catch { forceRedraw() }
+      })
+    }
+    const { cb: onRangeShown, stop } = forwardWhileShown(boardVisibility, onRange, catchUp)
     const timeScale = chart.timeScale()
     timeScale.subscribeVisibleTimeRangeChange(onRangeShown)
     timeScale.subscribeVisibleLogicalRangeChange(onRangeShown)
 
     return () => {
+      alive = false
       ro.disconnect()
       stop()
       try { timeScale.unsubscribeVisibleTimeRangeChange(onRangeShown) } catch {}
