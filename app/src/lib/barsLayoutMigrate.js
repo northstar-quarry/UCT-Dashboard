@@ -1,6 +1,6 @@
 // app/src/lib/barsLayoutMigrate.js
 //
-// ⚡ (2026-12-02, no record read whole) WHEN THE LAYOUT 1 -> 2 MIGRATION RUNS (what it does is barsIDB `idbMigrateKey`).
+// ⚡ (2026-12-02, no record read whole) WHEN THE LAYOUT 1 -> 2 MIGRATION RUNS (what it does is utils/barsIDBMigrate.js `idbMigrateKey`).
 // A bar record written before its layout was chunked is deserialised whole by every read of it (the /charts profile's
 // worst single task, 190 ms at 4x CPU, was one such read). A write of the key rewrites it chunked; a key nothing writes
 // is rewritten here, LAZILY:
@@ -16,7 +16,7 @@
 //     MIGRATE_MAX_ERRORS failed slices end it for the page.
 // Nothing here can lose a row: every safety rule is `idbMigrateKey`'s (one transaction commits a key, the old record
 // stays until it does). This module only decides when to ask.
-import { idbMigrateStep } from '../utils/barsIDB'
+import { idbMigrateStep } from '../utils/barsIDBMigrate'
 import { lastPress, ensurePressClock, PRESS, PRESS_OR_TYPE } from './pressClock'
 
 /** No press, wheel or typed character for this long before a slice is asked for. */

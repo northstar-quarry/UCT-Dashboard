@@ -221,7 +221,7 @@ describe('when the layout migration runs', () => {
   it("LM11 the worker answers a slice with idbMigrateStep's result under the request's id", async () => {
     vi.useRealTimers()
     const calls = []
-    vi.doMock('../utils/barsIDB', () => ({
+    vi.doMock('../utils/barsIDBMigrate', () => ({
       idbMigrateStep: async (job) => { calls.push(job); if (job.after === 'boom') throw new Error('x'); return { after: 'NEXT_D', examined: 2, migrated: 1, done: false } },
     }))
     const posted = []
@@ -236,6 +236,6 @@ describe('when the layout migration runs', () => {
       { id: 8, error: true },
       { id: 9, after: 'NEXT_D', examined: 2, migrated: 1, done: false },
     ])
-    vi.doUnmock('../utils/barsIDB')
+    vi.doUnmock('../utils/barsIDBMigrate')
   })
 })

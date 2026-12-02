@@ -34,7 +34,6 @@
 import { FIRST_CHART_PAINT_EVENT, whenFirstChartPainted } from './firstChartPaint'
 import { idbApplyDelta, idbCountKeys } from '../utils/barsIDB'
 import { decodeShardPayload } from './barsPackShard'
-import { startBarsLayoutMigration } from './barsLayoutMigrate'
 // The worker client loads on the first pack job, so it stays off the page's first-open bytes.
 let _packClientP = null
 const _packClient = () => (_packClientP ||= import('./barsPackWorkerClient').then((m) => m.packWorkerClient()))
@@ -124,7 +123,8 @@ export function initBarsPack() {
   afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_INTRADAY), () => _run(PACK_INTRADAY))).catch(() => {}) }))
   // ⚡ (2026-12-02, no record read whole) records stored whole before their layout was chunked are rewritten lazily: one
   // key per input-quiet idle slice, in a worker, never at boot (lib/barsLayoutMigrate.js)
-  afterFirstChartPaint(() => _whenIdle(() => { try { startBarsLayoutMigration() } catch { /* the records stay readable as they are */ } }))
+  // (a chunk of its own: the walk and the migration are not in the entry chunk)
+  afterFirstChartPaint(() => _whenIdle(() => { import('./barsLayoutMigrate').then((m) => m.startBarsLayoutMigration()).catch(() => { /* the records stay readable as they are */ }) }))
 }
 
 // Eagerly ingest the server HOT SHARD — one small edge-cached gzipped file
