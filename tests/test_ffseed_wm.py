@@ -13,6 +13,15 @@ is the STORED weekly / monthly rows, not its D resampled. So W and M are seeded 
     path adds them, `FFSEED_WM=0` removes them, and a W / M pack that is unfit is refused alone and starts no retry;
   * the format holds a W / M series like a D one (dates), and the daily delta carries it.
 
+After the review of #3716:
+
+  * nothing about W / M can stop the build: an exception while building or uploading one (not only an unfit pack) is
+    recorded under `refused_wm` and the other timeframes are published;
+  * a refused seam between the sealed history and the tail is not derived (the deep rows never went through the overlay);
+  * a symbol whose corporate-action metadata is cold is derived only when the build's own split list answered and does
+    not name it (the overlay tells a split-sized basis step only from declared splits);
+  * the build starts no listing proof (a provider call) for a daily that begins inside the period.
+
 Each behaviour rail has a CONTROL beside it: the same assertion run against the rule it replaces must fail.
 All data synthetic.
 """
@@ -28,6 +37,7 @@ from api.services import ffseed, ffseed_delta, ffseed_format as fmt
 WED, TUE = date(2026, 11, 18), date(2026, 11, 17)
 WED_YMD = 20261118
 BUILD = "20261119T0130Z"
+NO_SPLITS = frozenset()          # the split list answered and names nobody (`ffseed.wm_recent_splits`)
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -49,6 +59,11 @@ def store(monkeypatch, tmp_path):
         bars_fetch.cache.delete_prefix(p)
     monkeypatch.setattr(bls, "covered", lambda t, k: False)
     monkeypatch.setattr(ffseed, "_massive_split_rows", lambda s: (_ for _ in ()).throw(RuntimeError("offline")))
+    # the W / M split list of the span: answered, nobody named (a rail below makes it fail, or name the symbol)
+    monkeypatch.setattr(ffseed, "_massive_split_range", lambda a, b: [])
+    from api.services import bars_sanitize
+    for sym in ("AAA", "BBB"):                       # cold corporate-action metadata, as on a worker that never served
+        bars_sanitize._META_CACHE.invalidate(bars_sanitize._META_KEY.format(sym))
     monkeypatch.setattr(ffseed, "_fmp_cached_splits", lambda sym: [])
     monkeypatch.delenv("FFSEED_WM", raising=False)
     for tf in ("D", "W", "M"):
@@ -118,12 +133,12 @@ def test_a_weekly_bar_begins_on_its_monday_and_a_monthly_on_its_own_day():
 @pytest.mark.parametrize("tf", ["W", "M"])
 def test_the_window_is_the_stored_rows_with_the_tail_rebuilt_from_the_daily(store, tf):
     daily, periods, stored = _seed(tf)
-    bars, raw, derived = ffseed.wm_store_read("AAA", tf, 600, WED_YMD)
+    bars, raw, derived = ffseed.wm_store_read("AAA", tf, 600, WED_YMD, NO_SPLITS)
     assert derived is True and raw == len(stored)
     assert _rows(bars) == _rows(periods), "the pack's rows are not the daily's derivation over the stored rows"
     assert bars[-1]["c"] == daily[-1]["c"] != stored[-1]["c"], "the stale stored tail was packed"
     # the period in progress at a Wednesday as-of is IN the window (a weekly `t` is the Friday after it)
-    sel, whole, ok = ffseed.wm_full_window("AAA", tf, 60000, WED_YMD)
+    sel, whole, ok = ffseed.wm_full_window("AAA", tf, 60000, WED_YMD, recent=NO_SPLITS)
     assert ok and whole and _rows(sel) == _rows(periods)
     assert ffseed.reaches_asof(sel[-1], tf, WED_YMD)
 
@@ -131,7 +146,7 @@ def test_the_window_is_the_stored_rows_with_the_tail_rebuilt_from_the_daily(stor
 @pytest.mark.parametrize("tf", ["W", "M"])
 def test_the_build_never_writes_the_store(store, tf):
     _, _, stored = _seed(tf)
-    ffseed.wm_store_read("AAA", tf, 600, WED_YMD)
+    ffseed.wm_store_read("AAA", tf, 600, WED_YMD, NO_SPLITS)
     assert not [j for j in store if str(j).startswith("wmderive_")], "the seed build started a W/M store write"
     held = bars_sqlite.get_bars("AAA", tf, 1)[-1]
     assert float(held[4]) == float(stored[-1]["c"]), "the stored tail changed under a read-only build"
@@ -147,7 +162,7 @@ def test_the_build_does_not_ask_this_process_for_the_live_daily(store, tf):
     rows = bars_sqlite.get_bars("AAA", tf, 600)
     # CONTROL: asked the request path's way, a process with no live daily (the worker) derives nothing
     assert bars_fetch._wm_overlay("AAA", tf, rows, 600, WED_YMD, write=False) is None
-    assert ffseed.wm_store_read("AAA", tf, 600, WED_YMD)[2] is True
+    assert ffseed.wm_store_read("AAA", tf, 600, WED_YMD, NO_SPLITS)[2] is True
 
 
 # ── what is left out ────────────────────────────────────────────────────────────────────────────────────────────
@@ -155,9 +170,9 @@ def test_the_build_does_not_ask_this_process_for_the_live_daily(store, tf):
 @pytest.mark.parametrize("tf", ["W", "M"])
 def test_a_daily_behind_the_asof_session_is_underived(store, tf):
     _seed(tf, last=TUE)
-    bars, _raw, derived = ffseed.wm_store_read("AAA", tf, 600, WED_YMD)
+    bars, _raw, derived = ffseed.wm_store_read("AAA", tf, 600, WED_YMD, NO_SPLITS)
     assert derived is False and bars, "a W/M tail was derived from a daily that lacks the as-of session"
-    assert ffseed.wm_full_window("AAA", tf, 60000, WED_YMD) == ([], False, False)
+    assert ffseed.wm_full_window("AAA", tf, 60000, WED_YMD, recent=NO_SPLITS) == ([], False, False)
     _data, stats = ffseed.build_tf(tf, ["AAA"], WED, BUILD, comp="raw")
     assert stats["symbols"] == 0 and stats["underived"] == 1
 
@@ -166,7 +181,7 @@ def test_a_daily_behind_the_asof_session_is_underived(store, tf):
 def test_a_stored_row_ahead_of_the_daily_is_underived(store, tf):
     nxt = date(2026, 11, 19)
     _seed(tf, last=WED, extra={"t": nxt.isoformat(), "o": 500, "h": 900, "l": 90, "c": 600, "v": 99999})
-    assert ffseed.wm_store_read("AAA", tf, 600, WED_YMD)[2] is False
+    assert ffseed.wm_store_read("AAA", tf, 600, WED_YMD, NO_SPLITS)[2] is False
     _data, stats = ffseed.build_tf(tf, ["AAA"], WED, BUILD, comp="raw")
     assert stats["symbols"] == 0 and stats["underived"] == 1
 
@@ -292,3 +307,127 @@ def test_the_edge_route_admits_w_and_m_packs():
     assert tfs == set(fmt.TFS), "the edge refuses (404) a pack the builder publishes, or admits one it never builds"
     # CONTROL: the comment stripper removes a commented-out set, so a set that only a comment names would not pass
     assert not re.search(r"const TFS", _strip_js_comments('// const TFS = new Set(["W"])\n/* const TFS = new Set(["M"]) */'))
+
+
+# ── after the review of #3716 ───────────────────────────────────────────────────────────────────────────────────
+
+def _publishing(monkeypatch, put):
+    """`build_and_publish` over fakes: R2 is `put(key, data, content_type) -> bool`; nothing published before."""
+    from api.services import data_sync
+    monkeypatch.setattr(data_sync, "credentials_ok", lambda: True)
+    monkeypatch.setattr(data_sync, "put_bytes", put)
+    monkeypatch.setattr(ffseed, "_read_published_manifest", lambda: None)
+    monkeypatch.setattr(ffseed, "_publish_manifest", lambda m, keep=(): m)
+    monkeypatch.setattr(ffseed, "_prune_cache", lambda b: None)
+    monkeypatch.setattr(ffseed, "_cache_pack", lambda *a: None)
+
+
+def test_an_upload_that_fails_for_w_does_not_stop_the_build(store, monkeypatch):
+    _seed("W")
+    _seed("M")
+    put_keys = []
+
+    def put(key, data, ct):
+        put_keys.append(key)
+        return not key.endswith("/W.ffs")
+    _publishing(monkeypatch, put)
+    m = ffseed.build_and_publish(asof=WED, tfs=("D", "W", "M"), symbols=["AAA"], comp="raw", min_symbols=0,
+                                 splits=lambda a, s: None)
+    assert set(m["tfs"]) == {"D", "M"}, "a failed W upload took another timeframe with it, or W was named anyway"
+    assert m["refused_wm"]["W"]["reason"].startswith("error: SeedBuildError") and "refused" not in m
+    assert any(k.endswith("/W.ffs") for k in put_keys), "the control cannot see the W upload: the rail proves nothing"
+
+
+@pytest.mark.parametrize("exc", [MemoryError("big"), RuntimeError("read")])
+def test_an_exception_while_building_w_is_recorded_and_d_is_published(store, monkeypatch, exc):
+    _seed("W")
+    # build_tf catches a per-symbol read error itself; an error it does not catch is the encoder's or memory's
+    monkeypatch.setattr(ffseed, "build_tf", (lambda orig: lambda tf, *a, **k: (_ for _ in ()).throw(exc) if tf == "W"
+                                             else orig(tf, *a, **k))(ffseed.build_tf))
+    m = ffseed.build(tfs=("D", "W"), symbols=["AAA"], asof=WED, comp="raw", min_symbols=0, splits=lambda a, s: None)["manifest"]
+    assert set(m["tfs"]) == {"D"} and m["refused_wm"]["W"]["reason"].startswith(f"error: {type(exc).__name__}")
+
+
+def test_CONTROL_the_same_exception_in_d_still_stops_the_build(store, monkeypatch):
+    _seed("W")
+    orig = ffseed.build_tf
+    monkeypatch.setattr(ffseed, "build_tf", lambda tf, *a, **k: (_ for _ in ()).throw(RuntimeError("read")) if tf == "D"
+                        else orig(tf, *a, **k))
+    with pytest.raises(RuntimeError):
+        ffseed.build(tfs=("D", "W"), symbols=["AAA"], asof=WED, comp="raw", min_symbols=0, splits=lambda a, s: None)
+
+
+def _weeks(n, last="2026-11-20", close=10.0):
+    d = date.fromisoformat(last)
+    return [{"t": (d - timedelta(days=7 * (n - 1 - i))).isoformat(), "o": close, "h": close + 1, "l": close - 1,
+             "c": close, "v": 100 + i} for i in range(n)]
+
+
+def test_a_refused_seam_is_not_derived_CONTROL_a_matching_seam_is():
+    tail = _weeks(600)
+    deep_ok = _weeks(700)
+    deep_bad = [dict(b, c=b["c"] * 1.5) if b["t"] == tail[0]["t"] else b for b in deep_ok]
+    wm_read = lambda sym, tf, count, asof, recent=None, why=None: (tail, 600, True)    # noqa: E731
+    why = {}
+    got = ffseed.wm_full_window("AAA", "W", 60000, WED_YMD, read=lambda s, tf, n: (deep_bad, 700), wm_read=wm_read, why=why)
+    assert got == ([], False, False) and why == {"seam": 1}
+    sel, whole, derived = ffseed.wm_full_window("AAA", "W", 60000, WED_YMD, read=lambda s, tf, n: (deep_ok, 700), wm_read=wm_read)
+    assert derived and whole and len(sel) == 700
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_cold_metadata_is_derived_only_when_the_split_list_clears_the_symbol(store, tf):
+    from api.services import bars_sanitize
+    _seed(tf)
+    read = lambda recent: (lambda why: (ffseed.wm_store_read("AAA", tf, 600, WED_YMD, recent, why)[2], why))({})   # noqa: E731
+    assert read(frozenset()) == (True, {})                                  # the list answered, nobody named
+    assert read(frozenset({"ZZZ"})) == (True, {})
+    assert read(frozenset({"AAA"})) == (False, {"basis-unknown": 1})        # a split in the span, metadata cold
+    assert read(None) == (False, {"basis-unknown": 1})                      # the list did not answer: fail closed
+    # warm metadata: the overlay's own declared-split check decides, as on the web pod; no list needed
+    bars_sanitize._META_CACHE.set(bars_sanitize._META_KEY.format("AAA"), {"ipo": None, "splits": []}, ttl=60)
+    try:
+        assert read(None) == (True, {}) and read(frozenset({"AAA"})) == (True, {})
+    finally:
+        bars_sanitize._META_CACHE.invalidate(bars_sanitize._META_KEY.format("AAA"))
+
+
+def test_the_split_list_is_one_read_of_the_span_and_a_failure_is_no_list(store, monkeypatch):
+    asked = []
+
+    def rows(lo, hi):
+        asked.append((lo, hi))
+        return [{"ticker": "aaa", "execution_date": "2026-11-02"}, {"ticker": None}]
+    assert ffseed.wm_recent_splits(WED, rows) == frozenset({"AAA"})
+    assert asked == [("2026-07-11", "2026-11-25")]
+    assert ffseed.wm_recent_splits(WED, lambda a, b: (_ for _ in ()).throw(RuntimeError("down"))) is None
+    # through the build: no list => the cold symbol is left out and the manifest says why
+    _seed("W")
+    monkeypatch.setattr(ffseed, "_massive_split_range", lambda a, b: (_ for _ in ()).throw(RuntimeError("down")))
+    _data, stats = ffseed.build_tf("W", ["AAA"], WED, BUILD, comp="raw")
+    assert stats["symbols"] == 0 and stats["underived"] == 1
+    assert stats["underived_why"] == {"basis-unknown": 1} and stats["split_list"] is False
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_the_manifest_says_why_symbols_were_left_out(store, tf):
+    _seed(tf, last=TUE)                                                      # a late build: the daily is a session behind
+    m = ffseed.build(tfs=("D", tf), symbols=["AAA"], asof=TUE, comp="raw", min_symbols=0, splits=lambda a, s: None)["manifest"]
+    assert m["tfs"][tf]["underived_why"] == {} and m["tfs"][tf]["split_list"] is True
+    _data, stats = ffseed.build_tf(tf, ["AAA"], WED, BUILD, comp="raw")
+    assert stats["underived_why"] == {"daily-behind": 1}
+
+
+def test_the_build_starts_no_listing_proof_CONTROL_a_request_does(store):
+    """A daily that begins INSIDE the period: the overlay asks whether the series was listed there (a provider proof on
+    a background job). Inside the build's sweep it reads the cached answer only."""
+    daily = [{"t": d.isoformat(), "o": 100, "h": 101, "l": 99, "c": 100.5, "v": 1000} for d in (TUE, WED)]
+    bars_sqlite.put_bars("AAA", "D", daily, date_tf=True)
+    stored = [{"t": "2026-11-13", "o": 90, "h": 95, "l": 89, "c": 94, "v": 500},
+              {"t": "2026-11-20", "o": 100, "h": 101, "l": 99, "c": 99, "v": 900}]
+    bars_sqlite.put_bars("AAA", "W", stored, date_tf=True)
+    ffseed.wm_store_read("AAA", "W", 600, WED_YMD, NO_SPLITS)
+    assert not [j for j in store if str(j).startswith("wmlisting::")], "the seed build started a listing proof"
+    # CONTROL: the request path, on the same store, starts that proof
+    bars_fetch._wm_overlay("AAA", "W", bars_sqlite.get_bars("AAA", "W", 600), 600, WED_YMD, daily_current=True, write=False)
+    assert [j for j in store if str(j).startswith("wmlisting::")], "the control cannot see a proof: the rail proves nothing"

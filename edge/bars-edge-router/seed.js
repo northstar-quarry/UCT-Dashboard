@@ -10,7 +10,7 @@
  * R2 read (or this data center's Cache API copy), and no origin is asked at all.
  *
  * WHAT IS TRUSTED. Nothing from the URL reaches the bucket except through the two exact patterns below
- * (`<build>` = YYYYMMDDTHHMMZ, `<tf>` one of 1 5 15 30 60 D). The pack carries its own integrity: the
+ * (`<build>` = YYYYMMDDTHHMMZ, `<tf>` one of 1 5 15 30 60 D W M). The pack carries its own integrity: the
  * manifest's sha256 for the whole file and a column CRC per symbol, both checked on the device.
  *
  * CACHING. A pack URL names one immutable build: `private, max-age=31536000, immutable`. `private`
