@@ -1,12 +1,12 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Lane L1 part 3 (2026-12-01): Guppy's Multiple Moving Average is one checked 12-line entry, and lines of ONE shape (every GMMA line is ema(close, n)) are read as the entry only in the whole ribbon and then bound by their order, in the door (named_indicators.ribbon_whole / bind, definition_conversation._named_outputs / named_notes) and in the window (checkedLibrary.js ribbonContext / partAt). These mutants put back the first-found rule, let one EMA count as the ribbon, split the member's sentence, and move the reference off Guppy's published lengths.",
+ "about": "Lane L1 part 3 (2026-12-01): Guppy's Multiple Moving Average is one checked 12-line entry, and lines of ONE shape (every GMMA line is ema(close, n)) are read as the entry only in the whole ribbon and then bound by their order, in the door (named_indicators.ribbon_whole / bind, definition_conversation._named_outputs / named_notes) and in the window (checkedLibrary.js ribbonContext / partAt). These mutants put back the first-found rule, let one EMA count as the ribbon, split the member's sentence, and move the reference off Guppy's published lengths. Review of #3677 (2026-12-02): exactly the entry's lines are bound (named_indicators.ribbon_lines / ribbonContext's plan: the run of twelve on the most default numbers, never a thirteenth line), only WHOLE lines are ribbon lines in the window (partAt's root), and the line labels carry no default number (GM-8 to GM-13).",
  "mutants": [
   {
    "id": "GM-1",
    "mutant": "the window binds every line of one shape to the first output again (the 5, 8, 10 ... lines read as line 1)",
    "file": "app/src/components/chart/builder/authoring/checkedLibrary.js",
-   "from": "  const got = found.find((f) => !mine.has(f.output.key)) || found[0]",
+   "from": "  const got = key ? found.find((f) => f.output.key === key) : null",
    "to": "  const got = found[0]",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/checkedLibrary.test.js",
    "expectRed": "lines of one shape"
@@ -15,8 +15,8 @@
    "id": "GM-2",
    "mutant": "the window reads one EMA of the close as Guppy's indicator (the ribbon need not be whole)",
    "file": "app/src/components/chart/builder/authoring/checkedLibrary.js",
-   "from": "  const ribbons = new Set([...count].filter(([id, n]) => n >= TWIN_KEYS.get(id).size).map(([id]) => id))",
-   "to": "  const ribbons = new Set([...count].filter(([id, n]) => n >= 1).map(([id]) => id))",
+   "from": "    if (seen.length < keys.length) continue",
+   "to": "    if (seen.length < 1) continue",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/checkedLibrary.test.js",
    "expectRed": "a lone EMA"
   },
@@ -24,7 +24,7 @@
    "id": "GM-3",
    "mutant": "the door binds every line of one shape to the first output again",
    "file": "api/services/named_indicators.py",
-   "from": "    got = next((f for f in found if not taken or f[0][\"key\"] not in taken), found[0])",
+   "from": "    got = next((f for f in found if not taken or f[0][\"key\"] not in taken), None)",
    "to": "    got = found[0]",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
    "expectRed": "test_the_whole_ribbon_is_held_and_each_line_is_bound_by_its_order"
@@ -64,6 +64,60 @@
    "to": "GUPPY = tuple([(f\"short{i + 1}\", n) for i, n in enumerate((3, 5, 8, 10, 12, 16))]",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py -k guppy",
    "expectRed": "guppy_multiple_moving_average"
+  },
+  {
+   "id": "GM-8",
+   "mutant": "the window binds an ema(close, n) INSIDE another line (a cross of two EMAs) as a ribbon line, shifting every line after it (review of #3677)",
+   "file": "app/src/components/chart/builder/authoring/checkedLibrary.js",
+   "from": "  if (!root || !ctx || !ctx.plan || !ctx.plan.has(id)) return null",
+   "to": "  if (!ctx || !ctx.plan || !ctx.plan.has(id)) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/checkedLibrary.test.js",
+   "expectRed": "an EMA inside another line"
+  },
+  {
+   "id": "GM-9",
+   "mutant": "the window takes the FIRST twelve lines of one shape as the ribbon, so an EMA 200 before the twelve is bound as line 1 (review of #3677)",
+   "file": "app/src/components/chart/builder/authoring/checkedLibrary.js",
+   "from": "      if (score > bestScore) { best = s; bestScore = score }",
+   "to": "      if (bestScore < 0) { best = s; bestScore = 0 }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/checkedLibrary.test.js",
+   "expectRed": "an extra EMA before or after"
+  },
+  {
+   "id": "GM-10",
+   "mutant": "the window binds a line past the twelfth to the first output again (an EMA 200 after the twelve read as line 1) (review of #3677)",
+   "file": "app/src/components/chart/builder/authoring/checkedLibrary.js",
+   "from": "  const got = key ? found.find((f) => f.output.key === key) : null",
+   "to": "  const got = key ? found.find((f) => f.output.key === key) : found[0]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/checkedLibrary.test.js",
+   "expectRed": "an extra EMA before or after"
+  },
+  {
+   "id": "GM-11",
+   "mutant": "the door takes the FIRST twelve lines of one shape as the ribbon (review of #3677)",
+   "file": "api/services/named_indicators.py",
+   "from": "               key=lambda s: (sum(fits(shaped[s + j], k) for j, k in enumerate(keys)), -s))",
+   "to": "               key=lambda s: -s)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_an_extra_ema_before_or_after_the_ribbon_stays_a_plain_ema"
+  },
+  {
+   "id": "GM-12",
+   "mutant": "the door's order rule binds a thirteenth line to the first output again (review of #3677)",
+   "file": "api/services/named_indicators.py",
+   "from": "    got = next((f for f in found if not taken or f[0][\"key\"] not in taken), None)",
+   "to": "    got = next((f for f in found if not taken or f[0][\"key\"] not in taken), found[0])",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_an_extra_ema_before_or_after_the_ribbon_stays_a_plain_ema"
+  },
+  {
+   "id": "GM-13",
+   "mutant": "a line's label carries a default number again, stale once a member moves it (review of #3677)",
+   "file": "api/data/named_indicators.json",
+   "from": "\"label\": \"Short-term EMA 1\"",
+   "to": "\"label\": \"EMA 3\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_the_line_labels_carry_no_number_a_member_can_move"
   }
  ]
 }

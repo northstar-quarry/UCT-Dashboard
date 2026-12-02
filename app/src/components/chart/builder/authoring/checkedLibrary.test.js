@@ -14,9 +14,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { collapseExpansions } from '../../engine/ast/callExpansions'
 import { applyTurn, newAuthoringState } from './index'
-import { settingsOf, settingPatch, settingRefusal } from './derivedSettings'
+import { settingsOf, settingsOfTrees, settingPatch, settingRefusal } from './derivedSettings'
 import { noLongerChecked } from './readback'
-import { CHECKED_LIBRARY, libraryParts, libraryOutputOf, libraryOutputsOf, settingsWords, namedByTitle } from './checkedLibrary'
+import { CHECKED_LIBRARY, libraryParts, libraryOutputOf, libraryOutputsOf, ribbonContext, settingsWords, namedByTitle } from './checkedLibrary'
 import { compactView } from './compactView'
 import { parameterSlots } from './slots'
 
@@ -104,6 +104,44 @@ describe('the window recognises a library formula by the door\'s own rule (the s
       expect(libraryOutputsOf([ema(10), ema(50)])).toEqual([null, null])
       const made = make([{ op: 'create', name: 'x', outputs: [{ key: 'a', tree: ema(20) }] }])
       expect(settingsOf(made.state.working).map((s) => [s.value, !!s.library])).toEqual([[20, false]])
+    })
+
+    // ⛔ (review of #3677, 2026-12-02) the order rule ran past the twelfth line and bound an extra EMA as line 1 again:
+    // the legend labelled a 200 "EMA 3" and its Input read "Short-term EMA 1 length" = 200
+    it('an extra EMA before or after the twelve stays a plain EMA, and the twelve keep their places', () => {
+      const e = gmma()
+      const keys = e.outputs.map((o) => o.key)
+      const lengths = e.params.map((p) => p.default)
+      for (const at of [0, 12]) {
+        const lines = lengths.map(ema)
+        lines.splice(at, 0, ema(200))
+        const want = [...keys]
+        want.splice(at, 0, null)
+        const parts = libraryOutputsOf(lines)
+        expect(parts.map((p) => (p ? p.output.key : null)), `extra at ${at}`).toEqual(want)
+        expect(parts.filter(Boolean).map((p) => Object.values(p.values)[0])).toEqual(lengths)
+        const settings = settingsOfTrees(lines.map((tree, i) => ({ key: `l${i}`, tree })))
+        expect(settings.filter((s) => s.value === 200).map((s) => !!s.library), `extra at ${at}`).toEqual([false])
+      }
+      // a moved line inside the twelve keeps its place with the extra EMA before it
+      const moved = [200, 6, ...lengths.slice(1)].map(ema)
+      expect(libraryOutputsOf(moved).map((p) => (p ? p.output.key : null))).toEqual([null, ...keys])
+    })
+
+    // ⛔ (review of #3677) the window walked INTO a line and let an `ema(close, n)` inside a cross use up a place in the
+    // ribbon (shifting every line after it); the door reads the ribbon over whole lines only
+    it('an EMA inside another line is never one of the ribbon lines', () => {
+      const e = gmma()
+      const signal = { type: 'call', name: 'crossOver', args: [ema(3), ema(30)] }
+      const lines = [signal, ...e.params.map((p) => ema(p.default)), signal]
+      const ctx = ribbonContext(lines)
+      const got = lines.map((tree) => libraryParts(tree, [], ctx).filter((p) => p.entry.id === e.id).map((p) => [p.output.key, p.at]))
+      expect(got).toEqual([[], ...e.outputs.map((o) => [[o.key, []]]), []])
+    })
+
+    it('the line labels carry no number a member can move', () => {
+      expect(gmma().outputs.map((o) => o.label))
+        .toEqual(['Short-term', 'Long-term'].flatMap((g) => [1, 2, 3, 4, 5, 6].map((i) => `${g} EMA ${i}`)))
     })
   })
 

@@ -97,32 +97,63 @@ for (const t of TABLES) {
 }
 
 /**
- * ⭐ (lane L1 part 3, 2026-12-01) THE CONTEXT ONE FORMULA'S LINES ARE READ IN: `{ribbons, taken}`.
+ * ⭐ (lane L1 part 3, 2026-12-01) THE CONTEXT ONE FORMULA'S LINES ARE READ IN: `{ribbons, plan, next}`.
  * Lines of one shape with others (one EMA of the close) say nothing on their own: an EMA 10 or an EMA 50 is not
  * Guppy's indicator. They count as the entry only when the formula holds at least as many of them as the entry has
- * (`ribbons`, entry ids), and they are then bound one by one, in the formula's order (`taken`). The door's
- * `named_indicators.ribbon_whole` / `bind`. `trees`: the formula's line trees (`collapseExpansions`), in order.
+ * (`ribbons`, entry ids), and they are then bound one by one, in the formula's order (`plan`: entry id -> the output
+ * key each such WHOLE line is bound to, or null, in the order of those lines; `next`: how many have been read).
+ * The door's `named_indicators.ribbon_lines`. `trees`: the formula's line trees (`collapseExpansions`), in order.
+ *
+ * ⛔ (review of #3677, 2026-12-02) EXACTLY the entry's lines are bound, never more. With an extra EMA beside the
+ * ribbon (an EMA 200 before or after the twelve) the binding ran past the last line and bound the extra one as line 1
+ * again ("EMA 3" labelling a 200). Now the ribbon is the run of consecutive such lines, as many as the entry has, that
+ * sits on the most of the entry's default numbers (the first run on a tie); inside it lines are bound by order, and a
+ * line outside it is no library output (a plain EMA). A moved line still keeps its place: only the run is chosen by
+ * the numbers, never a line's place in it.
  */
 export function ribbonContext(trees, inputs = []) {
   const declared = inputSet(inputs)
-  const count = new Map()
+  const lines = new Map()                                          // entry id -> [found] of each such line, in order
   for (const tree of Array.isArray(trees) ? trees : []) {
     if (!isObj(tree)) continue
     const found = matchesAt(tree, declared)
-    if (found.length > 1) count.set(found[0].entry.id, (count.get(found[0].entry.id) || 0) + 1)
+    if (found.length > 1) {
+      const id = found[0].entry.id
+      if (!lines.has(id)) lines.set(id, [])
+      lines.get(id).push(found)
+    }
   }
-  const ribbons = new Set([...count].filter(([id, n]) => n >= TWIN_KEYS.get(id).size).map(([id]) => id))
-  return { ribbons, taken: new Map() }
+  const plan = new Map()
+  for (const [id, seen] of lines) {
+    const keys = [...TWIN_KEYS.get(id)]
+    if (seen.length < keys.length) continue
+    const entry = seen[0][0].entry
+    const defaults = new Map(entry.params.map((p) => [p.key, p.default]))
+    const fits = (found, key) => {
+      const f = found.find((x) => x.output.key === key)
+      return !!f && Object.entries(f.values).every(([k, v]) => v === defaults.get(k))
+    }
+    let best = 0
+    let bestScore = -1
+    for (let s = 0; s + keys.length <= seen.length; s += 1) {
+      const score = keys.reduce((n, key, j) => n + (fits(seen[s + j], key) ? 1 : 0), 0)
+      if (score > bestScore) { best = s; bestScore = score }
+    }
+    plan.set(id, seen.map((_f, i) => (i >= best && i < best + keys.length ? keys[i - best] : null)))
+  }
+  return { ribbons: new Set(plan.keys()), plan, next: new Map() }
 }
 
 /** The library output `node` IS, whole: `{entry, output, values, places}`; null when it is none.
  *  ⭐ (lane L1 part 3, 2026-12-01) A LINE THAT IS SEVERAL OUTPUTS OF ONE ENTRY AT ONCE. Guppy's twelve averages are all
  *  `ema(close, n)`, and the first-found rule read the 5, 8, 10 ... lines all as line 1. Such a line is that entry
  *  only inside a formula holding the whole ribbon (`ribbonContext`; without one it is no library output), and is then
- *  bound BY ITS ORDER: the first line not already bound by an earlier line of the same formula. So a member who moves
- *  line 1 from 3 to 6, or line 2 from 5 to 8 (the third line's length), still has line 1 and line 2. (Binding by
- *  length was tried first and is what read that moved line 2 as line 3.) The door's rule: `named_indicators.bind`. */
-function partAt(node, inputs, ctx) {
+ *  bound BY ITS ORDER (the context's `plan`). So a member who moves line 1 from 3 to 6, or line 2 from 5 to 8 (the
+ *  third line's length), still has line 1 and line 2. (Binding by length was tried first and is what read that moved
+ *  line 2 as line 3.) The door's rule: `named_indicators.ribbon_lines`.
+ *  ⛔ (review of #3677) ONLY A WHOLE LINE (`root`). An `ema(close, 3)` inside another line (a cross of two EMAs) is not
+ *  one of the ribbon's lines and must not use up a place in it: the door reads the ribbon over whole lines only. */
+function partAt(node, inputs, ctx, root = false) {
   const found = matchesAt(node, inputs)
   if (!found.length) return null
   if (found.length === 1) {
@@ -130,11 +161,12 @@ function partAt(node, inputs, ctx) {
     return { entry: f.entry, output: f.output, values: f.values, places: f.places }
   }
   const id = found[0].entry.id
-  if (!ctx || !ctx.ribbons || !ctx.ribbons.has(id)) return null
-  const mine = ctx.taken.get(id) || new Set()
-  const got = found.find((f) => !mine.has(f.output.key)) || found[0]
-  ctx.taken.set(id, mine.add(got.output.key))
-  return { entry: got.entry, output: got.output, values: got.values, places: got.places }
+  if (!root || !ctx || !ctx.plan || !ctx.plan.has(id)) return null
+  const i = ctx.next.get(id) || 0
+  ctx.next.set(id, i + 1)
+  const key = ctx.plan.get(id)[i]
+  const got = key ? found.find((f) => f.output.key === key) : null
+  return got ? { entry: got.entry, output: got.output, values: got.values, places: got.places } : null
 }
 
 const inputSet = (inputs) => new Set(Array.isArray(inputs) ? inputs.filter((k) => typeof k === 'string') : [])
@@ -152,7 +184,7 @@ export function libraryParts(tree, inputs = [], ctx = null) {
   const out = []
   const walk = (node, at) => {
     if (!isObj(node)) return
-    const part = partAt(node, declared, ctx)
+    const part = partAt(node, declared, ctx, at.length === 0)
     if (part) {
       out.push({ ...part, at, places: part.places.map((p) => ({ ...p, path: [...at, ...p.path] })) })
       return
@@ -173,7 +205,7 @@ export function libraryOutputsOf(trees, inputs = []) {
 
 /** The library output the WHOLE `tree` is, or null. */
 export function libraryOutputOf(tree, inputs = [], ctx = null) {
-  const part = isObj(tree) ? partAt(tree, inputSet(inputs), ctx) : null
+  const part = isObj(tree) ? partAt(tree, inputSet(inputs), ctx, true) : null
   return part ? { ...part, at: [] } : null
 }
 

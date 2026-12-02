@@ -724,8 +724,10 @@ def bind(e: Mapping[str, Any], found: Sequence[Tuple[Mapping[str, Any], Dict[str
     window's port is `checkedLibrary.js::partAt`."""
     if not found:
         return None
-    got = next((f for f in found if not taken or f[0]["key"] not in taken), found[0])
-    if taken is not None:
+    # ⛔ (review of #3677) never past the last line: once every output is bound a further line of the shape is none
+    # of them (it used to fall back to the first, so an EMA 200 after the twelve was bound as line 1 again)
+    got = next((f for f in found if not taken or f[0]["key"] not in taken), None)
+    if got is not None and taken is not None:
         taken.add(got[0]["key"])
     return got
 
@@ -758,6 +760,36 @@ def ribbon_whole(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[st
     only when the formula has at least as many of them as the entry has, and are then bound by `bind`."""
     need = len(twin_keys(e))
     return need == 0 or sum(1 for t in trees if twins_of(t, e, inputs) > 1) >= need
+
+
+def ribbon_lines(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = ()) -> List[Optional[str]]:
+    """⭐ (review of #3677, 2026-12-02) WHICH output each WHOLE line of a formula is bound to as one of the entry's lines of
+    one shape (Guppy's twelve EMAs of the close), or None: one per tree, in order.
+
+    EXACTLY the entry's lines are bound, never more. With an extra EMA beside the ribbon (an EMA 200 before or after the
+    twelve) the order rule ran past the last line and bound the extra one as line 1 again, and the member's sentence
+    took its number for line 1. Now the ribbon is the run of consecutive such lines, as many as the entry has, that sits
+    on the most of the entry's default numbers (the first run on a tie); inside it lines are bound by their order, and
+    a line outside it is no library output (a plain EMA). A moved line keeps its place: only the RUN is chosen by the
+    numbers, never a line's place in it. Fewer such lines than the entry has: none is bound (`ribbon_whole`).
+    The window's port is `checkedLibrary.js::ribbonContext`."""
+    keys = [o["key"] for o in e["outputs"] if o["key"] in twin_keys(e)]
+    out: List[Optional[str]] = [None] * len(trees)
+    shaped = [i for i, t in enumerate(trees) if isinstance(t, dict) and twins_of(t, e, inputs) > 1]
+    if not keys or len(shaped) < len(keys):
+        return out
+    outputs = {o["key"]: o for o in e["outputs"]}
+    defaults = {p["key"]: p["default"] for p in e["params"]}
+
+    def fits(i: int, key: str) -> bool:
+        got = output_at(trees[i], e, outputs[key], inputs)
+        return got is not None and all(v == defaults.get(k) for k, v in got.items())
+
+    best = max(range(len(shaped) - len(keys) + 1),
+               key=lambda s: (sum(fits(shaped[s + j], k) for j, k in enumerate(keys)), -s))
+    for j, k in enumerate(keys):
+        out[shaped[best + j]] = k
+    return out
 
 
 def twins_of(tree: Any, e: Mapping[str, Any], inputs: Sequence[str] = ()) -> int:

@@ -81,3 +81,58 @@ def test_the_door_names_the_entry_and_says_one_sentence_for_the_ribbon(conv, cle
         raise AssertionError("one EMA passed as Guppy's ribbon")
     except conv._Refused as caught:
         assert caught.gate == conv.NAMED_GATE
+
+
+# ── ⛔ review of #3677 (2026-12-02): exactly twelve lines are bound, and only whole lines ────────────────────────────
+
+KEYS = [o["key"] for o in GMMA["outputs"]]
+
+
+def cross(a, b):
+    return {"type": "call", "name": "crossOver", "args": [a, b]}
+
+
+def test_an_extra_ema_before_or_after_the_ribbon_stays_a_plain_ema():
+    # the order rule used to run past the twelfth line and bind the extra one as line 1 again ("EMA 3" on a 200)
+    for extra_at in (0, 12):
+        lines = [ema(n) for n in LENGTHS]
+        lines.insert(extra_at, ema(200))
+        want = list(KEYS)
+        want.insert(extra_at, None)
+        assert ni.ribbon_lines(lines, GMMA) == want, extra_at
+    # a moved line inside the twelve keeps its place with the extra EMA beside it
+    moved = [200, 6] + LENGTHS[1:]
+    assert ni.ribbon_lines([ema(n) for n in moved], GMMA) == [None] + KEYS
+    # fewer than twelve: none is bound
+    assert ni.ribbon_lines([ema(n) for n in LENGTHS[:11]], GMMA) == [None] * 11
+    # the order rule itself never binds a thirteenth line
+    taken: set = set()
+    bound = [ni.whole_output(ema(n), GMMA, (), taken, ribbon=True) for n in LENGTHS + [200]]
+    assert bound[-1] is None and [o["key"] for o, _ in bound[:-1]] == KEYS
+
+
+def test_the_door_binds_the_twelve_beside_an_extra_ema_and_says_their_own_numbers(conv, clean_env, model):
+    for extra_at in (0, 12):
+        outputs = [{"key": f"l{i}", "tree": ema(n)} for i, n in enumerate(LENGTHS)]
+        outputs.insert(extra_at, {"key": "extra", "tree": ema(200)})
+        patch = env(0, [{"op": "create", "name": GMMA["name"], "placement": "overlay", "outputs": outputs}])
+        found = conv._named_outputs(patch, empty_view(0), [GMMA])
+        assert [(k, v) for k, _e, v in found] == [(f"l{i}", {key: float(n)}) for i, (key, n) in enumerate(zip(KEYS, LENGTHS))]
+        (note,) = conv.named_notes(patch, empty_view(0), [GMMA])
+        assert "200" not in note["text"], note["text"]
+
+
+def test_an_ema_inside_another_line_is_never_one_of_the_ribbons_lines(conv, clean_env, model):
+    # a signal line holding EMAs of the close, before and after the twelve: the ribbon is read over whole lines only
+    signal = cross(ema(3), ema(30))
+    lines = [signal] + [ema(n) for n in LENGTHS] + [signal]
+    assert ni.ribbon_lines(lines, GMMA) == [None] + KEYS + [None]
+    outputs = [{"key": f"o{i}", "tree": t} for i, t in enumerate(lines)]
+    patch = env(0, [{"op": "create", "name": GMMA["name"], "placement": "overlay", "outputs": outputs}])
+    found = conv._named_outputs(patch, empty_view(0), [GMMA])
+    assert [(k, v) for k, _e, v in found] == [(f"o{i + 1}", {key: float(n)}) for i, (key, n) in enumerate(zip(KEYS, LENGTHS))]
+
+
+def test_the_line_labels_carry_no_number_a_member_can_move():
+    # the legend said "EMA 3" for line 1 after a member moved it to 6
+    assert [o["label"] for o in GMMA["outputs"]] == [f"{g} EMA {i}" for g in ("Short-term", "Long-term") for i in range(1, 7)]

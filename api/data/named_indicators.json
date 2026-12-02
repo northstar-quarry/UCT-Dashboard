@@ -20392,7 +20392,7 @@
    "outputs": [
     {
      "key": "short1",
-     "label": "EMA 3",
+     "label": "Short-term EMA 1",
      "type": "value",
      "formula": "ema(close, {short1})",
      "says": "the first line of the short-term group: an exponential moving average of the close",
@@ -20420,7 +20420,7 @@
     },
     {
      "key": "short2",
-     "label": "EMA 5",
+     "label": "Short-term EMA 2",
      "type": "value",
      "formula": "ema(close, {short2})",
      "says": "the second line of the short-term group: an exponential moving average of the close",
@@ -20448,7 +20448,7 @@
     },
     {
      "key": "short3",
-     "label": "EMA 8",
+     "label": "Short-term EMA 3",
      "type": "value",
      "formula": "ema(close, {short3})",
      "says": "the third line of the short-term group: an exponential moving average of the close",
@@ -20476,7 +20476,7 @@
     },
     {
      "key": "short4",
-     "label": "EMA 10",
+     "label": "Short-term EMA 4",
      "type": "value",
      "formula": "ema(close, {short4})",
      "says": "the fourth line of the short-term group: an exponential moving average of the close",
@@ -20504,7 +20504,7 @@
     },
     {
      "key": "short5",
-     "label": "EMA 12",
+     "label": "Short-term EMA 5",
      "type": "value",
      "formula": "ema(close, {short5})",
      "says": "the fifth line of the short-term group: an exponential moving average of the close",
@@ -20532,7 +20532,7 @@
     },
     {
      "key": "short6",
-     "label": "EMA 15",
+     "label": "Short-term EMA 6",
      "type": "value",
      "formula": "ema(close, {short6})",
      "says": "the sixth line of the short-term group: an exponential moving average of the close",
@@ -20560,7 +20560,7 @@
     },
     {
      "key": "long1",
-     "label": "EMA 30",
+     "label": "Long-term EMA 1",
      "type": "value",
      "formula": "ema(close, {long1})",
      "says": "the first line of the long-term group: an exponential moving average of the close",
@@ -20588,7 +20588,7 @@
     },
     {
      "key": "long2",
-     "label": "EMA 35",
+     "label": "Long-term EMA 2",
      "type": "value",
      "formula": "ema(close, {long2})",
      "says": "the second line of the long-term group: an exponential moving average of the close",
@@ -20616,7 +20616,7 @@
     },
     {
      "key": "long3",
-     "label": "EMA 40",
+     "label": "Long-term EMA 3",
      "type": "value",
      "formula": "ema(close, {long3})",
      "says": "the third line of the long-term group: an exponential moving average of the close",
@@ -20644,7 +20644,7 @@
     },
     {
      "key": "long4",
-     "label": "EMA 45",
+     "label": "Long-term EMA 4",
      "type": "value",
      "formula": "ema(close, {long4})",
      "says": "the fourth line of the long-term group: an exponential moving average of the close",
@@ -20672,7 +20672,7 @@
     },
     {
      "key": "long5",
-     "label": "EMA 50",
+     "label": "Long-term EMA 5",
      "type": "value",
      "formula": "ema(close, {long5})",
      "says": "the fifth line of the long-term group: an exponential moving average of the close",
@@ -20700,7 +20700,7 @@
     },
     {
      "key": "long6",
-     "label": "EMA 60",
+     "label": "Long-term EMA 6",
      "type": "value",
      "formula": "ema(close, {long6})",
      "says": "the sixth line of the long-term group: an exponential moving average of the close",
@@ -20741,7 +20741,7 @@
      ],
      "read": "2026-12-01",
      "says": "A ribbon of six short-term exponential moving averages and six long-term ones: \"The short-term EMA ribbon includes the 3, 5, 8, 10, 12, and 15-day EMAs\" and \"The long-term EMA ribbon comprises 30, 35, 40, 45, 50, and 60-day EMAs.\"",
-     "note": "Every line is an EMA of the close, so the twelve lines have one shape; the window and the door tell them apart by their lengths (`named_indicators.bind`)."
+     "note": "Every line is an EMA of the close, so the twelve lines have one shape; the window and the door bind them by their order among the formula's whole lines, exactly twelve of them (`named_indicators.ribbon_lines`)."
     },
     "capture": null
    },
