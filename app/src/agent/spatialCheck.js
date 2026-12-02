@@ -2302,7 +2302,7 @@ export function withoutExcludedCharts(ops, texts, { host, getTargetKind, getCapa
     }
     keep.push(o)
   }
-  return { ops: dropped ? keep : ops, dropped, nothingLeft: !!dropped && nothingLeft }
+  return dropped ? { ops: keep, dropped, nothingLeft } : { ops, dropped }
 }
 
 /**
