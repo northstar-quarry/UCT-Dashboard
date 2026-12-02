@@ -107,7 +107,7 @@ export function useLayerFocusFixup(front, layerEls, focusFront) {
 // The attribute is this module's alone (React never renders it). The CSS needs BOTH the hidden class and the attribute,
 // so a layer shown again is visible in the very style pass of its flip, whatever the attribute says.
 /** How long after the page's last press a hidden chart layer takes `visibility: hidden`. */
-export const LAYER_REST_MS = 300
+export const LAYER_REST_MS = 60000
 export const LAYER_REST_ATTR = 'data-layer-rest'
 const _pending = new Set()
 let _armed = false
