@@ -30800,6 +30800,76 @@
     "PXED",
     "TMO"
    ]
+  },
+  {
+   "id": "cloud/46827452173-1/ACT-trace-m1",
+   "at": "2026-12-02T06:53:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "WELL",
+    "GD",
+    "TLX",
+    "NVT",
+    "ALH",
+    "FITB",
+    "BANC",
+    "MH",
+    "IRS",
+    "CASS",
+    "FLNG",
+    "IRTC",
+    "INN"
+   ],
+   "reused": [
+    "WELL",
+    "GD",
+    "TLX",
+    "NVT",
+    "ALH",
+    "FITB",
+    "BANC",
+    "MH",
+    "IRS",
+    "CASS",
+    "FLNG",
+    "IRTC",
+    "INN"
+   ]
+  },
+  {
+   "id": "cloud/46827452173-1/ACT-trace-owner",
+   "at": "2026-12-02T06:53:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PCVX",
+    "BXC",
+    "NTB",
+    "NVEC",
+    "AIR",
+    "PYPL",
+    "BFAM",
+    "OSK",
+    "TKO",
+    "HROW",
+    "HRMY",
+    "XMTR",
+    "WLTH"
+   ],
+   "reused": [
+    "PCVX",
+    "BXC",
+    "NTB",
+    "NVEC",
+    "AIR",
+    "PYPL",
+    "BFAM",
+    "OSK",
+    "TKO",
+    "HROW",
+    "HRMY",
+    "XMTR",
+    "WLTH"
+   ]
   }
  ]
 }
