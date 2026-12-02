@@ -9,7 +9,8 @@
 //   H4 a host's first onRemove still removes its widget, and the others stay
 //   U1-U2 cellHandlersFor: one set per handler object and id; each closure calls what the object holds when it fires
 //   G1 (red first) a board commit that drops a pending ticker save and then FAILS writes that ticker (the member's last
-//      pick on the board put back); G2 CONTROL: the same commit going through writes no older ticker after the new board
+//      pick on the board put back); G2 CONTROL: the same commit going through writes no older ticker after the new board;
+//      G3 a pick dropped by a history restore is never written by a later commit that fails (review of #3741)
 // The mocks are ChartsWorkspace.tfPressSwitch.test.jsx's.
 import { render, act, cleanup, screen } from '@testing-library/react'
 import React from 'react'
@@ -259,6 +260,28 @@ describe('a board commit that dropped a pending ticker save', () => {
     await wait(1200)
     expect(groupSaves(), 'the member\'s last pick on the board put back was never written').toContain('ZZZ')
     expect(groupSaves().filter((s) => s === 'ZZZ').length, 'written once').toBe(1)
+  })
+  test('G3 (review of #3741) a pick dropped by a history restore is never written by a later commit that fails', async () => {
+    await mount()
+    await openMenu()
+    await act(async () => { document.querySelector('[data-testid="vh-open"]').click() })
+    expect(document.querySelector('[data-testid="vh-restore"]'), 'SCENE: the history panel is open').toBeTruthy()
+    setPref.mockClear()
+    await act(async () => {
+      hosts.ws['chart-1'].setGroupSym('A', 'ZZZ')          // pending, inside the save's wait
+      document.querySelector('[data-testid="vh-restore"]').click()   // the restore replaces the board and its tickers
+    })
+    await wait(50)
+    knobs.docArmed = true
+    knobs.commitFails = true
+    if (!newLayout()) await openMenu()
+    expect(newLayout(), 'SCENE: New layout is offered').toBeTruthy()
+    await act(async () => { newLayout().click() })         // no new pick was made: this commit has nothing to drop
+    await wait(50)
+    knobs.docArmed = false
+    knobs.commitFails = false
+    await wait(1200)
+    expect(groupSaves(), 'the tickers from before the restore were written to the account').not.toContain('ZZZ')
   })
   test('G2 CONTROL: the same commit going through writes no older ticker after the new board', async () => {
     await mount()

@@ -3868,7 +3868,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // A pending autosave belongs to the board being replaced; firing it now
     // would write the old arrangement over the one just restored.
     if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
-    if (groupsSaveTimerRef.current) { clearTimeout(groupsSaveTimerRef.current); groupsSaveTimerRef.current = null }
+    // (review of #3741) the PENDING pick with its timer: left in the ref, a later commit that failed wrote it back
+    dropPendingGroupsSave()
     userRemovedRef.current = false
     suppressAutoSave()
     const v = res?.restored_from
@@ -3904,7 +3905,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     } else {
       showWorkspaceNotice(`Restored version ${v}. Your board now matches it.`)
     }
-  }, [showWorkspaceNotice, suppressAutoSave, setGroupSymsState, switchLayout])
+  }, [showWorkspaceNotice, suppressAutoSave, setGroupSymsState, switchLayout, dropPendingGroupsSave])
   const historyAvailableForNotice = useVersionHistoryAvailable(storedLayoutUnreadable && !isMobile)
   // (Flyout grace-timer machinery removed: Multi Chart is now its own header
   // button with a plain click-toggled dropdown — the hover flyout it guarded
@@ -4714,7 +4715,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     persist: async ({ settle = ['charts_active_template', 'chart_settings'] } = {}) => {
       if (storedLayoutUnreadableRef.current || boardCommitInFlightRef.current) return { ok: false, conflict: false, reason: 'not-saved' }
       if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
-      if (groupsSaveTimerRef.current) { clearTimeout(groupsSaveTimerRef.current); groupsSaveTimerRef.current = null }
+      dropPendingGroupsSave()   // (review of #3741) the pending pick too: the tickers are written just below, as they are now
       const [board, groups] = await Promise.all([
         setPref('charts_workspace_layout', serializeLayout(layoutRef.current)),
         setPref('charts_workspace_groups', JSON.stringify(groupSymsStore.get())),
