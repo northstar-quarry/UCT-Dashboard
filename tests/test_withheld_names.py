@@ -159,7 +159,7 @@ def test_a_word_that_only_contains_the_name_is_not_the_name(conv):
     assert caught.value.gate == "named:withheld"
     # a word that is the name's alone is the name in part; a word the product also uses is not
     assert conv._own_words_of("klinger_volume_oscillator") == frozenset({"klinger"})
-    assert "qstick" in conv._own_words_of("qstick") and "index" not in conv._own_words_of("stochastic_momentum_index")
+    assert "disparity" in conv._own_words_of("disparity_index") and "index" not in conv._own_words_of("stochastic_momentum_index")
     with pytest.raises(conv._Refused):
         conv.check_withheld(build(label="Klinger line"), [KLINGER])
     conv.check_withheld(build(label="Volume oscillator, 34 against 55"), [KLINGER])     # the product's own words: fine
@@ -189,12 +189,13 @@ def test_the_pieces(conv):
 def test_the_words_of_a_withheld_name_are_not_vocabulary(conv):
     vocabulary = dc._lexicon_vocabulary(conv.CHART_LEXICON)
     # (the Schaff Trend Cycle was one of these until 2026-11-19: it is a held LIBRARY name now)
-    for word in ("klinger", "camarilla", "qstick"):
+    # (lane L1, 2026-12-01: Camarilla pivots and the Qstick are checked library names now, so their words are vocabulary)
+    for word in ("klinger", "disparity", "psychological"):
         stems, _cost = dc._stem_key(dc._form_tokens(word))
         assert not all(s in vocabulary for s in stems), word
     # so another name that borrows one is still an unknown name ...
-    r = conv.understand_turn("Add the Qstick Momentum Ribbon", CHART)
-    assert r["refusal"] is not None and r["refusal"]["not_understood"][0]["phrase"] == "Qstick Momentum Ribbon"
+    r = conv.understand_turn("Add the Disparity Momentum Ribbon", CHART)
+    assert r["refusal"] is not None and r["refusal"]["not_understood"][0]["phrase"] == "Disparity Momentum Ribbon"
     # and a name that borrows a word of a HELD library name is not that name either
     r = conv.understand_turn("Add the Schaff Momentum Ribbon", CHART)
     assert r["refusal"] is not None and r["refusal"].get("gate") != conv.NAMED_UNCHECKED_GATE
@@ -226,20 +227,22 @@ def test_a_recognisable_variant_of_the_name_is_the_name_and_the_repair_says_whic
     writes the name. Ruling: that is the name (its own word, in nearly the same order);
     the rule exists so a member never reads a checked-sounding name on an unchecked formula. The
     repair names the word that gave it away and asks for what the indicator DOES, in other words."""
-    frama = [{"id": "fractal_adaptive_moving_average", "name": "Fractal Adaptive Moving Average"}]
+    # (lane L1, 2026-12-01: "fractal" is a word of the checked Williams Fractals now, so it is no longer the FRAMA's own;
+    # the same rule is held on the MESA Adaptive Moving Average, whose "mesa" is still that name's alone)
+    mama = [{"id": "mesa_adaptive_moving_average", "name": "MESA Adaptive Moving Average"}]
     with pytest.raises(conv._Refused) as caught:
-        conv.check_withheld(build(name="Fractal Dimension Adaptive Average", label="Adaptive average of close"), frama)
+        conv.check_withheld(build(name="Mesa Phase Adaptive Average", label="Adaptive average of close"), mama)
     said = caught.value.detail
     assert caught.value.gate == "named:withheld"
-    assert "(\"fractal\" is that name's own)" in said
+    assert "(\"mesa\" is that name's own)" in said
     assert 'say what it DOES, in other words (for example "an average that speeds up in trends and slows in ranges")' in said
     assert "none of its own words" in said
     # the whole name written out needs no word pointed at
     with pytest.raises(conv._Refused) as whole:
-        conv.check_withheld(build(name="Fractal Adaptive Moving Average (16)"), frama)
+        conv.check_withheld(build(name="MESA Adaptive Moving Average (16)"), mama)
     assert "is that name's own" not in whole.value.detail and "say what it DOES" in whole.value.detail
     # CONTROL: a name by what it does passes
-    conv.check_withheld(build(name="An average that speeds up in trends and slows in ranges", label="Adaptive average"), frama)
+    conv.check_withheld(build(name="An average that speeds up in trends and slows in ranges", label="Adaptive average"), mama)
 
 
 def test_the_not_in_the_library_sentence_is_said_once_not_once_per_output(conv):

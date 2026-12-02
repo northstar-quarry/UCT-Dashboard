@@ -31,8 +31,8 @@ const CHART = 'w-agent-route-test'
 // timeout does not raise), so the first test to open the dock was racing a module load and went red on a
 // loaded machine, for a reason that is not the route it tests. Loaded here once, with its own allowance; the
 // waits below then measure the dock opening and nothing else.
-const DOCK_MODULE = './builder/studio/CreateIndicatorPanel'
-beforeAll(async () => { await import('./CreateIndicatorPanel') }, 120_000)
+const DOCK_MODULE = './builder/studio/IndicatorStudio'
+beforeAll(async () => { await import('./IndicatorStudio') }, 120_000)
 
 function mount({ role = 'admin', onOpenLibrary } = {}) {
   const ref = createRef()

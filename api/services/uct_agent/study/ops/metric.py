@@ -22,7 +22,7 @@ from typing import Optional
 
 from api.services.uct_agent.study import expr as E
 from api.services.uct_agent.study import policy
-from api.services.uct_agent.study.ops import SERIES_REF, OpRefused, OpSpec, Result, Table, register_op
+from api.services.uct_agent.study.ops import SERIES_REF, OpRefused, OpSpec, Result, Table, reads_nothing, register_op
 
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 RESERVED = frozenset({"symbol", "date", "rank", "ticker"})
@@ -193,4 +193,4 @@ def pushdown_sort(args: dict) -> tuple:
 
 
 register_op(OpSpec("metric", {"t": INPUTS}, "table", _metric, _check_args, columns_used=_columns_used,
-                   same_type_as="t"))
+                   same_type_as="t", reads=reads_nothing))

@@ -56,7 +56,7 @@ from api.services import bars_fetch as _bars_fetch  # noqa: F401
 # Cash-settled indexes (SPX, NDX, VIX, RUT, DJX, XSP, XND) — the equity bar
 # /pricehistory silently returns empty for these, so route through yfinance.
 # See api/index_bars.py for the symbol map and divisor logic.
-from api.index_bars import is_index, fetch_index_bars
+from api.index_bars import is_index, fetch_index_bars, index_alias
 
 router = APIRouter()
 
@@ -842,6 +842,9 @@ async def get_bars(
     if _ctf is None:
         return _unsupported_tf(tf)
     tf = _ctf
+    # ⭐⭐ (2026-12-02, owner ruling) a formula's VIX spot (`CBOE:VIX`, `^VIX`) is the VIX chart's own bars, resolved before
+    # any producer is asked (the Market Indicators registry's CBOE:VIX stays dormant): `index_bars.index_alias`
+    ticker = index_alias(ticker)
     if is_econ_symbol(ticker):          # ⛔ before proxy, provider, add-ons -- see is_econ_symbol
         return _econ_refusal(ticker)
     if is_theme_index_symbol(ticker):   # ⛔ same place, same reason -- see is_theme_index_symbol
@@ -882,7 +885,15 @@ async def get_bars(
         _resp, _ms = await _bars_thread(_warm, _crypto.pair_bars_response, ticker, tf, bars, since, to)
         return _stamp_bars_wait(_resp, _gate_ms + _ms)
     origin = os.environ.get("BARS_ORIGIN_URL", "").rstrip("/")
-    if origin and _bars_proxy_should_route(ticker, warm):
+    # ⭐ (2026-12-01) the EDGE marks a read it sends web because the tier failed or was out-waited
+    # (`x-bars-edge-fallback: 1`, worker.js): never proxied back to that tier (20:59Z swap: web asked the restarting
+    # tier again, 8 s timeout, then served locally, p95 10 s), and served under EDGE_FALLBACK_BUDGET_S.
+    _edge_fallback = False
+    try:
+        _edge_fallback = request is not None and request.headers.get("x-bars-edge-fallback") == "1"
+    except Exception:  # noqa: BLE001
+        _edge_fallback = False
+    if origin and not _edge_fallback and _bars_proxy_should_route(ticker, warm):
         try:
             # `session` only when asked: an absent param keeps the legacy call/URL exactly.
             _extra = (session,) if session else ()
@@ -899,7 +910,8 @@ async def get_bars(
     # identical to the pre-Phase-2 sync route, which FastAPI also ran in the threadpool.
     # (2026-11-25) ...on this route's OWN limiter, a warm on the smaller warm share (see BARS_THREADS).
     _resp, _ms = await _bars_thread(_warm, serve_bars_http, ticker, tf, bars, since, to, warm,
-                                    *((session,) if session else ()))
+                                    *((session,) if session else ()),
+                                    **({"edge_fallback": True} if _edge_fallback else {}))
     return _stamp_bars_wait(_resp, _gate_ms + _ms)
 
 
@@ -1304,6 +1316,7 @@ def serve_bars(
     if _ctf is None:
         return _unsupported_tf(tf)
     tf = _ctf
+    ticker = index_alias(ticker)        # ⭐⭐ (2026-12-02) the tier enters here too: VIX spot is the VIX chart's bars
     if is_econ_symbol(ticker):          # the tier + in-process callers enter here, not via get_bars
         return _econ_refusal(ticker)
     if is_fred_symbol(ticker):          # the tier holds no FRED series: said by name, never an empty 200
@@ -1527,13 +1540,13 @@ def _serve_eth_hourly(ticker: str, bars: int, since: str, to: str, warm: int):
 SLOW_BARS_LOG_MS = 500
 
 
-def serve_bars_http(ticker, tf, bars=200, since="", to="", warm=0, session=""):
+def serve_bars_http(ticker, tf, bars=200, since="", to="", warm=0, session="", edge_fallback=False):
     """`serve_bars` for an HTTP request behind the edge: runs it under ONE wait budget
     (bars_fetch._bounded_wait) so the sum of every request-path wait stays under the
     edge's 8 s abort. ⚠️ HTTP routes only — in-process callers (seasonality,
     cot_prewarm, data_exports, discord...) call `serve_bars` and keep each wait's own
     ceiling (review F3). Resolves `serve_bars` at call time, so a patched core is used."""
-    _bars_fetch.start_request_budget()
+    _bars_fetch.start_request_budget(edge_fallback=edge_fallback)
     try:
         return (serve_bars(ticker, tf, bars, since, to, warm, session) if session
                 else serve_bars(ticker, tf, bars, since, to, warm))
@@ -2501,6 +2514,7 @@ async def get_bars_history(
     history worldwide without the web ever holding the 20 GB. Otherwise serve the web's own
     (shallow tail) history via serve_bars_history — the unchanged, backward-compatible path.
     See docs/superpowers/specs/2026-08-31-edge-deep-history."""
+    ticker = index_alias(ticker)        # ⭐⭐ (2026-12-02) VIX spot by its formula spellings: the VIX chart's own bars
     if is_econ_symbol(ticker):
         return _econ_refusal(ticker)
     if is_fred_symbol(ticker):

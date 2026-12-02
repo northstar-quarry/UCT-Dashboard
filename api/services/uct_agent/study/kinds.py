@@ -114,7 +114,17 @@ def explain_precheck(params) -> "str | None":
     p = params if isinstance(params, dict) else {}
     if not set(p) <= {"name", "scope"}:
         return "study.explain takes a screen's name and an optional scope"
-    return scan._find_args(p)
+    return scan._find_args(p) or _explain_access(p)
+
+
+def _explain_access(params) -> "str | None":
+    """study.explain IS scan.find then scan.explain: each step's datasets through the one access check."""
+    from api.services.uct_agent.study import plan
+    for op in ("scan.find", "scan.explain"):
+        why = plan.access_refusal({"op": op, "args": params if op == "scan.find" else {}})
+        if why:
+            return why
+    return None
 
 
 def _explain(params: dict, ctx: dict) -> dict:
@@ -128,6 +138,10 @@ def _explain(params: dict, ctx: dict) -> dict:
     if not _allowed(ctx):
         log.info("uct_agent.study op=explain status=refused code=study_off")
         return env.refused(EXPLAIN_KIND, params, "UCT Agent studies are not switched on for this account")
+    why = _explain_access(params)
+    if why:
+        log.info("uct_agent.study op=explain status=refused code=dataset_unavailable")
+        return env.refused(EXPLAIN_KIND, params, why)
     c = {"user_id": ctx.get("user_id"), "role": ctx.get("role")}
     try:
         found = scan._find({}, params, c)

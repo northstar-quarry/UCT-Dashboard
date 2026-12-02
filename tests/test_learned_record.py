@@ -212,7 +212,11 @@ def test_anything_that_is_not_an_id_of_that_fields_own_set_is_dropped(key, value
 
 
 def test_the_sets_are_read_from_the_files_that_own_them(conv):
-    assert tel._clarify_ids() == frozenset(conv.clarify_registry())
+    # (G4: and the door's own trader-term questions, each read off `trader_terms.json`)
+    from api.services import trader_terms
+    assert tel._clarify_ids() == frozenset(conv.clarify_registry()) | frozenset(
+        trader_terms.question_id(t) for t in trader_terms.terms() if t.get("ask"))
+    assert "term-stage-2" in tel._clarify_ids() and "term-vcp" not in tel._clarify_ids()
     assert tel._library_ids() == frozenset(e["id"] for e in ni.entries() + ni.held_names())
     assert tel._catalogue_ids() == names.ids() | {"other"}
     # and they do not overlap in a way that would let one field's id pass as another's
@@ -241,7 +245,8 @@ def test_the_catalogue_is_names_only_in_one_spelling_each_id_once():
     assert set(doc) == {"_", "names"} and len(doc["names"]) >= 100
     seen_ids, seen_spellings = set(), {}
     for row in doc["names"]:
-        assert set(row) - {"distinctive"} == {"id", "name", "aliases"}, row    # no formula, no description
+        assert set(row) - {"distinctive", "proprietary"} == {"id", "name", "aliases"}, row    # no formula, no description
+        assert row.get("proprietary") is None or isinstance(row["proprietary"], str), row    # (lane L1) who owns it
         assert row.get("distinctive", True) is True                           # the mark is `true` or absent
         assert names.ID.fullmatch(row["id"]) and row["id"] not in seen_ids and row["id"] != names.OTHER
         seen_ids.add(row["id"])
@@ -268,7 +273,7 @@ def test_no_catalogue_name_is_one_the_door_already_knows(conv):
             assert whole == [], (row["id"], spelling, whole)
             assert not r.get("named"), (row["id"], spelling)
             checked += 1
-    assert checked >= 150
+    assert checked >= 130                  # (lane L1, 2026-12-01: fifteen rows joined the checked library)
 
 
 def test_a_request_is_read_as_whole_words_longest_first_and_answers_ids_only():
@@ -319,7 +324,7 @@ def test_an_unreadable_catalogue_is_an_empty_one(monkeypatch, tmp_path):
         monkeypatch.undo()
         for cached in (names._file, names.catalogue, names._spellings):
             cached.cache_clear()
-    assert len(names.catalogue()) >= 100
+    assert len(names.catalogue()) >= 90    # (lane L1, 2026-12-01: fifteen rows joined the checked library)
 
 
 # ═══ 4. the weekly owner report ══════════════════════════════════════════════

@@ -159,6 +159,15 @@ export async function routeToTier(fetchImpl, tierUrl, webUrl, opts,
   return routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev, tierHeaders });
 }
 
+/** The web request for a tier read: it says it is the edge's fallback (`x-bars-edge-fallback: 1`, 2026-12-01), so web
+ *  never proxies it back to the tier it just left (api/routers/bars.py get_bars) and answers under a short wait budget. */
+export const WEB_FALLBACK_HEADER = "x-bars-edge-fallback";
+function webOptsFor(opts, signal) {
+  const h = new Headers(opts.headers || {});
+  h.set(WEB_FALLBACK_HEADER, "1");
+  return { ...opts, headers: h, signal };
+}
+
 /** The tier request: the tier-only origin secret (S1) rides on it alone; the web request gets `opts` untouched. */
 function tierOptsFor(opts, tierHeaders, signal) {
   const tierOpts = { ...opts, signal };
@@ -184,7 +193,7 @@ async function breakerRead(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, breake
   const probeGate = new Promise((res) => { openProbe = res; });
   const probeTimer = setTimeout(() => openProbe(), probeMs);
 
-  const webP = fetchImpl(webUrl, { ...opts, signal: webAc.signal }).then(async (r) => {
+  const webP = fetchImpl(webUrl, webOptsFor(opts, webAc.signal)).then(async (r) => {
     if (r.status < 500) return { src: "web", r };
     try { await r.body?.cancel(); } catch (_e) { /* nothing to release */ }
     throw new Error("web " + r.status);
@@ -249,7 +258,7 @@ async function routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs,
     return { src: "tier", r };
   })();
   tierP.catch(() => { why = "web-fallback"; openWeb(); });   // a tier failure asks web now
-  const webP = webGate.then(() => fetchImpl(webUrl, { ...opts, signal: webAc.signal }))
+  const webP = webGate.then(() => fetchImpl(webUrl, webOptsFor(opts, webAc.signal)))
     .then((r) => ({ src: "web", r }));
 
   let won;

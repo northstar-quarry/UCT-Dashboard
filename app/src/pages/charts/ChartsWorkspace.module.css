@@ -521,44 +521,43 @@
 .widgetIntegrated .tfBtnPending { opacity: 0.7; text-decoration: underline dotted; text-underline-offset: 3px; }
 .widgetIntegrated .tfBtnPending::after { opacity: 0.5; }
 
-/* ⭐ Create Indicator's RIGHT WORKSPACE DOCK (ChartPane). Open: the pane becomes
-   the dock's containing block. Docked: the WHOLE chart section (identity row, TF
-   bar, toolbar, canvas, scales, range bar) gives the dock its width — border-box,
-   so the pane never grows past its slot — and LWC's autoSize follows. The dock
-   host is absolute in that padding: full pane height, never over the chart. */
+/* ⭐ Create Indicator's WORKSPACE ROOM (ChartPane; ruling C, 2026-12-01). The conversation is a column on the
+   LEFT of the live chart and the rule is written as chips in a row ABOVE it. On a pane too narrow for a column
+   (a phone, a narrow drill board) the rule row stays on top and the conversation is a sheet BELOW the chart.
+   Either way the pane gives the room with padding (border-box: it never grows past its slot) and LWC's autoSize
+   follows, so NOTHING covers the chart (audit problem 10: the phone sheet used to bury the preview). The host
+   spans the pane; only its parts take pointer events. The studio reports the rule row's height and the
+   sheet's (`--studio-strip-h`, `--studio-sheet-h`). */
 .studioOpen { position: relative; }
-.studioDocked { padding-right: var(--studio-dock-w, 360px); box-sizing: border-box; }
-.studioDock {
-  position: absolute; top: 0; right: 0; bottom: 0;
-  width: min(var(--studio-dock-w, 360px), 100%);
-  z-index: 40;
-  display: flex;
-}
+.studioDocked { padding-left: var(--studio-dock-w, 360px); padding-top: var(--studio-strip-h, 0px); box-sizing: border-box; }
+.studioStacked { padding-top: var(--studio-strip-h, 0px); padding-bottom: var(--studio-sheet-h, 0px); box-sizing: border-box; }
+.studioDock { position: absolute; inset: 0; z-index: 40; pointer-events: none; }
 .studioDock:empty { display: none; }
-/* PHONE (the touch tier, and only the OVERLAY case: a pane too narrow to give the dock a
-   column). Measured on production at 390px, 2026-11-16: the dock overlaid the chart's right
-   edge at 360px, leaving a 30px sliver of chart, and the joystick's edge tab sat over its Send
-   button. Here it is a sheet across the bottom of the SCREEN instead, so the chart being
-   previewed stays in view above it (354px at 390x844). Fixed, and above the joystick tab, so
-   nothing covers its controls. A pane wide enough to dock (a tablet) is untouched. */
+.studioDock > * { pointer-events: auto; }
+.studioDock[data-studio-dock="dock"] > [data-studio-part="column"] {
+  position: absolute; top: 0; left: 0; bottom: 0; width: var(--studio-dock-w, 360px);
+}
+.studioDock[data-studio-dock="dock"] > [data-studio-part="strip-host"] {
+  position: absolute; top: 0; right: 0; left: var(--studio-dock-w, 360px);
+}
+.studioDock[data-studio-dock="overlay"] > [data-studio-part="strip-host"] { position: absolute; top: 0; left: 0; right: 0; }
+.studioDock[data-studio-dock="overlay"] > [data-studio-part="column"] {
+  position: absolute; left: 0; right: 0; bottom: 0; height: var(--studio-sheet-h, 50%); width: 100%;
+  border-right: none; border-top: 1px solid var(--menu-border, #242426); border-radius: 14px 14px 0 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+/* the phone row is the compact one: chips only, ONE row that scrolls sideways (Undo and Add are on the card and in the
+   footer), so the chart keeps its height */
+.studioDock[data-studio-dock="overlay"] [data-studio-part="strip-actions"] { display: none; }
+/* (and no row at all before there is a rule: the chart keeps that height too) */
+.studioDock[data-studio-dock="overlay"] [data-studio-part="strip"][data-built="false"] { display: none; }
+.studioDock[data-studio-dock="overlay"] [data-studio-part="strip"] > div:first-child {
+  flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+}
 @media (max-width: 1024px) {
-  .studioDock[data-studio-dock="overlay"] {
-    position: fixed;
-    top: auto;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: 100%;
-    height: min(58dvh, 560px);
-    z-index: 8500;
-  }
-  /* TABLET, the docked column. Measured on production at 820x1180, 2026-11-16: the joystick's
-     edge tab (fixed, z-index 360) sat over the dock's Send button and took its taps. The dock
-     owns the right edge while it is open, as the phone sheet above does, so it sits just above
-     the tab. Tried on the live page first: the element under Send became Send. */
-  .studioDock[data-studio-dock="dock"] {
-    z-index: 370;
-  }
+  /* the joystick's edge tab (fixed, z-index 360) and the phone's bottom bar must not sit over the studio */
+  .studioDock[data-studio-dock="dock"] { z-index: 370; }
+  .studioDock[data-studio-dock="overlay"] { z-index: 8500; }
 }
 
 .chartFill {
