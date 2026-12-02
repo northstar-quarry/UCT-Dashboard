@@ -218,7 +218,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers(); vi.unstubAllGlobals()
-  dbm.__setDoubleBufferForTests(null); dbm.__setThirdLayerForTests(null); dbm.__setExtFlipForTests(null); dbm.__resetSessionUseForTests(false)
+  dbm.__setDoubleBufferForTests(null); dbm.__setThirdLayerForTests(null); dbm.__setFourthLayerForTests(null); dbm.__setExtFlipForTests(null); dbm.__resetSessionUseForTests(false)
   nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); __setDoubleBufferStoreForTests(null)
 })
 
@@ -226,10 +226,11 @@ async function ready() {
   render(<WrapExt />)
   await settle()
   await settle(2500)
+  await settle(2500)   // (2026-12-02) one hidden layer is set at a time: the session layer is the third
 }
-test('WE1 three layers: the row ahead, and the front in the OTHER session drawn with the toggle blob', async () => {
+test('WE1 four layers: the two rows ahead, and the front in the OTHER session drawn with the toggle blob', async () => {
   await ready()
-  expect(layers()).toHaveLength(3)
+  expect(layers()).toHaveLength(4)
   const props = renders.props.AAA || []
   const extAAA = props.filter((p) => p.settingsOverride?.extendedHoursShading === true)
   expect(extAAA.length, 'a hidden AAA chart draws the extended session').toBeGreaterThan(0)
@@ -336,7 +337,7 @@ test('WE9 (red first) a session flip and the press back hand no pane a new onSto
   paneStores.clear()
   await ready()
   const before = new Map([...paneStores].map(([k, v]) => [k, v.length]))
-  expect(before.size, 'NON-VACUITY: three panes recorded').toBe(3)
+  expect(before.size, 'NON-VACUITY: four panes recorded').toBe(4)
   act(() => { fireEvent.click(sessionButton(true)) })
   await settle(2500)
   act(() => { fireEvent.click(sessionButton(false)) })

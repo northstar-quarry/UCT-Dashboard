@@ -32,6 +32,23 @@ export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 export const TOUCH_TIER_QUERY = '(max-width: 1024px), (pointer: coarse)'
 /** The most shadows a board holds (each one a second chart's canvases, ~25-40 MB at DPR 2). */
 export const MAX_SHADOWS = 2
+// ⛔ MEASUREMENT ONLY (lead ruling, 2026-12-02): localStorage `uct.maxShadows.measure` = 3..16 raises the cap for THIS
+// browser so the speed rig can read heap and canvases with more buffered widgets. No product code writes the key; without
+// it (or with anything else in it) the cap is MAX_SHADOWS. Read once per page load.
+export const MAX_SHADOWS_MEASURE_KEY = 'uct.maxShadows.measure'
+let _cap = null
+export function shadowCap() {
+  if (_cap === null) {
+    _cap = MAX_SHADOWS
+    try {
+      const v = typeof localStorage !== 'undefined' ? Number(localStorage.getItem(MAX_SHADOWS_MEASURE_KEY)) : NaN
+      if (Number.isInteger(v) && v > MAX_SHADOWS && v <= 16) _cap = v
+    } catch { /* storage refused: the cap */ }
+  }
+  return _cap
+}
+/** Tests: re-read the cap. */
+export function __resetShadowCapForTests() { _cap = null }
 
 let _flag = null
 /** Is the double buffer on for this page load? Off on the touch tier, under the server's chart-speed kill, or with
@@ -59,7 +76,7 @@ export function acquireShadow(scope, owner) {
   const s = scope && typeof scope === 'object' ? scope : _NO_SCOPE
   let set = _held.get(s)
   if (!set) { set = new Set(); _held.set(s, set) }
-  if (!set.has(owner) && set.size >= MAX_SHADOWS) return null
+  if (!set.has(owner) && set.size >= shadowCap()) return null
   set.add(owner)
   return () => { set.delete(owner) }
 }
@@ -95,7 +112,7 @@ export function shadowTargetFor(frontSym, frontTf, habitTf) {
  * every one 'shadow-other-row') INTERLEAVED, not every row first: with the rows first, the row ahead and the row behind
  * took both hidden panes of the third layer and a timeframe press never found its frame held.
  */
-export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherExt = null) {
+export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherExt = null, hover = null) {
   if (!frontSym || !(n > 0)) return []
   const rows = scanNeighborsFor(frontSym).filter((x) => x && x !== frontSym).map((x) => ({ sym: x, tf: frontTf }))
   const tfs = (Array.isArray(habitTfs) ? habitTfs : [habitTfs]).filter((h) => h && frontTf && String(h) !== String(frontTf))
@@ -103,8 +120,18 @@ export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherE
   // (E1) the front's own symbol and timeframe in the OTHER session (`otherExt`: that session; null: none), second: after
   // the row ahead, before the habitual timeframes (with three layers: the row ahead and the session flip)
   const sess = otherExt == null || !frontTf ? [] : [{ sym: frontSym, tf: frontTf, ext: !!otherExt }]
+  // ⭐ (2026-12-02, owner ruling: a list walk flips in BOTH directions) WITH THREE HIDDEN LAYERS (the fourth layer,
+  // `layerCount`) the row behind is held too, second: after a forward flip the layer that was the front already IS the
+  // row behind, fully drawn, so holding it costs no prepare, and a press back flips. The session layer and the habitual
+  // timeframe follow as before (P1 still holds: a timeframe pane is never crowded out by a THIRD row). With fewer hidden
+  // layers the order is unchanged.
+  const lead = n >= 3 ? rows.slice(0, 2) : rows.slice(0, 1)
+  // (2026-12-02) `hover`: the row the pointer rests on (neighborFrames.hoverNextFor), with three hidden layers only: it
+  // takes the THIRD (the session layer's or the habitual timeframe's, which returns when the name is withdrawn), never
+  // the row ahead's or the row behind's
+  const hov = n >= 3 && hover && hover !== frontSym ? [{ sym: hover, tf: frontTf }] : []
   const out = []
-  for (const tg of [...rows.slice(0, 1), ...sess, ...tfs.slice(0, 1), ...rows.slice(1), ...tfs.slice(1)]) {
+  for (const tg of [...lead, ...hov, ...sess, ...tfs.slice(0, 1), ...rows.slice(lead.length), ...tfs.slice(1)]) {
     if (out.length >= n) break
     if (!out.some((o) => sameTarget(o, tg))) out.push(tg)
   }
@@ -133,6 +160,23 @@ export function thirdLayerOn() {
 }
 /** Tests: force it (null re-reads). */
 export function __setThirdLayerForTests(v) { _third = v === null || v === undefined ? null : !!v }
+
+/** ⭐ (2026-12-02, owner ruling) THE WIDGET'S LAYER COUNT, decided once per widget: 2 (one hidden pane: the row ahead, or
+ *  the habitual timeframe without a list), or on a desktop of 8 GB or more (`thirdLayerOn`) 4: three hidden panes, the row
+ *  ahead, the row behind (the old front after a flip: free) and the habitual timeframe or the other session. localStorage
+ *  `uct.fourthLayer` = '0' keeps three (the layout before: the row ahead and one more). Read once per page load. */
+export const FOURTH_LAYER_KEY = 'uct.fourthLayer'
+let _fourth = null
+export function layerCount() {
+  if (!thirdLayerOn()) return 2
+  if (_fourth === null) {
+    _fourth = true
+    try { if (typeof localStorage !== 'undefined' && localStorage.getItem(FOURTH_LAYER_KEY) === '0') _fourth = false } catch { /* storage refused: the default */ }
+  }
+  return _fourth ? 4 : 3
+}
+/** Tests: force the fourth layer (null re-reads). */
+export function __setFourthLayerForTests(v) { _fourth = v === null || v === undefined ? null : !!v }
 
 // ─── (E1, 2026-11-29) the SESSION FLIP: the other session of the front, prepared on the spare layer ─────────────
 /** ⭐ (E1, run 46296465677: the intraday EXT toggle took 48-62 ms warm, all of it React's sync click render rebuilding
@@ -602,9 +646,11 @@ export function noteFreshen(ran, flips = true) {
 // key+100 and key+170 ms. A press in that window waited for them.
 // The lane starts one widget's re-target, then holds every other until that layer's chart has REPORTED the row (its
 // whole pass committed: chart/layerPaint.js) or RETARGET_SETTLE_MAX_MS passed, and starts the next in a later task.
-// ⛔⛔ NO FLIP EVER LANDS ON A HALF-RETARGETED LAYER, lane or not: a retarget clears the layer's report first, and
-// flipDecision flips only to a layer whose chart reported the pressed row after its pass (useDoubleBuffer `decide`).
-// A layer still waiting in the lane holds its old row (`shadow-other-row`): the press takes the normal path.
+// ⛔⛔ NO FLIP EVER LANDS ON A HALF-RETARGETED LAYER, lane or not: the layer's report of the row it held is cleared when
+// the re-target is ISSUED (React renders its chart with the new row before the transition commits, and a chart writes
+// refs while rendering), a late pass of the old row cannot write it back while the re-target is pending (useDoubleBuffer
+// `issuedRef`), and flipDecision flips only to a layer whose chart reported the pressed row after its pass
+// (useDoubleBuffer `decide`). A press for either row of such a layer is refused: the press takes the normal path.
 /** The most a re-target holds the lane while its chart has not reported (no bars yet for the row, a failed pass). */
 export const RETARGET_SETTLE_MAX_MS = 400
 const _lane = { busy: null, q: [], armed: false }
