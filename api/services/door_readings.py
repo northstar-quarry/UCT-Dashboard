@@ -48,18 +48,30 @@ _HISTORY_ASKED = re.compile(r"\b(?:record(?:ed|s)?|history|historical|past|over\
                             r"every\s+(?:day|session)|day[\s-]+by[\s-]+day|daily\s+line|as\s+a\s+line)\b", re.I)
 #: ⭐⭐ (review of #3712) A QUESTION IS REFUSED ONLY WHEN IT OFFERS THE READING'S ALTERNATIVES, never because it repeats
 #: the word ("Do you want MSTR/IBIT on a log scale?", "Which colour when the close is below max pain?" are the model's).
-#: A current level: the question names BOTH the current level and the recorded line, or asks which read.
+#: A current level: the question asks which read, or offers the current level OR the recorded line (an either/or in
+#: one sentence, choices that split them, or the current level beside a recorded LINE). (Leftovers of #3743: a
+#: recorded word that is not the recorded line is the model's: "today's level be saved as a template", "an alert on
+#: the latest max pain, saved to your alerts", "shaded each day it holds", "stored with your layout ... nightly".)
 _CURRENT_WORD = re.compile(r"\b(?:current|today['’]?s?|live|latest)\b", re.I)
 _RECORDED_WORD = re.compile(r"\b(?:record(?:ed|s)?|history|historical|day[\s-]+by[\s-]+day|each\s+(?:day|session|night)|"
                             r"every\s+(?:day|session|night)|past\s+(?:days|sessions)|saved|stored|nightly)\b", re.I)
 _WHICH_READ = re.compile(r"\bwhich\s+reads?\b|\breads\b[^?]{0,60}\bwhich\b", re.I)
+_EITHER = r"\b(?:or|vs\.?|versus|instead\s+of|rather\s+than)\b"
+_CUR, _REC = _CURRENT_WORD.pattern, _RECORDED_WORD.pattern
+_CURRENT_OR_RECORDED = re.compile(rf"{_CUR}[^?]{{0,60}}{_EITHER}[^?]{{0,60}}{_REC}|{_REC}[^?]{{0,60}}{_EITHER}[^?]{{0,60}}{_CUR}",
+                                  re.I)
+_RECORDED_LINE = re.compile(r"\b(?:recorded|historical|saved|stored|nightly)\s+(?:(?:daily|max\s+pain|dark[\s-]+pool)\s+)*"
+                            r"(?:lines?|levels?|values?|strikes?|reads?|series|zones?)\b|"
+                            r"\b(?:line|level|value|strike|read|one|zone)\s+(?:that\s+)?(?:UCT|we|it)\s+(?:has\s+|have\s+)?"
+                            r"(?:saved|stored|recorded|records|saves|stores)\b", re.I)
 #: A bare ratio: the question asks which way round it is read. (Follow-up of #3712: a bare "which way" ("which way:
-#: above or below shading?") and "invert" ("invert the colours") are not; "on top" counts only with a ticker or the
-#: ratio, built per question in `_ratio_way`.)
+#: above or below shading?") and "invert" ("invert the colours") are not; "on top" counts only "of the ratio", or
+#: with BOTH tickers each put on top, built per question in `_ratio_way`. Leftovers of #3743: "flip the ratio's
+#: colour" is the colour's; "AAPL on top of the chart as an overlay" is the pane's.)
 _RATIO_WAY = re.compile(r"\bway\s+round\b|\bother\s+way\b|\b(?:this|the)\s+chart['’]s\s+close\b|"
                         r"\bchart\s+symbol['’]?s?\s+close\b|\bnumerator\b|\bdenominator\b|"
-                        r"\b(?:invert|flip|reverse)\s+(?:the\s+)?ratio\b|\binverted\s+ratio\b|"
-                        r"\b(?:top|bottom)\s+of\s+the\s+ratio\b|\bwhich\s+(?:symbol|ticker|one)\s+(?:goes\s+)?"
+                        r"\b(?:invert|flip|reverse)\s+(?:the\s+)?ratio\b(?!['’]s)|\binverted\s+ratio\b|"
+                        r"\b(?:top|bottom)\s+of\s+the\s+ratio\b(?!['’]s)|\bwhich\s+(?:symbol|ticker|one)\s+(?:goes\s+)?"
                         r"(?:on\s+top|first|divides|is\s+divided)\b", re.I)
 #: ⭐⭐ (follow-up of #3712) A QUESTION ASKS WHAT A WORD MEANS ONLY WHEN THE WORD IS ITS SUBJECT: the define word sits
 #: on the term ("What should a WR7 bar mean", "which reading of WR7", "define HVE"), never a few words away from it
@@ -179,6 +191,10 @@ def _question_text(envelope: Mapping[str, Any]) -> str:
     return " ".join(parts + [str(envelope.get("reply") or "")])
 
 
+def _choices(envelope: Mapping[str, Any]) -> List[str]:
+    return [str(c) for q in envelope.get("questions") or [] if isinstance(q, Mapping) for c in q.get("choices") or []]
+
+
 def _both_ways(a: str, b: str, said: str) -> bool:
     def way(x: str, y: str) -> bool:
         return bool(re.search(rf"\b{re.escape(x)}\b[^/?]{{0,20}}/\s*\$?{re.escape(y)}\b", said, re.I))
@@ -186,12 +202,12 @@ def _both_ways(a: str, b: str, said: str) -> bool:
 
 
 def _ratio_way(a: str, b: str, said: str) -> bool:
-    """Which way round a ratio is read: the words for it, both orders written out, or a ticker "on top"."""
+    """Which way round a ratio is read: the words for it, both orders written out, or BOTH tickers put "on top"
+    (one ticker on top of the chart is where it is drawn, not which way round)."""
     if _RATIO_WAY.search(said) or _both_ways(a, b, said):
         return True
-    tick = "|".join(re.escape(t) for t in (a, b))
-    return bool(re.search(rf"\b(?:{tick})\b\s+(?:be\s+|go\s+|goes\s+|sit\s+|sits\s+)?on\s+(?:the\s+)?(?:top|bottom)\b",
-                          said, re.I))
+    return all(re.search(rf"\b{re.escape(t)}\b\s+(?:be\s+|go\s+|goes\s+|sit\s+|sits\s+)?on\s+(?:the\s+)?(?:top|bottom)\b",
+                         said, re.I) for t in (a, b))
 
 
 def defines(term: str, said: str) -> bool:
@@ -204,7 +220,7 @@ def _term(r: Mapping[str, Any]) -> str:
     return str(r.get("named") or r.get("match") or r["words"][0])
 
 
-def offers_alternatives(r: Mapping[str, Any], said: str) -> bool:
+def offers_alternatives(r: Mapping[str, Any], said: str, choices: Optional[List[str]] = None) -> bool:
     """⭐⭐ Does this question offer the reading's ALTERNATIVES (the other way round, current or recorded, what the
     word means with the word as its subject, the row's own `asks`)? Repeating the word is not enough: a question about
     the pane, the scale, the colour, the alert, a stop or another word in the same request is the model's to ask."""
@@ -212,11 +228,22 @@ def offers_alternatives(r: Mapping[str, Any], said: str) -> bool:
         a, b = r["reads"]
         return _ratio_way(a, b, said)
     if r["id"].startswith("current:"):
-        return bool(_CURRENT_WORD.search(said) and _RECORDED_WORD.search(said)) or bool(_WHICH_READ.search(said))
+        return bool(_WHICH_READ.search(said) or _CURRENT_OR_RECORDED.search(said)
+                    or (_CURRENT_WORD.search(said) and _RECORDED_LINE.search(said)) or _split(choices or []))
+    if sum(bool(re.search(e, said, re.I)) for e in r.get("either") or ()) >= 2:
+        return True                       # two of the reading's choices named (two universes): the alternatives
     return defines(_term(r), said) or bool(r.get("asks") and re.search(r["asks"], said, re.I))
 
 
-def _asked_about(r: Mapping[str, Any], said: str) -> bool:
+def _split(choices: List[str]) -> bool:
+    """Choices that split the current level from the recorded line: one names the current level, another (that does
+    not) the recorded one."""
+    cur = [bool(_CURRENT_WORD.search(c)) for c in choices]
+    rec = [bool(_RECORDED_WORD.search(c)) and not cur[i] for i, c in enumerate(choices)]
+    return any(cur) and any(rec)
+
+
+def _asked_about(r: Mapping[str, Any], said: str, choices: Optional[List[str]] = None) -> bool:
     """Is this question about the reading itself: it names the word (a ticker or "ratio" for a ratio; the row's
     ``named`` for a listed word) AND offers its alternatives?"""
     if r["id"] == "ratio":
@@ -226,7 +253,7 @@ def _asked_about(r: Mapping[str, Any], said: str) -> bool:
         named = any(re.search(w, said, re.I) for w in r["words"]) or r["wrote"].lower() in said.lower()
     else:
         named = bool(re.search(_term(r), said, re.I)) or r["wrote"].lower() in said.lower()
-    return named and offers_alternatives(r, said)
+    return named and offers_alternatives(r, said, choices)
 
 
 def asked_about(envelope: Mapping[str, Any], message: Any) -> Optional[Dict[str, Any]]:
@@ -234,7 +261,7 @@ def asked_about(envelope: Mapping[str, Any], message: Any) -> Optional[Dict[str,
     if envelope.get("disposition") != "clarify":
         return None
     said = _question_text(envelope)
-    return next((r for r in readings(message) if _asked_about(r, said)), None)
+    return next((r for r in readings(message) if _asked_about(r, said, _choices(envelope))), None)
 
 
 def check_questions(envelope: Mapping[str, Any], message: Any, *, final: bool = False) -> None:
@@ -250,7 +277,7 @@ def check_questions(envelope: Mapping[str, Any], message: Any, *, final: bool = 
         return
     said = _question_text(envelope)
     for r in readings(message):
-        if _asked_about(r, said):
+        if _asked_about(r, said, _choices(envelope)):
             if final:
                 return                    # the last attempt: the question ships as asked (fail soft)
             from api.services import definition_conversation as dc

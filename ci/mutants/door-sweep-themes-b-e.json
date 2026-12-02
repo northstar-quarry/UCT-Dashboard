@@ -96,8 +96,8 @@
       "id": "BE11",
       "mutant": "the door's question about a stated reading passes (C)",
       "file": "api/services/door_readings.py",
-      "from": "        if _asked_about(r, said):",
-      "to": "        if False and _asked_about(r, said):",
+      "from": "        if _asked_about(r, said, _choices(envelope)):",
+      "to": "        if False and _asked_about(r, said, _choices(envelope)):",
       "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
       "expectRed": "THE_FINDING_C"
     },
@@ -123,8 +123,8 @@
       "id": "BE14",
       "mutant": "any question in a request with a current level is refused (over-refusal)",
       "file": "api/services/door_readings.py",
-      "from": "        return bool(_CURRENT_WORD.search(said) and _RECORDED_WORD.search(said)) or bool(_WHICH_READ.search(said))",
-      "to": "        return True",
+      "from": "        return bool(_WHICH_READ.search(said) or _CURRENT_OR_RECORDED.search(said)",
+      "to": "        return True or bool(_WHICH_READ.search(said) or _CURRENT_OR_RECORDED.search(said)",
       "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
       "expectRed": "max-pain-which-colour"
     },
@@ -132,7 +132,7 @@
       "id": "BE23",
       "mutant": "a question that only repeats the word is refused again (review HIGH)",
       "file": "api/services/door_readings.py",
-      "from": "    return named and offers_alternatives(r, said)",
+      "from": "    return named and offers_alternatives(r, said, choices)",
       "to": "    return named",
       "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
       "expectRed": "ratio-pane"
