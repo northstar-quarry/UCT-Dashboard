@@ -712,8 +712,8 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
         </button>
       )}
 
-      <div ref={listRef} className={`${styles.list}${day.loading && rows.length ? ' ' + styles.listBusy : ''}`} onScroll={onScroll}
-        aria-busy={day.loading || day.loadingMore || undefined}
+      <div ref={listRef} className={`${styles.list}${(day.loading || day.refreshing) && rows.length ? ' ' + styles.listBusy : ''}`} onScroll={onScroll}
+        aria-busy={day.loading || day.refreshing || day.loadingMore || undefined} data-from-memory={day.fromMemory ? '1' : undefined}
         aria-label={`Headlines, ${viewLabel}${day.at ? ` from ${day.at} ET` : ''}`}>
         {unavailable && (
           <div className={styles.empty}>{status.title}</div>
