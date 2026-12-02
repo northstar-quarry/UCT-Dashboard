@@ -524,6 +524,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     // a symbol AND a timeframe change in one render (a template, the agent): the normal switch of both
     const { d, report, s, view: viewSeen } = symPress && tfMoved ? { d: { flip: false, why: 'sym-and-tf' }, report: null, s: hiddenOf(buf)[0], view: null }
       : decide(sym, buf, slotOk, settings, cutoff, anchor, tfPress ? String(tf) : null, { why: true })
+    // (the timeframe walk) the timeframe this press LEFT; a symbol press ends the walk (shadowTargetsFor `tfLeft`)
+    const tfLeft = tfPress && buf.tfs[f] != null ? String(buf.tfs[f]) : null
     const now = _now()
     const t = timesRef.current
     pendingRef.current = {
@@ -532,7 +534,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     }
     t.press = now
     if (d.flip) {
-      setBufNow({ ...buf, front: s, ext: extOn ? extNow : buf.ext })
+      setBufNow({ ...buf, front: s, ext: extOn ? extNow : buf.ext, tfLeft })
     } else {
       const syms = buf.syms.slice()
       const tfs = buf.tfs.slice()
@@ -543,7 +545,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       reportsRef.current[f] = null   // the front's next pass reports the new symbol / timeframe
       // (the hidden layer follows in the retarget the front's new timeframe schedules; its chart's report names its own
       // timeframe, so it cannot be flipped to at the old one meanwhile)
-      setBufNow({ ...buf, syms, tfs, exts, front: f, ext: extOn ? extNow : buf.ext })
+      setBufNow({ ...buf, syms, tfs, exts, front: f, ext: extOn ? extNow : buf.ext, tfLeft })
     }
   } else if (extPress) {
     // ⭐ (E1) THE SESSION FLIP. The spare holds the front's symbol and timeframe in the session pressed, drawn with the very
@@ -815,8 +817,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // cover): a cold row is never rendered hidden for a pointer
       let hover = null
       try { const h = hoverNextFor(f); if (h && barsNowFor({ sym: h, tf: ftf, ext: !!b.ext })?.length) hover = h } catch { hover = null }
+      // (the timeframe walk) never in change-date mode: no timeframe target is named there at all (`habit` above)
+      // ⛔ (review of #3713, F1) A TYPED CANDIDATE ENDS THE WALK ORDER: the member is typing a symbol, and the typed name
+      // must lead the targets (the urgent re-target below prepares it in the keystroke's task)
       const typedSym = typedNextFor(f)
-      const full = shadowTargetsFor(f, ftf, habit, n, otherExt, hover)
+      const full = shadowTargetsFor(f, ftf, habit, n, otherExt, hover, cutoffRef.current || typedSym ? null : b.tfLeft ?? null)
       if (heavy) {
         // keep the pane holding the one target (or the first holding anything); every other hidden pane goes
         const hid = hiddenOf(b)
@@ -990,10 +995,15 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     if (retPending || !eligible) return undefined
     const stuckNow = () => { const b = bufRef.current; return IDX.filter((i) => { const h = issuedRef.current[i]; return h && !h.healing && i !== b.front && b.syms[i] != null }) }
     if (!stuckNow().length) return undefined
+    // ⛔ (review of #3711, hardening) ONLY THE HOLDS THAT WERE STUCK WHEN THIS EFFECT ARMED ARE HEALED, by identity: a
+    // re-target issued by run() while this waits puts a NEW hold object on its layer, and that hold is the re-target's
+    // own (its commit ends it); marking it `healing` would let a nonce render end a hold a live re-target owns.
+    // (takeHold keeps the same object for the same row, and counts the re-issue: `issues`)
+    const armed = issuedRef.current.map((h) => (h ? { h, issues: h.issues || 0 } : null))
     let quiet = null
     const painted = afterPaint(() => {
       quiet = whenInputQuiet(() => {
-        const stuck = stuckNow()
+        const stuck = stuckNow().filter((i) => armed[i] && issuedRef.current[i] === armed[i].h && (armed[i].h.issues || 0) === armed[i].issues)
         if (!stuck.length) return
         for (const i of stuck) issuedRef.current[i].healing = true
         startRet(() => setNonces((n) => n.map((v, i) => (stuck.includes(i) ? v + 1 : v))))
@@ -1059,7 +1069,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
  */
 export function takeHold(holds, j, tg, make) {
   const h = holds[j]
-  if (h && h.sym === tg.sym && String(h.tf) === String(tg.tf) && h.ext === (tg.ext ?? null)) { h.healing = false; return false }
+  if (h && h.sym === tg.sym && String(h.tf) === String(tg.tf) && h.ext === (tg.ext ?? null)) { h.healing = false; h.issues = (h.issues || 0) + 1; return false }
   holds[j] = make()
   return true
 }
