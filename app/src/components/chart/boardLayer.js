@@ -2,7 +2,7 @@
 // (ChartsWorkspace) and a chart slot (the double-buffered row). Spread it on the layer's wrapper element.
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import styles from './boardLayer.module.css'
-import { msSinceBoardInput } from './boardVisibility'
+import { msSinceBoardInput, noteBoardInput } from './boardVisibility'
 
 /** The wrapper props of a layer: hidden, it is the absolutely positioned, invisible, inert, aria-hidden layer;
  *  shown, it carries `shownClassName` (if any) and nothing else.
@@ -53,26 +53,31 @@ export const HIDDEN_LAYER_SELECTOR = `[inert], .${styles.boardSlotLayer}, .${sty
 // task: `focus()` forces style and layout of the whole board, and inside the commit (8.5 ms of every arrow flip's key task,
 // after useDoubleBuffer's own carry moved out) that layout was redone for the frame once the commit's later effects wrote
 // again. After the commit every write of the switch is in: the frame reuses it. No input can come between (another task).
+// ⛔ THE LAYER'S OWN DOCUMENT, never the global one: a popped-out desk is a portal into another window
+// (popout/PopoutWindow.jsx), whose focus the main window's `document.activeElement` never names. Read from the main
+// document, a flip in a pop-out left the focus inside the clipped pane and the chart keys went to the hidden chart.
+const activeIn = (el) => { try { return el.ownerDocument.activeElement } catch { return null } }
 export function useLayerFocusFixup(front, layerEls, focusFront) {
   useLayoutEffect(() => {
-    const a = typeof document !== 'undefined' ? document.activeElement : null
-    if (!a || a === document.body) return
     const els = layerEls() || []
     for (let i = 0; i < els.length; i++) {
-      if (i !== front && els[i] && els[i].contains(a)) {
-        const hid = els[i]
-        queueMicrotask(() => {
-          // focus already left the hidden layer (the double buffer's own carry, another task's move): nothing to do
-          if (!hid.contains(document.activeElement)) return
-          try { focusFront?.() } catch { /* a pane mid-unmount */ }
-          if (hid.contains(document.activeElement)) { try { document.activeElement.blur() } catch { /* detached */ } }
-        })
-        return
-      }
+      const hid = els[i]
+      if (i === front || !hid) continue
+      const a = activeIn(hid)
+      if (!a || a === hid.ownerDocument.body || !hid.contains(a)) continue
+      queueMicrotask(() => {
+        // focus already left the hidden layer (the double buffer's own carry, another task's move): nothing to do
+        if (!hid.contains(activeIn(hid))) return
+        try { focusFront?.() } catch { /* a pane mid-unmount */ }
+        if (hid.contains(activeIn(hid))) { try { activeIn(hid).blur() } catch { /* detached */ } }
+      })
+      return
     }
   }, [front, layerEls, focusFront])
   // ...and focus that lands inside a hidden layer LATER (a Tab, a script) is sent to the front: a clipped layer's
-  // controls stay focusable until the layer rests, unlike a `visibility: hidden` one's. Bound once per layer element.
+  // controls stay focusable until the layer rests, unlike a `visibility: hidden` one's. The layer RESTS at that moment
+  // (nothing in it can take the focus again: the next Tab does not bounce off it a second time). Bound once per layer
+  // element.
   const now = useRef({ front, focusFront })
   useLayoutEffect(() => { now.current = { front, focusFront } })
   const bound = useRef([])
@@ -87,8 +92,9 @@ export function useLayerFocusFixup(front, layerEls, focusFront) {
       if (!el) continue
       const on = (e) => {
         if (i === now.current.front || now.current.front < 0) return
+        restNow(el)
         try { now.current.focusFront?.() } catch { /* a pane mid-unmount */ }
-        if (el.contains(document.activeElement)) { try { e.target.blur() } catch { /* detached */ } }
+        if (el.contains(activeIn(el))) { try { e.target.blur() } catch { /* detached */ } }
       }
       el.addEventListener('focusin', on)
       bound.current[i] = { el, off: () => el.removeEventListener('focusin', on) }
@@ -111,7 +117,8 @@ export const LAYER_REST_MS = 300
 export const LAYER_REST_ATTR = 'data-layer-rest'
 const _pending = new Set()
 let _armed = false
-let _restClock = false
+const _restClocks = typeof WeakSet === 'function' ? new WeakSet() : null   // the windows whose blur / hide are watched
+const winOf = (el) => { try { return el.ownerDocument.defaultView || null } catch { return null } }
 const _restStats = { rested: 0, atOnce: 0 }
 /** (rails, the rig) how many hidden layers took the rest on this page, how many of them at once (blur, a quiet mount) */
 export function layerRestStats() { return { ..._restStats, pending: _pending.size } }
@@ -123,10 +130,17 @@ function rest(el, atOnce) {
   if (atOnce) _restStats.atOnce++
   return true
 }
+/** The longest the pump waits for a frame that may never come (the tab hid after the frame was asked for). */
+export const LAYER_REST_FRAME_TIMEOUT_MS = 250
 function afterFrame(fn) {
   // the next step runs in a task AFTER a frame took this one's restyle (no frames in a hidden tab: a plain timer)
   if (typeof requestAnimationFrame !== 'function' || (typeof document !== 'undefined' && document.hidden)) { setTimeout(fn, 16); return }
-  requestAnimationFrame(() => setTimeout(fn, 0))
+  // ⛔ a frame asked for just before the tab hides never comes: without the timer the pump stayed armed for good and
+  // no layer queued afterwards ever rested
+  let ran = false
+  const once = () => { if (ran) return; ran = true; fn() }
+  requestAnimationFrame(() => setTimeout(once, 0))
+  setTimeout(once, LAYER_REST_FRAME_TIMEOUT_MS)
 }
 /** How long a rest that is due waits for the main thread to be idle before it runs anyway. */
 export const LAYER_REST_IDLE_TIMEOUT_MS = 2000
@@ -152,19 +166,31 @@ function pump() {
     if (_pending.size) { _armed = true; afterFrame(pump) }
   })
 }
-/** Every hidden layer waiting takes the rest now (the window lost focus, the tab hid). */
-export function restLayersNow() {
-  for (const el of _pending) rest(el, true)
-  _pending.clear()
+/** Every hidden layer waiting takes the rest now (`win`: only that window's; it lost focus, or its tab hid). */
+export function restLayersNow(win = null) {
+  for (const el of [..._pending]) {
+    if (win && winOf(el) !== win) continue
+    _pending.delete(el)
+    rest(el, true)
+  }
 }
-function ensureRestClock() {
-  if (_restClock || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
-  _restClock = true
-  window.addEventListener('blur', restLayersNow)
-  document.addEventListener('visibilitychange', () => { if (document.hidden) restLayersNow() })
+/** This one layer takes the rest now (focus landed inside it). */
+function restNow(el) {
+  _pending.delete(el)
+  rest(el, true)
+}
+// ⛔ PER WINDOW: a popped-out desk's layers live in another window, with its own blur, its own find bar and its own
+// tab visibility. Bound once per window the first time one of its layers is queued (the window's own listeners die
+// with it).
+function ensureRestClock(el) {
+  const win = winOf(el)
+  if (!win || !_restClocks || _restClocks.has(win) || typeof win.addEventListener !== 'function') return
+  _restClocks.add(win)
+  win.addEventListener('blur', () => restLayersNow(win))
+  win.document.addEventListener('visibilitychange', () => { if (win.document.hidden) restLayersNow(win) })
 }
 function queueRest(el) {
-  ensureRestClock()
+  ensureRestClock(el)
   _pending.add(el)
   if (_armed) return
   _armed = true
@@ -191,7 +217,13 @@ export function useLayerRest(front, layerEls) {
         if (el.hasAttribute(LAYER_REST_ATTR)) el.removeAttribute(LAYER_REST_ATTR)
       } else if (!el.hasAttribute(LAYER_REST_ATTR) && !_pending.has(el)) {
         if (fresh && msSinceBoardInput() >= LAYER_REST_MS) rest(el, true)
-        else { queued.current.add(el); queueRest(el) }
+        else {
+          // a pop-out's keys do not reach the page's input clock (the registry listens on the main window): there a
+          // layer hidden after its first commit IS a press (a flip), so the rest waits its quiet spell out from it
+          if (!fresh && typeof window !== 'undefined' && winOf(el) && winOf(el) !== window) noteBoardInput()
+          queued.current.add(el)
+          queueRest(el)
+        }
       }
     }
   })

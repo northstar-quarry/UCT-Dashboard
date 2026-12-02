@@ -12,12 +12,13 @@
 // A kept board keeps the whole primitive (visibility, the box, `contain: strict`, `inert`).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useState } from 'react'
-import { render, act } from '@testing-library/react'
+import { render, act, cleanup } from '@testing-library/react'
+import { createPortal } from 'react-dom'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
   boardLayerProps, BOARD_LAYER_CLASS, SLOT_HIDDEN_CLASS, HIDDEN_LAYER_SELECTOR, useLayerRest, useLayerFocusFixup,
-  LAYER_REST_MS, LAYER_REST_ATTR, layerRestStats, restLayersNow, __resetLayerRestForTests,
+  LAYER_REST_MS, LAYER_REST_ATTR, LAYER_REST_IDLE_TIMEOUT_MS, LAYER_REST_FRAME_TIMEOUT_MS, layerRestStats, restLayersNow, __resetLayerRestForTests,
 } from './boardLayer'
 import { noteBoardInput, __resetKeptCatchUpForTests } from './boardVisibility'
 import { legendContextKey } from './legendInk'
@@ -327,5 +328,147 @@ describe('focus never stays in a clipped layer', () => {
     expect(focusFront).not.toHaveBeenCalled()
     r.container.querySelector('[data-b="0"]').focus()
     expect(focusFront).toHaveBeenCalledTimes(1)
+  })
+})
+
+// ── (review of #3671) A POPPED-OUT DESK IS ANOTHER WINDOW ─────────────────────────────────────────────────────────────
+// popout/PopoutWindow.jsx portals the same widgets into `window.open()`'s document. Its focus is not the main
+// document's `activeElement`, its blur and its tab visibility are its own, and its keys never reach the page's input
+// clock. Here the other window is an iframe: a second document with its own `defaultView`.
+describe('a popped-out desk: the layer\'s own document and window', () => {
+  let frame
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(T0)
+    __resetKeptCatchUpForTests()
+    __resetLayerRestForTests()
+    frame = document.createElement('iframe')
+    document.body.appendChild(frame)
+  })
+  afterEach(() => { cleanup(); frame.remove(); vi.useRealTimers() })   // the portal leaves its window before the window goes
+  const tick = (ms) => act(() => { vi.advanceTimersByTime(ms) })
+  const pdoc = () => frame.contentDocument
+  const Popped = (props) => createPortal(<Slot {...props} />, pdoc().body)
+  const pAtRest = (i) => pdoc().querySelector(`[data-l="${i}"]`).hasAttribute(LAYER_REST_ATTR)
+
+  it('P1 (red first) after a flip in a pop-out, focus inside the layer that hid moves to the front', async () => {
+    const focusFront = vi.fn(() => pdoc().querySelector('[data-b="1"]').focus())
+    noteBoardInput(T0)
+    const r = render(<Popped front={0} focusFront={focusFront} />)
+    const b0 = pdoc().querySelector('[data-b="0"]')
+    b0.focus()
+    expect(pdoc().activeElement).toBe(b0)
+    expect(document.activeElement).not.toBe(b0)   // the fixture can fail: the main document does not name it
+    await act(async () => { r.rerender(<Popped front={1} focusFront={focusFront} />) })
+    expect(focusFront).toHaveBeenCalledTimes(1)
+    expect(pdoc().activeElement).toBe(pdoc().querySelector('[data-b="1"]'))
+  })
+
+  it('P2 (red first) the pop-out losing focus rests ITS waiting layers, and only its', () => {
+    noteBoardInput(T0)
+    const main = render(<Slot front={0} />)
+    render(<Popped front={0} />)
+    expect(pAtRest(1)).toBe(false)
+    act(() => { frame.contentWindow.dispatchEvent(new Event('blur')) })
+    expect(pAtRest(1)).toBe(true)
+    expect(atRest(main.container, 1)).toBe(false)
+    act(() => { window.dispatchEvent(new Event('blur')) })
+    expect(atRest(main.container, 1)).toBe(true)
+  })
+
+  it('P3 (red first) a flip in a pop-out is a press: the layer that hid waits its own quiet spell out', () => {
+    const r = render(<Popped front={0} />)        // a quiet mount: layer 1 rests at once
+    expect(pAtRest(1)).toBe(true)
+    tick(5000)
+    r.rerender(<Popped front={1} />)              // the pop-out's arrow key never reached the page's input clock
+    tick(200)
+    r.rerender(<Popped front={0} />)
+    tick(LAYER_REST_MS - 200 + 20)                // the first flip's timer is due: layer 1 hid only 120 ms ago
+    expect(pAtRest(1), 'a layer hidden 120 ms ago rested in the middle of the member\'s presses').toBe(false)
+    tick(LAYER_REST_MS)
+    expect(pAtRest(1)).toBe(true)
+  })
+})
+
+describe('the rest clock: every way it can stall or be skipped', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(T0)
+    __resetKeptCatchUpForTests()
+    __resetLayerRestForTests()
+  })
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+  const tick = (ms) => act(() => { vi.advanceTimersByTime(ms) })
+  const hide = (hidden) => Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+
+  it('Q1 the tab hiding rests every waiting layer at once', () => {
+    noteBoardInput(T0)
+    const r = render(<Slot front={0} n={3} />)
+    try {
+      hide(true)
+      expect(atRest(r.container, 1)).toBe(false)
+      act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+      expect(atRest(r.container, 1)).toBe(true)
+      expect(atRest(r.container, 2)).toBe(true)
+    } finally { delete document.hidden }
+  })
+
+  it('Q1b the tab coming BACK rests nothing by itself', () => {
+    noteBoardInput(T0)
+    const r = render(<Slot front={0} />)
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })   // document.hidden is false
+    expect(atRest(r.container, 1)).toBe(false)
+  })
+
+  it('Q2 (red first) a frame that never comes (the tab hid after it was asked for) does not stall the queue', () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1)   // asked for, never run
+    noteBoardInput(T0)
+    const rs = [0, 1, 2].map(() => render(<Slot front={0} />))
+    const rested = () => rs.filter((r) => atRest(r.container, 1)).length
+    tick(LAYER_REST_MS + 1)
+    expect(rested()).toBe(1)
+    tick(LAYER_REST_FRAME_TIMEOUT_MS + 5)
+    expect(rested()).toBe(2)
+    tick(LAYER_REST_FRAME_TIMEOUT_MS + 5)
+    expect(rested()).toBe(3)
+    // ...and a layer queued after that still rests (the pump is not left armed)
+    noteBoardInput(Date.now())
+    const late = render(<Slot front={0} />)
+    tick(LAYER_REST_MS + 1)
+    expect(atRest(late.container, 1)).toBe(true)
+  })
+
+  it('Q3 in a hidden tab the queue steps on a plain timer (no frame is asked for)', () => {
+    const raf = vi.fn(() => 1)
+    vi.stubGlobal('requestAnimationFrame', raf)
+    noteBoardInput(T0)
+    const rs = [0, 1].map(() => render(<Slot front={0} />))
+    try {
+      hide(true)
+      tick(LAYER_REST_MS + 1)
+      tick(20)
+      expect(rs.filter((r) => atRest(r.container, 1)).length).toBe(2)
+      expect(raf).not.toHaveBeenCalled()
+    } finally { delete document.hidden }
+  })
+
+  it('Q4 a rest that is due waits for idle at most LAYER_REST_IDLE_TIMEOUT_MS', () => {
+    const asked = []
+    vi.stubGlobal('requestIdleCallback', (fn, opts) => { asked.push(opts); return 1 })
+    noteBoardInput(T0)
+    render(<Slot front={0} />)
+    tick(LAYER_REST_MS + 1)
+    expect(asked).toEqual([{ timeout: LAYER_REST_IDLE_TIMEOUT_MS }])
+    expect(LAYER_REST_IDLE_TIMEOUT_MS).toBe(2000)
+  })
+
+  it('Q5 (red first) focus landing in a clipped layer puts THAT layer to rest at once: the next Tab cannot land there again', () => {
+    noteBoardInput(Date.now())
+    const r = render(<Slot front={0} n={3} focusFront={() => {}} />)
+    expect(atRest(r.container, 1)).toBe(false)
+    r.container.querySelector('[data-b="1"]').focus()
+    expect(atRest(r.container, 1)).toBe(true)
+    expect(atRest(r.container, 2), 'only the layer the focus landed in').toBe(false)
+    expect(layerRestStats().atOnce).toBe(1)
   })
 })
