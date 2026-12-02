@@ -31250,6 +31250,56 @@
     "SHEL",
     "NANO"
    ]
+  },
+  {
+   "id": "cloud/46910822637-1/COV-def-dd-arrows",
+   "at": "2026-12-02T15:08:05+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VICI",
+    "BBSI",
+    "HIND",
+    "BSAA",
+    "COOT",
+    "CRDL",
+    "GLND",
+    "ONB",
+    "FEBO",
+    "FCHL",
+    "EAT",
+    "ITHA",
+    "SLMT"
+   ],
+   "reused": [
+    "VICI",
+    "BBSI",
+    "HIND",
+    "BSAA",
+    "COOT",
+    "CRDL",
+    "GLND",
+    "ONB",
+    "FEBO",
+    "FCHL",
+    "EAT",
+    "ITHA",
+    "SLMT"
+   ]
+  },
+  {
+   "id": "cloud/46910822637-1/COV-def-tabs",
+   "at": "2026-12-02T15:08:05+00:00",
+   "source": "cloud",
+   "tickers": [
+    "OLB",
+    "DSC",
+    "PMTR"
+   ],
+   "reused": [
+    "OLB",
+    "DSC",
+    "PMTR"
+   ]
   }
  ]
 }
