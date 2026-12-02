@@ -49,6 +49,7 @@ import { claimPreview, releasePreview, installPreview, removePreview } from './p
 import { withPendingInputs } from './editPreview'
 import { hasSomethingToSend } from './sendConversation'
 import SettingsFields from './SettingsFields'
+import ReportIssueButton from './ReportIssueButton'
 import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
 import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
@@ -731,6 +732,9 @@ export default function IndicatorStudio({
               ))}
             </div>
           )}
+          {t.kind !== 'stopped' && (
+            <ReportIssueButton className={styles.sendLink} request={words} gate={t.gate || null} outcome={t.kind} />
+          )}
           {Array.isArray(t.details) && t.details.length > 0 && (
             <details className={styles.support} data-testid="create-indicator-error-detail">
               <summary>Details for support</summary>
@@ -880,6 +884,7 @@ export default function IndicatorStudio({
             {hasSavedVersions ? `Versions (${open.version})` : `Earlier steps (${stepCount})`}
           </button>
         )}
+        <ReportIssueButton className={styles.linkBtn} request={memberWordsOf(buildEntry) || lastMemberWords(transcript)} outcome="built" />
       </div>
       {codeOpen && (
         <div className={styles.codeBox} data-testid="create-indicator-code">
@@ -1176,6 +1181,11 @@ export default function IndicatorStudio({
   )
   if (typeof document === 'undefined') return tree
   return createPortal(tree, dockHost || document.body)
+}
+
+function lastMemberWords(transcript) {
+  for (let j = transcript.length - 1; j >= 0; j -= 1) if (transcript[j] && transcript[j].role === 'member') return transcript[j].text
+  return ''
 }
 
 function DoesNot({ items }) {
