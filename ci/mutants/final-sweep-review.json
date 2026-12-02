@@ -159,8 +159,8 @@
       "id": "RV-18",
       "mutant": "the claim said before an offer is dropped with it",
       "file": "api/services/definition_conversation.py",
-      "from": "            clause = re.sub(r\"[\\s,;]*(?:\\b(?:and|but|or|so)\\b)?[\\s,]*(?:\\b(?:I|we)\\b)?\\s*$\", \"\", clause[:offer.start()])\n",
-      "to": "            clause = \"\"\n",
+      "from": "            raw = re.sub(r\"[\\s,;]*(?:\\b(?:and|but|or|so)\\b)?[\\s,]*(?:\\b(?:I|we)\\b)?\\s*$\", \"\",\n                         raw[:at[offer.start()]])\n",
+      "to": "            raw = \"\"\n",
       "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_L1_a_plain_statement",
       "expectRed": "test_L1_a_plain_statement"
     },

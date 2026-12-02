@@ -492,7 +492,7 @@ def test_B4_CONTROL_on_a_daily_chart_the_journal_is_read_as_it_is():
 def test_L1_an_aside_in_brackets_never_makes_the_claim_an_offer():
     assert dc.first_claim_clauses(
         "Marks only the first bar where RSI crosses 30 (if you prefer 20, change the setting).") == [
-        "Marks only the first bar where RSI crosses 30."]
+        "Marks only the first bar where RSI crosses 30 (if you prefer 20, change the setting)."]   # as said (H1)
 
 
 def test_L2_a_conditional_caveat_is_no_disowning():
@@ -513,3 +513,82 @@ def test_L2_a_conditional_caveat_is_no_disowning():
 ])
 def test_L3_my_entries_are_the_stops_only_when_said_of_the_stop(message, kind):
     assert dc.stop_event_reading(message)[0] == kind
+
+
+# ── round 4: H1 a claim with an aside in brackets is cut where the member reads it ───────────────────────────────
+
+H1_TEXTS = [
+    "Arrows mark only the first close (green) above the band.",
+    "Built it. It marks only the first bar (the breakout bar) of each run.",
+    "Marks only the first bar where RSI crosses 30 (if you prefer 20, change the setting).",
+]
+
+
+@pytest.mark.parametrize("reply", H1_TEXTS)
+def test_H1_a_first_claim_with_an_aside_never_ships_over_a_tree_that_marks_every_bar(reply):
+    answer = patch(create([{"key": "x", "label": "Cross", "tree": EVERY}]), reply=reply)
+    assert refused_by(dc.check_formula_shapes, answer, "", DAILY).gate == "envelope:first-claim"
+    softened = []
+    out = dc.check_formula_shapes(answer, "", DAILY, final=True, softened=softened)
+    assert softened == ["envelope:first-claim"] and "only the first" not in out["reply"]
+    assert refused_by(dc.check_formula_shapes, out, "", DAILY) is None
+
+
+@pytest.mark.parametrize("reply", H1_TEXTS)
+def test_H1_the_clause_is_the_text_the_member_reads(reply):
+    for clause in dc.first_claim_clauses(reply):
+        assert clause in reply
+
+
+def test_H1_a_clause_that_cannot_be_found_cuts_every_sentence_saying_only_the_first():
+    assert dc._sentences_saying("Built it. Marks only the first bar. Green.", "not in it") == [
+        "Marks only the first bar."]
+
+
+def test_H1_a_cut_that_takes_nothing_out_fails_closed(monkeypatch):
+    monkeypatch.setattr(dc, "_sentences_saying", lambda text, part: ["(nothing the reply says)"])
+    got = refused_by(dc.check_formula_shapes, CLAIMED, "", DAILY, final=True, softened=[])
+    assert got is not None and got.gate == "envelope:first-claim"
+
+
+SOFT_CASES = [
+    ("claimed", CLAIMED, ""),
+    ("stop", STOP, T242),
+    ("disowned", DISOWNED, ""),
+    ("template", patch(create([{"key": "p", "label": "Trend Template", "tree": template(low=1.25)}],
+                              name="Minervini Trend Template")), T237),
+] + [(f"h1-{i}", patch(create([{"key": "x", "label": "Cross", "tree": EVERY}]), reply=r), "")
+     for i, r in enumerate(H1_TEXTS)]
+
+
+@pytest.mark.parametrize("name, answer, message", SOFT_CASES, ids=[c[0] for c in SOFT_CASES])
+def test_H1_whatever_is_softened_ships_clean_of_what_was_cut_and_says_what_it_noted(name, answer, message):
+    """The general rail: a gate whose soft form CUTS (first-claim, reply-disowns) re-checks clean on what ships; a gate
+    whose soft form is a NOTE (the stop's event, a house rule) ships saying it."""
+    softened = []
+    out = dc.check_formula_shapes(answer, message, DAILY, final=True, softened=softened)
+    assert softened, name
+    got = refused_by(dc.check_formula_shapes, out, message, DAILY)
+    for gate in softened:
+        if gate in ("envelope:first-claim", "envelope:reply-disowns"):
+            assert got is None or got.gate != gate, (name, got.detail)
+        else:
+            assert "This does not start" in out["reply"] or "This differs from" in out["reply"], name
+
+
+@pytest.mark.parametrize("tree", [
+    op("==", back(1, EVERY), N(0)),
+    op("&&", op("!", EVERY), op("==", back(1, EVERY), N(0))),
+    op("&&", EVERY, op("||", op(">", S("volume"), N(0)),
+                       op("<=", back(1, S("close")), back(1, call("sma", S("close"), N(50)))))),
+], ids=["X[1] == 0 alone", "!X && X[1] == 0", "X && (v > 0 || the other way before)"])
+def test_H1_LOW_a_bar_before_test_marks_a_first_only_beside_the_same_condition_on_this_bar(tree):
+    claimed = patch(create([{"key": "x", "label": "Cross", "tree": tree}]), reply=CLAIM)
+    assert refused_by(dc.check_first_claims, claimed).gate == "envelope:first-claim"
+
+
+def test_H1_LOW_CONTROL_the_other_way_before_beside_a_longer_chain_is_a_first():
+    tree = op("&&", op("&&", EVERY, op(">", S("volume"), N(0))),
+              op("<=", back(1, S("close")), back(1, call("sma", S("close"), N(50)))))
+    assert refused_by(dc.check_first_claims, patch(create([{"key": "x", "label": "Cross", "tree": tree}]),
+                                                   reply=CLAIM)) is None
