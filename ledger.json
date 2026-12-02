@@ -31095,6 +31095,76 @@
     "IR",
     "PHVS"
    ]
+  },
+  {
+   "id": "cloud/46852708995-1/ACT-trace-m1-plain",
+   "at": "2026-12-02T09:41:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SAC",
+    "ACHC",
+    "IAG",
+    "DBI",
+    "CSHR",
+    "RCI",
+    "STOK",
+    "HPE",
+    "MBUU",
+    "EXPO",
+    "TLX",
+    "HOOD",
+    "ALOY"
+   ],
+   "reused": [
+    "SAC",
+    "ACHC",
+    "IAG",
+    "DBI",
+    "CSHR",
+    "RCI",
+    "STOK",
+    "HPE",
+    "MBUU",
+    "EXPO",
+    "TLX",
+    "HOOD",
+    "ALOY"
+   ]
+  },
+  {
+   "id": "cloud/46852708995-1/ACT-trace-owner-plain",
+   "at": "2026-12-02T09:41:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "XNET",
+    "VIV",
+    "GNTX",
+    "CTSH",
+    "SNDR",
+    "USCB",
+    "FWDI",
+    "STUB",
+    "ST",
+    "CRCL",
+    "NATH",
+    "ORGO",
+    "ARE"
+   ],
+   "reused": [
+    "XNET",
+    "VIV",
+    "GNTX",
+    "CTSH",
+    "SNDR",
+    "USCB",
+    "FWDI",
+    "STUB",
+    "ST",
+    "CRCL",
+    "NATH",
+    "ORGO",
+    "ARE"
+   ]
   }
  ]
 }
