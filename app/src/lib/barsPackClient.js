@@ -264,6 +264,13 @@ export async function _run(cfg) {
   const version = manifest.version
   let localV = null, localSeed = null
   try { localV = localStorage.getItem(cfg.versionKey); localSeed = localStorage.getItem(cfg.seedKey) } catch { /* ignore */ }
+  // ⛔ (2026-12-02, review of #3730) THE VERSION STAMP IS SHARED BY EVERY TAB, THE CODE IS NOT. A tab still running the
+  // code from before chunked D records applies a delta that SKIPS them, then stamps `versionKey` for every tab: this
+  // tab would read "already current" and those records would miss the day's bar (and age out, never re-stamped). So
+  // code that does apply the delta to chunked records keeps a stamp of its own (LAYOUT_STAMP_KEY, per pack), and THAT
+  // is the version this tab is at: behind it, the delta is applied again (it is idempotent: the same merge).
+  const layoutV = _readLayoutStamps()[cfg.versionKey]
+  if (localV && typeof layoutV === 'string' && layoutV) localV = layoutV
 
   // Verify the pre-seed is ACTUALLY in IDB (not merely stamped). Computed once and reused
   // for the delta gate below, since a delta can't reconstruct a missing/evicted universe.
@@ -275,6 +282,7 @@ export async function _run(cfg) {
   // that dead-stamp state is what left browsers cold on every un-viewed name (and every
   // name for a fresh user). See _packDataPresent.
   if (localV === version && (!manifest.seed || localSeed === manifest.seed) && dataPresent) {
+    if (layoutV !== version) _writeLayoutStamp(cfg.versionKey, version)   // (the first run of this code: it starts here)
     return
   }
 
@@ -301,6 +309,7 @@ export async function _run(cfg) {
       localStorage.setItem(cfg.versionKey, version)
       if (manifest.seed) localStorage.setItem(cfg.seedKey, manifest.seed)
     } catch { /* ignore */ }
+    _writeLayoutStamp(cfg.versionKey, version)
   }
 }
 
@@ -348,6 +357,21 @@ export async function _ingestFull(cfg, version, shards) {
 // and re-applying an entry is harmless (`mergeDelta` is idempotent): a wrong count costs a repeat,
 // never a skipped bar the stamp would vouch for (a count can only fall short of the truth).
 export const DELTA_PROGRESS_KEY = 'uct.barspack.deltaProgress'
+/** Per pack (its `versionKey`): the pack version THIS CODE (which applies the delta to chunked records) last finished. */
+export const LAYOUT_STAMP_KEY = 'uct.barspack.layoutVersion'
+function _readLayoutStamps() {
+  try {
+    const p = JSON.parse(localStorage.getItem(LAYOUT_STAMP_KEY) || 'null')
+    return p && typeof p === 'object' && !Array.isArray(p) ? p : {}
+  } catch { return {} }
+}
+function _writeLayoutStamp(versionKey, version) {
+  try {
+    const all = _readLayoutStamps()
+    all[versionKey] = version
+    localStorage.setItem(LAYOUT_STAMP_KEY, JSON.stringify(all))
+  } catch { /* the next run applies the delta once more */ }
+}
 function _readDeltaProgress() {
   try {
     const p = JSON.parse(localStorage.getItem(DELTA_PROGRESS_KEY) || 'null')

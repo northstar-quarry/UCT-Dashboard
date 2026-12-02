@@ -7,7 +7,7 @@ const { idbImportPack, idbApplyDelta, idbCountKeys } = vi.hoisted(() => ({
 }))
 vi.mock('../utils/barsIDB', () => ({ idbImportPack, idbApplyDelta, idbCountKeys }))
 
-import { decodeShardPayload, _shardIdx, _ingestHotPack, _ingestFull, _packDataPresent, _oneWindowAtATime, _run, packLock, afterFirstChartPaint, markFirstChartPaint, __resetFirstChartPaint, FIRST_CHART_PAINT_EVENT, DELTA_PROGRESS_KEY } from './barsPackClient'
+import { decodeShardPayload, _shardIdx, _ingestHotPack, _ingestFull, _packDataPresent, _oneWindowAtATime, _run, packLock, LAYOUT_STAMP_KEY, afterFirstChartPaint, markFirstChartPaint, __resetFirstChartPaint, FIRST_CHART_PAINT_EVENT, DELTA_PROGRESS_KEY } from './barsPackClient'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -304,6 +304,85 @@ describe('a delta left halfway resumes where it stopped (2026-11-14)', () => {
     applying(1000)
     await _run(D_CFG)
     expect(JSON.parse(localStorage.getItem(DELTA_PROGRESS_KEY))).toEqual({ 'other.version': { v: 'x', len: 5, n: 2 } })
+  })
+})
+
+describe('an older tab stamped the version after a delta that skipped chunked records (2026-12-02)', () => {
+  // The version stamp is one localStorage key for every tab. A tab running the code from before chunked D records
+  // applies the delta (skipping them) and stamps it; this tab must not read that as "already current".
+  const S_CFG = { ...FULL_CFG, versionKey: 'barspack.skew.version', seedKey: 'barspack.skew.seed' }
+  const manifestAt = (version) => ({ version, shards: [{ idx: 0 }], delta: true })
+  const deltaPayload = { format: 1, tickers: { AAA: { D: columnar([{ t: '2026-12-02', o: 1, h: 2, l: 1, c: 1.5, v: 10 }]) } } }
+  let version
+  const stamps = () => JSON.parse(localStorage.getItem(LAYOUT_STAMP_KEY) || '{}')
+  beforeEach(() => {
+    localStorage.removeItem(LAYOUT_STAMP_KEY)
+    localStorage.removeItem(S_CFG.seedKey)
+    localStorage.removeItem(DELTA_PROGRESS_KEY)
+    idbApplyDelta.mockReset()
+    idbImportPack.mockReset()
+    idbCountKeys.mockReset()
+    idbApplyDelta.mockImplementation(async (entries) => ({ updated: entries.length, skipped: 0, aborted: false }))
+    globalThis.fetch = vi.fn(async (url) => (String(url).endsWith('/manifest')
+      ? { ok: true, json: async () => manifestAt(version) }
+      : String(url).endsWith('/delta') ? { ok: true, json: async () => deltaPayload } : { ok: false, json: async () => ({}) }))
+  })
+  afterEach(() => { localStorage.removeItem(LAYOUT_STAMP_KEY); localStorage.removeItem(S_CFG.versionKey) })
+
+  it('this code stamps its own marker when it finishes a delta', async () => {
+    version = '2026-12-02'
+    localStorage.setItem(S_CFG.versionKey, '2026-12-01')
+    await _run(S_CFG)
+    expect(idbApplyDelta).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem(S_CFG.versionKey)).toBe('2026-12-02')
+    expect(stamps()[S_CFG.versionKey]).toBe('2026-12-02')
+    // and a second run is "already current"
+    await _run(S_CFG)
+    expect(idbApplyDelta).toHaveBeenCalledTimes(1)
+  })
+
+  it('the shared stamp moved by an older tab is not "already current": the delta is applied again here', async () => {
+    version = '2026-12-01'
+    localStorage.setItem(S_CFG.versionKey, '2026-11-30')
+    await _run(S_CFG)                                              // this tab, yesterday
+    expect(stamps()[S_CFG.versionKey]).toBe('2026-12-01')
+    idbApplyDelta.mockClear()
+    // today an older tab applied the delta (skipping chunked records) and stamped the shared key
+    version = '2026-12-02'
+    localStorage.setItem(S_CFG.versionKey, '2026-12-02')
+    await _run(S_CFG)
+    expect(idbImportPack, 'a delta, not a full ingest').not.toHaveBeenCalled()
+    expect(idbApplyDelta, 'the delta is applied by this code too').toHaveBeenCalledTimes(1)
+    expect(String(globalThis.fetch.mock.calls.map((c) => c[0]).find((u) => String(u).endsWith('/delta')))).toContain('/2026-12-02/delta')
+    expect(stamps()[S_CFG.versionKey]).toBe('2026-12-02')
+    // CONTROL: now both stamps agree, and nothing is applied
+    idbApplyDelta.mockClear()
+    await _run(S_CFG)
+    expect(idbApplyDelta).not.toHaveBeenCalled()
+  })
+
+  it('the first run of this code on a browser already current starts its marker there, and applies nothing', async () => {
+    version = '2026-12-02'
+    localStorage.setItem(S_CFG.versionKey, '2026-12-02')
+    await _run(S_CFG)
+    expect(idbApplyDelta).not.toHaveBeenCalled()
+    expect(idbImportPack).not.toHaveBeenCalled()
+    expect(stamps()[S_CFG.versionKey]).toBe('2026-12-02')
+  })
+
+  it("a delta that did not finish moves neither stamp; another pack's marker is kept; an unreadable marker is ignored", async () => {
+    version = '2026-12-02'
+    localStorage.setItem(S_CFG.versionKey, '2026-12-01')
+    localStorage.setItem(LAYOUT_STAMP_KEY, JSON.stringify({ 'other.pack': '2026-11-20', [S_CFG.versionKey]: '2026-12-01' }))
+    idbApplyDelta.mockImplementation(async () => ({ updated: 0, skipped: 0, aborted: true }))
+    await _run(S_CFG)
+    expect(localStorage.getItem(S_CFG.versionKey)).toBe('2026-12-01')
+    expect(stamps()).toEqual({ 'other.pack': '2026-11-20', [S_CFG.versionKey]: '2026-12-01' })
+    localStorage.setItem(LAYOUT_STAMP_KEY, '{not json')
+    idbApplyDelta.mockImplementation(async (entries) => ({ updated: entries.length, skipped: 0, aborted: false }))
+    await _run(S_CFG)
+    expect(localStorage.getItem(S_CFG.versionKey)).toBe('2026-12-02')
+    expect(stamps()[S_CFG.versionKey]).toBe('2026-12-02')
   })
 })
 

@@ -19,6 +19,9 @@
 //   DC10 a chunk of a manifest missing or altered: the reader serves nothing (never half a series), the delta skips it
 //   DC11 CONTROL: an intraday manifest is still skipped by the pack delta
 // All prices are synthetic.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB, chunkRowsOf, chunkWithRows } from '../data/barStore/testing/fakeIndexedDB'
 import { mergeMonotonic, mergeDelta } from './barsMerge'
@@ -309,5 +312,77 @@ describe('the pack delta and a chunked D record', () => {
     const res = await IDB.idbApplyDelta([{ sym: 'AAA', tf: '5', bars: [{ t: t0 + 1200 * 300, o: 1, h: 2, l: 0.5, c: 1, v: 1 }] }])
     expect(res).toEqual({ updated: 0, skipped: 1, aborted: false })
     expect(JSON.stringify(stored('AAA_5'))).toBe(before)
+  })
+
+  // (review of #3730, note 4) PINNED AS INTENDED: a legacy WHOLE D record of more than CHUNK_ROWS rows whose rows a chunk
+  // cannot place (a label that is no real day) cannot be turned into chunks, and a write never merges into rows it
+  // cannot place. So a chart's delta for that key writes nothing (the record is served as it was, and the pack's delta,
+  // which merges whole records, still keeps it current), and a full answer REPLACES it: the deep history the answer does
+  // not carry goes, and is fetched again. A wrong day is never carried into a chunk.
+  it('DC12 a long whole D record a chunk cannot place: a chart delta writes nothing, a full answer replaces it', async () => {
+    const s = days('2015-01-02', 900)
+    const bad = s.map((b, i) => (i === 450 ? { ...b, t: '2016-02-30' } : b))
+    fake._rows().set('BAD_D', { key: 'BAD_D', bars: bad, lastT: bad[bad.length - 1].t, savedAt: nowMs, v: IDB._CACHE_LOGIC_VERSION })
+    expect((await IDB.idbGet('BAD', 'D')).bars, 'the reader serves it').toEqual(bad)
+    const before = JSON.stringify(stored('BAD_D'))
+    const d = row(nextDay(s[s.length - 1].t))
+    await IDB.idbPutMonotonic('BAD', 'D', [d], { delta: true, returnRows: false })
+    expect(JSON.stringify(stored('BAD_D')), 'a chart delta wrote nothing').toBe(before)
+    expect(chunkKeysOf('BAD_D')).toEqual([])
+    // the pack's delta merges the whole record, as it always has
+    expect((await IDB.idbApplyDelta([{ sym: 'BAD', tf: 'D', bars: [d] }])).updated).toBe(1)
+    expect((await IDB.idbGet('BAD', 'D')).bars.length).toBe(901)
+    // a full answer (short: the last 300 days, with a day the record has not) replaces the record
+    const answer = [...s.slice(-298), d, row(nextDay(d.t))]
+    await IDB.idbPutMonotonic('BAD', 'D', answer, { returnRows: false })
+    const got = await IDB.idbGet('BAD', 'D')
+    expect(got.bars, 'the answer, and only the answer').toEqual(answer)
+    expect(got.bars.some((b) => b.t === '2016-02-30'), 'the wrong day is gone').toBe(false)
+    // CONTROL: the same writes on a record whose rows are all real days merge (nothing is lost)
+    fake._rows().set('GOOD_D', { key: 'GOOD_D', bars: s, lastT: s[s.length - 1].t, savedAt: nowMs, v: IDB._CACHE_LOGIC_VERSION })
+    await IDB.idbPutMonotonic('GOOD', 'D', [d], { delta: true, returnRows: false })
+    expect((await IDB.idbGet('GOOD', 'D')).bars).toEqual([...s, d])
+  })
+
+  // (review of #3730, note 3) `returnRows` defaults to true, and on a chunked record that reads EVERY chunk on a write.
+  // No product caller uses the returned rows: each must say `returnRows: false`.
+  it('DC13 every product call of idbPutMonotonic says returnRows: false', () => {
+    const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+    const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
+    const files = []
+    const walk = (dir) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const f = path.join(dir, e.name)
+        if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== 'testing') walk(f) }
+        else if (/\.(js|jsx)$/.test(e.name) && !/\.test\.(js|jsx)$/.test(e.name)) files.push(f)
+      }
+    }
+    walk(SRC)
+    const callsIn = (src) => {
+      const out = []
+      const re = /idbPutMonotonic\s*\(/g
+      let m
+      while ((m = re.exec(src))) {
+        let depth = 1, i = re.lastIndex
+        for (; i < src.length && depth > 0; i++) { if (src[i] === '(') depth++; else if (src[i] === ')') depth-- }
+        out.push(src.slice(m.index, i))
+      }
+      return out
+    }
+    const sites = []
+    for (const f of files) {
+      const rel = path.relative(SRC, f).split(path.sep).join('/')
+      const src = strip(fs.readFileSync(f, 'utf8'))
+      for (const call of callsIn(src)) {
+        if (rel === 'utils/barsIDB.js' && /^idbPutMonotonic\s*\(\s*sym\s*,\s*tf\s*,\s*bars\s*,\s*\{/.test(call)) continue   // its own declaration
+        sites.push({ rel, ok: /returnRows\s*:\s*false/.test(call) })
+      }
+    }
+    expect(sites.length, 'the search finds the product callers').toBeGreaterThanOrEqual(1)
+    expect(sites.some((x) => x.rel === 'data/barStore/persist.js')).toBe(true)
+    expect(sites.filter((x) => !x.ok).map((x) => x.rel), 'a caller that reads every chunk for rows it does not use').toEqual([])
+    // CONTROL: the same search does tell the two apart
+    expect(callsIn("a.idbPutMonotonic(s, tf, rows, { ...o })").map((c) => /returnRows\s*:\s*false/.test(c))).toEqual([false])
+    expect(callsIn("a.idbPutMonotonic(s, tf, f(rows), { ...o, returnRows: false })").map((c) => /returnRows\s*:\s*false/.test(c))).toEqual([true])
   })
 })
