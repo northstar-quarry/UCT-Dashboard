@@ -60,6 +60,19 @@
       ]
     },
     {
+      "ticker": "CBOE:VIX",
+      "family": "mi_volatility",
+      "field": "CBOE:VIX",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe Volatility Index (VIX) spot, the members' VIX or ^VIX (the same bars as UCT's VIX chart, Cboe's index level)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "CBOE:VIX3M",
       "family": "mi_volatility",
       "field": "CBOE:VIX3M",

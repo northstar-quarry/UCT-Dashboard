@@ -46,7 +46,7 @@ def patch(*ops, reply="Built it."):
     ("VPCI volume price confirmation indicator 5 20", "volume_price_confirmation_indicator"),    # T045
     ("woody pivots", "woodie_pivot_points"),                                                     # T117
     ("demark pivots", "demark_pivot_points"),                                                    # T119
-    ("Add the inverse fisher transform of RSI", "inverse_fisher_rsi"),
+    ("Add the Ehlers inverse fisher transform of RSI", "inverse_fisher_rsi"),     # (the bare name is T014's, unmatched)
 ])
 def test_the_sweeps_names_reach_their_checked_entry(conv, words, entry_id):
     r = conv.understand_turn(words, DAILY)

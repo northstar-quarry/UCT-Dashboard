@@ -21,6 +21,10 @@ import pytest
 from api.services.research import financials as RF
 from tests.test_uct_agent_study_fundamentals import Q_ENDS, _ni, _rev, _run, eight_quarters, world  # noqa: F401
 
+#: UCT_AGENT_STUDY_DATASETS fails closed; this module studies other things, so every dataset is listed by name
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
 FIELDS = {"revenue": "revenue_yoy", "eps_diluted": "eps_yoy"}
 
 

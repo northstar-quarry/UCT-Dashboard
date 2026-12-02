@@ -418,8 +418,9 @@ export const SAVED_VALUE_UNREAD = 'I couldn’t read your saved indicator’s va
  * @returns `{ok, entries, state: next|null, changed}` — `changed`: a new revision of the
  *          definition (the preview acknowledgement resets, the "updated" cue fires).
  */
-export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null } = {}) {
-  const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...(browserRefusal ? { browserRefusal } : {}) })
+export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null } = {}) {
+  // ⭐ (2026-12-01) `readings`: a pressed flip's own readings (`assumptionFlips.flipsOf`), sent with its message as G5 does
+  const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...(browserRefusal ? { browserRefusal } : {}), ...(readings ? { readings } : {}) })
   // ⭐ STOP (2026-11-16) — the member stopped waiting. Whatever came back (or did not) is
   // NOT read: no reply, no patch, no refusal. Checked on the signal as well as the gate,
   // so an answer that landed in the same instant as the press is dropped too.
@@ -431,7 +432,21 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
   const gaps = [...unclear, ...unavailableLines(res)]
   const turn = classifyTurn(res)
   const said = (ok, entry, extra = {}) => ({ ok, state: null, changed: false, entries: [entry], outcome: turn.outcome, ...extra })
-  if (turn.outcome === OUTCOMES.ANSWER && res && res.script) {
+  if (res && res.turn === 'js' && res.script && typeof res.script.source === 'string') {
+    // ⭐⭐ (2026-12-01) THE SCRIPT LANE'S STAND-IN: a UCT JavaScript indicator, run in the sandbox ON THIS CHART
+    // (`jsScriptAnswer.settleJs`, the Builder's own path), repaired with the sandbox's own error, and offered to the member
+    // to draw and add. The verdict is the sandbox's. The working indicator is not touched.
+    const { settleJs } = await import('./jsScriptAnswer')
+    const settled = await settleJs(res,
+      (refusal) => converse({ message: words, state: before, gateCtx, snippets, signal, scriptRefusal: refusal }),
+      { chart: typeof chartOf === 'function' ? chartOf() : null, cancelled: () => !!(signal && signal.aborted) })
+    if (signal && signal.aborted) {
+      return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,
+        entries: [{ role: 'uct', kind: 'stopped', lines: [STOPPED_LINE, NOTHING_CHANGED] }] }
+    }
+    return said(!!settled.definition, { ...settled.entry, lines: [...settled.entry.lines, ...gaps] }, { script: true })
+  }
+  if (turn.outcome === OUTCOMES.ANSWER && res && res.script && typeof res.script.pine === 'string') {
     // ⭐ THE ANSWER IS A SCRIPT (`scriptAnswer.js`): this window's own engine judges it. While it
     // does not run fully the engine's refusal goes back for a repair, a bounded number of times;
     // the entry leads with the ENGINE's verdict, whatever it is. The working indicator is not
@@ -476,13 +491,21 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     return said(true, { role: 'uct', kind: 'answer', reply: turn.reply, lines: [turn.reply, ...gaps], ...(offer ? { offer } : {}) })
   }
   if (turn.outcome === OUTCOMES.UNSUPPORTED) {
-    return said(false, { role: 'uct', kind: 'unsupported', preflight: !!turn.preflight, gate: turn.gate || null,
-      lines: [turn.reply || memberRefusal(turn.gate, turn.reason), ...gaps, NOTHING_CHANGED] })
+    // ⭐ (2026-12-01, audit problem 8) ONE REPLY: a note naming a phrase the reply already explains is dropped. "UCT does
+    // not serve price bars for ES futures" was followed by "“ES futures” is in UCT's screener data", which contradicted it.
+    const reply = turn.reply || memberRefusal(turn.gate, turn.reason)
+    const told = String(reply || '').toLowerCase()
+    // (only where the reply is the door's own "no price bars for X": a reply that merely mentions the phrase keeps the note)
+    const barsReply = turn.gate === 'unsupported:market-data'
+    const notes = barsReply ? gaps.filter((g) => { const q = (g.match(/[“"]([^”"]+)[”"]/) || [])[1]; return !(q && told.includes(q.toLowerCase())) }) : gaps
+    return said(false, { role: 'uct', kind: 'unsupported', preflight: !!turn.preflight, gate: turn.gate || null, reason: turn.reason || null,
+      lines: [reply, ...notes, NOTHING_CHANGED] })
   }
   if (turn.outcome === OUTCOMES.REFUSED) {
     const failure = clientFailureOf(turn.gate)
     if (failure) logStudioAction(before.lineage, 'turn_failed', { surface: 'studio', failure })
     return said(false, { role: 'uct', kind: 'refusal', gate: turn.gate,
+      reason: turn.reason || null,
       lines: [memberRefusal(turn.gate, turn.reason, { retryAfterS: res && res.retryAfterS }), ...gaps, NOTHING_CHANGED] }, { gate: turn.gate, reason: turn.reason })
   }
   // ⭐ BATCH 1 — a name the member gave in the same message rides in this envelope.
@@ -540,7 +563,9 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
       // sent back to the model as context must not change.
       ...(saidOf(turn.reply) ? { said: saidOf(turn.reply) } : {}),
       // ⭐ 2026-11-21: the door's own notes and the assistant's stated assumptions, each under its own label
-      ...(notesOf(out.readback, out.state) ? { notes: notesOf(out.readback, out.state) } : {}) }] }
+      ...(notesOf(out.readback, out.state) ? { notes: notesOf(out.readback, out.state) } : {}),
+      // ⭐ G5 (2026-12-01, into the dock): each choice the door made for the member, as the request that changes it
+      ...(res && Array.isArray(res.flips) && res.flips.length ? { flips: res.flips } : {}) }] }
 }
 
 /**

@@ -53,6 +53,32 @@ def _column_refusal(keys: tuple) -> Optional[dict]:
     return None
 
 
+def datasets_of(node: Any) -> list:
+    """Every dataset id one step reads: each INLINE series reference's `ds`, then what the operator's `reads` declares
+    from its args. Pure. An operator that declares no `reads` (unclassified) reads nothing here, and fails the rail."""
+    from api.services.uct_agent.study import ops as O
+    if not isinstance(node, dict):
+        return []
+    ins, args = node.get("in") or {}, node.get("args") or {}
+    out = [r.get("ds") for r in (ins.values() if isinstance(ins, dict) else ()) if isinstance(r, dict)]
+    spec = O.OPS.get(node.get("op")) if isinstance(node.get("op"), str) else None
+    if spec is not None and spec.reads is not None and isinstance(args, dict):
+        out += list(spec.reads(args) or ())
+    return list(dict.fromkeys(d if isinstance(d, str) else repr(d) for d in out))
+
+
+def access_refusal(node: Any) -> Optional[str]:
+    """UCT_AGENT_STUDY_DATASETS for one step: the first refusal `catalog.dataset_refusal` gives for a dataset the step
+    reads, else None. THE ONE per-step access check: plan.validate runs it on every node (study.run) and
+    kinds._explain on its scan.find step (study.explain)."""
+    from api.services.uct_agent.study import catalog
+    for ds in datasets_of(node):
+        why = catalog.dataset_refusal(ds, gates=False)     # the LIST; each op keeps its own gate check
+        if why:
+            return why
+    return None
+
+
 def validate(plan: Any) -> tuple:
     """(normalised plan, None) or (None, {"code", "detail"}). Pure: reads no data."""
     from api.services.uct_agent.study import ops as O
@@ -119,6 +145,9 @@ def validate(plan: Any) -> tuple:
         for dep, _attr in spec.arg_refs(args):
             if dep not in out_type or out_type[dep] != "events":
                 return _refusal("bad_ref", f"step {nid}: its arguments must refer to an earlier find step")
+        why = access_refusal(n)                     # every dataset this step reads is LISTED and armed (fails closed)
+        if why:
+            return _refusal("dataset_unavailable", f"step {nid}: {why}")
         col = _column_refusal(tuple(spec.columns_used(args) or ()))
         if col:
             return None, col

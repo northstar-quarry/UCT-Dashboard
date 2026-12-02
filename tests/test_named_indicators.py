@@ -231,11 +231,15 @@ def test_what_the_library_claims_about_tradingview_is_what_was_graded():
     # (2026-12-01 re-sweep, S086) Intraday Intensity %: Bollinger's normalised form, not a TradingView built-in, no capture
     assert grade["intraday_intensity_percent"] is None and "TradingView" not in ni.member_sentence(
         ENTRIES["intraday_intensity_percent"], ni.defaults(ENTRIES["intraday_intensity_percent"]))
+    # (2026-12-02, sweep T015) the Stochastic Momentum Index: read from TradingView's help page, not yet captured
+    # against its built-in, so it claims no equality with TradingView's
+    assert grade["stochastic_momentum_index"] is None and "equal to TradingView" not in ni.member_sentence(
+        ENTRIES["stochastic_momentum_index"], ni.defaults(ENTRIES["stochastic_momentum_index"]))
     # ⭐ LANE L1 (2026-12-01): the classics the 2026-12-02 sweep built from memory. None has a TradingView capture, so
     # each claims nothing about TradingView (graded against a capture, one may join the lists above)
     for none in L1_UNGRADED:
         assert grade[none] is None and "TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none])), none
-    assert sum(1 for g in grade.values() if g is None) == 11 + len(L1_UNGRADED) and len(grade) == 42 + len(BUILTIN4) + len(L1_UNGRADED)
+    assert sum(1 for g in grade.values() if g is None) == 12 + len(L1_UNGRADED) and len(grade) == 43 + len(BUILTIN4) + len(L1_UNGRADED)
     assert not ni.tiers(ENTRIES["mcginley_dynamic"])[2] and "TradingView" not in ni.member_sentence(ENTRIES["mcginley_dynamic"], {})
     assert ni.tiers(ENTRIES["connors_rsi"])[2] and ni.tiers(ENTRIES["vortex_indicator"])[2]
 

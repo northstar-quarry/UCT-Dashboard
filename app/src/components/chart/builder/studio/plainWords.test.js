@@ -1,0 +1,117 @@
+// ⭐ Create Indicator in a trader's words (design round 2026-12-01). Every case is a sentence a member read in the
+// audit (T08, T10, T11, T12, T14), and what they read now.
+import { describe, it, expect } from 'vitest'
+import {
+  plainText, plainSetting, plainOutputName, flipWords, numberSwap, friendlyRefusal, rephrasings,
+  consolidatedNotes, splitDoesNot, looksLikeScript,
+} from './plainWords'
+
+const CODE = /[a-z0-9_]+#\d+(?:\.\d+)+|\b[A-Z]{2,}:[A-Z0-9_]{2,}\b/
+
+describe('code-to-words mapping', () => {
+  it('drops slot ids from an assumption (T08)', () => {
+    const s = plainText('The prior low is the lowest low of the 10 bars before this one (the 10-bar window is in slots uar#0.1.0.1 and uar#1.1.0.1 and can be changed in the settings).')
+    expect(s).not.toMatch(CODE)
+    expect(s).toMatch(/^The prior low is the lowest low of the 10 bars before this one/)
+  })
+  it('turns journal series ids into words (T12)', () => {
+    const s = plainText("UCT's journal series hold your entry and exit events on a session (MY:OWN_ENTRIES and MY:OWN_EXITS), but no stop.")
+    expect(s).not.toMatch(CODE)
+    expect(plainText('reads MY:OWN_ENTRIES on each bar')).toBe('Reads your trade entries on each bar')
+  })
+  it('starts with a capital, never has a double dash, and is idempotent', () => {
+    const raw = "the UCT Agent did not build that named indicator to UCT's checked formula, so nothing was changed -- Schaff Trend Cycle"
+    const s = plainText(raw)
+    expect(s[0]).toBe(s[0].toUpperCase())
+    expect(s).not.toMatch(/--/)
+    expect(s).not.toMatch(/checked formula/)
+    expect(plainText(s)).toBe(s)
+  })
+})
+
+describe('plain setting and output names', () => {
+  it('names a lookback by what it looks back for, in days on a daily chart', () => {
+    expect(plainSetting({ caption: 'Lowest 10 (Low)', role: 'length' }, { tf: 'D' }).name).toBe('Days back for the lowest low')
+    expect(plainSetting({ caption: 'EMA 13 (Close)', role: 'length' }, { tf: 'W' }).name).toBe('Weeks in the average')
+    expect(plainSetting({ caption: 'SMA 50 (Volume)', role: 'length' }, { tf: 'D' }).name).toBe('Days in the volume average')
+    expect(plainSetting({ caption: 'ATR 14', role: 'multiple' }).name).toBe('Times the average range')
+  })
+  it('says an average the way a trader does', () => {
+    expect(plainOutputName('EMA 5', { tf: 'D' })).toBe('5-day avg')
+    expect(plainOutputName('SMA 50 (Volume)', { tf: 'D' })).toBe('50-day avg volume')
+    expect(plainOutputName('EMA 5 above EMA 13', { tf: 'D' })).toBe('5-day avg above 13-day avg')
+  })
+})
+
+describe('flips in words', () => {
+  it('reads the current choice out of a flip', () => {
+    const w = flipWords({ id: 'term:undercut_and_rally', about: "Undercut and rally: UCT's, The lowest low of the last 10 bars", choices: [] })
+    expect(w).toEqual({ topic: 'Undercut and rally', current: 'the lowest low of the last 10 bars' })
+  })
+  it('finds a reading that differs only in one number', () => {
+    expect(numberSwap('the lowest low of the last 10 bars', 'The lowest low of the last 20 bars')).toEqual({ from: 10, to: 20 })
+    expect(numberSwap('only the first day', 'every day they stay lined up')).toBeNull()
+  })
+})
+
+describe('refusals always offer a next step', () => {
+  const rules = (r) => {
+    expect(r.text[0]).toBe(r.text[0].toUpperCase())
+    expect(r.text).not.toMatch(/--|—/)
+    expect(r.text).not.toMatch(CODE)
+    expect(r.steps.length).toBeGreaterThan(0)
+  }
+  it('a named indicator UCT cannot build yet: the closest thing it can, as a button (T10)', () => {
+    const r = friendlyRefusal({ gate: 'named:formula', words: 'schaff trend cycle',
+      reason: "the UCT Agent did not build that named indicator to UCT's checked formula, so nothing was changed -- Schaff Trend Cycle" })
+    rules(r)
+    expect(r.text).toMatch(/Schaff Trend Cycle/)
+    expect(r.steps[0]).toMatchObject({ label: 'Build MACD with its signal line instead' })
+    expect(r.steps[0].message).toBeTruthy()
+  })
+  it('data UCT does not have: one reply, and the ETF that tracks it (T11)', () => {
+    const r = friendlyRefusal({ gate: 'unsupported:market-data', kind: 'unsupported', words: 'ES futures overlay',
+      reason: "UCT does not serve price bars for ES futures (a futures contract): a formula reads US stocks and ETFs, so nothing was built. UCT does hold the CFTC's weekly Commitments of Traders positioning for futures contracts." })
+    rules(r)
+    expect(r.steps.map((s) => s.label)).toEqual(expect.arrayContaining(['Use SPY, the S&P 500 ETF', 'ES positioning (weekly COT report)']))
+  })
+  it('a build that failed says what to change and offers 2 or 3 rephrasings (T14)', () => {
+    const r = friendlyRefusal({ gate: 'envelope:schema', words: 'minervini trend template all 8 criteria, light up when all true' })
+    rules(r)
+    expect(r.text).toMatch(/one part at a time/)
+    expect(r.steps.length).toBeGreaterThanOrEqual(2)
+    expect(r.steps.length).toBeLessThanOrEqual(3)
+    expect(r.steps.every((s) => typeof s.message === 'string' && s.message.length > 3)).toBe(true)
+  })
+  it('an outage offers to try again', () => {
+    const r = friendlyRefusal({ gate: 'http:500', words: 'add a 20 ema' })
+    rules(r)
+    expect(r.steps[0]).toEqual({ label: 'Try again', message: 'add a 20 ema' })
+  })
+  it('rephrasings split a long request at its joins', () => {
+    const out = rephrasings('close above the 50 day average and volume above 2x average, with an arrow')
+    expect(out.length).toBeGreaterThanOrEqual(2)
+    expect(out[0]).toBe('Close above the 50 day average')
+  })
+})
+
+describe('one consolidated reply', () => {
+  it('drops a note that contradicts the reply (T11)', () => {
+    const reply = 'UCT does not serve price bars for ES futures (a futures contract).'
+    expect(consolidatedNotes(reply, ['“ES futures” is in UCT\'s screener data, which a chart formula can\'t read.', 'Nothing on the chart changed.'], { gate: 'unsupported:market-data' })).toEqual([])
+    // a reply that merely mentions the phrase keeps the note
+    expect(consolidatedNotes('A chart formula reads numbers, not sectors.', ['“sector” is in UCT screener data.'])).toHaveLength(1)
+  })
+  it('splits "This does not:" into a short list (T12)', () => {
+    const out = splitDoesNot('Instead this marks each session. This does not: no stop-loss price in the journal series; entry prices are not stored.')
+    expect(out.lead).toBe('Instead this marks each session.')
+    expect(out.doesNot).toEqual(['No stop-loss price in the journal series', 'Entry prices are not stored'])
+  })
+})
+
+describe('a pasted script is recognised', () => {
+  it('Pine is a script, a description is not', () => {
+    expect(looksLikeScript('//@version=5\nindicator("My EMA", overlay=true)\nplot(ta.ema(close, 20))')).toBe(true)
+    expect(looksLikeScript('show me when it breaks out on big volume')).toBe(false)
+  })
+})
