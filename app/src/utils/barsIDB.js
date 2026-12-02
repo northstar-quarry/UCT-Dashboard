@@ -721,6 +721,18 @@ const _TAB_GEN_ID = _rand36(1)
 let _genSeq = 0
 let _genOverride = null
 const _nextGen = () => (_genOverride ? _genOverride() : `${Date.now().toString(36)}${_TAB_GEN_ID}${_rand36(1)}${(++_genSeq).toString(36)}`)
+// ⛔ (review of #3740, F3) A MANIFEST'S WRITE COUNT NEVER STARTS AGAIN AT 1. The commit's conflict check compares it
+// (`m${wseq}`): counted from 1 after a record that was not a manifest (none: `idbDelete`; a whole record an older tab
+// wrote), a write that read manifest A could commit over a NEW manifest B that happens to carry A's count (an ABA), and
+// list chunks cut from A's rows under B's. A count that starts at a random point is told apart from every earlier one.
+// (Still a number: code from before layout 3 adds 1 to it.)
+const _firstWseq = () => {
+  try {
+    const a = new Uint32Array(1)
+    globalThis.crypto.getRandomValues(a)
+    return 2 + (a[0] % 0x3fffffff)
+  } catch { return 2 + Math.floor(Math.random() * 0x3fffffff) }
+}
 /** Test seam: the generation a write stages under (null: the real one). */
 export function __setGenForTests(fn) { _genOverride = fn }
 export function __nextGenForTests() { return _nextGen() }
@@ -899,7 +911,7 @@ function _commitChunked(db, key, eRead, step) {
       }
       if (!step.staged) for (const p of step.puts) store.put(_chunkRecord(key, p))
       // (`keepSavedAt`, the layout migration: the same rows in another layout are no newer than they were)
-      store.put({ key, ...manifest, savedAt: step.keepSavedAt ? e?.savedAt : Date.now(), wseq: (_isManifest(e) ? (e.wseq || 0) : 0) + 1 })
+      store.put({ key, ...manifest, savedAt: step.keepSavedAt ? e?.savedAt : Date.now(), wseq: _isManifest(e) ? (e.wseq || 0) + 1 : _firstWseq() })
       out = true
     }
     tx.oncomplete = () => resolve(out)

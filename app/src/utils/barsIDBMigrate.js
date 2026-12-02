@@ -115,7 +115,20 @@ async function _migrateRowChunks(db, key, e, tf, history, stop) {
   }
   // the manifest, from the one the COMMIT's transaction reads (the commit refuses any whose write count moved: every
   // write of a manifest moves it, so the chunks rewritten here are still the ones it lists)
-  const recheck = (cur) => (I.isManifest(cur) ? I.manifestWithPuts(cur, puts) : null)
+  // ⛔ (review of #3740, F3) …and the count alone is not proof: a manifest deleted and written again (`idbDelete`, an older
+  // tab's whole record, then a fresh chunked write by code that counts from 1) can carry the count read here. Every chunk
+  // rewritten here must still be listed under the same record (`g`) with the same rows (`h`, `n`), or nothing is put: a
+  // staged chunk of the old rows listed under the new manifest would make the key unreadable AND unwritable (a write
+  // never merges into a manifest whose chunk it cannot read).
+  const recheck = (cur) => {
+    if (!I.isManifest(cur)) return null
+    const listed = new Map(cur.chunks.map((c) => [c.id, c]))
+    for (const c of now) {
+      const k = listed.get(c.id)
+      if (!k || k.g !== c.g || k.h !== c.h || k.n !== c.n) return null
+    }
+    return I.manifestWithPuts(cur, puts)
+  }
   const step = { manifest: I.manifestWithPuts(e, puts), recheck, puts, dels: now.map((c) => ({ id: c.id, g: c.g })), staged: false, keepSavedAt: true }
   for (const put of puts) {
     if (stop()) { await I.dropStaged(db, key, puts); return 'yield' }

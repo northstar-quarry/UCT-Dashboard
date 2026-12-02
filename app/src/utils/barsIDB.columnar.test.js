@@ -25,6 +25,11 @@
 //   CL13 a manifest the reader refuses is not migrated
 //   CL14 `shouldStop` (the page was pressed) at any point of a row-chunk migration: 'yield', the layout 2 record
 //        untouched, nothing staged left; the manifest committed carries a stamp written in between
+//   CL15 (review of #3740, F3; red first) an ABA under the migration: the manifest it read is deleted and a NEW one is
+//        written with the same write count (an older tab's fresh write counts from 1) and the same chunk ids: 'conflict',
+//        the new manifest stands, is served, and its key stays writable; CONTROL: a stamp-only change still migrates
+//   CL16 (F3) a manifest written over no manifest never takes a write count an earlier one of the key had (a fresh write
+//        after `idbDelete`); one written over a manifest counts on from it
 // All prices are synthetic.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB, chunkRowsOf } from '../data/barStore/testing/fakeIndexedDB'
@@ -77,11 +82,11 @@ const listedKeys = (key) => rows().get(key).chunks.map((c) => chunkKey(key, c.id
 const snapshot = (key) => JSON.stringify([rows().get(key), ...chunkKeysOf(key).map((k) => rows().get(k))])
 const isCols = (rec) => !!rec && rec.layout === 3 && !('bars' in rec) && ArrayBuffer.isView(rec.t) && ArrayBuffer.isView(rec.c)
 /** a LAYOUT 2 record put straight into the store: a manifest and row chunks, as the code before layout 3 wrote them */
-function seed2(key, tf, bars, extra = {}) {
+function seed2(key, tf, bars, extra = {}, g = 'old') {
   const groups = groupByChunk(bars, tf)
-  for (const [id, r] of groups) rows().set(chunkKey(key, id, 'old'), { key: chunkKey(key, id, 'old'), bars: r })
+  for (const [id, r] of groups) rows().set(chunkKey(key, id, g), { key: chunkKey(key, id, g), bars: r })
   rows().set(key, {
-    key, layout: 2, v: V, chunks: groups.map(([id, r]) => ({ ...chunkMeta(id, r, tf), g: 'old' })), n: bars.length,
+    key, layout: 2, v: V, chunks: groups.map(([id, r]) => ({ ...chunkMeta(id, r, tf), g })), n: bars.length,
     firstT: bars[0].t, lastT: bars[bars.length - 1].t, savedAt: nowMs, wseq: 1, ...extra,
   })
 }
@@ -435,5 +440,65 @@ describe('layout 2 -> 3, a few chunks a call', () => {
     fake._onPut(null)
     expect(rows().get('AAA_D').sha, 'the field in the record the commit read').toBe('theirs')
     expect((await IDB.idbGet('AAA', 'D')).bars).toEqual(s)
+  })
+
+  it('CL15 an ABA under the migration (deleted, written again with the same count): conflict, the new record stands and stays writable', async () => {
+    const s = days('2015-01-02', 2600)
+    seed2('AAA_D', 'D', s)                              // manifest A: write count 1, generation 'old'
+    // B: the same days at other prices (the same chunk ids, other rows), written fresh by an older tab after an
+    // `idbDelete`: its count starts at 1 again
+    const b = days('2015-01-02', 2600, 300)
+    let did = false
+    fake._onPut((key) => {
+      if (!did && String(key).includes('#')) {
+        did = true
+        for (const k of chunkKeysOf('AAA_D')) rows().delete(k)
+        rows().delete('AAA_D')
+        seed2('AAA_D', 'D', b, { savedAt: nowMs + 5 }, 'bbb')
+      }
+    })
+    const res = await MIG.idbMigrateKey('AAA_D')
+    fake._onPut(null)
+    expect(did, 'the ABA happened while the migration staged').toBe(true)
+    expect(rows().get('AAA_D').wseq, 'B carries the count the migration read').toBe(1)
+    expect(res).toBe('conflict')
+    expect(rows().get('AAA_D').chunks.every((c) => c.g === 'bbb'), 'B's manifest stands as written').toBe(true)
+    expect(chunkKeysOf('AAA_D'), 'nothing of the attempt is left').toEqual(listedKeys('AAA_D'))
+    expect((await IDB.idbGet('AAA', 'D'))?.bars, 'B is served').toEqual(b)
+    // and the key is not stuck: a write merges into it, and the migration then finishes it
+    const add = { t: nextDay(b[b.length - 1].t), o: 5, h: 6, l: 4, c: 5.5, v: 9 }
+    await IDB.idbPutMonotonic('AAA', 'D', [b[b.length - 1], add], { returnRows: false })
+    expect((await IDB.idbGet('AAA', 'D'))?.bars, 'the key takes a write').toEqual([...b, add])
+    let r
+    do { r = await MIG.idbMigrateKey('AAA_D') } while (r === 'partial')
+    expect(r).toBe('migrated')
+    expect((await IDB.idbGet('AAA', 'D')).bars).toEqual([...b, add])
+    // CONTROL: the same moment with only a stamp changed (the same chunks, the same rows) still migrates
+    seed2('CCC_D', 'D', s)
+    let did2 = false
+    fake._onPut((key) => {
+      if (!did2 && String(key).includes('#')) { did2 = true; rows().set('CCC_D', { ...rows().get('CCC_D'), sha: 'theirs' }) }
+    })
+    expect(['partial', 'migrated']).toContain(await MIG.idbMigrateKey('CCC_D'))
+    fake._onPut(null)
+    expect(did2).toBe(true)
+    expect((await IDB.idbGet('CCC', 'D')).bars).toEqual(s)
+  })
+
+  it('CL16 a manifest written over no manifest never takes an earlier count of its key', async () => {
+    const s = days('2015-01-02', 2600)
+    await IDB.idbPutMonotonic('AAA', 'D', s, { returnRows: false })
+    const first = rows().get('AAA_D').wseq
+    await IDB.idbDelete('AAA', 'D')
+    expect(rows().has('AAA_D')).toBe(false)
+    await IDB.idbPutMonotonic('AAA', 'D', s, { returnRows: false })
+    const second = rows().get('AAA_D').wseq
+    expect(Number.isInteger(second), 'still a number (older code adds 1 to it)').toBe(true)
+    expect(second, 'the fresh write after a delete does not repeat the deleted manifest's count').not.toBe(first)
+    expect(second, 'and is never the 1 an older tab's fresh write takes').not.toBe(1)
+    // CONTROL: a write over a manifest counts on from it
+    const add = { t: nextDay(s[s.length - 1].t), o: 5, h: 6, l: 4, c: 5.5, v: 9 }
+    await IDB.idbPutMonotonic('AAA', 'D', [s[s.length - 1], add], { returnRows: false })
+    expect(rows().get('AAA_D').wseq).toBe(second + 1)
   })
 })

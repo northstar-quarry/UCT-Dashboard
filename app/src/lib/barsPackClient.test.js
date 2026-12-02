@@ -7,7 +7,7 @@ const { idbImportPack, idbApplyDelta, idbCountKeys } = vi.hoisted(() => ({
 }))
 vi.mock('../utils/barsIDB', () => ({ idbImportPack, idbApplyDelta, idbCountKeys }))
 
-import { decodeShardPayload, _shardIdx, _ingestHotPack, _ingestFull, _packDataPresent, _oneWindowAtATime, _run, packLock, LAYOUT_STAMP_KEY, afterFirstChartPaint, markFirstChartPaint, __resetFirstChartPaint, FIRST_CHART_PAINT_EVENT, DELTA_PROGRESS_KEY } from './barsPackClient'
+import { decodeShardPayload, _shardIdx, _ingestHotPack, _ingestFull, _packDataPresent, _oneWindowAtATime, _run, packLock, LAYOUT_STAMP_KEY, afterFirstChartPaint, markFirstChartPaint, __resetFirstChartPaint, FIRST_CHART_PAINT_EVENT, DELTA_PROGRESS_KEY, DELTA_PROGRESS_LAYOUT } from './barsPackClient'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -250,7 +250,7 @@ describe('a delta left halfway resumes where it stopped (2026-11-14)', () => {
     expect(applyCalls).toHaveLength(1)
     expect(localStorage.getItem(D_CFG.versionKey)).toBe('2026-11-13')
     const all = JSON.parse(localStorage.getItem(DELTA_PROGRESS_KEY))
-    expect(all[D_CFG.versionKey]).toEqual({ v: '2026-11-14', len: applyCalls[0][0].length, n: 20 })
+    expect(all[D_CFG.versionKey]).toEqual({ layout: DELTA_PROGRESS_LAYOUT, v: '2026-11-14', len: applyCalls[0][0].length, n: 20 })
   })
 
   it('the next run of the same delta starts after the entries already done, then stamps and forgets', async () => {
@@ -279,6 +279,9 @@ describe('a delta left halfway resumes where it stopped (2026-11-14)', () => {
     ['another length', (p) => ({ ...p, len: p.len + 1 })],
     ['a count past the end', (p) => ({ ...p, n: p.len })],
     ['a count that is not a whole number', (p) => ({ ...p, n: 12.5 })],
+    // ⛔ (review of #3740, F1) progress an older build's tab recorded (it skipped layout 3 records), and another layout's
+    ['a record with no layout (code from before layout 3)', ({ layout: _l, ...p }) => p],
+    ['another layout', (p) => ({ ...p, layout: DELTA_PROGRESS_LAYOUT - 1 })],
   ])('progress for %s is ignored: the delta starts at the first entry', async (_label, bend) => {
     applying(20)
     await _run(D_CFG)
@@ -288,6 +291,26 @@ describe('a delta left halfway resumes where it stopped (2026-11-14)', () => {
     applying(1000)
     await _run(D_CFG)
     expect(applyCalls[1][0]).toHaveLength(applyCalls[0][0].length)
+  })
+
+  it('F1 an older build left the delta halfway (its batches skipped layout 3 records): this code applies it from the first entry and only then stamps', async () => {
+    // the older tab: version V's delta, 20 of 40 entries committed in ITS record shape (no layout), then the page closed
+    const len = Object.keys(deltaPayload.tickers).length   // (one D entry per ticker)
+    localStorage.setItem(DELTA_PROGRESS_KEY, JSON.stringify({ [D_CFG.versionKey]: { v: manifest.version, len, n: 20 } }))
+    applying(1000)
+    await _run(D_CFG)
+    expect(applyCalls).toHaveLength(1)
+    expect(applyCalls[0][0], 'every entry, the first 20 included').toHaveLength(len)
+    expect(firstSym(applyCalls[0])).toBe(tick(0))
+    expect(localStorage.getItem(D_CFG.versionKey)).toBe(manifest.version)
+    expect(localStorage.getItem(DELTA_PROGRESS_KEY)).toBeNull()
+    // CONTROL: the same record written by THIS code (it names the layout) is resumed after its 20
+    localStorage.setItem(D_CFG.versionKey, '2026-11-13')
+    localStorage.setItem(DELTA_PROGRESS_KEY, JSON.stringify({ [D_CFG.versionKey]: { layout: DELTA_PROGRESS_LAYOUT, v: manifest.version, len, n: 20 } }))
+    await _run(D_CFG)
+    expect(applyCalls).toHaveLength(2)
+    expect(applyCalls[1][0]).toHaveLength(len - 20)
+    expect(firstSym(applyCalls[1])).toBe(tick(20))
   })
 
   it("unreadable progress is ignored, and another pack's progress is kept", async () => {

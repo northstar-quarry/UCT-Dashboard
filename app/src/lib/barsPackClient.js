@@ -33,6 +33,7 @@
  */
 import { FIRST_CHART_PAINT_EVENT, whenFirstChartPainted } from './firstChartPaint'
 import { idbApplyDelta, idbCountKeys } from '../utils/barsIDB'
+import { RECORD_LAYOUT_COLUMNAR } from '../utils/barsIDBChunks'
 import { decodeShardPayload } from './barsPackShard'
 // The worker client loads on the first pack job, so it stays off the page's first-open bytes.
 let _packClientP = null
@@ -357,7 +358,15 @@ export async function _ingestFull(cfg, version, shards) {
 // Anything that does not match exactly (another version, another length, unreadable) starts at 0,
 // and re-applying an entry is harmless (`mergeDelta` is idempotent): a wrong count costs a repeat,
 // never a skipped bar the stamp would vouch for (a count can only fall short of the truth).
+// ⛔ (2026-12-02, review of #3740, F1) THE PROGRESS RECORD IS SHARED BY EVERY TAB, THE CODE IS NOT (as the version stamp is:
+// LAYOUT_STAMP_KEY below). A tab running code from before layout 3 writes this record in the same shape while its batches
+// SKIP layout 3 manifests: resuming at its count would leave the first n symbols' layout 3 records without the day's bar,
+// and both stamps written at the end would vouch for them. So a record counts only when it names the layout this code's
+// delta writes into (`layout`, DELTA_PROGRESS_LAYOUT); one without it, or naming another, starts the delta at 0 (a repeat,
+// never a gap).
 export const DELTA_PROGRESS_KEY = 'uct.barspack.deltaProgress'
+/** The layout this code's delta writes into: progress recorded by code that skipped it does not count here. */
+export const DELTA_PROGRESS_LAYOUT = RECORD_LAYOUT_COLUMNAR
 /** Per pack (its `versionKey`): the pack version THIS CODE (which applies the delta to chunked records) last finished. */
 export const LAYOUT_STAMP_KEY = 'uct.barspack.layoutVersion'
 function _readLayoutStamps() {
@@ -400,10 +409,11 @@ async function _ingestDelta(cfg, version) {
   if (!entries.length) return true  // nothing to apply, still "current"
   const len = entries.length
   const had = _readDeltaProgress()[cfg.versionKey]
-  const start = (had && had.v === version && had.len === len && Number.isInteger(had.n) && had.n > 0 && had.n < len) ? had.n : 0
+  const start = (had && had.layout === DELTA_PROGRESS_LAYOUT && had.v === version && had.len === len
+                 && Number.isInteger(had.n) && had.n > 0 && had.n < len) ? had.n : 0
   try {
     const res = await idbApplyDelta(start ? entries.slice(start) : entries, {
-      onBatch: (done) => _writeDeltaProgress(cfg.versionKey, { v: version, len, n: start + done }),
+      onBatch: (done) => _writeDeltaProgress(cfg.versionKey, { layout: DELTA_PROGRESS_LAYOUT, v: version, len, n: start + done }),
     })
     if (!res.aborted) _writeDeltaProgress(cfg.versionKey, null)   // done: the version stamp takes over
     return !res.aborted

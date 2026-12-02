@@ -345,11 +345,15 @@ describe('the pack delta and a chunked D record', () => {
     expect((await IDB.idbGet('GOOD', 'D')).bars).toEqual([...s, d])
   })
 
-  // (review of #3730, note 3) `returnRows` defaults to true, and on a chunked record that reads EVERY chunk on a write.
-  // No product caller uses the returned rows: each must say `returnRows: false`.
-  it('DC13 every product call of idbPutMonotonic says returnRows: false', () => {
+  // (review of #3730, note 3; review of #3740, F2) `returnRows` defaults to true, and on a chunked record that reads EVERY
+  // chunk on a write, on the caller's thread. A caller that does not use the result must say `returnRows: false`; one
+  // that uses the rows keeps the default. ⛔ The callers are found through the MODULE'S EXPORTS, not one spelling (the
+  // first version of this rail searched for the literal `idbPutMonotonic(` and so missed prefetchBars' `_idbPutMono` and
+  // every `idbPutHistory` call): each file's imports of barsIDB (renamed, or destructured from a dynamic import), a writer
+  // called as a member (`IO.idbPutMonotonic(`), and a local wrapper that returns a writer's result (then ITS callers
+  // decide). A call it cannot classify fails the rail until it is named here.
+  it('DC13 every product caller of idbPutMonotonic / idbPutHistory that discards the result says returnRows: false', () => {
     const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-    const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
     const files = []
     const walk = (dir) => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -359,31 +363,148 @@ describe('the pack delta and a chunked D record', () => {
       }
     }
     walk(SRC)
-    const callsIn = (src) => {
-      const out = []
-      const re = /idbPutMonotonic\s*\(/g
-      let m
-      while ((m = re.exec(src))) {
-        let depth = 1, i = re.lastIndex
-        for (; i < src.length && depth > 0; i++) { if (src[i] === '(') depth++; else if (src[i] === ')') depth-- }
-        out.push(src.slice(m.index, i))
-      }
-      return out
-    }
     const sites = []
+    const problems = []
     for (const f of files) {
       const rel = path.relative(SRC, f).split(path.sep).join('/')
-      const src = strip(fs.readFileSync(f, 'utf8'))
-      for (const call of callsIn(src)) {
-        if (rel === 'utils/barsIDB.js' && /^idbPutMonotonic\s*\(\s*sym\s*,\s*tf\s*,\s*bars\s*,\s*\{/.test(call)) continue   // its own declaration
-        sites.push({ rel, ok: /returnRows\s*:\s*false/.test(call) })
-      }
+      const r = auditReturnRows(fs.readFileSync(f, 'utf8'))
+      for (const x of r.sites) sites.push(`${rel}: ${x}`)
+      for (const x of r.problems) problems.push(`${rel}: ${x}`)
     }
-    expect(sites.length, 'the search finds the product callers').toBeGreaterThanOrEqual(1)
-    expect(sites.some((x) => x.rel === 'data/barStore/persist.js')).toBe(true)
-    expect(sites.filter((x) => !x.ok).map((x) => x.rel), 'a caller that reads every chunk for rows it does not use').toEqual([])
-    // CONTROL: the same search does tell the two apart
-    expect(callsIn("a.idbPutMonotonic(s, tf, rows, { ...o })").map((c) => /returnRows\s*:\s*false/.test(c))).toEqual([false])
-    expect(callsIn("a.idbPutMonotonic(s, tf, f(rows), { ...o, returnRows: false })").map((c) => /returnRows\s*:\s*false/.test(c))).toEqual([true])
+    // the search reaches the callers by every spelling (an alias, a member, a wrapper)
+    for (const want of [
+      'data/barStore/persist.js: idbPutMonotonic discard',
+      'data/barStore/persist.js: idbPutHistory use',
+      'components/StockChart.jsx: idbPutHistory discard',
+      'utils/prefetchBars.js: _idbPutMono use',
+      'utils/prefetchBars.js: _idbPutMono via idbPut discard',
+    ]) expect(sites, `found: ${want}`).toContain(want)
+    expect(problems, 'a caller that reads every chunk for rows it does not use (or one the rail cannot classify)').toEqual([])
+    // CONTROLS: the same audit tells them apart
+    const IMP = "import { idbPutHistory, idbPutMonotonic as _m } from '../utils/barsIDB'\n"
+    const one = (src) => auditReturnRows(IMP + src)
+    // the StockChart shape: a discarded call with the default is caught, with returnRows: false it is not
+    expect(one('function f() { try { Promise.resolve(idbPutHistory(a, b, c)).catch(() => {}) } catch { /* x */ } }').problems).toHaveLength(1)
+    expect(one('function f() { try { Promise.resolve(idbPutHistory(a, b, c, { returnRows: false })).catch(() => {}) } catch { /* x */ } }').problems).toEqual([])
+    // an alias, called through a wrapper whose one caller discards it; the literal-name search had nothing to find
+    const wrapped = 'function w(s, rows) { return _m(s, "D", rows) }\nfunction g() {\n  w(1, [])\n}\n'
+    expect(one(wrapped).problems).toHaveLength(1)
+    expect(/idbPutMonotonic\s*\(/.test(IMP + wrapped), 'the old search had nothing to find').toBe(false)
+    expect(one(wrapped.replace('"D", rows)', '"D", rows, { returnRows: false })')).problems).toEqual([])
+    // a wrapper whose caller USES the rows must not pass returnRows: false (it would hand back two bounds as the rows)
+    const used = 'function w(s, rows) { return _m(s, "D", rows, { returnRows: false }) }\nasync function g() { const got = await w(1, []) }\n'
+    expect(one(used).problems).toHaveLength(1)
+    expect(one(used.replace(', { returnRows: false }', '')).problems).toEqual([])
+    // a member call, awaited as a statement, is a discard; assigned, it is a use
+    expect(one('async function f() { await IO.idbPutMonotonic(a, b, c) }').problems).toHaveLength(1)
+    expect(one('async function f() { const x = await IO.idbPutMonotonic(a, b, c); return x }').problems).toEqual([])
+    // a dynamic import, destructured and renamed
+    expect(auditReturnRows("async function f() { const { idbPutHistory: put } = await import('./barsIDB')\n  put(a, b, c)\n}").problems).toHaveLength(1)
+    // what it cannot classify fails; a comment is not code; an exported wrapper must be followed by hand
+    expect(one('const f = () => idbPutHistory(a, b, c)').problems).toHaveLength(1)
+    expect(one('// idbPutHistory(a, b, c)\n/* _m(a) */').sites).toEqual([])
+    expect(one('export function w(s, rows) { return _m(s, "D", rows) }').problems).toHaveLength(1)
   })
 })
+
+// ── DC13's audit (no IndexedDB): which calls of the two writers in one source file discard their result, and whether
+// they say `returnRows: false`. Returns { sites: ['<callee>[ via <wrapper>] <use|discard|unknown>'], problems: [...] }. ──
+const WRITERS = ['idbPutMonotonic', 'idbPutHistory']
+const BARS_IDB = /(^|\/)barsIDB(\.js)?$/
+function stripComments(src) {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
+}
+/** the index just past the bracket that closes the one at `open` */
+function closeOf(src, open) {
+  const o = src[open]
+  const c = o === '(' ? ')' : '}'
+  let depth = 0
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === o) depth++
+    else if (src[i] === c && --depth === 0) return i + 1
+  }
+  return src.length
+}
+function auditReturnRows(raw) {
+  const src = stripComments(raw)
+  const esc = (n) => n.replace(/\$/g, '\\$')
+  // the local names this file's code calls a writer by
+  const names = new Set()
+  const take = (list, sep) => {
+    for (const spec of list.split(',')) {
+      const m = spec.trim().match(new RegExp(`^([\\w$]+)(?:\\s*${sep}\\s*([\\w$]+))?$`))
+      if (m && WRITERS.includes(m[1])) names.add(m[2] || m[1])
+    }
+  }
+  for (const m of src.matchAll(/import\s*\{([^{}]*)\}\s*from\s*['"]([^'"]+)['"]/g)) if (BARS_IDB.test(m[2])) take(m[1], 'as')
+  for (const m of src.matchAll(/\{([^{}]*)\}\s*=\s*(?:await\s+)?import\s*\(\s*['"]([^'"]+)['"]\s*\)/g)) if (BARS_IDB.test(m[2])) take(m[1], ':')
+  /** every call matched by `re` (its last character is the call's open paren), declarations left out */
+  const callsOf = (re) => [...src.matchAll(re)]
+    .filter((m) => !/function\s*$/.test(src.slice(Math.max(0, m.index - 12), m.index)))
+    .map((m) => {
+      let start = m.index
+      while (start > 0 && /[\w$.]/.test(src[start - 1])) start--
+      const open = m.index + m[0].length - 1
+      return { start, end: closeOf(src, open) }
+    })
+  /** how the value of the expression starting at `start` is used: 'discard' | 'use' | 'return' | 'unknown' */
+  const contextOf = (start) => {
+    let j = start - 1
+    const skipWs = () => { while (j >= 0 && /\s/.test(src[j])) j-- }
+    skipWs()
+    if (/(^|[^\w$])await$/.test(src.slice(Math.max(0, j - 6), j + 1))) { j -= 5; skipWs() }
+    const before = src.slice(Math.max(0, j - 16), j + 1)
+    if (/Promise\.resolve\($/.test(before)) return contextOf(j - 'Promise.resolve('.length + 1)
+    if (/(^|[^\w$])void$/.test(before)) return 'discard'
+    if (/(^|[^\w$])return$/.test(before)) return 'return'
+    if (j < 0 || /[;{})]/.test(src[j])) return 'discard'
+    if (src[j] === '=') return 'use'
+    return 'unknown'
+  }
+  /** the named function declaration whose body holds `at` (the innermost), or null */
+  const enclosing = (at) => {
+    let best = null
+    for (const m of src.matchAll(/function\s+([\w$]+)\s*\(/g)) {
+      if (m.index > at) break
+      const bodyOpen = src.indexOf('{', closeOf(src, m.index + m[0].length - 1))
+      if (bodyOpen < 0 || bodyOpen > at) continue
+      if (closeOf(src, bodyOpen) > at) best = m[1]
+    }
+    return best
+  }
+  const problems = []
+  /** 'use' when the value reaches a reader on any path, else 'discard' ('unknown': noted as a problem) */
+  const usage = (start, label, seen) => {
+    const ctx = contextOf(start)
+    if (ctx !== 'return') {
+      if (ctx === 'unknown') problems.push(`${label}: a call the rail cannot classify`)
+      return ctx
+    }
+    const w = enclosing(start)
+    if (!w) { problems.push(`${label}: returned from no named function`); return 'unknown' }
+    if (new RegExp(`export\\s+(async\\s+)?function\\s+${esc(w)}\\b|export\\s*\\{[^}]*\\b${esc(w)}\\b`).test(src)) {
+      problems.push(`${label}: the wrapper ${w} is exported (follow its importers in this rail)`)
+      return 'unknown'
+    }
+    if (seen.has(w)) return 'discard'
+    const outer = callsOf(new RegExp(`(?<![\\w$.])${esc(w)}\\s*\\(`, 'g')).map((c) => usage(c.start, `${label} via ${w}`, new Set([...seen, w])))
+    return outer.includes('use') ? 'use' : outer.includes('unknown') ? 'unknown' : 'discard'
+  }
+  const sites = []
+  const all = [
+    ...[...names].map((n) => [n, new RegExp(`(?<![\\w$.])${esc(n)}\\s*\\(`, 'g')]),
+    ...WRITERS.map((n) => [n, new RegExp(`\\.${n}\\s*\\(`, 'g')]),
+  ]
+  for (const [name, re] of all) {
+    for (const c of callsOf(re)) {
+      const off = /returnRows\s*:\s*false/.test(src.slice(c.start, c.end))
+      const w = contextOf(c.start) === 'return' ? enclosing(c.start) : null
+      const label = `${name}${w ? ` via ${w}` : ''}`
+      const u = usage(c.start, name, new Set())
+      sites.push(`${label} ${u}`)
+      if (u === 'discard' && !off) problems.push(`${label}: the result is discarded, and the call reads every chunk back (say returnRows: false)`)
+      if (u === 'use' && off && w) problems.push(`${label}: a caller uses the rows, and the call asks for none (returnRows: false)`)
+    }
+  }
+  return { sites, problems }
+}
