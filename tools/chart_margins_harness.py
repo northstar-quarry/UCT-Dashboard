@@ -19,7 +19,7 @@ actually doing:
 and checks the margin handles sit on those edges. A second case drags the TOP handle with the mouse and checks
 the candles move and the release asks to SAVE `scaleTime.topMargin`.
 
-A third case (owner 2026-12-02, "hard to see"): a LIGHT gradient canvas (teal to cream), and the mouse never touches
+A third case (owner 2026-12-02, "hard to see"): a LIGHT canvas (the light theme: white over a dark member background), and the mouse never touches
 the chart. The arrows must be on screen anyway (placed, opacity 1), each in an ink that clears WCAG 4.5:1 against the
 canvas it sampled (`--m-halo`), and the gap arrow's box must END on the candles' pane bottom (never under volume).
 
@@ -51,7 +51,10 @@ SEQUENCE = [("NVDA", "5"), ("TZA", "5"), ("AAPL", "5"), ("SOFI", "15"), ("NVDA",
 if os.environ.get("MARGINS_SEQ"):  # e.g. "NVDA:15,TZA:60" (a probe of one path)
     SEQUENCE = [tuple(x.split(":")) for x in os.environ["MARGINS_SEQ"].split(",")]
 SAVED = {"topMargin": 25, "bottomMargin": 20, "rightMargin": 12}
-LIGHT = {"bgMode": "gradient", "bgGradient": {"top": "#bfe9e6", "bottom": "#fdf6e3"}}
+# /r/chart does not paint a member canvas (userCanvas is the workspace's), so the light case uses the light THEME
+# (Shift+T), which every route paints solid white over a dark member background.
+LIGHT = {"theme": "light", "background": "#17181a"}
+LIGHT_CANVAS = "#ffffff"
 W, H = 1200, 620
 
 # The chart's own answer: margins, gap and where the candles' extremes land, after the frame painted.
@@ -245,12 +248,9 @@ def main():
         hs = s.get("handles") or {}
         if s.get("layerOff") or sorted(hs) != ["bottom", "gap", "top"]:
             ok = False; print(f"  FAIL {tag}: arrows not on screen without a hover ({s.get('layerOff')}, {sorted(hs)})"); continue
-        box = s.get("chartBox") or {}
         for w, h in hs.items():
-            # the CONFIGURED canvas at the arrow's measured height (independent of what the code sampled)
-            t = min(1, max(0, (h["y"] - box.get("top", 0)) / box["h"])) if box.get("h") else 0
-            a, b = LIGHT["bgGradient"]["top"], LIGHT["bgGradient"]["bottom"]
-            rgb = [round(int(a[i:i + 2], 16) + (int(b[i:i + 2], 16) - int(a[i:i + 2], 16)) * t) for i in (1, 3, 5)]
+            # the canvas the page PAINTS there (the light theme's white), independent of what the code sampled
+            rgb = [int(LIGHT_CANVAS[i:i + 2], 16) for i in (1, 3, 5)]
             li, lc = wcag(h.get("ink")), wcag(f"rgb({rgb[0]}, {rgb[1]}, {rgb[2]})")
             ratio = (max(li, lc) + 0.05) / (min(li, lc) + 0.05) if li is not None else 0
             if h.get("op") != 1 or ratio < 4.5:
