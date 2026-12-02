@@ -213,6 +213,25 @@ describe('a line\'s label, through the turn', () => {
     expect(out.state).toBeNull()
   })
 
+  it('⭐⭐ (V149) the kept name and labels fill only the room under the op cap: a long build still lands', async () => {
+    const st = newAuthoringState()
+    // the door's own patch: the create and eleven more ops, all twelve the contract allows
+    const ops = [...createMacd(), ...Array.from({ length: 11 }, (_, k) => ({ op: 'set_levels', values: [k] }))]
+    expect(ops.length).toBe(12)
+    const out = await labelTurn(st, 'macd with levels', ops)
+    expect(out.changed).toBe(true)                                         // was refused: "patch.ops: at most 12"
+    expect(out.state.working.plots).toHaveLength(4)
+    expect(out.state.working.levels).toEqual([10])
+  })
+
+  it('⛔ CONTROL (V149) with room to spare every kept label is still added', async () => {
+    const st = newAuthoringState()
+    const ops = [...createMacd(), { op: 'set_levels', values: [0] }]
+    const out = labelsOf(await labelTurn(st, 'macd with a zero line', ops))
+    expect(out.signalLine).toBe('Signal')
+    expect(out.hist).toBe('Histogram')
+  })
+
   it('without the label predicate nothing changes (the Agent\'s path)', async () => {
     const st = newAuthoringState()
     const a = labelsOf(await labelTurn(st, 'macd', createMacd(), { label: null }))
