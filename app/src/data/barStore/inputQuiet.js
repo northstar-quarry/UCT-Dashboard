@@ -7,9 +7,13 @@
 // the structured clone of the stored rows, which no code of ours can shorten in place; what can be chosen is WHEN.
 //
 // The gate (the rule of network.lakeSeed's background join, #3710): work nothing waits on is held until the page has had
-// no press and no text input for `quietMs`, `holdMaxMs` at most from when it asked. Held work is released ONE PER TASK,
-// oldest first, and the page's quiet is read again before each release: a press during the drain holds the rest, so the
-// reads a scan queued never land together in the next press.
+// no press and no text input for `quietMs`, `holdMaxMs` at most from when it asked. Held work is released ONE AT A TIME,
+// oldest first: the next goes, in a task of its own, only when the one before it says its work is DONE (`ticket.done()`:
+// its IndexedDB requests have answered), and the page's quiet is read again before each release. So a press during the
+// drain holds the rest, and the reads a scan queued can never land their structured clones together in the next press
+// (review of #3721, F3: releasing on a 0 ms timer paced the release, not the work).
+// The bound is on the wait for quiet: work behind work still running waits for it (a ticket never returned is given up
+// on after `holdMaxMs`, so nothing is held forever).
 // ⛔ A HELD WAIT ENDS AT ONCE WHEN SOMETHING STARTS WAITING ON IT (`wake`): the gate never knows by itself who waits, so
 // every door a display comes through calls it (persist.js lists them).
 // A hidden page has no input to make room for, and its timers are throttled: nothing is held there.
@@ -35,6 +39,8 @@ export function createQuietGate({
   /** the work held, oldest first: { key, t0, resolve, done } */
   const queue = []
   let timer = null
+  /** the released work still running: { at } (null: none). The next release waits for it. */
+  let busy = null
   const stats = { held: 0, released: 0, woken: 0, bound: 0 }
 
   const _hidden = () => { try { return hidden() === true } catch { return false } }
@@ -42,24 +48,44 @@ export function createQuietGate({
   /** ms of quiet still owed (<= 0: the page is quiet). */
   const _owed = () => (_hidden() ? 0 : _last() + quietMs - now())
 
-  function _release(e, how) {
+  /** `paced`: the next release waits until this work is done (not a woken one: something waits on it, it just goes). */
+  function _release(e, how, paced) {
     if (e.done) return
     e.done = true
     stats[how] += 1
-    e.resolve(how)
+    const mine = paced ? { at: now() } : null
+    if (mine) busy = mine
+    let returned = false
+    e.resolve({
+      how,
+      /** The work this wait held is finished (idempotent). */
+      done() {
+        if (returned) return
+        returned = true
+        if (busy !== mine || !mine) return
+        busy = null
+        // the next one in a task of its own, the quiet read again then
+        if (queue.length) { if (timer != null) clearTimer(timer); timer = setTimer(_pump, 0) }
+      },
+    })
   }
   function _pump() {
     if (timer != null) { clearTimer(timer); timer = null }
     while (queue.length && queue[0].done) queue.shift()
     if (!queue.length) return
+    if (busy) {
+      const wait = busy.at + holdMaxMs - now()
+      if (wait > 0) { timer = setTimer(_pump, wait); return }
+      busy = null                                   // never returned: given up on
+    }
     const head = queue[0]
     const owed = _owed()
     const left = head.t0 + holdMaxMs - now()
     if (owed <= 0 || left <= 0) {
       queue.shift()
-      _release(head, owed <= 0 ? 'released' : 'bound')
-      // the next one in a task of its own, the quiet read again then
-      if (queue.length) timer = setTimer(_pump, 0)
+      _release(head, owed <= 0 ? 'released' : 'bound', true)
+      // the next one goes when this one is done (`done()` re-arms the pump); this timer is only the give-up
+      if (queue.length) timer = setTimer(_pump, holdMaxMs)
       return
     }
     timer = setTimer(_pump, Math.max(1, Math.min(owed, left)))
@@ -68,11 +94,13 @@ export function createQuietGate({
   return {
     /**
      * Hold work for `key` until input is quiet. Returns null when there is nothing to wait for (the page is quiet and
-     * nothing older is held: the caller goes on in the same task, exactly as with no gate), else a promise that
-     * resolves when the work may run: 'released' (quiet), 'bound' (held `holdMaxMs`), 'woken' (`wake`).
+     * nothing is held or still running: the caller goes on in the same task, exactly as with no gate), else a promise
+     * of a ticket { how, done() } that resolves when the work may run. `how`: 'released' (quiet), 'bound' (held
+     * `holdMaxMs`), 'woken' (`wake`). ⛔ The caller calls `done()` when its work has finished: the next held work waits
+     * for it.
      */
     hold(key) {
-      if (!queue.length && _owed() <= 0) return null
+      if (!queue.length && !busy && _owed() <= 0) return null
       stats.held += 1
       return new Promise((resolve) => {
         queue.push({ key, t0: now(), resolve, done: false })
@@ -82,14 +110,15 @@ export function createQuietGate({
     /** Something waits on `key`'s held work: it goes now. Returns how many waits ended. */
     wake(key) {
       let n = 0
-      for (const e of queue) if (!e.done && e.key === key) { _release(e, 'woken'); n++ }
+      for (const e of queue) if (!e.done && e.key === key) { _release(e, 'woken', false); n++ }
       return n
     },
     /** Everything held goes now (the page is going away). */
     wakeAll() {
       let n = 0
-      for (const e of queue) if (!e.done) { _release(e, 'woken'); n++ }
+      for (const e of queue) if (!e.done) { _release(e, 'woken', false); n++ }
       queue.length = 0
+      busy = null
       if (timer != null) { clearTimer(timer); timer = null }
       return n
     },

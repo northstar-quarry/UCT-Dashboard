@@ -652,12 +652,17 @@ export function createPersist({
     // copy), and its read-merge-write was 5,191 ms of the profiled run's main thread, wherever it landed. `startedAt`
     // still names when the answer changed, so the one write rule judges a record another writer put meanwhile exactly
     // as before. Never held for a flush (`sync`: the page is going away) or on a hidden page; `flush` ends every hold.
-    const quiet = async () => {
-      if (sync || _pageHidden()) return
-      const held = gate.hold(`w:${key}`)
-      if (held) await held
-    }
-    await quiet()
+    // ONE hold for the whole save, the tail record and the `@hist` segment (review of #3721, F4): held twice, a save
+    // could wait out the bound twice. Until it lands, a page killed without a flush (a crash) loses this save's IndexedDB
+    // copy: derived data, refetched on the next open, exactly as a crash inside the write's debounce always did.
+    const held = (sync || _pageHidden()) ? null : gate.hold(`w:${key}`)
+    const ticket = held ? await held : null
+    try {
+      await _putDevice(key, s, p, rows, opts)
+    } finally { ticket?.done() }
+  }
+  /** The IndexedDB half of `_put`: the tail record, then the deep-history segment when it is due. */
+  async function _putDevice(key, s, p, rows, opts) {
     // `returnRows: false`: nothing here reads the stored series back, so a chunked write reads only what its merge needs
     await IO.idbPutMonotonic(p.sym, p.cacheTf, rows, { ...opts, returnRows: false })
     // The deep-history segment: only for a series deeper than the capped tail record, and only
@@ -668,7 +673,6 @@ export function createPersist({
       // cache, and a whole 20,000-row series is a large structured clone on every growth.
       const seg = rows.length > HIST_PERSIST_MAX_BARS ? rows.slice(-HIST_PERSIST_MAX_BARS) : rows
       if (!h || seg[0].t < h.first || historyLagsTail(h.last, rows)) {
-        await quiet()   // (a press may have landed during the tail's write)
         // (2026-11-30) `returnRows: false`: only the stored bounds come back (a chunked segment reads no stored row)
         const out = await IO.idbPutHistory(p.sym, p.cacheTf, seg, { meta: histStamp(s), returnRows: false })
         if (out?.length) _noteHist(key, out)
@@ -752,10 +756,14 @@ export function createPersist({
     return m?.bars?.length ? m : null
   }
   /** `hydrate`'s reads. `holdable`: a warm read no chart shows (its IndexedDB reads wait for input quiet). */
-  async function _hydrate(key, { urgent = false, holdable = false } = {}) {
+  async function _hydrate(key, { urgent = false, holdable = false, onRead = null } = {}) {
     const p = parseKey(key)
-    if (!p || p.window) return registry.getSnapshot(key)
+    if (!p || p.window) { _told(onRead); return registry.getSnapshot(key) }
     const gen = registry.getSnapshot(key).gen
+    // ⚡ a warm read waits for input quiet (asked before anything is read, so a read that is NOT held tells its caller
+    // at once: `onRead`, the caller's pin)
+    const held = holdable ? gate.hold(key) : null
+    if (!held) _told(onRead)
     const m = _hydrateMem(key)
     // The on-device read leaves NOW, beside the IndexedDB read below, and lands when it lands (a
     // busy IndexedDB can take hundreds of ms; the device answers in ~1). Only for an entry that
@@ -764,17 +772,24 @@ export function createPersist({
     const dev = _devKey(p) && _deviceMay(registry.peek(key))
       ? Promise.resolve().then(() => _devRead(p, urgent)).then((got) => _deviceHit(key, p, gen, got)).catch(() => false)
       : null
-    // ⚡ a warm read waits for input quiet here. Woken by a hydrate something waits on, it JOINS that one (the same two
-    // records, read once) and reads nothing itself; woken any other way, or released, it reads now.
+    // Woken by a hydrate something waits on, a held read JOINS that one (the same two records, read once) and reads
+    // nothing itself; woken any other way, or released, it reads now. `ticket.done()` when its IndexedDB reads have
+    // answered: the gate releases the next held work only then.
     let joined = false
-    if (holdable) {
-      const held = gate.hold(key)
-      if (held) {
-        await held
-        const others = awaitedReads.get(key)
-        if (others && others.size) { await Promise.allSettled([...others]); joined = true }
-      }
+    let ticket = null
+    if (held) {
+      ticket = await held
+      _told(onRead)
+      const others = awaitedReads.get(key)
+      if (others && others.size) { await Promise.allSettled([...others]); joined = true }
     }
+    try {
+      return await _hydrateDevice(key, p, gen, m, dev, urgent, joined, ticket)
+    } finally { ticket?.done() }
+  }
+  const _told = (fn) => { if (fn) { try { fn() } catch { /* the caller's bookkeeping */ } } }
+  /** `_hydrate`'s IndexedDB reads (skipped when `joined`), then the bounded wait for the on-device read. */
+  async function _hydrateDevice(key, p, gen, m, dev, urgent, joined, ticket) {
     let e = null
     if (!joined) { try { e = await IO.idbGet(p.sym, p.cacheTf) } catch { e = null } }
     if (e?.bars?.length) {
@@ -813,6 +828,7 @@ export function createPersist({
         else hist.delete(key)
       }
     }
+    ticket?.done()   // (the IndexedDB reads have answered: the bounded wait below is not theirs)
     if (dev) await Promise.race([dev, new Promise((resolve) => setTimer(resolve, DEVICE_HYDRATE_WAIT_MS))])
     return registry.peek(key)
   }
@@ -956,12 +972,15 @@ export function createPersist({
      * shows the key (`onScreen`), and a held one goes at once when anything starts waiting on the key: a hydrate that
      * is not warm (the held read then JOINS it: one read of the record, not two), `hydrateMem`, `refreshDevice`, a
      * subscriber or a display pin of the key (the registry), `flush`.
+     * `onRead()`: called once, when the read is about to be made: at once for a read that is not held, at the release
+     * for a held one. A caller that pins the key while it reads pins THERE (review of #3721, F2: a pin held through the
+     * wait read as "something holds this key" to network.js for up to 2 s, on every row a scan passed).
      */
-    hydrate(key, { urgent = false, warm = false } = {}) {
+    hydrate(key, { urgent = false, warm = false, onRead = null } = {}) {
       let shown = false
       try { shown = onScreen?.(key) === true } catch { shown = false }
       const holdable = warm === true && !shown
-      const run = _hydrate(key, { urgent, holdable })
+      const run = _hydrate(key, { urgent, holdable, onRead })
       if (!holdable) {
         let set = awaitedReads.get(key)
         if (!set) { set = new Set(); awaitedReads.set(key, set) }

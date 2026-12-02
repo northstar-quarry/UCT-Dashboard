@@ -9,6 +9,10 @@
 //   R3 (red first) the member keeps pressing: the read lands at the bound, not never
 //   R4 (red first) three warm reads held: ONE goes per task once quiet; a press during the drain holds the rest
 //   R5 the mem half of a warm hydrate is NOT held (the synchronous readers see the mem record at once)
+//   R6 (review of #3721, F3) the next held read is released when the one before it has ANSWERED, not on a timer
+//   R7 (F2) a held read pins nothing (registry.refs is 0 through the hold) and tells its caller when it is about to
+//      read (`onRead`: at the release for a held read, at once for one that is not held)
+//   R8 a server answer lands during the hold, then the held read lands an OLDER copy: no row regresses
 //   never delayed, one case per class of read a display waits on (each with a press 0 ms ago)
 //   A1 a hydrate that says nothing (every caller that was not classified warm)
 //   A2 an `urgent` hydrate (the switch's own: a chart's subscribe, the two prepares, deviceWarm)
@@ -28,6 +32,7 @@
 //   S4 a hidden page holds no write
 //   S5 the held write is the same write: the same rows and the same `startedAt` reach idbPutMonotonic
 //   S6 (red first) the member keeps pressing: the write lands at the bound
+//   S7 (F4) a save that also writes the @hist segment is held ONCE for both
 // All prices are synthetic.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
@@ -150,6 +155,70 @@ describe('a warm device read waits for input quiet', () => {
     r.persist.hydrate(K, { warm: true })
     expect(r.io.memPeekEntry, 'the mem record is read in the call').toHaveBeenCalledTimes(1)
     expect(r.io.idbGet).not.toHaveBeenCalled()
+  })
+})
+
+describe('a held read: pacing, pins, and an answer landing meanwhile', () => {
+  it('R6 the next held read waits for the one before it to answer', async () => {
+    const r = rig()
+    let answer
+    r.io.idbGet.mockImplementation((sym) => (sym === 'AAA' ? new Promise((resolve) => { answer = resolve }) : Promise.resolve(null)))
+    r.press(50)
+    r.persist.hydrate(K, { warm: true }); r.persist.hydrate(K2, { warm: true })
+    await vi.advanceTimersByTimeAsync(INPUT_QUIET_MS - 50)
+    expect(r.readsOf('AAA')).toBe(1)
+    await vi.advanceTimersByTimeAsync(600)                       // AAA's record is slow to answer
+    expect(r.readsOf('BBB'), 'BBB is not read on a timer while AAA is still being read').toBe(0)
+    answer(null)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.readsOf('BBB')).toBe(1)
+  })
+
+  it('R7 a held read pins nothing, and says when it is about to read', async () => {
+    const r = rig()
+    const told = []
+    r.io.idbGet.mockImplementation(async (sym) => { told.push(`read:${sym}`); return null })
+    r.press(50)
+    r.persist.hydrate(K, { warm: true, onRead: () => told.push('onRead:AAA') })
+    await settle()
+    expect(told, 'held: not told yet').toEqual([])
+    expect(r.registry.refs(K), 'and the key is not pinned through the hold').toBe(0)
+    await vi.advanceTimersByTimeAsync(INPUT_QUIET_MS - 50)
+    expect(told).toEqual(['onRead:AAA', 'read:AAA'])
+    // not held: told in the call itself, before the read
+    r.persist.hydrate(K2, { onRead: () => told.push('onRead:BBB') })
+    expect(told.slice(2)).toEqual(['onRead:BBB', 'read:BBB'])
+    r.persist.hydrate(K3, { warm: true, onRead: () => told.push('onRead:CCC') })   // quiet page: a warm read is not held
+    expect(told.slice(4)).toEqual(['onRead:CCC', 'read:CCC'])
+    // a woken read is told too
+    r.press()
+    r.persist.hydrate(keyOf({ sym: 'DDD', tf: '5' }), { warm: true, onRead: () => told.push('onRead:DDD') })
+    await settle()
+    expect(told.length).toBe(6)
+    r.persist.wakeRead(keyOf({ sym: 'DDD', tf: '5' }))
+    await settle()
+    expect(told.slice(6)).toEqual(['onRead:DDD', 'read:DDD'])
+  })
+
+  it('R8 an answer lands during the hold, then the held read lands an older copy: no row regresses', async () => {
+    const r = rig()
+    // the device's copy: 30 bars short of the answer, and every close it holds is a stale 1.00
+    const old = ROWS.slice(0, -30).map((b) => ({ ...b, o: 1, h: 1.05, l: 0.95, c: 1 }))
+    r.io.idbGet.mockImplementation(async () => ({ bars: old, lastT: old[old.length - 1].t, savedAt: NOW - 3600_000, v: 7 }))
+    r.press()
+    const warm = r.persist.hydrate(K, { warm: true })
+    await settle()
+    r.registry.dispatch(K, full(K, 'AAA', ROWS))                  // the server's answer, while the read is held
+    const answered = r.registry.peek(K)
+    const rowsOf = (s) => [...s.bars, ...(s.developing ? [s.developing] : [])]
+    const before = rowsOf(answered).map((b) => `${b.t}:${b.c}`)
+    expect(before.length).toBeGreaterThan(ROWS.length - 2)
+    await vi.advanceTimersByTimeAsync(INPUT_QUIET_HOLD_MAX_MS)
+    await warm
+    expect(r.io.idbGet, 'the held read was made').toHaveBeenCalledTimes(1)
+    const after = rowsOf(r.registry.peek(K)).map((b) => `${b.t}:${b.c}`)
+    expect(after, "every row is still the answer's").toEqual(before)
+    expect(r.registry.peek(K).restSeen).toBe(true)
   })
 })
 
@@ -323,6 +392,22 @@ describe("a save's IndexedDB write waits for input quiet", () => {
     expect(got[3].startedAt).toBe(12345)
     expect(got[3].returnRows).toBe(false)
     expect(got[3].meta.sealed).toEqual(want[3].meta.sealed)
+  })
+
+  it('S7 a save that also writes the @hist segment is held once for both', async () => {
+    const r = rig()
+    const deep = sessions(45)                                     // deeper than the capped tail record
+    r.registry.dispatch(K, full(K, 'AAA', deep))
+    r.press(50)
+    r.persist.writeOnce(K)
+    await settle()
+    expect(r.io.idbPutMonotonic).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(INPUT_QUIET_MS - 50)
+    r.press()                                                     // a press right after the release: the segment does not wait again
+    await settle()
+    expect(r.io.idbPutMonotonic).toHaveBeenCalledTimes(1)
+    expect(r.io.idbPutHistory, 'the segment followed the tail with no second hold').toHaveBeenCalledTimes(1)
+    expect(r.persist.quietStats().held).toBe(1)
   })
 
   it('S6 the member keeps pressing: the write lands at the bound', async () => {

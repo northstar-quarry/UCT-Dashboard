@@ -558,12 +558,17 @@ export function createPrefetch(o = {}) {
     if (s && (s.depth || s.restSeen || s.developing)) return Promise.resolve(s)
     // Pinned while it reads, so a herd hydrating more keys than the LRU holds cannot evict
     // the entry between its cache read and the verdict taken on it.
-    st.registry.acquire(key)
+    // (2026-12-02) a WARM read held for input quiet is pinned only once it is released (`onRead`): a pin through the
+    // wait would read as "something holds this key" to network.js for as long as the member keeps pressing
+    let pinned = false
+    const pin = () => { if (!pinned) { pinned = true; st.registry.acquire(key) } }
+    const warm = lane?.warm === true
+    if (!warm) pin()
     // TERM-033: a FAILED device-cache read hydrates nothing (NOTHING_HYDRATED). It is never read as
     // an answer: the verdict below is taken on what the store holds, so the warm asks the server.
-    return st.persist.hydrate(key, lane).catch(nothingHydrated)
+    return st.persist.hydrate(key, warm ? { ...lane, onRead: pin } : lane).catch(nothingHydrated)
       .then(() => st.peek(key))
-      .finally(() => st.registry.release(key))
+      .finally(() => { if (pinned) st.registry.release(key) })
   }
 
   /**

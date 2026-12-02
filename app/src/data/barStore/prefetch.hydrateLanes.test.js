@@ -10,6 +10,8 @@
 //      grid warm and the visible ask do not
 //   L4 behaviour: the IDB -> memory promotion and the list's warm from the edge ask with `warm: true`
 //   L5 behaviour: a synchronous look (peekBars, holdsBars) at a key whose entry exists tells the store (wakeRead)
+//   L6 (review of #3721, F2) a warm hydrate pins its key only when the store says the read is being made (`onRead`):
+//      registry refs stay 0 through the hold. Every other hydrate is pinned for its whole read, as before
 //   C1 CONTROL: the scanner ignores comments and finds calls in code (it can miss nothing by being blind)
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -136,6 +138,45 @@ describe('which hydrates may wait for input quiet', () => {
     none.pf.holdsBars('AAA', 'D')
     expect(none.looks).toEqual([])
     expect(none.lanes).toEqual([{ key, warm: false, urgent: false }])
+  })
+
+  it('L6 a warm hydrate pins its key only once the read is being made', async () => {
+    let refs = 0
+    let lane = null
+    let finish
+    const store = {
+      peek: () => null,
+      registry: { acquire() { refs++ }, release() { refs-- }, has: () => false, setDwell() {} },
+      persist: { hydrate: (_key, l) => { lane = l; return new Promise((resolve) => { finish = resolve }) }, wakeRead() {} },
+      ensure: () => Promise.resolve(null),
+      network: {},
+    }
+    const pf = createPrefetch({ store })
+    pf.warmMemFromIDB(['AAA'], ['D'])                             // a WARM site
+    await settle()
+    expect(lane.warm).toBe(true)
+    expect(typeof lane.onRead).toBe('function')
+    expect(refs, 'held: not pinned').toBe(0)
+    lane.onRead()
+    expect(refs, 'the read is being made: pinned').toBe(1)
+    lane.onRead()
+    expect(refs, 'told twice: one pin').toBe(1)
+    finish(null)
+    await settle()
+    expect(refs, 'released when the read is over').toBe(0)
+    // a held read that is never made (the store's promise settles without onRead) releases nothing it did not take
+    pf.warmMemFromIDB(['BBB'], ['D'])
+    await settle()
+    finish(null)
+    await settle()
+    expect(refs).toBe(0)
+    // CONTROL: a hydrate that is not warm is pinned at once, for the whole read
+    pf.holdsBars('CCC', 'D')
+    expect(refs).toBe(1)
+    expect(lane?.onRead).toBeUndefined()
+    finish(null)
+    await settle()
+    expect(refs).toBe(0)
   })
 
   it('C1 CONTROL: the scanner reads code, not comments', () => {
