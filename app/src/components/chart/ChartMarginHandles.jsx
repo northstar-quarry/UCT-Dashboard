@@ -20,6 +20,9 @@
 
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { marginFromPointer, gapFromPointer } from './chartMarginGeometry'
+// ⛔ The chart's ONE frame chain: a hover may keep at most one animation frame request pending per page
+// (StockChart.hoverFrames.test.jsx, the wheel's late arrival). Never a private requestAnimationFrame here.
+import { sharedRaf, sharedCaf } from './adaptiveFrameLoop'
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 
@@ -117,7 +120,7 @@ export default function ChartMarginHandles({
     const chart = chartRef.current
     if (!chart) return undefined
     let raf = 0
-    const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; placeRef.current() }) }
+    const schedule = () => { if (!raf) raf = sharedRaf(() => { raf = 0; placeRef.current() }) }
     let ts
     try { ts = chart.timeScale() } catch { return undefined }
     try { ts.subscribeVisibleLogicalRangeChange(schedule) } catch { /* */ }
@@ -127,7 +130,7 @@ export default function ChartMarginHandles({
     host?.addEventListener('pointermove', schedule, { passive: true })
     schedule()
     return () => {
-      if (raf) cancelAnimationFrame(raf)
+      if (raf) sharedCaf(raf)
       try { ts.unsubscribeVisibleLogicalRangeChange(schedule) } catch { /* */ }
       try { ts.unsubscribeSizeChange(schedule) } catch { /* */ }
       host?.removeEventListener('pointerenter', schedule)
@@ -136,7 +139,11 @@ export default function ChartMarginHandles({
   }, [ready, chartRef])
 
   // A saved value changed (settings dialog, another tab): re-place once.
-  useEffect(() => { if (ready) requestAnimationFrame(() => placeRef.current()) }, [ready, topPct, bottomPct, gapBars])
+  useEffect(() => {
+    if (!ready) return undefined
+    const id = sharedRaf(() => placeRef.current())
+    return () => sharedCaf(id)
+  }, [ready, topPct, bottomPct, gapBars])
 
   const begin = (which) => (e) => {
     if (e.button !== 0) return
