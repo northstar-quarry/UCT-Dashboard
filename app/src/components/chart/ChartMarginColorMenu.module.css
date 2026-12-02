@@ -1,0 +1,24 @@
+/* The margin-arrow color picker (ChartMarginColorMenu.jsx). Sized to MENU_W x MENU_H there. */
+.menu {
+  position: fixed; z-index: 10050; width: 196px; box-sizing: border-box;
+  padding: 8px; border-radius: 8px;
+  background: var(--bg-elevated, #1a1c17); color: var(--text, #e8e4d8);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+}
+.title { font-weight: 600; margin: 0 2px 6px; color: var(--text-muted, #9aa0a6); }
+.swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-bottom: 6px; }
+.swatch {
+  width: 18px; height: 18px; padding: 0; border-radius: 4px; cursor: pointer;
+  border: 1px solid rgba(127, 127, 127, 0.6);
+}
+.swatch[aria-checked="true"] { outline: 2px solid var(--accent, #c9a227); outline-offset: 1px; }
+.row {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  padding: 5px 4px; border: 0; border-radius: 4px; background: none; color: inherit;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.row:hover { background: rgba(127, 127, 127, 0.15); }
+.row[aria-current="true"] { color: var(--accent, #c9a227); }
+.custom { width: 28px; height: 18px; padding: 0; border: 0; background: none; cursor: pointer; }

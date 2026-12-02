@@ -7,6 +7,9 @@
 // Pure: no DOM. Railed: marginArrowInk.test.js.
 import { parseColor, sampleGradient } from '../../utils/dividerColor'
 
+/** The right-click picker's presets: strong colors that read on most canvases; Auto stays the one that always fits. */
+export const MARGIN_ARROW_PRESETS = Object.freeze(['#c9a227', '#ffffff', '#000000', '#2f6bff', '#ff7a00', '#e3008c', '#16a34a', '#dc2626'])
+
 const rgbStr = ([r, g, b]) => `rgb(${r}, ${g}, ${b})`
 const FALLBACK = Object.freeze({ ink: 'rgb(216, 210, 194)', halo: 'rgb(14, 15, 13)' })
 // The aim is WCAG AAA 7:1 (a thin 10 px arrow needs more than body text's minimum to stand out); the floor, 4.5:1, is
