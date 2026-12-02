@@ -1,5 +1,5 @@
 {
-  "_": "STATED READINGS (2026-12-02 capability sweep, theme C). Short words a member writes that have ONE common reading UCT builds and says, with the other reading offered in the reply: the door never asks which. Read by api/services/door_readings.py. A trader term with a FIRM definition (a house indicator, the checked library, a house detector) is in trader_terms.json instead; these are market conventions no firm artifact holds. `match` is a case-insensitive pattern for the member's words; `build` is what is built (formula words the model writes); `said` is the member's sentence for what it was read as; `offer` the other reading, offered in one sentence; `unless` words that name another reading (the request is then left to the model); `reads` the reads a change built to this reading draws; `asks` the alternatives a QUESTION about it offers (with a question asking what the word means, the only questions refused: one that merely repeats the word is the model's); `holds` the calls a change built to this reading uses (a change without them was built from other words and is never said to be this reading). Two more kinds are DERIVED, never listed: a bare ratio of two tickers (\"mstr/ibit\") and a level UCT holds both as a CURRENT read and as a RECORDED daily line (`current` lists the member's words for each; the reads themselves come from formulaDataReads.json).",
+  "_": "STATED READINGS (2026-12-02 capability sweep, theme C). Short words a member writes that have ONE common reading UCT builds and says, with the other reading offered in the reply: the door never asks which. Read by api/services/door_readings.py. A trader term with a FIRM definition (a house indicator, the checked library, a house detector) is in trader_terms.json instead; these are market conventions no firm artifact holds. `match` is a case-insensitive pattern for the member's words; `build` is what is built (formula words the model writes); `said` is the member's sentence for what it was read as; `offer` the other reading, offered in one sentence; `unless` words that name another reading (the request is then left to the model); `reads` the reads a change built to this reading draws; `named` what names it in a question (its `match` when absent); `asks` the alternatives a QUESTION about it offers (with a question asking what the word means, the only questions refused: one that merely repeats the word is the model's); `holds` the calls a change built to this reading uses (a change without them was built from other words and is never said to be this reading). Two more kinds are DERIVED, never listed: a bare ratio of two tickers (\"mstr/ibit\") and a level UCT holds both as a CURRENT read and as a RECORDED daily line (`current` lists the member's words for each; the reads themselves come from formulaDataReads.json).",
   "contract": "uct.door-readings/1",
   "readings": [
     {
@@ -11,7 +11,8 @@
       "holds": [
         "highest"
       ],
-      "asks": "\\bwidest\\b|\\bwider\\s+than\\b"
+      "asks": "\\bwidest\\b[^?]{0,30}\\b(?:7|seven|range)\\b|\\bwider\\s+than\\b[^?]{0,30}\\b(?:7|seven|prior|previous|each)\\b|\\b(?:beat|exceed)s?\\b[^?]{0,20}\\b(?:prior|previous|last)\\s+(?:7|seven)\\b|\\blargest\\b[^?]{0,30}\\b(?:7|seven)\\b",
+      "named": "\\bwr\\s?7s?\\b|\\bwide[\\s-]+range[\\s-]*7\\b"
     },
     {
       "id": "highest_volume",
@@ -23,7 +24,8 @@
         "highest",
         "cummax"
       ],
-      "asks": "\\b(?:252|63)\\b|\\bhow\\s+many\\s+bars\\b[^?]{0,40}\\b(?:year|quarter)\\b|\\bwhat\\s+(?:should|does|do|would)\\b[^?]{0,40}\\bmark\\b"
+      "asks": "\\b(?:year|quarter)\\b[^?]{0,20}\\b\\d{2,3}\\s+or\\s+\\d{2,3}\\b|\\b\\d{2,3}\\s+or\\s+\\d{2,3}\\s+bars\\b|\\bhow\\s+many\\s+bars\\b[^?]{0,40}\\b(?:year|quarter)\\b|\\bever\\b[^?]{0,30}\\b(?:chart|loaded|listing|history)\\b[^?]{0,20}\\bor\\b",
+      "named": "\\bhv[eyq]s?\\b"
     },
     {
       "id": "double_bottom_undercut",
@@ -34,7 +36,8 @@
       "holds": [
         "pivotlow"
       ],
-      "asks": "\\bpivot(?:\\s+lows?)?\\b|\\bswing\\s+lows?\\b|\\bbars?\\s+(?:on\\s+)?(?:each|either)\\s+side\\b|\\bhow\\s+(?:far|deep|much)\\b|\\bwithin\\s+how\\s+many\\b|\\bhow\\s+many\\s+bars\\b|\\bapart\\b|\\b\\d+(?:\\.\\d+)?\\s*%\\s+below\\b"
+      "asks": "\\bbars?\\s+(?:on\\s+)?(?:each|either)\\s+side\\b|\\bhow\\s+(?:should|do|are|will)\\s+(?:the\\s+)?(?:two\\s+)?(?:swing\\s+|pivot\\s+)?lows\\s+(?:be\\s+)?(?:found|identified|detected|picked|chosen)\\b|\\bpivot\\s+(?:size|length|strength|width)\\b|\\bhow\\s+(?:far|deep|much)\\s+(?:below|under|beneath)\\b|\\bhow\\s+(?:big|deep|large)\\s+(?:an?\\s+|the\\s+)?undercut\\b|\\bundercut\\s+(?:of|by|depth|size)?\\s*(?:up\\s+to\\s+|at\\s+most\\s+)?\\d+(?:\\.\\d+)?\\s*%|\\b(?:second|2nd)\\s+low\\b[^?]{0,30}\\bbelow\\s+the\\s+(?:first|1st)\\b|\\bwithin\\s+how\\s+many\\s+bars\\b|\\bhow\\s+many\\s+bars\\b[^?]{0,40}\\b(?:lows?|pivots?|between)\\b|\\blows?\\b[^?]{0,40}\\bapart\\b|\\bapart\\b[^?]{0,10}\\bthe\\s+(?:two\\s+)?lows\\b",
+      "named": "\\bdouble[\\s-]+bottoms?\\b|\\bundercut\\b|\\b(?:two|second|2nd|first|1st)\\s+lows?\\b"
     },
     {
       "id": "mcclellan_summation",
@@ -46,7 +49,8 @@
       "reads": [
         "US:MCS"
       ],
-      "asks": "\\bnyse\\b|\\bnysi\\b|\\bnasdaq\\b|\\bnasi\\b|\\buniverse\\b|\\ball\\s+(?:us[\\s-]+)?listed\\b|\\bwhich\\s+(?:mcclellan|summation|index|one|market|exchange)\\b"
+      "asks": "\\b(?:nyse|nysi|nasdaq|nasi)\\b|\\bus[\\s-]+wide\\b|\\buniverse\\b|\\bwhich\\s+(?:mcclellan|summation|index|market|exchange)\\b",
+      "named": "\\bmcclell[ae]n\\b|\\bsummation\\b|\\bnysi\\b|\\bnasi\\b"
     }
   ],
   "current": [

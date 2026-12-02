@@ -10191,7 +10191,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_timeframe_claims(envelope, chart)             # an assumption's timeframe is one the tree reads (T198)
             check_vix_names(envelope)                           # VIX9D / VIX3M / VIX6M are never called "VIX" (T300)
             door_shape_gates.check_all(envelope, chart)         # never-together, weekly bars, own counts, read names (T129/T071/T235/T273)
-            door_readings.check_questions(envelope, message)    # a word with one stated reading is built, not asked (T143/T179/T180/T099/T049)
+            if attempts >= MAX_MODEL_CALLS and door_readings.asked_about(envelope, message):
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
+            door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked
+                                          final=attempts >= MAX_MODEL_CALLS)   # (T143...T189); the last attempt fails soft
             check_built_in_reads(envelope, built_in_reads)     # a built-in's value is its recorded read (T052)
             check_withheld(envelope, withheld, understood_turn.get("member_names"))   # an unchecked name is never written
             check_proprietary(envelope, withheld)              # a proprietary name's build says it is an approximation

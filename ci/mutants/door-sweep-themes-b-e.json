@@ -141,7 +141,7 @@
       "id": "BE24",
       "mutant": "any question naming a listed word counts as asking what it means (review HIGH)",
       "file": "api/services/door_readings.py",
-      "from": "    return bool(_DEFINE.search(said)) or bool(r.get(\"asks\") and re.search(r[\"asks\"], said, re.I))",
+      "from": "    return defines(_term(r), said) or bool(r.get(\"asks\") and re.search(r[\"asks\"], said, re.I))",
       "to": "    return True",
       "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
       "expectRed": "wr7-nr7"
@@ -150,8 +150,8 @@
       "id": "BE25",
       "mutant": "any question naming both tickers asks which way round (review HIGH)",
       "file": "api/services/door_readings.py",
-      "from": "        return bool(_RATIO_WAY.search(said)) or _both_ways(a, b, said)",
-      "to": "        return True",
+      "from": "    if _RATIO_WAY.search(said) or _both_ways(a, b, said):",
+      "to": "    if True:",
       "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
       "expectRed": "ratio-log"
     },
@@ -240,8 +240,8 @@
       "id": "BE15",
       "mutant": "the reading gate is not called at the door",
       "file": "api/services/definition_conversation.py",
-      "from": "            door_readings.check_questions(envelope, message)    # a word with one stated reading is built, not asked (T143/T179/T180/T099/T049)",
-      "to": "            pass",
+      "from": "            door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked",
+      "to": "            door_readings.check_questions({}, message,     # a word with one stated reading is built, not asked",
       "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
       "expectRed": "AT_THE_DOOR_T143"
     },

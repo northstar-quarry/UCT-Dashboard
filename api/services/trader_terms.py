@@ -216,7 +216,8 @@ def _morning_star_tree(k: Mapping[str, Any]) -> Dict[str, Any]:
     from the house candlestick detector's own constants (`pattern_engine/detectors/candlestick/morning_star.py`), never
     restated: two bars back a DOWN bar whose body is at least `_MIN_LONG_BODY_PCT` of its range; one bar back a star whose
     body is at most `_MAX_STAR_BODY_RATIO` of that first body; this bar UP, its body at least `_MIN_LONG_BODY_PCT` of its
-    range, closing above the first body's midpoint. The star's gap below the first body is GRADED by the detector, never
+    range, closing above the first body's midpoint; the star has a range (its high above its low: the detector skips a
+    bar with none). The star's gap below the first body is GRADED by the detector, never
     required, so it is not a test here (review of #3712)."""
     long_body, star = _n(float(k["_MIN_LONG_BODY_PCT"])), _n(float(k["_MAX_STAR_BODY_RATIO"]))
 
@@ -227,6 +228,7 @@ def _morning_star_tree(k: Mapping[str, Any]) -> Dict[str, Any]:
         _op("<", back(2, "close"), back(2, "open")),
         _op(">=", first_body, _op("*", long_body, _op("-", back(2, "high"), back(2, "low")))),
         _op("<=", _call("abs", _op("-", back(1, "close"), back(1, "open"))), _op("*", star, first_body)),
+        _op(">", back(1, "high"), back(1, "low")),
         _op(">", _s("close"), _s("open")),
         _op(">=", _op("-", _s("close"), _s("open")), _op("*", long_body, _op("-", _s("high"), _s("low")))),
         _op(">", _s("close"), _op("/", _op("+", back(2, "open"), back(2, "close")), _n(2))),
