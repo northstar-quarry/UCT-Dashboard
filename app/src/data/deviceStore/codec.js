@@ -32,7 +32,7 @@ export const PACK_TAIL_BYTES = 16
 /** A symbol entry's 10 numbers, in order (fixed in version 1; a change is a new version). */
 export const SEED_FIELDS = Object.freeze(['off', 'len', 'bars', 'first', 'last', 'asof', 'crc', 'body', 'pscale', 'vscale'])
 /** tf → tunit (seconds), format section 1. */
-export const SEED_TUNIT = Object.freeze({ 1: 60, 5: 300, 15: 900, 30: 1800, 60: 1800, D: 86400 })
+export const SEED_TUNIT = Object.freeze({ 1: 60, 5: 300, 15: 900, 30: 1800, 60: 1800, D: 86400, W: 86400, M: 86400 })
 const MAGIC_BYTES = new TextEncoder().encode(SEED_MAGIC)
 const POWERS_OF_TEN = [1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9]
 const _utf8 = new TextDecoder('utf-8', { fatal: true })

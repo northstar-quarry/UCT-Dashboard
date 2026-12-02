@@ -69,14 +69,14 @@ describe('device client', () => {
     expect(c.peekBars('AAA', 'D')).not.toBeNull()
   })
 
-  it('a new D generation drops the cached D (and nothing else); W and M are never served (H1)', async () => {
+  it('a new D generation drops the cached D (and nothing else); W and M with no pack held answer null', async () => {
     const w = workerOver(await disk())
     const c = createDeviceClient({ makeWorker: () => w, afterPaint: () => {} })
     await c.getBars('AAA', 'D'); await c.getBars('BBB', 'D')
-    // review of #2537 H1: W / M from the device's D window were shallow and lacked the period in progress
+    // review of #2537 H1: W / M from the device's D window were shallow and lacked the period in progress. Since
+    // 2026-12-02 they are asked of the worker, which answers them only from their own packs (none on this disk)
     expect(await c.getBars('AAA', 'W')).toBeNull()
     expect(await c.getBars('AAA', 'M')).toBeNull()
-    expect(w.posted.filter((m) => m.tf === 'W' || m.tf === 'M')).toHaveLength(0)
     expect(c.cacheSize()).toBe(2)
     w.onmessage({ data: { type: 'event', event: { type: 'gen', tf: '5', build: 'x' } } })
     expect(c.cacheSize()).toBe(2)
