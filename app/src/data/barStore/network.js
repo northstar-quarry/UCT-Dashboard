@@ -1963,6 +1963,7 @@ export function createNetwork({
       }
       // the typed warm's load: its own controller, aborted by the typed signal only while no strong caller joined
       let typedLoad = null
+      lakeWake.delete(key)   // (review of #3710) a new load: the wake of one it replaces (an aborted typed load) is not this one's
       if (signal) {
         typedLoad = { strong: false, ctl: new AbortController(), wake: null }
         lakeTyped.set(key, typedLoad)

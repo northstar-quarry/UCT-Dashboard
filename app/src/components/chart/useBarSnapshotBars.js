@@ -739,7 +739,9 @@ export function useBarSnapshotBars({
       if (isDateTf(resolvedTf) && !_isCustomTf) {
         store.deepPrime?.(_askDeepKey, { priority, want: !hidden })?.catch?.(() => {})
         store.network?.fetchOnce?.(_askDeepKey, { priority, depth: fullBarsFor(resolvedTf) || 0, cover: _askCover })?.catch?.(() => {})
-      } else store.lakeSeed?.(_askDeepKey)?.catch?.(() => {})
+      // (review of #3710, F1) AWAITED: a chart painted short of its view is a paint waiting on this load. Not awaited, a
+      // background lake join now leaves the decoder's task and waits for input-quiet (network.lakeSeed), 220 ms to 2 s late.
+      } else store.lakeSeed?.(_askDeepKey, { awaited: true })?.catch?.(() => {})
     } catch { /* an ask never breaks the chart */ }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per key shown short while due
   }, [_askDeepKey])

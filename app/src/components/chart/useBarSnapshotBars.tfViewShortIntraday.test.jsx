@@ -188,6 +188,23 @@ describe('an intraday timeframe press never paints a page short of the view it w
     expect(painted[0]).toBeGreaterThanOrEqual(700)
   })
 
+  // (review of #3710, F1) the chart's own ask of the depth it is short of is a paint waiting: `awaited`, so the lake join
+  // does not wait for input-quiet behind it (network.lakeSeed). The control: the ask is seen at all.
+  it('I1b a chart short of its view while the depth is due asks the lake AWAITED, never as a background join', async () => {
+    world({ lakeDelayMs: 500, restDelayMs: 80 })
+    const asks = []
+    const real = S.store.lakeSeed
+    S.store.lakeSeed = (key, opts) => { asks.push({ key, awaited: opts?.awaited === true }); return real(key, opts) }
+    const p = params({ resolvedTf: 'D', _barsTf: 'D', isIntraday: false })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const q = await pressFromDaily(h, { ...p, isIntraday: true }, '5', 300)
+    await watch(h, q, 300, [])
+    const K = S.store.registry.keys().find((k) => k.endsWith('_5')) || null
+    const mine = asks.filter((a) => a.key === K)
+    expect(mine.length, 'CONTROL: the chart asked the lake for the key it is short of').toBeGreaterThan(0)
+    expect(mine.filter((a) => !a.awaited), 'a short chart asked the lake as a background join').toEqual([])
+  })
+
   it('I2 bounded: a lake that never answers: held at most TF_SWITCH_EMPTY_HOLD_MS, then the rows held paint', async () => {
     world({ lakeDelayMs: 60_000, restDelayMs: 80 })
     const p = params({ resolvedTf: 'D', _barsTf: 'D', isIntraday: false })
