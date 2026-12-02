@@ -24,8 +24,8 @@
    "id": "D1-3",
    "mutant": "a turn is handed an exchange read whose universe is not verified",
    "file": "api/services/definition_conversation.py",
-   "from": "             and (where is None or (r.get(\"venue\") != \"bars\" and not r.get(\"current\"))) and unserved_now(t) is None",
-   "to": "             and (where is None or (r.get(\"venue\") != \"bars\" and not r.get(\"current\")))",
+   "from": "             and (where is None or not r.get(\"current\")) and unserved_now(t) is None",
+   "to": "             and (where is None or not r.get(\"current\"))",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k exactly_while",
    "expectRed": "exactly_while"
   },
