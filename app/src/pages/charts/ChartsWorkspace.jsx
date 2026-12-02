@@ -799,6 +799,29 @@ function slotGridGate(isFront, handlersRef) {
   for (const k of GRID_HANDLER_KEYS) gate[k] = (...a) => (isFront() ? handlersRef.current?.[k]?.(...a) : undefined)
   return gate
 }
+// ⚡ (2026-12-02, speed rig 46922771273 at 4x CPU: the board save and the deferred timeframe notification each re-rendered
+// every widget host, 160 ms and 132 ms a press) A CELL'S HANDLERS KEEP THEIR IDENTITY. The grid handed every host fresh
+// closures each time it was built, so a layout change for ONE widget (a timeframe press writes that chart's opts)
+// re-rendered every host on the board. One set of closures per handler object and widget id: with a slot's gate (the
+// slot's for life) a host's props change only when its own widget object does, and WidgetHost is memoized on them.
+// Each closure reads `h` when it fires, so it calls what the gate (or the handler object) holds then.
+const cellHandlerSets = new WeakMap()
+export function cellHandlersFor(h, id) {
+  let byId = cellHandlerSets.get(h)
+  if (!byId) { byId = new Map(); cellHandlerSets.set(h, byId) }
+  let set = byId.get(id)
+  if (!set) {
+    set = {
+      onRemove: () => h.onRemove(id),
+      onColorChange: (c) => h.onColorChange(id, c),
+      onOptsChange: (opts) => h.onOptsChange(id, opts),
+      onPopOut: () => h.onPopOut(id),
+      onFloat: () => h.onFloat(id),
+    }
+    byId.set(id, set)
+  }
+  return set
+}
 const layoutIds = new WeakMap()
 let layoutIdSeq = 0
 function layoutIdentity(l) {
@@ -1559,10 +1582,22 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // it wrote the tickers of the board that was left over the new board's, after the new board's own write. Called by
   // every path that writes `charts_workspace_groups` itself (a board commit whose writes name it, Save layout). A commit
   // that keeps the tickers on screen (opening a layout) leaves it armed: it is still the save of what is on screen.
+  // Returns what it dropped (or null): the commit that dropped it hands it to `restoreDroppedGroupsSave` when it fails.
   const dropPendingGroupsSave = useCallback(() => {
     if (groupsSaveTimerRef.current) { clearTimeout(groupsSaveTimerRef.current); groupsSaveTimerRef.current = null }
+    const dropped = groupsPendingRef.current
     groupsPendingRef.current = null
+    return dropped
   }, [])
+  // ⛔ (2026-12-02) A BOARD COMMIT THAT FAILED PUTS THE OLD BOARD BACK, AND THE TICKER SAVE IT DROPPED WITH IT. The drop
+  // above is right while the new board's write stands; when that write fails the board that was left is on screen
+  // again and the dropped save was the only write of the member's last pick on it: without this the pick was gone
+  // from the account AND from the screen (the put-back restores the tickers last SAVED). Written at once (the commit's
+  // answer is no press), for the member it was made for; not when a newer pick is already waiting (that one decides).
+  const restoreDroppedGroupsSave = useCallback((dropped) => {
+    if (!dropped || groupsPendingRef.current) return
+    writeGroups(dropped)
+  }, [writeGroups])
   const groupsScanTimerRef = useRef(null)     // armed by each change; a change while armed is a scan
   const groupsScanningRef = useRef(false)     // how the pending save was scheduled
   const groupsLastSetRef = useRef({})         // color -> the symbol last announced for it
@@ -3041,7 +3076,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     const op = beginPrefsOp()
     const steps = recordBoardWrites(build)
     // (review of #3717) this commit writes the linked tickers: a held save of the board's older ones must not land after it
-    if (steps.some((s) => s.kind === 'pref' && s.key === 'charts_workspace_groups')) dropPendingGroupsSave()
+    const droppedGroupsSave = steps.some((s) => s.kind === 'pref' && s.key === 'charts_workspace_groups') ? dropPendingGroupsSave() : null
     const defer = !!keptShow && keptShowMayDeferPrefs(steps, prefsRef.current)
     const pointerStep = steps.find((s) => s.kind === 'pref' && s.key === 'charts_active_template')
     const showPointer = () => { if (pointerStep) setDockActiveOverride(parsePref(pointerStep.serialized, null)) }
@@ -3141,9 +3176,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // conflict or another member's sign-in the board on screen is not what the server holds, and a save would write
     // the old board over it.
     if (pressSettled && hydratedRef.current) scheduleSave(beforeLayout)
+    // ...and the ticker save this commit dropped is the old board's again (only here, for the same reason)
+    restoreDroppedGroupsSave(droppedGroupsSave)
     workspaceNoticeRef.current?.('That did not go through, and your board was not changed. Try again in a moment.')
     return 'failed'
-  }, [setPref, switchLayout, flushDeferredCommit, scheduleSave, dropPendingGroupsSave])
+  }, [setPref, switchLayout, flushDeferredCommit, scheduleSave, dropPendingGroupsSave, restoreDroppedGroupsSave])
 
   // Apply a saved/prebuilt layout: restore the arrangement (+ its color-group
   // tickers) and persist so it sticks across refreshes. Runs through parseLayout
@@ -5172,12 +5209,13 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               // both, so `isMainBoard` never mis-caps a secondary monitor's board.
               mounted={h.onPopOut ? mainBoardMountedIds.has(w.id) : true}
               onPanelReady={h.onPopOut ? (slot ? slot.onPanelReady : releaseMainBoardSlot) : undefined}
-              onRemove={() => h.onRemove(w.id)}
-              onColorChange={(c) => h.onColorChange(w.id, c)}
-              onOptsChange={(opts) => h.onOptsChange(w.id, opts)}
+              // (2026-12-02) the same closures every time the grid is built: cellHandlersFor
+              onRemove={cellHandlersFor(h, w.id).onRemove}
+              onColorChange={cellHandlersFor(h, w.id).onColorChange}
+              onOptsChange={cellHandlersFor(h, w.id).onOptsChange}
               onReplaceWidget={h.onReplaceWidget}
-              onPopOut={h.onPopOut ? () => h.onPopOut(w.id) : undefined}
-              onFloat={FLOAT_BUTTON_ON && h.onFloat ? () => h.onFloat(w.id) : undefined}
+              onPopOut={h.onPopOut ? cellHandlersFor(h, w.id).onPopOut : undefined}
+              onFloat={FLOAT_BUTTON_ON && h.onFloat ? cellHandlersFor(h, w.id).onFloat : undefined}
             />
             {/* Merged mode: a FULLY-FREE widget (no shared edge) gets a small drag grip
                 so it can be moved even though the header chrome is hidden. Carries the
