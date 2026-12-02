@@ -11,6 +11,7 @@
 //   G1 (red first) a board commit that drops a pending ticker save and then FAILS writes that ticker (the member's last
 //      pick on the board put back); G2 CONTROL: the same commit going through writes no older ticker after the new board;
 //      G3 a pick dropped by a history restore is never written by a later commit that fails (review of #3741)
+//      G4 the board's own save (the Agent's `persist`) writes a pending pick once, not again when its wait ends
 // The mocks are ChartsWorkspace.tfPressSwitch.test.jsx's.
 import { render, act, cleanup, screen } from '@testing-library/react'
 import React from 'react'
@@ -20,6 +21,12 @@ import { MemoryRouter } from 'react-router-dom'
 const hosts = vi.hoisted(() => ({ ws: {}, count: {}, props: {}, first: {} }))
 const namedSaves = vi.hoisted(() => [])
 const knobs = vi.hoisted(() => ({ refreshFails: false, paint: new Set(), docArmed: false, commitFails: false }))
+// the board's Agent host: what the workspace hands it is kept, so a test can call the board's own `persist`
+const agentHost = vi.hoisted(() => ({ args: null }))
+vi.mock('../../agent/host', async (importOriginal) => {
+  const orig = await importOriginal()
+  return { ...orig, buildWorkspaceHost: (a) => { agentHost.args = a; return orig.buildWorkspaceHost(a) } }
+})
 // (S14) the one-document board write, armed and failing on demand
 vi.mock('../../lib/workspaceDoc', async (importOriginal) => {
   const orig = await importOriginal()
@@ -282,6 +289,20 @@ describe('a board commit that dropped a pending ticker save', () => {
     knobs.commitFails = false
     await wait(1200)
     expect(groupSaves(), 'the tickers from before the restore were written to the account').not.toContain('ZZZ')
+  })
+  test('G4 (review of #3741) the board\u2019s own save writes a pending pick once, not again when its wait ends', async () => {
+    await mount()
+    expect(typeof agentHost.args?.widgetOps?.persist, 'SCENE: the workspace handed its persist to the Agent host').toBe('function')
+    setPref.mockClear()
+    let receipt = null
+    await act(async () => {
+      hosts.ws['chart-1'].setGroupSym('A', 'ZZZ')          // pending, inside the save's wait
+      receipt = await agentHost.args.widgetOps.persist({ settle: [] })
+    })
+    expect(receipt?.ok, 'SCENE: the save went through').toBe(true)
+    expect(groupSaves(), 'the save wrote the tickers as they are now').toEqual(['ZZZ'])
+    await wait(1500)                                        // past the pick's own wait
+    expect(groupSaves(), 'the pick the save already wrote was written a second time').toEqual(['ZZZ'])
   })
   test('G2 CONTROL: the same commit going through writes no older ticker after the new board', async () => {
     await mount()
