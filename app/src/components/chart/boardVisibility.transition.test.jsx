@@ -13,7 +13,7 @@ import { renderHook, act } from '@testing-library/react'
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
-import { BoardVisibilityContext, createBoardVisibility, forwardWhileCurrent, flushCurrentNow, hasPendingCurrent } from './boardVisibility'
+import { BoardVisibilityContext, createBoardVisibility, forwardWhileCurrent, flushCurrentNow, hasPendingCurrent, hiddenFeedStats } from './boardVisibility'
 import { useBarSnapshot } from '../../data/barStore/useBarSnapshot'
 import { createBarStore } from '../../data/barStore/index'
 import { keyOf } from '../../data/barStore/types'
@@ -101,10 +101,6 @@ describe('a hidden current layer re-renders in idle time as a transition', () =>
     for (const via of ['show', 'flush', 'settle']) {
       const prevAct = globalThis.IS_REACT_ACT_ENVIRONMENT
       globalThis.IS_REACT_ACT_ENVIRONMENT = false
-      const ric = globalThis.requestIdleCallback
-      const idle = []
-      globalThis.requestIdleCallback = (fn) => { idle.push(fn); return idle.length }
-      globalThis.cancelIdleCallback = () => {}
       const el = document.createElement('div')
       document.body.appendChild(el)
       const root = createRoot(el)
@@ -118,13 +114,23 @@ describe('a hidden current layer re-renders in idle time as a transition', () =>
         s.applyLive(K, LIVE(1762786800, 1))
         await new Promise((r) => setTimeout(r, 0))
         vis.set('hidden')
-        s.applyLive(K, LIVE(1762787100, 2))
-        s.applyLive(K, LIVE(1762787400, 3))
-        expect(idle.length, `${via}: NON-VACUITY: an idle re-render was scheduled`).toBeGreaterThan(0)
+        // the hidden task is held here and run by hand below, so nothing of React's runs between it and the flip
+        const realSetTimeout = globalThis.setTimeout
+        const held = []
+        globalThis.setTimeout = (fn) => { held.push(fn); return 0 }
+        try {
+          s.applyLive(K, LIVE(1762787100, 2))
+          s.applyLive(K, LIVE(1762787400, 3))
+        } finally { globalThis.setTimeout = realSetTimeout }
+        const before = hiddenFeedStats()
+        expect(hasPendingCurrent(vis), `${via}: NON-VACUITY: a hidden re-render was scheduled`).toBe(true)
         const want = s.getBaseSnapshot(K)
         expect(seen.snap, `${via}: NON-VACUITY: the layer shows an older frame`).not.toBe(want)
-        // the idle task runs: its transition is SCHEDULED, not rendered (no macrotask is let run below)
-        for (const fn of idle.splice(0)) fn({ timeRemaining: () => 50, didTimeout: false })
+        // the hidden task runs (2026-12-02: an input-quiet task, never an idle callback): its transition is SCHEDULED,
+        // not rendered (React's own task has not run yet)
+        for (const fn of held.splice(0)) fn()
+        expect(hiddenFeedStats().ran, `${via}: NON-VACUITY: the hidden task ran`).toBe(before.ran + 1)
+        expect(seen.snap, `${via}: NON-VACUITY: the transition has not committed`).not.toBe(want)
         expect(hasPendingCurrent(vis), `${via}: the scheduled transition is not pending`).toBe(true)
         if (via === 'show') vis.set('visible')
         else if (via === 'flush') flushSync(() => { flushCurrentNow(vis) })
@@ -138,7 +144,6 @@ describe('a hidden current layer re-renders in idle time as a transition', () =>
       } finally {
         root.unmount()
         el.remove()
-        globalThis.requestIdleCallback = ric
         globalThis.IS_REACT_ACT_ENVIRONMENT = prevAct
       }
     }
