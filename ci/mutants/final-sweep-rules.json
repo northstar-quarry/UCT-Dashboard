@@ -15,7 +15,7 @@
       "id": "FR-2",
       "mutant": "the standard stop built in place of the member's is no longer named as that",
       "file": "api/services/definition_conversation.py",
-      "from": "            if variant and _resets_on_self(body):\n                raise _Refused(\"envelope:stop-variant-dropped\", _variant_stop_repair(where))\n",
+      "from": "            if variant and _resets_on_self(body):\n                raise _Refused(\"envelope:stop-variant-dropped\", _variant_stop_repair(where, event))\n",
       "to": "",
       "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_the_standard_stop_built_in_place",
       "expectRed": "test_THE_FINDING_the_standard_stop_built_in_place"
@@ -24,7 +24,7 @@
       "id": "FR-3",
       "mutant": "the variant repair is dropped for the standard one",
       "file": "api/services/definition_conversation.py",
-      "from": "_variant_stop_repair(where) if variant else _standard_stop_repair(where))",
+      "from": "_variant_stop_repair(where, event) if variant else _standard_stop_repair(where))",
       "to": "_standard_stop_repair(where))",
       "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_ratchet_that_neither_restarts",
       "expectRed": "test_THE_FINDING_a_ratchet_that_neither_restarts"
@@ -60,7 +60,7 @@
       "id": "FR-7",
       "mutant": "the house-rule gate is never called at the door",
       "file": "api/services/definition_conversation.py",
-      "from": "    check_house_rules(envelope, message)\n",
+      "from": "    check_house_rules(envelope, message, chart)\n",
       "to": "",
       "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_AT_THE_DOOR_T237",
       "expectRed": "test_AT_THE_DOOR_T237"
@@ -69,8 +69,8 @@
       "id": "FR-8",
       "mutant": "a member's own number for the term is overruled",
       "file": "api/services/definition_conversation.py",
-      "from": "        if house_terms.own_number(t, message):\n            continue\n        dropped",
-      "to": "        dropped",
+      "from": "        if house_terms.own_number(t, message):\n            continue\n        trees",
+      "to": "        trees",
       "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_CONTROL_a_member_who_gives_their_own_number",
       "expectRed": "test_CONTROL_a_member_who_gives_their_own_number"
     },

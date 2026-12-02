@@ -1,0 +1,204 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Review of 2026-12-02 on #3701: the final-sweep gates over-refused. The member's own stop names an event (H1); a published rule holds only the indicator that builds it (H2), only its own constants (H3), on the chart's timeframe, a month or more of rising, a 250 to 252-bar year (M1); a follow-up offer is no disowning (M2); a count of days a monthly figure held is no count of releases (M3); an offer is conditional (L1); one line under two plain names passes (L2); the empty-reply mend says only what is drawn (L3). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "RV-1",
+      "mutant": "a price close through the stop is read as the member's event",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not _STOP_SELF_CROSS.search(message[m.start(\"event\"):m.end(\"event\") + 30]):",
+      "to": "        if True:",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_H1_the_standard_stop_in_the_members_words",
+      "expectRed": "test_H1_the_standard_stop_in_the_members_words"
+    },
+    {
+      "id": "RV-2",
+      "mutant": "any word is an event",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"(?:break\\s*-?\\s*outs?|breaks?\\s+(?:out|above|below)|breaking\\s+out|cross(?:es|ing)?(?:\\s*(?:over|under|above|below))?|\"\n",
+      "to": "    r\"(?:\\w+|break\\s*-?\\s*outs?|breaks?\\s+(?:out|above|below)|breaking\\s+out|cross(?:es|ing)?(?:\\s*(?:over|under|above|below))?|\"\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_H1_the_standard_stop_in_the_members_words",
+      "expectRed": "test_H1_the_standard_stop_in_the_members_words"
+    },
+    {
+      "id": "RV-3",
+      "mutant": "the repair makes up a breakout for any event",
+      "file": "api/services/definition_conversation.py",
+      "from": "if _EVENT_BREAKOUT.search(event) else \", written from the member's own words\")",
+      "to": "if True else \"\")",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_H1_the_repair_uses_the_members_event",
+      "expectRed": "test_H1_the_repair_uses_the_members_event"
+    },
+    {
+      "id": "RV-4",
+      "mutant": "a change to the member's own template is held to its numbers",
+      "file": "api/services/definition_conversation.py",
+      "from": "        trees = _term_trees(envelope, hit, message)\n",
+      "to": "        trees = [tree for _where, tree in _trees_of(envelope)]\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_H2_a_change_to_the_members_own_template",
+      "expectRed": "test_H2_a_change_to_the_members_own_template"
+    },
+    {
+      "id": "RV-5",
+      "mutant": "a new indicator on 'my' template is never held, even one named for the term",
+      "file": "api/services/definition_conversation.py",
+      "from": "    chosen = named or ([] if own else creates)",
+      "to": "    chosen = [] if own else creates",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_H2_CONTROL_a_new_template_named",
+      "expectRed": "test_H2_CONTROL_a_new_template_named"
+    },
+    {
+      "id": "RV-6",
+      "mutant": "another new indicator of a change that says 'my template' is held",
+      "file": "api/services/definition_conversation.py",
+      "from": "    chosen = named or ([] if own else creates)",
+      "to": "    chosen = named or creates",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_H2_a_change_to_the_members_own_template",
+      "expectRed": "test_H2_a_change_to_the_members_own_template"
+    },
+    {
+      "id": "RV-7",
+      "mutant": "the Ants' 12 up closes are not held",
+      "file": "api/services/trader_terms.py",
+      "from": "                (float(k[\"up_closes\"]), lit, lambda v: v == k[\"up_closes\"]),\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_H3_CONTROL_the_ants_without",
+      "expectRed": "test_H3_CONTROL_the_ants_without"
+    },
+    {
+      "id": "RV-8",
+      "mutant": "a literal the rule does not name (an up close's 1) is held",
+      "file": "api/services/trader_terms.py",
+      "from": "        return [(float(k[\"window\"]), both, lambda v: v == k[\"window\"]),",
+      "to": "        return [(1.0, lit, lambda v: v == 1), (float(k[\"window\"]), both, lambda v: v == k[\"window\"]),",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_H3_an_up_close_written_as_a_condition",
+      "expectRed": "test_H3_an_up_close_written_as_a_condition"
+    },
+    {
+      "id": "RV-9",
+      "mutant": "the weekly template is held to the daily lengths",
+      "file": "api/services/trader_terms.py",
+      "from": "    \"W\": {\"fast\": 10, \"mid\": 30, \"slow\": 40, \"rising\": (4, None), \"year\": (52, 52)},",
+      "to": "    \"W\": {\"fast\": 50, \"mid\": 150, \"slow\": 200, \"rising\": (21, None), \"year\": (250, 252)},",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_M1_the_template_on_a_weekly_chart",
+      "expectRed": "test_M1_the_template_on_a_weekly_chart"
+    },
+    {
+      "id": "RV-10",
+      "mutant": "the chart's timeframe is not read",
+      "file": "api/services/definition_conversation.py",
+      "from": "    tf = _chart_tf(chart)\n    for hit",
+      "to": "    tf = \"D\"\n    for hit",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_M1_the_template_on_a_weekly_chart",
+      "expectRed": "test_M1_the_template_on_a_weekly_chart"
+    },
+    {
+      "id": "RV-11",
+      "mutant": "only exactly a month of rising is the rule",
+      "file": "api/services/trader_terms.py",
+      "from": "(float(lo), off, lambda v: v >= lo and (hi is None or v <= hi)),",
+      "to": "(float(lo), off, lambda v: v == lo),",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_M1_the_200_day_rising",
+      "expectRed": "test_M1_the_200_day_rising"
+    },
+    {
+      "id": "RV-12",
+      "mutant": "only 252 bars is a year",
+      "file": "api/services/trader_terms.py",
+      "from": "(float(yhi), lit, lambda v: ylo <= v <= yhi),",
+      "to": "(float(yhi), lit, lambda v: v == yhi),",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_M1_a_250_bar_year",
+      "expectRed": "test_M1_a_250_bar_year"
+    },
+    {
+      "id": "RV-13",
+      "mutant": "the Ants are held on a weekly chart",
+      "file": "api/services/trader_terms.py",
+      "from": "    if term_id == \"ants\" and tf == \"D\":",
+      "to": "    if term_id == \"ants\":",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_M1_a_chart_the_rule_is_not_written_for",
+      "expectRed": "test_M1_a_chart_the_rule_is_not_written_for"
+    },
+    {
+      "id": "RV-14",
+      "mutant": "a follow-up offer reads as a reply disowning the build",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"\\b(?:instead|rather\\s+than)\\b[^?]*\\?\", re.I)",
+      "to": "    r\"\\b(?:just|only|instead|rather)\\b[^?]*\\?\", re.I)",
+      "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_CONTROL_an_offer_of_an_addition",
+      "expectRed": "test_CONTROL_an_offer_of_an_addition"
+    },
+    {
+      "id": "RV-15",
+      "mutant": "a count of days a monthly figure held passes",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if _is_a_bar_count(source) and (all(cadences[t][0] is None for t in reads) or _counts_changes(source)):",
+      "to": "            if _is_a_bar_count(source):",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_M3_a_count_of_days",
+      "expectRed": "test_M3_a_count_of_days"
+    },
+    {
+      "id": "RV-16",
+      "mutant": "a count of the releases themselves is refused",
+      "file": "api/services/definition_conversation.py",
+      "from": " or _counts_changes(source)):",
+      "to": " or False):",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_M3_CONTROL",
+      "expectRed": "test_M3_CONTROL"
+    },
+    {
+      "id": "RV-17",
+      "mutant": "any 'I will' sentence is an offer",
+      "file": "api/services/definition_conversation.py",
+      "from": "r\"\\bI\\s+could\\b|\\bI'd\\b|\\bshould",
+      "to": "r\"\\bI\\s+(?:can|could|will)\\b|\\bI'(?:ll|d)\\b|\\bshould",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_L1_a_plain_statement",
+      "expectRed": "test_L1_a_plain_statement"
+    },
+    {
+      "id": "RV-18",
+      "mutant": "the claim said before an offer is dropped with it",
+      "file": "api/services/definition_conversation.py",
+      "from": "        clause = clause[:offer.start()] if offer else clause",
+      "to": "        clause = \"\" if offer else clause",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_L1_a_plain_statement",
+      "expectRed": "test_L1_a_plain_statement"
+    },
+    {
+      "id": "RV-19",
+      "mutant": "one line under two plain names is refused",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if len(names) > 1 and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))):",
+      "to": "            if len(names) > 1:",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_L2_one_line_under_two_plain_names",
+      "expectRed": "test_L2_one_line_under_two_plain_names"
+    },
+    {
+      "id": "RV-20",
+      "mutant": "two names claiming different anchors on one line pass",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if len(names) > 1 and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))):",
+      "to": "            if len(names) > 1 and len(before) >= 3:",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_L2_CONTROL",
+      "expectRed": "test_L2_CONTROL"
+    },
+    {
+      "id": "RV-21",
+      "mutant": "the empty-reply mend says a hidden output is drawn",
+      "file": "api/services/definition_conversation.py",
+      "from": "if isinstance(r, Mapping) and not r.get(\"hidden\"))",
+      "to": "if isinstance(r, Mapping))",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_L3_the_empty_reply",
+      "expectRed": "test_L3_the_empty_reply"
+    },
+    {
+      "id": "RV-22",
+      "mutant": "a marker on a new indicator is said to be a change",
+      "file": "api/services/definition_conversation.py",
+      "from": "                if str(o.get(\"output\")) not in created:\n                    changed += 1",
+      "to": "                if True:\n                    changed += 1",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_L3_the_empty_reply",
+      "expectRed": "test_L3_the_empty_reply"
+    }
+  ]
+}

@@ -190,8 +190,9 @@ def _request_text(message: str, chart: Any) -> str:
     # house definitions, the same ones the formula lane is given
     definitions = dconv.script_definitions(message, chart)
     if definitions:
+        # (review of 2026-12-02, M7) the member's own rules win: a stop they asked to start on their event is theirs
         data += (" UCT's definitions of the words in this request (build exactly these, with the member's own numbers "
-                 "where they give them; never a variant from memory): " + " ".join(f"({i + 1}) {d.rstrip('.')}."
+                 "and rules where they give them; never a variant from memory): " + " ".join(f"({i + 1}) {d.rstrip('.')}."
                                                                         for i, d in enumerate(definitions)))
     # ⭐⭐ (2026-12-01) and the member's own journal series, read with bar.data on THEIR OWN chart (derived from their
     # catalog and its limits: `definition_conversation.own_data_turn_notes`)

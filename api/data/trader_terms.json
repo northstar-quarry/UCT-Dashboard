@@ -163,7 +163,7 @@
       "id": "ants",
       "phrases": ["ants", "marketsmith ants", "ibd ants"],
       "source": {"kind": "published", "by": "MarketSmith (Investor's Business Daily)", "work": "the Ants shown on MarketSmith charts"},
-      "definition": "12 or more up closes (a close above the close before) in the last 15 bars, the close 20% or more above the close 15 bars earlier, and the average volume of those 15 bars above the average of the 15 before them (volume rising)"
+      "definition": "12 or more up closes (a close above the close before) in the last 15 bars, the close 20% or more above the close 15 bars earlier, and volume rising, which MarketSmith does not define further and UCT reads as the average volume of those 15 bars above the average of the 15 before them"
     }
   ]
 }
