@@ -266,9 +266,10 @@ def test_N4_a_count_of_days_a_monthly_figure_held_is_repaired_as_a_count_of_rele
     unrate = sym("EV-FUR-D0")
     tree = op(">=", call("sum", op(">", unrate, N(4)), N(6)), N(3))
     got = refused_by(dc.check_release_averages, patch(create([{"key": "s", "tree": tree}])), DAILY)
-    r = 'sym("EV-FUR-D0", close)'
     assert got is not None and "sum(..., 6) counts the BARS a condition on EV-FUR-D0 held" in got.detail
-    assert f"(valuewhenOccurrence({r} != {r}[1], {r}, 0) > 4 ? 1 : 0) + " in got.detail
+    # a monthly release is counted in the E/V form (#3703): once from the bar it is out, a repeated month once
+    assert "(valuewhenOccurrence(E, V, 0) > 4 ? 1 : 0) + (valuewhenOccurrence(E, V, 1) > 4 ? 1 : 0) + " in got.detail
+    assert "Q = monthfirst && barssince(" in got.detail and "E = C || Q || (Q[1] && C[1])" in got.detail
     assert "(k = 0 to 5)" in got.detail and "average" not in got.detail.lower()
 
 

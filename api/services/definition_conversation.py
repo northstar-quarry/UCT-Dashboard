@@ -72,7 +72,8 @@ from api.services import named_indicators
 from api.services import trader_terms
 from api.services import house_terms
 from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-02 capability sweep, themes C-E)
-from api.services.ast_budget import LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget
+from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
+                                     lookback_class)
 from api.services.ast_table import superlinear_windows
 from api.services.ast_interpret import TableRefusal
 from api.services.catalyst import cost_guard
@@ -626,6 +627,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:stop-variant-dropped": (
         "the assistant built the standard trailing stop in place of the one you described, which starts or restarts "
         "on your event, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-02 final sweep, T218) `check_unit_scales`: economic reads in different units
+    "envelope:unit-scale": (
+        "the assistant added or subtracted economic figures kept in different units (millions and single dollars), "
+        "so nothing was offered to apply"),
     # ⭐⭐ (2026-12-02 final sweep, T237 / T088) `check_house_rules`: a published rule UCT builds as written
     "envelope:house-rule-dropped": (
         "the assistant changed a number of the published rule you named, which UCT builds as written, so nothing was "
@@ -2946,6 +2951,86 @@ def _release_cadences() -> Dict[str, Tuple[Optional[str], str]]:
     return out
 
 
+#: ⭐⭐ (2026-12-02 final sweep, T199; review of 2026-12-02, M6) The first bar of a calendar month and of a calendar
+#: week, the formula vocabulary's own clock leaves (`closedTable.json` `clock`: Pine's timeframe.change), so a week
+#: whose only session is a Monday, or a week with no session at all, is still one week.
+RELEASE_PERIOD_STARTS = {"M": "monthfirst", "W": "weekfirst"}
+#: The bars a `barssince` looks back to span one whole period: about twice a period's bars on the chart (a month is
+#: at most 23 sessions, a week 5; an intraday bar of m minutes is one of up to 960 / m in a session, extended hours
+#: included).
+_RELEASE_PERIOD_REACH = {"M": 60, "W": 15}
+#: The chart minutes a release count is offered on when the member's chart is too fast (`_release_chart_floor`).
+_RELEASE_CHART_MINUTES = (1, 2, 3, 5, 10, 15, 30, 45, 60, 120, 180, 240)
+
+
+def _release_bars(code: str, tf: str) -> int:
+    """The bars of two periods on this chart (the reach a release count needs), uncapped."""
+    if tf == "W":
+        return 15 if code == "M" else 4
+    if tf.isdigit() and int(tf) > 0:
+        return 2 * (23 if code == "M" else 5) * -(-960 // int(tf))
+    return _RELEASE_PERIOD_REACH[code]
+
+
+def _release_reach(code: str, tf: str, cap: int = LOOKBACK_CAP[LOOKBACK_REACH]) -> Optional[int]:
+    """⭐⭐ (re-review of 2026-12-02, release limits) The reach a release count needs on this chart, or None when it is
+    past `cap` (the tree's own lookback cap, `ast_budget.LOOKBACK_CAP`). It was clamped to 960, which on a 15-minute
+    chart with extended hours (2,944 bars for two months) silently cut a month short; now it is computed from the
+    chart's minutes and, past the cap, refused with the slowest chart that serves it (`_release_chart_floor`)."""
+    need = _release_bars(code, tf)
+    return need if need <= cap else None
+
+
+def _release_chart_floor(code: str, cap: int) -> int:
+    """The fastest chart minutes whose two periods of bars are within `cap`."""
+    return next((m for m in _RELEASE_CHART_MINUTES if _release_bars(code, str(m)) <= cap), _RELEASE_CHART_MINUTES[-1])
+#: The same for the JavaScript lane, in its own words (`script_lane_contract.md`: `bar.session`): a period's KEY.
+_SCRIPT_PERIOD_KEYS = {"M": "the year and month of bar.session.day",
+                       "W": "the date of the Monday on or before bar.session.day"}
+
+
+def release_event(read: str, code: str, tf: str = "D", cap: int = LOOKBACK_CAP[LOOKBACK_REACH]) -> Dict[str, str]:
+    """⭐⭐ (review of 2026-12-02, M5) The bars a monthly (weekly) release is counted on, and the value counted, in the
+    formula vocabulary. C: the bar the value CHANGES (taken as soon as it is out, never at its period's end). Q: the
+    first bar of a period that follows one with no change (that period's release repeated the figure before, counted
+    once, with the value it held). When both fall on one bar (the period before repeated its figure and the next
+    release is out on the first bar of the new one) that bar counts the repeat and the bar after counts the new
+    release, so neither is lost: E = C || Q || (Q[1] && C[1]), V = Q && C ? r[1] : r."""
+    r, p, n = f'sym("{read}", close)', RELEASE_PERIOD_STARTS[code], _release_reach(code, tf, cap) or cap
+    c = f"{r} != {r}[1]"
+    q = f"{p} && barssince({c}, {n})[1] > barssince({p}, {n})[1]"
+    return {"C": c, "Q": q, "E": "C || Q || (Q[1] && C[1])", "V": f"Q && C ? {r}[1] : {r}"}
+
+
+def script_release_rule(tickers: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-02 final sweep, T199) What the JavaScript lane is told about the release series among the reads it is
+    handed: ONE release per month (week), counted even when it repeats the figure before. The Sahm rule's script pushed
+    the unemployment rate only when it CHANGED, so a month whose rate was unchanged (common) was skipped. None when the
+    reads hold no monthly or weekly release."""
+    cadences = _release_cadences()
+    by: Dict[str, List[str]] = {}
+    for t in tickers or ():
+        code, word = cadences.get(t, (None, ""))
+        if code in _SCRIPT_PERIOD_KEYS:
+            by.setdefault(code, []).append(t)
+    if not by:
+        return None
+    # one sentence for every cadence, naming the reads by the words their meanings already carry ("each month's"):
+    # it rides on every script turn whose chart serves a release series, so it never lists them
+    which = " and ".join(f"each {'month' if code == 'M' else 'week'}'s" for code in by)
+    keys = "; ".join(f"a {'month' if code == 'M' else 'week'}'s key is {_SCRIPT_PERIOD_KEYS[code]}" for code in by)
+    # ⭐⭐ (review of 2026-12-02, M5 / M6) counted once, the newest as soon as it is out, a week by its key
+    return (f"RELEASES (a read whose meaning says {which} figure): it is released about once a period and held on "
+            "every bar between. Count each release ONCE: on the bar its value changes (the newest counts on the bar "
+            "it is out, never at its period's end), and, when a whole period passed with no change, once for that "
+            "period with the value it held (its release repeated the figure before), counted BEFORE a release out on "
+            f"the same bar; {keys}, compared with the bar "
+            "before's (never bar.session.weekday alone: a week may have one session or none). Never count a release "
+            "only where the value changes, and never count one period twice. The last N releases are the last N "
+            "values so counted. A period in which no release came out at all cannot be told from one that repeated "
+            "the figure before, and is counted as a repeat: say so in the reply.")
+
+
 def _is_a_bar_count(source: Any) -> bool:
     """⭐⭐ (2026-12-02 final sweep, T149) Is a window's source a CONDITION (or `cond ? 1 : 0`)? sum(close > gap high
     && ..., 3) counts the bars of the window the condition held; the release is read inside the condition, never
@@ -2972,7 +3057,7 @@ def _counts_changes(source: Any) -> bool:
     return False
 
 
-def _release_count_text(source: Any, read: str, kth: List[str]) -> str:
+def _release_count_text(source: Any, read: str, kth: List[str], how: str) -> str:
     """⭐⭐ (re-review of 2026-12-02, N4) The count of the last len(kth) releases a condition holds on, written out: each
     release R_k (k = 0 for the latest) put in the condition in place of the read, counted as 1 or 0. A condition of the
     read against a number is written in full; another names the condition in words."""
@@ -2994,12 +3079,10 @@ def _release_count_text(source: Any, read: str, kth: List[str]) -> str:
     shown = kth[:3]
     if simple:
         terms = " + ".join(simple(k) for k in shown)
-        return (f"the k-th latest release is valuewhenOccurrence({r} != {r}[1], {r}, k) (k = 0 for the latest), so "
-                f"the number of the last {len(kth)} releases it holds on is {terms}"
+        return (f"{how}, so the number of the last {len(kth)} releases it holds on is {terms}"
                 f"{' + ...' if len(kth) > 3 else ''} (k = 0 to {len(kth) - 1})")
-    return (f"the k-th latest release is R_k = valuewhenOccurrence({r} != {r}[1], {r}, k) (k = 0 for the latest); "
-            f"write the condition once for each of the last {len(kth)} releases with {r} replaced by R_k, as "
-            f"(condition ? 1 : 0), and add them (k = 0 to {len(kth) - 1})")
+    return (f"{how}; call the k-th R_k and write the condition once for each of the last {len(kth)} releases with "
+            f"{r} replaced by R_k, as (condition ? 1 : 0), and add them (k = 0 to {len(kth) - 1})")
 
 
 def check_release_averages(envelope: Mapping[str, Any], chart: Any) -> None:
@@ -3031,25 +3114,60 @@ def check_release_averages(envelope: Mapping[str, Any], chart: Any) -> None:
             n = args[1].get("value") if len(args) > 1 and isinstance(args[1], Mapping) else None
             n = int(n) if isinstance(n, (int, float)) and not isinstance(n, bool) and n >= 1 else 4
             r = f'sym("{reads[0]}", close)'
-            terms = " + ".join(f"valuewhenOccurrence({r} != {r}[1], {r}, {k})" for k in range(min(n, 3)))
-            detail = (
-                f"{where}: {node['name']}(..., {n}) averages {reads[0]} over {n} of this chart's BARS, and that figure "
-                f"is released once a {word} and held on every bar between, so the {n} bars are one release counted "
-                f"{n} times. Average RELEASES: the k-th latest release is valuewhenOccurrence({r} != {r}[1], {r}, k) "
-                f"(k = 0 for the latest), so the average of the last {n} is ({terms}{' + ...' if n > 3 else ''}) / {n}"
-                + (f", or put the indicator on a chart whose one bar is one {word} ({code})" if code else "")
-                + ". Say in `assumptions` that it averages releases, and that a release equal to the one before is "
-                  "not seen as a new one.")
-            if _is_a_bar_count(source):
+            period = RELEASE_PERIOD_STARTS.get(code)
+            counts = _is_a_bar_count(source)
+            # ⭐⭐ (re-review of 2026-12-02, release limits) a month (a week) of this chart's bars must be in a formula's
+            # reach to count its releases; on a fast intraday chart it is not, and that is said, never cut short
+            cap = LOOKBACK_CAP[lookback_class(tree)]
+            far = bool(period) and _release_reach(code, tf, cap) is None
+            # ⭐⭐ (2026-12-02 final sweep, T199; review M5) a month's (a week's) release is counted ONCE: on the bar its
+            # value changes, as soon as it is out, or, when a whole month (week) passed with no change, once for that
+            # period (its release repeated the figure before)
+            parts = release_event(reads[0], code, tf, cap) if period else None
+            kth = "valuewhenOccurrence(E, V, k)" if period else f"valuewhenOccurrence({r} != {r}[1], {r}, k)"
+            # ⭐⭐ (re-review of 2026-12-02, release limits) the reads carry no reference period, so a month (week) in
+            # which nothing came out reads exactly like one whose release repeated the figure: it is counted as a
+            # repeat. A stated limit, never hidden
+            limit = (f"; a {word} in which no release came out at all cannot be told from one whose release repeated "
+                     "the figure before, and is counted as a repeat" if period else "")
+            how = (f"with C = {parts['C']} (the bar a release is out), Q = {parts['Q']} (the first bar after a {word} "
+                   f"that passed with no change, whose release repeated the figure before), E = {parts['E']} and "
+                   f"V = {parts['V']} (written out in full where each appears; a repeat and a new release on one bar "
+                   f"are counted on that bar and the next), the k-th latest release is {kth} (k = 0 for the newest, "
+                   f"taken on the bar it is out){limit}"
+                   if parts else f"the k-th latest release is {kth} (k = 0 for the latest)")
+            said_limit = (f", and that a {word} with no release at all is counted as a repeat of the one before"
+                          if period else "")
+            if far:
+                detail = (
+                    f"{where}: {node['name']}(..., {n}) reads {reads[0]}, released once a {word}; counting its "
+                    f"releases needs two {word}s of this chart's bars in reach (about "
+                    f"{_release_bars(code, tf)} bars of {tf} minutes, extended hours included), past the {cap} bars a "
+                    f"formula can look back. Put the indicator on a chart of {_release_chart_floor(code, cap)} "
+                    "minutes or slower, or a daily chart, and say so in `reply`.")
+            elif counts:
                 # ⭐⭐ (re-review of 2026-12-02, N4) a COUNT of the bars a condition on a release held is repaired as
-                # a count of the RELEASES it held on, never as an average
-                kth = [f"valuewhenOccurrence({r} != {r}[1], {r}, {k})" for k in range(n)]
+                # a count of the RELEASES it held on (each of the last n, 1 or 0), never as an average
+                kths = [kth[:-2] + f"{k})" for k in range(n)]
                 detail = (
                     f"{where}: {node['name']}(..., {n}) counts the BARS a condition on {reads[0]} held, and that "
                     f"figure is released once a {word} and held on every bar between, so it counts {n} days of one "
-                    f"or two releases, not {n} releases. Count RELEASES: {_release_count_text(source, reads[0], kth)}"
+                    f"or two releases, not {n} releases. Count RELEASES: "
+                    f"{_release_count_text(source, reads[0], kths, how)}"
                     + (f", or put the indicator on a chart whose one bar is one {word} ({code})" if code else "")
-                    + ". Say in `assumptions` that it counts releases.")
+                    + f". Say in `assumptions` that it counts releases{said_limit}.")
+            else:
+                terms = " + ".join(kth[:-2] + f"{k})" for k in range(min(n, 3)))
+                said = (f"it averages releases, the newest from the bar it is out, and a {word} whose release "
+                        f"repeated the figure before counted once{said_limit}" if period else
+                        "it averages releases, and that a release equal to the one before is not seen as a new one")
+                detail = (
+                    f"{where}: {node['name']}(..., {n}) averages {reads[0]} over {n} of this chart's BARS, and that "
+                    f"figure is released once a {word} and held on every bar between, so the {n} bars are one "
+                    f"release counted {n} times. Average RELEASES: {how}; the average of the last {n} is ({terms}"
+                    f"{' + ...' if n > 3 else ''}) / {n}"
+                    + (f", or put the indicator on a chart whose one bar is one {word} ({code})" if code else "")
+                    + f". Say in `assumptions` that {said}.")
             raise _Refused("envelope:release-average", detail)
 
 
@@ -3509,6 +3627,122 @@ def check_flat_around_level(envelope: Mapping[str, Any]) -> None:
                         "100 * x / x[n]: multiply by 100, never divide.")
 
 
+#: A count word in an economic series' unit ("Millions USD", "Thousands of jobs"): the base unit is what is left.
+_UNIT_COUNT_WORD = re.compile(r"^(?:millions?|thousands?|billions?|trillions?)\s+(?:of\s+)?", re.I)
+
+
+def econ_unit(ticker: Any) -> Optional[Tuple[str, float, str]]:
+    """``(base unit, scale, unit as the registry writes it)`` of an economic read (``ECON:USFEDBAL`` is ("usd", 1e6,
+    "Millions USD")), read from the economic series registry (``units.raw`` and ``units.scale``, never restated here);
+    None for any other read. A formula reads each series in its own raw unit (``econ/formula_bars.py``)."""
+    if not isinstance(ticker, str) or not ticker.startswith("ECON:"):
+        return None
+    from api.services.econ import registry
+    try:
+        units = (registry.get(ticker) or {}).get("units") or {}
+    except Exception:                              # noqa: BLE001 -- an unreadable registry holds nothing back
+        return None
+    raw, scale = units.get("raw"), units.get("scale")
+    if not isinstance(raw, str) or isinstance(scale, bool) or not isinstance(scale, (int, float)) or scale <= 0:
+        return None
+    return _UNIT_COUNT_WORD.sub("", raw.strip()).split(",")[0].strip().lower(), float(scale), raw.strip()
+
+
+_UNIT_FACTORS = (1e3, 1e6, 1e9, 1e12)
+
+
+def _is_unit_factor(value: float) -> bool:
+    return any(math.isclose(abs(value), f, rel_tol=1e-9) or math.isclose(abs(value), 1 / f, rel_tol=1e-9)
+               for f in _UNIT_FACTORS)
+
+
+def _unit_of(node: Any, clashes: List[Tuple[str, Tuple, Tuple]]) -> Optional[Tuple[str, float, str, str]]:
+    """The unit a tree's value is in, where its shape says (an economic read, scaled by a number, or a sum or a
+    difference of such), as ``(base, scale, the read it came from, the term as written)``; a sum or difference of two
+    in one base unit at different scales is recorded in ``clashes`` with both sides' units AFTER any conversion the
+    tree applied (re-review of 2026-12-02, N9: ``USM2 - USM1 * 1000`` is billions against millions, not billions
+    against billions)."""
+    if not isinstance(node, Mapping):
+        return None
+    kind, args = node.get("type"), node.get("args") or []
+    if kind == "sym":
+        unit = econ_unit(node.get("value"))
+        return (unit[0], unit[1], str(node.get("value")), str(node.get("value"))) if unit else None
+    if kind != "op" or len(args) != 2:
+        return None
+    name = node.get("name")
+    num = [a.get("value") if isinstance(a, Mapping) and a.get("type") == "num" and isinstance(a.get("value"), (int, float))
+           and not isinstance(a.get("value"), bool) and a.get("value") != 0 else None for a in args]
+    # ⭐⭐ (review of 2026-12-02, M4) a number is a UNIT CONVERSION only when it is a thousand, a million, a billion or
+    # a trillion (the scales the registry keeps); any other coefficient (1.1 x retail ex autos, 2 x M1) is the member's
+    # own maths, and the unit stays the read's
+    if name in ("*", "/") and num[1] is not None:
+        inner = _unit_of(args[0], clashes)
+        if inner and _is_unit_factor(num[1]):
+            k = named_indicators.number_text(num[1])
+            return (inner[0], inner[1] / num[1] if name == "*" else inner[1] * num[1], inner[2],
+                    f"{inner[3]} {name} {k}")
+        return inner
+    if name == "*" and num[0] is not None:
+        inner = _unit_of(args[1], clashes)
+        if inner and _is_unit_factor(num[0]):
+            return inner[0], inner[1] / num[0], inner[2], f"{named_indicators.number_text(num[0])} * {inner[3]}"
+        return inner
+    if name in ("+", "-", ">", "<", ">=", "<="):
+        a, b = _unit_of(args[0], clashes), _unit_of(args[1], clashes)
+        if a and b and a[0] == b[0] and not math.isclose(a[1], b[1], rel_tol=1e-9):
+            clashes.append((name, a, b))
+        return (a or b) if name in ("+", "-") else None
+    return None
+
+
+#: The count word of a scale, for a term a formula moved off its read's own unit (`_unit_text`).
+_SCALE_WORDS = {1e-12: "trillionths of", 1e-9: "billionths of", 1e-6: "millionths of", 1e-3: "thousandths of",
+                1.0: "", 1e3: "thousands of", 1e6: "millions of", 1e9: "billions of", 1e12: "trillions of"}
+
+
+def _unit_text(unit: Tuple[str, float, str, str]) -> str:
+    """The unit a term is in: the registry's own words for a bare read; for a term the formula converted, the scale
+    it is in after the conversion, with the read's own unit said beside it."""
+    base, scale, read, term = unit
+    raw = (econ_unit(read) or (None, None, base))[2]
+    if term == read:
+        return raw
+    word = next((w for k, w in _SCALE_WORDS.items() if math.isclose(scale, k, rel_tol=1e-9)), None)
+    said = f"{word} {base.upper()}".strip() if word is not None else f"units of {scale:g} {base.upper()}"
+    return f"{said} ({read} itself is in {raw})"
+
+
+def check_unit_scales(envelope: Mapping[str, Any]) -> None:
+    """⭐⭐ (2026-12-02 final sweep, T218) ECONOMIC READS ARE ADDED IN ONE UNIT. "net liquidity: fed balance sheet minus
+    TGA minus reverse repo" was ECON:USFEDBAL - ECON:USTGA - ECON:USRRP: the first two are in millions of dollars and
+    the reverse repo in dollars, so it subtracted dollars from millions, and the reply called all three millions. Each
+    read's unit is the registry's (`econ_unit`); a sum, a difference or a comparison of two reads in one base unit at
+    different scales is refused, with the factor that puts them in one unit."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    for where, tree in _trees_of(envelope):
+        clashes: List[Tuple[str, str, str]] = []
+        for node in _walk(tree):
+            _unit_of(node, clashes)
+            if clashes:
+                break
+        if not clashes:
+            continue
+        _op, a, b = clashes[0]
+        # (re-review of 2026-12-02, N9) each side's scale is the one AFTER the formula's own conversion, and the
+        # factor is the ratio of those two, never of the registry's
+        big, small = (a, b) if a[1] > b[1] else (b, a)
+        factor = named_indicators.number_text(big[1] / small[1])
+        small_text = f'sym("{small[2]}", close)' if small[3] == small[2] else f"({small[3]})"
+        raise _Refused(
+            "envelope:unit-scale",
+            f"{where}: {big[3]} is in {_unit_text(big)} and {small[3]} in {_unit_text(small)}, so the formula "
+            f"puts {factor} of one unit against one of the other. Put every term in one unit first: "
+            f"{small_text} / {factor} is {small[3]} in {_unit_text(big).split(' (')[0]} (or multiply the others by "
+            f"{factor}), and say in `reply` which unit the line is in.")
+
+
 def _chart_tf(chart: Any) -> str:
     tf = str((chart or {}).get("tf") or "D").strip().upper() if isinstance(chart, Mapping) else "D"
     return {"1D": "D", "1W": "W", "1M": "M", "": "D"}.get(tf, tf)
@@ -3722,8 +3956,8 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
     checks = [(check_same_line_twice,), (check_reply_disowns,), (check_flat_around_level,), (check_never_true,),
               (check_release_averages, chart), (check_first_claims,), (check_prior_reads, message, chart),
               (check_signal_transitions, message), (check_blend_weights,), (check_stop_resets, message, chart),
-              (check_house_rules, message, chart), (check_rolling_base,), (check_event_windows, message),
-              (check_price_over_company_total,)]
+              (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),
+              (check_event_windows, message), (check_price_over_company_total,)]
     out = dict(envelope)
     for _pass in range(3 if final else 1):
         before = out
@@ -6566,6 +6800,52 @@ def by_acronym(terms: Any) -> Dict[str, str]:
                 and named_indicators.acronym_entry(t.get("matched_as")) == t.get("name"):
             found[str(t.get("matched_as"))] = t["name"]
     return found
+
+
+def library_words(terms: Any) -> set:
+    """The words of a request the named library read as one of its indicators, as written and upper-cased."""
+    return {str(t.get("matched_as") or "").strip().upper() for t in terms or []
+            if isinstance(t, Mapping) and t.get("section") == named_indicators.SECTION and t.get("matched_as")}
+
+
+def script_definitions(message: Any, chart: Any) -> List[str]:
+    """⭐⭐ (2026-12-02 final sweep, T045 / T088 / T199) WHAT A SCRIPT LANE IS TOLD A WORD MEANS AT UCT. The JavaScript
+    lane was handed only the member's words: it wrote Dormeier's VPCI with a price ratio for the volume multiplier
+    (UCT's checked entry holds his published one), and MarketSmith's Ants as accumulation days. Each named indicator of
+    the request comes with its checked formula and its published definition, and each trader term with UCT's
+    definition and formula (the same ones the formula lane is given). [] when the request names none. Never raises."""
+    out: List[str] = []
+    try:
+        understood = understand_turn(message, chart)
+        # ⭐⭐ (review of 2026-12-02, M7) a member who asked for their OWN stop (it starts or restarts on their event)
+        # is not told to build UCT's standard stop exactly: that is the build the door refused
+        event = stop_variant_event(message)
+        for e in understood.get("named") or []:
+            if event and (e.get("id") == ATR_STOP_ENTRY or re.search(r"\bstop\b|\bchandelier\b", str(e.get("name")), re.I)):
+                out.append(f"{e['name']}: the member asked for their OWN stop, one that starts or restarts on {event!r}; "
+                           f"build that, never UCT's standard {e['name']} in its place")
+                continue
+            formulas = "; ".join(f"{o.get('label') or o.get('key')} = {o['formula']}"
+                                 for o in e.get("outputs") or [] if isinstance(o, Mapping) and o.get("formula"))
+            settings = ", ".join(f"{p['key']} = {named_indicators.number_text(p['default'])}"
+                                 for p in e.get("params") or [] if isinstance(p, Mapping) and "default" in p)
+            published = ((e.get("evidence") or {}).get("published") or {})
+            said = f"{e['name']} is UCT's checked formula: {formulas}"
+            if settings:
+                said += f" (settings {settings}, the member's own numbers in their place)"
+            if published.get("says"):
+                said += f"; as {published.get('by') or 'its author'} published it: {published['says']}"
+            out.append(said)
+        for hit in trader_terms.found(message):
+            definition = trader_terms.definition_of(hit["term"], message)
+            if not definition:
+                continue
+            tree = trader_terms.firm_tree(hit["term"])
+            out.append(f"“{hit['wrote']}” is read as UCT's definition: {definition}"
+                       + (f" (as a formula: {dc.formula_for(tree)})" if tree is not None else ""))
+    except Exception:                              # noqa: BLE001 -- the turn goes without them
+        logger.exception("[converse] the script lane's definitions could not be read")
+    return out
 
 
 def without_acronyms(message: Any, acronyms: Mapping[str, str]) -> str:
@@ -10345,6 +10625,12 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
         notes["not_understood"] = []
         notes["not_in_vocabulary"] = [{"phrase": n.get("phrase"), "rule": NOT_IN_VOCABULARY_RULE}
                                       for n in discussed]
+    # ⭐⭐ (2026-12-02 final sweep, T045) A WORD THE LIBRARY READS AS AN INDICATOR IS NO TICKER. "VPCI volume price
+    # confirmation indicator 5 20" read "VPCI" as another symbol too: the formula lane's right build of the checked VPCI
+    # was refused for not reading VPCI's bars, and the JavaScript lane wrote a VPCI from recall. The library's spelling
+    # wins over a ticker of the same letters (ruling 2026-11-18, `by_acronym`), for an alias as for an acronym.
+    if other_sym and other_sym.upper() in library_words(understanding.get("terms")):
+        other_sym = None
     if other_sym:
         notes["other_symbols"] = [{"symbol": other_sym, "rule": OTHER_SYMBOL_RULE}]
     if index_reads:

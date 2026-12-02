@@ -159,8 +159,8 @@
       "id": "RR-18",
       "mutant": "a count of release days is repaired as an average",
       "file": "api/services/definition_conversation.py",
-      "from": "            if _is_a_bar_count(source):\n                # ⭐⭐ (re-review of 2026-12-02, N4)",
-      "to": "            if False:\n                # ⭐⭐ (re-review of 2026-12-02, N4)",
+      "from": "            elif counts:\n",
+      "to": "            elif False:\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N4",
       "expectRed": "test_N4"
     },

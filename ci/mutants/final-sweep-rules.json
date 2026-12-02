@@ -60,8 +60,8 @@
       "id": "FR-7",
       "mutant": "the house-rule gate is never called at the door",
       "file": "api/services/definition_conversation.py",
-      "from": "              (check_house_rules, message, chart), (check_rolling_base,), (check_event_windows, message),\n",
-      "to": "              (check_rolling_base,), (check_event_windows, message),\n",
+      "from": "              (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),\n",
+      "to": "              (check_unit_scales,), (check_rolling_base,),\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_AT_THE_DOOR_T237",
       "expectRed": "test_AT_THE_DOOR_T237"
     },
