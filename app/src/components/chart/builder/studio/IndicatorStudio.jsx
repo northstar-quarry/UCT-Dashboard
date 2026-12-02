@@ -56,6 +56,10 @@ import { plainText, plainLines, plainSetting, flipWords, numberSwap, friendlyRef
 import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
 import { ruleChips, formulaLines } from './ruleChips'
 import { GOALS, EXAMPLE_IDEAS, THINKING_STEPS, THINKING_AT_MS } from './goals'
+import MicButton from './MicButton'
+import CodeView, { codeLines } from './CodeView'
+import { readSplitWidth, writeSplitWidth, clampSplit, SPLIT_STEP, SPLIT_MIN, SPLIT_MAX, sheetHeight, sheetRoom, nextSnap, snapNear, SNAP_WORDS } from './studioLayout'
+import useHistoryUserId from '../../useHistoryUserId'
 import styles from './IndicatorStudio.module.css'
 
 const SendConversationDialog = lazy(() => import('./SendConversationDialog'))
@@ -254,6 +258,7 @@ export default function IndicatorStudio({
   onPreview, onOpenBuilder = null, onOpenLibrary = null, converse = converseTurn,
   dockHost = null, onDocked = null, sessionKey = null, editRow = null, onEditFormula = null,
   seed = null, sendSeed = false, previewChartRef = null, readHistory = undefined, engineChart = null,
+  onOpenDraftInEditor = null,
 }) {
   const chartRef = useRef(engineChart)
   useEffect(() => { chartRef.current = engineChart }, [engineChart])
@@ -278,6 +283,29 @@ export default function IndicatorStudio({
   const rect = useFloatRect(anchorRef, floating)
 
   // ─── THE ROOM: the pane reserves the column (left) and the rule row (above the chart) in the same paint ───
+  // ⭐ (2026-12-02) `dock` (a column beside the chart) or `overlay` (a phone or a narrow pane: a sheet under it), as the
+  // pane decided it (`data-studio-dock` on the host)
+  const [dockMode, setDockMode] = useState(() => (dockHost && dockHost.getAttribute ? dockHost.getAttribute('data-studio-dock') : null))
+  useLayoutEffect(() => {
+    if (!dockHost || typeof MutationObserver === 'undefined') { setDockMode(dockHost && dockHost.getAttribute ? dockHost.getAttribute('data-studio-dock') : null); return undefined }
+    const read = () => setDockMode(dockHost.getAttribute('data-studio-dock'))
+    read()
+    const mo = new MutationObserver(read)
+    mo.observe(dockHost, { attributes: true, attributeFilter: ['data-studio-dock'] })
+    return () => mo.disconnect()
+  }, [dockHost])
+  const stacked = !!dockHost && dockMode === 'overlay'
+  const docked = !!dockHost && dockMode === 'dock'
+  // ⭐ THE SPLIT, remembered per member in this browser (`studioLayout.js`); null = the pane's own 40% rule
+  const userId = useHistoryUserId()
+  const [splitW, setSplitW] = useState(() => readSplitWidth(userId))
+  useEffect(() => { setSplitW(readSplitWidth(userId)) }, [userId])
+  // ⭐ THE PHONE SHEET's snap point
+  const [snap, setSnap] = useState('half')
+  const [dragH, setDragH] = useState(null)
+  const roomRef = useRef({ splitW, snap })
+  roomRef.current = { splitW, snap }
+  const reportRef = useRef(null)
   const stripRef = useRef(null)
   const onDockedRef = useRef(onDocked)
   useLayoutEffect(() => { onDockedRef.current = onDocked })
@@ -291,8 +319,12 @@ export default function IndicatorStudio({
     const report = () => {
       const strip = stripRef.current ? Math.ceil(stripRef.current.getBoundingClientRect().height) : 0
       const h = dockHost.clientHeight || 0
-      onDockedRef.current?.(true, { strip, sheet: Math.round(h * SHEET_SHARE) })
+      const overlay = dockHost.getAttribute && dockHost.getAttribute('data-studio-dock') === 'overlay'
+      const room = roomRef.current
+      onDockedRef.current?.(true, { strip, sheet: overlay ? sheetRoom(room.snap, h) : Math.round(h * SHEET_SHARE),
+        ...(room.splitW ? { column: room.splitW } : {}) })
     }
+    reportRef.current = report
     report()
     if (typeof ResizeObserver === 'undefined') return undefined
     const ro = new ResizeObserver(report)
@@ -300,6 +332,78 @@ export default function IndicatorStudio({
     ro.observe(dockHost)
     return () => ro.disconnect()
   }, [dockHost])
+  useLayoutEffect(() => { reportRef.current?.() }, [splitW, snap, dockMode])
+  const [hostSize, setHostSize] = useState(0)
+  useLayoutEffect(() => {
+    if (!dockHost) return undefined
+    const read = () => setHostSize(dockHost.clientHeight || 0)
+    read()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(read)
+    ro.observe(dockHost)
+    return () => ro.disconnect()
+  }, [dockHost])
+
+  // ─── THE PHONE SHEET: drag the grabber between its snap points; a press or the arrow keys move one step ───
+  const grabRef = useRef(null)
+  const grabMoved = useRef(false)
+  const onGrabDown = useCallback((e) => {
+    grabRef.current = { y: e.clientY, h: sheetHeight(roomRef.current.snap, hostSize) }
+    grabMoved.current = false
+    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* not capturable */ }
+  }, [hostSize])
+  const onGrabMove = useCallback((e) => {
+    const d = grabRef.current
+    if (!d) return
+    const dy = d.y - e.clientY
+    if (Math.abs(dy) > 6) grabMoved.current = true
+    if (grabMoved.current) setDragH(Math.max(sheetHeight('peek', hostSize), Math.min(sheetHeight('full', hostSize), d.h + dy)))
+  }, [hostSize])
+  const onGrabUp = useCallback((e) => {
+    const d = grabRef.current
+    grabRef.current = null
+    if (d && grabMoved.current) setSnap(snapNear(d.h + (d.y - e.clientY), hostSize))
+    setDragH(null)
+  }, [hostSize])
+  const onGrabClick = useCallback(() => {
+    if (grabMoved.current) { grabMoved.current = false; return }
+    setSnap((s) => (s === 'full' ? 'peek' : nextSnap(s, 1)))
+  }, [])
+  const onGrabKey = useCallback((e) => {
+    const to = e.key === 'ArrowUp' ? nextSnap(roomRef.current.snap, 1) : e.key === 'ArrowDown' ? nextSnap(roomRef.current.snap, -1)
+      : e.key === 'Home' ? 'peek' : e.key === 'End' ? 'full' : null
+    if (!to) return
+    e.preventDefault()
+    setSnap(to)
+  }, [])
+
+  // ─── THE SPLIT (desktop): drag the column's edge; the width is remembered for this member ───
+  const splitDrag = useRef(null)
+  const onSplitDown = useCallback((e) => {
+    const col = e.currentTarget.parentElement
+    splitDrag.current = { x: e.clientX, w: col ? col.getBoundingClientRect().width : (roomRef.current.splitW || 360) }
+    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* not capturable */ }
+    e.preventDefault()
+  }, [])
+  const onSplitMove = useCallback((e) => {
+    const d = splitDrag.current
+    if (d) setSplitW(clampSplit(d.w + e.clientX - d.x))
+  }, [])
+  const onSplitUp = useCallback(() => {
+    if (!splitDrag.current) return
+    splitDrag.current = null
+    writeSplitWidth(userId, roomRef.current.splitW)
+  }, [userId])
+  const onSplitKey = useCallback((e) => {
+    if (e.key === 'Home') { e.preventDefault(); setSplitW(null); writeSplitWidth(userId, null); return }
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    const col = e.currentTarget.parentElement
+    const now = roomRef.current.splitW || (col ? Math.round(col.getBoundingClientRect().width) : 360) || 360
+    const next = clampSplit(now + (e.key === 'ArrowRight' ? SPLIT_STEP : -SPLIT_STEP))
+    setSplitW(next)
+    writeSplitWidth(userId, next)
+  }, [userId])
 
   const logEndRef = useRef(null)
   const inputRef = useRef(null)
@@ -362,8 +466,15 @@ export default function IndicatorStudio({
   const knownCounts = useRef(new Map())
 
   // ─── THE CURRENT BUILD AND ITS CHOICES (flips) ───
-  const buildEntry = useMemo(() => [...transcript].reverse().find((t) => t && t.role === 'uct'
-    && (t.kind === 'created' || t.kind === 'patched') && t.revision === state.revision && !t.bySetting) || null, [transcript, state.revision])
+  // ⭐ (2026-12-02) …and after an Undo back to a build, that build again (by its very definition object): its gold-dot
+  // choices come back with it, so Undo after a chip pick lands on the previous reading WITH its choices
+  const buildByWorking = useRef(new WeakMap())
+  const buildEntry = useMemo(() => {
+    const exact = [...transcript].reverse().find((t) => t && t.role === 'uct'
+      && (t.kind === 'created' || t.kind === 'patched') && t.revision === state.revision && !t.bySetting) || null
+    if (exact && state.working) buildByWorking.current.set(state.working, exact)
+    return exact || (state.working ? buildByWorking.current.get(state.working) || null : null)
+  }, [transcript, state.revision, state.working])
   const flips = useMemo(() => ((buildEntry && Array.isArray(buildEntry.flips) && state.working) ? buildEntry.flips : []), [buildEntry, state.working])
   const settingsList = conv.settings
   const rule = useMemo(() => ruleChips({ def: state.working, outputs: rb.outputs, settings: settingsList, flips, tf }),
@@ -378,6 +489,15 @@ export default function IndicatorStudio({
     for (let j = i - 1; j >= 0; j -= 1) if (transcript[j] && transcript[j].role === 'member') return transcript[j].text
     return ''
   }, [transcript])
+
+  // ⭐ (2026-12-02) ON A PHONE, A NEW BUILD LOWERS THE SHEET TO ITS PEEK: the member sees the result on the chart, and
+  // the chips row and one line say what it is (dragging or pressing the grabber brings the conversation back)
+  const lastBuildRef = useRef(null)
+  useEffect(() => {
+    if (!buildEntry || buildEntry === lastBuildRef.current) return
+    lastBuildRef.current = buildEntry
+    if (stacked) setSnap('peek')
+  }, [buildEntry, stacked])
 
   const [openChip, setOpenChip] = useState(null)
   useEffect(() => { setOpenChip(null) }, [state.revision])
@@ -409,8 +529,8 @@ export default function IndicatorStudio({
     if (!chipNow || !buildEntry) return
     setOpenChip(null)
     setFlipNote({ from: fire ? fire.count : null, revision: state.revision })
-    await conv.flipTo(buildEntry, chipNow.flip, choice)
-  }, [chipNow, buildEntry, conv, fire, state.revision])
+    await conv.flipTo(buildEntry, chipNow.flip, choice, { working: state.working })
+  }, [chipNow, buildEntry, conv, fire, state.revision, state.working])
 
   // ─── FOCUS (the 2026-10-06 contract): the box takes focus on open and after a turn ───
   const panelRef = useRef(null)
@@ -510,6 +630,30 @@ export default function IndicatorStudio({
     onClose?.({ saved: res, receipt })
   }, [conv, clearPreview, onClose])
 
+  /** ⭐ (2026-12-02) SAVE AS NEW (editing a saved indicator): the one being edited stays as it is; this is stored as a
+   *  new indicator and added to the chart beside it. */
+  const saveAsNew = useCallback(async () => {
+    const res = await conv.save({ settings: settingsRef.current, onChange, beforeAttach: clearPreview, asNew: true })
+    if (res.ok) onClose?.({ saved: res, receipt: res.receipt })
+  }, [conv, onChange, clearPreview, onClose])
+  /** ⭐ (2026-12-02) OPEN IN EDITOR, FOR A DRAFT TOO: the formula of its main line opens in the formula editor. The
+   *  conversation is kept (closing keeps the draft), so coming back finds it as it was. */
+  const draftSource = useMemo(() => {
+    if (editMode || !state.working) return null
+    const lines = codeLines(state.working)
+    return lines.length ? lines[0].text : null
+  }, [editMode, state.working])
+  const openDraftInEditor = useCallback(() => {
+    if (!draftSource || !onOpenDraftInEditor) return
+    clearPreview()
+    onOpenDraftInEditor({ source: draftSource, name: (state.working && state.working.meta && state.working.meta.name) || null })
+  }, [draftSource, onOpenDraftInEditor, clearPreview, state.working])
+  const canOpenEditor = (editMode && !!onEditFormula) || (!!draftSource && !!onOpenDraftInEditor)
+  const openEditor = useCallback(() => {
+    if (editMode && onEditFormula) openDoor(onEditFormula)
+    else openDraftInEditor()
+  }, [editMode, onEditFormula, openDraftInEditor, openDoor])
+
   /** Add a stand-in (a script answer that runs here) to the chart: saved to My Indicators and added, as one press. */
   const [standInProblem, setStandInProblem] = useState(null)
   const addStandIn = useCallback(async (definition) => {
@@ -532,6 +676,9 @@ export default function IndicatorStudio({
   }, [saving, clearPreview, onChange, conv, onClose])
 
   const [moreOpen, setMoreOpen] = useState(false)
+  // ⭐ (2026-12-02) CHAT and CODE: two views of the one working indicator
+  const [view, setView] = useState('chat')
+  useEffect(() => { if (!state.working) setView('chat') }, [state.working])
   const [codeOpen, setCodeOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -714,7 +861,10 @@ export default function IndicatorStudio({
       <div className={styles.cardActions}>
         <button type="button" className={styles.gold} data-testid="create-indicator-card-save" disabled={!canPrimary} onClick={save}>{primaryLabel}</button>
         {!editMode && <button type="button" className={styles.ghost} data-testid="create-indicator-save-only" disabled={!conv.canSave} onClick={saveOnly}>Save to My Indicators</button>}
-        {editMode && onEditFormula && <button type="button" className={styles.ghost} data-testid="create-indicator-edit-formula" onClick={() => openDoor(onEditFormula)}>Open in editor</button>}
+        {editMode && <button type="button" className={styles.ghost} data-testid="create-indicator-save-as-new" disabled={!conv.canSaveAsNew}
+          title="Keep the saved one as it is and save this as a new indicator" onClick={saveAsNew}>Save as new</button>}
+        {canOpenEditor && <button type="button" className={styles.ghost} data-testid="create-indicator-edit-formula" onClick={openEditor}
+          title={editMode ? 'Open it in the formula editor' : 'Open this draft in the formula editor. Your conversation is kept.'}>Open in editor</button>}
       </div>
       {!onChange && !editMode && <p className={styles.replyNote} data-testid="create-indicator-no-chart">No chart can be changed from here, so it can be saved to My Indicators but not added.</p>}
       <div className={styles.cardLinks}>
@@ -724,6 +874,12 @@ export default function IndicatorStudio({
         )}
         <button type="button" className={styles.linkBtn} aria-expanded={codeOpen} data-testid="create-indicator-view-code" onClick={() => setCodeOpen((v) => !v)}>View code</button>
         <button type="button" className={styles.linkBtn} data-testid="create-indicator-copy" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+        {historyAvailable && (
+          <button type="button" className={styles.linkBtn} data-testid="create-indicator-card-versions" aria-expanded={historyOpen}
+            disabled={busy || saving || (!conv.canUndo && !hasSavedVersions)} onClick={() => setHistoryOpen((v) => !v)}>
+            {hasSavedVersions ? `Versions (${open.version})` : `Earlier steps (${stepCount})`}
+          </button>
+        )}
       </div>
       {codeOpen && (
         <div className={styles.codeBox} data-testid="create-indicator-code">
@@ -805,17 +961,44 @@ export default function IndicatorStudio({
     </div>
   )
 
+  const sheetPx = stacked ? (dragH ?? sheetHeight(snap, hostSize)) : null
+  const columnStyle = floating ? { top: rect.top, left: rect.left, height: rect.height } : (stacked ? { height: sheetPx } : undefined)
+  const peekLine = busy ? 'Working on it…'
+    : state.working ? `${plainText(rb.name) || 'Your indicator'}${fire ? ` · ${firedWords(fire)}` : ''}`
+      : (started ? 'Your conversation' : 'Describe what to mark')
   const column = (
     <aside
-      className={floating ? `${styles.column} ${styles.columnFloat}` : styles.column}
+      className={floating ? `${styles.column} ${styles.columnFloat}` : (stacked ? `${styles.column} ${styles.columnSheet}` : styles.column)}
       ref={panelRef}
-      style={floating ? { top: rect.top, left: rect.left, height: rect.height } : undefined}
+      style={columnStyle}
       onKeyDown={keepKeysInPanel} onKeyUp={keepKeysInPanel} onKeyPress={keepKeysInPanel}
       role="dialog" aria-modal="false" aria-label={title}
       data-testid="create-indicator" data-studio-part="column"
       data-mode={editMode ? 'edit' : 'create'} data-def-id={state.defId || ''} data-dirty={conv.dirty ? 'true' : 'false'}
       data-lineage={state.lineage} data-revision={state.revision}
+      data-snap={stacked ? (dragH !== null ? 'drag' : snap) : undefined} data-view={view}
     >
+      {stacked && (
+        <button type="button" className={styles.grabber} data-testid="create-indicator-sheet-grabber" data-snap={snap}
+          aria-label={`Conversation size: ${SNAP_WORDS[snap]}. Press to change it, or use the up and down arrow keys.`}
+          onPointerDown={onGrabDown} onPointerMove={onGrabMove} onPointerUp={onGrabUp} onPointerCancel={onGrabUp}
+          onClick={onGrabClick} onKeyDown={onGrabKey}>
+          <span className={styles.grabberBar} aria-hidden="true" />
+        </button>
+      )}
+      {stacked && snap === 'peek' && dragH === null && (
+        <button type="button" className={styles.peekLine} data-testid="create-indicator-peek" onClick={() => setSnap('half')}>
+          <span className={styles.peekText}>{peekLine}</span><span className={styles.peekMore}>Show</span>
+        </button>
+      )}
+      {docked && (
+        <div className={styles.splitter} role="separator" aria-orientation="vertical" tabIndex={0}
+          aria-label="Resize the conversation. Left and right arrow keys change its width; Home resets it."
+          aria-valuemin={SPLIT_MIN} aria-valuemax={SPLIT_MAX} aria-valuenow={splitW || 360}
+          data-testid="create-indicator-splitter"
+          onPointerDown={onSplitDown} onPointerMove={onSplitMove} onPointerUp={onSplitUp} onPointerCancel={onSplitUp}
+          onKeyDown={onSplitKey} onDoubleClick={() => { setSplitW(null); writeSplitWidth(userId, null) }} />
+      )}
       <header className={styles.head}>
         <div className={styles.headText}>
           <span className={styles.title}>{title}</span>
@@ -825,6 +1008,16 @@ export default function IndicatorStudio({
         <button type="button" className={styles.close} onClick={askOrClose} aria-label={`Close ${title} (your draft is kept)`}
           title="Close. Your draft is kept" data-testid="create-indicator-close">✕</button>
       </header>
+      {state.working && (
+        <div className={styles.viewTabs} role="tablist" aria-label="Show the conversation or the code" data-testid="create-indicator-view-tabs"
+          onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const next = view === 'chat' ? 'code' : 'chat'; setView(next); panelRef.current?.querySelector(`[data-view-tab="${next}"]`)?.focus() } }}>
+          {[['chat', 'Chat'], ['code', 'Code']].map(([key, label]) => (
+            <button key={key} type="button" role="tab" id={`studio-tab-${key}`} aria-selected={view === key} aria-controls="studio-view-panel"
+              tabIndex={view === key ? 0 : -1} data-view-tab={key} data-testid={`create-indicator-tab-${key}`}
+              className={view === key ? `${styles.viewTab} ${styles.viewTabOn}` : styles.viewTab} onClick={() => setView(key)}>{label}</button>
+          ))}
+        </div>
+      )}
       {floating && strip}
 
       {confirmLeave && (
@@ -838,7 +1031,13 @@ export default function IndicatorStudio({
         </div>
       )}
 
-      <div className={styles.body}>
+      {view === 'code' && state.working ? (
+        <div className={styles.body} role="tabpanel" id="studio-view-panel" aria-labelledby="studio-tab-code">
+          <CodeView def={state.working} revision={state.revision} checkCode={conv.checkCode} applyCode={conv.applyCode}
+            busy={busy || saving} onOpenEditor={canOpenEditor ? openEditor : null} />
+        </div>
+      ) : (
+      <div className={styles.body} {...(state.working ? { role: 'tabpanel', id: 'studio-view-panel', 'aria-labelledby': 'studio-tab-chat' } : {})}>
         {start}
         {editMode && blocked && (
           <div className={styles.notice} role="note" data-testid="create-indicator-not-editable" data-code={editability.code}>
@@ -887,6 +1086,7 @@ export default function IndicatorStudio({
         )}
         <div ref={logEndRef} />
       </div>
+      )}
 
       {historyOpen && historyAvailable && (
         <div className={styles.history} role="region" data-testid="create-indicator-history"
@@ -935,16 +1135,18 @@ export default function IndicatorStudio({
           {conv.allowanceLeft <= 0 ? "Today's assistant allowance is used up. It renews each day." : `About ${Math.max(5, Math.round(conv.allowanceLeft * 100))}% of today's assistant allowance is left.`}
         </p>
       )}
-      <div className={styles.composer}>
+      {!(view === 'code' && state.working) && <div className={styles.composer}>
         <textarea ref={inputRef} className={styles.input} rows={1} value={message} disabled={saving || blocked}
           placeholder={editMode ? STUDIO_HINT.edit : (state.working ? STUDIO_HINT.working : STUDIO_HINT.fresh)}
           aria-label="Message the UCT Agent" data-testid="create-indicator-input"
+          onFocus={() => { if (stacked && snap === 'peek') setSnap('half') }}
           onChange={(e) => setMessage(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }} />
+        <MicButton value={message} onChange={setMessage} disabled={busy || saving || blocked} />
         <button type="button" className={styles.send} data-testid="create-indicator-send"
           disabled={busy || saving || blocked || !message.trim()} onClick={() => submit()}>Send</button>
-      </div>
-      <MessageLength message={message} testId="create-indicator-length" style={{ padding: '0 14px' }} />
+      </div>}
+      {view !== 'code' && <MessageLength message={message} testId="create-indicator-length" style={{ padding: '0 14px' }} />}
       <div className={styles.foot}>
         <span className={styles.footHint}>{!started && !editMode && onOpenScript ? 'You can also paste a TradingView script.' : ''}</span>
         <button type="button" className={styles.linkBtn} data-testid="create-indicator-undo" disabled={!conv.canUndo} onClick={conv.undo}>Undo</button>
