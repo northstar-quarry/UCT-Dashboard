@@ -7752,6 +7752,10 @@ function StockChartBody({
       openIndicatorLibrary: () => {
         try { return toolbarRef.current?.openIndicatorLibrary?.() ?? false } catch { return false }
       },
+      // ⭐ (2026-12-02) the Ctrl/Cmd+K search palette, for chrome with no keyboard (the phone)
+      openIndicatorPalette: () => {
+        try { return toolbarRef.current?.openIndicatorPalette?.() ?? false } catch { return false }
+      },
       // UCT Agent (uctIntelligence.set): what the Indicators library row and the UCT Intelligence panel offer NOW
       // ({ available, known, availability }), read at call time; null before the first render reached the pattern block
       uctIntelligence: () => (uctIntelAgentRef.current ? { ...uctIntelAgentRef.current } : null),
@@ -10604,6 +10608,13 @@ function StockChartBody({
         if (target.isContentEditable) return
       }
 
+      // ⭐ (2026-12-02) Ctrl/Cmd+K → the search palette (`IndicatorPalette`). Only a writable toolbar opens it; a
+      // refusal falls through, so the key is never swallowed where nothing opens.
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') {
+        let opened = false
+        try { opened = toolbarRef.current?.openIndicatorPalette?.() === true } catch { /* noop */ }
+        if (opened) { e.preventDefault(); return }
+      }
 
       // Alt-based chart toggles. Alt is rejected by matchShortcut (so browser
       // Alt shortcuts keep working), so these are handled here. Keyed on e.code
@@ -23526,6 +23537,8 @@ function StockChartBody({
                its Library door (Chart Settings → Indicators → Add to Chart). The
                PRIMARY toolbar only: it is the one handed this chart's symbol. */
             onStudioPreview={handleStudioPreview}
+            /* ⭐ (2026-12-02) the Ctrl/Cmd+K palette's Edit: the legend chip's own settings door */
+            onOpenInstanceSettings={handleChipSettings}
             anchorRef={containerRef}
             studioDockHost={studioDockHost}
             onStudioDockChange={onStudioDockChange}
