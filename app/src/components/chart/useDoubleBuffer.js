@@ -36,7 +36,7 @@ import { customSpecOf, deriveCustomTf, deriveWmFromDaily } from './customTfRows'
 import { baseBarsFor } from './timeframes'
 import { BARSTORE } from './barStoreSwitch'
 import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
-import { subscribeScanNeighbors, typedNextFor } from './neighborFrames'
+import { subscribeScanNeighbors, typedNextFor, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
 import { setFlipProbe, setFlipFreshener } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete } from '../../data/barStore/prefetch'
@@ -83,6 +83,79 @@ const _storeBars = (key, report) => {
     return daily?.length ? deriveWmFromDaily(daily, tf) : null
   }
   return all
+}
+/** (diagnostics, 2026-12-02: 22 of 101 refusals on the cloud rig were 'stale' with NO hidden re-render waiting, so the
+ *  freshener never ran) WHAT DIFFERED when a press was refused 'stale': is the store's base array the one the reported
+ *  bars were made from (`base`: 'same' = the base did not move, so a DERIVED array was made again; 'moved' = a new base
+ *  snapshot; 'none' = the key is not held), the two lengths, and whether the first and last bar agree. Read-only, and
+ *  only on a refusal. doubleBufferStats().log[].view.stale */
+export function staleDetail(report, pending = null) {
+  try {
+    if (!report || !report.sym || !_storeOn()) return { base: 'none' }
+    const key = chartKeyFor({ sym: report.sym, resolvedTf: report.tf, showExtended: !!report.ext, replayCutoff: report.cutoff || null, hasOverride: false, viewWindow: reportWindow(report) })
+    const store = getBarStore()
+    const snap = key && store.registry.has(key) ? store.getBaseSnapshot(key) : null
+    const all = snap ? legacyBars(snap) : null
+    const was = report.bars || null
+    const now = barsNowFor(report)
+    const bar = (b) => (b ? `${b.t}|${b.o}|${b.h}|${b.l}|${b.c}|${b.v}` : '')
+    return {
+      tf: String(report.tf),
+      base: !all ? 'none' : (was && (derivedRowOf(was) === all || was === all)) ? 'same' : 'moved',
+      derived: !!(was && all && was !== all && derivedRowOf(was) !== was),
+      n: [was ? was.length : null, now ? now.length : null, all ? all.length : null],
+      first: !!(was && now && was.length && now.length && bar(was[0]) === bar(now[0])),
+      last: !!(was && now && was.length && now.length && bar(was[was.length - 1]) === bar(now[now.length - 1])),
+      pending,
+    }
+  } catch { return { base: 'error' } }
+}
+// ⭐⭐ (2026-12-02, flip misses on list walks: rig run 46852708995 logged up to three decisions for ONE press, and the
+// press after it was refused 'no-front') THE WIDGET'S LAYERS ARE TWO STATES, NOT ONE.
+// A press is a state update made while rendering. React keeps such an update in the hook's base state only when no
+// earlier update of that hook is still waiting (ReactFiberHooks rerenderReducer: "Don't persist the state accumulated
+// from the render phase updates to the base state unless the queue is empty"). The hidden layers' re-target is a
+// TRANSITION, and it is still waiting exactly when its chart has not finished rendering. With both in one hook, the
+// next render forgot the press and decided it again: one more decision counted, the front chart's report cleared again
+// (it had drawn the symbol and reports no more: 'no-front' on the next press), and the old re-target then landed on a
+// base that was still the previous front (the hidden layer took the row the front already showed).
+//   `press`: the front, and every layer as the last press left it. Written ONLY while rendering. No transition ever
+//            waits in its queue, so a press is kept. `gen` counts the presses that moved a layer.
+//   `ovl`:   what the hidden layers were set to SINCE that press (re-targets, drops, the pins' release): the only state
+//            a transition writes. Stamped with the `gen` it was planned under; one planned under an earlier press is
+//            ignored (its rows were the previous front's), and the press's own retarget follows.
+// The widget reads the two as one (`withOverlay`); a press writes that whole reading back as the new `press`.
+const OVL_NONE = Object.freeze({ gen: -1, hid: null, pinsOff: false })
+/** The layers as shown: `base` (the press state) with the hidden layers' overlay of the SAME press applied. */
+export function withOverlay(base, o) {
+  if (!o || o.gen !== base.gen || (!o.hid && !o.pinsOff)) return base
+  let { syms, tfs, exts } = base
+  if (o.hid) {
+    syms = syms.slice(); tfs = tfs.slice(); exts = exts.slice()
+    for (const k of Object.keys(o.hid)) {
+      const i = Number(k)
+      if (i === base.front) continue   // the front is the press's alone
+      syms[i] = o.hid[k].sym; tfs[i] = o.hid[k].tf; exts[i] = o.hid[k].ext
+    }
+  }
+  return { ...base, syms, tfs, exts, pins: o.pinsOff ? base.pins.map(() => false) : base.pins }
+}
+/** An overlay update: `fn(layers) -> layers` (the hidden layers' change, written as before), planned under `base`. A no-op
+ *  once a later press holds the state. */
+export function overlayWrite(base, fn) {
+  const gen = base.gen
+  return (o) => {
+    if (o.gen > gen) return o
+    const x = withOverlay(base, o.gen === gen ? o : OVL_NONE)
+    const y = fn(x)
+    if (y === x) return o
+    let hid = null
+    for (let i = 0; i < base.syms.length; i++) {
+      if (i === base.front) continue
+      if (y.syms[i] !== base.syms[i] || y.tfs[i] !== base.tfs[i] || y.exts[i] !== base.exts[i]) (hid ||= {})[i] = { sym: y.syms[i], tf: y.tfs[i], ext: y.exts[i] }
+    }
+    return { gen, hid, pinsOff: base.pins.some(Boolean) && !y.pins.some(Boolean) }
+  }
 }
 let _barsOf = _storeBars
 let _storeOn = () => !!BARSTORE
@@ -189,8 +262,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   // (E1) `exts`: each layer's FORCED session (null: the widget's); `ext`: the session the front was last set to (null with
   // the session flip off); `pins`: the hidden layers held on the settings they drew with until the paint after a session
   // flip (the press re-renders no hidden chart)
-  const [buf, setBuf] = useState(() => ({ syms: IDX.map((i) => (i ? null : sym || null)), tfs: IDX.map((i) => (i ? null : tf)), exts: IDX.map(() => null),
-    ext: extOn ? !!ext : null, pins: IDX.map(() => false), front: 0 }))
+  // ⛔ TWO STATES (see `withOverlay`): `press` is written only while rendering; every transition writes `ovl`
+  const [press, setPress] = useState(() => ({ syms: IDX.map((i) => (i ? null : sym || null)), tfs: IDX.map((i) => (i ? null : tf)), exts: IDX.map(() => null),
+    ext: extOn ? !!ext : null, pins: IDX.map(() => false), front: 0, gen: 0 }))
+  const [ovl, setOvl] = useState(OVL_NONE)
+  const buf = useMemo(() => withOverlay(press, ovl), [press, ovl])
+  const pressRef = useRef(press)
+  pressRef.current = press
   const bufRef = useRef(buf)
   bufRef.current = buf
   const settingsRef = useRef(settings)
@@ -199,7 +277,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   const pendingRef = useRef(null)           // the press's decision, applied in its commit (F8: no side effect in render)
   const mirrorRef = useRef({ timer: 0, idle: 0 })
   const heldRef = useRef(false)             // the widget holds a shadow NOW (set in the board handle's own task)
-  const timesRef = useRef({ set: IDX.map(() => null), report: IDX.map(() => null) })   // when each layer was last set to a row / last reported
+  // when each layer was last set to a row / last reported; (2026-12-02, the stage clocks) `ask`: when its re-target was
+  // issued; `sched`: when the re-target was scheduled (the press's commit, a list publishing); `press`: the last press
+  const timesRef = useRef({ set: IDX.map(() => null), report: IDX.map(() => null), ask: IDX.map(() => null), sched: null, press: null })
   const waitFrontRef = useRef(null)         // the mount's retarget, waiting for the front chart's first report (LOW-2)
   const firstRetargetRef = useRef(false)    // the widget's first retarget has been scheduled
   const retargetWantRef = useRef(null)      // [{s, sym, tf}]: the layers of the re-target holding the lane (doubleBuffer `requestRetarget`)
@@ -244,14 +324,15 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       const b = bufRef.current
       if (hiddenOf(b).every((i) => b.syms[i] == null)) return
       for (const i of hiddenOf(b)) reportsRef.current[i] = null
-      startTransition(() => setBuf((x) => {
+      const base = pressRef.current
+      startTransition(() => setOvl(overlayWrite(base, (x) => {
         if (hiddenOf(x).every((i) => x.syms[i] == null)) return x
         const syms = x.syms.map((v, i) => (i === x.front ? v : null))
         return { ...x, syms, exts: x.exts.map((v, i) => (i === x.front ? v : null)) }
-      }))
+      })))
     })
     return () => _cic(idle)
-  }, [eligible, slotOk])   // eslint-disable-line react-hooks/exhaustive-deps -- hiddenOf reads the fixed layer count
+  }, [eligible, slotOk, press.gen])   // (a press drops a drop still waiting: asked again under the new press)   // eslint-disable-line react-hooks/exhaustive-deps -- hiddenOf reads the fixed layer count
 
   // ── the press: flip, or switch the front. Decided in render (`front` is the one thing that moves); its side
   // effects (stats, the paint record, the focus) wait for the commit ──
@@ -296,6 +377,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       return v
     }
     let d = flipDecision(want, report, asIfCurrent ? (r) => r?.bars ?? null : barsNowFor, view)
+    if (!d.flip && d.why === 'stale' && !asIfCurrent) detail = { stale: staleDetail(report, hasPendingCurrent(handles[s])) }
     // ⭐ (2026-11-28, zoomed-out boards: 52 of 330 arrow presses refused 'view-short', p50 ~110 ms vs a flip's ~50) A
     // SHADOW SHORT OF ITS FRAME BECAUSE ITS SYMBOL HAS NO MORE HISTORY FLIPS. FVAV holds 828 1m rows under a 4,019-bar
     // zoomed lock: the normal switch frames the same lock on the same rows (from = lastIdx - anchorFrac x width, before
@@ -338,6 +420,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
         : !hid.some((i) => b.syms[i] === want_sym) ? 'shadow-other-row'
           : tfPress && !hid.some((i) => holdsAt(i)) ? 'shadow-other-tf'
             : extPress && !hid.some((i) => holdsAt(i)) ? 'shadow-other-session' : 'shadow-unreported' }
+    }
+    // (diagnostics, 2026-12-02) a refusal that is about WHICH ROW a layer holds logs the rows: the front's, each hidden
+    // layer's, and what each last reported (a layer re-targeted but not yet drawn reports its old row)
+    // (2026-12-02) EVERY refusal that is not about the view logs them (a view refusal logs what it compared, above)
+    if (!d.flip && !asIfCurrent && !String(d.why).startsWith('view')) {
+      const at = (i) => (b.syms[i] == null ? null : `${b.syms[i]}@${b.tfs[i]}${b.exts[i] == null ? '' : b.exts[i] ? '+ext' : '-ext'}`)
+      const rep = (i) => { const r = reportsRef.current[i]; return r ? `${r.sym}@${r.tf}` : null }
+      detail = { ...(detail || {}), rows: { want: want_sym, front: at(f), frontReported: rep(f), held: hid.map(at), reported: hid.map(rep), gen: b.gen } }
     }
     return { d, report, s, view: detail }
   }
@@ -412,7 +502,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   const extMoved = extOn && buf.ext != null && ext != null && extNow !== buf.ext
   const extPress = !!(eligible && sym && !symPress && !tfMoved && extMoved && sessionTf(buf.tfs[buf.front]))
   let bufNow = buf   // (E1) the state this render commits: a press's own update, else the state
-  const setBufNow = (x) => { bufNow = x; setBuf(x) }
+  // ⛔ the press state, written while rendering and nowhere else (see `withOverlay`). `x` is built from `buf`, the layers
+  // as shown, so it takes in what the hidden layers were set to; `moved`: a press that moved a layer (a later overlay
+  // planned under the press before it is the previous front's, and is ignored)
+  const setBufNow = (x, moved = true) => { bufNow = moved ? { ...x, gen: buf.gen + 1 } : x; setPress(bufNow) }
   if (symPress || tfPress) {
     const f = buf.front
     // a symbol AND a timeframe change in one render (a template, the agent): the normal switch of both
@@ -422,9 +515,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const t = timesRef.current
     pendingRef.current = {
       d, sym, from: f, tf: report?.tf ?? (tfPress ? String(tf) : undefined), bars: report?.bars?.length || 1, press: tfPress ? 'tf' : 'sym',
-      view: String(d.why).startsWith('view') ? viewSeen : null,
-      sinceSet: t.set[s] != null ? Math.round(now - t.set[s]) : null, sinceReport: t.report[s] != null ? Math.round(now - t.report[s]) : null,
+      view: d.flip ? null : viewSeen, ...clocks(t, s, now),
     }
+    t.press = now
     if (d.flip) {
       setBufNow({ ...buf, front: s, ext: extOn ? extNow : buf.ext })
     } else {
@@ -451,9 +544,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const t = timesRef.current
     pendingRef.current = {
       d, sym, from: f, tf: report?.tf ?? String(buf.tfs[f]), bars: report?.bars?.length || 1, press: 'ext', ext: extNow,
-      view: String(d.why).startsWith('view') ? viewSeen : null, pinned: !!d.flip,
-      sinceSet: t.set[s] != null ? Math.round(now - t.set[s]) : null, sinceReport: t.report[s] != null ? Math.round(now - t.report[s]) : null,
+      view: d.flip ? null : viewSeen, pinned: !!d.flip, ...clocks(t, s, now),
     }
+    t.press = now
     if (d.flip) {
       const exts = buf.exts.slice()
       exts[s] = null
@@ -461,11 +554,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       setBufNow({ ...buf, front: s, exts, ext: extNow, pins: IDX.map((i) => i !== s) })
     } else {
       // today's path: the front (and every layer following the settings) takes the new session in this render
-      setBufNow({ ...buf, ext: extNow, pins: IDX.map(() => false) })
+      setBufNow({ ...buf, ext: extNow, pins: IDX.map(() => false) }, false)
     }
   } else if (extMoved && eligible) {
     // a session change on a D/W/M front (no session toggle there), or before a symbol: only noted
-    setBufNow({ ...buf, ext: extNow })
+    setBufNow({ ...buf, ext: extNow }, false)
   }
 
   // ── (E1) the settings each layer draws with. Off: the widget's, every layer (as before). On: a layer with a forced
@@ -502,11 +595,12 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   const pinRelRef = useRef(null)
   const releasePins = () => {
     if (pinRelRef.current) pinRelRef.current()
+    const base = pressRef.current   // the session flip that pinned them
     let quiet = null
     const painted = afterPaint(() => {
       quiet = whenInputQuiet(() => {
         pinRelRef.current = null
-        startTransition(() => setBuf((x) => (x.pins.some(Boolean) ? { ...x, pins: IDX.map(() => false) } : x)))
+        startTransition(() => setOvl(overlayWrite(base, (x) => (x.pins.some(Boolean) ? { ...x, pins: IDX.map(() => false) } : x))))
       }, { sync: true })
     })
     pinRelRef.current = () => { painted(); if (quiet) quiet() }
@@ -523,7 +617,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     if (!p) return
     pendingRef.current = null
     noteDecision(p.d, p.press === 'tf' ? `${p.sym}@${p.tf ?? '?'}` : p.press === 'ext' ? `${p.sym}@${p.tf ?? '?'}${p.ext ? '+ext' : '-ext'}` : p.sym,
-      { sinceSet: p.sinceSet, sinceReport: p.sinceReport, press: p.press, view: p.view })
+      { sinceSet: p.sinceSet, sinceReport: p.sinceReport, sinceAsk: p.sinceAsk, sinceSched: p.sinceSched, sincePress: p.sincePress, press: p.press, view: p.view })
     // (E1) the hidden layers held through a session flip take the widget's settings after its paint, once input is quiet,
     // as a transition (a press yields it)
     if (p.pinned) releasePins()
@@ -657,6 +751,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const run = (urgent = false) => {
       if (!alive) return false
       const b = bufRef.current
+      const base = pressRef.current   // the press this re-target is planned under (overlayWrite)
       const f = b.syms[b.front]
       const ftf = b.tfs[b.front]
       // (lane C, PR 2.1) the row ahead at the front's timeframe, or (no list) the front's symbol at its habitual next one
@@ -683,13 +778,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
         const drop = hid.filter((i) => b.syms[i] != null && i !== keep)
         if (drop.length) {
           for (const i of drop) reportsRef.current[i] = null
-          startTransition(() => setBuf((x) => {
+          startTransition(() => setOvl(overlayWrite(base, (x) => {
             if (x.front !== b.front) return x
             const syms = x.syms.slice()
             const exts = x.exts.slice()
             for (const i of drop) { syms[i] = null; exts[i] = null }
             return { ...x, syms, exts }
-          }))
+          })))
         }
       }
       // (review of #3008, F4) under a replay cutoff a hidden pane still on the front's own symbol (a habitual timeframe
@@ -698,13 +793,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
         const own = hiddenOf(b).filter((i) => b.syms[i] != null && b.syms[i] === f)
         if (own.length) {
           for (const i of own) reportsRef.current[i] = null
-          startTransition(() => setBuf((x) => {
+          startTransition(() => setOvl(overlayWrite(base, (x) => {
             if (x.front !== b.front) return x
             const syms = x.syms.slice()
             const exts = x.exts.slice()
             for (const i of own) if (syms[i] === f) { syms[i] = null; exts[i] = null }
             return { ...x, syms, exts }
-          }))
+          })))
         }
       }
       const targets = urgent ? full.slice(0, 1) : full
@@ -716,12 +811,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       for (const [i] of plan) {
         reportsRef.current[i] = null
         timesRef.current.report[i] = null   // (its `set` time is stamped when the retarget COMMITS: LOW-4, below)
+        timesRef.current.ask[i] = _now()
         // (lane C) the layer's FIRST pass of its new row is rendered in its own task, not left for idle time
         handles[i].promptUntil = _now() + RETARGET_PROMPT_MS
       }
       retargetWantRef.current = plan.map(([i, tg]) => ({ s: i, sym: tg.sym, tf: tg.tf, ext: tg.ext ?? null }))
       noteRetarget()
-      const set = () => setBuf((x) => {
+      const set = () => setOvl(overlayWrite(base, (x) => {
         if (x.front !== b.front) return x
         const p2 = planRetarget(x, targets, avoid, full)
         if (!p2.length) return x
@@ -730,7 +826,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
         const exts = x.exts.slice()
         for (const [i, tg] of p2) { syms[i] = tg.sym; tfs[i] = tg.tf; exts[i] = tg.ext ?? null }
         return { ...x, syms, tfs, exts }
-      })
+      }))
       // ⭐ (lane C, typed Enter: 'shadow-other-row' was most refusals with the data already in memory) a TYPED next symbol
       // retargets URGENTLY: not a transition the next keystroke's render abandons, not after another frame. The same
       // candidate published again holds already (no restart); only a new candidate moves the layer.
@@ -742,6 +838,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const schedule = () => {
       if (!alive) return
       if (pending) pending()
+      else timesRef.current.sched = _now()   // (a re-schedule while one waits keeps the first one's clock)
       // ⭐ (2026-11-29) ...and once the page is input-quiet (boardVisibility.whenInputQuiet): the hidden layer's first pass of
       // the row ahead is one long task, never started in front of a press made 60-220 ms after this one
       let quiet = null
@@ -816,6 +913,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
 
   return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, exts: buf.exts, pins: buf.pins, stores, extOn, front: buf.front, layers: N, handles, reporters, viewChanged, focusFront, beforeSession }),
     [eligible, buf, stores, extOn, N, handles, reporters, viewChanged, focusFront, beforeSession])
+}
+
+/** (2026-12-02) The press's stage clocks, ms before `now` (null: never): the hidden layer `s` last re-target issued (`sinceAsk`),
+ *  committed (`sinceSet`), reported (`sinceReport`); the widget's re-target scheduled (`sinceSched`); the press before. */
+function clocks(t, s, now) {
+  const ms = (v) => (v != null ? Math.round(now - v) : null)
+  return { sinceSet: ms(t.set[s]), sinceReport: ms(t.report[s]), sinceAsk: ms(t.ask[s]), sinceSched: ms(t.sched), sincePress: ms(t.press) }
 }
 
 /** (plan 2.4) Which hidden layers take which targets: `[[layer, target], ...]`, nothing for a layer already holding a

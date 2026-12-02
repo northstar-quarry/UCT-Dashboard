@@ -315,6 +315,8 @@ function _lru() {
 // LRU counts rows. What is derived is unchanged: the same (array, name, signature) asks the same question.
 const _rowOf = new WeakMap()   // an array derived from a row's rows -> those rows (the row's first array)
 const rowOf = (src) => _rowOf.get(src) || src
+/** The row an array was filed under (itself when it is a row's own rows): what `linkDerivedSource` recorded. */
+export function derivedRowOf(src) { return rowOf(src) }
 /** `child` was derived from `parent` (the session filter of a row's rows, their Heikin-Ashi): file it under the
  *  same row. Once per array: a child keeps the row it was first filed under. */
 export function linkDerivedSource(child, parent) {
