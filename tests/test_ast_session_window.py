@@ -349,7 +349,10 @@ def test_the_lookback_cap_HOLDS_at_least_one_session():
 
     # ⛔ THE CAP IS STILL A GUARD, NOT A LATCH. One bar past it still refuses —
     # `lesson_gate_that_cannot_fail` is what this line is against.
-    too_deep = {"type": "offset", "value": cap + 1, "args": [SER]}
+    # ⭐ E1b: past the RECURRENCE class's cap, the one this ruling sized (beside a one-bar running value).
+    too_deep = {"type": "op", "name": "+", "args": [
+        {"type": "offset", "value": cap + 1, "args": [SER]},
+        {"type": "call", "name": "accum", "args": [SER, {"type": "series", "name": "self"}, {"type": "num", "value": 1}]}]}
     with pytest.raises(ast_budget.BudgetExceeded) as exc:
         ast_budget.check_budget(too_deep)
     assert exc.value.guard == ast_budget.CAP_GUARD["maxLookback"]

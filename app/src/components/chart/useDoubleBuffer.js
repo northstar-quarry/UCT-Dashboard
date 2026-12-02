@@ -539,7 +539,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     try {
       const els = layerEls ? layerEls() : []
       const was = els[p.from]
-      const active = typeof document !== 'undefined' ? document.activeElement : null
+      // ⛔ the layer's OWN document: a popped-out desk's focus is not the main window's (boardLayer.js activeIn)
+      const active = was ? was.ownerDocument.activeElement : null
       carry = !!(was && active && was.contains(active))
     } catch { /* focus is best effort */ }
     if (carry) {

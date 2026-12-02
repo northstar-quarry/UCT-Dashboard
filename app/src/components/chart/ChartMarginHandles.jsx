@@ -24,7 +24,8 @@
 //     the library's own numbers;
 //   - the handles are visible only while the chart is hovered or a handle is held (StockChart.module.css
 //     `.wrapper:hover .marginHandle`), so nothing is scheduled unless the pointer is over this chart or a drag is
-//     active, and never inside a hidden layer; the first `place()` after the pointer arrives catches up;
+//     active, and never inside a hidden layer; the first `place()` after the pointer arrives catches up. A touch
+//     screen has no hover to wait for: there every SHOWN chart is followed, from the cached box;
 //   - a `place()` whose inputs did not change writes nothing.
 // Railed: ChartMarginHandles.noLayoutRead.test.jsx.
 //
@@ -55,6 +56,8 @@ export default function ChartMarginHandles({
   const placeRef = useRef(() => {})
   const boxRef = useRef(null)       // { ox, oy, h, left, top }: the container in the wrapper, and the wrapper on the page
   const overRef = useRef(false)     // the pointer is over this chart
+  const touchRef = useRef(false)    // a screen with no hover, or a finger / pen has touched this chart
+  const scrollRef = useRef(null)    // the page-scroll listener a held handle keeps
   const placedRef = useRef('')      // what the last place() wrote (its inputs, joined)
   const saved = useRef({ topPct, bottomPct, gapBars })
   useLayoutEffect(() => { saved.current = { topPct, bottomPct, gapBars } })
@@ -150,9 +153,19 @@ export default function ChartMarginHandles({
 
   // Somebody can see the handles: the pointer is over this chart or a handle is held, and the chart is not in a hidden
   // layer (a flip can hide a chart under a resting pointer before any pointerleave arrives). Reads no layout.
+  // `:hover` is the stylesheet's own condition (`.wrapper:hover .marginHandle`): it is true for a pointer that was
+  // already over the chart when it mounted. ⛔ A TOUCH SCREEN HAS NO "POINTED AT": `:hover` sticks after a tap, so the
+  // handles stay on screen through a flick's glide, a rotation and a resize, and a first touch aimed at a handle must
+  // find it there. With no hover (or once a finger or pen has touched this chart) every shown chart is followed.
   const wanted = () => {
-    if (!overRef.current && !dragRef.current) return false
-    return !layerRef.current?.closest?.(HIDDEN_LAYER_SELECTOR)
+    const layer = layerRef.current
+    if (!layer) return false
+    if (!overRef.current && !dragRef.current && !touchRef.current) {
+      let hovered = false
+      try { hovered = !!layer.parentElement?.matches?.(':hover') } catch { /* */ }
+      if (!hovered) return false
+    }
+    return !layer.closest(HIDDEN_LAYER_SELECTOR)
   }
   const wantedRef = useRef(wanted)
   const measureRef = useRef(measure)
@@ -167,13 +180,20 @@ export default function ChartMarginHandles({
     const chart = chartRef.current
     if (!chart) return undefined
     let raf = 0
-    const schedule = () => { if (!raf && wantedRef.current()) raf = sharedRaf(() => { raf = 0; placeRef.current() }) }
+    // ...and asked again IN the frame: a flip can hide this chart between the request and the frame
+    const frame = () => { raf = 0; if (wantedRef.current()) placeRef.current() }
+    const schedule = () => { if (!raf && wantedRef.current()) raf = sharedRaf(frame) }
     let ts
     try { ts = chart.timeScale() } catch { return undefined }
     try { ts.subscribeVisibleLogicalRangeChange(schedule) } catch { /* */ }
     try { ts.subscribeSizeChange(schedule) } catch { /* */ }
     const host = layerRef.current?.parentElement
-    const enter = () => { overRef.current = true; schedule() }
+    try { if (window.matchMedia?.('(hover: none)')?.matches) touchRef.current = true } catch { /* */ }
+    const enter = (e) => {
+      overRef.current = true
+      if (e?.pointerType && e.pointerType !== 'mouse') touchRef.current = true
+      schedule()
+    }
     const leave = () => { overRef.current = false }
     host?.addEventListener('pointerenter', enter)
     host?.addEventListener('pointermove', enter, { passive: true })
@@ -185,6 +205,9 @@ export default function ChartMarginHandles({
       if (host) ro.observe(host)
       if (containerRef.current) ro.observe(containerRef.current)
     }
+    // A pointer already resting on the chart gets no pointerenter and may never move: ask once, in the first frame
+    // (the hover state is the page's by then). One frame callback and no read; a chart in a hidden layer asks nothing.
+    if (!layerRef.current?.closest?.(HIDDEN_LAYER_SELECTOR)) raf = sharedRaf(frame)
     return () => {
       if (raf) sharedCaf(raf)
       try { ts.unsubscribeVisibleLogicalRangeChange(schedule) } catch { /* */ }
@@ -194,13 +217,18 @@ export default function ChartMarginHandles({
       host?.removeEventListener('pointerleave', leave)
       ro?.disconnect()
       overRef.current = false
+      if (scrollRef.current) { window.removeEventListener('scroll', scrollRef.current, true); scrollRef.current = null }
     }
   }, [ready, chartRef, containerRef])
 
   // A saved value changed (settings dialog, another tab): re-place once if the handles can be seen; otherwise the
   // next place() sees the new values (they are among its inputs).
+  // (Not at mount: the mount's own first frame places, and one chart asks for one frame.)
+  const savedSeenRef = useRef(false)
   useEffect(() => {
-    if (!ready || !wantedRef.current()) return undefined
+    if (!ready) { savedSeenRef.current = false; return undefined }
+    if (!savedSeenRef.current) { savedSeenRef.current = true; return undefined }
+    if (!wantedRef.current()) return undefined
     const id = sharedRaf(() => placeRef.current())
     return () => sharedCaf(id)
   }, [ready, topPct, bottomPct, gapBars])
@@ -215,6 +243,11 @@ export default function ChartMarginHandles({
     if (which !== 'gap') onVerticalStart?.()
     dragRef.current = { which, value: which === 'top' ? g.sm.top : which === 'bottom' ? g.sm.bottom : g.scrollPos, moved: false }
     layerRef.current?.setAttribute('data-dragging', which)
+    // the page scrolling under a held handle moves the wrapper: measured again then (only while a handle is held)
+    if (!scrollRef.current) {
+      scrollRef.current = () => { measure() }
+      window.addEventListener('scroll', scrollRef.current, { capture: true, passive: true })
+    }
     placeRef.current()
   }
 
@@ -245,6 +278,7 @@ export default function ChartMarginHandles({
     const d = dragRef.current
     if (!d) return
     dragRef.current = null
+    if (scrollRef.current) { window.removeEventListener('scroll', scrollRef.current, true); scrollRef.current = null }
     layerRef.current?.removeAttribute('data-dragging')
     try { e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* */ }
     if (d.moved) {

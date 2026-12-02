@@ -1071,6 +1071,43 @@ def test_an_entry_equals_its_independent_calculation_at_OTHER_numbers_written_at
                    for a, b in zip(want, default)), f"{entry_id}.{o['key']}: the other numbers change nothing"
 
 
+def test_zlema_at_its_largest_length_is_the_published_maths_on_every_bar_it_draws():
+    """⭐⭐ E1b (2026-12-02), version 2: ZLEMA's lag is read below its own length, so the formula reaches
+    2 x length bars and holds no running value (the REACH class): its largest length is half that class's
+    cap. At the default and at that largest length, over 5,000 bars, every bar the engine draws is TA-Lib's
+    EMA(2 x close - close[lag], n) started on the bar the lag is first read (the same start, so no settling
+    is needed), and one more is refused by the budget rather than drawn short."""
+    from api.services import ast_budget
+    e = ENTRIES["zero_lag_exponential_moving_average"]
+    o, p = e["outputs"][0], e["params"][0]
+    top = p["max"]
+    assert top == ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_REACH] // 2
+    bars = _walk(11, n=ast_budget.HISTORY_WINDOW_BARS)
+    c = [b["c"] for b in bars]
+    for length in (p["default"], 31, top):
+        tree = ni.tree_at(o, {"length": length})
+        assert ast_budget.lookback_class(tree) == ast_budget.LOOKBACK_REACH
+        assert ast_budget.budget_result(tree)["ok"], length
+        assert ast_interpret.max_lookback(tree) == 2 * length
+        got = _engine(tree, bars)
+        first = next(i for i, v in enumerate(got) if ok(v))
+        lag = (length - 1) // 2
+        # the difference is read from the bar its lag is there (bar lag); the EMA is seeded by the first
+        # `length` of it and drawn from the bar after the seed, so the first drawn bar is lag + length
+        assert first == lag + length, (length, first)
+        start = lag
+        want = ema([2 * c[i] - c[i - lag] if i >= start else NAN for i in range(len(c))], length)
+        drawn = 0
+        for i in range(len(bars)):
+            if i < first:
+                assert not ok(got[i]), (length, i)
+                continue
+            assert ok(got[i]) and math.isclose(got[i], want[i], rel_tol=1e-9, abs_tol=1e-9), (length, i, got[i], want[i])
+            drawn += 1
+        assert drawn >= len(bars) - 2 * length, (length, drawn)
+    assert ast_budget.budget_result(ni.tree_at(o, {"length": top + 1}))["guard"] == "budget:lookback"
+
+
 def test_CONTROL_the_comparison_can_fail():
     bars = _bars(11)
     e = ENTRIES["awesome_oscillator"]

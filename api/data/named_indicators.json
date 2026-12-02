@@ -20140,7 +20140,7 @@
      "label": "Length",
      "default": 30,
      "min": 1,
-     "max": 400,
+     "max": 2300,
      "integer": true
     }
    ],
@@ -20149,7 +20149,7 @@
      "key": "zlema",
      "label": "ZLEMA",
      "type": "value",
-     "formula": "ema(2 * close - barsAgo(close, floor(({length} - 1) / 2), 200), {length})",
+     "formula": "ema(2 * close - barsAgo(close, floor(({length} - 1) / 2), {length}), {length})",
      "says": "an exponential average of the close pushed ahead by its own lag, so it trails price less",
      "tree": {
       "type": "call",
@@ -20213,7 +20213,7 @@
            },
            {
             "type": "num",
-            "value": 200
+            "value": 30
            }
           ]
          }
@@ -20234,6 +20234,11 @@
         0,
         0,
         0
+       ],
+       [
+        0,
+        1,
+        2
        ],
        [
         1
@@ -20266,6 +20271,12 @@
      "maths": "sha256:9306d038a03ef28db8e5a0c987e79967980f3cbd2a7808be21e24c6b30f6ff33",
      "since": "2026-12-01",
      "why": "first entry (lane L1: the 2026-12-02 sweep built it from recall)"
+    },
+    {
+     "version": 2,
+     "maths": "sha256:0c85697965e470a3368b220558f3a010383398b184c36ebde203557bee4d3cc6",
+     "since": "2026-12-02",
+     "why": "E1b: the lag is read below the length itself (barsAgo bound {length}, not a fixed 200), so the formula reaches 2 x length bars and its length may go to half the reach-class lookback cap (2,300); at the default it warms up in 60 bars instead of 230"
     }
    ],
    "family": "average"
