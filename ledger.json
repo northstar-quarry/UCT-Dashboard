@@ -32413,6 +32413,128 @@
     "BMRC",
     "CMCSA"
    ]
+  },
+  {
+   "id": "cloud/46981299642-1/ACT-trace-owner-plain",
+   "at": "2026-12-02T22:11:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MSTR",
+    "NDAQ",
+    "MDT",
+    "OPK",
+    "CTS",
+    "AMRN",
+    "ENVX",
+    "VINP",
+    "OVV",
+    "SDRL",
+    "RMD",
+    "FDX",
+    "TY"
+   ],
+   "reused": [
+    "MSTR",
+    "NDAQ",
+    "MDT",
+    "OPK",
+    "CTS",
+    "AMRN",
+    "ENVX",
+    "VINP",
+    "OVV",
+    "SDRL",
+    "RMD",
+    "FDX",
+    "TY"
+   ]
+  },
+  {
+   "id": "cloud/46981299642-1/ACT-ticks-m1",
+   "at": "2026-12-02T22:11:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "YMM",
+    "GBCI",
+    "BTSG",
+    "NNE",
+    "FDUS",
+    "ALLE",
+    "WEAV",
+    "YORW",
+    "EMBJ",
+    "DAC",
+    "ALOY",
+    "PANL",
+    "INVH"
+   ],
+   "reused": [
+    "YMM",
+    "GBCI",
+    "BTSG",
+    "NNE",
+    "FDUS",
+    "ALLE",
+    "WEAV",
+    "YORW",
+    "EMBJ",
+    "DAC",
+    "ALOY",
+    "PANL",
+    "INVH"
+   ]
+  },
+  {
+   "id": "cloud/46981299642-1/ACT-ticks-owner",
+   "at": "2026-12-02T22:11:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CWH",
+    "CSW",
+    "DRS",
+    "LPTH",
+    "MRSH",
+    "ANAB",
+    "UXIN",
+    "CNM",
+    "UNF",
+    "ELAN",
+    "AI",
+    "GD",
+    "APPN"
+   ],
+   "reused": [
+    "CWH",
+    "CSW",
+    "DRS",
+    "LPTH",
+    "MRSH",
+    "ANAB",
+    "UXIN",
+    "CNM",
+    "UNF",
+    "ELAN",
+    "AI",
+    "GD",
+    "APPN"
+   ]
+  },
+  {
+   "id": "cloud/46981299642-1/ACT-ticks-tf",
+   "at": "2026-12-02T22:11:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EXPD",
+    "TEO",
+    "YELP",
+    "IPGP"
+   ],
+   "reused": [
+    "EXPD",
+    "TEO",
+    "YELP",
+    "IPGP"
+   ]
   }
  ]
 }
