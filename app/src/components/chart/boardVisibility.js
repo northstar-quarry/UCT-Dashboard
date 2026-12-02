@@ -279,7 +279,9 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
       // behind the store for about as long as an input-quiet task takes; every other layer: HIDDEN_FEED_MIN_GAP_MS.
       // ⛔ NOTHING IS LOST AND NO FLIP SHOWS OLDER BARS: the waiting re-render is registered (`pending`) from the
       // update on, so a press that finds the layer behind runs it in its own task (flushCurrentNow, the freshener),
-      // and the show catches it up before its first paint (`catchUp`), exactly as with the idle wait before.
+      // and the show catches it up (`catchUp`), exactly as with the idle wait before: before its first paint, except after
+      // a flip that PROVED the shown data current (the bars and `sameAsShown`, below), where it runs after the paint and
+      // once the page is input-quiet (the frame shown is already the store's of now).
       slow = true
       _hiddenFeed.scheduled += 1
       const wait = Math.max(0, lastRun + (vis.hot === true ? HIDDEN_FEED_HOT_GAP_MS : HIDDEN_FEED_MIN_GAP_MS) - _hiddenNow())
