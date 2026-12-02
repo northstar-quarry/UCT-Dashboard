@@ -17,7 +17,7 @@ vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { frames.push(fn)
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: () => {} }))
 vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: () => 0, deepPending: () => true, lakePending: () => true }))
 
-const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
+const { useDoubleBuffer, RETARGET_PROMPT_MS, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
@@ -85,6 +85,9 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
     act(() => { nf.publishTypedNext('AAA', 'NVDA') })
     const hid = h.result.current.handles[1]
     expect(hid.promptUntil).toBeGreaterThan(performance.now())
+    // (2026-12-02) a cold row's bars land seconds after the re-target: the layer is still prompt then, until it reports
+    expect(hid.promptUntil - performance.now(), 'still prompt 5 s after the re-target').toBeGreaterThan(5000)
+    expect(RETARGET_PROMPT_MS).toBe(8000)
     report(h, 1, 'NVDA')
     expect(hid.promptUntil).toBe(0)
   })

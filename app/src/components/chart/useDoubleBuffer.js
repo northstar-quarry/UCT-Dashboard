@@ -198,7 +198,13 @@ const _cic = (h) => { try { if (typeof cancelIdleCallback === 'function') cancel
 const MIRROR_DEBOUNCE_MS = 120
 /** (lane C) How long after a retarget the hidden layer's feed re-renders in its own task, not idle time
  *  (boardVisibility.forwardWhileCurrent `promptUntil`), unless its chart reports first. */
-export const RETARGET_PROMPT_MS = 1500
+// (2026-12-02, 'shadow-unreported' 3-6 s after the re-target committed: B owner GNTX 2968 ms, ORGO 5875 ms) UNTIL THE LAYER
+// REPORTS, in practice: the window was 1500 ms from the ISSUE, and a cold row's bars land later than that (the request,
+// the deep join). From then on each of its updates waited for an idle period (500 ms timeout) and then for a transition,
+// on a board whose main thread is never idle; and a layer that has not reported is a layer no press can flip to. The
+// window ends when the layer's chart reports the row (the reporter zeroes it), so a longer bound costs nothing after
+// the first pass; it is a bound only for a row that never draws (no data): its few updates stay in input-quiet tasks.
+export const RETARGET_PROMPT_MS = 8000
 /** (plan 2.4, the #2997 cloud A/B: zoomed-out 4h+2h typed p100 276 -> 1143 ms with three layers) a front HEAVY for the
  *  third layer: more than this many bars across, or a custom timeframe (4h / 2h / 45m: a resample of thousands of base
  *  rows per pane), where a second hidden pane competed with the front's own paint. */
