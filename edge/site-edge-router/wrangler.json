@@ -1,0 +1,12 @@
+{
+  "$schema": "https://unpkg.com/wrangler@4.166.0/config-schema.json",
+  "name": "site-edge-router",
+  "main": "worker.js",
+  "compatibility_date": "2026-09-02",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "uctintelligence.com/*", "zone_name": "uctintelligence.com" }
+  ],
+  "observability": { "enabled": true, "head_sampling_rate": 0.05, "logs": { "enabled": true, "head_sampling_rate": 0.05 } }
+}

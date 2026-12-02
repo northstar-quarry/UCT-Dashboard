@@ -1,0 +1,9 @@
+{
+  "name": "site-edge-router",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker on uctintelligence.com/* (the whole site, bars routes excepted): rides out web's deploy restarts. Tests: node --test",
+  "scripts": {
+    "test": "node --test"
+  }
+}
