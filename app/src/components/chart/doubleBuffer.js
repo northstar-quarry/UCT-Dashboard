@@ -215,16 +215,22 @@ export function barsContentEqual(a, b) {
 export function __setThirdLayerForTests(v) { _third = v === null || v === undefined ? null : !!v }
 
 /** ⭐ (2026-12-02, owner ruling) THE WIDGET'S LAYER COUNT, decided once per widget: 2 (one hidden pane: the row ahead, or
- *  the habitual timeframe without a list), or on a desktop of 8 GB or more (`thirdLayerOn`) 4: three hidden panes, the row
- *  ahead, the row behind (the old front after a flip: free) and the habitual timeframe or the other session. localStorage
- *  `uct.fourthLayer` = '0' keeps three (the layout before: the row ahead and one more). Read once per page load. */
+ *  the habitual timeframe without a list), or on a desktop of 8 GB or more (`thirdLayerOn`) 3: two hidden panes, the row
+ *  ahead and one more (the row behind, the habitual timeframe or the other session).
+ *  ⛔ (2026-12-02, rig bisect 46967272445, same build, 4x CPU: A four layers vs B three) THE FOURTH LAYER IS OPT-IN. Its
+ *  hidden pane drew INSIDE the press (hidden-layer draws within key->content 18-29 ms, 2-10 ms without it), the flipped
+ *  press was slower (p50 52->36 / 184->108 / 39->33 ms, p95 about 3x lower without it), and it bought no flips (hit rate
+ *  equal or higher without it, retargets equal). localStorage `uct.fourthLayer` = '1' turns it on (the rig's A/B); any
+ *  other value, or none, keeps three. Re-enable by default only after #3753 keeps hidden draws out of the press, proven by
+ *  a rig A/B. Read once per page load. */
 export const FOURTH_LAYER_KEY = 'uct.fourthLayer'
+export const FOURTH_LAYER_DEFAULT = false
 let _fourth = null
 export function layerCount() {
   if (!thirdLayerOn()) return 2
   if (_fourth === null) {
-    _fourth = true
-    try { if (typeof localStorage !== 'undefined' && localStorage.getItem(FOURTH_LAYER_KEY) === '0') _fourth = false } catch { /* storage refused: the default */ }
+    _fourth = FOURTH_LAYER_DEFAULT
+    try { if (typeof localStorage !== 'undefined' && localStorage.getItem(FOURTH_LAYER_KEY) === '1') _fourth = true } catch { /* storage refused: the default */ }
   }
   return _fourth ? 4 : 3
 }

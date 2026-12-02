@@ -8,6 +8,8 @@
 //   Y5 the retargeted layer's first pass is rendered in its own task (promptUntil) until its chart reports
 //   Y6 the same candidate published again holds: no restart, Enter flips
 //   Y4 the typed name cleared (a prefix that is no ticker): the hidden pane goes back to the list's row ahead
+//   Y12/Y13 three layers (the default since the fourth is opt-in): the top typed name only; Enter on the second is a
+//      plain switch, never a flip, never an error
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
@@ -149,6 +151,42 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
     flushFrames()
     expect(hid(h)).toContain('NVAX')
     expect(hid(h)).toContain('NVDA')
+  })
+  // ⛔ (2026-12-02, the fourth layer is opt-in: rig bisect 46967272445) THREE LAYERS IS THE DEFAULT, and typed top-2 must
+  // degrade to the top candidate there: two hidden panes hold the top name and the list's row, never the second name,
+  // and Enter on the second is a plain switch (never a flip to a layer drawn on another row), with no error.
+  const three = async () => {
+    panes = [0, 1, 2].map(() => { const p = { m: meta(), focus: () => {} }; p.getDateMeta = () => p.m; p.viewDo = () => {}; return p })
+    const h = renderHook((p) => useDoubleBuffer(p), { initialProps: { ...base(), layers: 3 } })
+    report(h, 0, 'AAA')
+    flushFrames()
+    report(h, h.result.current.syms.indexOf('BBB'), 'BBB')
+    flushFrames()
+    return h
+  }
+  it('Y12 three layers (the default): a pair names the top candidate only; Enter on it flips', async () => {
+    const h = await three()
+    act(() => { nf.publishTypedNext('AAA', ['NVDA', 'NVAX']) })
+    expect(hid(h), 'the top one, in the publishing task').toContain('NVDA')
+    report(h, h.result.current.syms.indexOf('NVDA'), 'NVDA')
+    flushFrames(); flushFrames()
+    expect(hid(h), 'the second name never takes a layer').not.toContain('NVAX')
+    expect(hid(h), 'the other hidden layer keeps the list row').toContain('BBB')
+    const i = h.result.current.syms.indexOf('NVDA')
+    h.rerender({ ...base(), layers: 3, sym: 'NVDA' })
+    expect(h.result.current.front).toBe(i)
+    expect(db.doubleBufferStats().flips).toBe(1)
+  })
+  it('Y13 three layers: Enter on the SECOND candidate is a plain switch, never a flip and never an error', async () => {
+    const h = await three()
+    act(() => { nf.publishTypedNext('AAA', ['NVDA', 'NVAX']) })
+    report(h, h.result.current.syms.indexOf('NVDA'), 'NVDA')
+    flushFrames(); flushFrames()
+    const front0 = h.result.current.front
+    expect(() => h.rerender({ ...base(), layers: 3, sym: 'NVAX' })).not.toThrow()
+    expect(db.doubleBufferStats().flips, 'no layer held NVAX: no flip').toBe(0)
+    expect(h.result.current.front, 'the front layer takes the switch').toBe(front0)
+    expect(h.result.current.syms[front0]).toBe('NVAX')
   })
   it('Y9 two layers: a pair names one typed symbol, as before', async () => {
     const h = await ready()
