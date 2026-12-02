@@ -284,11 +284,17 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
     setPending(0)
   }, [viewKey])
   // Continuous scrolling: the next step of the day loads before the reader reaches it.
+  // ⚡ (2026-12-02, speed rig 46922771273 at 4x CPU: 76 ms of this check per timeframe press, with nothing scrolled)
+  // ITS OWN FOUR PARTS, not `day`: the day hook returns a NEW object on every render, so the check was a new function on
+  // every render and the effect below ran after EVERY render of the tape (a preferences save, a tick of the feed's
+  // state), each time reading scrollTop / clientHeight / scrollHeight: a forced layout of the board with nothing new
+  // to check. Now it runs when the list's length, an end or the cursor moved, and on a scroll.
+  const { hasOlder, hasNewer, loadOlder, loadNewer } = day
   const nearEnds = useCallback((el) => {
     if (!el) return
-    if (day.hasOlder && el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_END_PX) day.loadOlder()
-    if (day.hasNewer && el.scrollTop < NEAR_END_PX) { anchorNext.current = true; day.loadNewer() }
-  }, [day])
+    if (hasOlder && el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_END_PX) loadOlder()
+    if (hasNewer && el.scrollTop < NEAR_END_PX) { anchorNext.current = true; loadNewer() }
+  }, [hasOlder, hasNewer, loadOlder, loadNewer])
   // ...and keeps loading while what is loaded does not fill the list.
   // (cursorKey: an All-history step that found nothing in its budget still asks for the next)
   useEffect(() => { nearEnds(listRef.current) }, [rows.length, day.hasOlder, day.hasNewer, day.cursorKey, nearEnds])
