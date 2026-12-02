@@ -27,7 +27,7 @@ import useMobileSWR from '../../../hooks/useMobileSWR'
 import { menuThemeVars } from '../../../utils/dividerColor'
 import UIcon from '../../../components/ui/UIcon'
 import { parseCSV } from '../../optionsFlow/flowCompute'
-import { fetchFlow, fetchPrints, parsedOnce, printsRoute, printsUrl, rowsOf, SYMBOL_COLS_QUERY } from './optionsFlowParsed'
+import { fetchFlow, fetchPrints, forgetText, parsedOnce, printsRoute, printsUrl, rowsOf, SYMBOL_COLS_QUERY } from './optionsFlowParsed'
 import NewsSettingsPanel from './NewsSettingsPanel'
 import {
   mergeOptionsFlowWidgetSettings, optionsFlowWidgetStyleVars, optionsFlowDefaultsForTheme, OPTIONS_FLOW_TEXT_SIZES,
@@ -223,6 +223,9 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
     if (lead === 'sentiment') return '/api/flow/top-conviction?limit=24'
     return `/api/live/massive/recent?limit=120&sort_by=${lead === 'biggest' ? 'premium' : 'recent'}`
   }, [viaPrints, scope, symForScope, lead])
+
+  // (review of #3734, N1) the text kept for an unchanged poll is dropped when this widget leaves the URL or unmounts
+  useEffect(() => () => { forgetText(swrKey) }, [swrKey])
 
   const full = useMobileSWR(swrKey, flowFetcher, {
     refreshInterval: 12000,
