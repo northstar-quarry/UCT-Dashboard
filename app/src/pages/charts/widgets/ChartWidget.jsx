@@ -461,6 +461,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     const ctl = typeof AbortController === 'function' ? new AbortController() : null
     let cancelPaintWait = null
     let idleH = null
+    // the SYMBOL's controller (tailCtlRef): one per symbol, aborted when the symbol changes or the widget goes
+    const symCtl = () => {
+      const tc = tailCtlRef.current
+      if (tc.sym !== sym || !tc.ctl) { try { tc.ctl?.abort() } catch { /* gone */ } tc.sym = sym; tc.ctl = typeof AbortController === 'function' ? new AbortController() : null }
+      return tc.ctl
+    }
     const timer = setTimeout(() => {
       cancelPaintWait = whenFirstChartPainted(() => {
         if (!alive) return
@@ -472,7 +478,9 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
         const bases = [...new Set(order.map((c) => fetchTf(c)))].filter((b) => b && b !== fetchTf(tf) && (!dated || ['D', 'W', 'M'].includes(b)))
         try {
           // device + edge only, never an origin warm (F1)
-          if (bases.length) prefetchAllTimeframes(sym, { tfs: bases, showExtended: !!paneExtRef.current, edge: true, signal: ctl?.signal })
+          // ⭐ (2026-12-02) ...and this symbol's D / W / M on the SYMBOL's signal (`ownSignal`): asked ahead of the list's
+          // neighbour rows, and a timeframe press no longer aborts the history the press itself is about to need
+          if (bases.length) prefetchAllTimeframes(sym, { tfs: bases, showExtended: !!paneExtRef.current, edge: true, signal: ctl?.signal, ownSignal: symCtl()?.signal })
         } catch { /* a warm never breaks the chart */ }
         // ⭐ (2026-12-01) ...and, in idle time, the intraday timeframes' TAILS (the edge's lake prime above gives their depth,
         // not today's rows): a first press of 1m from D finds its rows on the device. Never at a date; each symbol once a
@@ -488,9 +496,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           // aborts: the walk presses ~1.5 s apart, the warm's queued pages (1m last) were dropped at the next press, and the
           // symbol stayed marked warmed. It runs on the SYMBOL's signal now (tailCtlRef), aborted only when the symbol
           // changes or the widget goes.
-          const tc = tailCtlRef.current
-          if (tc.sym !== sym || !tc.ctl) { try { tc.ctl?.abort() } catch { /* gone */ } tc.sym = sym; tc.ctl = typeof AbortController === 'function' ? new AbortController() : null }
-          try { prefetchAllTimeframes(sym, { tfs: intra, showExtended: !!paneExtRef.current, edge: 'tail', signal: tc.ctl?.signal }) } catch { /* a warm only */ }
+          try { prefetchAllTimeframes(sym, { tfs: intra, showExtended: !!paneExtRef.current, edge: 'tail', signal: symCtl()?.signal }) } catch { /* a warm only */ }
         }
         idleH = typeof requestIdleCallback === 'function' ? { i: requestIdleCallback(go, { timeout: 3000 }) } : { t: setTimeout(go, 500) }
       })

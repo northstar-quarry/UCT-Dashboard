@@ -39,7 +39,7 @@ vi.mock('../../../hooks/useTickerMeta', () => ({ default: () => null, prefetchTi
 vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false, isPremarket: false, isExtended: false }) }))
 vi.mock('../../../utils/barsWarm', async (orig) => ({
   ...(await orig()),
-  prefetchAllTimeframes: (sym, o) => { captured.warms.push({ sym, tfs: o && o.tfs, edge: o && o.edge, signal: o && o.signal }) },
+  prefetchAllTimeframes: (sym, o) => { captured.warms.push({ sym, tfs: o && o.tfs, edge: o && o.edge, signal: o && o.signal, ownSignal: o && o.ownSignal }) },
 }))
 vi.mock('../../../lib/firstChartPaint', async (orig) => ({
   ...(await orig()),
@@ -101,6 +101,23 @@ test('(review of #2996, F1) device + edge only (edge: true), and leaving the sym
   expect(w.signal.aborted).toBe(false)
   act(() => { ctl.setOpts(optsFor('W')) })   // the member left (the timeframe moved on)
   expect(w.signal.aborted).toBe(true)
+})
+
+// ⛔⛔ (2026-12-02, cloud rig 46899862966) the dwell hands the SYMBOL's signal too (`ownSignal`): the shown symbol's D / W / M
+// histories ride it, so the timeframe press that needs one does not abort it; leaving the symbol does
+test("O1 (red first) the dwell passes the symbol's signal: a timeframe press does not abort it, the widget going does", () => {
+  const { unmount } = render(<Wrap initialOpts={optsFor('D')} />)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  const w = captured.warms[0]
+  expect(w.ownSignal, 'no symbol signal handed to the warm').toBeTruthy()
+  expect(w.ownSignal).not.toBe(w.signal)
+  act(() => { ctl.setOpts(optsFor('W')) })   // a timeframe press
+  expect(w.signal.aborted, "CONTROL: the dwell's own signal is aborted by the press").toBe(true)
+  expect(w.ownSignal.aborted).toBe(false)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  expect(captured.warms.filter((x) => x.edge === true).at(-1).ownSignal, 'one controller per symbol').toBe(w.ownSignal)
+  unmount()
+  expect(w.ownSignal.aborted).toBe(true)
 })
 
 test('a timeframe press records the habit, and the next dwell warms that timeframe first', () => {
