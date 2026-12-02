@@ -1,5 +1,5 @@
 {
-  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), and UCT's FRED list (2026-11-30, FRED:<ID>, each value from the session after ALFRED shows it published), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and api/services/econ/fred.py (SERIES), and UCT's sector / industry / theme and volume breadth reads recorded each evening from the day the record began (api/services/universe_pit.py READS) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.",
+  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), and UCT's FRED list (2026-11-30, FRED:<ID>, each value from the session after ALFRED shows it published), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and api/services/econ/fred.py (SERIES), and UCT's sector / industry / theme and volume breadth reads recorded each evening from the day the record began (api/services/universe_pit.py READS), and the screener's per-stock columns read on the chart's symbol from the screener history archive (api/services/screener_series.py READS) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.",
   "reads": [
     {
       "ticker": "AAII:BEARS",
@@ -2470,6 +2470,534 @@
       "period": null,
       "venue": "bars",
       "words": "the industry group relative strength rank of the chart symbol's own industry group among all industry groups by its members' median 6-month change (1 = strongest), as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:ACCDIS",
+      "family": "uct_screener_symbol",
+      "field": "accdis",
+      "period": null,
+      "venue": "bars",
+      "words": "the accumulation/distribution grade (A/D rating: up-day over down-day volume, 65 sessions), A=5, B=4, C=3, D=2, E=1, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:BASE_PIVOT_PX",
+      "family": "uct_screener_symbol",
+      "field": "base_pivot_px",
+      "period": null,
+      "venue": "bars",
+      "words": "the base pivot price of the stock's current base structure, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:BASE_RELATION_COUNT",
+      "family": "uct_screener_symbol",
+      "field": "base_relation_count",
+      "period": null,
+      "venue": "bars",
+      "words": "the base count of named structures (Darvas box, green line breakout, pocket pivot, power play) that fired beyond the base shape, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:BETA",
+      "family": "uct_screener_symbol",
+      "field": "beta",
+      "period": null,
+      "venue": "bars",
+      "words": "the beta: sensitivity to the broad market (1.0 moves with it), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:DAYS_TO_LOCKUP",
+      "family": "uct_screener_symbol",
+      "field": "days_to_lockup",
+      "period": null,
+      "venue": "bars",
+      "words": "the days to the IPO lockup expiry, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EARNINGS_SETUP_GRADE",
+      "family": "uct_screener_symbol",
+      "field": "earnings_setup_grade",
+      "period": null,
+      "venue": "bars",
+      "words": "the earnings setup grade (ER grade), A+=12, A=11, A-=10, B+=9, B=8, B-=7, C+=6, C=5, C-=4, D+=3, D=2, D-=1, F=0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EPS_BEAT_STREAK",
+      "family": "uct_screener_symbol",
+      "field": "eps_beat_streak",
+      "period": null,
+      "venue": "bars",
+      "words": "the earnings beat streak: reported quarters in a row that beat the EPS consensus, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EPS_NEXT_5Y_GROWTH",
+      "family": "uct_screener_symbol",
+      "field": "eps_next_5y_growth",
+      "period": null,
+      "venue": "bars",
+      "words": "the analysts' long-term EPS growth estimate (EPS next 5Y, per annum), in percent (an estimate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EPS_NEXT_Y_GROWTH",
+      "family": "uct_screener_symbol",
+      "field": "eps_next_y_growth",
+      "period": null,
+      "venue": "bars",
+      "words": "the analysts' EPS growth estimate for the coming fiscal period (EPS next Y), in percent (an estimate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EPS_SURPRISE_LAST",
+      "family": "uct_screener_symbol",
+      "field": "eps_surprise_last",
+      "period": null,
+      "venue": "bars",
+      "words": "the earnings surprise of the newest report, in percent (EPS surprise: reported EPS against the consensus), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:FACTOR_GROWTH",
+      "family": "uct_screener_symbol",
+      "field": "factor_growth",
+      "period": null,
+      "venue": "bars",
+      "words": "the factor loading on the growth factor (growth stocks over value stocks), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:FACTOR_MKT",
+      "family": "uct_screener_symbol",
+      "field": "factor_mkt",
+      "period": null,
+      "venue": "bars",
+      "words": "the factor loading on the market (SPY), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:FACTOR_MOM",
+      "family": "uct_screener_symbol",
+      "field": "factor_mom",
+      "period": null,
+      "venue": "bars",
+      "words": "the factor loading on momentum, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:FACTOR_R2",
+      "family": "uct_screener_symbol",
+      "field": "factor_r2",
+      "period": null,
+      "venue": "bars",
+      "words": "the factor R squared: the share of the stock's moves the factors explain, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:FACTOR_SIZE",
+      "family": "uct_screener_symbol",
+      "field": "factor_size",
+      "period": null,
+      "venue": "bars",
+      "words": "the factor loading on size, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:FUND_NET_ADDS",
+      "family": "uct_screener_symbol",
+      "field": "fund_net_adds",
+      "period": null,
+      "venue": "bars",
+      "words": "fund adds: funds that added or opened a position less funds that cut or sold out, from 13F filings (fund net adds), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:IMPLIED_MOVE_PCT",
+      "family": "uct_screener_symbol",
+      "field": "implied_move_pct",
+      "period": null,
+      "venue": "bars",
+      "words": "the options-implied earnings move, in percent, of an upcoming report, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INDEX_NDX",
+      "family": "uct_screener_symbol",
+      "field": "index_ndx",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq-100 membership, 1 a member of the Nasdaq-100 index, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INDEX_SP500",
+      "family": "uct_screener_symbol",
+      "field": "index_sp500",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 membership, 1 a member of the S&P 500 index, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INSIDER_BUYS_30D",
+      "family": "uct_screener_symbol",
+      "field": "insider_buys_30d",
+      "period": null,
+      "venue": "bars",
+      "words": "insider buying: Form 4 open-market purchases filed in the last 30 days (a count), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INSIDER_BUY_VALUE_30D",
+      "family": "uct_screener_symbol",
+      "field": "insider_buy_value_30d",
+      "period": null,
+      "venue": "bars",
+      "words": "insider buying in dollars: the value of Form 4 open-market purchases filed in the last 30 days, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INSIDER_CLUSTER_DAYS",
+      "family": "uct_screener_symbol",
+      "field": "insider_cluster_days",
+      "period": null,
+      "venue": "bars",
+      "words": "the insider buying cluster: days in the window on which insiders bought (an insider cluster buy), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INSIDER_OWN_PCT",
+      "family": "uct_screener_symbol",
+      "field": "insider_own_pct",
+      "period": null,
+      "venue": "bars",
+      "words": "insider ownership, percent of the company held by insiders, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INST_PCT",
+      "family": "uct_screener_symbol",
+      "field": "inst_pct",
+      "period": null,
+      "venue": "bars",
+      "words": "institutional ownership, percent of the company held by institutions, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:IV_PERCENTILE",
+      "family": "uct_screener_symbol",
+      "field": "iv_percentile",
+      "period": null,
+      "venue": "bars",
+      "words": "the IV percentile, 0-100 (the share of the past year's sessions with lower implied volatility), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:IV_RANK",
+      "family": "uct_screener_symbol",
+      "field": "iv_rank",
+      "period": null,
+      "venue": "bars",
+      "words": "the IV rank, 0-100 (where the latest implied volatility sits between its 52-week low and high), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:OPT_BULL_PCT_1D",
+      "family": "uct_screener_symbol",
+      "field": "opt_bull_pct_1d",
+      "period": null,
+      "venue": "bars",
+      "words": "the options flow bullish percent of the stock's newest session (bullish premium as a percent of its classified premium), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:OPT_NET_PREMIUM_1D",
+      "family": "uct_screener_symbol",
+      "field": "opt_net_premium_1d",
+      "period": null,
+      "venue": "bars",
+      "words": "the options flow net premium of the stock's newest session in dollars (bullish less bearish premium of the session's classified flow), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:OPT_NET_PREMIUM_5D",
+      "family": "uct_screener_symbol",
+      "field": "opt_net_premium_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "the options flow net premium of the stock's five newest sessions in dollars (bullish less bearish premium), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:PATTERN_ENGINE_CONF",
+      "family": "uct_screener_symbol",
+      "field": "pattern_engine_conf",
+      "period": null,
+      "venue": "bars",
+      "words": "the pattern engine's confidence, 0-100, of its best active detection (a raw detector score), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:PATTERN_ENGINE_DIR",
+      "family": "uct_screener_symbol",
+      "field": "pattern_engine_dir",
+      "period": null,
+      "venue": "bars",
+      "words": "the direction of the pattern engine's best active detection: 1 bullish, -1 bearish, 0 neutral, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:PATTERN_ENGINE_FLAT_BASE",
+      "family": "uct_screener_symbol",
+      "field": "pattern_engine_flat_base",
+      "period": null,
+      "venue": "bars",
+      "words": "the pattern engine's flat base flag, 1 with an active flat-base detection, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:PATTERN_ENGINE_VCP",
+      "family": "uct_screener_symbol",
+      "field": "pattern_engine_vcp",
+      "period": null,
+      "venue": "bars",
+      "words": "the pattern engine's VCP flag, 1 with an active VCP detection, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:PEG",
+      "family": "uct_screener_symbol",
+      "field": "peg",
+      "period": null,
+      "venue": "bars",
+      "words": "the PEG ratio (P/E divided by the earnings growth rate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:PE_FWD",
+      "family": "uct_screener_symbol",
+      "field": "pe_fwd",
+      "period": null,
+      "venue": "bars",
+      "words": "the forward PE (forward P/E: price over the consensus forward earnings estimate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RATING_EPS",
+      "family": "uct_screener_symbol",
+      "field": "rating_eps",
+      "period": null,
+      "venue": "bars",
+      "words": "the EPS rating, 1-99 (earnings growth ranked against every rated company), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RATING_GROWTH",
+      "family": "uct_screener_symbol",
+      "field": "rating_growth",
+      "period": null,
+      "venue": "bars",
+      "words": "the growth rating, 1-99 (the blend of earnings and sales growth ranked against every rated company), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RATING_SMR",
+      "family": "uct_screener_symbol",
+      "field": "rating_smr",
+      "period": null,
+      "venue": "bars",
+      "words": "the SMR rating, 1-99 (sales growth, margins and return on equity), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RATING_VALUE",
+      "family": "uct_screener_symbol",
+      "field": "rating_value",
+      "period": null,
+      "venue": "bars",
+      "words": "the value rating, 1-99, higher is cheaper, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RRG_QUADRANT",
+      "family": "uct_screener_symbol",
+      "field": "rrg_quadrant",
+      "period": null,
+      "venue": "bars",
+      "words": "the RRG rotation quadrant against SPY: 1 Leading, 2 Weakening, 3 Lagging, 4 Improving, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SEAS_MONTH_AVG",
+      "family": "uct_screener_symbol",
+      "field": "seas_month_avg",
+      "period": null,
+      "venue": "bars",
+      "words": "the seasonality average: the stock's average return in this calendar month over past years, in percent, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SEAS_MONTH_UP_PCT",
+      "family": "uct_screener_symbol",
+      "field": "seas_month_up_pct",
+      "period": null,
+      "venue": "bars",
+      "words": "the seasonality up percent: the share of past years the stock rose in this calendar month, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SEAS_MONTH_YEARS",
+      "family": "uct_screener_symbol",
+      "field": "seas_month_years",
+      "period": null,
+      "venue": "bars",
+      "words": "the seasonality years: how many past years the seasonality figures rest on, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SECTOR_RS_PCT",
+      "family": "uct_screener_symbol",
+      "field": "sector_rs_pct",
+      "period": null,
+      "venue": "bars",
+      "words": "the sector RS rank, 1-99 (relative strength ranked within the stock's own sector), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SPONSORSHIP",
+      "family": "uct_screener_symbol",
+      "field": "sponsorship",
+      "period": null,
+      "venue": "bars",
+      "words": "the sponsorship grade (institutional ownership graded in fifths), A=5, B=4, C=3, D=2, E=1, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:STAGE2",
+      "family": "uct_screener_symbol",
+      "field": "stage2",
+      "period": null,
+      "venue": "bars",
+      "words": "the Weinstein stage 2 flag, 1 in stage 2 (close above the 50, 150 and 200-day averages in order, the 200-day rising), else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:STAGE4",
+      "family": "uct_screener_symbol",
+      "field": "stage4",
+      "period": null,
+      "venue": "bars",
+      "words": "the Weinstein stage 4 flag, 1 in stage 4 (the mirror of stage 2), else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:UCT_COMPOSITE",
+      "family": "uct_screener_symbol",
+      "field": "uct_composite",
+      "period": null,
+      "venue": "bars",
+      "words": "the UCT Composite rating, 1-99 (the house composite of the EPS, RS, growth, SMR, accumulation/distribution and value ratings; a rebuilt past session has no value leg, so it renormalises over the rest), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
       "charts": [
         "D"
       ]

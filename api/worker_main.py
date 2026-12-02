@@ -1261,6 +1261,11 @@ def main():
         _hist.start_background()
     except Exception as e:
         log.warning(f"screener history supervisor did not start (non-fatal): {e}")
+    try:   # D3-A: the archive's per-ticker index, so a formula reads a screener column (SCR:<COLUMN>) on past bars
+        from api.services import screener_series as _scr_series
+        _scr_series.start_worker_job()
+    except Exception as e:
+        log.warning(f"screener series index job did not start (non-fatal): {e}")
     try:   # one boot line: can THIS process's environment import numpy/pandas/curl_cffi/yfinance (child process)
         from api.services import native_import_check
         native_import_check.start_once("worker")

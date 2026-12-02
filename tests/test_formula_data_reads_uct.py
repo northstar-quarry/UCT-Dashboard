@@ -14,8 +14,10 @@ def test_the_committed_file_is_the_registry():
     fred_ids = {f"FRED:{s}" for s in fred.SERIES}                       # ⭐ (2026-11-30) UCT's FRED list
     from api.services import universe_pit                                # ⭐ (2026-11-30) sector / industry / theme / volume
     # (and VIX spot, owner ruling 2026-12-02: the VIX chart's own bars, `index_bars.index_alias`)
+    from api.services import screener_series                             # ⭐ (2026-12-01, D3-A) screener columns
     assert tickers == (set(breadth_symbols.SYMBOLS) | published | fred_ids | set(universe_pit.READS)
-                       | {u.VIX_SPOT_READ["ticker"]})   # the four registries and VIX spot
+                       | {u.VIX_SPOT_READ["ticker"]}
+                       | {screener_series.ticker_of(c) for c in screener_series.READS})   # the registries and VIX spot
     assert all(r["venue"] == "bars" for r in reads)
     by = {r["ticker"]: r for r in reads}
     assert by["UCTHS"]["charts"] == ["D"] and by["COT:ES:COMM"]["charts"] == ["D", "W"]

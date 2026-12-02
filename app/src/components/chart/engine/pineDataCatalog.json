@@ -979,7 +979,7 @@
           "code": "ES",
           "formulaOnly": true,
           "why": "it needs no read of its own: an earnings surprise is the reported EPS less its estimate, both already readable on the day of the report",
-          "unblock": "nothing: write sym(\"EV-EA-00\", close) - sym(\"EV-EE-00\", close), or divide by the estimate for a percent",
+          "unblock": "nothing: write sym(\"EV-EA-00\", close) - sym(\"EV-EE-00\", close), or divide by the estimate for a percent; the screener's own newest-report surprise in percent is sym(\"SCR:EPS_SURPRISE_LAST\", close) and its beat streak sym(\"SCR:EPS_BEAT_STREAK\", close)",
           "asked": [
             "surprise",
             "beat",
