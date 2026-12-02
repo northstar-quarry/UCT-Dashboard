@@ -78,7 +78,10 @@ INDEX_TICKERS = frozenset(INDEX_MAP.keys())
 #: the chart, from this module: a formula can never disagree with the VIX chart the member sees. ⛔ The Market Indicators
 #: registry's own CBOE:VIX producer stays DORMANT (two producers behind one symbol): the alias is resolved before it is
 #: ever asked (`api/routers/bars.py`).
-INDEX_ALIASES = {"CBOE:VIX": "VIX", "^VIX": "VIX"}
+INDEX_ALIASES = {"CBOE:VIX": "VIX", "^VIX": "VIX",
+                 # ⭐⭐ (2026-12-01, lane D1) the cash index reads (`formula_data_reads_uct.CASH_INDEX_READS`): each is
+                 # its chart's own bars. XSP / XND are not reads (SPX / NDX scaled) and have no spelling here.
+                 "INDEX:SPX": "SPX", "INDEX:NDX": "NDX", "INDEX:RUT": "RUT", "INDEX:DJX": "DJX"}
 
 
 def index_alias(ticker: str) -> str:
