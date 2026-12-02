@@ -221,7 +221,11 @@ test("only the two exact path forms reach the bucket", async () => {
   assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/60.ffs`), { kind: "pack", key: `${FIX.build}/60.ffs`, build: FIX.build, tf: "60" });
   assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/D.delta.ffs`),
     { kind: "pack", key: `${FIX.build}/D.delta.ffs`, build: FIX.build, tf: "D", delta: true });
-  for (const bad of ["W.delta.ffs", "D.delta", "D.deltas.ffs", ".delta.ffs", "D.delta.delta.ffs", "D.full.ffs"]) {
+  // W and M are packs of their own (2026-12-02); a timeframe nobody builds is still refused
+  assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/W.ffs`), { kind: "pack", key: `${FIX.build}/W.ffs`, build: FIX.build, tf: "W" });
+  assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/M.delta.ffs`),
+    { kind: "pack", key: `${FIX.build}/M.delta.ffs`, build: FIX.build, tf: "M", delta: true });
+  for (const bad of ["Y.delta.ffs", "240.ffs", "D.delta", "D.deltas.ffs", ".delta.ffs", "D.delta.delta.ffs", "D.full.ffs"]) {
     assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/${bad}`), null, bad);
   }
 });

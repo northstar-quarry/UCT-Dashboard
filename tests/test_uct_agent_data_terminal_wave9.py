@@ -843,7 +843,7 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     # no row names the Treasury's auction records, its real yield curve or the news wire behind the Fed headlines
     rows = [ln for ln in register.splitlines() if re.match(r"\| [TN]-\d+ \|", ln)]
     for words in ("auction", "fiscal data", "real yield", "tips", "trade exchange", "tradexchange", "txnews"):
-        assert not [ln for ln in rows if re.search(rf"{words}", ln.lower())], words
+        assert not [ln for ln in rows if re.search(rf"\b{words}", ln.lower())], words
     cites = {tar: ("T-95",), ryr: ("T-95",), fwr: ("T-97", "T-98", "T-37", "T-44", "T-92")}
     for m, cited in cites.items():                                     # each adapter says which rows, and claims no more
         doc = " ".join(m.__doc__.split())

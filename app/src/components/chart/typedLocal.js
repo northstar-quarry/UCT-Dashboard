@@ -1,0 +1,181 @@
+// app/src/components/chart/typedLocal.js
+//
+// ⭐ THE TYPED TEXT'S COMPLETIONS FROM THE DEVICE, WITH NO PAUSE (2026-12-02, zero-network item 1).
+// The candidate pool (SymbolSearch onTypedCandidates -> ChartPane handleTypedCandidates) waits 70 ms and tells two,
+// because each of its warms may ask the edge or the origin: the budget is two symbols in flight. A read of the DEVICE
+// store asks no network at all (one worker round trip over a file this browser already holds), so it needs neither the
+// pause nor the cap of two. This module is that second, free lane:
+//
+//   SymbolSearch  --(text changed, 0 ms)-->  onTypedLocal([top, second, third])        (useTypedLocalReport below)
+//                 --(search closed / unmounted)-->  onTypedLocal(null)
+//   ChartPane     -->  createTypedLocal().report(list, ctx)
+//       at once            the TOP name: the store's urgent device read of the pane's key (prefetch.deviceWarm)
+//       text held SETTLE   the second and third: the store's BACKGROUND device read, and only now, so a text the member
+//                          typed through never sends them (latest only)
+//       read landed AND    the top one is named the chart's typed next symbol (neighborFrames.publishTypedNext) when its
+//       text held SETTLE   device copy PAINTS by the device's own rule (prefetch.devicePaints) and COVERS the view
+//
+// ⛔ WHY THE NAME WAITS FOR THE TEXT TO HOLD (review of #3723, F2). Naming is a publish, and a publish is the hidden
+// layer's URGENT re-target: a chart draw a few ms after the keystroke. Named at once, "NV", "NVD", "NVDA" each started a
+// hidden draw able to land in front of the next key. So the READS start with the keystroke (they are what Enter needs:
+// the rows in the store), and the NAME is told only when no newer text came for TYPED_LOCAL_SETTLE_MS. A fast typist's
+// intermediate tops are read and never drawn; a pasted or typed-then-paused text is named SETTLE after its last key.
+//
+// What it never does: ask a network, name a symbol whose device copy does not paint or does not cover the view, or name
+// anything once a newer text, a closed search or another typed intent has moved on. Whether a named symbol's pane may be
+// SHOWN is the flip's own proofs (doubleBuffer flipDecision), untouched.
+import { useEffect, useRef } from 'react'
+import { canonicalTicker } from './symbolSearchModel'
+import { isKnownTicker, rankedCompletions } from '../../lib/tickerUniverse'
+import { historyScore } from '../../lib/typedHistory'
+
+/** How many completions are read from the device per text. */
+export const TYPED_LOCAL_K = 3
+/** The pause before the list is told: none (a 0 ms timer, so the keystroke's own task is not lengthened). */
+export const TYPED_LOCAL_DELAY_MS = 0
+/** How long the text must hold before its top name is published and its other names are read. */
+export const TYPED_LOCAL_SETTLE_MS = 80
+const _TICKER_RE = /^[A-Z0-9][A-Z0-9.^-]{0,11}$/i
+
+/** The completions told for `query` (same rules as the candidate pool: nothing for a one-letter prefix unless the
+ *  letter IS a ticker; the chart's own symbol never among them). */
+export function typedLocalList(query, { sym = null, breadthAll = null, k = TYPED_LOCAL_K } = {}) {
+  const q = String(query || '').trim()
+  const clean = q ? canonicalTicker(q, breadthAll) : ''
+  if (!clean || !_TICKER_RE.test(clean)) return []
+  const up = clean.toUpperCase()
+  if (up.length === 1) return isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : []
+  return rankedCompletions(clean, k, { score: historyScore, exclude: sym })
+}
+
+/**
+ * SymbolSearch's half: tell `onTypedLocal(list)` on every change of the typed text, once per distinct list per open
+ * search, and `onTypedLocal(null)` ONCE when the search closes or unmounts after it told something (the host then
+ * drops what is pending and withdraws its name: a read still in flight must not name a symbol for a closed search).
+ * `openRef`: the search's own "still open" ref (nothing is told after Enter or a close).
+ */
+export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onTypedLocal, openRef, selectedRef = null }) {
+  const lastRef = useRef('')
+  const toldRef = useRef(null)     // the handler that was told a list and has not been told null since
+  useEffect(() => {
+    if (!open || !onTypedLocal || chip === 'economic' || chip === 'breadth') return undefined
+    const list = typedLocalList(query, { sym, breadthAll })
+    const sig = list.join(',')
+    if (!list.length || sig === lastRef.current) return undefined
+    const t = setTimeout(() => {
+      if (openRef && !openRef.current) return
+      lastRef.current = sig
+      toldRef.current = onTypedLocal
+      try { onTypedLocal(list) } catch { /* a warm never breaks search */ }
+    }, TYPED_LOCAL_DELAY_MS)
+    return () => clearTimeout(t)
+  }, [query, open, chip, onTypedLocal, breadthAll, sym, openRef])
+  const end = () => {
+    const told = toldRef.current
+    toldRef.current = null
+    lastRef.current = ''
+    // (#3719 x #3723) a close that CHOSE a symbol says so (`selectedRef`, the search's own flag): the host keeps the name
+    if (told) { try { if (selectedRef?.current) told(null, { selected: true }); else told(null) } catch { /* a warm never breaks search */ } }
+  }
+  useEffect(() => { if (!open) end() }, [open])   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => end, [])                        // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+const _up = (s) => String(s || '').toUpperCase()
+
+/**
+ * ChartPane's half.
+ * @param {object} o
+ * @param {(sym, tf, opts) => Promise<boolean>} o.deviceWarm     prefetch.deviceWarm: the URGENT device read (no network)
+ * @param {(sym, tf, opts) => any} [o.deviceWarmBackground]      the same read on the device client's BACKGROUND lane
+ * @param {(sym, tf, opts) => boolean} o.devicePaints            prefetch.devicePaints (the device rule's verdict)
+ * @param {(center, sym|null) => void} o.publish                 names (or, null, withdraws) the typed next symbol
+ * @param {number} [o.settleMs]
+ * @param {{set: Function, clear: Function}} [o.timers]
+ */
+export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devicePaints, publish, k = TYPED_LOCAL_K,
+  settleMs = TYPED_LOCAL_SETTLE_MS, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) } } = {}) {
+  let cur = null          // the newest report: { syms, timer }
+  let named = null        // { center, sym }: what this lane published last and has not withdrawn
+  const drop = () => { if (cur?.timer != null) { try { timers.clear(cur.timer) } catch { /* gone */ } } cur = null }
+  return {
+    /**
+     * @param {string[]|null} list the ranked completions (null: the search closed, see end())
+     * @param {object} ctx
+     * @param {string} ctx.center            the symbol the chart shows
+     * @param {string} ctx.tf                the pane's timeframe
+     * @param {boolean} [ctx.showExtended]
+     * @param {(sym) => boolean} ctx.covers  do the store's rows for `sym` cover the pane's view now?
+     * @param {(top) => boolean} [ctx.live]  false once the chart or a newer typed intent has moved on
+     * @returns {string[]} the names of this text (the top one is read now)
+     */
+    report(list, ctx) {
+      const { center, tf, showExtended, covers, live = () => true } = ctx || {}
+      const c = _up(center)
+      const syms = [...new Set((Array.isArray(list) ? list : []).map(_up).filter((s) => s && s !== c))].slice(0, k)
+      drop()                                         // a newer text: the older one's name and later reads are given up
+      if (!syms.length || !c || !tf) return []
+      const mine = { syms, timer: null }
+      cur = mine
+      const opts = { showExtended }
+      const top = syms[0]
+      let landed = false
+      let held = false
+      const ready = () => { try { return devicePaints(top, tf, opts) === true && covers(top) === true } catch { return false } }
+      const maybeName = () => {
+        if (cur !== mine || !landed || !held) return
+        let on = false
+        try { on = live(top) !== false } catch { on = false }
+        if (!on || !ready()) return
+        // ⛔ `named` ONLY WHEN THIS LANE PUBLISHED (review of #3723, B). A publish skipped because the name already stands
+        // (publishTypedLocal answers false) is the OTHER lane's name: end() must not take it back.
+        try { if (publish(c, top) !== false) named = { center: c, sym: top } } catch { /* the name is a hint */ }
+      }
+      // the top one: read now, on the urgent lane (one read per text)
+      let read
+      try { read = Promise.resolve(deviceWarm(top, tf, opts)) } catch { read = Promise.resolve(false) }
+      read.then(() => {}, () => {}).then(() => { landed = true; maybeName() })
+      // the text held: the others are read (background lane), and the top one may be named
+      mine.timer = timers.set(() => {
+        mine.timer = null
+        if (cur !== mine) return
+        held = true
+        const bg = typeof deviceWarmBackground === 'function' ? deviceWarmBackground : null
+        if (bg) for (const s of syms.slice(1)) { try { Promise.resolve(bg(s, tf, opts)).catch(() => {}) } catch { /* a warm only */ } }
+        maybeName()
+      }, settleMs)
+      return syms
+    },
+    /** The search closed (or the chart changed symbol / timeframe, or unmounted): nothing pending names anything, and
+     *  with `withdraw` the name this lane published is taken back if `standing(center)` still answers it. */
+    end({ withdraw = false, standing = null } = {}) {
+      drop()
+      const n = named
+      named = null
+      if (!withdraw || !n) return false
+      let still = true
+      if (typeof standing === 'function') { try { still = standing(n.center) === n.sym } catch { still = false } }
+      if (!still) return false
+      try { publish(n.center, null) } catch { /* the name is a hint */ }
+      return true
+    },
+    reset() { drop(); named = null },
+  }
+}
+
+/**
+ * The device lane's publish: one name (or null), and never a name that is ALREADY the chart's typed next symbol. Such a
+ * call would add nothing, and publishTypedNext with one name clears a second name the candidate pool put beside it (the
+ * typed top-2: the pool lane names the pair, this lane only ever brings the top one forward). Holds for either order
+ * of merge with that work: it reads only `typedNextFor`, which names the top one before and after it.
+ * @param {{publish: Function, topOf?: Function}} o neighborFrames' publishTypedNext / typedNextFor
+ */
+export function publishTypedLocal(center, typed, { publish, topOf = null } = {}) {
+  if (typed != null && typeof topOf === 'function') {
+    let same = false
+    try { same = topOf(center) === typed } catch { same = false }
+    if (same) return false
+  }
+  publish(center, typed)
+  return true
+}

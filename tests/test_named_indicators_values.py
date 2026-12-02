@@ -1043,6 +1043,15 @@ OTHER = {
 from tests.named_indicators_values_l1 import OTHER_L1, REFERENCES_L1  # noqa: E402
 REFERENCES.update(REFERENCES_L1)
 OTHER.update(OTHER_L1)
+# ⭐ SWEEP FIX LANE "patterns" (2026-12-02): Heikin Ashi Trend, Smash Day Reversal, Holy Grail Setup, Darvas Box, Kalman
+# Filter (`tests/named_indicators_values_sweep.py`); an output BLANK by definition on some bars is declared there
+from tests.named_indicators_values_sweep import BLANKS_SWEEP, OTHER_SWEEP, REFERENCES_SWEEP  # noqa: E402
+REFERENCES.update(REFERENCES_SWEEP)
+OTHER.update(OTHER_SWEEP)
+#: (entry, output) pairs whose reference is blank on some compared bars by definition: there the engine must be blank too
+BLANKS = frozenset(BLANKS_SWEEP)
+#: ... and at least this many of the compared bars must still have a value, so agreement is never blank == blank alone
+BLANKS_VALUED_MIN = 30
 
 ENTRIES = {e["id"]: e for e in ni.entries()}
 SETTLED = 150         # compare the last bars, where a smoothing's starting convention no longer shows
@@ -1058,18 +1067,25 @@ def _engine(tree, bars):
     return ast_interpret.interpret(call_expansions.expand_calls(tree), bars)
 
 
-def _compare(got, want, where, rel=1e-9):
+def _compare(got, want, where, rel=1e-9, blanks=False):
     assert len(got) == len(want)
     tail = range(len(got) - SETTLED, len(got))
-    compared = 0
+    compared = valued = 0
     for i in tail:
         g, w = got[i], want[i]
+        if blanks and not ok(w):
+            assert not ok(g), f"{where}: bar {i}: the engine has {g!r} where the definition is blank"
+            compared += 1
+            continue
+        valued += 1
         assert ok(w), f"{where}: the reference has no value at bar {i}"
         assert ok(g), f"{where}: the engine has no value at bar {i} and the reference has {w}"
         g = 1.0 if g is True else 0.0 if g is False else float(g)
         assert math.isclose(g, w, rel_tol=rel, abs_tol=1e-9), f"{where}: bar {i}: engine {g!r} != reference {w!r}"
         compared += 1
     assert compared == SETTLED
+    if blanks:
+        assert valued >= BLANKS_VALUED_MIN, f"{where}: only {valued} compared bars have a value"
 
 
 # ── the rails ────────────────────────────────────────────────────────────────
@@ -1091,7 +1107,8 @@ def test_an_entry_equals_its_independent_calculation_at_its_default_numbers(entr
     e, bars = ENTRIES[entry_id], _bars(seed)
     for o in e["outputs"]:
         got = _engine(o["tree"], bars)
-        _compare(got, REFERENCES[entry_id][o["key"]](bars), f"{entry_id}.{o['key']} (seed {seed})")
+        _compare(got, REFERENCES[entry_id][o["key"]](bars), f"{entry_id}.{o['key']} (seed {seed})",
+                 blanks=(entry_id, o["key"]) in BLANKS)
 
 
 @pytest.mark.parametrize("entry_id", sorted(REFERENCES))
@@ -1110,7 +1127,7 @@ def test_an_entry_equals_its_independent_calculation_at_OTHER_numbers_written_at
         assert tree != o["tree"]
         got = _engine(tree, bars)
         want = REFERENCES[entry_id][o["key"]](bars, **used)
-        _compare(got, want, f"{entry_id}.{o['key']} at {used}")
+        _compare(got, want, f"{entry_id}.{o['key']} at {used}", blanks=(entry_id, o["key"]) in BLANKS)
         # CONTROL: the reference at these numbers is NOT the reference at the defaults
         default = REFERENCES[entry_id][o["key"]](bars)
         # (over every bar: a yes/no output can agree with its default self for a long stretch)

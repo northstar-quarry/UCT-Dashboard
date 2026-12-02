@@ -11,6 +11,9 @@ import usePreferences, { parsePref } from '../../hooks/usePreferences'
 import { WATCHLIST_DEFAULTS, mergeWatchlistSettings } from './watchlistSettings'
 
 export const WATCHLIST_TEMPLATES_KEY = 'watchlist_templates'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = [WATCHLIST_TEMPLATES_KEY]
 
 // The localStorage key the Watchlists page reads its column config from. Centralized
 // here so both the page and the picker (create-from-template) write the same key.
@@ -39,7 +42,7 @@ function genId() {
  * Returns { templates, saveTemplate({name, settings, cols}) → id, removeTemplate(id) }.
  */
 export function useWatchlistTemplates() {
-  const { prefs, setPref } = usePreferences()
+  const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
 
   const templates = useMemo(() => {
     const raw = parsePref(prefs?.[WATCHLIST_TEMPLATES_KEY], [])

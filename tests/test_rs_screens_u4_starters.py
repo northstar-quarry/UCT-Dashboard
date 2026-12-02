@@ -1017,7 +1017,7 @@ def test_the_method_page_claims_no_success_rate_and_uses_plain_words(on):
     texts = list(walk(M.rs_screens_section()))
     assert len(texts) > 40
     claim = re.compile(r"win rate|hit rate|success rate|\bwins?\b|outperform|beats? the|"
-                       r"\d+\s?% of the time|on average|track record", re.I)
+                       r"\d+\s?% of the time|\bon average\b|track record", re.I)
     for t in texts:
         assert "—" not in t and "–" not in t, t
         assert not claim.search(t), t

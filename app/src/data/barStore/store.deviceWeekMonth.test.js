@@ -20,7 +20,9 @@ import { keyOf } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { memClear } from '../../utils/barsMemCache'
-import { DEVICE_WM_FROM_FULL_D } from '../deviceStore/tfs'
+import { DEVICE_WM_FROM_FULL_D, DEVICE_WM_FROM_PACKS } from '../deviceStore/tfs'
+/** Is a W / M asked of the device at all (the D-only derivation, or since 2026-12-02 their own packs)? */
+const WM_ASKED = DEVICE_WM_FROM_FULL_D || DEVICE_WM_FROM_PACKS
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -94,7 +96,7 @@ describe('H1 W and M never come from the device', () => {
       pf.peekBars('NEWB', tf)
       await vi.advanceTimersByTimeAsync(20)
       // with W / M off (tfs.DEVICE_WM_FROM_FULL_D, the parity evidence) the device is not even asked
-      if (!DEVICE_WM_FROM_FULL_D) expect(askedFor(dev, ['W', 'M'])).toEqual([])
+      if (!WM_ASKED) expect(askedFor(dev, ['W', 'M'])).toEqual([])
       expect(pf.deviceVerdict('NEWB', tf).paints).toBe(false)
       expect(pf.devicePaints('NEWB', tf)).toBe(false)
       expect(store.peek(key)?.source ?? null).not.toBe('device')
@@ -142,7 +144,7 @@ describe('H1 W and M never come from the device', () => {
     store.dispose()
   })
 
-  it.skipIf(!DEVICE_WM_FROM_FULL_D)('WM6 a WHOLE W / M copy (wholeFrom) is the device copy: applied, and the device rule paints it (a Saturday)', async () => {
+  it.skipIf(!WM_ASKED)('WM6 a WHOLE W / M copy (wholeFrom) is the device copy: applied, and the device rule paints it (a Saturday)', async () => {
     vi.setSystemTime(SAT)
     for (const tf of ['W', 'M']) {
       const dev = fakeDevice(dayUnix('2026-11-21'), { whole: true })

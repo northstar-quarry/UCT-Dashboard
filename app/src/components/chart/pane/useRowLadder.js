@@ -35,7 +35,12 @@
 // ⛔ (review of #3175) ONLY A SWITCH IS DEFERRED (`deferKey`: the symbol and its label). A commit made INSIDE an animation
 // frame callback (the live price store's per-frame flushSync, adaptiveFrameLoop) would push its read to the NEXT frame, so
 // a live value whose length changes (99.99 -> 100.01) could paint the row clipped for one frame: any other content change
-// (the info fields, the timeframe strip) reads at once, as before. A switch commits in an input or scheduler task.
+// (the info fields) reads at once, as before. A switch commits in an input or scheduler task.
+// ⚡ (2026-12-02, speed rig 46922771273 at 4x CPU) A TIMEFRAME PRESS IS A SWITCH FOR THE READ (`measureKey`): the strip's
+// active button changes the row's signature, so its fit was read in the press's own commit: one forced layout of the whole
+// board, 160-230 ms throttled, in 40 of 72 timeframe presses, and again in the frame after the commit's later writes.
+// `measureKey` (default `deferKey`) names what defers the READ only: the timeframe does not restart the level
+// (`startOnKeyChange` stays on `deferKey`), so the row keeps the level it has and the frame checks it once.
 //
 // ⚡⚡ AND A PANE ON A HIDDEN LAYER READS NO LAYOUT IN A FRAME OR A COMMIT (2026-12-01, the owner's session on production:
 // 395 long frames in 162 s of flipping lists, scans and timeframes; ChartPane's frame callback spent 3.9 s in FORCED
@@ -129,6 +134,7 @@ export function __notePressForTests(at = Date.now()) { _testPress = at }
  * @param {(width: number) => boolean} [o.startProvedFor]  the remembered `startLevelFor(width)` was a PROVED fit (above)
  * @param {boolean} [o.deferMeasure]  a SWITCH reads its fit in the next frame, before paint (above)
  * @param {string}  [o.deferKey]  what makes a content change a switch (the symbol and its label); default `content`
+ * @param {string}  [o.measureKey]  what defers the READ to the frame (the switch, plus the timeframe); default `deferKey`
  * @param {(level: number) => void} [o.onDescentFailed]  a rested re-fit's step down clipped: the row is back at `level`
  * @param {() => boolean} [o.skipRefit]  true: this content at this width already failed that step down (no read)
  * @param {boolean} [o.startOnKeyChange]  a switch (deferKey) starts from `startLevelFor(width)` when it remembers one (> 0)
@@ -136,7 +142,7 @@ export function __notePressForTests(at = Date.now()) { _testPress = at }
  * @param {() => boolean} [o.hiddenNow]  the pane's layer is not shown now: its reads wait for idle time (above)
  * @param {(cb: () => void) => () => void} [o.subscribeVisibility]  told when the layer's visibility changes (its show)
  */
-export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null, hiddenNow = null, subscribeVisibility = null }) {
+export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, measureKey = deferKey, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null, hiddenNow = null, subscribeVisibility = null }) {
   const widthRef = useRef(null)
   const levelRef = useRef(level)
   levelRef.current = level
@@ -148,8 +154,8 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   const pendingStartRef = useRef(null)
   const contentRef = useRef(content)
   contentRef.current = content
-  const deferKeyRef = useRef(deferKey)
-  deferKeyRef.current = deferKey
+  const measureKeyRef = useRef(measureKey)
+  measureKeyRef.current = measureKey
   // (deferMeasure) the switch key the last layout read was taken on; the frame callback pending, and whether it is running
   const measuredRef = useRef(null)
   const rafRef = useRef(null)
@@ -182,7 +188,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     rafRef.current = null
     cancelIdle()
   }, [])
-  const read = () => { measuredRef.current = deferKeyRef.current; return live.current.isClipped() }
+  const read = () => { measuredRef.current = measureKeyRef.current; return live.current.isClipped() }
   // one decision of the fit, given whether the row clips at the level it has (`apply` wraps the level change)
   const act = (clipped, apply) => {
     const { max: mx, setLevel: set } = live.current
@@ -340,7 +346,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     // (hidden layer) no read in a frame or a commit: idle time (or the show) takes it
     if (isHidden()) { owe(); return }
     // a new content's read waits for the frame (one pending at a time; the frame reads the content it then has)
-    if (deferMeasure && !inFrameRef.current && measuredRef.current !== null && measuredRef.current !== deferKey &&
+    if (deferMeasure && !inFrameRef.current && measuredRef.current !== null && measuredRef.current !== measureKey &&
         typeof requestAnimationFrame === 'function') {
       if (rafRef.current == null) rafRef.current = requestAnimationFrame(inFrame)
       return

@@ -10,7 +10,7 @@
  * R2 read (or this data center's Cache API copy), and no origin is asked at all.
  *
  * WHAT IS TRUSTED. Nothing from the URL reaches the bucket except through the two exact patterns below
- * (`<build>` = YYYYMMDDTHHMMZ, `<tf>` one of 1 5 15 30 60 D). The pack carries its own integrity: the
+ * (`<build>` = YYYYMMDDTHHMMZ, `<tf>` one of 1 5 15 30 60 D W M). The pack carries its own integrity: the
  * manifest's sha256 for the whole file and a column CRC per symbol, both checked on the device.
  *
  * CACHING. A pack URL names one immutable build: `private, max-age=31536000, immutable`. `private`
@@ -47,7 +47,8 @@ const SHORT = "private, max-age=60";
 const BUILD_RE = /^\d{8}T\d{4}Z$/;
 /** Above this a whole-pack GET is never teed (see the header): 16 MiB, far under the isolate's 128 MB. */
 export const TEE_MAX_BYTES = 16 * 1024 * 1024;
-const TFS = new Set(["1", "5", "15", "30", "60", "D"]);
+// (2026-12-02) W and M: the served weekly / monthly rows as their own packs (api/services/ffseed.py `WM_TFS`)
+const TFS = new Set(["1", "5", "15", "30", "60", "D", "W", "M"]);
 
 /** What a seed path names, or null when it is not exactly one of the two forms. */
 export function parseSeedPath(pathname) {

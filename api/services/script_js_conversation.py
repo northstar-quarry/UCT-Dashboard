@@ -182,6 +182,18 @@ def _request_text(message: str, chart: Any) -> str:
     reads += [r for r in notes.get("data_reads_fred") or [] if r["ticker"] not in seen]
     data = (" UCT data reads on this chart (id: meaning): " + "; ".join(f"{r['ticker']}: {r['means']}" for r in reads) + "."
             if reads else (f" {where}." if where else " No UCT data reads are served on this chart."))
+    # ⭐⭐ (2026-12-02 final sweep, T199) a monthly or weekly release is one per period, an unchanged one included
+    releases = dconv.script_release_rule([r["ticker"] for r in reads])
+    if releases:
+        data += f" {releases}"
+    # ⭐⭐ (2026-12-02 final sweep, T045 / T088) what UCT's words in the request mean: its checked formulas and its
+    # house definitions, the same ones the formula lane is given
+    definitions = dconv.script_definitions(message, chart)
+    if definitions:
+        # (review of 2026-12-02, M7) the member's own rules win: a stop they asked to start on their event is theirs
+        data += (" UCT's definitions of the words in this request (build exactly these, with the member's own numbers "
+                 "and rules where they give them; never a variant from memory): " + " ".join(f"({i + 1}) {d.rstrip('.')}."
+                                                                        for i, d in enumerate(definitions)))
     # ⭐⭐ (2026-12-01) and the member's own journal series, read with bar.data on THEIR OWN chart (derived from their
     # catalog and its limits: `definition_conversation.own_data_turn_notes`)
     own_notes = dconv.own_data_turn_notes()

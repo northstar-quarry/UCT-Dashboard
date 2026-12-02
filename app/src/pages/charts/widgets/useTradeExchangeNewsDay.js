@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { forwardWhileShown, useLayerBoard } from '../../../components/chart/boardVisibility'
 import { fetchDay, fetchDays } from '../../../lib/tradeExchangeNewsStreamManager'
 import { addDays, DAY_LIMIT, etDateKey, mergeDay } from './tradeExchangeNewsModel'
+import { getFirstSlice, putFirstSlice, sliceKey, viewOf } from './tradeExchangeNewsFirstSlice'
 
 const DAYS_REFRESH_MS = 5 * 60_000
 const EMPTY = Object.freeze({ rows: [], total: null, dayTotal: null, hidden: null, top: 0, hasOlder: false,
@@ -90,18 +91,28 @@ export default function useTradeExchangeNewsDay({ feed, matches, request, enable
   const key = `${reqKey}|${allHistory ? 'all' : dateKey}|${sel.at || ''}|${epoch ?? ''}|${nonce}`
   const keyRef = useRef(key)
   keyRef.current = key
+  // ⭐ (2026-12-02, zero-network item 6) THIS VIEW'S FIRST SLICE FROM MEMORY, when it was read before on this page
+  // (tradeExchangeNewsFirstSlice). Held under the view's OWN key (the request names the symbol): this symbol's
+  // headlines or nothing.
+  // ⛔ READ DURING RENDER, NOT IN THE EFFECT (review of #3726, F3). The linked symbol arrives deferred (useLinkedSym),
+  // so the effect below can run after a paint: a kept slice set from there let one loading frame paint first. Read
+  // here it is in the very render that takes the new key.
+  const keptKey = sliceKey(request, { allHistory, dateKey, at: sel.at, epoch })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const memView = useMemo(() => { const m = enabled ? getFirstSlice(keptKey) : null; return m ? { ...m, key } : null }, [key, enabled])
   useEffect(() => {
     if (!enabled) return undefined
     let dead = false
     setBusy('init')
     setError(null)
+    const kept = keptKey
     fetchDay(allHistory ? { ...request, history: true, limit: DAY_LIMIT }
       : { ...request, date: dateKey, at: sel.at || undefined, limit: DAY_LIMIT })
       .then((r) => {
+        const v = viewOf(r)
+        putFirstSlice(kept, v)                       // (kept even when this view has moved on: it is that view's)
         if (dead) return
-        setView({ rows: r.items || [], total: r.total, dayTotal: r.day_total, hidden: r.hidden_placeholders,
-          top: r.top || 0, hasOlder: !!r.has_older, hasNewer: !!r.has_newer, olderCursor: r.older_cursor,
-          newerCursor: r.newer_cursor, atMatch: r.at_match || null, searchedTo: r.searched_to || null, key })
+        setView({ ...v, key })
       })
       .catch((e) => { if (!dead) setError(e) })
       .finally(() => { if (!dead) setBusy(null) })
@@ -142,7 +153,10 @@ export default function useTradeExchangeNewsDay({ feed, matches, request, enable
   // Only this view's own answer is shown: a previous date, time or filter's rows are
   // never kept on screen while the next loads (a long-scrolled day would re-render
   // in full for nothing).
-  const current = view.key === key ? view : null
+  // ...or, until this view's own read answers, its kept first slice (`fromMemory`: marked on screen, and the mark
+  // STAYS when that read fails, review of #3726 F4: the rows are then old and nothing replaced them)
+  const fromMemory = view.key !== key && !!memView
+  const current = view.key === key ? view : memView
   const shownView = current
   const rows = useMemo(() => mergeDay(shownView?.rows || [], matches,
     { dateKey, hasNewer: !!shownView?.hasNewer, hasOlder: !!shownView?.hasOlder }),
@@ -185,7 +199,9 @@ export default function useTradeExchangeNewsDay({ feed, matches, request, enable
     dayTotal: shownView && shownView.dayTotal != null ? shownView.dayTotal + arrivedAll : null,
     hidden: shownView && shownView.hidden != null ? shownView.hidden + arrivedHidden : null,
     hasOlder: !!shownView?.hasOlder, hasNewer: !!shownView?.hasNewer,
-    loading: busy === 'init' || (enabled && !current && !error), loadingMore: busy === 'older' || busy === 'newer',
+    // (with rows from memory on screen the view is not loading: it is `refreshing`)
+    loading: !current && (busy === 'init' || (enabled && !error)), loadingMore: busy === 'older' || busy === 'newer',
+    fromMemory, refreshing: fromMemory && busy === 'init',
     error, retry, loadOlder, loadNewer, select, prevDay, nextDay, jumpTo, toLatest,
     live: (allHistory || isToday) && !sel.at && !shownView?.hasNewer,
   }

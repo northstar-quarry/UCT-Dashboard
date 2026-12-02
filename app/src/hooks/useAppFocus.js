@@ -30,11 +30,14 @@ import usePreferences, { parsePref } from './usePreferences'
  *  Pinned by useAppFocus.test.js, which reads the key out of that file's
  *  SOURCE rather than trusting this copy. */
 export const FOCUS_PREF_KEY = 'charts_workspace_groups'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = [FOCUS_PREF_KEY]
 /** Group A is the focus slot; B/C/D stay charts-local comparison slots. */
 export const FOCUS_GROUP = 'A'
 
 export default function useAppFocus() {
-  const { prefs, setPrefMerged, loading } = usePreferences()
+  const { prefs, setPrefMerged, loading } = usePreferences(true, { keys: PREF_KEYS })
   const groups = parsePref(prefs?.[FOCUS_PREF_KEY], null) || {}
   const symbol = typeof groups[FOCUS_GROUP] === 'string' && groups[FOCUS_GROUP]
     ? groups[FOCUS_GROUP].toUpperCase()

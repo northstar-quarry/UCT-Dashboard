@@ -1,0 +1,303 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-02 final prod sweep, the door's reads: T045 (a word the library reads as an indicator is no ticker; every script lane is told UCT's checked formula, its published definition and UCT's trader-term definitions), T199 (a monthly or weekly release is one per calendar period, an unchanged one included, in the script lane and in the formula lane's repair), T218 (economic reads at two scales of one unit are never added, subtracted or compared; the unit is the economic registry's). Every rule, broken once, must turn its rail red. Review of 2026-12-02 (M4 to M7): a coefficient is the member's maths, a release counts once from the bar it is out (a repeated figure once for its period), a week is the clock's, and a member's own stop is not told the standard one.",
+  "mutants": [
+    {
+      "id": "FU-1",
+      "mutant": "a word the library reads as an indicator is another symbol again",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if other_sym and other_sym.upper() in library_words(understanding.get(\"terms\")):\n        other_sym = None\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_T045s_vpci",
+      "expectRed": "test_THE_FINDING_T045s_vpci"
+    },
+    {
+      "id": "FU-2",
+      "mutant": "the script lane is not told the checked formulas",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    definitions = dconv.script_definitions(message, chart)\n",
+      "to": "    definitions = []\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_the_script_lane_is_told_dormeiers",
+      "expectRed": "test_THE_FINDING_the_script_lane_is_told_dormeiers"
+    },
+    {
+      "id": "FU-3",
+      "mutant": "the published definition is left out of what the script lane is told",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if published.get(\"says\"):\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_the_script_lane_is_told_dormeiers",
+      "expectRed": "test_THE_FINDING_the_script_lane_is_told_dormeiers"
+    },
+    {
+      "id": "FU-4",
+      "mutant": "a trader term's definition is not told to the script lane",
+      "file": "api/services/definition_conversation.py",
+      "from": "        for hit in trader_terms.found(message):\n            definition",
+      "to": "        for hit in []:\n            definition",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_the_script_lane_is_told_a_trader_terms",
+      "expectRed": "test_THE_FINDING_the_script_lane_is_told_a_trader_terms"
+    },
+    {
+      "id": "FU-5",
+      "mutant": "the script lane is not told a monthly release is one per month",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    releases = dconv.script_release_rule([r[\"ticker\"] for r in reads])\n",
+      "to": "    releases = None\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_T199_the_script_lane",
+      "expectRed": "test_THE_FINDING_T199_the_script_lane"
+    },
+    {
+      "id": "FU-6",
+      "mutant": "a release series is counted only where it changed in the formula repair",
+      "file": "api/services/definition_conversation.py",
+      "from": "            period = RELEASE_PERIOD_STARTS.get(code)\n",
+      "to": "            period = None\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_the_formula_repair_reads_one_release_per_month",
+      "expectRed": "test_THE_FINDING_the_formula_repair_reads_one_release_per_month"
+    },
+    {
+      "id": "FU-7",
+      "mutant": "a weekly or monthly read is told no release rule",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if code in _SCRIPT_PERIOD_KEYS:\n            by.setdefault",
+      "to": "        if False:\n            by.setdefault",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_T199_the_script_lane",
+      "expectRed": "test_THE_FINDING_T199_the_script_lane"
+    },
+    {
+      "id": "FU-8",
+      "mutant": "economic reads in different units pass",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if a and b and a[0] == b[0] and not math.isclose(a[1], b[1], rel_tol=1e-9):",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_T218s_net_liquidity",
+      "expectRed": "test_THE_FINDING_T218s_net_liquidity"
+    },
+    {
+      "id": "FU-9",
+      "mutant": "a scaled read is not rescaled by its number",
+      "file": "api/services/definition_conversation.py",
+      "from": "            return (inner[0], inner[1] / num[1] if name == \"*\" else inner[1] * num[1], inner[2],\n                    f\"{inner[3]} {name} {k}\")\n",
+      "to": "            return inner\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_CONTROL_the_same_line_in_one_unit_passes",
+      "expectRed": "test_CONTROL_the_same_line_in_one_unit_passes"
+    },
+    {
+      "id": "FU-10",
+      "mutant": "reads in different base units are held to one scale",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if a and b and a[0] == b[0] and",
+      "to": "        if a and b and",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_CONTROL_reads_in_different_base_units",
+      "expectRed": "test_CONTROL_reads_in_different_base_units"
+    },
+    {
+      "id": "FU-11",
+      "mutant": "the unit rule is never called with the shapes",
+      "file": "api/services/definition_conversation.py",
+      "from": "              (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),\n",
+      "to": "              (check_house_rules, message, chart), (check_rolling_base,),\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_AT_THE_SHAPES_the_unit_rule",
+      "expectRed": "test_AT_THE_SHAPES_the_unit_rule"
+    },
+    {
+      "id": "FU-12",
+      "mutant": "the unit is a table of its own, not the registry's",
+      "file": "api/services/definition_conversation.py",
+      "from": "    raw, scale = units.get(\"raw\"), units.get(\"scale\")",
+      "to": "    raw, scale = units.get(\"raw\"), 1",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_UNITS_are_the_registrys",
+      "expectRed": "test_THE_UNITS_are_the_registrys"
+    },
+    {
+      "id": "RU-1",
+      "mutant": "a divisor that is the member's maths (/ 2) is read as a unit conversion",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if inner and _is_unit_factor(num[1]):\n",
+      "to": "        if inner:\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_M4_a_coefficient",
+      "expectRed": "test_M4_a_coefficient"
+    },
+    {
+      "id": "RU-2",
+      "mutant": "a coefficient (1.1 x, 2 x) is read as a unit conversion",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if inner and _is_unit_factor(num[0]):\n",
+      "to": "        if inner:\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_M4_a_coefficient",
+      "expectRed": "test_M4_a_coefficient"
+    },
+    {
+      "id": "RU-3",
+      "mutant": "a thousand, a million, a billion are no unit conversion",
+      "file": "api/services/definition_conversation.py",
+      "from": "_UNIT_FACTORS = (1e3, 1e6, 1e9, 1e12)",
+      "to": "_UNIT_FACTORS = ()",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_CONTROL_the_same_line_in_one_unit_passes",
+      "expectRed": "test_CONTROL_the_same_line_in_one_unit_passes"
+    },
+    {
+      "id": "RU-4",
+      "mutant": "a repeat and a release on one bar count once",
+      "file": "api/services/definition_conversation.py",
+      "from": "\"E\": \"C || Q || (Q[1] && C[1])\"",
+      "to": "\"E\": \"C || Q\"",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_the_formula_repair_reads_one_release_per_month",
+      "expectRed": "test_THE_FINDING_the_formula_repair_reads_one_release_per_month"
+    },
+    {
+      "id": "RU-5",
+      "mutant": "the repeat counted on a release's bar takes the new value",
+      "file": "api/services/definition_conversation.py",
+      "from": "\"V\": f\"Q && C ? {r}[1] : {r}\"",
+      "to": "\"V\": r",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_the_formula_repair_reads_one_release_per_month",
+      "expectRed": "test_THE_FINDING_the_formula_repair_reads_one_release_per_month"
+    },
+    {
+      "id": "RU-6",
+      "mutant": "the script lane counts the newest release only when its period ends",
+      "file": "api/services/definition_conversation.py",
+      "from": "it is out, never at its period's end), and, when",
+      "to": "its period ends), and, when",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_M5_the_newest_release",
+      "expectRed": "test_M5_the_newest_release"
+    },
+    {
+      "id": "RU-7",
+      "mutant": "the script lane is not told a repeat comes before a release on one bar",
+      "file": "api/services/definition_conversation.py",
+      "from": "\"period with the value it held (its release repeated the figure before), counted BEFORE a release out on \"\n            f\"the same bar; {keys}",
+      "to": "\"period with the value it held (its release repeated the figure before)\"\n            f\"; {keys}",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_M5_the_newest_release",
+      "expectRed": "test_M5_the_newest_release"
+    },
+    {
+      "id": "RU-8",
+      "mutant": "a week is keyed by the weekday alone",
+      "file": "api/services/definition_conversation.py",
+      "from": "\"W\": \"the date of the Monday on or before bar.session.day\"",
+      "to": "\"W\": \"bar.session.weekday\"",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_M6_a_week",
+      "expectRed": "test_M6_a_week"
+    },
+    {
+      "id": "RU-9",
+      "mutant": "a week and a month start where the weekday falls or the month number moves, not by the clock",
+      "file": "api/services/definition_conversation.py",
+      "from": "RELEASE_PERIOD_STARTS = {\"M\": \"monthfirst\", \"W\": \"weekfirst\"}",
+      "to": "RELEASE_PERIOD_STARTS = {\"M\": \"month != month[1]\", \"W\": \"dayofweek < dayofweek[1]\"}",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_M6_a_week",
+      "expectRed": "test_M6_a_week"
+    },
+    {
+      "id": "RU-10",
+      "mutant": "the look-back is a daily chart's on every chart",
+      "file": "api/services/definition_conversation.py",
+      "from": "        return 2 * (23 if code == \"M\" else 5) * -(-960 // int(tf))\n",
+      "to": "        return _RELEASE_PERIOD_REACH[code]\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_M5_the_look_back",
+      "expectRed": "test_M5_the_look_back"
+    },
+    {
+      "id": "RU-11",
+      "mutant": "a member's own stop is told the standard stop exactly",
+      "file": "api/services/definition_conversation.py",
+      "from": "        event = stop_variant_event(message)\n        for e in",
+      "to": "        event = None\n        for e in",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_M7_a_member",
+      "expectRed": "test_M7_a_member"
+    },
+    {
+      "id": "RU-12",
+      "mutant": "a stop the member asked for is told to the script lane as UCT's checked one",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if event and (e.get(\"id\") == ATR_STOP_ENTRY or",
+      "to": "            if False and (e.get(\"id\") == ATR_STOP_ENTRY or",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_M7_a_member",
+      "expectRed": "test_M7_a_member"
+    },
+    {
+      "id": "RU-13",
+      "mutant": "the script lane is told only the member's numbers win, not their rules",
+      "file": "api/services/script_js_conversation.py",
+      "from": "\"and rules where they give them; never a variant from memory): \"",
+      "to": "\"where they give them; never a variant from memory): \"",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_M7_a_member",
+      "expectRed": "test_M7_a_member"
+    },
+    {
+      "id": "RU-14",
+      "mutant": "a chart too fast to hold two months is cut short again, never refused",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return need if need <= cap else None",
+      "to": "    return need",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_RELEASE_LIMIT_a_chart_too_fast",
+      "expectRed": "test_RELEASE_LIMIT_a_chart_too_fast"
+    },
+    {
+      "id": "RU-15",
+      "mutant": "the reach is held under a cap it was never measured against",
+      "file": "api/services/definition_conversation.py",
+      "from": "            cap = LOOKBACK_CAP[lookback_class(tree)]\n",
+      "to": "            cap = 10 ** 6\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_RELEASE_LIMIT_a_chart_too_fast",
+      "expectRed": "test_RELEASE_LIMIT_a_chart_too_fast"
+    },
+    {
+      "id": "RU-16",
+      "mutant": "a month with no release is counted as a repeat without saying so",
+      "file": "api/services/definition_conversation.py",
+      "from": "            said_limit = (f\", and that a {word} with no release at all is counted as a repeat of the one before\"\n                          if period else \"\")\n",
+      "to": "            said_limit = \"\"\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_RELEASE_LIMIT_a_month_with_no_release",
+      "expectRed": "test_RELEASE_LIMIT_a_month_with_no_release"
+    },
+    {
+      "id": "RU-17",
+      "mutant": "the repair hides that an empty month reads as a repeat",
+      "file": "api/services/definition_conversation.py",
+      "from": "            limit = (f\"; a {word} in which no release came out at all cannot be told from one whose release repeated \"\n                     \"the figure before, and is counted as a repeat\" if period else \"\")\n",
+      "to": "            limit = \"\"\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_RELEASE_LIMIT_a_month_with_no_release",
+      "expectRed": "test_RELEASE_LIMIT_a_month_with_no_release"
+    },
+    {
+      "id": "RU-18",
+      "mutant": "a count of a monthly release's days is repaired in the change form, never the E/V one",
+      "file": "api/services/definition_conversation.py",
+      "from": "{_release_count_text(source, reads[0], kths, how)}",
+      "to": "{_release_count_text(source, reads[0], [f'valuewhenOccurrence({r} != {r}[1], {r}, {k})' for k in range(n)], how)}",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N4",
+      "expectRed": "test_N4"
+    },
+    {
+      "id": "RU-19",
+      "mutant": "the factor is the registry's, not the one left after the formula's conversion",
+      "file": "api/services/definition_conversation.py",
+      "from": "        factor = named_indicators.number_text(big[1] / small[1])\n",
+      "to": "        factor = named_indicators.number_text(econ_unit(big[2])[1] / econ_unit(small[2])[1])\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_N9",
+      "expectRed": "test_N9"
+    },
+    {
+      "id": "RU-20",
+      "mutant": "a converted term is named in its read's own unit",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if term == read:\n        return raw\n",
+      "to": "    return raw\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_N9_a_converted_term",
+      "expectRed": "test_N9_a_converted_term"
+    },
+    {
+      "id": "RU-21",
+      "mutant": "the stop-name rule matches no name (the backspace bytes, by meaning)",
+      "file": "api/services/definition_conversation.py",
+      "from": "or re.search(r\"\\bstop\\b|\\bchandelier\\b\", str(e.get(\"name\")), re.I)):",
+      "to": "or re.search(r\"(?!)\", str(e.get(\"name\")), re.I)):",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_M7_every_named_stop",
+      "expectRed": "test_M7_every_named_stop"
+    }
+  ]
+}

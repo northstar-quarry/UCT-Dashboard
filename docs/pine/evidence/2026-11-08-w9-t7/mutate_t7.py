@@ -60,7 +60,7 @@ def run_rail():
                        capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=900)
     out = r.stdout + r.stderr
     import re
-    out = re.sub(r'\[[0-9;]*m', '', out)
+    out = re.sub(r'\x1b\[[0-9;]*m', '', out)
     tail = [l for l in out.splitlines() if 'Tests ' in l or 'Test Files' in l]
     return r.returncode, tail[-1] if tail else out[-300:]
 

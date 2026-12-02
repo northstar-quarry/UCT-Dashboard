@@ -78,6 +78,7 @@ export default function ChartIdentityRow({
   onSymbolChange = null,
   onTypedIntent = null,
   onTypedCandidates = null,
+  onTypedLocal = null,
   economic = false,
   showChange = true,
   dayGain = null,
@@ -171,6 +172,7 @@ export default function ChartIdentityRow({
             onSymbolChange={onSymbolChange}
             onTypedIntent={onTypedIntent}
             onTypedCandidates={onTypedCandidates}
+            onTypedLocal={onTypedLocal}
             hideIcon
             fullLabel
             splitLabel={!!dragHandleClass}
