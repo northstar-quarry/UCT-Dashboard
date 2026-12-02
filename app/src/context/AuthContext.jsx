@@ -545,6 +545,10 @@ export function AuthProvider({ children }) {
     provisionalRef.current = false
     setAuthProvisional(false)
     await fetchRiding503('/api/auth/logout', { method: 'POST' })
+    // (review of #3733) ...and AGAIN here: while the request was out the member was still the list's owner
+    // (useUserDefinitions `_defsCacheOwner`), so a list read answering in that window (a mount, the 15 s poll, a mutate)
+    // wrote the kept list back. From setUser(null) on nobody owns it and nothing writes it
+    clearCachedDefinitions()
     setUser(null)
     pingOtherTabs()
     setPlan('free')

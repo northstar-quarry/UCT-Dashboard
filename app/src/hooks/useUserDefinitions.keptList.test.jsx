@@ -83,12 +83,18 @@ describe('useUserDefinitions: the kept list is the first answer', () => {
     const code = AUTH_SRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
     const outs = [...code.matchAll(/setSignedInHint\(false\)/g)].map((m) => m.index)
     expect(outs.length, 'CONTROL: the sign-out paths are seen').toBeGreaterThanOrEqual(2)
+    // (review of #3733) a path's run also ENDS where its function does (the next `const name = ` at the provider's indent):
+    // the 401 path's window is fetchUser, not whatever follows it in the file
+    const fnEnds = [...code.matchAll(/\n {2}const \w+ = /g)].map((m) => m.index)
+    expect(fnEnds.length, 'CONTROL: the function starts are seen').toBeGreaterThan(3)
     for (const at of outs) {
       // the synchronous run around it: back to the last `await` or block opening `{` on its own line end, on to the next `await`
       const before = code.slice(0, at)
       const from = Math.max(before.lastIndexOf('await '), before.lastIndexOf('=> {'), before.lastIndexOf('} else {'))
-      const next = code.indexOf('await ', at)
-      const run = code.slice(from, next === -1 ? code.length : next)
+      const nextAwait = code.indexOf('await ', at)
+      const fnEnd = fnEnds.find((i) => i > at)
+      const next = Math.min(nextAwait === -1 ? code.length : nextAwait, fnEnd === undefined ? code.length : fnEnd)
+      const run = code.slice(from, next)
       expect(run, `sign-out at ${at} does not forget the kept list before its next await`).toMatch(/clearCachedDefinitions\(\)/)
     }
   })
