@@ -2276,7 +2276,8 @@ function _persistHistorySoon(sym, ck, bars) {
   clearTimeout(_histPersistTimers.get(k))
   _histPersistTimers.set(k, setTimeout(() => {
     _histPersistTimers.delete(k)
-    try { Promise.resolve(idbPutHistory(sym, ck, bars)).catch(() => {}) } catch { /* best-effort */ }
+    // (returnRows: false: the result is not used, and the default reads back every chunk of the segment on this thread)
+    try { Promise.resolve(idbPutHistory(sym, ck, bars, { returnRows: false })).catch(() => {}) } catch { /* best-effort */ }
   }, 1000))
 }
 
