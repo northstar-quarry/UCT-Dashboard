@@ -577,6 +577,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
     # ⭐⭐ (2026-12-01, lane D1) a read UCT does not serve right now (`formula_data_reads_uct.unserved_now`)
     "envelope:data-read-unserved": (
         "the assistant read UCT data that is not served right now, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-01, lane D2) an economic series a formula never reads (PIT class L or X: `formula_bars.refusal`)
+    "envelope:data-read-econ": (
+        "the assistant read an economic series UCT does not serve to a formula, so nothing was offered to apply"),
     # ⭐⭐ (2026-11-30) a data read of another symbol UCT does not serve that way (`EV-FRG-D0@NVDA`)
     "envelope:data-read-symbol": (
         "the assistant read UCT data of another symbol that UCT serves for the chart's own symbol only, so nothing was "
@@ -2617,8 +2620,14 @@ _AVERAGE_CALLS = frozenset({"sma", "ema", "wma", "rma", "hma", "median", "sum"})
 _RELEASE_WORDS = (
     (re.compile(r"\beach week's\b", re.I), "W", "week"),
     (re.compile(r"\beach month's\b", re.I), "M", "month"),
+    # ⭐⭐ (lane D2) a quarter's figure (GDP) has no chart whose one bar is one quarter
+    (re.compile(r"\beach quarter's\b", re.I), None, "quarter"),
     (re.compile(r"\brelease\b|\beach report\b|\bfor the latest earnings report\b", re.I), None, "release"),
 )
+#: ⭐⭐ (lane D2, 2026-12-01) The UCT half of the vocabulary whose release series the rule reads too: the economic series
+#: (`ECON:`, the econ registry) and the FRED reads (`FRED:`), each saying its cadence in its own words
+#: (`formula_data_reads_uct`: "each month's release ...") and so read by the same words as the agencies' EV-F reads.
+_RELEASE_UCT_PREFIXES = ("ECON:", "FRED:")
 
 
 @functools.lru_cache(maxsize=1)
@@ -2631,10 +2640,16 @@ def _release_cadences() -> Dict[str, Tuple[Optional[str], str]]:
         reads = json.loads(path.read_text(encoding="utf-8")).get("reads") or []
     except Exception:                              # noqa: BLE001 -- an unreadable catalogue holds nothing back
         return {}
+    try:
+        uct = json.loads(path.with_name("formulaDataReadsUct.json").read_text(encoding="utf-8")).get("reads") or []
+    except Exception:                              # noqa: BLE001 -- the same
+        uct = []
+    reads = list(reads) + [r for r in uct if isinstance(r.get("ticker"), str)
+                           and r["ticker"].startswith(_RELEASE_UCT_PREFIXES)]
     out: Dict[str, Tuple[Optional[str], str]] = {}
     for r in reads:
         ticker, words, period = r.get("ticker"), str(r.get("words") or ""), r.get("period")
-        if not (isinstance(ticker, str) and ticker.startswith("EV-F")):
+        if not (isinstance(ticker, str) and ticker.startswith(("EV-F",) + _RELEASE_UCT_PREFIXES)):
             continue
         if period in ("FQ", "TTM"):
             out[ticker] = (None, "quarter")
@@ -2829,6 +2844,49 @@ _DATA_STOP = frozenset("the a an of on in to for and or with by from as at is it
                        "values series data read reads".split())
 _DATA_WORD = re.compile(r"[a-z0-9]+(?:/[a-z0-9]+)?")
 #: the words members use for a read whose own words differ (each request word adds its synonyms)
+#: ⭐⭐ LANE D2 (2026-12-01) PLAIN TRADER WORDS FOR THE ECONOMIC READS -> THE READ THEY MEAN, first meant first. GDP,
+#: payrolls, PCE, PPI, retail sales, JOLTS, ISM / PMI and M2 are the agencies' figures UCT holds as a latest-revised
+#: backfill, so they are read from ALFRED's vintages (FRED:<ID>); the Treasury curve and the Fed's balance sheet are UCT's
+#: own unrevised series (ECON:<SYMBOL>). A row's read this chart does not serve is skipped, never named. (Lane D1's
+#: `_DATA_PHRASE_READS` is the same table for the market series; the two merge into one when both have landed.)
+_ECON_PHRASE_READS: Tuple[Tuple["re.Pattern[str]", Tuple[str, ...]], ...] = tuple(
+    (re.compile(rx, re.I), tickers) for rx, tickers in (
+        (r"\bgdp\b|\bgross\s+domestic\s+product\b", ("FRED:GDP", "FRED:GDPC1")),
+        (r"\bnfp\b|\bnon[\s-]?farm\b|\bpayrolls?\b|\bjobs\s+report\b", ("FRED:PAYEMS",)),
+        (r"\bcore\s+pce\b", ("FRED:PCEPILFE",)),
+        (r"\bpce\b|\bpersonal\s+consumption\b", ("FRED:PCEPI", "FRED:PCE")),
+        (r"\bppi\b|\bproducer\s+prices?\b", ("FRED:PPIFIS",)),
+        (r"\bretail\s+sales\b", ("FRED:RSAFS",)),
+        (r"\bjolts\b|\bjob\s+openings\b", ("FRED:JTSJOL",)),
+        (r"\bism\b|\bpmi\b|\bpurchasing\s+managers?\b|\bmanufacturing\s+survey\b", ("FRED:GACDISA066MSFRBNY",)),
+        (r"\b(?:2|two)[\s-]*(?:year|yr|y)\b|\b2s\b", ("ECON:UST2Y", "FRED:DGS2")),
+        (r"\b(?:5|five)[\s-]*(?:year|yr|y)\b", ("ECON:UST5Y",)),
+        (r"\b(?:10|ten)[\s-]*(?:year|yr|y)\b|\b10s\b", ("ECON:UST10Y", "FRED:DGS10")),
+        (r"\b(?:30|thirty)[\s-]*(?:year|yr|y)\b|\blong\s+bond\b", ("ECON:UST30Y",)),
+        (r"\byield\s+curve\b|\b(?:2s10s|10s2s|10y2y|10y-2y)\b|\bcurve\s+inver", ("ECON:UST10Y2Y", "FRED:T10Y2Y",
+                                                                               "ECON:UST10Y3M")),
+        (r"\bm2\b|\bmoney\s+(?:supply|stock)\b", ("FRED:M2SL",)),
+        (r"\bbalance\s+sheet\b|\bfed\s+(?:total\s+)?assets\b|\bwalcl\b", ("ECON:USFEDBAL", "FRED:WALCL")),
+    ))
+
+
+def econ_phrase_reads(message: Any) -> List[str]:
+    """⭐⭐ (lane D2) The economic reads the request's plain words name (``_ECON_PHRASE_READS``), in order, each once. A
+    maturity alone ("2 year") names a Treasury yield only when the request speaks of a yield, a Treasury or a bond."""
+    text = str(message or "")
+    rates = bool(re.search(r"\byields?\b|\btreasur(?:y|ies)\b|\bnotes?\b|\bbonds?\b|\brates?\b", text, re.I))
+    out: List[str] = []
+    for rx, tickers in _ECON_PHRASE_READS:
+        if not rx.search(text):
+            continue
+        if tickers[0].startswith("ECON:UST") and tickers[0] != "ECON:UST10Y2Y" and not rates:
+            continue
+        for t in tickers:
+            if t not in out:
+                out.append(t)
+    return out
+
+
 _DATA_SYNONYMS = {
     "p/e": frozenset({"earnings", "per", "share"}), "pe": frozenset({"earnings", "per", "share"}),
     "eps": frozenset({"earnings", "per", "share"}), "earnings": frozenset({"per", "share"}),
@@ -2966,9 +3024,9 @@ def data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
 DATA_GAPS: Tuple[Dict[str, Any], ...] = (
     # ⭐⭐ (2026-11-30) CPI, unemployment, jobless claims, Treasury yields and the fed funds rate left this row: Part I2
     # serves them to a formula (`macro_data_reads`), and the rail below caught the row still calling them missing
-    {"id": "economic_data", "label": "economic data beyond what a formula reads (GDP, payrolls, PPI, retail sales, PMI)",
-     "econ": True,
-     "asked": ("ppi", "gdp", "nonfarm payrolls", "payrolls", "retail sales", "pmi", "ism")},
+    # ⭐⭐ (2026-12-01, lane D2) and the "economic_data" row left this table whole: UCT's economic series a member sees
+    # (ECON:<SYMBOL>, PIT class V/U) and the agencies' figures UCT holds only as a latest-revised backfill (GDP, payrolls,
+    # PCE, PPI, retail sales, JOLTS, the Empire State survey, as FRED:<ID> from ALFRED's vintages) are formula reads
     # ⭐⭐ E108 (2026-11-30) open interest, analyst ratings / price targets / upgrades / downgrades, 13F institutional
     # ownership and the news SENTIMENT left this table: `pine_financial_more` (and the news store's sentiment) serve them
     # to a formula, and the rail below would catch a row still calling them missing. What the headlines or posts SAY
@@ -3146,6 +3204,9 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
             pinned.append({"ticker": t, "means": _PLAIN_SYMBOL_WORDS[t]})
         elif t in data and (unserved_now(t) or stale_feed(t)):
             named_not_now.append({"ticker": t, "why": unserved_now(t) or stale_feed(t)})   # said by name, never built
+    # ⭐⭐ (lane D2, 2026-12-01) and the economic reads the member's plain words name (`econ_phrase_reads`)
+    pinned += [{"ticker": t, "means": served[t]["means"]} for t in econ_phrase_reads(message)
+               if t in served and t not in {p["ticker"] for p in pinned}]
     if pinned:
         first = {p["ticker"] for p in pinned}
         here = (pinned + [h for h in here if h["ticker"] not in first])[:DATA_READS_PER_TURN]
@@ -3215,6 +3276,13 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                     raise _Refused("envelope:data-read-unserved", f"{where}: sym {node['value']}: {why}. Build it "
                                    "without that read, or say it is not served right now.", member=why)
             else:
+                # ⭐⭐ (lane D2, 2026-12-01) an economic series that is NOT a read (PIT class L or X, not shown to members,
+                # unknown) is refused BY NAME, never built and left to draw nothing
+                from api.services.formula_data_reads_uct import econ_refusal
+                why = econ_refusal(node.get("value"))
+                if why:
+                    raise _Refused("envelope:data-read-econ", f"{where}: sym {node['value']}: {why}. Build it without "
+                                   "that read, or with the read it names.", member=why)
                 continue
             if ("D" if daily else code) in entry["charts"]:
                 continue

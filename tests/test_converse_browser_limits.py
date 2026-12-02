@@ -86,51 +86,81 @@ def test_a_calculation_timeframe_alone_or_a_marker_alone_still_passes(conv):
 
 
 # ── B. the column limit, hidden color columns counted ────────────────────────
+# ⭐ E1 (2026-12-02): the limit moved 8 -> 16 (GMMA's twelve lines were refused). Every count below is
+# DERIVED from N, and N is asserted equal to the contract number, so the next move of that number turns
+# exactly one rail red rather than silently passing the others.
+N = 16
+WIDE = tuple(5 + 3 * i for i in range(N // 2 + 1))          # nine averages: nine lines + nine colour columns > 16
+BIG_RIBBON = {"op": "create", "name": "EMA Ribbon", "placement": "price",
+              "outputs": [{"key": f"ema{n}", "tree": ema(n)} for n in WIDE]}
+
+
+def test_the_limit_is_sixteen_and_the_create_schema_agrees(conv):
+    """The contract number and the create op's own `maxItems` are one number, and it is 16."""
+    import json
+    schema = json.loads(conv._raw_schema_text())
+    assert conv.MAX_OUTPUTS == N
+    assert schema["$defs"]["op_create"]["properties"]["outputs"]["maxItems"] == conv.MAX_OUTPUTS
+
+
+def test_gmma_twelve_lines_fit(conv):
+    """Guppy's multiple moving average: six short and six long EMAs, twelve plain lines."""
+    gmma = {"op": "create", "name": "GMMA", "placement": "price",
+            "outputs": [{"key": f"e{n}", "tree": ema(n)} for n in (3, 5, 8, 10, 12, 15, 30, 35, 40, 45, 50, 60)]}
+    assert _ok(conv, [gmma])
+
 
 def test_the_measured_ribbon_is_refused_with_the_arithmetic_and_the_way_out(conv):
-    detail = _refusal(conv, [RIBBON] + [color(f"ema{n}") for n in PERIODS])
-    assert f"needs 10 columns and an indicator holds {conv.MAX_OUTPUTS}" in detail
-    assert "5 outputs" in detail and "(5 here)" in detail
+    k = len(WIDE)
+    detail = _refusal(conv, [BIG_RIBBON] + [color(f"ema{n}") for n in WIDE])
+    assert f"needs {2 * k} columns and an indicator holds {conv.MAX_OUTPUTS}" in detail
+    assert f"{k} outputs" in detail and f"({k} here)" in detail
     assert "color the candles or the background once" in detail
 
 
+def test_the_five_line_ribbon_colored_line_by_line_now_fits(conv):
+    """The 2026-11-17 measured ask (five lines, each colored) is ten columns: inside sixteen."""
+    assert _ok(conv, [RIBBON] + [color(f"ema{n}") for n in PERIODS])
+
+
 def test_the_repair_builds_the_ribbon(conv, clean_env, model):
-    good = env(0, [RIBBON, {"op": "set_color_states", "channel": "barcolor",
-                            "states": [{"when": STACKED, "color": "#089981"}], "otherwise": "#787B86"}])
-    client = model([emits(env(0, [RIBBON] + [color(f"ema{n}") for n in PERIODS])), emits(good)])
+    good = env(0, [BIG_RIBBON, {"op": "set_color_states", "channel": "barcolor",
+                                "states": [{"when": STACKED, "color": "#089981"}], "otherwise": "#787B86"}])
+    client = model([emits(env(0, [BIG_RIBBON] + [color(f"ema{n}") for n in WIDE])), emits(good)])
     r = conv.converse("a ribbon of EMAs", user_id="u1", view=empty_view(0))
     assert r["ok"] is True and r["attempts"] == 2 and len(client.calls) == 2
 
 
 def test_what_fits_still_passes(conv):
-    assert conv.MAX_OUTPUTS == 8
-    assert _ok(conv, [RIBBON])                                               # five plain lines
-    assert _ok(conv, [RIBBON] + [color(f"ema{n}") for n in (8, 13, 21)])     # 5 + 3 = 8, exactly the limit
-    assert _ok(conv, [RIBBON, {"op": "set_color_states", "channel": "bgcolor",
-                               "states": [{"when": STACKED, "color": "#089981"}], "otherwise": "#787B86"}])
-    four = _refusal(conv, [RIBBON] + [color(f"ema{n}") for n in (8, 13, 21, 34)])
-    assert "needs 9 columns" in four                                         # one past it
+    k = len(WIDE)
+    assert _ok(conv, [BIG_RIBBON])                                                    # nine plain lines
+    fit = WIDE[:N - k]                                                                # 9 + 7 = 16, exactly the limit
+    assert _ok(conv, [BIG_RIBBON] + [color(f"ema{n}") for n in fit])
+    assert _ok(conv, [BIG_RIBBON, {"op": "set_color_states", "channel": "bgcolor",
+                                   "states": [{"when": STACKED, "color": "#089981"}], "otherwise": "#787B86"}])
+    over = _refusal(conv, [BIG_RIBBON] + [color(f"ema{n}") for n in WIDE[:N - k + 1]])
+    assert f"needs {N + 1} columns" in over                                           # one past it
 
 
 def test_a_background_or_candle_rule_costs_a_column_too(conv):
-    eight = {"op": "create", "name": "Eight", "placement": "price",
-             "outputs": [{"key": f"l{i}", "tree": ema(5 + i)} for i in range(8)]}
-    assert _ok(conv, [eight])
+    full = {"op": "create", "name": "Sixteen", "placement": "price",
+            "outputs": [{"key": f"l{i}", "tree": ema(5 + i)} for i in range(N)]}
+    assert _ok(conv, [full])
     for channel in ("bgcolor", "barcolor"):
         states = {"op": "set_color_states", "channel": channel,
                   "states": [{"when": STACKED, "color": "#089981"}], "otherwise": "#787B86"}
-        assert "needs 9 columns" in _refusal(conv, [eight, states]), channel
+        assert f"needs {N + 1} columns" in _refusal(conv, [full, states]), channel
 
 
 def test_replacing_a_color_rule_the_view_already_has_costs_nothing(conv):
-    """Eight columns in the view, one of them the line's own hidden color column: re-coloring that
+    """Sixteen columns in the view, one of them the line's own hidden color column: re-coloring that
     line replaces the column, so the browser accepts it and so does this door."""
-    rows = [out(f"l{i}", ema(5 + i), label=f"L{i}") for i in range(7)]
+    rows = [out(f"l{i}", ema(5 + i), label=f"L{i}") for i in range(N - 1)]
     helper = out("l0$states", STACKED, label="l0 colour rule")
     helper.update({"role": "helper-column", "of": "l0"})
     v = view(1, rows + [helper])
     assert _ok(conv, [dict(color("l0"))], v, revision=1)
-    assert "needs 9 columns" in _refusal(conv, [dict(color("l1"))], v, revision=1)   # a NEW one does not fit
+    assert f"needs {N + 1} columns" in _refusal(conv, [dict(color("l1"))], v, revision=1)   # a NEW one does not fit
 
 
 def test_the_instructions_say_both():

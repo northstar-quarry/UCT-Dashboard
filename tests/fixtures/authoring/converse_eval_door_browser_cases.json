@@ -170,7 +170,7 @@
    "group": "example",
    "turns": [
     {
-     "words": "A ribbon of EMAs 8, 13, 21, 34 and 55, green when stacked.",
+     "words": "A ribbon of EMAs 5, 8, 10, 13, 21, 26, 34, 45 and 55, green when stacked.",
      "expect": {
       "kind": "change",
       "outputs": [
@@ -186,7 +186,41 @@
           },
           {
            "type": "num",
+           "value": 5
+          }
+         ]
+        }
+       },
+       {
+        "type": "series",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
            "value": 8
+          }
+         ]
+        }
+       },
+       {
+        "type": "series",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 10
           }
          ]
         }
@@ -237,7 +271,41 @@
           },
           {
            "type": "num",
+           "value": 26
+          }
+         ]
+        }
+       },
+       {
+        "type": "series",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
            "value": 34
+          }
+         ]
+        }
+       },
+       {
+        "type": "series",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 45
           }
          ]
         }
