@@ -87,6 +87,11 @@ import { createTypedLocal, publishTypedLocal } from '../typedLocal'
 import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
+/** An export of neighborFrames that may not exist yet (the pair form of the typed names lands in its own PR); a
+ *  module namespace answers undefined for a missing name, a test's mock of the module throws. */
+function _nfOptional(name) {
+  try { const f = neighborFramesApi[name]; return typeof f === 'function' ? f : null } catch { return null }
+}
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
 const TYPED_INTENT_SAME_MS = 10_000
 // Phase-A carried debt (see the design doc): the pane still reads the charts
@@ -1362,9 +1367,9 @@ function ChartPane({
   if (!typedLocalRef.current) {
     typedLocalRef.current = createTypedLocal({
       deviceWarm: storeDeviceWarm, devicePaints: storeDevicePaints,
-      publish: (c, typed) => publishTypedLocal(c, typed, { publish: publishTypedNext, topOf: neighborFramesApi.typedNextFor, secondOf: neighborFramesApi.typedSecondFor }),
+      publish: (c, typed) => publishTypedLocal(c, typed, { publish: publishTypedNext, topOf: _nfOptional('typedNextFor'), secondOf: _nfOptional('typedSecondFor') }),
       // the array form of publishTypedNext ([top, second]) exists once neighborFrames exports typedSecondFor
-      pair: typeof neighborFramesApi.typedSecondFor === 'function',
+      pair: typeof _nfOptional('typedSecondFor') === 'function',
     })
   }
   const handleTypedLocal = useCallback((list) => {
