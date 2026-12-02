@@ -140,3 +140,41 @@ def test_both_modes_run_as_a_subprocess(args, expect_rc):
     p = subprocess.run([sys.executable, "tools/check_repo_hygiene.py", *args], cwd=ROOT,
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
     assert p.returncode == expect_rc, p.stdout + p.stderr
+
+
+@pytest.mark.parametrize("rel, blob", [
+    ("a.py", b'claim = re.compile(r"\x08on average\x08")\n'),     # a `\\b` written through a heredoc
+    ("a.js", b"const ANSI = /\x1b\\[[0-9;]*m/;\n"),
+    ("a.json", b'{"k": "\x01"}'),
+])
+def test_a_control_byte_in_source_is_reported(rel, blob):
+    """(re-review of 2026-12-02, #3703 M7) a regex meant as `\\bstop\\b` was committed with literal backspaces: it
+    matched nothing and every rail of it stayed green."""
+    v = hyg.control_byte_violation(rel, blob)
+    assert v is not None and v.startswith(f"{rel}:1") and "control byte" in v
+
+
+def test_tab_line_ends_and_written_escapes_are_not_control_bytes():
+    assert hyg.control_byte_violation("a.py", b'x = "\\b"\tr"\\x1b"\r\n') is None
+    assert hyg.control_byte_violation("a.png", b"\x08\x1b") is None
+
+
+def test_the_control_byte_check_read_the_repo(tmp_path):
+    scanned, bad = hyg.control_byte_violations(ROOT, hyg.tracked_files(ROOT))
+    assert scanned >= hyg.MIN_CONTROL_SCANNED and bad == []
+    (tmp_path / "planted.py").write_bytes(b"r'\x08stop\x08'\n")
+    assert hyg.control_byte_violations(str(tmp_path), ["planted.py", "other.md"]) == (1, [
+        hyg.control_byte_violation("planted.py", b"r'\x08stop\x08'\n")])
+
+
+def test_the_gate_refuses_a_planted_control_byte(tmp_path, monkeypatch):
+    """The scan is wired into `check`, not only written: a tree whose one bad file carries a backspace exits 1 and
+    names it."""
+    files = [f"f{i}.py" for i in range(hyg.MIN_CONTROL_SCANNED)] + ["planted.py"]
+    for rel in files[:-1]:
+        (tmp_path / rel).write_bytes(b"x = 1\n")
+    (tmp_path / "planted.py").write_bytes(b"r'\x08stop\x08'\n")
+    monkeypatch.setattr(hyg, "tracked_files", lambda root, staged=False: files)
+    monkeypatch.setattr(hyg, "eol_violations", lambda root, staged: [])
+    rc, msg = hyg.check(str(tmp_path))
+    assert rc == 1 and "planted.py:1" in msg and "control byte 0x08" in msg

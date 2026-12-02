@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Re-review of 2026-12-02 on #3703 (M7): a regex committed with literal BACKSPACE bytes where \\b was meant matched nothing while its rails stayed green. tools/check_repo_hygiene.py refuses a control byte (0x00-0x08, 0x0B, 0x0C, 0x0E-0x1F) in a tracked .py / .js / .json; broken once, each rule must turn its rail red.",
+  "mutants": [
+    {
+      "id": "HY-1",
+      "mutant": "a control byte in source is published",
+      "file": "tools/check_repo_hygiene.py",
+      "from": "CONTROL_BYTE = re.compile(rb\"[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]\")",
+      "to": "CONTROL_BYTE = re.compile(rb\"(?!)\")",
+      "rail": "python -m pytest tests/test_repo_hygiene.py -q -p no:cacheprovider -k test_a_control_byte_in_source_is_reported",
+      "expectRed": "test_a_control_byte_in_source_is_reported"
+    },
+    {
+      "id": "HY-2",
+      "mutant": "a tab or a line end is read as a control byte",
+      "file": "tools/check_repo_hygiene.py",
+      "from": "CONTROL_BYTE = re.compile(rb\"[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]\")",
+      "to": "CONTROL_BYTE = re.compile(rb\"[\\x00-\\x1f]\")",
+      "rail": "python -m pytest tests/test_repo_hygiene.py -q -p no:cacheprovider -k test_tab_line_ends",
+      "expectRed": "test_tab_line_ends"
+    },
+    {
+      "id": "HY-3",
+      "mutant": "the control-byte check reads every file type",
+      "file": "tools/check_repo_hygiene.py",
+      "from": "    if not rel.endswith(CONTROL_BYTE_SUFFIXES):\n        return None\n    m = CONTROL_BYTE.search(blob)",
+      "to": "    m = CONTROL_BYTE.search(blob)",
+      "rail": "python -m pytest tests/test_repo_hygiene.py -q -p no:cacheprovider -k test_tab_line_ends",
+      "expectRed": "test_tab_line_ends"
+    },
+    {
+      "id": "HY-4",
+      "mutant": "the repo scan never reports what it finds",
+      "file": "tools/check_repo_hygiene.py",
+      "from": "    bad += control\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_repo_hygiene.py -q -p no:cacheprovider -k test_the_gate_refuses_a_planted_control_byte",
+      "expectRed": "test_the_gate_refuses_a_planted_control_byte"
+    }
+  ]
+}

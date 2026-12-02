@@ -196,9 +196,9 @@ def test_box_two_still_refuses_an_incomplete_sheet_after_the_rename():
     """CONTROL for the test above — a set-equality check passes just as happily on a tool that has
     stopped refusing anything. Strip one mark and box 2 must go untickable and NAME the row."""
     txt = OWNER_RUN.read_text(encoding="utf-8")
-    marked = re.sub(r"☐(\s*\w[\w-]*)", r"☑", txt, count=0)  # tick every first box
+    marked = re.sub(r"☐(\s*\w[\w-]*)", r"☑\001", txt, count=0)  # tick every first box
     marked = re.sub(r"^\|(\s*D1-eye\s*)\|(.*)☑ DISTINGUISHABLE(.*)$",
-                    r"||☐ DISTINGUISHABLE", marked, flags=re.M)
+                    r"|\001|\002☐ DISTINGUISHABLE\003", marked, flags=re.M)
     b2 = hoi.box_two(hoi.read_marks(marked))
     assert b2["tickable"] is False
     assert "D1-eye" in b2["unmarked"], f"the stripped row was not named: {b2}"

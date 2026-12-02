@@ -133,7 +133,10 @@ def test_M5_the_look_back_spans_a_whole_period_on_the_chart():
     assert ", 60)[1] > barssince(monthfirst, 60)[1]" in dc.release_event("EV-FUR-D0", "M")["Q"]
     assert dc._release_reach("M", "W") == 15 and dc._release_reach("W", "D") == 15
     assert dc._release_reach("M", "60") == 736             # 23 sessions of up to 16 hourly bars, twice
-    assert dc._release_reach("M", "1") == 960              # held under the formula budget's lookback cap
+    # (re-review of 2026-12-02, release limits) computed from the chart's minutes, never clamped short: two months of
+    # 15-minute bars with extended hours are 2,944, within the reach cap; past the cap there is no reach (refused)
+    assert dc._release_reach("M", "15") == 2944 and dc._release_reach("W", "5") == 1920
+    assert dc._release_reach("M", "1") is None and dc._release_reach("M", "15", 960) is None
 
 
 def test_M6_a_week_is_keyed_by_its_monday_never_by_the_weekday_alone():
@@ -312,3 +315,68 @@ def test_M7_CONTROL_the_standard_stop_is_told_as_checked():
 def test_AT_THE_SHAPES_the_unit_rule_runs_with_the_others():
     got = refused_by(dc.check_formula_shapes, patch(create([{"key": "nl", "tree": NET}])), "net liquidity", DAILY)
     assert got is not None and got.gate == "envelope:unit-scale"
+
+
+# ── re-review of 2026-12-02 on #3703 ─────────────────────────────────────────
+
+FIVE = {"sym": "AAPL", "tf": "5"}
+FIFTEEN = {"sym": "AAPL", "tf": "15"}
+
+
+def test_RELEASE_LIMIT_a_chart_too_fast_to_hold_a_month_is_refused_with_the_chart_that_does():
+    avg = call("sma", sym("EV-FUR-D0"), N(3))
+    got = refused_by(dc.check_release_averages, patch(create([{"key": "u", "tree": avg}])), FIVE)
+    assert got is not None and got.gate == "envelope:release-average"
+    assert "about 8832 bars of 5 minutes" in got.detail and "past the 4600 bars a formula can look back" in got.detail
+    assert "a chart of 10 minutes or slower, or a daily chart" in got.detail and "barssince(" not in got.detail
+
+
+def test_RELEASE_LIMIT_CONTROL_a_15_minute_chart_counts_a_whole_month():
+    avg = call("sma", sym("EV-FUR-D0"), N(3))
+    got = refused_by(dc.check_release_averages, patch(create([{"key": "u", "tree": avg}])), FIFTEEN)
+    assert got is not None and "barssince(monthfirst, 2944)[1]" in got.detail and "past the" not in got.detail
+
+
+def test_RELEASE_LIMIT_a_month_with_no_release_is_said_to_count_as_a_repeat():
+    avg = call("sma", sym("EV-FUR-D0"), N(3))
+    got = refused_by(dc.check_release_averages, patch(create([{"key": "u", "tree": avg}])), DAILY)
+    assert "a month in which no release came out at all cannot be told from one whose release repeated" in got.detail
+    assert "and that a month with no release at all is counted as a repeat of the one before." in got.detail
+    assert "cannot be told from one that repeated the figure before" in dc.script_release_rule(["EV-FUR-D0"])
+
+
+def test_N9_a_converted_term_is_named_in_the_unit_it_is_in_after_the_conversion():
+    tree = op("-", sym("ECON:USM2"), op("*", sym("ECON:USM1"), N(1000)))
+    got = refused_by(dc.check_unit_scales, patch(create([{"key": "m", "tree": tree}])))
+    assert got is not None and got.gate == "envelope:unit-scale"
+    assert ("ECON:USM2 is in Billions USD and ECON:USM1 * 1000 in millions of USD (ECON:USM1 itself is in Billions "
+            "USD), so the formula puts 1000 of one unit against one of the other") in got.detail
+    assert "(ECON:USM1 * 1000) / 1000 is ECON:USM1 * 1000 in Billions USD" in got.detail
+
+
+def test_N9_the_factor_is_the_one_left_after_the_formulas_own_conversion():
+    part = op("-", sym("ECON:USFEDBAL"), op("*", sym("ECON:USRRP"), N(1000)))
+    got = refused_by(dc.check_unit_scales, patch(create([{"key": "x", "tree": part}])))
+    assert "ECON:USRRP * 1000 in thousandths of USD (ECON:USRRP itself is in USD)" in got.detail
+    assert "puts 1000000000 of one unit against one of the other" in got.detail
+
+
+@pytest.mark.parametrize("message, name", [
+    ("chandelier exit that only starts after a 20 day breakout and resets each new breakout", "Chandelier Exit"),
+    ("chande kroll stop that starts on each new breakout", "Chande Kroll Stop"),
+    ("safezone stop that resets at each new breakout", "Elder SafeZone Stop"),
+])
+def test_M7_every_named_stop_asked_for_as_the_members_own_is_not_told_as_the_standard(message, name):
+    """(re-review of 2026-12-02, M7) the stop-name rule was written with literal BACKSPACE bytes where `\\b` was
+    meant, so it matched no name: only the ATR stop (matched by id) was ever told as the member's own."""
+    said = " ".join(dc.script_definitions(message, DAILY))
+    assert f"{name}: the member asked for their OWN stop" in said and f"{name} is UCT's checked formula" not in said
+
+
+def test_M7_a_volatility_stop_variant_is_told_no_standard_formula():
+    said = " ".join(dc.script_definitions("volatility stop that restarts at each new 20 day high", DAILY))
+    assert "is UCT's checked formula" not in said
+
+
+def test_M7_CONTROL_a_plain_named_stop_is_told_as_checked():
+    assert "Chandelier Exit is UCT's checked formula" in " ".join(dc.script_definitions("chandelier exit", DAILY))

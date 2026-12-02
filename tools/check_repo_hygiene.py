@@ -1,4 +1,5 @@
 """Refuse to publish what this PUBLIC repo should never carry: an oversized file, or a `.env*`.
+Nor a control byte in source (FOURTH CHECK, below).
 
   python tools/check_repo_hygiene.py              # what is TRACKED today (the gate)
   python tools/check_repo_hygiene.py --staged     # what is about to be committed (pre-commit hook)
@@ -35,11 +36,20 @@ nothing wrong can reach a commit (measured on `docs/feature_flags.json`, 2026-09
 empty). The direction that actually damages a diff is a CRLF-stored or MIXED blob being flattened to
 LF, which is what bit twice. So "never write CRLF" is the wrong lesson to carry away; "write what git
 already stores" is the right one, and it is the only one this gate enforces.
+
+⛔⛔ FOURTH CHECK — NO CONTROL BYTE IN A .py / .js / .json (re-review of 2026-12-02, #3703 M7). A regex written
+through a shell heredoc came out with a literal BACKSPACE (0x08) where `\\b` was meant: `r"<BS>stop<BS>"` matches
+no name at all, the rule it guarded never fired, and every test of it still read green because nothing looked at the
+bytes. Measured the same day over 21,610 tracked files: three test files carried the same backspace accident, one
+a 0x01 where the group reference `\\1` was meant, and two tools an ESC typed raw into an ANSI regex. Tab, line feed and carriage return are text; every other byte
+below 0x20 is refused in these three file types, by path and line. A byte that is genuinely wanted is written as
+its escape (`\\x1b`), which reads the same to the program and is visible to a reviewer.
 """
 from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 
@@ -134,6 +144,13 @@ BIG_ALLOWLIST = {
     # after the fact: its receipt binds every bar). Same corpus and same reason as the S9 / S12 / BTCUSD lines above.
     "tests/fixtures/vendor/harness/vw-fcmp-builtins-v2-spy-1d-2026-11-18.json",
 }
+#: Source files read as text by a person and a parser: a control byte in one is an accident (FOURTH CHECK).
+CONTROL_BYTE_SUFFIXES = (".py", ".js", ".json")
+#: Every byte below 0x20 except tab (0x09), line feed (0x0A) and carriage return (0x0D).
+CONTROL_BYTE = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+#: Non-vacuity for the fourth check: this repo tracked 21,610 such files on 2026-12-02.
+MIN_CONTROL_SCANNED = 1000
+
 # A `.env*` may be tracked only when it carries no value — a template.
 ENV_ALLOWLIST = {".env.example"}
 
@@ -244,6 +261,37 @@ def eol_violations(root: str, staged: bool) -> list[str]:
     return bad
 
 
+def control_byte_violation(rel: str, blob: bytes) -> str | None:
+    """The pure predicate of the fourth check: the first control byte of a .py / .js / .json, by line, or None."""
+    if not rel.endswith(CONTROL_BYTE_SUFFIXES):
+        return None
+    m = CONTROL_BYTE.search(blob)
+    if not m:
+        return None
+    line = blob.count(b"\n", 0, m.start()) + 1
+    count = len(CONTROL_BYTE.findall(blob))
+    return (f"{rel}:{line} — a control byte 0x{m.group(0)[0]:02X} ({count} in the file). A `\\b` or `\\1` written "
+            "through a shell heredoc arrives as the byte itself; write the escape it was meant to be.")
+
+
+def control_byte_violations(root: str, files: list[str]) -> tuple[int, list[str]]:
+    """(files scanned, violations) over the tracked .py / .js / .json files."""
+    scanned, bad = 0, []
+    for rel in files:
+        if not rel.endswith(CONTROL_BYTE_SUFFIXES):
+            continue
+        try:
+            with open(os.path.join(root, rel), "rb") as fh:
+                blob = fh.read()
+        except OSError:
+            continue                      # a staged delete/rename: nothing to publish
+        scanned += 1
+        v = control_byte_violation(rel, blob)
+        if v:
+            bad.append(v)
+    return scanned, bad
+
+
 def violations(root: str, files: list[str]) -> list[str]:
     bad = []
     for rel in files:
@@ -271,6 +319,11 @@ def check(root: str, staged: bool = False) -> tuple[int, str]:
         return 2, (f"REFUSING TO PASS: only {len(files)} tracked file(s) found, expected >= {MIN_TRACKED}. "
                    "The scan did not run against this repo; a clean result here would be meaningless.")
     bad = violations(root, files)
+    scanned, control = control_byte_violations(root, files)
+    if not staged and scanned < MIN_CONTROL_SCANNED:
+        return 2, (f"REFUSING TO PASS: the control-byte check read only {scanned} .py/.js/.json file(s), expected "
+                   f">= {MIN_CONTROL_SCANNED}; a clean result here would be meaningless.")
+    bad += control
     try:
         bad += eol_violations(root, staged)
     except Exception as e:  # noqa: BLE001 — same contract: a check that could not run is not "clean"
@@ -279,7 +332,8 @@ def check(root: str, staged: bool = False) -> tuple[int, str]:
     if bad:
         return 1, f"{len(bad)} repo-hygiene violation(s) among {len(files)} {scope} file(s):\n  " + "\n  ".join(bad)
     return 0, (f"clean: {len(files)} {scope} file(s), no oversized file, no .env* outside the "
-               "allowlist, and no line-ending flip against the stored blobs")
+               f"allowlist, no control byte in {scanned} .py/.js/.json file(s), and no line-ending flip against the "
+               "stored blobs")
 
 
 def self_check(root: str) -> tuple[int, str]:
@@ -322,6 +376,18 @@ def self_check(root: str) -> tuple[int, str]:
     lines += [f"{label} {ok}" for label, ok in eol_cases]
     if not all(ok for _, ok in eol_cases):
         return 1, "SELF-CHECK FAILED (line-ending predicate)\n  " + "\n  ".join(lines)
+
+    ctl_cases = [
+        ("a backspace in a .py      -> reported", control_byte_violation("x.py", b'r"\x08stop\x08"\n') is not None),
+        ("an ESC in a .js           -> reported", control_byte_violation("x.js", b"a\n\x1b[0m\n") is not None),
+        ("a 0x01 in a .json         -> reported", control_byte_violation("x.json", b'{"a": "\x01"}') is not None),
+        ("tab, LF, CRLF in a .py    -> quiet   ", control_byte_violation("x.py", b"a\tb\r\nc\n") is None),
+        ("the escape written out    -> quiet   ", control_byte_violation("x.py", b'r"\\bstop\\b"') is None),
+        ("a backspace in a .png     -> quiet   ", control_byte_violation("x.png", b"\x08") is None),
+    ]
+    lines += [f"{label} {ok}" for label, ok in ctl_cases]
+    if not all(ok for _, ok in ctl_cases):
+        return 1, "SELF-CHECK FAILED (control-byte predicate)\n  " + "\n  ".join(lines)
     rc, msg = check(root)
     lines.append(f"real scan: rc={rc} {msg.splitlines()[0]}")
     ok = rc == 0

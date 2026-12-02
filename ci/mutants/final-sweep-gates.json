@@ -6,8 +6,8 @@
       "id": "FS-1",
       "mutant": "an offer of the first-only build is read as a claim again",
       "file": "api/services/definition_conversation.py",
-      "from": "        clause = clause[:offer.start()] if offer else clause     # what is said before an offer is still said\n",
-      "to": "",
+      "from": "            clause = re.sub(r\"[\\s,;]*(?:\\b(?:and|but|or|so)\\b)?[\\s,]*(?:\\b(?:I|we)\\b)?\\s*$\", \"\", clause[:offer.start()])\n",
+      "to": "            pass\n",
       "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_an_offer_or_a_denial",
       "expectRed": "test_THE_FINDING_an_offer_or_a_denial"
     },
@@ -60,8 +60,8 @@
       "id": "FS-8",
       "mutant": "three labels on one tree pass",
       "file": "api/services/definition_conversation.py",
-      "from": "            if len(names) > 1 and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))):",
-      "to": "            if False:",
+      "from": "            if len(names) > 1 and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))\n",
+      "to": "            if False and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))\n",
       "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_three_labels_on_one_tree",
       "expectRed": "test_THE_FINDING_three_labels_on_one_tree"
     },
@@ -78,7 +78,7 @@
       "id": "FS-10",
       "mutant": "a reply asking whether to build something else instead passes",
       "file": "api/services/definition_conversation.py",
-      "from": "    hit = _DISOWNING_ASK.search(reply) or _DISOWNING_SAID.search(reply)",
+      "from": "    hit = ask or _DISOWNING_SAID.search(reply)",
       "to": "    hit = _DISOWNING_SAID.search(reply)",
       "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_reply_asking",
       "expectRed": "test_THE_FINDING_a_reply_asking"
@@ -105,7 +105,7 @@
       "id": "FS-13",
       "mutant": "the new shape gates are never called at the door",
       "file": "api/services/definition_conversation.py",
-      "from": "    check_same_line_twice(envelope)\n    check_reply_disowns(envelope)\n    check_flat_around_level(envelope)\n",
+      "from": "    run(check_same_line_twice)\n    run(check_reply_disowns)\n    run(check_flat_around_level)\n",
       "to": "",
       "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k AT_THE_DOOR",
       "expectRed": "test_AT_THE_DOOR_the_three_shape_gates_run_with_the_others"
