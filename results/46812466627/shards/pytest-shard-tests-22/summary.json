@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2146,
+  "passed": 2142,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 3,
+  "wall_s": 679.03,
+  "failed_files": [
+    "tests/test_stream_fields_off_loop.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 2142 passed, 3 skipped, 7422 warnings in 679.03s (0:11:19)",
+  "ok": true
+}

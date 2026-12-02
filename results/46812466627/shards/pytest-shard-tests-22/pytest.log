@@ -1,0 +1,159 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  6%]
+...............................[dormant] self-heal rebuilt active set (0 active)
+[startup] Flow DB seeded indexes: 16,203 rows from Indexes-data.csv (1 dates)
+......................................... [ 10%]
+........................................................................ [ 13%]
+...................................[startup] COT initial seed complete -- 31705 records inserted
+..........................[darkpool_agg] days=5 all=False rows=4516 tickers=1250 dates=3 took=442ms
+........... [ 16%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 46%]
+.............................F.......................................... [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 63%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+.....................................................................s.. [ 77%]
+........................................................................ [ 80%]
+..................................s....................s................ [ 83%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 97%]
+..........................................................               [100%]
+=================================== FAILURES ===================================
+_________ test_the_event_loop_is_never_blocked_while_the_store_is_slow _________
+
+slow_store = {'calls': 6, 'rev': 7, 'threads': {'stream-rev_0', 'stream-rev_1'}}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7c9c7cd58410>
+
+    def test_the_event_loop_is_never_blocked_while_the_store_is_slow(slow_store, monkeypatch):
+        monkeypatch.setattr(bc, "_STREAM_REV_TTL_S", 0.0)  # every frame finds its entry stale
+    
+        async def go():
+            gaps = []
+    
+            async def heartbeat():
+                last = time.perf_counter()
+                for _ in range(60):
+                    await asyncio.sleep(0.01)
+                    now = time.perf_counter()
+                    gaps.append(now - last)
+                    last = now
+    
+            async def frames():
+                for i in range(30):
+                    bc.stream_fields("AAA" if i % 2 else "BBB", "5", "rth")
+                    await asyncio.sleep(0.02)
+    
+            await asyncio.gather(heartbeat(), frames())
+            return max(gaps)
+    
+        worst = asyncio.run(go())
+>       assert worst < 0.15, f"the loop stalled {worst * 1000:.0f} ms behind a store read"
+E       AssertionError: the loop stalled 602 ms behind a store read
+E       assert 0.601947895999956 < 0.15
+
+tests/test_stream_fields_off_loop.py:87: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:486: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["started_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_spa_head_reachability.py: 12 warnings
+tests/test_sql_resolves_multi_database.py: 36 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4662: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_spa_head_reachability.py: 12 warnings
+tests/test_sql_resolves_multi_database.py: 36 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4665: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread cold-preload-pacer
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 154, in _paced_preload
+      fut = _ensure_submitted(name)
+            ^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 98, in _ensure_submitted
+      fut = _executor.submit(_run_one, name, loader)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py", line 171, in submit
+      raise RuntimeError('cannot schedule new futures after shutdown')
+  RuntimeError: cannot schedule new futures after shutdown
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_sql_resolves_multi_database.py: 15 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:681: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    d = datetime.utcnow()
+
+tests/test_sql_resolves_multi_database.py: 12 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4023: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=days)).strftime("%Y-%m-%d")
+
+tests/test_sql_resolves_multi_database.py: 12 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4024: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_sr_levels_parity.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_sr_levels_parity.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_sr_levels_parity.py::test_control_moving_one_parameter_goes_red[VIS_GAP-0.1]
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:460: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["last_cycle_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_study_flags.py::test_no_default_off_study_gate_is_undeclared
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_study_flags.py::test_no_default_off_study_gate_is_undeclared
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_study_generators.py:163: needs the PRIVATE uct-intelligence checkout (prompts/01_methodology_bible.txt), which is not on this box: looked under ['/home/runner/work/UCT-Dashboard/UCT-Dashboard/external/uct-intelligence', 'C:\\Users\\Patrick\\uct-intelligence', 'C:\\Users\\pgosz\\projects\\uct-intelligence']. Point UCT_INTEL_PATH at a checkout to run it; it runs on the owner's dev box (C:\Users\Patrick\uct-intelligence). Every other bible assertion in this file still ran, on the committed bank's own quotes.
+SKIPPED [1] tests/test_study_index_charts.py:222: the guard is the Windows box's
+SKIPPED [1] tests/test_study_intraday_charts.py:124: the refusal is the Windows box's guard
+FAILED tests/test_stream_fields_off_loop.py::test_the_event_loop_is_never_blocked_while_the_store_is_slow - AssertionError: the loop stalled 602 ms behind a store read
+assert 0.601947895999956 < 0.15
+1 failed, 2142 passed, 3 skipped, 7422 warnings in 679.03s (0:11:19)

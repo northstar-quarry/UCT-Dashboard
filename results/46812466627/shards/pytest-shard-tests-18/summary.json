@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 5311,
+  "passed": 5305,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 4,
+  "wall_s": 773.69,
+  "failed_files": [
+    "tests/test_rs_screens_u11_words.py",
+    "tests/test_runtime_server_stage.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 5305 passed, 4 skipped, 3 xfailed, 17 warnings in 773.69s (0:12:53)",
+  "ok": true
+}

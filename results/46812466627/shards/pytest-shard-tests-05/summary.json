@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 5565,
+  "passed": 5519,
+  "failed": 14,
+  "errored": 0,
+  "skipped": 32,
+  "wall_s": 685.27,
+  "failed_files": [
+    "tests/test_cadence_heartbeat.py",
+    "tests/test_chart_edge_worker_interop.py",
+    "tests/test_chart_health_severity_vocabulary.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "14 failed, 5519 passed, 32 skipped, 1 xfailed, 247 warnings in 685.27s (0:11:25)",
+  "ok": true
+}

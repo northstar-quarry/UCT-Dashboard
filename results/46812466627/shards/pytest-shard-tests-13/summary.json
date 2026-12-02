@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1702,
+  "passed": 1695,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 6,
+  "wall_s": 635.12,
+  "failed_files": [
+    "tests/test_no_cr_in_tracked_text_blobs.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1695 passed, 6 skipped, 27 warnings in 635.12s (0:10:35)",
+  "ok": true
+}

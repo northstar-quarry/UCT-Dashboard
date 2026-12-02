@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 5190,
+  "passed": 5180,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 9,
+  "wall_s": 479.2,
+  "failed_files": [
+    "tests/test_data_sync_bounded_reads.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 5180 passed, 9 skipped, 72 warnings in 479.20s (0:07:59)",
+  "ok": true
+}

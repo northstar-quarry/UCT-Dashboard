@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 3734,
+  "passed": 3703,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 29,
+  "wall_s": 716.17,
+  "failed_files": [
+    "tests/test_history_prewarm.py",
+    "tests/test_history_rev_content_base.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 3703 passed, 29 skipped, 3744 warnings in 716.17s (0:11:56)",
+  "ok": true
+}
