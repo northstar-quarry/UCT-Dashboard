@@ -49,6 +49,18 @@
    "proprietary": "Jurik Research"
   },
   {
+   "id": "ibd_accumulation_distribution_rating",
+   "name": "IBD Accumulation/Distribution Rating",
+   "aliases": [
+    "ibd accumulation distribution rating",
+    "accumulation distribution rating",
+    "acc dis rating",
+    "ibd acc dis rating"
+   ],
+   "distinctive": true,
+   "proprietary": "Investor's Business Daily (IBD)"
+  },
+  {
    "id": "relative_rotation_graph",
    "name": "Relative Rotation Graph",
    "aliases": [
