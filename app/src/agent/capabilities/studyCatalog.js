@@ -10,6 +10,16 @@ import { currentTurnId } from '../trace'
 const MAX_CATALOG_TEXT = 6000
 const NO_TURN = "I couldn't run that: this needs the Agent's turn, which wasn't available."
 
+/** "What data can you study?" — the INDEX (no ids, no match asked): the member reads exactly the datasets the server's
+ *  describe lists as available (UCT_AGENT_STUDY_DATASETS with their gates open), one per line, in its words. null for a
+ *  detail request (ids / match: the schema JSON below) or a payload of any other shape. */
+export function datasetIndex(data, params = {}) {
+  if (params.ids || params.match || !Array.isArray(data?.datasets)) return null
+  const rows = data.datasets.filter(d => d && typeof d.id === 'string' && d.available === true)
+  if (!rows.length) return 'UCT studies have no dataset switched on right now.'
+  return ['UCT can study these datasets:', ...rows.map(d => `• ${typeof d.title === 'string' && d.title ? d.title : d.id} (${d.id})`)].join('\n')
+}
+
 /** study.catalog: the door's describe projection, as compact JSON text (value-free: schema and model levels only). */
 export async function answerCatalog(args) {
   const turnId = currentTurnId()
@@ -20,6 +30,8 @@ export async function answerCatalog(args) {
   }
   const env = await readData('catalog.describe', params, { purpose: 'answer', turnId })
   if (!env || env.status !== 'ok' || !env.data) return "UCT's research catalog isn't available right now."
+  const index = datasetIndex(env.data, params)
+  if (index) return { text: index }
   const text = JSON.stringify(env.data)
   return { text: `UCT research catalog: ${text.length > MAX_CATALOG_TEXT ? `${text.slice(0, MAX_CATALOG_TEXT)}…` : text}` }
 }

@@ -1238,7 +1238,28 @@ def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
         lines.append(BREADTH_RULE)
     if any(a["name"] == "screener.run" for a in capabilities):
         lines.append(SCREEN_RULE)
+    # ⭐ 2026-12-02 (live: study.run offered, but the model never saw a dataset, operator or plan format, so it declined):
+    # an action whose data kind carries a planner GUIDE (gateway Kind.guide; study.run's is study/guide.py) brings it into
+    # the SAME request — planner v1 is one call, so a catalog read's answer would never reach the model. [] while the kind
+    # is not activated. (planner v2's tool description takes only an action's FIRST line, turn_v2._description.)
+    # ⛔ turn.py never imports the gateway (isolation audit L6): the ROUTER registers the gateway's model_guide here.
+    if _CATALOG_GUIDE is not None:
+        for a in capabilities:
+            try:
+                lines.extend(str(x) for x in (_CATALOG_GUIDE(a["name"]) or []))
+            except Exception:                   # a guide never breaks a turn: the action stays listed without it
+                log.warning("[uct-agent] catalog guide failed for %s", a["name"])
     return lines
+
+
+#: name -> value-free planner guide lines for that action ([] for none): set ONCE by api/routers/uct_agent.py to
+#: gateway.model_guide (a kind's Kind.guide while the kind is activated). None = no guides (a bare import of turn.py).
+_CATALOG_GUIDE = None
+
+
+def register_catalog_guide(fn) -> None:
+    global _CATALOG_GUIDE
+    _CATALOG_GUIDE = fn
 
 
 def _esc(s: str) -> str:

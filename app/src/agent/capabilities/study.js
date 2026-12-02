@@ -12,7 +12,7 @@
 // Registered ONLY when /config says `study: true` (UCT_AGENT_STUDY=1 and this admin listed, S4-1) AND the server
 // serves both kinds: for every other caller the manifest is byte for byte what it was. No fast path, no word list: the
 // model chooses these through the catalog (planner v2's `history` domain tool lists them; the phrase freeze is unchanged).
-import { registerCapability } from '../capabilities'
+import { registerCapability, registerDomainGate } from '../capabilities'
 import * as agentClient from '../agentClient'
 import { readData } from '../marketdata/client'
 import { currentTurnId } from '../trace'
@@ -37,6 +37,12 @@ export function studyServed() {
 export function studyArmed() {
   try { return studyServed() === true } catch { return false }
 }
+
+// the `study` domain's gate (capabilities.js registerDomainGate): study.* REGISTERED and armed. While it reads true, a
+// capability's fixed decline words for a limitation that studies lift (`yields: { to: 'study' }`, e.g. history.afterEvent's
+// breadth / earnings line) are never used, and discovery's planned historical topics count as delivered (2026-12-02 live:
+// an armed admin's study question was declined as not available / planned)
+registerDomainGate('study', () => registered && studyArmed())
 
 const NO_TURN = "I couldn't run that: this needs the Agent's turn, which wasn't available."
 

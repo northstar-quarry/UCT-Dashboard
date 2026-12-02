@@ -19403,7 +19403,7 @@
           "say": "how does SPY do after breadth thrusts",
           "expect": {
             "unchanged": true,
-            "modelTurns": 0,
+            "modelTurns": 1,
             "receipt": false,
             "noCalls": [
               "history\\.eventStudy"
@@ -19414,7 +19414,7 @@
           "say": "what happened to SPY after a Zweig breadth thrust",
           "expect": {
             "unchanged": true,
-            "modelTurns": 0,
+            "modelTurns": 1,
             "receipt": false,
             "noCalls": [
               "history\\.eventStudy"

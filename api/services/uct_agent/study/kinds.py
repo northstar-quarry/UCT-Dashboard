@@ -168,6 +168,13 @@ def run_precheck(params) -> "str | None":
     return plan.check(params)
 
 
+def _guide() -> list:
+    """study.run's planner guide (study/guide.py): the armed datasets through the door, the operators, the plan format and
+    worked plans; value-free. The gateway hands it to turn._catalog_lines while study.run is activated."""
+    from api.services.uct_agent.study import guide
+    return guide.guide_lines()
+
+
 def register(registry) -> None:
     from api.services.uct_agent.marketdata.gateway import Kind
     from api.services.uct_agent.study import catalog
@@ -177,7 +184,7 @@ def register(registry) -> None:
         description="Dataset and field schema for UCT Agent studies (ids, labels, units, cadence); never a value."))
     registry.register(Kind(
         name=RUN_KIND, fn=_run, freshness="periodic", category="market", owner="agent-lead",
-        validate=run_precheck, model_isolated=True,
+        validate=run_precheck, model_isolated=True, guide=_guide,
         description="Run a validated study plan on the server; the member sees the answer, the model never does."))
     registry.register(Kind(
         name=EXPLAIN_KIND, fn=_explain, freshness="periodic", category="market", owner="agent-lead",

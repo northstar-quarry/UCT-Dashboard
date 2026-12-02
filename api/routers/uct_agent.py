@@ -1157,3 +1157,17 @@ def agent_breadth_dates(user: dict = Depends(require_admin_dark)):
     "a month ago" into a real date. No breadth value is ever in this payload."""
     from api.services.market_intel import breadth_reads
     return breadth_reads.date_context()
+
+
+def _wire_catalog_guide() -> None:
+    """2026-12-02 (live: study.run offered to an armed admin, but the model never saw a dataset, operator or plan format):
+    the planner's action catalog carries each ACTIVATED kind's value-free planner guide (gateway Kind.guide; study.run's is
+    study/guide.py) under the action of the same name. Wired HERE, where the router already joins the gateway and the
+    planner: turn.py never imports the gateway (isolation audit L6), and only the router and the gateway name the study
+    layer (the study catalog rail)."""
+    from api.services.uct_agent import turn
+    from api.services.uct_agent.marketdata import gateway
+    turn.register_catalog_guide(gateway.model_guide)
+
+
+_wire_catalog_guide()
