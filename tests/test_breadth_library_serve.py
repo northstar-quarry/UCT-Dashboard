@@ -261,7 +261,9 @@ def test_an_empty_series_is_retried_in_minutes_while_a_real_one_is_kept_for_hour
 
     def ttl_of(sym):
         for k, _v, exp in bs._breadth_cache.items_with_expiry():
-            if k == f"breadthdaily_{sym}":
+            # the key `_refresh_series` writes, which carries the authority token whenever one is in
+            # force (e.g. `breadth_ma_extra`'s `:ma-<sha>` on a box whose DATA_DIR holds that file)
+            if k == bs._daily_key(sym):
                 return exp
         return None
 
