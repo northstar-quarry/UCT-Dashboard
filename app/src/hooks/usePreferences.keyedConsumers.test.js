@@ -7,7 +7,7 @@
 //        the keys that callee reads; a dependency array is allowed (it reads no key)
 //   KC2 NON-VACUITY: the census finds the reads it must, and flags each forbidden shape in a fixture
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
@@ -56,6 +56,8 @@ function census(text, ident, passes = {}) {
       if (/usePreferences\(/.test(line) && /const \{[^}]*$/.test(before)) continue
       // a dependency array: `}, [a, prefs, b])`
       if (/\}, \[[^\]]*$/.test(before) && /^[^[]*\]\)/.test(after)) continue
+      // ...or one on a line of its own (a multi-line useMemo): `    [prefs, placedTheme],`
+      if (/^\s*\[[^\]]*\],?\s*$/.test(line)) continue
       // a named callee the rail accounts for: `callee({ ..., prefs })` or `callee(prefs)`
       const callee = Object.keys(passes).find((c) => new RegExp(`${c}\\([^)]*$`).test(before))
       if (callee) continue
@@ -78,7 +80,56 @@ const CONSUMERS = [
   // (2026-11-29) mounted in every chart: keyed, so the /charts group-symbol save re-renders no chart body
   { file: 'components/chart/useIndicatorTours.js', list: 'TOURS_PREF_KEYS', ident: 'prefs', mustBracket: ['INDICATOR_TOURS_PREF'] },
   { file: 'components/chart/ChartSettingsModal.jsx', list: 'CHART_SETTINGS_MODAL_PREF_KEYS', ident: 'prefs', mustBracket: ['CHART_TEMPLATES_KEY'] },
+  // (2026-12-02, key-task census: the board's saves of its layout and linked tickers re-rendered every reader on the
+  // page) every other reader on /charts, and the shared hooks and shell it mounts
+  ...[
+    ['pages/charts/grid/GridChartCell.jsx', { must: ['chart_settings'] }],
+    ['pages/charts/grid/MultiChartGrid.jsx', { must: ['chart_settings', 'chart_saved_colors', 'charts_vol_pane_pct'] }],
+    ['pages/charts/grid/useMultiChartState.js', { must: ['multichart_state'] }],
+    ['pages/charts/LayoutDock.jsx', { mustBracket: ['DOCK_PREF'] }],
+    ['pages/charts/PeriodSortPanel.jsx', { mustBracket: ['WATCHLIST_SETTINGS_KEY'] }],
+    ['pages/charts/widgets/AiSearchWidget.jsx', { mustBracket: ['AIS_SETTINGS_KEY'] }],
+    ['pages/charts/widgets/AlertsWidget.jsx', { must: ['theme'] }],
+    // captures/breadthCapture.js breadthCaptureSettings reads prefs?.[BREADTH_WIDGET_SETTINGS_KEY] and nothing else (KC1e)
+    ['pages/charts/widgets/BreadthWidget.jsx', { passes: { breadthCaptureSettings: ['<unresolved BREADTH_WIDGET_SETTINGS_KEY>'] } }],
+    ['pages/charts/widgets/CalendarWidget.jsx', { must: ['theme'] }],
+    ['pages/charts/widgets/EtfHoldingsPanel.jsx', { mustBracket: ['WATCHLIST_SETTINGS_KEY'] }],
+    ['pages/charts/widgets/FundamentalsWidget.jsx', { mustBracket: ['FUNDAMENTALS_SETTINGS_KEY'] }],
+    ['pages/charts/widgets/NewsWidget.jsx', { must: ['theme'] }],
+    ['pages/charts/widgets/NotebookWidget.jsx', { must: ['theme'] }],
+    ['pages/charts/widgets/OptionsFlowWidget.jsx', { must: ['theme'] }],
+    ['pages/charts/widgets/PeriodSortWidget.jsx', { mustBracket: ['WATCHLIST_SETTINGS_KEY'] }],
+    ['pages/charts/widgets/ProfileWidget.jsx', { must: ['theme'] }],
+    ['pages/charts/widgets/TradeExchangeNewsWidget.jsx', { must: ['theme'] }],
+    ['pages/charts/widgets/VolumeScanWidget.jsx', { must: ['volume_scan_lists'] }],
+    ['components/chart/IndicatorPalette.jsx', { must: ['indicator_templates'] }],
+    ['components/chart/IndicatorTemplatesBar.jsx', { must: ['indicator_templates'] }],
+    ['components/chart/useTracingsSync.js', { mustBracket: ['PREF_KEY'] }],
+    ['hooks/usePlacedTheme.js', { must: ['theme'] }],
+    ['hooks/useSavedColors.js', { must: ['chart_saved_colors'] }],
+    ['hooks/useMyTickers.js', { must: ['calendar_mystocks_sources'] }],
+    ['hooks/useTagColors.js', { must: ['tag_labels'] }],
+    ['hooks/useAppFocus.js', { mustBracket: ['FOCUS_PREF_KEY'] }],
+    ['pages/watchlist/watchlistTemplates.js', { mustBracket: ['WATCHLIST_TEMPLATES_KEY'] }],
+    ['components/AlertBell.jsx', { must: ['alert_sound', 'alert_sound_type'] }],
+    ['components/Layout.jsx', { must: ['theme'] }],
+    ['hub/useHubSettings.js', { mustBracket: ['JOYSTICK_HUB_PREF_KEY'] }],
+  ].map(([file, rest]) => ({ file, list: 'PREF_KEYS', ident: 'prefs', ...rest })),
 ]
+
+// KC3: NO READER ON /charts IS UNKEYED
+/** Every call of the hook in `text` (comments stripped) that names no `keys`. */
+const unkeyedCalls = (text) => (stripComments(text).match(/usePreferences\([^)]*\)/g) || []).filter((c) => !/\bkeys\b/.test(c))
+const walk = (dir) => readdirSync(path.join(SRC, dir)).flatMap((n) => {
+  const rel = `${dir}/${n}`
+  if (statSync(path.join(SRC, rel)).isDirectory()) return n === '__tests__' ? [] : walk(rel)
+  return /\.(js|jsx)$/.test(n) && !/\.test\./.test(n) ? [rel] : []
+})
+/** The board itself: it reads most of the preferences (its own two saves included: a separate change). */
+const UNKEYED_ALLOWED = new Set(['pages/charts/ChartsWorkspace.jsx'])
+/** ...and what the board mounts from outside those two folders. */
+const SHARED_ON_CHARTS = ['hooks/usePlacedTheme.js', 'hooks/useSavedColors.js', 'hooks/useMyTickers.js', 'hooks/useTagColors.js',
+  'hooks/useAppFocus.js', 'hooks/useChartIndicatorBus.js', 'pages/watchlist/watchlistTemplates.js', 'components/AlertBell.jsx', 'components/Layout.jsx', 'hub/useHubSettings.js']
 
 describe('keyed preference readers account for every use of their prefs object', () => {
   for (const c of CONSUMERS) {
@@ -99,6 +150,24 @@ describe('keyed preference readers account for every use of their prefs object',
     const text = read('components/chart/pane/paneLook.js')
     const r = census(text, 'prefs', {})
     expect([...r.dotted]).toEqual(['charts_vol_pane_pct'])
+  })
+
+  it('KC1e breadthCaptureSettings reads nothing of prefs but the breadth widget key (the key BreadthWidget lists for it)', () => {
+    const r = census(read('pages/charts/widgets/captures/breadthCapture.js'), 'prefs', {})
+    expect([...r.dotted]).toEqual([])
+    expect([...new Set(r.bracket)]).toEqual(['BREADTH_WIDGET_SETTINGS_KEY'])
+  })
+
+  it('KC3 no reader of the preferences on /charts is unkeyed (the board itself excepted)', () => {
+    const files = [...walk('pages/charts'), ...walk('components/chart'), ...SHARED_ON_CHARTS]
+    expect(files.length, 'NON-VACUITY: the walk found the folders').toBeGreaterThan(200)
+    const readers = files.filter((f) => /usePreferences\(/.test(stripComments(read(f))))
+    expect(readers.length, 'NON-VACUITY: the walk found the readers').toBeGreaterThan(30)
+    expect(readers.filter((f) => unkeyedCalls(read(f)).length && !UNKEYED_ALLOWED.has(f))).toEqual([])
+    // CONTROL: the matcher sees a real unkeyed call (the board), each argument shape, and no commented one
+    expect(unkeyedCalls(read('pages/charts/ChartsWorkspace.jsx')).length).toBeGreaterThan(0)
+    expect(unkeyedCalls('const a = usePreferences()\nconst b = usePreferences(enabled)\nconst c = usePreferences(true, { keys: K })\n  // usePreferences()'))
+      .toEqual(['usePreferences()', 'usePreferences(enabled)'])
   })
 
   it('KC2 the census flags a spread, a destructure, an alias, a pass-on and an unlisted bracket read', () => {

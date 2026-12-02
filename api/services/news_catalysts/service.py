@@ -899,10 +899,16 @@ _recent_lock = threading.Lock()
 _recent_inflight: set[str] = set()
 
 
-def _recent_layer(sym):
+def _recent_layer(sym, refresh: bool = True):
     """SWR: serve the cached (or last-known) recent catalysts instantly; refresh in
     the BACKGROUND when the 20-min TTL lapses — never a Perplexity call on the
-    request path (the 524 threadpool-exhaustion class)."""
+    request path (the 524 threadpool-exhaustion class).
+
+    `refresh=False` (the PEEK, 2026-12-02): the cached or last-known layer and
+    NOTHING started. The refresh below is a paid web search on a thread of its
+    own; a peek is made for every row a member steps past, and walking a list of
+    covered names started one search per row every 20 minutes, out of the same
+    daily `news_catalysts` search budget the real generations use."""
     if not _recent_enabled():
         return []
     ck = f"news_recent_{sym}"
@@ -910,6 +916,8 @@ def _recent_layer(sym):
     if fresh is not None:
         return fresh
     stale = cache.get(f"{ck}_last") or []
+    if not refresh:
+        return stale
     with _recent_lock:
         if sym in _recent_inflight:
             return stale
@@ -930,9 +938,9 @@ def _recent_layer(sym):
     return stale
 
 
-def _combined(sym: str) -> list:
+def _combined(sym: str, refresh: bool = True) -> list:
     events = list(_hist_and_earnings(sym))
-    events += _recent_layer(sym)
+    events += _recent_layer(sym, refresh=refresh)
     if _breaking_enabled():
         live = cache.get(f"news_live_{sym}")
         if live is None:
@@ -1104,7 +1112,7 @@ def feed(sym: str, generate: bool = True) -> dict:
     if not generate:
         has = _combined_has_rows(sym)
         return {"symbol": sym, "status": "ready" if has else "none",
-                "events": _combined(sym) if has else [], "generated_at": int(time.time())}
+                "events": _combined(sym, refresh=False) if has else [], "generated_at": int(time.time())}
     status = "ready"
     if needs_catalysts(sym):
         _gen_async(sym)

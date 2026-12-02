@@ -320,6 +320,42 @@ const CHECKS = {
     same(gotDown, down, 'gap down', { from: 1 })
   },
 
+  // ⭐ SWEEP T110 (2026-12-02): the assistant's own FVG script closed every gap on the bar that made it (its touch test,
+  // `low <= top`, is always true there: the top IS that bar's low). The recipe tests the open gaps BEFORE this bar's
+  // gap is added, so a gap is filled only by a LATER bar reaching its far side.
+  'fair-value-gaps': () => {
+    const b = BARS.daily, bulls = [], bears = [], openUp = [0, 0], openDown = [0, 0], up = [0, 0], down = [0, 0]
+    let filledLater = 0, openPast = 0
+    for (let i = 2; i < b.length; i += 1) {
+      for (let k = bulls.length - 1; k >= 0; k -= 1) if (b[i].l <= bulls[k].bottom) { bulls.splice(k, 1); filledLater += 1 }
+      for (let k = bears.length - 1; k >= 0; k -= 1) if (b[i].h >= bears[k].top) { bears.splice(k, 1); filledLater += 1 }
+      const bull = b[i].l > b[i - 2].h, bear = b[i].h < b[i - 2].l
+      if (bull) { bulls.push({ bottom: b[i - 2].h, at: i }); if (bulls.length > 30) bulls.shift() }
+      if (bear) { bears.push({ top: b[i - 2].l, at: i }); if (bears.length > 30) bears.shift() }
+      if (bulls.some((g) => g.at < i) || bears.some((g) => g.at < i)) openPast += 1
+      up.push(bull ? 1 : 0); down.push(bear ? 1 : 0)
+      openUp.push(bulls.length); openDown.push(bears.length)
+    }
+    expect(up.reduce((a, x) => a + x, 0), 'the walk has no bullish gap').toBeGreaterThan(5)
+    expect(down.reduce((a, x) => a + x, 0), 'the walk has no bearish gap').toBeGreaterThan(5)
+    expect(filledLater, 'no gap is ever filled').toBeGreaterThan(5)
+    expect(openPast, 'no gap ever outlives the bar that made it').toBeGreaterThan(100)
+    // CONTROL: the sweep's order (push the gap, THEN test every open gap's top against this bar's low) never keeps one
+    const sweep = []
+    let sweepOpenPast = 0
+    for (let i = 2; i < b.length; i += 1) {
+      if (b[i].l > b[i - 2].h) sweep.push({ top: b[i].l, at: i })
+      for (let k = sweep.length - 1; k >= 0; k -= 1) if (b[i].l <= sweep[k].top) sweep.splice(k, 1)
+      if (sweep.some((g) => g.at < i)) sweepOpenPast += 1
+    }
+    expect(sweepOpenPast).toBe(0)
+    const [gotUp, gotDown, gotBull, gotBear] = engineColumns('fair-value-gaps')
+    same(gotUp, openUp, 'open bullish gaps', { from: 2 })
+    same(gotDown, openDown, 'open bearish gaps', { from: 2 })
+    same(gotBull, up, 'bullish FVG', { from: 2 })
+    same(gotBear, down, 'bearish FVG', { from: 2 })
+  },
+
   'regression-channel': () => {
     const b = BARS.daily, c = C(b), n = 100
     const mid = [], upper = [], lower = []

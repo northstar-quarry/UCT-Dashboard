@@ -1,12 +1,15 @@
 import { useCallback, useMemo } from 'react'
 import usePreferences from './usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['chart_saved_colors']
 
 // The user's saved custom colors — ONE global list shared by every color picker in
 // the app (chart settings, and the news / profile / watchlist widget settings
 // panels). Backed by the `chart_saved_colors` preference so a color saved in any
 // picker shows up in all of them. Newest-first, de-duped, capped at 24.
 export default function useSavedColors() {
-  const { prefs, setPref } = usePreferences()
+  const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
   const savedColors = useMemo(() => {
     try {
       const raw = prefs?.chart_saved_colors

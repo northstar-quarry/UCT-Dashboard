@@ -9,6 +9,7 @@ import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
 import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
 import { localSuggestionRows, hasLocalRows, mergeServerRows, typedFirst } from './localSuggestions'
+import { useTypedLocalReport } from './typedLocal'
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
 export { POPULAR_RESULTS }
 
@@ -90,7 +91,7 @@ function splitSymLabel(label, customColor = false, reserveName = false) {
   return <><span data-sym-ticker="" {...c}>{m[1]}</span> <span data-sym-name="" {...c} {...r}>{m[2]}</span></>
 }
 
-const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null }, ref) {
+const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null, onTypedLocal = null }, ref) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(POPULAR_RESULTS)
@@ -153,6 +154,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   const reshow = () => {
     if (!closingRef.current) return
     closingRef.current = false
+    // (review of #3719, L1) the close a choice started is called off: the search stays open, and its next close is its own
+    typedSelectedRef.current = false
     setMountKey(k => k + 1)
     lastIntentRef.current = null
   }
@@ -403,11 +406,43 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     }, TYPED_CANDIDATES_DEBOUNCE_MS)
     return () => clearTimeout(t)
   }, [query, open, chip, onTypedCandidates, breadthAll, sym])
+  // ⭐ (2026-12-02, typed top-2) THE SEARCH CLOSED: the host is told `null` once (it withdraws the typed names it gave
+  // the hidden chart layers). Only after it was open and told something: never on mount, never for a search that named nothing.
+  // (declared BEFORE the reset below: it reads what this session told)
+  const typedOpenRef = useRef(false)
+  const typedSelectedRef = useRef(false)   // the close in progress chose a symbol
+  useEffect(() => {
+    // ⛔ (review of #3719) THE CHOICE IS FORGOTTEN ONLY WHEN A SEARCH OPENS (closed -> open; `typedOpenRef` is what this
+    // effect last saw). This effect also re-runs while open whenever the host hands a new onTypedCandidates, and Enter
+    // leaves `open` true until its close (rAF + setTimeout, see `submit`): clearing on every open run let a host
+    // re-render in that gap turn the chosen close into a plain one (both lanes withdrew the names; the flip was lost).
+    // A reopen inside the gap never closed, so `reshow` clears it instead. Rail: typedLocal.test.jsx TL-S2, TL-S3, TL-S4.
+    // ⛔ THE ONE OWNER of "a new session starts unchosen" (with `reshow` for the reopen in the gap): `submit` does not clear it again.
+    if (open) { if (!typedOpenRef.current) { typedOpenRef.current = true; typedSelectedRef.current = false } return }
+    if (!typedOpenRef.current) return
+    typedOpenRef.current = false
+    // (read, not cleared: the device lane's close report below reads the same flag; a search that OPENS clears it)
+    const selected = typedSelectedRef.current
+    if (!lastCandidatesRef.current && !lastIntentRef.current) return   // nothing was told this session: nothing to withdraw
+    try { if (selected) onTypedCandidates?.(null, { selected: true }); else onTypedCandidates?.(null) } catch { /* a close never breaks search */ }
+  }, [open, onTypedCandidates])
+  // (review of #3719, F3) ...and when the search UNMOUNTS while open (its widget closed, the board changed)
+  const typedCloseRef = useRef(onTypedCandidates)
+  typedCloseRef.current = onTypedCandidates
+  useEffect(() => () => {
+    if (!typedOpenRef.current || (!lastCandidatesRef.current && !lastIntentRef.current)) return
+    typedOpenRef.current = false
+    try { if (typedSelectedRef.current) typedCloseRef.current?.(null, { selected: true }); else typedCloseRef.current?.(null) } catch { /* a close never breaks search */ }
+  }, [])
   // A new search session may warm the same text again.
   useEffect(() => { if (!open) { lastIntentRef.current = null; knownRef.current = new Set(); lastCandidatesRef.current = '' } }, [open])
   // the universe the keystroke reads (lib/tickerUniverse): fetched the first time a search that warms opens, never before
   // (2026-11-28) and the common shares beyond the cap universe (a small cap is known at its last key too)
   useEffect(() => { if (open && onTypedIntent) { ensureTickerUniverse(); ensureCommonShares() } }, [open, onTypedIntent])
+
+  // (2026-12-02, zero-network item 1) ...and, with no pause, the completions the host reads from the DEVICE store alone
+  // (no network: the pause and the cap of two above are budgets for fetches). All of it lives in ./typedLocal.
+  useTypedLocalReport({ open, query, chip, sym, breadthAll, onTypedLocal, openRef, selectedRef: typedSelectedRef })
 
   // Auto-scroll active item into view during keyboard navigation
   useEffect(() => {
@@ -430,7 +465,10 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
       d.removeAttribute('role')
       d.removeAttribute('aria-modal')
     }
-    if (clean && clean !== sym) onSymbolChange(clean)
+    // ⛔ (re-check of #3723, for #3719) THIS CLOSE IS A SELECTION: the host is told so (`selected`), and keeps the typed
+    // names it gave its hidden layers: the hand-off may show the chosen symbol up to 300 ms later, and the layer
+    // prepared on it must still be there for the flip
+    if (clean && clean !== sym) { typedSelectedRef.current = true; onSymbolChange(clean) }
     const close = () => { if (closingRef.current === token) { closingRef.current = false; setOpen(false); setQuery('') } }
     if (document.hidden) close()
     else requestAnimationFrame(() => setTimeout(close, 0))

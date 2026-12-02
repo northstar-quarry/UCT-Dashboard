@@ -21,6 +21,9 @@ import { useWidgetDoor } from '../widgetDoors'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import usePreferences, { parsePref } from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['volume_scan_lists']
 import { useWorkspace } from '../WorkspaceContext'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import { menuThemeVars } from '../../../utils/dividerColor'
@@ -178,7 +181,7 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
   // `volume_scan_lists`), so they persist across every layout + widget instance until
   // deleted — NOT in per-widget opts (which vanish when a widget is closed). Only the
   // per-widget ACTIVE selection stays in opts, so two widgets can watch different lists.
-  const { prefs, setPref } = usePreferences()
+  const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
   const lists = useMemo(() => {
     const arr = parsePref(prefs?.volume_scan_lists, [])
     return Array.isArray(arr) ? arr : []

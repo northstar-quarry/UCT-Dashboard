@@ -24,6 +24,9 @@ import { MoreSheetContext } from './mobile/MoreSheetContext'
 import { TickerHubProvider } from './mobile/TickerHubContext'
 import TickerHubSheet from './mobile/TickerHubSheet'
 import usePreferences from '../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['theme']
 import { initBarsPack } from '../lib/barsPackClient'
 import { APP_THEME_BY_ID, isUctTheme, uctThemeId, applyAppTheme, clearAppThemeVars, writeThemeCache } from '../styles/appThemes'
 import { titleForPath } from '../surfaces/pageTitle.js'
@@ -91,7 +94,7 @@ export default function Layout({ children }) {
   const onBreadth = /^\/breadth(\/|$)/.test(pathname)
   usePageTracking()
   usePageTitle()
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
 
   // Pre-seed IndexedDB with the Universe Bars Pack so D/W/M charts are instant
   // on first view. Idle-deferred + idempotent + safe on any failure; only runs

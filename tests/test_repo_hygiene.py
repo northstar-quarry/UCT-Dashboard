@@ -140,3 +140,71 @@ def test_both_modes_run_as_a_subprocess(args, expect_rc):
     p = subprocess.run([sys.executable, "tools/check_repo_hygiene.py", *args], cwd=ROOT,
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
     assert p.returncode == expect_rc, p.stdout + p.stderr
+
+
+@pytest.mark.parametrize("rel, blob", [
+    ("a.py", b'claim = re.compile(r"\x08on average\x08")\n'),     # a `\\b` written through a heredoc
+    ("a.js", b"const ANSI = /\x1b\\[[0-9;]*m/;\n"),
+    ("a.json", b'{"k": "\x01"}'),
+    ("a.jsx", b"const RE = /\x08buy\x08/\n"),                       # (round 3, L5) the other source suffixes
+    ("a.mjs", b"const RE = /\x08[a-z]+\.outcome\x08/g\n"),
+    ("a.ts", b"const RE = /\x08stop\x08/\n"),
+    ("a.tsx", b"const RE = /\x08stop\x08/\n"),
+])
+def test_a_control_byte_in_source_is_reported(rel, blob):
+    """(re-review of 2026-12-02, #3703 M7) a regex meant as `\\bstop\\b` was committed with literal backspaces: it
+    matched nothing and every rail of it stayed green."""
+    v = hyg.control_byte_violation(rel, blob)
+    assert v is not None and v.startswith(f"{rel}:1") and "control byte" in v
+
+
+def test_tab_line_ends_and_written_escapes_are_not_control_bytes():
+    assert hyg.control_byte_violation("a.py", b'x = "\\b"\tr"\\x1b"\r\n') is None
+    assert hyg.control_byte_violation("a.png", b"\x08\x1b") is None
+
+
+def test_the_control_byte_check_read_the_repo(tmp_path):
+    scanned, bad = hyg.control_byte_violations(ROOT, hyg.tracked_files(ROOT))
+    assert scanned >= hyg.MIN_CONTROL_SCANNED and bad == []
+    (tmp_path / "planted.py").write_bytes(b"r'\x08stop\x08'\n")
+    assert hyg.control_byte_violations(str(tmp_path), ["planted.py", "other.md"]) == (1, [
+        hyg.control_byte_violation("planted.py", b"r'\x08stop\x08'\n")])
+
+
+def test_the_gate_refuses_a_planted_control_byte(tmp_path, monkeypatch):
+    """The scan is wired into `check`, not only written: a tree whose one bad file carries a backspace exits 1 and
+    names it."""
+    files = [f"f{i}.py" for i in range(hyg.MIN_CONTROL_SCANNED)] + ["planted.py"]
+    for rel in files[:-1]:
+        (tmp_path / rel).write_bytes(b"x = 1\n")
+    (tmp_path / "planted.py").write_bytes(b"r'\x08stop\x08'\n")
+    monkeypatch.setattr(hyg, "tracked_files", lambda root, staged=False: files)
+    monkeypatch.setattr(hyg, "eol_violations", lambda root, staged: [])
+    rc, msg = hyg.check(str(tmp_path))
+    assert rc == 1 and "planted.py:1" in msg and "control byte 0x08" in msg
+
+
+# ── (re-review round 3, L5) the other source suffixes, and the files allowed to keep a control byte ─────────────────
+
+ALLOWED = {"services/pine_runtime/test/hostile.test.mjs", "tests/test_hub_owner_intake_readiness.py"}
+
+
+def test_L5_the_allowlist_is_exactly_its_files_and_each_still_holds_a_control_byte():
+    """A file on the list that no longer holds a control byte is a stale entry: take it off."""
+    assert hyg.CONTROL_BYTE_ALLOWED == ALLOWED
+    for rel in sorted(ALLOWED):
+        with open(os.path.join(ROOT, rel), "rb") as fh:
+            assert hyg.CONTROL_BYTE.search(fh.read()), rel
+
+
+def test_L5_an_allowlisted_file_is_not_read_and_the_same_bytes_elsewhere_are():
+    blob = b"const TOKEN = /\x08[A-Z]+\x08/\n"
+    assert hyg.control_byte_violation("services/pine_runtime/test/hostile.test.mjs", blob) is None
+    assert hyg.control_byte_violation("services/pine_runtime/test/other.test.mjs", blob) is not None   # CONTROL
+
+
+def test_L5_the_remeasure_recorder_reads_word_boundaries_not_backspaces():
+    with open(os.path.join(ROOT, "docs/agent/program/evidence/remeasure-1016/rec.mjs"), "rb") as fh:
+        blob = fh.read()
+    assert not hyg.CONTROL_BYTE.search(blob)
+    assert b"|\\b[a-z][A-Za-z]+\\.outcome\\b|\\bagent[A-Z][A-Za-z]+\\b/g" in blob

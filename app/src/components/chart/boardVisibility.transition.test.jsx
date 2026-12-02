@@ -8,6 +8,11 @@
 //   TR5 (review of #3482, F1; no act: React's own scheduling) the idle task has fired and its transition has NOT
 //       committed: the show, or a flushCurrentNow inside flushSync, renders the current snapshot synchronously; with no
 //       flip it commits in React's own time and only then is nothing pending
+//   TR6 ⛔ (#3753 review, F1-a) a flip that proved the BARS current (`showsCurrent`): a waiting re-render whose snapshot
+//       differs in anything else the chart renders (the newest bar's forming flag) runs in the show's own task; control:
+//       an identical re-snapshot is deferred past the paint and input quiet, then lands
+//   TR7 ⛔ (#3753 review, 3) the idle transition was already QUEUED at the show: while the catch-up is deferred it renders
+//       what the chart already draws (no new snapshot identity: no full setData in the task after the key)
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createElement } from 'react'
@@ -165,5 +170,72 @@ describe('a hidden current layer re-renders in idle time as a transition', () =>
         globalThis.IS_REACT_ACT_ENVIRONMENT = prevAct
       }
     }
+  })
+})
+
+describe('a flip that proved the shown data current (#3753)', () => {
+  const FAKE = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame']
+  const BARS = Object.freeze([Object.freeze({ t: 1762786800, o: 1, h: 2, l: 0.5, c: 1.5, v: 10 })])
+  const SNAP = (over = {}) => Object.freeze({ key: K, sym: 'AAA', tf: '5', bars: BARS, developing: null, newestForming: Object.freeze({ t: 1762786800, forming: true }),
+    completeThrough: null, verifiedThrough: null, tailStatus: 'ok', status: 'current', restSeen: true, error: null, deviceRows: false, noDataReason: null, ...over })
+  /** a store of one key whose snapshot the test sets */
+  const fakeStore = (first) => {
+    let snap = first
+    const cbs = new Set()
+    return {
+      subscribe: (k, cb) => { cbs.add(cb); return () => { cbs.delete(cb) } },
+      getBaseSnapshot: () => snap, getSnapshot: () => snap,
+      set: (x) => { snap = x; for (const cb of [...cbs]) cb() },
+    }
+  }
+  const mount = (st) => {
+    const vis = createBoardVisibility({ layer: true, current: true })
+    const wrapper = ({ children }) => <BoardVisibilityContext.Provider value={vis}>{children}</BoardVisibilityContext.Provider>
+    const view = renderHook(() => useBarSnapshot(K, { store: st, wake: 'base' }), { wrapper })
+    return { vis, view }
+  }
+  /** the double buffer's flip (useDoubleBuffer's commit): the bars proved, the layer shown */
+  const flipIn = (vis) => { vis.showsCurrent = true; try { vis.set('visible') } finally { vis.showsCurrent = false } }
+
+  it('TR6 the same bars, the newest bar now closed: the show renders it in its own task; control: an identical re-snapshot waits for the paint', async () => {
+    for (const control of [false, true]) {
+      vi.useFakeTimers({ toFake: FAKE })
+      const a = SNAP()
+      const st = fakeStore(a)
+      const { vis, view } = mount(st)
+      expect(view.result.current).toBe(a)
+      act(() => { vis.set('hidden') })
+      const b = control ? SNAP() : SNAP({ newestForming: Object.freeze({ t: 1762786800, forming: false }) })
+      expect(b.bars, 'the same bars').toBe(a.bars)
+      act(() => { st.set(b) })                                  // hidden: the re-render waits (idle)
+      expect(view.result.current).toBe(a)
+      act(() => { flipIn(vis) })
+      if (!control) expect(view.result.current, 'the closed bar waited behind the paint').toBe(b)
+      else {
+        expect(view.result.current, 'CONTROL: an identical re-snapshot is not rendered in the show').toBe(a)
+        await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+        expect(view.result.current, 'CONTROL: ...and lands after the paint').toBe(b)
+      }
+      view.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('TR7 the idle transition already queued at the show: it renders what the chart draws while the catch-up is deferred', async () => {
+    vi.useFakeTimers({ toFake: FAKE })
+    const a = SNAP()
+    const st = fakeStore(a)
+    const { vis, view } = mount(st)
+    act(() => { vis.set('hidden') })
+    const b = SNAP()                                            // the same data, a new snapshot
+    act(() => { st.set(b) })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600)                    // the idle task fires: its transition is queued...
+      flipIn(vis)                                               // ...and the flip lands before it renders
+    })
+    expect(view.result.current, 'the queued transition rendered a new snapshot of the same data after the key').toBe(a)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(view.result.current, 'NON-VACUITY: the deferred catch-up lands').toBe(b)
+    view.unmount()
   })
 })

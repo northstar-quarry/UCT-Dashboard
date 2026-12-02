@@ -218,10 +218,15 @@ SNAP_JS = """
     });
     db.close();
     const b = v && v.bars;
+    // a D record of more than 512 rows is stored CHUNKED (a manifest plus chunk records, utils/barsIDBChunks.js): the
+    // manifest carries the row count and both ends, so no chunk is read here
     out.idb = b && b.length
       ? { n: b.length, first: String(b[0].t), last: String(b[b.length-1].t),
           lastT: String(v.lastT), savedAt: v.savedAt }
-      : null;
+      : (v && Array.isArray(v.chunks) && v.n > 0)
+        ? { n: v.n, first: String(v.firstT), last: String(v.lastT), lastT: String(v.lastT), savedAt: v.savedAt,
+            layout: v.layout, chunks: v.chunks.length }
+        : null;
   } catch (e) { out.idb = 'err:' + e.name; }
   out.fetches = (window.__probe && window.__probe.fetches) || [];
   return out;

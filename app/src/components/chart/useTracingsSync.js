@@ -20,6 +20,9 @@ import * as drawingsStore from './drawingsStore'
 import { TRACINGS_STORE_ENABLED } from './tracingsStoreFlag'
 
 const PREF_KEY = 'tracings_doc'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = [PREF_KEY]
 const HW_KEY = 'uct-tracings-sync-hw'        // localStorage: last server updatedAt this browser has seen
 const PUSH_DEBOUNCE_MS = 1500
 
@@ -48,7 +51,7 @@ export function hasTracingContent(doc) {
 }
 
 function useTracingsSyncViaPreferences() {
-  const { prefs, setPref, loading } = usePreferences()
+  const { prefs, setPref, loading } = usePreferences(true, { keys: PREF_KEYS })
   const hydratedRef = useRef(false)
   const pushTimerRef = useRef(null)
   const lastPushedRef = useRef(0)

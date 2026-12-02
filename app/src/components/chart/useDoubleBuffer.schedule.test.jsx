@@ -64,11 +64,14 @@ describe('useDoubleBuffer retarget scheduling (real afterPaint)', () => {
 })
 
 // (2026-11-28, the zoomed-out flips' post-paint tasks) THE RE-TARGET LANE: two widgets of a group re-target one at a time
-//   L1 the second widget's re-target waits until the first one's layer REPORTED its row, then starts in a LATER task
+//   L1 the second widget's re-target waits until the first one's layer REPORTED its row, then starts in a LATER task,
+//      after a paint (#flip-press-window F2: the lane's next start goes through afterPaint + whenInputQuiet)
 //   L2 a report that is not the re-targeted layer's row (the front's pass, the old row) keeps the lane
 //   L3 a re-target whose chart never reports holds the lane at most RETARGET_SETTLE_MAX_MS
 //   L4 a widget that unmounts while it holds the lane lets the next one go
 //   L5 ⛔⛔ a press while a widget waits in the lane, or while its re-target has not reported, never flips
+//   L7 ⛔ (#3753 review, 4) on a HIDDEN document (afterPaint runs at once there) the next widget never starts inside the
+//      call that released the lane (a report's retargetSettled, a cleanup's cancelRetarget): in a task of its own
 describe('the re-target lane (doubleBuffer requestRetarget)', () => {
   const baseD = () => ({ ...base(), tf: 'D' })
   const two = () => {
@@ -89,6 +92,8 @@ describe('the re-target lane (doubleBuffer requestRetarget)', () => {
     reportShadow(a, 'BBB')
     expect(b.result.current.syms, 'the next re-target ran in the commit that reported the last one').toEqual(['AAA', null])
     act(() => { vi.advanceTimersByTime(1) })
+    expect(b.result.current.syms, 'the next re-target started before a paint').toEqual(['AAA', null])
+    flushFrame()
     expect(b.result.current.syms).toEqual(['AAA', 'BBB'])
     expect(db.doubleBufferStats().retargets).toBe(2)
   })
@@ -101,7 +106,7 @@ describe('the re-target lane (doubleBuffer requestRetarget)', () => {
     act(() => { vi.advanceTimersByTime(db.RETARGET_SETTLE_MAX_MS - 5) })
     expect(b.result.current.syms).toEqual(['AAA', null])
     reportShadow(a, 'bbb')
-    act(() => { vi.advanceTimersByTime(1) })
+    flushFrame()
     expect(b.result.current.syms).toEqual(['AAA', 'BBB'])
   })
 
@@ -110,15 +115,34 @@ describe('the re-target lane (doubleBuffer requestRetarget)', () => {
     act(() => { vi.advanceTimersByTime(db.RETARGET_SETTLE_MAX_MS - 2) })
     expect(b.result.current.syms).toEqual(['AAA', null])
     act(() => { vi.advanceTimersByTime(3) })
+    flushFrame()
     expect(b.result.current.syms).toEqual(['AAA', 'BBB'])
   })
 
   it('L4 a widget that unmounts while it holds the lane lets the next one go', () => {
     const { a, b } = two()
     a.unmount()
-    act(() => { vi.advanceTimersByTime(1) })
+    flushFrame()
     expect(b.result.current.syms).toEqual(['AAA', 'BBB'])
     expect(db.retargetLaneState()).toEqual({ busy: expect.anything(), queued: [] })
+  })
+
+  it('L7 a hidden document: the next widget starts in a task of its own, never inside retargetSettled / cancelRetarget', () => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    for (const release of ['settled', 'cancel']) {
+      db.__resetRetargetLaneForTests()
+      const started = []
+      const A = {}, B = {}
+      db.requestRetarget(A, () => { started.push('A'); return true })
+      db.requestRetarget(B, () => { started.push('B'); return true })
+      expect(started).toEqual(['A'])
+      if (release === 'settled') db.retargetSettled(A)
+      else db.cancelRetarget(A)
+      expect(started, `${release}: B started inside the call that released the lane`).toEqual(['A'])
+      act(() => { vi.advanceTimersByTime(0) })
+      expect(started, release).toEqual(['A', 'B'])
+      db.retargetSettled(B)
+    }
   })
 
   it('L5 a press during the lane never flips: the waiting widget and the unreported one both take the normal path', () => {

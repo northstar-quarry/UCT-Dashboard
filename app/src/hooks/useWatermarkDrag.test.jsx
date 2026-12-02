@@ -15,21 +15,23 @@ function pe(type, x, y) {
 }
 
 describe('useWatermarkDrag', () => {
-  let el, ctrl, commit, tool
+  let el, ctrl, commit, tool, frames
+  const frame = () => { for (const cb of frames.splice(0)) cb(0) }
   beforeEach(() => {
     el = makeEl()
     ctrl = { getRect: () => ({ x: 400, y: 170, w: 200, h: 120 }), setArmed: vi.fn(), setOptions: vi.fn() }
     commit = vi.fn()
     tool = 'cursor'
-    // The hover-arm path is rAF-coalesced (commit 48319226: don't run
-    // getBoundingClientRect+setArmed at the mouse's full polling rate). Run
-    // rAF synchronously in tests so the deferred setArmed is observable right
-    // after the pointermove. Drag-path tests don't use rAF, so this is inert
-    // for them. The stub returns undefined (NOT an id): the hook stores the
-    // return in `hoverRaf` AFTER flushHover has reset it to null, so returning
-    // a truthy id would leave the guard `if (hoverRaf == null)` permanently
-    // blocked and a second hover would never re-schedule. undefined == null.
-    vi.stubGlobal('requestAnimationFrame', (cb) => { cb() })
+    // The hover-arm path is rAF-coalesced (commit 48319226: no getBoundingClientRect + setArmed at the mouse's polling
+    // rate), since 2026-11-29 on the chart's ONE frame chain (adaptiveFrameLoop sharedRaf). The frames are a queue the
+    // test runs (`frame()`), as a browser does: AFTER the pointermove's task.
+    // ⚰️ The stub ran the callback INSIDE requestAnimationFrame. That worked while the hook called requestAnimationFrame
+    // itself (the stub returned undefined, so `hoverRaf` stayed null); sharedRaf returns its own id AFTER the callback
+    // has already reset `hoverRaf`, so the id stuck, the guard `if (hoverRaf == null)` never opened again and the
+    // second hover was never scheduled: red on master from #3198 on, in the test only (a real frame never runs inside
+    // the call that asks for it).
+    frames = []
+    vi.stubGlobal('requestAnimationFrame', (cb) => { frames.push(cb); return frames.length })
     vi.stubGlobal('cancelAnimationFrame', () => {})
   })
   afterEach(() => {
@@ -44,8 +46,11 @@ describe('useWatermarkDrag', () => {
   it('arms on hover inside rect, disarms outside', () => {
     setup()
     el.dispatchEvent(pe('pointermove', 500, 230))
+    expect(ctrl.setArmed, 'CONTROL: nothing before the frame').not.toHaveBeenCalled()
+    frame()
     expect(ctrl.setArmed).toHaveBeenLastCalledWith(true)
     el.dispatchEvent(pe('pointermove', 10, 10))
+    frame()
     expect(ctrl.setArmed).toHaveBeenLastCalledWith(false)
   })
 
@@ -146,6 +151,7 @@ describe('useWatermarkDrag', () => {
     setup()
     const hover = spiedPe('pointermove', 500, 230)
     el.dispatchEvent(hover)
+    frame()
     expect(hover.stopPropagation).not.toHaveBeenCalled()
     expect(ctrl.setArmed).toHaveBeenLastCalledWith(true)
   })

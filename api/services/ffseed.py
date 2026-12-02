@@ -16,7 +16,9 @@ WHAT IS IN A PACK (defaults; `FFSEED_DEPTH_<TF>` overrides):
     30   1000            RTH only
     60   1000            RTH only, the stored 'session' grid (09:30, 10:30 ... 15:30 half bar):
                          the chart's '60' key, NOT the clock-hour '60e' grid
-    D    FULL (60000)    every daily bar of the WHOLE served series (W and M are derived on the device from D)
+    D    FULL (60000)    every daily bar of the WHOLE served series
+    W    FULL (60000)    every weekly bar of the WHOLE served series, the week holding the as-of session included
+    M    FULL (60000)    every monthly bar, likewise (W and M: `wm_full_window`, built by the nightly path only)
 
 and only bars of sessions up to the build's AS-OF session (the last closed session), so a build
 that runs during a session never freezes a forming bar.
@@ -88,7 +90,26 @@ def _int_env(name: str, default: int) -> int:
 
 
 PREFIX = "ffseed"                      # R2 key prefix
-SEED_TFS = fmt.TFS                     # 1 5 15 30 60 D
+#: W AND M ARE THEIR OWN PACKS (2026-12-02, the local daily store: "D/W/M any stock any date" with no network). The
+#: device derived W / M from its full-depth D copy (PR 3.3) and that was switched OFF on evidence: the server's W / M
+#: history is the STORED weekly / monthly rows (the vendor's own aggregates), not its D resampled (200 symbols: W equal
+#: on every bar for 18, M for 2). So the stored rows are seeded as served, and only the periods from the one holding
+#: the as-of session onward are the daily's derivation, on the server (`_wm_overlay`) and so in the pack: a device
+#: re-derives exactly those from its D copy once a later session has begun (app/src/data/deviceStore).
+WM_TFS = ("W", "M")
+SEED_TFS = tuple(tf for tf in fmt.TFS if tf not in WM_TFS)   # 1 5 15 30 60 D: what `build` builds by default
+
+
+def wm_enabled() -> bool:
+    """Does the nightly path build the W and M packs too? `FFSEED_WM=0` on the worker turns them off (read per build)."""
+    return os.environ.get("FFSEED_WM", "1") != "0"
+
+
+def publish_tfs() -> Tuple[str, ...]:
+    """The timeframes the nightly path builds and publishes: the six first-frame packs, then W and M."""
+    return SEED_TFS + (WM_TFS if wm_enabled() else ())
+
+
 #: ⭐ 1 / 5 / 15 / 30 at 1000 (2026-11-28, owner decision, zero-network switch PR 1.6). A device copy draws a view whole
 #: only from COVER_ROWS (app/src/data/barStore/coverRows.js, 600) rows on: a 300-row copy never covered, so every
 #: present-day intraday switch on a never-viewed ticker still waited for the network (60-90 ms). 1000 covers the default
@@ -100,11 +121,14 @@ SEED_TFS = fmt.TFS                     # 1 5 15 30 60 D
 #: needs no network at all: no deep history join (/api/bars-history), no 2,000-row tail. 60000 is the deep history
 #: route's own ceiling (`/api/bars-history` `bars` le=60000); the deepest cap-universe series holds ~12,600 rows.
 #: `FFSEED_DEPTH_D=350` (any value <= FIRST_PAINT_READ["D"]) restores the shallow first-paint window.
-DEFAULT_DEPTH = {"1": 1000, "5": 1000, "15": 1000, "30": 1000, "60": 1000, "D": 60000}
+DEFAULT_DEPTH = {"1": 1000, "5": 1000, "15": 1000, "30": 1000, "60": 1000, "D": 60000, "W": 60000, "M": 60000}
 #: The chart's first-paint ask per timeframe (app/src/utils/barsBackfill.js): intraday
 #: `firstPaintBarsFor(tf, false)` = min(1199, max(600, ceil(target / (390/960)))), D = 600.
 #: Pinned by tests/test_ffseed.py against the JS source.
 FIRST_PAINT_READ = {"1": 960, "5": 1152, "15": 1152, "30": 1120, "60": 1138, "D": 600}
+#: The W / M tail a chart's first answer is built from (barsBackfill.js FIRST_PAINT_BARS, as D): the window the serve
+#: path's sanitizer and its daily overlay see. Kept apart from FIRST_PAINT_READ, which tests pin key for key.
+WM_TAIL_READ = 600
 READ_MAX = _int_env("FFSEED_READ_MAX", 20000)
 RTH_OPEN_MIN = 9 * 60 + 30
 RTH_CLOSE_MIN = 16 * 60
@@ -126,7 +150,7 @@ def floor_for(tf: str) -> int:
 
 #: The timeframes packed only on proof that the as-of session is complete, and refused one at a time (see
 #: the module doc): every intraday timeframe but 1m, which has its own pass and plan (`ffseed_onemin`).
-GATED_TFS = tuple(tf for tf in SEED_TFS if tf not in ("1", "D"))
+GATED_TFS = tuple(tf for tf in SEED_TFS if tf not in ("1", "D"))   # (W / M are not SEED_TFS: never gated)
 #: Percent of a gated pack's symbols whose last bar must be the session's last regular bucket.
 MIN_TAIL_PCT = _int_env("FFSEED_MIN_TAIL_PCT", 90)
 
@@ -260,9 +284,50 @@ def next_session(asof: date) -> date:
 # array there would yield the keys "0", "1", ... and name nobody (fail OPEN). Symbols use the seed's own
 # spelling (BRK-B), the device folds '.' to '-'.
 
-def _massive_split_rows(session_iso: str) -> List[dict]:
+#: Seconds one page of a split-list read may take inside the build. ⛔ The adapter's `timeout=None` DISABLES the HTTP
+#: client's own default: a stalled socket then held the one seed-builder thread for ever (review of #3716), after the
+#: packs were uploaded and before `latest.json` was written. Both of the build's split reads pass this.
+SPLIT_READ_TIMEOUT_S = 20.0
+
+#: Seconds one WHOLE split-list read may take, every page together. The per-page limit alone still allowed
+#: 20 pages x 20 s on the one seed-builder thread (follow-up to the review of #3716): a vendor answering each page
+#: just inside its limit held the build for minutes. Past this the read is a failure like any other: the next-session
+#: list is omitted (devices keep their split guard closed) and W / M leave out the symbols with cold metadata.
+SPLIT_READ_TOTAL_S = 60.0
+
+
+class SplitReadTimeout(RuntimeError):
+    """The split-list read did not finish inside `SPLIT_READ_TOTAL_S`."""
+
+
+def _split_read(from_iso: str, to_iso: str, total: Optional[float] = None) -> List[dict]:
+    """The vendor's confirmed splits in [from_iso, to_iso], every page under `SPLIT_READ_TIMEOUT_S` and the whole
+    read under `SPLIT_READ_TOTAL_S` (wall clock). The read runs on a helper thread the build waits on for no longer
+    than that; an answer arriving later is dropped (the helper is a daemon and ends at its own page limits: it
+    writes nothing). The reader is resolved on the calling thread, so a test's stub is the one that runs."""
     from api.services import reference_corp_actions as rca
-    return rca.fetch_confirmed_splits_strict(session_iso, session_iso)
+    fetch = rca.fetch_confirmed_splits_strict
+    limit = SPLIT_READ_TOTAL_S if total is None else float(total)
+    box: dict = {}
+
+    def run() -> None:
+        try:
+            box["rows"] = fetch(from_iso, to_iso, timeout=SPLIT_READ_TIMEOUT_S)
+        except BaseException as e:  # noqa: BLE001 - handed to the waiting thread, which raises it
+            box["error"] = e
+
+    t = threading.Thread(target=run, name="ffseed-split-read", daemon=True)
+    t.start()
+    t.join(limit)
+    if t.is_alive():
+        raise SplitReadTimeout(f"split list {from_iso}..{to_iso}: no complete answer in {limit:g} s")
+    if "error" in box:
+        raise box["error"]
+    return box["rows"]
+
+
+def _massive_split_rows(session_iso: str) -> List[dict]:
+    return _split_read(session_iso, session_iso)
 
 
 def _fmp_cached_splits(sym: str) -> List[Tuple[str, float]]:
@@ -313,9 +378,37 @@ def next_session_splits(asof: date, symbols: Iterable[str], *,
 
 def session_ymd_of(bar: dict, tf: str) -> int:
     t = bar.get("t")
-    if tf == "D":
+    if tf in fmt.DATE_TFS:
         return int(str(t)[:10].replace("-", ""))
     return int(_et(int(t)).strftime("%Y%m%d"))
+
+
+def period_start_ymd(bar: dict, tf: str) -> int:
+    """The first calendar day of the period a D / W / M bar stands for: the day itself, the Monday of a weekly bar
+    (its `t` is the week's Friday), the first of the month (a monthly bar's own `t`)."""
+    ymd = session_ymd_of(bar, tf)
+    if tf != "W":
+        return ymd
+    d = date(ymd // 10000, ymd // 100 % 100, ymd % 100) - timedelta(days=4)
+    return int(d.strftime("%Y%m%d"))
+
+
+def wm_key_of(tf: str, ymd: int) -> int:
+    """The `t` (YYYYMMDD) of the W / M bar holding the day `ymd`: the Friday of its ISO week, the first of its month
+    (the server's own keys: bars_fetch `_wm_key_of`, pinned equal by tests/test_ffseed_wm.py)."""
+    d = date(int(ymd) // 10000, int(ymd) // 100 % 100, int(ymd) % 100)
+    if tf == "W":
+        y, w, _ = d.isocalendar()
+        return int(date.fromisocalendar(y, w, 5).strftime("%Y%m%d"))
+    return int(d.strftime("%Y%m") + "01")
+
+
+def reaches_asof(bar: dict, tf: str, asof_ymd: int) -> bool:
+    """Is `bar` the newest one a pack as of `asof_ymd` may end with? D and intraday: a bar of that session. W / M: the
+    bar of the period HOLDING that session."""
+    if tf in WM_TFS:
+        return session_ymd_of(bar, tf) == wm_key_of(tf, asof_ymd)
+    return session_ymd_of(bar, tf) >= asof_ymd
 
 
 # --------------------------------------------------------------------------------------------
@@ -328,8 +421,9 @@ def select_window(served: List[dict], tf: str, n: int, asof_ymd: int) -> List[di
     out = []
     for b in served:
         t = b.get("t")
-        if tf == "D":
-            if not isinstance(t, str) or session_ymd_of(b, tf) > asof_ymd:
+        if tf in fmt.DATE_TFS:
+            # (W / M: a period that BEGAN by the as-of day; its `t`, the week's Friday, may lie after it)
+            if not isinstance(t, str) or period_start_ymd(b, tf) > asof_ymd:
                 continue
         else:
             if isinstance(t, bool) or not isinstance(t, (int, float)):
@@ -433,6 +527,141 @@ def daily_is_full(n: int) -> bool:
 
 
 # --------------------------------------------------------------------------------------------
+# the weekly / monthly window (2026-12-02)
+# --------------------------------------------------------------------------------------------
+#
+# WHAT A W / M CHART HOLDS once its history has joined: the tail (`/api/bars?tf=W|M`: the stored W / M rows with the
+# periods from the one holding the stored tail onward REBUILT from the stored daily, plus the last few completed periods
+# where the daily holds every session: bars_fetch `_wm_overlay`) and, older than the tail's first bar, the sealed
+# history (`/api/bars-history`: the stored rows through the same formatter), spliced by the same seam rule as D
+# (`join_daily`). This builds exactly that on the worker's store, with two differences from a request:
+#   * the worker runs no live daily poll, so "is the stored daily current?" is answered HERE: the stored daily's newest
+#     row must be the as-of session's (the D pack's own `stale` rule), and the overlay is asked with `daily_current`;
+#   * READ ONLY (`write=False`): the build never writes the store.
+# A SYMBOL WHOSE TAIL IS NOT THE DAILY'S DERIVATION IS LEFT OUT (`underived`): the overlay refused (the stored W / M
+# row holds trading the daily lacks, another price basis, a hole in the daily) or the daily is behind. Its served
+# answer is then the stored row under revalidation, which no device can reproduce; it reads the network as before.
+# So for every symbol IN the pack, the periods from the one holding the as-of session onward are a pure function of
+# the daily rows: what a device re-derives from its D copy when a later session has begun.
+
+
+#: How far back a split can sit and still change what the overlay decides: its back window (8 weeks / 3 months,
+#: bars_fetch `_WM_BACK_PERIODS`) plus the period in progress, with room.
+WM_SPLIT_SPAN_DAYS = 130
+
+
+def _massive_split_range(from_iso: str, to_iso: str) -> List[dict]:
+    return _split_read(from_iso, to_iso)
+
+
+def meta_is_cold(meta: Optional[dict]) -> bool:
+    """Is this cached corporate-action metadata NOT a provider's answer? None (never fetched), or the sentinel
+    `bars_sanitize` caches for an hour after a FAILED fetch (`{"ipo": None, "splits": []}`): a real answer
+    (`_fetch_meta`) always carries `spinoffs`. The request path reads that sentinel as "no split declared"; the build
+    must not (review of #3716), and anything it cannot tell from an answer is cold (fail closed)."""
+    return not isinstance(meta, dict) or "spinoffs" not in meta
+
+
+def wm_recent_splits(asof: date, rows: Optional[Callable[[str, str], List[dict]]] = None) -> Optional[frozenset]:
+    """The vendor tickers with a split executing in the overlay's span (`WM_SPLIT_SPAN_DAYS` before `asof` through the
+    week after it), or None when the vendor could not answer completely. ONE reference read per build (`build` reads
+    it before any pack is built or uploaded, shared by W and M), each page under `SPLIT_READ_TIMEOUT_S` and the whole read under `SPLIT_READ_TOTAL_S`.
+    WHY (review of #3716): the overlay refuses a period whose daily and stored W / M row sit on different price bases,
+    and for a split-sized step it can tell only from the DECLARED splits (bars_fetch `_wm_same_basis`: the cached
+    corporate-action metadata). The build runs with that metadata's warm suppressed, so on the worker a cold symbol
+    read as "no split declared": the web pod (warm) refused where the worker overlaid, and the pack carried a basis
+    step. So a symbol whose metadata is cold is derived only when THIS list answered and does not name it."""
+    lo = (asof - timedelta(days=WM_SPLIT_SPAN_DAYS)).isoformat()
+    hi = (asof + timedelta(days=7)).isoformat()
+    try:
+        got = (rows or _massive_split_range)(lo, hi)
+    except Exception as e:  # noqa: BLE001 - any failure: no list (cold symbols are then left out), never an empty one
+        log.warning("[ffseed] W/M: the split list for %s..%s is unavailable (%s): symbols with cold metadata are left "
+                    "out of the W / M packs", lo, hi, e)
+        return None
+    return frozenset(str(r.get("ticker") or "").upper() for r in got if r.get("ticker"))
+
+
+def _why(counter: Optional[dict], reason: str) -> None:
+    if counter is not None:
+        counter[reason] = counter.get(reason, 0) + 1
+
+
+def _tail_before_span(newest: dict, tf: str, asof_ymd: int) -> bool:
+    """Does the newest stored W / M row's period start before the split list's span (`WM_SPLIT_SPAN_DAYS`)? The
+    overlay re-derives from that row onward, so a split between it and the span's start is one the list never saw."""
+    try:
+        t = newest.get("t") if isinstance(newest, dict) else newest[0]
+        start = period_start_ymd({"t": t}, tf)
+    except Exception:  # noqa: BLE001 - a row whose period cannot be read is not a row inside the span
+        return True
+    a = int(asof_ymd)
+    lo = date(a // 10000, a // 100 % 100, a % 100) - timedelta(days=WM_SPLIT_SPAN_DAYS)
+    return start < int(lo.strftime("%Y%m%d"))
+
+
+def wm_store_read(sym: str, tf: str, count: int, asof_ymd: int, recent: Optional[frozenset] = None,
+                  why: Optional[dict] = None) -> Tuple[List[dict], int, bool]:
+    """(served bars, raw stored rows read, derived?) of the newest `count` W / M rows as `/api/bars` answers them with
+    the stored daily current through `asof_ymd`. `derived` False: the tail is not the daily's derivation (see above);
+    the bars are then the stored rows as they are, and `why` (a counter) is told the reason: `daily-behind` (the stored
+    daily's newest row is not the as-of session's), `basis-unknown` (cold metadata and the split list did not clear
+    the symbol: `wm_recent_splits`), `stale-tail` (cold metadata and the newest stored W / M row is older than the
+    split list's span, so a split the list cannot see may sit between it and today), `overlay` (the serve path's
+    overlay refused). `recent`: that split list."""
+    from api.services import bars_fetch, bars_sanitize, bars_sqlite
+    from api.services.massive import to_polygon_symbol
+    rows = bars_fetch.read_newest(sym, tf, count)
+    if not rows:
+        return [], 0, False
+    raw = len(rows)
+    S = str(sym).upper()
+    d_last = bars_sqlite.get_last_ts(S, "D")
+    derived = False
+    with bars_sanitize.suppress_meta_warm():           # (the overlay too: no metadata warm, no listing proof)
+        if not (d_last and int(d_last) == int(asof_ymd)):
+            _why(why, "daily-behind")
+        elif (cold := meta_is_cold(bars_sanitize._meta_cached(S))) and (
+                recent is None or to_polygon_symbol(S).upper() in recent):
+            _why(why, "basis-unknown")
+        elif cold and _tail_before_span(rows[-1], tf, asof_ymd):
+            _why(why, "stale-tail")
+        else:
+            ov = bars_fetch._wm_overlay(S, tf, rows, count, d_last, daily_current=True, write=False)
+            if ov is not None:
+                rows, derived = ov[0], True
+            else:
+                _why(why, "overlay")
+        return bars_fetch._fmt_sqlite_bars(rows, tf, sym), raw, derived
+
+
+def wm_full_window(sym: str, tf: str, n: int, asof_ymd: int,
+                   read: Callable[[str, str, int], Tuple[List[dict], int]] = store_read,
+                   wm_read: Callable[..., Tuple[List[dict], int, bool]] = wm_store_read,
+                   recent: Optional[frozenset] = None, why: Optional[dict] = None,
+                   ) -> Tuple[List[dict], bool, bool]:
+    """(the whole W / M window of `sym`, whole?, derived?). Not `derived`: no bars, the symbol is left out (`why`, a
+    counter, is told the reason: `wm_store_read`'s, or `seam`)."""
+    tail, raw_tail, derived = wm_read(sym, tf, WM_TAIL_READ, asof_ymd, recent=recent, why=why)
+    if not derived or not tail:
+        return [], False, False
+    if raw_tail < WM_TAIL_READ:
+        deep, raw = tail, raw_tail                 # one read already holds every stored row
+    else:
+        deep, raw = read(sym, tf, n)
+        # ⛔ (review of #3716) A REFUSED SEAM IS NOT DERIVED. `join_daily` then answers the deep rows ALONE, and those
+        # never went through the overlay (the served path re-asks the overlay at full depth instead): a stale partial
+        # stored week would be packed as if it were the daily's. Rare (over 600 stored periods and a close mismatch
+        # at the tail's first bar): the symbol is left out.
+        seam = next((b for b in deep if b.get("t") == tail[0].get("t")), None)
+        if _seam_refuses(seam, tail[0]):
+            _why(why, "seam")
+            return [], False, False
+    sel = select_window(join_daily(deep, tail), tf, n, asof_ymd)
+    return sel, raw < n, True
+
+
+# --------------------------------------------------------------------------------------------
 # build
 # --------------------------------------------------------------------------------------------
 
@@ -501,7 +730,8 @@ def _proven_complete(asof: date) -> Callable[[str, str], bool]:
 
 def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: str = "gzip",
              depth: Optional[int] = None, read=store_read,
-             complete: Optional[Callable[[str, str], bool]] = None) -> Tuple[bytes, dict]:
+             complete: Optional[Callable[[str, str], bool]] = None, wm_read=wm_store_read,
+             wm_recent: Optional[Callable[[date], Optional[frozenset]]] = None) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal.
 
     A gated timeframe (`GATED_TFS`) packs a symbol only when `complete(symbol, tf)` says its as-of
@@ -510,14 +740,21 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     packed symbols whose last bar is the session's last regular bucket (`tail_share` of the pack)."""
     n = depth if depth is not None else depth_for(tf)
     asof_ymd = int(asof.strftime("%Y%m%d"))
-    full = tf == "D" and daily_is_full(n)
+    wm = tf in WM_TFS
+    full = wm or (tf == "D" and daily_is_full(n))
     pb = fmt.PackBuilder(tf, asof=asof.isoformat(), build=build, depth=n, comp=comp, whole=full)
     stats = {"no_bars": 0, "stale": 0, "old_grid": 0, "inexact": 0, "error": 0, "short": 0, "bars": 0,
              "incomplete": 0, "reach_last": 0}
     if full:
         stats["partial"] = 0
+    recent = None
+    if wm:
+        stats["underived"] = 0
+        stats["underived_why"] = {}
+        recent = (wm_recent or wm_recent_splits)(asof)       # one reference read per W / M pack (None: unavailable)
+        stats["split_list"] = recent is not None
     gate = (complete if complete is not None else _proven_complete(asof)) if tf in GATED_TFS else None
-    last_bucket = last_rth_bucket_ts(tf, asof) if tf != "D" else None
+    last_bucket = last_rth_bucket_ts(tf, asof) if tf not in fmt.DATE_TFS else None
     for sym in symbols:
         if gate is not None:
             try:
@@ -529,7 +766,13 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                 continue
         whole = False
         try:
-            if full:
+            if wm:
+                bars, whole, derived = wm_full_window(sym, tf, n, asof_ymd, read=read, wm_read=wm_read,
+                                                      recent=recent, why=stats["underived_why"])
+                if not derived:
+                    stats["underived"] += 1
+                    continue
+            elif full:
                 bars, whole = daily_full_window(sym, n, asof_ymd, read=read)
             else:
                 bars = seed_window(sym, tf, n, asof_ymd, read=read)
@@ -543,7 +786,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         if not bars:
             stats["no_bars"] += 1
             continue
-        if session_ymd_of(bars[-1], tf) < asof_ymd:
+        if not reaches_asof(bars[-1], tf, asof_ymd):
             stats["stale"] += 1
             continue
         try:
@@ -581,6 +824,8 @@ def completeness_of(tf: str, stats: dict) -> Optional[dict]:
 def unfit(tf: str, stats: dict, floor: int) -> Optional[str]:
     """Why this timeframe's pack must not be published, or None: under its symbol floor, or (gated
     timeframes) under its completeness floor."""
+    if tf in WM_TFS and not stats["symbols"]:
+        return "no symbol's tail is the daily's derivation"     # (whatever the floor: an empty W / M pack is none)
     if stats["symbols"] < floor:
         return f"{stats['symbols']} symbols, floor {floor}"
     if tf in GATED_TFS and stats["tail_share"] < complete_floor(tf):
@@ -601,6 +846,13 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
     if "partial" in stats:
         # the full-depth daily pack: every symbol's whole series but `partial` of them (devices read the trailer)
         entry["whole"] = {"partial": stats["partial"]}
+    if "underived" in stats:
+        # a W / M pack: every packed symbol's periods from the one holding `asof` onward are the daily's derivation
+        # (`wm_full_window`); `underived` symbols were left out. A device serves W / M from a pack only on this field.
+        entry["tail"] = "daily"
+        entry["skipped"]["underived"] = stats["underived"]
+        entry["underived_why"] = dict(stats.get("underived_why") or {})
+        entry["split_list"] = bool(stats.get("split_list"))
     done = completeness_of(tf, stats)
     if done is not None:
         entry["complete"] = done
@@ -639,8 +891,55 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     if sp is not None:
         manifest["splits"] = sp
     refused: Dict[str, dict] = {}
+    # ⛔ (review of #3716) THE W / M SPLIT LIST IS READ ONCE, HERE, BEFORE ANY PACK IS BUILT OR UPLOADED, and shared by W
+    # and M: a read that fails or times out (None) costs the W / M packs their cold symbols, never the build.
+    tfs = tuple(tfs)
+    wm_list: Optional[frozenset] = None
+    if any(tf in WM_TFS for tf in tfs):
+        try:
+            wm_list = wm_recent_splits(asof)
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed] W/M: the split list read failed")
+            wm_list = None
+
+    def refuse_wm(tf: str, why: str, stats: Optional[dict] = None) -> None:
+        st = stats or {}
+        manifest["tfs"].pop(tf, None)
+        packs.pop(tf, None)
+        manifest.setdefault("refused_wm", {})[tf] = {
+            "reason": why, "symbols": st.get("symbols", 0), "underived": st.get("underived", 0),
+            "underived_why": dict(st.get("underived_why") or {})}
+        log.warning("[ffseed] tf=%s REFUSED, not published (%s; left out as underived: %s)", tf, why,
+                    st.get("underived_why") or {})
+
     for tf in tfs:
         t0 = time.time()
+        if tf in WM_TFS:
+            # ⛔ (review of #3716) NOTHING ABOUT W / M MAY STOP THE BUILD: not an unfit pack, and not an EXCEPTION either
+            # (a read, the encoder, memory, the upload in `on_pack`). An exception out of here left `latest.json`
+            # unwritten and no marker, so every tick re-ran the passes and re-uploaded every pack until W succeeded.
+            wst: Optional[dict] = None
+            try:
+                data, wst = build_tf(tf, symbols, asof, bid, comp=comp, read=read, complete=complete,
+                                     wm_recent=lambda _asof: wm_list)
+                floor = floor_for(tf) if min_symbols is None else min_symbols
+                why = unfit(tf, wst, floor)
+                if why is not None:
+                    refuse_wm(tf, why, wst)
+                    continue
+                entry = manifest_entry(tf, bid, data, wst)
+                if on_pack:
+                    on_pack(tf, data, entry)
+                else:
+                    packs[tf] = data
+                manifest["tfs"][tf] = entry            # named only once it is built AND handed over
+                log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs (left out as underived: %d %s)", tf,
+                         wst["symbols"], wst["bars"], len(data), time.time() - t0, wst["underived"],
+                         wst["underived_why"])
+            except Exception as e:  # noqa: BLE001
+                log.exception("[ffseed] tf=%s failed (the other timeframes are published without it)", tf)
+                refuse_wm(tf, f"error: {type(e).__name__}: {e}"[:300], wst)
+            continue
         data, stats = build_tf(tf, symbols, asof, bid, comp=comp, read=read, complete=complete)
         floor = floor_for(tf) if min_symbols is None else min_symbols
         done = completeness_of(tf, stats)
@@ -881,6 +1180,7 @@ def build_and_publish(**kw) -> dict:
     if not data_sync.credentials_ok():
         raise SeedBuildError("R2 not configured")
     published = _read_published_manifest()
+    kw.setdefault("tfs", publish_tfs())                # the nightly path: W and M beside the six first-frame packs
     asof = kw.pop("asof", None) or last_closed_session()
     rebuild = published is not None and published.get("asof") == asof.isoformat()
     first_base = _read_delta_base(asof) if rebuild else None
@@ -1354,7 +1654,7 @@ def start_ffseed_builder() -> bool:
     if os.environ.get("FFSEED_ENABLED", "0") != "1":
         return False
     threading.Thread(target=_loop, daemon=True, name="ffseed-builder").start()
-    log.info("[ffseed] builder started (tfs=%s)", ",".join(SEED_TFS))
+    log.info("[ffseed] builder started (tfs=%s)", ",".join(publish_tfs()))
     return True
 
 
@@ -1363,7 +1663,7 @@ def status() -> dict:
             "published_session": _read_marker(), "should_build_now": should_build(),
             "forced_session": _read_forced() or None,
             "gated_retry": _read_retry() or None,
-            "depth": {tf: depth_for(tf) for tf in SEED_TFS}}
+            "depth": {tf: depth_for(tf) for tf in publish_tfs()}}
 
 
 def _main(argv=None) -> int:
