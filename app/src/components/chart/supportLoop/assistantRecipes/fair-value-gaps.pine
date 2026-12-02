@@ -1,0 +1,44 @@
+//@version=5
+indicator("Fair Value Gaps", overlay=true, max_boxes_count=200)
+minPct = input.float(0.0, "Smallest gap %", minval=0.0)
+// three arrays of at most `keep` boxes (open bullish, open bearish, filled) stay under max_boxes_count: 3 x 66 = 198,
+// so the oldest-box collector never takes an OPEN gap (which would then never be filled)
+keep = input.int(30, "Gaps kept", minval=1, maxval=66)
+var box[] bulls = array.new_box(0)
+var box[] bears = array.new_box(0)
+var box[] filled = array.new_box(0)
+// THE BAR THAT COMPLETES A GAP IS NEVER ITS FILL: the open gaps are tested BEFORE this bar's gap is added
+if array.size(bulls) > 0
+    for i = array.size(bulls) - 1 to 0
+        b = array.get(bulls, i)
+        box.set_right(b, bar_index)
+        if low <= box.get_bottom(b)
+            array.remove(bulls, i)
+            array.push(filled, b)
+if array.size(bears) > 0
+    for i = array.size(bears) - 1 to 0
+        b = array.get(bears, i)
+        box.set_right(b, bar_index)
+        if high >= box.get_top(b)
+            array.remove(bears, i)
+            array.push(filled, b)
+// a filled box stays where it stopped; only the newest `keep` of them are kept
+while array.size(filled) > keep
+    oldBox = array.shift(filled)
+    box.delete(oldBox)
+bullFVG = low > high[2] and (low - high[2]) / high[2] * 100 >= minPct
+bearFVG = high < low[2] and (low[2] - high) / low[2] * 100 >= minPct
+if bullFVG
+    array.push(bulls, box.new(bar_index - 2, low, bar_index, high[2], bgcolor=color.new(color.green, 85), border_color=color.green))
+    if array.size(bulls) > keep
+        oldBox = array.shift(bulls)
+        box.delete(oldBox)
+if bearFVG
+    array.push(bears, box.new(bar_index - 2, low[2], bar_index, high, bgcolor=color.new(color.red, 85), border_color=color.red))
+    if array.size(bears) > keep
+        oldBox = array.shift(bears)
+        box.delete(oldBox)
+plot(array.size(bulls), "Open bullish gaps", display=display.data_window)
+plot(array.size(bears), "Open bearish gaps", display=display.data_window)
+plotshape(bullFVG, "Bullish FVG", shape.triangleup, location.belowbar, color.green, size=size.tiny)
+plotshape(bearFVG, "Bearish FVG", shape.triangledown, location.abovebar, color.red, size=size.tiny)

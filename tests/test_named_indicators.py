@@ -167,7 +167,9 @@ L1_UNGRADED = ("variable_index_dynamic_average", "chande_kroll_stop", "volume_pr
                # (lane L1 part 2)
                "hikkake_pattern", "linear_regression_slope",
                # (lane L1 part 3)
-               "guppy_multiple_moving_average")
+               "guppy_multiple_moving_average",
+               # (sweep lane "patterns", 2026-12-02: T104, T106, T107, T109, T257)
+               "heikin_ashi_trend", "smash_day_reversal", "holy_grail_setup", "darvas_box", "kalman_filter")
 
 
 def test_what_the_library_claims_about_tradingview_is_what_was_graded():
@@ -434,7 +436,9 @@ BUILT_ON = frozenset({("true_range", "vortex_indicator"), ("true_range", "choppi
                       # (lane L1) Williams' Accelerator Oscillator is his Awesome Oscillator minus its own average
                       ("awesome_oscillator", "accelerator_oscillator"),
                       # (lane L1 part 2) the slope is the LSMA line minus itself one bar back
-                      ("least_squares_moving_average", "linear_regression_slope")})
+                      ("least_squares_moving_average", "linear_regression_slope"),
+                      # (sweep lane "patterns", 2026-12-02) Raschke's Holy Grail reads Wilder's ADX
+                      ("directional_movement_index", "holy_grail_setup")})
 # (lane L1 part 3) a line of Guppy's ribbon is an EMA of the close, which Elder Ray, DEMA, TEMA, the PPO and the Schaff
 # Trend Cycle each hold; but one EMA is not the ribbon (`named_indicators.ribbon_whole`), so none of them holds Guppy's.
 
@@ -691,7 +695,11 @@ def test_a_parameters_range_is_its_validity_range_and_nothing_tighter():
                       ("atr_trailing_stop", "multiplier"): (0.001, 1000), ("tillson_t3", "vfactor"): (0.01, 1),
                       ("laguerre_filter", "gamma"): (0.01, 0.95), ("laguerre_rsi", "gamma"): (0.01, 0.95),
                       # lane L1: two multipliers
-                      ("chande_kroll_stop", "multiplier"): (0.001, 1000), ("elder_safezone_stop", "multiplier"): (0.001, 1000)}
+                      ("chande_kroll_stop", "multiplier"): (0.001, 1000), ("elder_safezone_stop", "multiplier"): (0.001, 1000),
+                      # (sweep lane "patterns") an ADX level lives on 0..100; the Kalman filter's Q / R is kept where its
+                      # slowest gain still forgets its start within the 300-bar restart (the Laguerre gammas' rule)
+                      ("holy_grail_setup", "level"): (0.001, 100),
+                      ("kalman_filter", "q"): (0.005, 1000), ("kalman_filter", "r"): (0.001, 1)}
     # so a long length is still the checked indicator (it was refused over 400)
     kama = ENTRIES["kaufman_adaptive_moving_average"]
     tree = create("kaufman_adaptive_moving_average", {"slow": 1200})["outputs"][0]["tree"]
