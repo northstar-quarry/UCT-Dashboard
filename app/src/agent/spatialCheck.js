@@ -2341,15 +2341,18 @@ export function withoutExcludedCharts(ops, texts, { host, getTargetKind, getCapa
     keep.push(o)
     // the board the NEXT op meets. A chart op is planned exactly as the executor plans it (executor.planOps: the kind's
     // stateOf, its read-only env — target / peer / resourcesInPlan — every check), over this chart's kept ops so far; any other
-    // op whose args name a chart's widget (a resize: "the big one") cannot be read that way. ⛔ FAIL CLOSED: when the words
-    // carry an exclusion cue and that change cannot be read, the chart is POSSIBLY excluded for every later op (dropped: asked)
-    const mine = charts.filter(c => c.ref === o.target || Object.values(o.args || {}).some(v => v != null && v !== '' && (v === c.widgetId || `chart:${v}` === c.ref || v === c.ref)))
+    // BOARD op whose args name a chart's widget (a resize: "the big one") cannot be read that way. ⛔ FAIL CLOSED: when the words
+    // carry an exclusion cue and that change cannot be read (a throw; a board op), the chart is POSSIBLY excluded for every later op
+    // (dropped: asked). A plan the executor refuses runs nothing: the board is unchanged
+    const chartOp = cap?.target === 'chart'
+    const mine = charts.filter(c => (chartOp && c.ref === o.target) || (cap?.target === 'board' && Object.values(o.args || {}).some(v => v != null && v !== '' && (v === c.widgetId || v === c.ref))))
     for (const c of mine) {
       let next = null
-      if (cap?.target === 'chart' && c.ref === o.target) {
+      if (chartOp) {
         try {
           const r = planOps(collectTargets(host, ['chart']), keep.filter(k => k.target === c.ref && getCapability(k.action)?.target === 'chart'))
-          next = r?.ok ? r.plans.find(pl => pl.ref === c.ref)?.after || null : null
+          if (!r?.ok) continue
+          next = r.plans.find(pl => pl.ref === c.ref)?.after || null
         } catch { next = null }
       }
       if (next) {
