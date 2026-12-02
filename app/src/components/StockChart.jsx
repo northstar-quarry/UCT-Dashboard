@@ -21486,6 +21486,9 @@ function StockChartBody({
             width={menuWidth}
             dense
             signature  /* UCT Signature on the menu AND the Display in page (owner 11-17) */
+            /* the page holds the READOUT header (`data-legend-head="readout"`) exactly when this is true: every page but
+               Display in renders LegendMenuHeader with `readout={readoutMenu}`; Display in renders only the marker */
+            readoutHead={readoutMenu && chipPage !== 'move'}
             /* ⛔ NO HEADER ON THE DISPLAY-IN PAGE. That page already opens with a
                back row carrying the label, and a second copy of the name directly
                above it reads as a bug.
