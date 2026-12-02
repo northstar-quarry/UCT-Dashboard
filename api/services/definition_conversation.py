@@ -663,6 +663,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:flat-around-level": (
         "the assistant built a line that would sit flat on its centre level instead of moving, so nothing was offered "
         "to apply"),
+    # ⭐⭐ (live verify 2026-12-02, T211) a difference of TTM reads is never a quarter's value (a WORDING gate: soft, #3751)
+    "envelope:ttm-quarter": (
+        "the assistant called a figure worked out from trailing-twelve-month numbers a single quarter's value, so "
+        "nothing was offered to apply"),
 }
 
 #: Gates THIS door owns. The ledger, transport, unsupported-node and internal
@@ -702,10 +706,6 @@ REFUSALS: Mapping[str, str] = {
         "nothing was offered to apply"),
     "envelope:read-misnamed": (
         "the UCT Agent gave a data series the name of a different index, so nothing was offered to apply"),
-    # ⭐⭐ (live verify 2026-12-02, T211) a difference of TTM reads is never a quarter's value
-    "envelope:ttm-quarter": (
-        "the UCT Agent called a figure worked out from trailing-twelve-month numbers a single quarter's value, so "
-        "nothing was offered to apply"),
     "envelope:asked-a-stated-reading": (
         "the UCT Agent asked about a word UCT has a stated reading for instead of building it, so nothing was offered "
         "to apply"),
@@ -3567,6 +3567,22 @@ _DISOWNING_SAID = re.compile(
     r"(?!(?:\s+\w+){0,3}?\s*,?\s+(?:if|when|whenever|unless|once|in\s+case)\b)", re.I)
 
 
+def check_ttm_quarter(envelope: Mapping[str, Any]) -> None:
+    """⭐⭐ (live verify 2026-12-02, T211; #3751 review, F6) A change that calls a difference of trailing-twelve-month
+    reads a single quarter's value (``door_shape_gates.ttm_quarter_claims``) is refused with the honest build as its
+    repair. A WORDING gate (`SOFT_GATES`): run through `fail_soft`, on the LAST attempt it ships with the door's
+    sentence after the reply (``soft['note']``: ``data_catalogue.TTM_QUARTER_NOTE``), never nothing."""
+    claims = door_shape_gates.ttm_quarter_claims(envelope)
+    if not claims:
+        return
+    from api.services import data_catalogue                       # noqa: PLC0415
+    ttm_refused = _Refused("envelope:ttm-quarter", data_catalogue.ttm_quarter_repair(claims),
+                           soft={"note": data_catalogue.TTM_QUARTER_NOTE})
+    if _soft_refusal(ttm_refused):                 # the last attempt: collected, said after the reply
+        return
+    raise ttm_refused
+
+
 def check_reply_disowns(envelope: Mapping[str, Any]) -> None:
     """A change whose reply asks whether to build something else instead, or says what it built would all be one line,
     is refused: either build what the reply describes and say what was built, or ask with `questions` and no ops."""
@@ -3837,7 +3853,7 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = No
 #: does not do (`fail_soft`). The gates over the tree, the units, a look-ahead and the data stay hard.
 SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                        if g.split(":")[-1] in ("first-claim", "stop-variant-dropped", "house-rule-dropped",
-                                               "reply-disowns"))
+                                               "reply-disowns", "ttm-quarter"))
 #: how many times one check is re-run on its degraded answer before it ships as it stands
 _SOFT_ROUNDS = 6
 
@@ -11536,10 +11552,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_timeframe_claims(envelope, chart)             # an assumption's timeframe is one the tree reads (T198)
             check_vix_names(envelope)                           # VIX9D / VIX3M / VIX6M are never called "VIX" (T300)
             door_shape_gates.check_all(envelope, chart)         # never-together, weekly bars, own counts, read names (T129/T071/T235/T273)
-            if attempts >= MAX_MODEL_CALLS and door_shape_gates.ttm_quarter_claims(envelope):   # softened, said (#3751)
-                trace["softened"] = ",".join(x for x in (trace.get("softened"), door_shape_gates.TTM_QUARTER_GATE) if x)
-            door_shape_gates.check_ttm_quarter(envelope,         # never a quarter's value from TTM reads (T211, live
-                                               final=attempts >= MAX_MODEL_CALLS)   # verify); the last attempt fails soft
+            ttm_softened: List[str] = []                        # never a quarter's value from TTM reads (T211); a
+            envelope = fail_soft(envelope, check_ttm_quarter,   # a wording gate: the last attempt ships
+                                 final=attempts >= MAX_MODEL_CALLS, softened=ttm_softened)   # with its note (#3751)
+            if ttm_softened:
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), *ttm_softened) if x)
             if attempts >= MAX_MODEL_CALLS and door_readings.asked_about(envelope, message):
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
             door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked

@@ -11,7 +11,7 @@ Each finding of the sweep, made a rule about the SHAPE of a change rather than a
     "adds since the first buy") draws below zero before the first event;
   * T273 ``check_read_names``: a data read titled with the name of a DIFFERENT index (FRED's broad dollar index
     DTWEXBGS called the US Dollar Index, ICE's DXY); and ``read_name_notes`` says which index it is, every time;
-  * T211 ``check_ttm_quarter`` (live verify): a difference of trailing-twelve-month reads (4 * TTM now - 3 * TTM a
+  * T211 ``ttm_quarter_claims`` (live verify; the gate is ``definition_conversation.check_ttm_quarter``): a difference of trailing-twelve-month reads (4 * TTM now - 3 * TTM a
     quarter ago) called a quarter's margin; no quarter of it is held, so none can be recovered;
   * T128 ``session_vwap_notes``: on a chart of daily (or longer) bars a session VWAP has ONE bar to weigh, so it is that
     bar's typical price, (high + low + close) / 3. A formula reads no bars shorter than the chart's: the door says so.
@@ -348,21 +348,8 @@ def ttm_quarter_claims(envelope: Mapping[str, Any]) -> List[str]:
     return data_catalogue.ttm_quarter_claims([t for t in texts if isinstance(t, str)], reads)
 
 
-def check_ttm_quarter(envelope: Mapping[str, Any], final: bool = False) -> None:
-    """A change that calls a difference of TTM reads a quarter's value is refused with the honest build as its repair;
-    on the LAST attempt it is built, and ``ttm_quarter_notes`` says what it is not (``final``: fail soft)."""
-    claims = ttm_quarter_claims(envelope)
-    if claims and not final:
-        from api.services import data_catalogue                   # noqa: PLC0415
-        raise _dc()._Refused(TTM_QUARTER_GATE, data_catalogue.ttm_quarter_repair(claims))
-
-
-def ttm_quarter_notes(envelope: Mapping[str, Any]) -> List[Dict[str, Any]]:
-    """The door's own sentence for a change built on the last attempt with the claim still in it."""
-    if not ttm_quarter_claims(envelope):
-        return []
-    from api.services import data_catalogue                       # noqa: PLC0415
-    return [{"text": data_catalogue.TTM_QUARTER_NOTE}]
+# the gate itself is ``definition_conversation.check_ttm_quarter``: a guard gate in ``GUARD_REFUSALS`` (a WORDING gate,
+# ``SOFT_GATES``), raised by one function of the door's own module (#3751 review, F6)
 
 
 def check_all(envelope: Mapping[str, Any], chart: Any) -> None:
@@ -375,4 +362,4 @@ def check_all(envelope: Mapping[str, Any], chart: Any) -> None:
 
 def notes(envelope: Mapping[str, Any], chart: Any) -> List[Dict[str, Any]]:
     """The door's own sentences above, in one call."""
-    return read_name_notes(envelope) + session_vwap_notes(envelope, chart) + ttm_quarter_notes(envelope)
+    return read_name_notes(envelope) + session_vwap_notes(envelope, chart)

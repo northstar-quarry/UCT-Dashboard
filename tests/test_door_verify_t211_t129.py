@@ -343,23 +343,30 @@ def t211_formula(label="Quarterly gross margin (est, %)", tree=DERIVED, reply=T2
 
 
 def test_THE_FINDING_T211_on_the_formula_lane_the_claim_is_refused_with_the_honest_build():
-    got = refused_by(shapes.check_ttm_quarter, t211_formula())
+    got = refused_by(dc.check_ttm_quarter, t211_formula())
     assert got is not None and got.gate == shapes.TTM_QUARTER_GATE and shapes.TTM_QUARTER_GATE in dc.REFUSALS
     assert "quarter a year ago (pts, est.)" in got.detail and "Quarterly gross margin (est, %)" in got.detail
-    # the last attempt is built, and the door says what it is not
-    assert refused_by(shapes.check_ttm_quarter, t211_formula(), True) is None
-    assert {"text": data_catalogue.TTM_QUARTER_NOTE} in shapes.notes(t211_formula(), DAILY)
+    # a WORDING gate (#3751 review, F6): on the last attempt fail_soft builds it with the door's sentence after the reply
+    assert shapes.TTM_QUARTER_GATE in dc.SOFT_GATES and got.soft == {"note": data_catalogue.TTM_QUARTER_NOTE}
+    softened = []
+    built = dc.fail_soft(t211_formula(), dc.check_ttm_quarter, final=True, softened=softened)
+    assert built["reply"].endswith(data_catalogue.TTM_QUARTER_NOTE) and softened == [shapes.TTM_QUARTER_GATE]
+    assert built["reply"].startswith(T211_REPLY.strip()[:40])
+    # before the last attempt it still refuses, through the same door
+    assert refused_by(dc.fail_soft, t211_formula(), dc.check_ttm_quarter) is not None
 
 
 def test_CONTROL_T211_on_the_formula_lane_the_honest_build_passes_and_is_not_noted():
     honest = t211_formula(label="Quarter vs same quarter a year ago (pts, est.)", tree=YOY, reply=HONEST_REPLY,
                           name="Gross margin, TTM ladder")
-    assert refused_by(shapes.check_ttm_quarter, honest) is None
-    assert {"text": data_catalogue.TTM_QUARTER_NOTE} not in shapes.notes(honest, DAILY)
+    assert refused_by(dc.check_ttm_quarter, honest) is None
+    softened = []
+    kept = dc.fail_soft(honest, dc.check_ttm_quarter, final=True, softened=softened)
+    assert kept["reply"] == HONEST_REPLY and data_catalogue.TTM_QUARTER_NOTE not in kept["reply"] and softened == []
     # the same words over quarterly revenue are no claim
     revenue = patch(create([{"key": "q", "label": "Quarterly revenue", "tree": sym("EV-FRV-Q0")}], placement="pane",
                            name="Quarterly revenue"), reply="Each quarter's revenue as reported.")
-    assert refused_by(shapes.check_ttm_quarter, revenue) is None
+    assert refused_by(dc.check_ttm_quarter, revenue) is None
 
 
 def test_AT_THE_DOOR_T211_the_formula_claim_is_repaired_into_the_ladder(conv, clean_env, model):
@@ -369,14 +376,14 @@ def test_AT_THE_DOOR_T211_the_formula_claim_is_repaired_into_the_ladder(conv, cl
     r = conv.converse(T211_WORDS, user_id="u1", view=empty_view(0), chart=DAILY, accepts=["note.by"])
     assert r["ok"] is True and len(client.calls) == 2, (r.get("gate"), r.get("diagnostic"))
     assert "quarter a year ago (pts, est.)" in str(client.calls[1]["messages"])
-    assert data_catalogue.TTM_QUARTER_NOTE not in door_notes(r)
+    assert data_catalogue.TTM_QUARTER_NOTE not in door_notes(r) and data_catalogue.TTM_QUARTER_NOTE not in r["reply"]
 
 
 def test_AT_THE_DOOR_T211_the_last_formula_attempt_is_built_with_the_doors_sentence(conv, clean_env, model):
     client = model([emits(t211_formula()), emits(t211_formula())])
     r = conv.converse(T211_WORDS, user_id="u1", view=empty_view(0), chart=DAILY, accepts=["note.by"])
     assert r["ok"] is True and len(client.calls) == 2, (r.get("gate"), r.get("diagnostic"))
-    assert data_catalogue.TTM_QUARTER_NOTE in door_notes(r)
+    assert r["reply"].endswith(data_catalogue.TTM_QUARTER_NOTE), r["reply"]
 
 
 # ═══ T111: the double bottom's stated reading, every check able to fail ══════════════════════════════════════════════
