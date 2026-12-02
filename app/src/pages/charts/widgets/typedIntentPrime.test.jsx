@@ -199,7 +199,7 @@ describe('ChartWidget wires it', () => {
     expect(names, 'groupScope is not read from the board store').toContain('groupSymsStore')
   })
 
-  it('(review of #2624 2d) hands ChartPane the linked charts\' timeframes: typedIntentTfs from groupTfSets[activeColor]', () => {
+  it('(review of #2624 2d) hands ChartPane the linked charts\' timeframes: typedIntentTfs from its own group\'s set', () => {
     let expr = null
     walk(ast, (n) => {
       if (n.type === 'JSXOpeningElement' && n.name?.name === 'ChartPane') {
@@ -209,6 +209,12 @@ describe('ChartWidget wires it', () => {
     })
     const names = []
     walk(expr, (c) => { if (c.type === 'Identifier') names.push(c.name) })
-    expect(names).toEqual(expect.arrayContaining(['groupTfSets', 'activeColor']))
+    // (2026-12-02, review of #3669 F6) the chart's OWN group's set, through the store's selector: `groupTfSets` off the
+    // workspace value would re-render every chart for any group's timeframe change
+    expect(names).toEqual(['groupTfSet'])
+    let init = null
+    walk(ast, (n) => { if (n.type === 'VariableDeclarator' && n.id?.name === 'groupTfSet') init = n.init })
+    expect(init?.callee?.name, 'groupTfSet is not the store selector').toBe('useGroupTfSet')
+    expect(init.arguments.map((a) => a.name)).toEqual(['ws', 'activeColor'])
   })
 })

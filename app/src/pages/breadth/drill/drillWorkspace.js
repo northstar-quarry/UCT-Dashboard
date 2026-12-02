@@ -127,6 +127,10 @@ export function drillWorkspaceValue({
     // A plain `groupSyms` and no store (the /charts board's `groupSymsStore`, 2026-11-20): useWorkspace()
     // hands this value to its readers as it is.
     groupSymsStore: null,
+    // ...and no timeframe store or press queue (the /charts board's, 2026-12-02): `groupTfs` / `groupTfSets` below are
+    // plain values, and a chart's timeframe press writes its options at once
+    groupTfStore: null,
+    pressChartTf: null,
     setGroupSym,
     // LIVE, not inert: the drill board pairs a Watchlists widget with a REAL
     // ChartWidget, which is exactly the pairing `groupTfs` exists for — the list

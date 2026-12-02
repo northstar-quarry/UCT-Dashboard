@@ -31,6 +31,9 @@ export function frozenWorkspaceValue({ symbol = null } = {}) {
     // No group-symbol store: a frozen capture's symbols never change, so `groupSyms` above is
     // read as is (useWorkspace subscribes a render only to a live board's store).
     groupSymsStore: null,
+    // ...and no timeframe store or press queue (the /charts board's, 2026-12-02): a frozen chart's press writes at once
+    groupTfStore: null,
+    pressChartTf: null,
     // A frozen capture has no live chart to follow, so the broadcast timeframe
     // is pinned to the seed and the publisher is inert like every other write
     // above. (Enumerated, not left to the FALLBACK — that is the trap this
