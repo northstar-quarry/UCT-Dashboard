@@ -230,7 +230,7 @@ def test_a_message_that_does_not_answer_is_a_new_request(conv, clean_env, model)
 def test_a_choice_is_recognised_by_its_library_entry_even_when_the_ids_differ(conv):
     """A catalogue row and its library entry need not share an id (Elder's Force Index is the
     library's `force_index`). A choice naming such a row is recognised by the entry."""
-    question = {"rows": {"Force Index": "elder_force_index", "Something else": "klinger_volume_oscillator"}}
+    question = {"rows": {"Force Index": "elder_force_index", "Something else": "mesa_adaptive_moving_average"}}
     named = conv.understand_turn("Add the Force Index", CHART)
     assert [e["id"] for e in named["named"]] == ["force_index"]
     assert conv.meant_by(question, named) == "Force Index"

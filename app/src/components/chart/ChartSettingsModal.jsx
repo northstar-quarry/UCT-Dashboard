@@ -55,6 +55,7 @@ import { PANE_LOOK } from './pane/paneLook'
 import { headerColors } from './pane/headerDefaultColors'
 import {
   candlePartsOf, priceLineOf, gridLinesOf, gridPatchFor, rightMarginOf, priceDecimalsOf, timeFormatOf, scaleTimePatch,
+  topMarginOf, bottomMarginOf, VERT_MARGIN_MIN, VERT_MARGIN_MAX,
   sessionBreaksOf, preMarketLevelsOf, nextEarningsMarkerOf, timeZoneOf, extendedHoursOf, priceAlertLinesOf,
   myTradeMarkersOf,
   PRICE_LINE_STYLES, GRID_LINES, TIME_FORMATS, TIME_ZONES, PRICE_DECIMALS, RIGHT_MARGIN_MIN, RIGHT_MARGIN_MAX,
@@ -915,6 +916,8 @@ function ChartSettingsModal({
   const priceLine = priceLineOf(settings, !PANE_LOOK.hidePriceLine)
   const gridLines = gridLinesOf(settings)
   const rightMargin = rightMarginOf(settings)
+  const topMargin = topMarginOf(settings)
+  const bottomMargin = bottomMarginOf(settings)
   const priceDecimals = priceDecimalsOf(settings)
   const timeFormat = timeFormatOf(settings)
   const timeZone = timeZoneOf(settings)
@@ -1435,6 +1438,26 @@ function ChartSettingsModal({
                   )}
                 </div>
               </div>
+              {/* Top / bottom margin (TC2000 parity, owner 12-01): percent of the price pane above the highest and below
+                  the lowest candle. Also set by dragging the ◀ handles on the price axis; kept on every symbol switch. */}
+              {[['topMargin', 'Top margin', 'space above the highest candle', topMargin],
+                ['bottomMargin', 'Bottom margin', 'space below the lowest candle', bottomMargin]].map(([field, label, hint, v]) => (
+                <div className={styles.field} key={field}>
+                  <span className={styles.fieldLabel}>{label} <span className={styles.fieldHint}>{hint}</span></span>
+                  <div className={styles.hdrRowCtl}>
+                    <input type="range" min={VERT_MARGIN_MIN} max={VERT_MARGIN_MAX} step={1}
+                      value={v ?? 10} aria-label={label}
+                      aria-valuetext={v == null ? 'Auto' : `${v}%`}
+                      className={styles.marginRange}
+                      onChange={(e) => setScaleTime(field, Number(e.target.value))} />
+                    <span className={styles.marginValue}>{v == null ? 'Auto' : `${v}%`}</span>
+                    {v != null && (
+                      <button type="button" className={styles.marginAuto} title="Back to the chart's own margin"
+                        onClick={() => setScaleTime(field, null)}>Auto</button>
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
           </section>
 
