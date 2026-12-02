@@ -134,7 +134,7 @@ export function rowHashLegacy(b) {
 // no rows left to compare against, and its entry goes at its next encode.
 export const ENC_KEYS_MAX = 64
 export const ENC_ROWS_MAX = 300_000
-const _weakOf = typeof WeakRef === 'function' ? (v) => new WeakRef(v) : (v) => ({ deref: () => v })
+const _weakOf = typeof globalThis.WeakRef === 'function' ? (v) => new globalThis.WeakRef(v) : (v) => ({ deref: () => v })
 const _lastEnc = new Map()   // key -> { date, barsRef (WeakRef of the store's array), n, rows, hashes }   (newest last)
 let _encRows = 0
 export function __resetEncodeMemoForTests() { _lastEnc.clear(); _encRows = 0 }
