@@ -539,10 +539,16 @@ export function AuthProvider({ children }) {
     // closed meanwhile must never leave the member seeded on a shared device
     clearAuthSnapshot()
     clearBoardSnapshot()   // (2026-11-29) the member's board copy never outlives their session on this device
+    // (2026-12-02) ...nor the kept definitions list: only the 401 path forgot it; a pressed sign-out left it in storage
+    clearCachedDefinitions()
     setSignedInHint(false)
     provisionalRef.current = false
     setAuthProvisional(false)
     await fetchRiding503('/api/auth/logout', { method: 'POST' })
+    // (review of #3733) ...and AGAIN here: while the request was out the member was still the list's owner
+    // (useUserDefinitions `_defsCacheOwner`), so a list read answering in that window (a mount, the 15 s poll, a mutate)
+    // wrote the kept list back. From setUser(null) on nobody owns it and nothing writes it
+    clearCachedDefinitions()
     setUser(null)
     pingOtherTabs()
     setPlan('free')

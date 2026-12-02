@@ -27,7 +27,7 @@ import { createDeviceEngine } from './engine'
 import { createCrossTab } from './crossTab'
 import { createLiveOverlay } from './live'
 import { createLiveFeed } from './liveFeed'
-import { workerServesTf } from './tfs'
+import { workerServesTf, PACK_TFS } from './tfs'
 import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/applied'
 
 /**
@@ -192,7 +192,11 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       await made
       if (!engine) return null
       try { await engine.openTf(req.tf) } catch { /* an unreadable timeframe serves nothing */ }
-      return req.op === 'read' ? _withBuild(engine.read(req.sym, req.tf), req.tf) : (req.syms || []).map((s) => _withBuild(engine.read(s, req.tf), req.tf))
+      // ⛔ A W / M ANSWER IS ITS OWN PACK'S ROWS OR NOTHING (tfs.PACK_TFS): with no such file held the engine can still
+      // derive one from its D window, and that is never sent to a page (review of #2549, P2-L2).
+      const packOnly = PACK_TFS.includes(String(req.tf))
+      const rd = (s) => { const c = engine.read(s, req.tf); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
+      return req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
     }
     await ready
     if (!engine || !req) return null
@@ -201,7 +205,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       case 'ingest': return _kickIngest(req.manifestUrl, req.recheck === true)
       case 'live': return _live(req.visible)
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
-      case 'why': return engine.why(req.sym, req.tf)
+      // (a W / M with no pack file held: 'no-file', never the rule of the D copy the engine could derive it from)
+      case 'why': return PACK_TFS.includes(String(req.tf)) && !engine.info().tfs[String(req.tf)] ? 'no-file' : engine.why(req.sym, req.tf)
       default: return null
     }
   }
