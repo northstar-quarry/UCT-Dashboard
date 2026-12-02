@@ -625,5 +625,69 @@ def test_R5_rounds_that_run_out_while_a_claim_stands_fail_closed(monkeypatch):
 
 def test_R5_CONTROL_rounds_that_run_out_with_only_a_note_standing_ship(monkeypatch):
     monkeypatch.setattr(dc, "_SOFT_ROUNDS", 0)
-    out = dc.check_formula_shapes(STOP, T242, DAILY, final=True, softened=[])
+    softened = []
+    out = dc.check_formula_shapes(STOP, T242, DAILY, final=True, softened=softened)
     assert out["ops"] == STOP["ops"]
+    # (fail-soft LOWs, L2) it ships SAYING its note, and named as softened
+    assert softened == ["envelope:stop-variant-dropped"]
+    assert out["reply"] == ("Built it. This does not start or restart on 'a 20 day breakout'. It is the standard "
+                            "trailing stop, which restarts when price closes through it.")
+
+
+# ── fail-soft LOWs (follow-up to #3701 / #3703) ──────────────────────────────────────────────────────────────────
+
+def test_LOW1_a_label_that_says_only_the_first_is_not_echoed_by_the_mend():
+    answer = patch(create([{"key": "x", "label": "Only first cross", "tree": EVERY}]),
+                   reply="Only the first cross above the SMA is marked.")
+    softened = []
+    out = dc.check_formula_shapes(answer, "", DAILY, final=True, softened=softened)
+    assert softened == ["envelope:first-claim"] and "first" not in out["reply"].lower()
+    assert refused_by(dc.check_formula_shapes, out, "", DAILY) is None
+
+
+def test_LOW1_a_reply_the_cut_empties_is_mended_inside_the_round_and_re_checked(monkeypatch):
+    """Whatever the mend says is checked by the next round: a mend that says only the first is cut in turn."""
+    real = dc.mend_empty_reply
+
+    def mend(candidate):
+        out, mended = real(candidate)
+        return ({**out, "reply": "Built it. It marks only the first bar."}, True) if mended else (out, mended)
+    monkeypatch.setattr(dc, "mend_empty_reply", mend)
+    answer = patch(create([{"key": "x", "label": "Cross", "tree": EVERY}]),
+                   reply="Only the first cross above the SMA is marked.")
+    # ONE round of one check: a mend after the round (not inside it) would ship what it said unchecked
+    out = dc.fail_soft(answer, dc.check_first_claims, final=True, softened=[])
+    assert out["reply"] == "Built it."
+    out = dc.check_formula_shapes(answer, "", DAILY, final=True, softened=[])
+    assert "only the first" not in out["reply"].lower()
+    assert refused_by(dc.check_formula_shapes, out, "", DAILY) is None
+
+
+@pytest.mark.parametrize("reply, kept", [
+    ("It does not mark every bar. It marks only the first bar.", None),
+    ("Built it. It marks only the first bar. It does not mark every bar.", "Built it."),
+    ("Built it. It marks only the first bar. Check the settings.", "Built it. Check the settings."),
+])
+def test_LOW3_a_sentence_denying_every_bar_beside_a_refused_claim_goes_with_it(reply, kept):
+    answer = patch(create([{"key": "x", "label": "Cross", "tree": EVERY}]), reply=reply)
+    out = dc.check_formula_shapes(answer, "", DAILY, final=True, softened=[])
+    assert "every bar" not in out["reply"] and "only the first" not in out["reply"]
+    if kept is not None:
+        assert out["reply"] == kept
+    assert refused_by(dc.check_formula_shapes, out, "", DAILY) is None
+
+
+def test_LOW3_CONTROL_a_build_that_marks_a_first_keeps_both_sentences():
+    said = "It does not mark every bar. It marks only the first bar."
+    first = patch(create([{"key": "x", "label": "Cross", "tree": call("crossOver", S("close"),
+                                                                       call("sma", S("close"), N(50)))}]), reply=said)
+    assert refused_by(dc.check_formula_shapes, first, "", DAILY) is None
+    assert dc.check_formula_shapes(first, "", DAILY, final=True, softened=[])["reply"] == said
+
+
+def test_LOW1_an_indicator_named_only_the_first_is_not_echoed_by_the_mend():
+    answer = patch(create([{"key": "x", "label": "Cross", "tree": EVERY}], name="Only First Cross"),
+                   reply="Only the first cross above the SMA is marked.")
+    out = dc.check_formula_shapes(answer, "", DAILY, final=True, softened=[])
+    assert out["reply"] == "Built \u201cthe indicator\u201d on the price chart, drawing Cross."
+    assert refused_by(dc.check_formula_shapes, out, "", DAILY) is None
