@@ -176,6 +176,11 @@ ACT_PASSES = [
     # (2026-11-29, E1 #3295) the same toggles pressed from the KEYBOARD, the pointer off the chart: no hover to prepare on
     ("ext-5-key", ["--tf=5", "--pattern=ext", "--act-syms=2", "--ext-press=key"], 13, 0, False),
     ("range-D", ["--tf=D", "--pattern=range"], 13, 0, False),
+    # (2026-12-02, the date layer #3722) a past date typed into the date box, ~1 s, Enter; 4 dates a symbol, 2 symbols,
+    # one arrow down after each symbol's dates. Side B alone holds the measurement key (rig.mjs --ls-b; side A has it
+    # removed): with base_ref = build_ref the A/B is key off against key on
+    ("godate-D", ["--tf=D", "--pattern=godate", "--act-syms=2", "--date-list=3/14/2024;6/15/2023;11/10/2022;2/12/2025", "--date-wait=1000", "--ls-b=uct.dateLayer=1"], 13, 0, False),
+    ("godate-5", ["--tf=5", "--pattern=godate", "--act-syms=2", "--date-list=10/15/2026;8/12/2026;6/10/2026;3/11/2026", "--date-wait=1000", "--ls-b=uct.dateLayer=1"], 13, 0, False),
     ("search-D", ["--tf=D", "--pattern=search"], 13, 3, False),
     ("wlswitch-D", ["--tf=D", "--pattern=wlswitch"], 13, 6, False),
     ("layout-D", ["--tf=D", "--pattern=layout"], 13, 0, False),
@@ -603,7 +608,7 @@ def self_check() -> None:
     acts = [p for p in allp if p["name"].startswith("ACT-")]
     assert len(acts) == len(ACT_PASSES) and all(any(a.startswith("--pattern=") for a in p["args"]) for p in acts)
     assert not any(re.search("^COV-", p["name"]) for p in acts)
-    known = {"pan", "wheel", "hover", "ind", "ext", "range", "search", "wlswitch", "layout", "resize", "bg", "open", "reopen", "popup", "live", "scangrid", "pageswitch", "smooth", "score", "diag"}
+    known = {"godate", "pan", "wheel", "hover", "ind", "ext", "range", "search", "wlswitch", "layout", "resize", "bg", "open", "reopen", "popup", "live", "scangrid", "pageswitch", "smooth", "score", "diag"}
     pats = {next(a.split("=", 1)[1] for a in p["args"] if a.startswith("--pattern=")) for p in acts}
     # (2026-11-29) an ACT pass may also run the switch pattern ('down') with a diagnostic (arrows-ladder-m1)
     assert known <= pats and pats - known <= {"down", "tf"}, "a pattern without a pass or a pass without a pattern"

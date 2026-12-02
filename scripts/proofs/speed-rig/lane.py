@@ -230,6 +230,9 @@ def run_passes(a, plan, lane, rig, sides=(), reps: int = 1) -> int:
         os.makedirs(d, exist_ok=True)
         fname = f"{name}@{k}" if side else name
         extra = ([f"--dist={side['dist']}", f"--build-label={side['label']}"] if side and side["dist"] else [])
+        # (2026-12-02) the side's name reaches the rig: --ls-a / --ls-b set a localStorage key on one side only
+        if side:
+            extra.append(f"--ab-side={side['side']}")
         h0, t0, sess = production(), time.time(), session_now()
         tag = f"{name} [{side['side']} run {k}: {side['label']}]" if side else name
         print(f"{datetime.now(timezone.utc):%H:%M:%SZ} start {tag} [{sess}] production api {h0['apiCommit']} front {h0['webBuild']} ({h0.get('webBuildId')}) colo {h0['colo']}", flush=True)

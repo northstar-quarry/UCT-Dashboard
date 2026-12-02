@@ -9,6 +9,7 @@
 //   ext      the intraday chart's Extended Hours / Regular Hours buttons
 //   range    the range buttons (3M 6M YTD 1Y 5Y Origin)
 //   search   type-to-search: each character's key to the suggestion list for that prefix
+//   godate   a past date typed into the chart's date box, a wait, Enter (--date-list, --date-wait), then one arrow down
 //   wlswitch the watchlist widget switched to another list (and back) through its own list picker
 //   layout   Multi Chart: one board -> 2 charts -> 4 charts -> 2 -> back to the board
 //   resize   the chart's edge dragged narrower and wider
@@ -24,7 +25,9 @@
 // paint-probe.js's paint stamps. The sampler copies no series per frame (the indicator pass reads its new series until
 // it is found: that read is in its timings, and says so).
 
-export const ACT_KINDS = new Set(['diag', 'score', 'smooth', 'pageswitch', 'scangrid', 'pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
+import { dateCoverOf, viewCovers } from './rig_dates.mjs'
+
+export const ACT_KINDS = new Set(['godate', 'diag', 'score', 'smooth', 'pageswitch', 'scangrid', 'pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
 
 // ── page side (serialised with Function.prototype.toString: each is self-contained) ───────────────────────────────────
 function actLib(armed = false, armHover = false) {
@@ -707,6 +710,54 @@ export async function runActs(ctx) {
         rec.endTimes = await run(`(()=>{const h=window.__uctChartDebug['flip-chart'];const t=h.renderedTail(600)||[];return t.map(b=>window.__act.tnum(b.time))})()`)
         flush()
       }
+    }
+  } else if (kind === 'godate') {
+    // (2026-12-02, the date layer #3722) a past date TYPED into the chart's date box, a wait (--date-wait, the member
+    // reading what they typed: the product prepares a hidden chart at the draft meanwhile), Enter; --date-list dates per
+    // symbol, then ONE arrow down; --act-syms symbols. Each Enter and each arrow is an action; its record carries `date`:
+    // the asked day, the view before and at the end of the dwell, the header symbol before and after, the double
+    // buffer's own decisions in the action (flip, or the refusal's reason; none = the ordinary path), the layer count
+    // and the measurement key as this page holds it.
+    await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    const dates = String(arg('date-list', '')).split(';').map((x) => x.trim()).filter(Boolean)
+    if (!dates.length || dates.some((d) => !dateCoverOf(d))) throw new Error('--date-list: M/D/YYYY dates, separated by ;')
+    const WAIT = Math.max(0, Number(arg('date-wait', '1000')))
+    const VIEW = `(()=>{const h=(window.__uctChartDebug||{})['flip-chart'];if(!h)return null;const v=h.visibleTimeRange();return {from:v?v.from:null,to:v?v.to:null,lr:h.visibleRange(),ni:h.newestIndex()}})()`
+    const DB = `(()=>{const s=window.__uctDoubleBuffer;const W=window.__act.front('flip-chart');let key=null;try{key=localStorage.getItem('uct.dateLayer')}catch(e){key='unreadable'}return {flips:s?s.flips:0,switches:s?s.switches:0,log:s?JSON.parse(JSON.stringify(s.log.slice(-8))):[],layers:W?W.querySelectorAll('[data-db-layer]').length:null,dm:navigator.deviceMemory,key}})()`
+    const decided = (a, b) => { const n = Math.max(0, (b.flips + b.switches) - (a.flips + a.switches)); return { flips: b.flips - a.flips, switches: b.switches - a.switches, log: n ? b.log.slice(-Math.min(n, b.log.length)).map((e) => ({ why: e.why, press: e.press ?? null, sinceSet: e.sinceSet ?? null, sinceReport: e.sinceReport ?? null })) : [], layers: b.layers, dm: b.dm, key: b.key } }
+    const same = (a, b) => JSON.stringify(a && [a.from, a.to]) === JSON.stringify(b && [b.from, b.to])
+    for (let s = 0; s < SYMS; s++) {
+      for (const asked of dates) {
+        const want = dateCoverOf(asked)
+        const viewBefore = await run(VIEW)
+        const symBefore = await symNow()
+        const focused = await run(`(()=>{const W=window.__act.front('flip-chart');const el=W?[...W.querySelectorAll('[data-guide="chart.goToDate"]')].find((e)=>!__inHidden(e)):null;if(!el)return false;el.focus();return document.activeElement===el})()`)
+        if (!focused) throw new Error('no date box on the flip chart')
+        // the field selects its text a frame after focus (rig.mjs --go-to-date): wait, select all, then type
+        await sleep(120)
+        await run(`(()=>{const el=document.activeElement;if(el&&el.select)el.select();return true})()`)
+        const [mm, dd, yyyy] = asked.split('/')
+        await c.send('Input.insertText', { text: mm.padStart(2, '0') + dd.padStart(2, '0') + yyyy })
+        await sleep(WAIT)
+        const typedAs = await run(`(()=>{const el=document.activeElement;return el?String(el.value||''):null})()`)
+        const db0 = await run(DB)
+        const rec = await act('go', async () => { await key('Enter', 'Enter', 13, 0, String.fromCharCode(13)); return { asked, wait: WAIT } }, DW || 3000)
+        const view = await run(VIEW)
+        const db1 = await run(DB)
+        rec.date = { asked, day: want.day, typedAs, symBefore, symAfter: await symNow(), viewBefore, view, covers: viewCovers(view, want), moved: !same(view, viewBefore),
+          atEarliest: !!(view && view.lr && view.lr.from <= 0.5), ...decided(db0, db1) }
+        flush()
+      }
+      // ONE arrow down from the date: is the next row still a flip?
+      const symBefore = await symNow()
+      const viewBefore = await run(VIEW)
+      if (!(await focusChart())) throw new Error('could not focus the chart for the arrow')
+      await sleep(300)
+      const db0 = await run(DB)
+      const rec = await act('arrow', async () => { await key('ArrowDown', 'ArrowDown', 40); return {} }, DW || 3500)
+      const db1 = await run(DB)
+      rec.date = { symBefore, symAfter: await symNow(), viewBefore, view: await run(VIEW), ...decided(db0, db1) }
+      flush()
     }
   } else if (kind === 'search') {
     await run(`window.__act.start(${JSON.stringify({ ids })})`)

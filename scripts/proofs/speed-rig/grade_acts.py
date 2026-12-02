@@ -54,7 +54,7 @@ OPEN_WARM_MS = 300
 OPEN_ALLOC_MB = {'cold': 1300, 'warm': 1150}
 FILL_TOL_S = 4 * 86400   # the view's first bar within 4 days of the deep earliest = the earliest bars (no gap)
 RANGE_DAYS = {'3M': 91, '6M': 182, '1Y': 365, '5Y': 1826}
-FLAGS = ['INVALID', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'WRONG_DIRECTION', 'BLANK', 'GAP', 'PILL', 'JUMP', 'VISIBLE_CHANGE',
+FLAGS = ['INVALID', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'DATE_NOT_MOVED', 'WRONG_DIRECTION', 'BLANK', 'GAP', 'PILL', 'JUMP', 'VISIBLE_CHANGE',
          'LEGEND_WRONG', 'NO_PAINT', 'IND_MISSING', 'IND_PARTIAL', 'WRONG_SESSION', 'RANGE_WRONG', 'SUGGEST_MISSING',
          'SUGGEST_STALE', 'CANVAS_MISFIT', 'ROWS_EMPTY', 'ROWS_WRONG', 'STALE_ON_RETURN', 'CLOSE_MISMATCH', 'HISTORY_LOSS', 'PAGE_ERROR', 'MISSED', 'OVER_1S', 'OVER_300MS', 'ALLOC_OVER', 'OVER_40MS']
 
@@ -408,6 +408,45 @@ def g_ext(a: dict, rth_minutes: set | None) -> dict:
     mins = _minutes(a.get('endTimes'))
     complete = _paint_ms(a, done, key) if done else None
     return _result(a, 'ext', key, complete, _settled(post, key, lambda f: pick(f)), flags, minutes=len(mins))
+
+
+def g_date(a: dict) -> dict:
+    """ACT-godate: `go` = Enter on a typed past date, `arrow` = the arrow down after the dates. WRONG_CHART: the header
+    names another symbol after a date press, or the view moved but neither covers the asked day nor sits at the symbol's
+    first bar; DATE_NOT_MOVED: the view at the end of the dwell is the view before Enter. A press the double buffer
+    FLIPPED must show its final view in its first changed frame (VISIBLE_CHANGE if the view moves again). `outcome`:
+    'flip', the refusal's reason, or 'none' (no decision logged: the ordinary path)."""
+    d = a.get('date') or {}
+    key = _key(a, ('keydown',))
+    log = d.get('log') or []
+    outcome = 'flip' if (d.get('flips') or 0) > 0 else (log[-1].get('why') if log else 'none')
+    detail = {'outcome': outcome, 'press': (log[-1].get('press') if log else None), 'layers': d.get('layers'), 'lsKey': d.get('key')}
+    if key is None:
+        return _result(a, 'godate', None, None, None, {'NO_MOVE'}, **detail)
+    base = _c(a.get('base')) or {}
+    post = [f for f in _post(a, key) if _c(f)]
+    flags = set()
+    if a.get('sub') == 'arrow':
+        pick = lambda f: _c(f).get('hs')  # noqa: E731
+        ch = [f for f in post if pick(f) != base.get('hs')]
+        if not ch or d.get('symAfter') == d.get('symBefore'):
+            flags.add('NO_MOVE')
+    else:
+        pick = lambda f: _c(f).get('vt')  # noqa: E731
+        ch = [f for f in post if pick(f) != base.get('vt')]
+        if d.get('symAfter') != d.get('symBefore'):
+            flags.add('WRONG_CHART')
+            detail['wrong'] = 'symbol'
+        if not d.get('moved'):
+            flags.add('DATE_NOT_MOVED')
+        elif not d.get('covers') and not d.get('atEarliest'):
+            flags.add('WRONG_CHART')
+            detail['wrong'] = 'date'
+        if ch and outcome == 'flip' and _after_change([f for f in post if f['n'] >= ch[0]['n']], lambda f: _view(_c(f)), tol=_same_view):
+            flags.add('VISIBLE_CHANGE')
+    done = ch[0] if ch else None
+    complete = _paint_ms(a, done, key) if done else None
+    return _result(a, 'godate', key, complete, _settled(post, key, pick), flags, **detail)
 
 
 def g_search(a: dict) -> dict:
@@ -948,6 +987,8 @@ def grade_pass(name: str, acts: list) -> list:
             r = [g_ext(a, rth)]
         elif k == 'search':
             r = [g_search(a)]
+        elif k == 'godate':
+            r = [g_date(a)]
         elif k == 'wlswitch':
             r = [g_wl(a)]
         elif k == 'layout':
@@ -1098,6 +1139,28 @@ def self_check() -> None:
     w_in0 = {'i': 1, 'kind': 'wheel', 'sub': 'in', 'base': fr(990), 'ev': [ev('wheel', 1000)], 'frames': [], 'paints': []}
     g = g_view(clean, 'pan')
     assert not g['flags'] and g['complete'] == 20.0, g
+    # GODATE: a flip that lands on the date; the same press left on the present; another symbol; a date the view missed;
+    # a flip whose view moves again; the arrow after
+    gd = lambda **kw: {'asked': '3/14/2024', 'symBefore': 'AAA', 'symAfter': 'AAA', 'moved': True, 'covers': True, 'atEarliest': False, 'flips': 1, 'switches': 0, 'log': [{'why': 'ok', 'press': 'date'}], 'layers': 4, 'key': '1', **kw}  # noqa: E731
+    go = lambda d, frames: {'i': 0, 'kind': 'godate', 'sub': 'go', 'base': fr(990), 'ev': [{'ty': 'keydown', 'ts': 1000, 'h': 1000, 'b': 0}], 'frames': frames, 'paints': [{'w': 'flip-chart', 't': 1012, 'c': 1020}], 'date': d}  # noqa: E731
+    at = [fr(1012, vt=(5, 6), lr=(-300, -200)), fr(1500, vt=(5, 6), lr=(-300, -200))]
+    g = g_date(go(gd(), at))
+    assert not [f for f in g['flags'] if f != 'OVER_40MS'] and g['complete'] == 20.0 and g['outcome'] == 'flip' and g['layers'] == 4, g
+    assert 'DATE_NOT_MOVED' in g_date(go(gd(moved=False, flips=0, log=[]), [fr(1012)]))['flags']
+    assert g_date(go(gd(moved=False, flips=0, log=[]), [fr(1012)]))['outcome'] == 'none'
+    w1 = g_date(go(gd(symAfter='BBB'), at))
+    assert 'WRONG_CHART' in w1['flags'] and w1['wrong'] == 'symbol', w1
+    w2 = g_date(go(gd(covers=False), at))
+    assert 'WRONG_CHART' in w2['flags'] and w2['wrong'] == 'date', w2
+    assert 'WRONG_CHART' not in g_date(go(gd(covers=False, atEarliest=True), at))['flags']
+    again = [fr(1012, vt=(5, 6), lr=(-300, -200)), fr(1500, vt=(7, 8), lr=(-500, -400))]
+    assert 'VISIBLE_CHANGE' in g_date(go(gd(), again))['flags']
+    assert 'VISIBLE_CHANGE' not in g_date(go(gd(flips=0, switches=1, log=[{'why': 'view-short', 'press': 'date'}]), again))['flags']
+    assert g_date(go(gd(flips=0, switches=1, log=[{'why': 'view-short', 'press': 'date'}]), again))['outcome'] == 'view-short'
+    ar = {'i': 1, 'kind': 'godate', 'sub': 'arrow', 'base': fr(990), 'ev': [{'ty': 'keydown', 'ts': 1000, 'h': 1000, 'b': 0}], 'frames': [fr(1012, hs='BBB')], 'paints': [], 'date': gd(symAfter='BBB')}
+    assert not [f for f in g_date(ar)['flags'] if f != 'OVER_40MS'], g_date(ar)
+    assert 'NO_MOVE' in g_date({**ar, 'frames': [fr(1012)], 'date': gd()})['flags']
+    assert [x['kind'] for x in grade_pass('ACT-godate-D', [go(gd(), at), ar])] == ['godate', 'godate']
     # the paint attribution: the read at n=1066 (previous read 1016) saw the new view; the paint that drew it started in
     # an earlier frame (t=1012), ran long and ended at 1060: it is that paint (complete 1066.6), not the next one
     long_f = {**w_in0, 'frames': [{**fr(1066, lr=(20, 100), t=1062), 'p': 1016}],

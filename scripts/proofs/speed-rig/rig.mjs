@@ -1205,7 +1205,15 @@ try {
   save()
 
   // --ls=key=value[,key=value]: localStorage set before the page under test loads (e.g. a kill switch)
-  const lsArg = arg('ls', '')
+  // --ls-a= / --ls-b= (2026-12-02): the same, for ONE side of an A/B run (lane.py passes --ab-side): a measurement key
+  // on the candidate only. On the OTHER side each of those keys is REMOVED (a profile may remember it); with no side
+  // (a run that is not an A/B) they are not applied at all, and the record says so.
+  const abSide = String(arg('ab-side', '')).toUpperCase()
+  const sidePairs = (n) => String(arg('ls-' + n, '')).split(',').filter(Boolean).map((kv) => kv.split('='))
+  const mine = abSide === 'A' ? sidePairs('a') : abSide === 'B' ? sidePairs('b') : []
+  const theirs = (abSide === 'A' ? sidePairs('b') : abSide === 'B' ? sidePairs('a') : []).filter(([k]) => !mine.some(([m]) => m === k)).map(([k]) => [k, ''])
+  if (arg('ls-a', '') || arg('ls-b', '')) out.localStorageSide = { side: abSide || null, set: Object.fromEntries(mine), removed: theirs.map(([k]) => k) }
+  const lsArg = [arg('ls', ''), ...[...mine, ...theirs].map(([k, v]) => `${k}=${v ?? ''}`)].filter(Boolean).join(',')
   if (lsArg) {
     const pairs = lsArg.split(',').map((kv) => kv.split('='))
     out.localStorage = Object.fromEntries(pairs)
