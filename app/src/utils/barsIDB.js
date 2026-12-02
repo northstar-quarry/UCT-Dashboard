@@ -15,9 +15,10 @@ import { isOnSixtyMinGrid, logicTfOf, etDateLabel } from '../components/chart/ba
 import { mergeDelta, mergeMonotonic, _closeMismatch } from './barsMerge'
 import {
   hashRows,
-  RECORD_LAYOUT_CHUNKED, CHUNK_ROWS, chunkable, dailyChunkable, chunkIdOf, chunkKey, chunkRangeLo, chunkRangeHi,
+  RECORD_LAYOUT_COLUMNAR, isChunkedLayout, CHUNK_ROWS, chunkable, dailyChunkable, chunkIdOf, chunkKey, chunkRangeLo, chunkRangeHi,
   rowsChunkable, chunkMeta, groupByChunk, manifestReadable, chunksNeeded,
 } from './barsIDBChunks'
+import { encodeColumns, decodeColumns, hashCols, timeKindOf } from './barsColumns'
 
 const DB_NAME    = 'uct_bars_v1'
 // Stay at v2. The v3 bump caused a deadlock: existing v2 connections held by
@@ -161,6 +162,24 @@ export function _chunkMatches(r, c) {
   if (b[0]?.t !== c.t0 || b[b.length - 1]?.t !== c.t1) return false
   return c.h == null || hashRows(b) === c.h
 }
+/**
+ * ⚡ (2026-12-02, layout 3) THE ROWS OF A CHUNK RECORD, or null when it is not the chunk its manifest lists. A record
+ * holding `bars` is a row chunk (`_chunkMatches`); any other is a columnar one (barsColumns.js): its content hash is
+ * taken from the columns (no row built for a chunk that will be refused), then the rows are materialised and held to
+ * the listed count and first and last time. One reader for both, so a manifest may list both (a layout 2 record that
+ * a write or the migration is turning into layout 3, one chunk at a time).
+ */
+export function _chunkRows(r, c) {
+  if (!r) return null
+  if (Array.isArray(r.bars)) return _chunkMatches(r, c) ? r.bars : null
+  if (r.n !== c.n) return null
+  if (c.h != null && hashCols(r) !== c.h) return null
+  const rows = decodeColumns(r)
+  if (!rows || rows.length !== c.n || rows[0].t !== c.t0 || rows[rows.length - 1].t !== c.t1) return null
+  return rows
+}
+/** The record a chunk is stored as: its columns when the plan encoded them (`p.cols`), its rows otherwise. */
+const _chunkRecord = (key, p) => (p.cols ? { key: chunkKey(key, p.id, p.g), ...p.cols } : { key: chunkKey(key, p.id, p.g), bars: p.rows })
 /** Read every chunk of manifest `m` in `store`'s transaction; `done(rows)`,
  *  rows ascending, or `done(null)` when a listed chunk is missing or holds another row count (never half a series). */
 function _readChunks(store, key, m, done) {
@@ -172,9 +191,9 @@ function _readChunks(store, key, m, done) {
     let req
     try { req = store.get(chunkKey(key, c.id, c.g)) } catch { failed = true; if (--left === 0) done(null); return }
     req.onsuccess = () => {
-      const r = req.result
-      if (!_chunkMatches(r, c)) failed = true
-      else got[i] = r.bars
+      const rows = _chunkRows(req.result, c)
+      if (!rows) failed = true
+      else got[i] = rows
       if (--left === 0) done(failed ? null : (got.length === 1 ? got[0] : [].concat(...got)))
     }
     req.onerror = () => { failed = true; if (--left === 0) done(null) }
@@ -188,9 +207,9 @@ function _readChunksById(store, key, m, ids, done) {
   for (const c of want) {
     const req = store.get(chunkKey(key, c.id, c.g))
     req.onsuccess = () => {
-      const r = req.result
-      if (!_chunkMatches(r, c)) failed = true
-      else out.set(c.id, r.bars)
+      const rows = _chunkRows(req.result, c)
+      if (!rows) failed = true
+      else out.set(c.id, rows)
       if (--left === 0) done(failed ? null : out)
     }
     req.onerror = () => { failed = true; if (--left === 0) done(null) }
@@ -389,7 +408,7 @@ export async function idbGet(sym, tf) {
       // transaction (one write whole, never half of one); a layout 1 record is read as before
       req.onsuccess = () => {
         const m = req.result
-        if (m && m.layout === RECORD_LAYOUT_CHUNKED && !Array.isArray(m.bars)) {
+        if (_isManifest(m)) {
           _readChunks(tx.objectStore(STORE), m.key, m, (bars) => onEntry(bars ? _withoutChunkFields(m, bars) : null))
           return
         }
@@ -598,7 +617,7 @@ function _putWhole(db, sym, tf, bars, { delta, startedAt, meta, history, chunkOv
       // (`chunkOver`) the merged series has outgrown one record: the chunked write stores it (nothing is written here)
       if (capped.length > chunkOver) { out = _GO_CHUNKED; return }
       const born = history ? { createdAt: (cur && Number.isFinite(e.createdAt)) ? e.createdAt : (cur ? (e.savedAt || Date.now()) : Date.now()) } : {}
-      if (e && e.layout === RECORD_LAYOUT_CHUNKED) _deleteChunks(store, key)
+      if (_isManifest(e)) _deleteChunks(store, key)
       store.put({ key, bars: capped, lastT: capped[capped.length - 1]?.t, savedAt: Date.now(), v: CACHE_LOGIC_VERSION, ...born, ...(meta ? { meta } : {}) })
       out = capped
     }
@@ -611,7 +630,8 @@ function _putWhole(db, sym, tf, bars, { delta, startedAt, meta, history, chunkOv
 /** How many times a chunked write reads again when another writer committed between its read and its commit. */
 export const CHUNKED_WRITE_ATTEMPTS = 3
 const _tailGappedFor = (tf) => (lastT) => classifyIntradayTail(lastT, logicTfOf(String(tf))) === 'gapped'
-const _isManifest = (x) => !!x && x.layout === RECORD_LAYOUT_CHUNKED && !Array.isArray(x.bars)
+// (a columnar CHUNK record also says layout 3: a manifest is the one that lists chunks)
+const _isManifest = (x) => !!x && isChunkedLayout(x.layout) && Array.isArray(x.chunks) && !Array.isArray(x.bars)
 
 /** Read the manifest (or a layout 1 record) and the chunks `need(m)` names, in ONE readonly transaction. */
 function _readForWrite(db, key, need) {
@@ -707,7 +727,7 @@ function _stageChunk(db, key, p) {
   return new Promise((resolve) => {
     let tx
     try { tx = db.transaction(STORE, 'readwrite') } catch { resolve(false); return }
-    tx.objectStore(STORE).put({ key: chunkKey(key, p.id, p.g), bars: p.rows })
+    tx.objectStore(STORE).put(_chunkRecord(key, p))
     tx.oncomplete = () => resolve(true)
     tx.onerror = () => resolve(false)
     tx.onabort = () => resolve(false)
@@ -812,8 +832,21 @@ export function _planChunkedWrite(e, loaded, bars, tf, { delta = false, startedA
   const same = (c) => old.has(c.id) && old.get(c.id).h === c.h && old.get(c.id).n === c.n
   // a chunk written now is put under this write's generation; one unchanged keeps the key it has (the cached meta objects
   // are shared: copied, never written into)
-  chunks = chunks.map((c) => (rowsOf.has(c.id) && (!m || !same(c)) ? { ...c, g: gen } : (old.has(c.id) ? { ...c, g: old.get(c.id).g } : c)))
-  const puts = chunks.filter((c) => c.g === gen).map((c) => ({ id: c.id, g: gen, rows: rowsOf.get(c.id) }))
+  // ⚡ (layout 3) a chunk written now is stored as columns where its rows can be rebuilt exactly (`cols: 1`), as rows
+  // where they cannot (`cols: 0`); a chunk kept as it is keeps what its manifest said of it (nothing: a layout 2 row
+  // chunk, which the migration rewrites)
+  const tk = timeKindOf(tf)
+  const puts = []
+  chunks = chunks.map((c) => {
+    if (rowsOf.has(c.id) && (!m || !same(c))) {
+      const rows = rowsOf.get(c.id)
+      const cols = encodeColumns(rows, tk)
+      puts.push({ id: c.id, g: gen, rows, cols })
+      return { ...c, g: gen, cols: cols ? 1 : 0 }
+    }
+    const o = old.get(c.id)
+    return o ? { ...c, g: o.g, ...(o.cols != null ? { cols: o.cols } : {}) } : c
+  })
   // every stored chunk key the new manifest does not list goes at the commit (a rewritten id's old generation, a dropped id)
   const listed = new Set(chunks.map((c) => chunkKey('', c.id, c.g)))
   const dels = (m ? m.chunks : []).filter((c) => !listed.has(chunkKey('', c.id, c.g))).map((c) => ({ id: c.id, g: c.g }))
@@ -823,7 +856,7 @@ export function _planChunkedWrite(e, loaded, bars, tf, { delta = false, startedA
   const prefixLoaded = keptPrefix.every((c) => loaded && loaded.has(c.id))
   const rows = prefixLoaded ? capRows([...[].concat(...keptPrefix.map((c) => got(c.id))), ...region]) : null
   const manifest = {
-    layout: RECORD_LAYOUT_CHUNKED, v: CACHE_LOGIC_VERSION, chunks, n,
+    layout: RECORD_LAYOUT_COLUMNAR, v: CACHE_LOGIC_VERSION, chunks, n,
     firstT: chunks[0].t0, lastT: chunks[chunks.length - 1].t1, ...(history ? { createdAt } : {}), ...(meta ? { meta } : {}),
   }
   // `replaceAll`: no manifest was merged into, so every chunk of the key not listed goes at the commit
@@ -856,7 +889,7 @@ function _commitChunked(db, key, eRead, step) {
           kr.onsuccess = () => { for (const k of kr.result || []) if (!listed.has(String(k))) store.delete(k) }
         }
       }
-      if (!step.staged) for (const p of step.puts) store.put({ key: chunkKey(key, p.id, p.g), bars: p.rows })
+      if (!step.staged) for (const p of step.puts) store.put(_chunkRecord(key, p))
       // (`keepSavedAt`, the layout migration: the same rows in another layout are no newer than they were)
       store.put({ key, ...step.manifest, savedAt: step.keepSavedAt ? e?.savedAt : Date.now(), wseq: (_isManifest(e) ? (e.wseq || 0) : 0) + 1 })
       out = true
@@ -936,9 +969,9 @@ export async function idbGetHistoryEntry(sym, tf) {
       const parts = []
       let whole = true
       for (const c of e.chunks) {
-        const r = await _getRecord(db, chunkKey(key, c.id, c.g))
-        if (!_chunkMatches(r, c)) { whole = false; break }
-        parts.push(r.bars)
+        const rows = _chunkRows(await _getRecord(db, chunkKey(key, c.id, c.g)), c)
+        if (!rows) { whole = false; break }
+        parts.push(rows)
         await _yieldToPage()
       }
       if (whole) return entryOf(_withoutChunkFields(e, [].concat(...parts)))
@@ -1144,7 +1177,7 @@ function _importBatch(db, batch, replaceIfNewer = false) {
           if (!left) { write(); return }
           tail.forEach((c, i) => {
             const r = store.get(chunkKey(key, c.id, c.g))
-            r.onsuccess = () => { parts[i] = r.result?.bars || []; if (--left === 0) decide() }
+            r.onsuccess = () => { parts[i] = _chunkRows(r.result, c) || []; if (--left === 0) decide() }
             r.onerror = () => { parts[i] = []; if (--left === 0) decide() }
           })
           return
@@ -1256,7 +1289,7 @@ function _deltaBatch(db, batch) {
             try { step = _planChunkedWrite(cur, loaded, bars, tf, { delta: true, ageless: true }) } catch { step = null }
             if (!step || !step.write) { skipped++; return }
             for (const d of step.dels) store.delete(chunkKey(key, d.id, d.g))
-            for (const p of step.puts) store.put({ key: chunkKey(key, p.id, p.g), bars: p.rows })
+            for (const p of step.puts) store.put(_chunkRecord(key, p))
             store.put({ key, ...step.manifest, savedAt: Date.now(), wseq: (cur.wseq || 0) + 1 })
             updated++
           })
@@ -1322,17 +1355,19 @@ export async function idbMigrateKey(key) {
   let db
   try { db = await _open() } catch { return 'error' }
   const e = await _getRecord(db, key)
-  if (!e || _isManifest(e) || !Array.isArray(e.bars) || e.bars.length <= CHUNK_ROWS) return 'skip'
+  if (_isManifest(e)) return _migrateRowChunks(db, key, e, tf, history)
+  if (!e || !Array.isArray(e.bars) || e.bars.length <= CHUNK_ROWS) return 'skip'
   if (!_entryReadable(e, tf, Date.now(), { history })) return 'skip'
   const rows = history ? _capHistoryForWrite(e.bars) : _capForWrite(tf, e.bars)
   if (!rowsChunkable(rows, tf)) return 'skip'
   const gen = _nextGen()
   const groups = groupByChunk(rows, tf)
-  const chunks = groups.map(([id, r]) => ({ ...chunkMeta(id, r, tf), g: gen }))
-  const puts = groups.map(([id, r]) => ({ id, g: gen, rows: r }))
+  const tk = timeKindOf(tf)
+  const puts = groups.map(([id, r]) => ({ id, g: gen, rows: r, cols: encodeColumns(r, tk) }))
+  const chunks = groups.map(([id, r], i) => ({ ...chunkMeta(id, r, tf), g: gen, cols: puts[i].cols ? 1 : 0 }))
   const { key: _k, bars: _b, ...carry } = e
   const manifest = {
-    ...carry, layout: RECORD_LAYOUT_CHUNKED, v: CACHE_LOGIC_VERSION, chunks, n: rows.length,
+    ...carry, layout: RECORD_LAYOUT_COLUMNAR, v: CACHE_LOGIC_VERSION, chunks, n: rows.length,
     firstT: rows[0].t, lastT: rows[rows.length - 1].t,
   }
   const step = { manifest, puts, dels: [], staged: false, keepSavedAt: true }
@@ -1342,6 +1377,47 @@ export async function idbMigrateKey(key) {
   step.staged = true
   const res = await _commitChunked(db, key, e, step)
   if (res === true) return 'migrated'
+  await _dropStaged(db, key, puts)
+  return res === 'conflict' ? 'conflict' : 'error'
+}
+
+/** Row chunks of one manifest rewritten per call (a deep `@hist` segment has about forty: several calls). */
+export const MIGRATE_CHUNKS_PER_CALL = 8
+/**
+ * ⚡ (2026-12-02, layout 3) A manifest's ROW chunks (written by layout 2 code: no `cols` mark) rewritten as columns, up
+ * to MIGRATE_CHUNKS_PER_CALL of them, oldest first. The same rules as the layout 1 migration: only a manifest the
+ * reader accepts; every rewritten chunk is read and verified as a reader reads it, staged under a new generation key
+ * nothing lists, and one transaction then puts the manifest (the stored one must still be the one read: its `wseq`);
+ * `savedAt`, `createdAt`, `meta`, the row count and both ends are carried, so nothing is renewed and no row changes.
+ * A reader meanwhile reads the old manifest and its row chunks, whole, or the new one. Returns 'migrated' (no row
+ * chunk left), 'partial' (some rewritten, more left), 'skip', 'conflict' or 'error'.
+ */
+async function _migrateRowChunks(db, key, e, tf, history) {
+  const todo = e.chunks.filter((c) => c.cols == null)
+  if (!todo.length) return 'skip'
+  if (!_manifestOk(e, _tailGappedFor(tf), history, _daily(tf, history))) return 'skip'
+  const now = todo.slice(0, MIGRATE_CHUNKS_PER_CALL)
+  const gen = _nextGen()
+  const tk = timeKindOf(tf)
+  const puts = []
+  for (const c of now) {
+    const rows = _chunkRows(await _getRecord(db, chunkKey(key, c.id, c.g)), c)
+    if (!rows) return 'skip'                          // not the listed chunk: the reader refuses this record too
+    puts.push({ id: c.id, g: gen, rows, cols: encodeColumns(rows, tk) })
+  }
+  const byId = new Map(puts.map((p) => [p.id, p]))
+  const chunks = e.chunks.map((c) => (byId.has(c.id) ? { ...c, g: gen, cols: byId.get(c.id).cols ? 1 : 0 } : c))
+  const { key: _k, wseq: _w, savedAt: _s, ...carry } = e
+  const step = {
+    manifest: { ...carry, layout: RECORD_LAYOUT_COLUMNAR, chunks },
+    puts, dels: now.map((c) => ({ id: c.id, g: c.g })), staged: false, keepSavedAt: true,
+  }
+  for (const put of puts) {
+    if (!(await _stageChunk(db, key, put))) { await _dropStaged(db, key, puts); return 'error' }
+  }
+  step.staged = true
+  const res = await _commitChunked(db, key, e, step)
+  if (res === true) return todo.length > now.length ? 'partial' : 'migrated'
   await _dropStaged(db, key, puts)
   return res === 'conflict' ? 'conflict' : 'error'
 }
@@ -1370,7 +1446,10 @@ export async function idbMigrateStep({ after = '', maxKeys = 8 } = {}) {
     if (_parseRecordKey(key)) {
       if (examined >= maxKeys) break
       examined++
-      if ((await idbMigrateKey(key)) === 'migrated') migrated++
+      const res = await idbMigrateKey(key)
+      // (a manifest with row chunks left: the next slice goes on with this same key)
+      if (res === 'partial') { migrated++; break }
+      if (res === 'migrated') migrated++
     }
     cursor = key
     walked++

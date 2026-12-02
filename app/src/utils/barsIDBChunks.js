@@ -36,6 +36,12 @@ import { logicTfOf, isOnSixtyMinGrid } from '../components/chart/barTime'
 import { dayNumberOf } from './barsColumns'
 
 export const RECORD_LAYOUT_CHUNKED = 2
+/** ⚡ (2026-12-02) layout 3: the same manifest and chunk keys, a chunk record holding COLUMNS (barsColumns.js) where its
+ *  rows can be rebuilt exactly, rows where they cannot. A manifest that lists even one columnar chunk says 3, so code
+ *  that knows only layout 2 reads it as absent (and replaces it whole) and never meets a chunk it cannot read. */
+export const RECORD_LAYOUT_COLUMNAR = 3
+/** Is `layout` one of the chunked layouts (a manifest plus chunk records)? */
+export const isChunkedLayout = (layout) => layout === RECORD_LAYOUT_CHUNKED || layout === RECORD_LAYOUT_COLUMNAR
 /** Bar slots per chunk window: a chunk holds at most this many rows (one per slot). */
 export const CHUNK_ROWS = 512
 /** The interior gap that makes a series a splice (barsIDB SPLICE_GAP_S, the server's BARS_SPLICE_GAP_DAYS). */
@@ -194,7 +200,7 @@ export function groupByChunk(rows, tf) {
  *  `createdAt`, and the tail's currentness is not its question. */
 /** `daily`: a D / W / M manifest: the reader's daily rule instead (its age since `savedAt`, `dailyMaxAgeMs`). */
 export function manifestReadable(m, { version, tailGapped, history = false, nowMs = Date.now(), maxAgeMs = Infinity, daily = false, dailyMaxAgeMs = Infinity }) {
-  if (!m || m.layout !== RECORD_LAYOUT_CHUNKED || !Array.isArray(m.chunks) || !m.chunks.length || !(m.n > 0)) return false
+  if (!m || !isChunkedLayout(m.layout) || !Array.isArray(m.chunks) || !m.chunks.length || !(m.n > 0)) return false
   if (m.v !== version) return false
   if (daily) return !history && (nowMs - (m.savedAt || 0)) <= dailyMaxAgeMs
   if (history) {

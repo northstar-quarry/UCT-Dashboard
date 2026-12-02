@@ -20,7 +20,7 @@
 //   DC11 CONTROL: an intraday manifest is still skipped by the pack delta
 // All prices are synthetic.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { installFakeIndexedDB } from '../data/barStore/testing/fakeIndexedDB'
+import { installFakeIndexedDB, chunkRowsOf, chunkWithRows } from '../data/barStore/testing/fakeIndexedDB'
 import { mergeMonotonic, mergeDelta } from './barsMerge'
 import { CHUNK_ROWS, chunkIdOf, groupByChunk, rowsChunkable, dailyChunkable } from './barsIDBChunks'
 
@@ -64,7 +64,7 @@ describe('a long D / W / M record is stored chunked', () => {
     const s = days('2012-01-03', 3400)             // (longer than the intraday tail's cap: a D series has none)
     await IDB.idbPutMonotonic('AAA', 'D', s, { returnRows: false })
     const m = stored('AAA_D')
-    expect(m.layout, 'the D record is stored chunked').toBe(2)
+    expect(m.layout, 'the D record is stored chunked').toBe(3)
     expect(Array.isArray(m.bars)).toBe(false)
     expect(m.n, 'every row is kept').toBe(3400)
     expect(m.chunks.every((c) => c.n <= CHUNK_ROWS)).toBe(true)
@@ -117,7 +117,7 @@ describe('a long D / W / M record is stored chunked', () => {
         if (next && next.length) ref = next
         const got = await IDB.idbGet(sym, 'D')
         expect(got ? got.bars : null, `run ${run} op ${op}`).toEqual(ref)
-        if (got) { checked++; if (stored(`${sym}_D`).layout === 2) sawChunked++; else sawWhole++ }
+        if (got) { checked++; if (stored(`${sym}_D`).layout === 3) sawChunked++; else sawWhole++ }
       }
     }
     expect(checked).toBeGreaterThan(120)
@@ -138,7 +138,7 @@ describe('a long D / W / M record is stored chunked', () => {
     // one more day: CHUNK_ROWS + 1 rows
     const d = row(nextDay(s[s.length - 1].t))
     await IDB.idbPutMonotonic('AAA', 'D', [d], { delta: true, returnRows: false })
-    expect(stored('AAA_D').layout, 'outgrown: chunked').toBe(2)
+    expect(stored('AAA_D').layout, 'outgrown: chunked').toBe(3)
     const got = await IDB.idbGet('AAA', 'D')
     expect(got.bars.length).toBe(CHUNK_ROWS + 1)
     expect(got.bars[CHUNK_ROWS - 1].c).toBe(7)
@@ -155,7 +155,7 @@ describe('a long D / W / M record is stored chunked', () => {
       expect(rowsChunkable(rows, tf)).toBe(true)
       for (const [, g] of groupByChunk(rows, tf)) expect(g.length).toBeLessThanOrEqual(CHUNK_ROWS)
       await IDB.idbPutMonotonic('AAA', tf, rows, { returnRows: false })
-      expect(stored(`AAA_${tf}`).layout).toBe(2)
+      expect(stored(`AAA_${tf}`).layout).toBe(3)
       expect((await IDB.idbGet('AAA', tf)).bars).toEqual(rows)
     }
     // the densest series a window can meet: a row EVERY day of the calendar still fits
@@ -192,7 +192,7 @@ describe('the pack delta and a chunked D record', () => {
     const s = days('2015-01-02', 2600)
     await IDB.idbPutMonotonic('AAA', 'D', s, { returnRows: false })
     await IDB.idbPutMonotonic('CTL', 'D', s, { returnRows: false })
-    expect(stored('AAA_D').layout).toBe(2)
+    expect(stored('AAA_D').layout).toBe(3)
     let last = s[s.length - 1].t
     let want = s
     for (let day = 1; day <= 5; day++) {
@@ -204,7 +204,7 @@ describe('the pack delta and a chunked D record', () => {
       const res = await IDB.idbApplyDelta([{ sym: 'AAA', tf: 'D', bars: [d] }])
       expect(res, `day ${day}`).toEqual({ updated: 1, skipped: 0, aborted: false })
       expect(fake._rowsRead() - readBefore, 'only the last chunk was read').toBeLessThanOrEqual(CHUNK_ROWS)
-      expect(stored('AAA_D').layout).toBe(2)
+      expect(stored('AAA_D').layout).toBe(3)
       expect(stored('AAA_D').savedAt, 're-stamped').toBe(nowMs)
     }
     // five days on: the record the delta kept is served, whole and current
@@ -270,7 +270,7 @@ describe('the pack delta and a chunked D record', () => {
       const d = row(nextDay(theirs[theirs.length - 1].t))
       await IDB.idbPutMonotonic('AAA', 'D', [...theirs, d], { returnRows: false })
       const m = stored('AAA_D')
-      expect(m.layout).toBe(2)
+      expect(m.layout).toBe(3)
       expect((await IDB.idbGet('AAA', 'D')).bars).toEqual([...theirs, d])
       const listed = m.chunks.map((c) => `AAA_D#${String(c.id).padStart(9, '0')}.${c.g}`).sort()
       expect(chunkKeysOf('AAA_D'), `no orphan chunk (older tab removed its chunks: ${removesChunks})`).toEqual(listed)
@@ -284,7 +284,7 @@ describe('the pack delta and a chunked D record', () => {
     const lastKey = keys[keys.length - 1]
     const kept = fake._rows().get(lastKey)
     // altered: one value of one row
-    fake._rows().set(lastKey, { ...kept, bars: kept.bars.map((b, i) => (i === 0 ? { ...b, c: b.c + 1 } : b)) })
+    fake._rows().set(lastKey, chunkWithRows(kept, chunkRowsOf(kept).map((b, i) => (i === 0 ? { ...b, c: b.c + 1 } : b))))
     expect(await IDB.idbGet('AAA', 'D'), 'an altered chunk').toBeNull()
     const d = row(nextDay(s[s.length - 1].t))
     const before = JSON.stringify(stored('AAA_D'))
@@ -304,7 +304,7 @@ describe('the pack delta and a chunked D record', () => {
     const t0 = 1_780_000_000 - (1_780_000_000 % 300)
     const s = Array.from({ length: 1200 }, (_, i) => ({ t: t0 + i * 300, o: 1, h: 2, l: 0.5, c: 1, v: 1 }))
     await IDB.idbPutMonotonic('AAA', '5', s, { returnRows: false })
-    expect(stored('AAA_5').layout).toBe(2)
+    expect(stored('AAA_5').layout).toBe(3)
     const before = JSON.stringify(stored('AAA_5'))
     const res = await IDB.idbApplyDelta([{ sym: 'AAA', tf: '5', bars: [{ t: t0 + 1200 * 300, o: 1, h: 2, l: 0.5, c: 1, v: 1 }] }])
     expect(res).toEqual({ updated: 0, skipped: 1, aborted: false })

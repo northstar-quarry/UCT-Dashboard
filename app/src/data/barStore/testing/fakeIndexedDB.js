@@ -3,6 +3,7 @@
 // get / put / delete / getAllKeys, tx.oncomplete). Requests settle on microtasks (never on
 // timers, so suites with fake timers still progress), values are structured-cloned on put
 // and get like the real thing. Never imported by product code.
+import { decodeColumns, encodeColumns } from '../../../utils/barsColumns'
 
 // A key range (IDBKeyRange.bound): the fake's own, installed as `globalThis.IDBKeyRange` when the engine has none.
 export const FakeKeyRange = {
@@ -81,7 +82,8 @@ export function createFakeIndexedDB() {
             gets++
             if (!st.rows.has(k)) return undefined
             const v = clone(st.rows.get(k))
-            const n = Array.isArray(v?.bars) ? v.bars.length : 0
+            // (a columnar chunk record's rows are materialised by its reader: they count as rows read)
+            const n = Array.isArray(v?.bars) ? v.bars.length : (v && ArrayBuffer.isView(v.t) && Number.isInteger(v.n) ? v.n : 0)
             rowsRead += n
             readLog.push({ key: k, rows: n })
             return v
@@ -128,8 +130,8 @@ export function createFakeIndexedDB() {
       const out = new Map()
       for (const [k, v] of rows) {
         if (/#\d+(\.[0-9a-z]+)?$/.test(String(k))) continue
-        if (v && v.layout === 2 && Array.isArray(v.chunks) && !Array.isArray(v.bars)) {
-          const bars = [].concat(...v.chunks.map((c) => rows.get(`${k}#${String(c.id).padStart(9, '0')}${c.g ? `.${c.g}` : ''}`)?.bars || []))
+        if (v && (v.layout === 2 || v.layout === 3) && Array.isArray(v.chunks) && !Array.isArray(v.bars)) {
+          const bars = [].concat(...v.chunks.map((c) => chunkRowsOf(rows.get(`${k}#${String(c.id).padStart(9, '0')}${c.g ? `.${c.g}` : ''}`)) || []))
           out.set(k, { ...v, bars })
         } else out.set(k, v)
       }
@@ -148,6 +150,19 @@ export function createFakeIndexedDB() {
     _readLog() { return readLog },
   }
   return api
+}
+
+/** A stored chunk record's rows, whichever way it holds them (rows, or columns: barsColumns.js); null for neither. */
+export function chunkRowsOf(rec) {
+  if (!rec) return null
+  return Array.isArray(rec.bars) ? rec.bars : decodeColumns(rec)
+}
+/** `rec` holding `rows` instead, stored the way `rec` is stored (a test altering a chunk in place). */
+export function chunkWithRows(rec, rows) {
+  if (Array.isArray(rec.bars)) return { ...rec, bars: rows }
+  const cols = encodeColumns(rows, rec.tk)
+  if (!cols) throw new Error('chunkWithRows: these rows cannot be stored as columns')
+  return { key: rec.key, ...cols }
 }
 
 /** Install as `globalThis.indexedDB` (returns the fake). */
