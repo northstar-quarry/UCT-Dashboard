@@ -280,24 +280,23 @@ _FOREX = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(_CURRENCIES) + r")\s?/?\s?("
                     + r")(?![A-Za-z0-9])", re.I)
 #: A futures contract's own price: a root with a continuation mark or the word futures ("ES futures", "/NQ", "ES1!",
 #: "CL=F"), or a market named with futures ("S&P futures", "crude oil futures").
-_FUTURES_ROOTS = r"(?:ES|NQ|YM|RTY|MES|MNQ|MYM|M2K|CL|GC|SI|NG|HG|ZB|ZN|ZF|ZT|ZC|ZS|ZW|6E|6J|6B|6A|6C|BTC|ETH)"
+_FUTURES_ROOTS = r"(?:ES|NQ|YM|RTY|MES|MNQ|MYM|M2K|CL|GC|SI|NG|HG|ZB|ZN|ZF|ZT|ZC|ZS|ZW|6E|6J|6B|6A|6C|BTC|ETH|VX)"
 _FUTURES = re.compile(
     r"(?<![A-Za-z0-9])/" + _FUTURES_ROOTS + r"\b|\b" + _FUTURES_ROOTS + r"(?:1!|=F)|\b" + _FUTURES_ROOTS
     + r"\s+(?:futures?|contracts?)\b|\b(?:e-?mini|micro)\s+(?:s&p|nasdaq|dow|russell)\b"
     r"|\b(?:s&p(?:\s*500)?|nasdaq(?:\s*100)?|dow|russell(?:\s*2000)?|crude(?:\s+oil)?|oil|gold|silver|copper|natural\s+gas|"
-    r"treasury|bond|grain|corn|wheat|soybean|currency|index|bitcoin)\s+futures\b", re.I)
+    r"treasury|bond|grain|corn|wheat|soybean|currency|index|bitcoin|vix|volatility)\s+futures\b"
+    # ⭐⭐ (2026-12-02) VIX FUTURES stay unheld while VIX spot is a read (CBOE:VIX): "VX1", "VX2" are the continuous months
+    r"|\bVX[1-9]\b", re.I)
 #: The CFTC positioning UCT does hold for futures (`mi_positioning`): a request about IT is served, never refused.
 _POSITIONING = re.compile(r"\b(?:cot|commitments?\s+of\s+traders|positioning|commercials?|large\s+spec\w*|"
                           r"small\s+spec\w*|net\s+long|net\s+short)\b", re.I)
 
 
 #: ⭐⭐ (2026-12-01 re-sweep, S150) THE INDEX SYMBOLS A FORMULA CANNOT READ BY NAME: the bare spellings the cross context
-#: holds as ambiguous (`crossContext.json::ambiguousBare`, "VIX", "SPX", ...), less any the vocabulary serves as a read
-#: (`CBOE:VVIX` is VVIX). The first choice offered for "VIX overlay" was "the VIX index itself", which no formula here
-#: reads (its spot bars are served to the chart, not to a formula: `market_indicators.registry` keeps CBOE:VIX dormant).
-#: Spellings of a held read are taken out first ("VIX of VIX" is VVIX).
-_HELD_VIX_WORDS = re.compile(r"\bvix\s+of\s+vix\b|\bvix\s*(?:9d|1d|3m|6m)\b|\bvix\s+(?:cot|futures?\s+positioning)\b",
-                             re.I)
+#: holds as ambiguous (`crossContext.json::ambiguousBare`, "SPX", "GOLD", ...), less any the vocabulary serves as a read
+#: (`CBOE:VVIX` is VVIX). ⭐⭐ (2026-12-02, owner ruling) VIX spot is a read now (`CBOE:VIX`, the VIX chart's own bars:
+#: `formula_data_reads_uct.VIX_SPOT_READ`), so "the VIX index itself" is a choice a formula reads and is kept.
 
 
 def _unreadable_index_symbols() -> Tuple[str, ...]:
@@ -317,7 +316,7 @@ def unreadable_indexes(choice: Any) -> List[Dict[str, str]]:
     """``[{what, kind}]``: each index a question's CHOICE offers to read that no formula here reads by name (S150: "the
     VIX index itself"). For choices only: a request naming one is the assistant's to answer (it may build the held
     neighbour, VVIX, or say why not)."""
-    s = _HELD_VIX_WORDS.sub(" ", str(choice or ""))
+    s = str(choice or "")
     if _POSITIONING.search(s):
         return []
     return [{"what": sym, "kind": "an index no formula here reads"} for sym in _unreadable_index_symbols()

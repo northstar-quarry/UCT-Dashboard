@@ -11980,6 +11980,550 @@
      "why": "first entry"
     }
    ]
+  },
+  {
+   "id": "stochastic_momentum_index",
+   "name": "Stochastic Momentum Index",
+   "aliases": [
+    "stochastic momentum index",
+    "blau stochastic momentum index",
+    "stochastic momentum indicator",
+    "smi indicator",
+    "smi oscillator"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "k_length",
+     "label": "%K length",
+     "default": 10,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "d_length",
+     "label": "%D length",
+     "default": 3,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "signal_length",
+     "label": "EMA length",
+     "default": 3,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "smi",
+     "label": "SMI",
+     "type": "value",
+     "formula": "100 * ema(ema(close - (highest(high, {k_length}) + lowest(low, {k_length})) / 2, {d_length}), {d_length}) / (0.5 * ema(ema(highest(high, {k_length}) - lowest(low, {k_length}), {d_length}), {d_length}))",
+     "says": "the close against the midpoint of its range, double-smoothed, over half the double-smoothed range",
+     "tree": {
+      "type": "op",
+      "name": "/",
+      "args": [
+       {
+        "type": "op",
+        "name": "*",
+        "args": [
+         {
+          "type": "num",
+          "value": 100
+         },
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "call",
+                    "name": "highest",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "num",
+                      "value": 10
+                     }
+                    ]
+                   },
+                   {
+                    "type": "call",
+                    "name": "lowest",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "low"
+                     },
+                     {
+                      "type": "num",
+                      "value": 10
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 2
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 3
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 3
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "*",
+        "args": [
+         {
+          "type": "num",
+          "value": 0.5
+         },
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "call",
+                "name": "highest",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 },
+                 {
+                  "type": "num",
+                  "value": 10
+                 }
+                ]
+               },
+               {
+                "type": "call",
+                "name": "lowest",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "low"
+                 },
+                 {
+                  "type": "num",
+                  "value": 10
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 3
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 3
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {
+      "k_length": [
+       [
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        0,
+        1,
+        1
+       ]
+      ],
+      "d_length": [
+       [
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0,
+        1
+       ],
+       [
+        1,
+        1,
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "signal",
+     "label": "SMI signal",
+     "type": "value",
+     "formula": "ema(100 * ema(ema(close - (highest(high, {k_length}) + lowest(low, {k_length})) / 2, {d_length}), {d_length}) / (0.5 * ema(ema(highest(high, {k_length}) - lowest(low, {k_length}), {d_length}), {d_length})), {signal_length})",
+     "says": "one EMA of the SMI, the line it is read against",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "num",
+            "value": 100
+           },
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "op",
+                "name": "-",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "op",
+                  "name": "/",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "highest",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       },
+                       {
+                        "type": "num",
+                        "value": 10
+                       }
+                      ]
+                     },
+                     {
+                      "type": "call",
+                      "name": "lowest",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       },
+                       {
+                        "type": "num",
+                        "value": 10
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "num",
+                    "value": 2
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 3
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 3
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "num",
+            "value": 0.5
+           },
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "op",
+                "name": "-",
+                "args": [
+                 {
+                  "type": "call",
+                  "name": "highest",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "num",
+                    "value": 10
+                   }
+                  ]
+                 },
+                 {
+                  "type": "call",
+                  "name": "lowest",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   },
+                   {
+                    "type": "num",
+                    "value": 10
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 3
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 3
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 3
+       }
+      ]
+     },
+     "sites": {
+      "k_length": [
+       [
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1
+       ]
+      ],
+      "d_length": [
+       [
+        0,
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        1,
+        1,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        1,
+        1
+       ]
+      ],
+      "signal_length": [
+       [
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::stochastic_momentum_index",
+    "published": {
+     "by": "TradingView's help center, for William Blau's SMI",
+     "url": "https://www.tradingview.com/support/solutions/43000707882-stochastic-momentum-index-smi/",
+     "sources": [
+      {
+       "title": "TradingView help center: Stochastic Momentum Index (SMI)",
+       "url": "https://www.tradingview.com/support/solutions/43000707882-stochastic-momentum-index-smi/",
+       "kind": "vendor documentation"
+      },
+      {
+       "title": "MotiveWave study documentation: Stochastic Momentum Index",
+       "url": "https://docs.motivewave.com/studies/s-t#stochastic-momentum-index-smi",
+       "kind": "reference"
+      }
+     ],
+     "read": "2026-12-01",
+     "says": "TradingView's page gives the calculation as Pine: highestHigh and lowestLow over the %K length (10 by default); relativeRange = close - (highestHigh + lowestLow) / 2; highestLowestRange = highestHigh - lowestLow; emaEma(source, length) = ema(ema(source, length), length); smi = 200 x emaEma(relativeRange, %D length) / emaEma(highestLowestRange, %D length), %D length 3 by default. It draws the SMI and \"the EMA calculated based on it\", whose length is the EMA Length input. MotiveWave's page: the signal line is an EMA of the SMI.",
+     "note": "200 x a / b is written here as 100 x a / (0.5 x b), the same number. The signal line is ONE EMA of the SMI (capability sweep T015 built ema(ema(smi, 3), 3), which no source reads). TradingView's page does not state the EMA Length's default; 3 is the input's usual default and a setting here. Blau's original article was not read."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:636d8be81786992cb4b8dee8242261e8219c1f4fb1da74e6fc943fba9328ba19",
+     "since": "2026-12-02",
+     "why": "first entry (capability sweep T015: the signal was double-smoothed)"
+    }
+   ]
   }
  ],
  "held": [
@@ -12034,7 +12578,8 @@
    "built_in": {
     "indicator": "rsRating",
     "name": "UCT RS Rating",
-    "what": "the stock's RS Rating, 1 to 99, session by session on daily charts"
+    "what": "the stock's RS Rating, 1 to 99, session by session on daily charts",
+    "formula_read": "EV-FRR-D0"
    },
    "since": "2026-11-18"
   },

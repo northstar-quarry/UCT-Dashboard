@@ -332,6 +332,20 @@ def checked_as(e: Any) -> Optional[Dict[str, Any]]:
     return target if target is not None and passes(target) else None
 
 
+def formula_read(e: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-02, capability sweep T052 / T078) the formula DATA READ that holds this built-in's own value
+    (``built_in.formula_read``: "UCT RS Rating" is ``EV-FRR-D0``, the rating as UCT's nightly job recorded it), or None.
+    A built-in with one is still offered by name when the member only wants it added; a request that USES its value (a
+    cross, an alert, a threshold, a comparison) is built in the formula lane over that read. Only a read the formula
+    vocabulary serves counts (`definition_conversation.formula_data_reads`): one it stops serving falls back closed."""
+    b = built_in(e)
+    ticker = b.get("formula_read") if b is not None else None
+    if not isinstance(ticker, str) or not ticker:
+        return None
+    from api.services.definition_conversation import formula_data_reads   # noqa: PLC0415 -- the vocabulary is the authority
+    return ticker if ticker in formula_data_reads() else None
+
+
 def needs_script(e: Any) -> Optional[str]:
     """Why a held name can only be a script (its published form is more than a formula holds), or None."""
     because = e.get("needs_script") if isinstance(e, Mapping) else None

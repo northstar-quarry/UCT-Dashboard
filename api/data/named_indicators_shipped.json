@@ -111,6 +111,9 @@
   "squeeze_momentum": {
    "1": "sha256:bcbe0ed27cb47a7a75aac0ce6b172e1e158dc8bdc1a6619db3780edde9e7f911"
   },
+  "stochastic_momentum_index": {
+   "1": "sha256:636d8be81786992cb4b8dee8242261e8219c1f4fb1da74e6fc943fba9328ba19"
+  },
   "stochastic_oscillator": {
    "1": "sha256:12ff335c48dd5a248a5f3639f13c0af19a61f353513abe200f7f7c796f814ac3"
   },

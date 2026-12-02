@@ -120,15 +120,6 @@
    "expectRed": "S150"
   },
   {
-   "id": "RG14",
-   "mutant": "a held VIX read (VIX of VIX) is taken for the unreadable VIX index (S150)",
-   "file": "api/services/data_catalogue.py",
-   "from": "    s = _HELD_VIX_WORDS.sub(\" \", str(choice or \"\"))",
-   "to": "    s = str(choice or \"\")",
-   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
-   "expectRed": "S150"
-  },
-  {
    "id": "RG15",
    "mutant": "a current-only read no longer says it shades no past bar (S184)",
    "file": "api/services/definition_conversation.py",

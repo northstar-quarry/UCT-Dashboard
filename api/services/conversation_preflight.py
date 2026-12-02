@@ -372,6 +372,36 @@ def _wanted_timeframe(message: str) -> Optional[str]:
     return None
 
 
+#: ⭐⭐ (2026-12-02, owner ruling) the read prefix of Cboe's own indices in the formula data vocabulary
+SERVED_INDEX_PREFIX = "CBOE:"
+
+
+def served_index_read(symbol: Any) -> Optional[str]:
+    """The formula data read a bare index spelling names, or None: `VIX` is `CBOE:VIX` (spot, the VIX chart's own bars,
+    `index_bars.index_alias`), `VVIX` is `CBOE:VVIX`. Such a spelling is a READ the request names, never an ambiguous
+    ticker; one the vocabulary does not serve ("SPX", "GOLD") stays ambiguous. The browser holds the same rule
+    (`preflight.js::SERVED_INDEX_READS`)."""
+    if not isinstance(symbol, str) or not symbol.strip():
+        return None
+    from api.services.definition_conversation import formula_data_reads   # noqa: PLC0415 -- the vocabulary is the authority
+    read = SERVED_INDEX_PREFIX + symbol.strip().upper()
+    return read if read in formula_data_reads() else None
+
+
+def served_index_reads_in(message: Any) -> List[str]:
+    """Every Cboe index read the request names by its bare letters, in any capitals ("the vix", "^VIX"), once each, in
+    the order written. "VIX9D" is its own read's letters, never VIX's."""
+    if not isinstance(message, str):
+        return []
+    from api.services.definition_conversation import formula_data_reads   # noqa: PLC0415
+    found: List[str] = []
+    for m in re.finditer(r"(?<![A-Za-z0-9:])\^?([A-Za-z][A-Za-z0-9]{1,6})(?![A-Za-z0-9])", message):
+        read = SERVED_INDEX_PREFIX + m.group(1).upper()
+        if read in formula_data_reads() and read not in found:
+            found.append(read)
+    return found
+
+
 def check(message: Any, chart: Any = None) -> Optional[Dict[str, Any]]:
     """None = not intercepted (send it to the model). Otherwise the member-safe
     refusal: ``{gate, reason, detail}`` -- never AST names, ids or codes in ``reason``."""
@@ -392,7 +422,7 @@ def check(message: Any, chart: Any = None) -> Optional[Dict[str, Any]]:
     # ⭐ PHASE 5: another symbol is AUTHORABLE (``sym``) and goes to the model --
     # unless its spelling also names an index / commodity, which nothing can settle.
     other = _other_symbol(message, chart_sym)
-    if other and other in set(cross_context()["ambiguousBare"]):
+    if other and other in set(cross_context()["ambiguousBare"]) and served_index_read(other) is None:
         return {"gate": GATE_SYMBOL_AMBIGUOUS, "detail": other,
                 "reason": copy[GATE_SYMBOL_AMBIGUOUS].format(symbol=other)}
 
