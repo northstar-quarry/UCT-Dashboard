@@ -467,9 +467,22 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
       if (tc.sym !== sym || !tc.ctl) { try { tc.ctl?.abort() } catch { /* gone */ } tc.sym = sym; tc.ctl = typeof AbortController === 'function' ? new AbortController() : null }
       return tc.ctl
     }
-    const timer = setTimeout(() => {
+    // (review of #3709) a HIDDEN board's chart asks nothing: nothing aborts the symbol's signal at a hide (the layer is
+    // kept), so its histories would go out at the shown charts' rank. Its dwell runs once the board is shown.
+    let offShown = null
+    let timer = null
+    const dwell = () => {
+      timer = null
+      if (boardHiddenNow(layerBoard)) {
+        if (!offShown) offShown = layerBoard.subscribe(() => {
+          if (!alive || boardHiddenNow(layerBoard)) return
+          offShown?.(); offShown = null
+          if (timer == null) timer = setTimeout(dwell, TF_DWELL_MS)
+        })
+        return
+      }
       cancelPaintWait = whenFirstChartPainted(() => {
-        if (!alive) return
+        if (!alive || boardHiddenNow(layerBoard)) return
         const codes = tfBarKey.split(',')
         const first = habitualTfs(tf, { k: 2, available: codes })
         const order = [...first, ...codes.filter((c) => c !== tf && !first.includes(c))]
@@ -500,12 +513,14 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
         }
         idleH = typeof requestIdleCallback === 'function' ? { i: requestIdleCallback(go, { timeout: 3000 }) } : { t: setTimeout(go, 500) }
       })
-    }, TF_DWELL_MS)
+    }
+    timer = setTimeout(dwell, TF_DWELL_MS)
     return () => {
       alive = false; clearTimeout(timer); cancelPaintWait?.(); try { ctl?.abort() } catch { /* gone */ }
+      try { offShown?.() } catch { /* gone */ } offShown = null
       if (idleH) { try { if (idleH.i != null) cancelIdleCallback(idleH.i); else clearTimeout(idleH.t) } catch { /* gone */ } idleH = null }
     }
-  }, [sym, tf, tfBarKey, replayCutoff, dated])
+  }, [sym, tf, tfBarKey, replayCutoff, dated, layerBoard])
   // Identity-stable write sink for the active surface. MUST be useCallback, not
   // an inline arrow at the ChartPane call site: it flows through
   // useChartSurfaceSettings' `write` into StockChart as onSettingsPersist, which

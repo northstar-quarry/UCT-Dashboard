@@ -865,27 +865,41 @@ export function createNetwork({
    * `grid`), more than DEEP_PRIME_MAX, so (1) the shown symbol's own prime, asked first, was the one pushed out, and
    * (2) the next warm of the same rows found the first ones gone, asked them again, and each of those pushed out the
    * next: every row asked again on every press.
-   *   * The WORST rank leaves first (a list's `background` / `grid` before a shown chart's `urgent` / `visible`), the
-   *     oldest within a rank. The request itself is never aborted (a caller may still hold its promise).
-   *   * A prime that leaves is remembered once it ANSWERS (`deepFetched`, bounded): the browser's HTTP cache has it, which
-   *     is all a list's warm can still give a row whose prime the map cannot keep. A failed one is not remembered.
+   *   * A prime past its TTL leaves before any other (review of #3708: `_primed` drops one only when it is ASKED, so the
+   *     answered `urgent` primes of symbols the member had left stayed, 16 of them after 6 - 8 symbols, and every later
+   *     list prime was the one to leave: the list's hand-off was off for the page's life).
+   *   * Then the WORST rank (a list's `background` / `grid` before a shown chart's `urgent` / `visible`). A prime every
+   *     caller has left counts as `background`, whatever it was asked at (`attach`).
+   *   * Within that rank an ANSWERED one first, the oldest (its answer is in the HTTP cache); else the NEWEST: a list
+   *     asks its nearest rows first, so the last asked is the farthest row.
+   *   The request itself is never aborted (a caller may still hold its promise).
+   *   * A prime that leaves is remembered once it ANSWERS whole (`deepFetched`, bounded): the browser's HTTP cache has it,
+   *     which is all a list's warm can still give a row whose prime the map cannot keep. A failed one, or a partial
+   *     answer (served no-store: the cache does not have it), is not remembered.
    */
   function _evictPrimes() {
     while (deepPrimes.size > DEEP_PRIME_MAX) {
       let victim = null
       let worst = -1
+      let answered = false
+      const t = now()
       for (const [u, e] of deepPrimes) {
+        if (t - e.at >= DEEP_PRIME_TTL_MS) { victim = u; break }
         const rk = _RANK[e.rank] ?? 3
-        if (rk > worst) { worst = rk; victim = u }
+        if (rk > worst) { worst = rk; victim = u; answered = !!e.done }
+        else if (rk === worst && !answered) { victim = u; answered = !!e.done }
       }
       const e = deepPrimes.get(victim)
       deepPrimes.delete(victim)
-      e?.p?.then?.(() => {
-        deepFetched.delete(victim)
-        deepFetched.set(victim, now())
-        while (deepFetched.size > DEEP_FETCHED_MAX) deepFetched.delete(deepFetched.keys().next().value)
-      }, () => {})
+      e?.p?.then?.((json) => { if (_cacheable(json)) _noteFetched(victim) }, () => {})
     }
+  }
+  /** Is this history answer in the browser's HTTP cache (sealed and whole; a partial one is served no-store)? */
+  function _cacheable(json) { return !!json?.sealed && json.partial !== true }
+  function _noteFetched(url) {
+    deepFetched.delete(url)
+    deepFetched.set(url, now())
+    while (deepFetched.size > DEEP_FETCHED_MAX) deepFetched.delete(deepFetched.keys().next().value)
   }
   /** Did a prime of `url` that left the map answer inside the TTL? (a list's warm then asks nothing) */
   function _fetchedLately(url) {
@@ -2251,13 +2265,14 @@ export function createNetwork({
      * Fetch `key`'s deep history NOW, ahead of the tail answer its job waits for (the job takes this
      * answer, see `_historyJob`). `want`: a display is waiting on the join, so the job leaves at
      * `visible` rank. Resolves true when the history arrived; never rejects. Nothing when the history
-     * is not due or its URL cannot be known yet (W/M holding no bars).
+     * is not due or its URL cannot be known (the split off; W and M are dated by the calendar, bars or none).
+     * `skipFetched`: a list's warm, which waits on nothing: a history this page fetched and could not keep is not asked.
      * ⭐ (2026-11-28, cold-arch 3.3 item 2) `signal`: the typed warm's own. Every keystroke that spells a known ticker now
      * primes its history, and a prime with no way to stop held one of the lane's two slots after its text was gone, so
      * the NEWEST text's tail queued behind the older texts' histories. An aborted prime leaves the lane and is forgotten
      * (the history job then asks for itself, as for a prime that failed).
      */
-    deepPrime(key, { priority = 'urgent', want = false, signal = null, wantSignal = null } = {}) {
+    deepPrime(key, { priority = 'urgent', want = false, signal = null, wantSignal = null, skipFetched = false } = {}) {
       if (!signal?.aborted) _partialPoke(key)
       if (signal?.aborted || !api.deepPending(key)) return Promise.resolve(false)
       // `wantSignal` (review of #3012, F-D): the waiting display's own ask; when every such waiter has given up, the key
@@ -2312,7 +2327,13 @@ export function createNetwork({
         if (!signal) { e.pinned = true; return }
         if (signal.aborted) return
         e.holders += 1
-        signal.addEventListener?.('abort', () => { if (--e.holders <= 0 && !e.pinned) e.ac?.abort() }, { once: true })
+        signal.addEventListener?.('abort', () => {
+          if (--e.holders > 0 || e.pinned) return
+          e.ac?.abort()
+          // (review of #3708) every caller has left: an ANSWERED prime stays for a return inside its TTL, but as the first
+          // to leave a full map, never holding a slot at the rank of the chart that is gone (`_evictPrimes`)
+          e.rank = 'background'
+        }, { once: true })
       }
       let held = deepPrimes.get(url)
       // ⛔ (review of #3665) A PRIME EVERY CALLER GAVE UP IS NO PRIME: its request is already aborted (or will leave with
@@ -2324,11 +2345,13 @@ export function createNetwork({
       // ⭐ (2026-12-01) a LIST's deep read waits while a shown chart's first answer is out (LIST_DEEP_YIELD_MAX_MS at most);
       // the shown chart's own (visible / urgent) and a display that waits on the join (`want`) never wait
       const yieldFirst = (priority === 'grid' || priority === 'background') && !want
-      // (`_evictPrimes`) a list's warm of a history this page already fetched and could not keep: nothing to ask. A shown
-      // chart's own ask and a display waiting on the join always ask (the HTTP cache answers them).
-      if (yieldFirst && _fetchedLately(url)) return Promise.resolve(true)
+      // (`_evictPrimes`) a list's WARM of a history this page already fetched and could not keep: nothing to ask. Only the
+      // caller that says so (`skipFetched`: prefetch `_warmFromEdge`, which waits on nothing): a shown chart's own ask, a
+      // display waiting on the join and a neighbour row's join (`_joinDeepDate`, which waits for the key's history job,
+      // review of #3708) always ask (the HTTP cache answers them).
+      if (skipFetched && yieldFirst && _fetchedLately(url)) return Promise.resolve(true)
       // (`rank`: the best rank asked of this request so far, read when it leaves; `go`: ends the yield, `_raisePrime`)
-      const entry = { p: null, at: now(), ac, holders: 0, pinned: false, rank: priority, go: null }
+      const entry = { p: null, at: now(), ac, holders: 0, pinned: false, rank: priority, go: null, done: false }
       const yielded = yieldFirst
         ? Promise.race([_afterShownFirst(LIST_DEEP_YIELD_MAX_MS), new Promise((resolve) => { entry.go = resolve })])
         : Promise.resolve()
@@ -2341,7 +2364,7 @@ export function createNetwork({
       entry.p = p
       attach(entry)
       deepPrimes.set(url, entry)
-      p.catch(() => { if (deepPrimes.get(url)?.p === p) deepPrimes.delete(url) })
+      p.then(() => { entry.done = true }, () => { if (deepPrimes.get(url)?.p === p) deepPrimes.delete(url) })
       _evictPrimes()
       return p.then(() => true, () => false)
     },

@@ -219,6 +219,11 @@ export const NEIGHBOR_DEEP_MAX_WINDOWS = 6
 export const DATE_NEIGHBOR_DEEP_MS = 150
 /** D/W/M: the longest the hold waits for one row's history join before it goes on to the next. */
 export const DATE_NEIGHBOR_JOIN_MS = 3000
+/** How many of the shown symbols' OWN deep histories (a chart's dwell, `prefetchAllTimeframes` `ownSignal`) are out at
+ *  `urgent` at a time on the page: one symbol's D, W and M. The lane gives non-visible requests two slots, urgent ones
+ *  first in the order asked: a board of nine charts dwelling at once put 18 - 27 histories ahead of every real urgent
+ *  read. The rest ask at `grid` and are raised by the press that shows them. */
+export const OWN_URGENT_MAX = 3
 /** The neighbor deepening's switch: on unless 'uct.deepNeighbors' (or the chart's whole intraday
  *  deep history, 'uct.intradayDeepBackfill.enabled') is '0' in this browser. */
 export function deepNeighborsEnabled() {
@@ -1775,6 +1780,7 @@ export function createPrefetch(o = {}) {
   // ⭐ (2026-12-02, cloud rig 46899862966) `own`: the symbol ON SCREEN's other timeframe (the chart's dwell), not a list's
   // row. Its deep history is asked at `urgent`: it never yields to a shown chart's first answer (it IS the shown chart's),
   // it leaves ahead of the neighbour rows' `grid` burst, and a full prime map drops a list's primes before it.
+  let ownUrgentOut = 0
   function _warmFromEdge(tickers, tf, showExtended, { network = true, tail = false, signal = null, own = false } = {}) {
     let n = 0
     for (const sym of [...new Set(tickers)]) {
@@ -1793,7 +1799,17 @@ export function createPrefetch(o = {}) {
         // ('tail': a visible row's page in the chart's own URL, shared by the edge's tail cache; never `&warm=1`)
         if (tail) { if (!(S().peek(k)?.restSeen && HANDOFF_PAINTS.includes(S().peek(k).status))) await prefetch([k], { priority: 'grid', ...(signal ? { signal } : {}) }); return }
         if (!network) return                                                 // ('device': a whole list, the device alone)
-        if (date) { if (S().deepPending?.(k)) await S().deepPrime?.(k, { priority: own ? 'urgent' : 'grid', ...(signal ? { signal } : {}) }); return }   // the edge's history
+        if (date) {                                                          // the edge's history
+          if (!S().deepPending?.(k)) return
+          // (review of #3709) a shown symbol's OWN history at `urgent`, OWN_URGENT_MAX of them out at a time on the page
+          // (one symbol's D, W and M); any more (a board of many symbols dwelling at once) ask at `grid`, still on the
+          // symbol's signal: the press that shows one joins it and raises it (network `_raisePrime`). A list's row is a
+          // warm: a history this page fetched and could not keep is not asked again (`skipFetched`).
+          const urgent = own && ownUrgentOut < OWN_URGENT_MAX
+          if (urgent) ownUrgentOut++
+          try { await S().deepPrime?.(k, { priority: urgent ? 'urgent' : 'grid', ...(own ? {} : { skipFetched: true }), ...(signal ? { signal } : {}) }) } finally { if (urgent) ownUrgentOut-- }
+          return
+        }
         try { S().primeLake?.(k) } catch { /* a warm only */ }                // the edge's lake pieces
       }).catch(() => {})
       tickerMeta(sym)
@@ -1813,7 +1829,7 @@ export function createPrefetch(o = {}) {
   // passes, master and branch) `ownSignal`: THE SYMBOL ON SCREEN'S D / W / M ARE ITS OWN, NOT A LIST'S. The chart's dwell
   // asked them at `grid`, in the same burst as the 12 - 30 neighbour rows a watchlist press warms, on a signal the next
   // timeframe press aborted. With `ownSignal` (the SYMBOL's: aborted when the chart leaves the symbol, never by a
-  // timeframe press) the D / W / M keys of an `edge: true` warm are asked at `urgent` on that signal (`_warmFromEdge`
+  // timeframe press) the D / W / M keys of an `edge: true` warm are asked at `urgent` (OWN_URGENT_MAX at a time) on that signal (`_warmFromEdge`
   // `own`); every other key, and every caller that passes none, is unchanged.
   function prefetchAllTimeframes(sym, { tfs = ALL_TFS, showExtended, edge = false, signal, ownSignal = null } = {}) {
     if (!sym || signal?.aborted) return

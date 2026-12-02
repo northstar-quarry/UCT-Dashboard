@@ -29,6 +29,8 @@ afterEach(() => {
   localStorage.removeItem('barspack.version'); localStorage.removeItem('uct.barsHistory.bucket'); localStorage.removeItem('uct.tickerUniverse')
 })
 
+import { OWN_URGENT_MAX } from './prefetch'
+
 async function boot() {
   vi.resetModules()
   const server = installFakeBarsServer()
@@ -152,6 +154,46 @@ describe('the chart\'s timeframe dwell: device and edge only', () => {
     const got = primes(spy)
     expect(got.length).toBeGreaterThan(0)
     for (const p of got) { expect(p.priority).toBe('grid'); expect(p.signal).toBe(dwell.signal) }
+  })
+
+  // ---- review of #3709 ----
+  it('E11 (red first) a board of many symbols dwelling at once: OWN_URGENT_MAX histories at `urgent`, the rest at `grid` on their own signals', async () => {
+    const w = await boot()
+    const out = []
+    vi.spyOn(w.store, 'deepPrime').mockImplementation((key, o) => new Promise((resolve) => { out.push({ key, priority: o?.priority, signal: o?.signal, resolve }) }))
+    const symbol = new AbortController()
+    for (const s of ['AAA', 'BBB', 'CCC']) w.pf.prefetchAllTimeframes(s, { tfs: ['D', 'W', 'M'], edge: true, signal: new AbortController().signal, ownSignal: symbol.signal })
+    await settle(w)
+    expect(out.length, 'NON-VACUITY: nine own histories asked').toBe(9)
+    expect(out.filter((p) => p.priority === 'urgent').length).toBe(OWN_URGENT_MAX)
+    expect(out.slice(0, 3).map((p) => p.priority), 'the first symbol asked is the one at urgent').toEqual(['urgent', 'urgent', 'urgent'])
+    for (const p of out) { expect(['urgent', 'grid']).toContain(p.priority); expect(p.signal).toBe(symbol.signal) }
+    // an answer frees its place for the next one asked
+    out[0].resolve(true)
+    await settle(w)
+    w.pf.prefetchAllTimeframes('DDD', { tfs: ['D', 'W'], edge: true, signal: new AbortController().signal, ownSignal: symbol.signal })
+    await settle(w)
+    expect(out.slice(9).map((p) => p.priority)).toEqual(['urgent', 'grid'])
+  })
+
+  it('E12 (red first) a list row is a warm (`skipFetched`); an own history always asks', async () => {
+    const w = await boot()
+    const spy = vi.spyOn(w.store, 'deepPrime')
+    w.pf.prefetchBarsToIDB(['ROWA'], 'D', { priority: true, edge: true })
+    w.pf.prefetchAllTimeframes('NVDA', { tfs: ['D'], edge: true, signal: new AbortController().signal, ownSignal: new AbortController().signal })
+    await settle(w)
+    const by = Object.fromEntries(spy.mock.calls.map(([key, o]) => [key.split('_')[0], o]))
+    expect(Object.keys(by).sort(), 'NON-VACUITY').toEqual(['NVDA', 'ROWA'])
+    expect(by.ROWA.skipFetched).toBe(true)
+    expect(by.NVDA.skipFetched).toBeUndefined()
+  })
+
+  it('E13 CONTROL: the monthly of a symbol never seen (no bars held) IS asked: the calendar dates its history', async () => {
+    const w = await boot()
+    w.pf.prefetchAllTimeframes('NEWSYM', { tfs: ['M'], edge: true, signal: new AbortController().signal, ownSignal: new AbortController().signal })
+    await settle(w)
+    await w.server.drain()
+    expect(w.server.calls.filter((c) => c.q.history && c.q.tf === 'M' && c.q.sym === 'NEWSYM').length).toBe(1)
   })
 
   it("E10 CONTROL: an intraday key of an own warm stays on the dwell's signal (its lake prime is not a deep history)", async () => {

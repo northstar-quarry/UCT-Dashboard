@@ -10,6 +10,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { vi, test, expect, beforeEach, afterEach } from 'vitest'
 import { WorkspaceContext } from '../WorkspaceContext'
 import { WidgetDoorContext } from '../widgetDoors'
+import { BoardVisibilityContext } from '../../../components/chart/boardVisibility'
 
 const captured = vi.hoisted(() => ({ props: null, warms: [], paintCbs: [], painted: false, keeps: [], seeds: [] }))
 vi.mock('../../../components/chart/barStoreSwitch', async (orig) => ({ ...(await orig()), BARSTORE: true }))
@@ -246,4 +247,29 @@ test('T3 the cap: past TAIL_WARM_SYMS_MAX symbols a page load, no tail warm', ()
   act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 4000) })
   expect(captured.warms.length, 'NON-VACUITY: the dwell warm still ran').toBeGreaterThan(0)
   expect(tailWarms()).toHaveLength(0)
+})
+
+// (review of #3709) nothing aborts the symbol's signal when a kept board hides: a hidden board's chart asks nothing
+function layerVis(state) {
+  const subs = new Set()
+  const vis = { layer: true, state, subscribe: (fn) => { subs.add(fn); return () => subs.delete(fn) }, set: (s) => { vis.state = s; for (const fn of [...subs]) fn() } }
+  return vis
+}
+test('O2 (red first) a chart on a HIDDEN board warms nothing at its dwell; shown, it dwells and warms once', () => {
+  const vis = layerVis('hidden')
+  render(<BoardVisibilityContext.Provider value={vis}><Wrap initialOpts={optsFor('D')} /></BoardVisibilityContext.Provider>)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS * 4) })
+  expect(captured.warms, 'a hidden board asked its timeframes').toHaveLength(0)
+  act(() => { vis.set('visible') })
+  expect(captured.warms).toHaveLength(0)            // a dwell, not at once
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  expect(captured.warms.filter((x) => x.edge === true)).toHaveLength(1)
+  act(() => { vis.set('hidden') }); act(() => { vis.set('visible') })
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  expect(captured.warms.filter((x) => x.edge === true), 'asked again at every show').toHaveLength(1)
+})
+test('O3 CONTROL: a shown layer board dwells as a board with no layer does', () => {
+  render(<BoardVisibilityContext.Provider value={layerVis('visible')}><Wrap initialOpts={optsFor('D')} /></BoardVisibilityContext.Provider>)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  expect(captured.warms.filter((x) => x.edge === true)).toHaveLength(1)
 })
