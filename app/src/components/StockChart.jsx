@@ -9717,6 +9717,9 @@ function StockChartBody({
     _setIntradayDeepArmed, axisWidthRatchetRef, _sinceBaseRef, _loadSeqRef, barsMutateRef,
     _timingIdRef, activeTfRef, _onScreenSrcRef, _shownTfRef, _chartRef: chartRef, _switchSrcRef, lastBarRef, lastBarSymRef,
     tfSwitchHoldRef, provisionalStaleRef,
+    // (2026-12-02) the listing read this render holds (`_meta`, no subscription): a D / W / M series that starts at the
+    // listing is whole however short, so a press onto it never waits for the deep history (useBarSnapshotBars)
+    _listingInfo: ipoInfo || null,
     _IDB_TAIL_WAIT_MS, _barsHistorySplitEnabled, _correctFirstPaintEnabled, _developingBarISO,
     _effLivePrice, _etPeriodStartISO, _firstPaintEdgeEnabled, _historyLoader,
     _intradayDeepBackfillEnabled, _intradaySmoothSwitchEnabled, _persistHistorySoon,

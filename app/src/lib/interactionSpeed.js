@@ -87,7 +87,7 @@ export const RUM_COHORT = ['device-store', 'board-keepalive', 'board-premount', 
 export const RUM_COUNTERS = ['overflow', 'fast-inferred', 'loaf-overflow', 'unclocked', 'unmatched-mark']
 /** APPEND ONLY. The double buffer's decision for one chart on one press (chart/doubleBuffer.js `why`): 'flip', or why it
  *  was refused. A reason this list does not hold is counted as 'other'. */
-export const RUM_BUFFER = ['flip', 'stale', 'no-front', 'no-slot', 'no-shadow', 'shadow-other-row', 'shadow-other-tf', 'shadow-other-session', 'shadow-unreported', 'shadow-short', 'sym', 'tf', 'session', 'settings', 'cutoff', 'anchor', 'tf-replay', 'ext-dated', 'sym-and-tf', 'view-short', 'view-frame', 'view-lock', 'view-zoom', 'view-anchor', 'view-price', 'view-reserve', 'view-dwm', 'view-offset', 'view-locked-past', 'view-unknown', 'other']
+export const RUM_BUFFER = ['flip', 'stale', 'no-front', 'no-slot', 'no-shadow', 'shadow-other-row', 'shadow-other-tf', 'shadow-other-session', 'shadow-unreported', 'shadow-short', 'sym', 'tf', 'session', 'settings', 'cutoff', 'anchor', 'tf-replay', 'ext-dated', 'sym-and-tf', 'view-short', 'view-frame', 'view-lock', 'view-zoom', 'view-anchor', 'view-price', 'view-reserve', 'view-dwm', 'view-offset', 'view-locked-past', 'view-unknown', 'other', 'shadow-abandoned']
 /** A symbol press's decision takes the type of the switch-speed press made at most this long before it. */
 export const BUFFER_PRESS_MS = 5000
 /** localStorage: '1' marks this browser as the rig's (cohort `rig`). Read when a report is built. */
@@ -317,7 +317,7 @@ export function createInteractionSpeed({ win = globalThis.window, doc = globalTh
     const type = press === 'tf' ? T_TF
       : press === 'sym' && pressType >= 0 && now() - pressAt <= BUFFER_PRESS_MS ? pressType : T_OTHER
     let o = RUM_BUFFER.indexOf(why)
-    if (o < 0) o = RUM_BUFFER.length - 1
+    if (o < 0) o = RUM_BUFFER.indexOf('other')   // (APPEND ONLY: 'other' is no longer the last)
     const k = type * RUM_BUFFER.length + o
     const n = buf.get(k) || 0
     if (n < RUM_MAX_COUNT) buf.set(k, n + 1)
