@@ -56,3 +56,35 @@ describe('the present is noted from every unanchored view (LOW 3)', () => {
     cleanup()
   })
 })
+
+// (2026-12-02, the date layer) anchorFor is what goToDate sets: one function, so a hidden chart prepared from the typed
+// date is prepared at the very anchor the press gives
+describe('anchorFor: what Go would set, without setting it', () => {
+  const mk = (frame = { fromRight: 150, toRight: -10 }) => {
+    const set = vi.fn()
+    const nav = createDateBoxNav({ meta: () => ({ frame, lastMs: Date.parse('2026-11-25T00:00:00Z') }), stepPane: () => {}, setDate: set, getDate: () => null, tf: 'D', presentRef: { current: null } })
+    return { nav, set }
+  }
+  it('a past date: the date and the front chart span; goToDate sets exactly that', () => {
+    const { nav, set } = mk()
+    const ms = Date.UTC(2006, 0, 3)
+    const a = nav.anchorFor(ms)
+    expect(a).toEqual({ date: '2006-01-03', width: 160 })
+    expect(set, 'asking sets nothing').not.toHaveBeenCalled()
+    nav.goToDate(ms)
+    expect(set).toHaveBeenCalledTimes(1)
+    expect(set.mock.calls[0][0]).toEqual(a)
+  })
+  it('the present or later: null, and goToDate clears the date; no date: undefined, and goToDate sets nothing', () => {
+    const { nav, set } = mk()
+    expect(nav.anchorFor(Date.UTC(2026, 10, 25))).toBe(null)
+    nav.goToDate(Date.UTC(2027, 0, 4))
+    expect(set.mock.calls).toEqual([[null]])
+    expect(nav.anchorFor(NaN)).toBe(undefined)
+    nav.goToDate(NaN)
+    expect(set).toHaveBeenCalledTimes(1)
+  })
+  it('the span follows the chart: another zoom is another width', () => {
+    expect(mk({ fromRight: 90, toRight: 0 }).nav.anchorFor(Date.UTC(2006, 0, 3))).toEqual({ date: '2006-01-03', width: 90 })
+  })
+})

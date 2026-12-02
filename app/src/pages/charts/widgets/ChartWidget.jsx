@@ -49,8 +49,8 @@ import { createDateBoxNav } from './dateBoxNav'
 import { useDateWindowWarm } from '../../../components/chart/useDateWindowWarm'
 import { createDateWarm } from '../../../components/chart/dateWarm'
 import { scanNeighborsFor } from '../../../components/chart/neighborFrames'
-import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart/useDoubleBuffer'
-import { layerCount } from '../../../components/chart/doubleBuffer'
+import { useDoubleBuffer, doubleBufferEligible, anchorOfKey } from '../../../components/chart/useDoubleBuffer'
+import { layerCount, dateLayerOn } from '../../../components/chart/doubleBuffer'
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
 import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/chart/layerPaint'
@@ -314,7 +314,19 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   useEffect(() => () => dateWarm.cancel(), [dateWarm])
   const dateWarmCtx = useRef(null)
   dateWarmCtx.current = { sym, tf, tfs: groupTfSet }
+  // ⭐ (2026-12-02, the date layer; measurement key `uct.dateLayer`) the date being typed, as the anchor Go WOULD set
+  // (dateNav.anchorFor: the function goToDate itself sets from, so the hidden chart is prepared at that very `date|width`).
+  // Gone when the edit ends, and when the widget's symbol, timeframe or date moves (the draft was about that chart).
+  const [dateDraftKey, setDateDraftKey] = useState(null)
+  const dateNavRef = useRef(dateNav)
+  dateNavRef.current = dateNav
+  useEffect(() => { setDateDraftKey(null) }, [sym, tf, anchorKey])
   const onDateDraft = useCallback((text, ms) => {
+    if (dateLayerOn()) {
+      let a = null
+      try { a = Number.isFinite(ms) ? dateNavRef.current?.anchorFor?.(ms) : null } catch { a = null }
+      setDateDraftKey(a && a.date && a.width > 0 ? `${a.date}|${a.width}` : null)
+    }
     const c = dateWarmCtx.current
     if (!c?.sym) return
     const tfs = [c.tf, ...Array.from(c.tfs || [])]
@@ -1043,7 +1055,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const layerInstRef = useRef(DB_SLOTS.map(() => null))
   const layerElRef = useRef(DB_SLOTS.map(() => null))
   const db = useDoubleBuffer({
-    eligible: dbEligible, sym, tf, tfBar: tfBarCodes, layers: dbLayers, settings: activeStoredSettings, ext: paneExt, canvas: canvasCs, cutoff: replayCutoff || null, anchor: anchorKey,
+    eligible: dbEligible, sym, tf, tfBar: tfBarCodes, layers: dbLayers, settings: activeStoredSettings, ext: paneExt, canvas: canvasCs, cutoff: replayCutoff || null, anchor: anchorKey, dateDraft: dateDraftKey,
     scope: groupScope, member: switchMember, parentVis: layerBoard,
     panes: () => layerInstRef.current, layerEls: () => layerElRef.current,
   })
@@ -1133,6 +1145,16 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // same for both layers except the symbol, the ref and the crosshair subscription (each layer's own handle gates it).
   // (lane C, PR 2.1) and the TIMEFRAME: each layer's own (the hidden one may hold the front's symbol at the member's
   // habitual next timeframe, so a timeframe press flips); the front's is always the widget's
+  const layerAnchorProps = (forced) => {
+    const a = forced == null ? (anchorKey ? viewDate : null) : anchorOfKey(forced)
+    return {
+      anchorDate: a ? a.date : null,
+      anchorWidth: a ? a.width : null,
+      hideAnchorMarker: a ? true : undefined,
+      onAnchorRelease: a ? clearViewDate : undefined,
+      anchorFromView: forced == null && anchorKey && viewDate.fromView ? true : undefined,
+    }
+  }
   const renderPane = (paneSym, paneRefArg, paneSubscribeCrosshair, layerIdx = null) => (
         <ChartPane
           ref={paneRefArg}
@@ -1202,11 +1224,9 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // the "Exit Replay Mode" pill centered in this chart's clear top area.
             replayCutoff: replayCutoff || null,
             // (owner, 2026-11-27) the date the member went to (the date box): every symbol opens framed there
-            anchorDate: anchorKey ? viewDate.date : null,
-            anchorWidth: anchorKey ? viewDate.width : null,
-            hideAnchorMarker: anchorKey ? true : undefined,
-            onAnchorRelease: anchorKey ? clearViewDate : undefined,
-            anchorFromView: anchorKey && viewDate.fromView ? true : undefined,
+            // (2026-12-02, the date layer) a hidden layer FORCED to a date (db.anchs: the date being typed, or the date it
+            // drew at before a date flip, 'present' for none) gets ITS date, with the very props the front gets at it
+            ...layerAnchorProps(layerIdx != null && layerIdx !== db.front ? db.anchs?.[layerIdx] ?? null : null),
             // FULLY freeze live in replay: replay is static historical data, so kill the SSE
             // subscription + the per-tick live-price re-render (was left on, which churned the
             // chart every ~100ms — candles flickering off/on + a laggy crosshair). Same as Model
