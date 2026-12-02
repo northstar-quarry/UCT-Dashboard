@@ -108,15 +108,19 @@ describe('invariant: one step\'s grounding never mixes methods (makes "click ALO
   it('every step of every message, in every context, grounds to AT MOST ONE method (never mixed)', () => {
     expect(sweep().mixed).toEqual([])
   })
-  // KNOWN (reported 12-02, not changed here): a set that excludes EVERY live chart ("all charts except NVDA" on a board of NVDA
-  // alone) grounds to NO ref — groundSpan returns [] although its doc says "never empty". An empty grounding is never "click
-  // alone" (clickOnly needs g.length > 0), so the T1 rule is unaffected; this pins the case so a change to it is seen.
-  it('the only empty groundings are a set that excludes every live chart', () => {
-    const { empty } = sweep()
-    expect(empty.length).toBeGreaterThan(0)
-    for (const e of empty) {
-      expect(e.text).toMatch(/all charts except NVDA/)
-      expect(e.c.live.map(x => x.symbol)).toEqual(['NVDA'])
+  // (12-02, H14) groundSpan's "never empty" contract holds again: a set that excludes EVERY live chart ("all charts except NVDA"
+  // on a board of NVDA alone) used to ground to [] — unjudged; it now grounds to ONE explicit 'set' ref with no members and
+  // excludedAll, which the ledger judges (nothing may be written). Still one method, so the "never mixed" sweep above holds.
+  it('no step grounds empty: every grounding is non-empty', () => {
+    expect(sweep().empty).toEqual([])
+  })
+  it('a set that excludes every live chart grounds to one explicit excluded-all set ref', () => {
+    for (const a of NAMES) for (const sel of ['cN', null]) {
+      const m = OPS[a].at('all charts except NVDA')
+      const g = groundSpan({ start: 0, end: m.length }, { message: m, live: [LIVE[1]], sel, before: new Map() })
+      expect(g.map(t => t.method)).toEqual(['set'])
+      expect(g[0].ref).toBe(null)
+      expect(g[0].excludedAll).toBe(true)
     }
   })
 })
