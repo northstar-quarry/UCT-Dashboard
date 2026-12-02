@@ -210,7 +210,8 @@ test("no entitlement, no bytes: 401 and the bucket is never asked", async () => 
 
 test("only the two exact path forms reach the bucket", async () => {
   for (const p of [
-    "/api/seed/v1/", "/api/seed/v2/latest.json", "/api/seed/v1/latest.json/x", `/api/seed/v1/${FIX.build}/W.ffs`,
+    // (2026-12-02) W.ffs left this list: W and M are packs now (asserted below); Y is a timeframe nobody builds
+    "/api/seed/v1/", "/api/seed/v2/latest.json", "/api/seed/v1/latest.json/x", `/api/seed/v1/${FIX.build}/Y.ffs`,
     `/api/seed/v1/${FIX.build}/60e.ffs`, "/api/seed/v1/2026-11-19/D.ffs", `/api/seed/v1/${FIX.build}/D.pack`,
     `/api/seed/v1/../${FIX.build}/D.ffs`, `/api/seed/v1/${FIX.build}/..%2FD.ffs`, "/api/seed/v1/latest",
   ]) {
