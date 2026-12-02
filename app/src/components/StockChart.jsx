@@ -12182,6 +12182,12 @@ function StockChartBody({
   anchorCfgRef.current = { anchorIdx, resolvedTf, dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride,
     frameKey: `${sym}_${resolvedTf}`, barsLen: filteredBars?.length || 0,
     anchorDate, anchorWidth: _anchorBox ? anchorWidth : null, anchorEarliest }
+  // ⛔ (review of #3722, F5) THE DATE A LAYER REPORT NAMES IS THE COMMITTED ONE. anchorCfgRef is written while rendering,
+  // so a render React discards (a re-target's transition at another date) leaves its date there, and an older pass then
+  // reported that date for bars it drew at its own. Written in the commit (before any pass of it runs), as the symbol a
+  // report names comes from the committed updateChart.
+  const reportAnchorRef = useRef(null)
+  useLayoutEffect(() => { reportAnchorRef.current = _anchorBox ? `${anchorDate}|${anchorWidth}` : null })
 
   // THE RULE: while an anchor bar exists and the user has not taken the view over, the
   // anchor frame wins everywhere the chart would otherwise auto-frame. userViewMovedRef
@@ -12730,9 +12736,8 @@ function StockChartBody({
       try { series.setData(lwcSafeData(data)); _applied.set(series, data); return true } catch { _applied.delete(series); return false }
     }
     const _reportLayer = !layerPaint ? null : (() => {
-      const _ac = anchorCfgRef.current
       const report = { sym, tf: resolvedTf, ext: !!showExtended, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
-        anchor: _ac?.anchorWidth > 0 && _ac.anchorDate ? `${_ac.anchorDate}|${_ac.anchorWidth}` : null }
+        anchor: reportAnchorRef.current }
       return () => { try { layerPaint(report) } catch { /* a proof never costs a paint */ } }
     })()
     if (_splitQ) {
