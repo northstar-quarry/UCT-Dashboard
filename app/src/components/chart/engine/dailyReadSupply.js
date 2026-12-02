@@ -29,7 +29,8 @@ import { boundDocument } from './knobBind'
 import { bindConstsFor } from './ast/bind'
 // ⭐⭐ E107 — UCT data reads inside a daily read, placed on the daily bars (`dataReadsOnDailyBars`)
 import { formulaDataReadOf } from './ast/parse.js'
-import { dataReadsOnDailyBars } from './otherSymbols'
+import { dataReadsOnDailyBars, dataFreshnessRecordOf, markDataFreshness } from './otherSymbols'
+import { isMemberSeriesTicker, memberSeriesWords, MEMBER_SERIES_FAMILY } from './memberSeries.js'
 // ⭐⭐ (2026-12-01) a JavaScript indicator's declared reads are the formula lane's trees (`jsLane/scriptReads.js`)
 import { scriptReadTrees } from './jsLane/scriptReads.js'
 
@@ -79,6 +80,18 @@ function isPlacedDataRead(t) {
   return !!r && r.venue !== 'bars'
 }
 
+/** ⭐⭐ E1 (2026-12-02) — A UCT DATA SERIES READ INSIDE A DAILY READ CARRIES ITS FEED'S FRESHNESS, exactly as on a daily
+ *  chart (`otherSymbols.js::resolveFormulaSymbols`, H10): a `bars`-venue read (VIX and the Market Indicators, UCT breadth,
+ *  FRED) or a member's own series (`MY:`) is marked with `dataFreshnessRecordOf`, so a day past the one its next value
+ *  was due is withheld and named `data:late`, never the last value carried as if current. Any other symbol: its bars. */
+function freshDailySeries(ticker, entry) {
+  const member = isMemberSeriesTicker(ticker)
+  const read = member ? { family: MEMBER_SERIES_FAMILY, words: memberSeriesWords(ticker, entry && entry.freshness), venue: 'bars' }
+    : formulaDataReadOf(ticker)
+  const fresh = read && read.venue === 'bars' ? dataFreshnessRecordOf(ticker, entry, read) : null
+  return fresh ? markDataFreshness(entry.bars, fresh) : entry.bars
+}
+
 /** ⭐⭐ E107 — the data reads this document's daily reads name, as the binding at `inputs` draws it. */
 export function dailyDataReads(def, inputs) {
   const bound = boundAt(def, inputs)
@@ -117,7 +130,7 @@ export function dailyReadSupplyFor(def, frames, sym, chartTf, inputs, dataCtx = 
   const parts = [`${needs[0]}#${serialOf(own.bars)}`]
   for (const s of needs.slice(1)) {
     const e = map.get(frameKey('D', s))
-    if (usableEntry(e)) { symbols[s] = e.bars; parts.push(`${s}#${serialOf(e.bars)}`) }
+    if (usableEntry(e)) { symbols[s] = freshDailySeries(s, e); parts.push(`${s}#${serialOf(e.bars)}`) }
   }
   // ⭐⭐ E107 — UCT data a daily read names (`tf(sym('EV-FED-T0', close), 'D')`), placed on these DAILY bars by the daily
   // chart's own decision (point in time, its masks unchanged); still gathering is a wait, as the daily bars are. A read
