@@ -247,6 +247,7 @@ describe('when the layout migration runs', () => {
       { id: 7, after: 'NEXT_D', examined: 2, migrated: 1, done: false },
       { id: 8, error: true },
       { id: 9, after: 'NEXT_D', examined: 2, migrated: 1, done: false },
+      { id: 10, after: 'NEXT_D', examined: 2, migrated: 1, done: false },
     ])
     vi.doUnmock('../utils/barsIDBMigrate')
   })
