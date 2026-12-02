@@ -796,6 +796,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // cover): a cold row is never rendered hidden for a pointer
       let hover = null
       try { const h = hoverNextFor(f); if (h && barsNowFor({ sym: h, tf: ftf, ext: !!b.ext })?.length) hover = h } catch { hover = null }
+      const typedSym = typedNextFor(f)
       const full = shadowTargetsFor(f, ftf, habit, n, otherExt, hover)
       if (heavy) {
         // keep the pane holding the one target (or the first holding anything); every other hidden pane goes
@@ -835,7 +836,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // never render in the same stretch after a press, and a layer already on a target (the old front: the row behind)
       // is never moved.
       const last = lastFrontRef.current
-      const first = urgent ? full.slice(0, 1) : planRetarget(b, full, avoid, full, last).slice(0, 1).map(([, tg]) => tg)
+      // (review of #3713, F1) the urgent re-target moves a layer to THE TYPED SYMBOL and to nothing else: never to
+      // whatever leads the targets (a timeframe of the front's own symbol would be rendered hidden in a keystroke's task,
+      // outside the lane, and recorded as the typed candidate)
+      const first = urgent ? full.filter((tg) => typedSym && tg.sym === typedSym).slice(0, 1) : planRetarget(b, full, avoid, full, last).slice(0, 1).map(([, tg]) => tg)
       const targets = first
       if (!targets.length) return false
       const plan = planRetarget(b, targets, avoid, full, last)
@@ -910,7 +914,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       if (typedNextFor(c) && firstRetargetRef.current && reportsRef.current[bufRef.current.front]) {
         if (pending) pending()
         pending = null
-        run(true)
+        // (typed top-2) the TOP candidate at once, in this task, as before. The second one never here: it is issued by
+        // the top one's report (retargetKickRef), or, when the top one is held already, by the ordinary schedule: after
+        // the paint, the page input-quiet, through the lane. A keystroke never waits on it.
+        if (!run(true)) schedule()
       } else schedule()
     })
     return () => {

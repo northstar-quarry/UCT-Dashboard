@@ -403,6 +403,17 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     }, TYPED_CANDIDATES_DEBOUNCE_MS)
     return () => clearTimeout(t)
   }, [query, open, chip, onTypedCandidates, breadthAll, sym])
+  // ⭐ (2026-12-02, typed top-2) THE SEARCH CLOSED: the host is told `null` once (it withdraws the typed names it gave
+  // the hidden chart layers). Only after it was open and told something: never on mount, never for a search that named nothing.
+  // (declared BEFORE the reset below: it reads what this session told)
+  const typedOpenRef = useRef(false)
+  useEffect(() => {
+    if (open) { typedOpenRef.current = true; return }
+    if (!typedOpenRef.current) return
+    typedOpenRef.current = false
+    if (!lastCandidatesRef.current && !lastIntentRef.current) return   // nothing was told this session: nothing to withdraw
+    try { onTypedCandidates?.(null) } catch { /* a close never breaks search */ }
+  }, [open, onTypedCandidates])
   // A new search session may warm the same text again.
   useEffect(() => { if (!open) { lastIntentRef.current = null; knownRef.current = new Set(); lastCandidatesRef.current = '' } }, [open])
   // the universe the keystroke reads (lib/tickerUniverse): fetched the first time a search that warms opens, never before

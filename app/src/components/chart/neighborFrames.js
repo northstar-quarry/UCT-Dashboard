@@ -127,15 +127,19 @@ export function publishScanNeighbors(center, ahead = [], behind = [], depth = 2)
 export const TYPED_NEXT_MS = 15_000
 const _typedNext = new Map()
 
-/** Name `typed` as the next symbol of the charts showing `center` (null / the centre itself clears it). */
+/** Name `typed` as the next symbol of the charts showing `center` (null / the centre itself clears it).
+ *  ⭐ (2026-12-02, typed top-2) `typed`: one symbol, or `[top, second]`: the search's two likeliest completions whose bars
+ *  the store holds. The second is read only by a widget with three hidden layers (scanNeighborsFor `typedK` 2). */
 export function publishTypedNext(center, typed) {
   if (!neighborFramesOn()) return
   const c = String(center || '').toUpperCase()
   if (!c) return
-  const t = String(typed || '').toUpperCase()
+  const list = (Array.isArray(typed) ? typed : [typed]).map((x) => String(x || '').toUpperCase())
+    .filter((x, i, a) => x && x !== c && a.indexOf(x) === i).slice(0, 2)
+  const t = list[0] || ''
   _typedNext.delete(c)
-  if (t && t !== c) {
-    _typedNext.set(c, { sym: t, at: Date.now() })
+  if (t) {
+    _typedNext.set(c, { sym: t, second: list[1] || null, at: Date.now() })
     while (_typedNext.size > SCAN_KEEP) _typedNext.delete(_typedNext.keys().next().value)
   }
   _expose()
@@ -170,19 +174,26 @@ export function hoverNextFor(sym) {
 
 /** The rows a list published around `sym` (nearest first), or [] when no list is centred on it; a typed next
  *  symbol (publishTypedNext) first. */
-export function scanNeighborsFor(sym) {
+export function scanNeighborsFor(sym, typedK = 1) {
   const c = String(sym || '').toUpperCase()
   const e = _scan.get(c)
   const order = e ? e.order.slice() : []
   const t = _typedNext.get(c)
   if (!t || Date.now() - t.at > TYPED_NEXT_MS) return order
-  return [t.sym, ...order.filter((s) => s !== t.sym)]
+  // (typed top-2) the second typed candidate only for a caller that asks for it: every other reader sees one, as before
+  const typed = typedK >= 2 && t.second ? [t.sym, t.second] : [t.sym]
+  return [...typed, ...order.filter((s) => !typed.includes(s))]
 }
 
 /** (lane C) The typed next symbol named for the charts on `sym` now (publishTypedNext), or null. */
 export function typedNextFor(sym) {
   const t = _typedNext.get(String(sym || '').toUpperCase())
   return t && Date.now() - t.at <= TYPED_NEXT_MS ? t.sym : null
+}
+/** (typed top-2) The second typed candidate named for the charts on `sym` now, or null. */
+export function typedSecondFor(sym) {
+  const t = _typedNext.get(String(sym || '').toUpperCase())
+  return t && Date.now() - t.at <= TYPED_NEXT_MS ? t.second || null : null
 }
 
 /** Called with the centre whenever a list (or a typed next symbol) publishes. Returns the unsubscribe. */

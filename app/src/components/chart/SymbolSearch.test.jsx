@@ -398,3 +398,20 @@ test('CONTROL candidates: with no candidate host the pause still tells the text 
   await wait(SETTLED)
   expect(onTypedIntent.mock.calls).toEqual([['CRB']])
 })
+
+// ⭐ (2026-12-02, typed top-2) THE SEARCH CLOSED: the host is told `null` once, so it withdraws the typed names it gave the
+// hidden chart layers. Never on mount, never while open.
+test('candidates: closing the search tells the host null, once; CONTROL a search never opened tells nothing', async () => {
+  const idle = vi.fn()
+  const v = render(<SymbolSearch sym="MSFT" onSymbolChange={vi.fn()} onTypedIntent={vi.fn()} onTypedCandidates={idle} />)
+  await wait(20)
+  expect(idle, 'CONTROL: never opened').not.toHaveBeenCalled()
+  v.unmount()
+  const { input, onTypedCandidates } = await openWithCandidates()
+  fireEvent.change(input, { target: { value: 'cr' } }); await wait(DEB)
+  expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD']]])
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await wait(DEB)
+  expect(onTypedCandidates.mock.calls.at(-1)).toEqual([null])
+  expect(onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toHaveLength(1)
+})
