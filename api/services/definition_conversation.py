@@ -617,6 +617,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:release-average": (
         "the assistant averaged a figure that is only released now and then over the chart's daily bars, so the "
         "average counted the same release many times instead of averaging releases, and nothing was offered to apply"),
+    "envelope:never-true": (
+        "the assistant compared a bar's price with its own high or low in a way that can never be true, so the "
+        "signal would never fire, and nothing was offered to apply"),
     "envelope:first-claim": (
         "the assistant said only the first bar is marked, and its formula marks every bar the condition holds, so "
         "nothing was offered to apply"),
@@ -635,6 +638,9 @@ REFUSALS: Mapping[str, str] = {
         "that indicator is not in UCT's checked library yet, so the assistant will not build it by name"),
     "named:withheld": (
         "the UCT Agent kept putting a name on the chart that UCT has no checked formula for, so nothing was changed"),
+    "named:proprietary-as-original": (
+        "the assistant presented an approximation of a proprietary indicator as the original, whose formula is not "
+        "published, so nothing was changed"),
     # ⭐ BATCH 2 -- linreg / correlation / vwma / roc / mom / Keltner with an unusable length
     "resolve:expansion": (
         "a formula function was given a length it cannot use (a whole number is needed)"),
@@ -2678,8 +2684,46 @@ def _keyed_outputs(envelope: Mapping[str, Any]) -> List[Tuple[str, Any, Any]]:
     return out
 
 
+#: (price, the comparison, the bar's own extreme) that can never be true: no price of a bar is above its high or below
+#: its low (T129: "close > high", the break of yesterday's high written on today's bar)
+_NEVER_TRUE = {(">", "high"): ("close", "open", "low", "high"), ("<", "low"): ("close", "open", "high", "low")}
+
+
+def check_never_true(envelope: Mapping[str, Any]) -> None:
+    """⭐⭐ (2026-12-02 final sweep, T129, lane L1) A CONDITION THAT CAN NEVER BE TRUE. "Inside day yesterday, then an
+    arrow when price breaks yesterday's high" was written `close > high` (this bar's own high): never true, so the
+    arrow never fires. A price of a bar compared above its own high (or below its own low), on the same bar, is refused
+    with the earlier bar's value as the repair."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    for where, tree in _trees_of(envelope):
+        for node in _walk(tree):
+            args = node.get("args") or []
+            if node.get("type") != "op" or len(args) != 2:
+                continue
+            a, b = args
+            pairs = [(node.get("name"), a, b)]
+            flipped = {">": "<", "<": ">"}.get(node.get("name"))
+            if flipped:
+                pairs.append((flipped, b, a))
+            for name, price, extreme in pairs:
+                if not (isinstance(price, Mapping) and isinstance(extreme, Mapping)
+                        and price.get("type") == "series" and extreme.get("type") == "series"):
+                    continue
+                prices = _NEVER_TRUE.get((name, extreme.get("name")))
+                if prices and price.get("name") in prices:
+                    raise _Refused(
+                        "envelope:never-true",
+                        f"{where}: `{price['name']} {name} {extreme['name']}` compares this bar's {price['name']} with "
+                        f"its OWN {extreme['name']}, which is never true (no price of a bar is "
+                        f"{'above its high' if name == '>' else 'below its low'}), so it never fires. Compare with the "
+                        f"earlier bar's: {extreme['name']}[1] on a daily chart, tf({extreme['name']}, D) for the last "
+                        "finished day below a day (crossOver for the first bar through it).")
+
+
 def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any) -> None:
     """The checks above, in one call at the door."""
+    check_never_true(envelope)
     check_release_averages(envelope, chart)
     check_first_claims(envelope)
     check_prior_reads(envelope, message, chart)
@@ -4383,15 +4427,53 @@ def check_withheld(envelope: Mapping[str, Any], withheld: Any, member_names: Any
                     member=w["name"])
 
 
+#: ⭐⭐ (2026-12-02 final sweep, T011 / T059, lane L1) the gate a build for a PROPRIETARY name is refused under when the
+#: model's own words present it as the original ("Jurik's constants, standard formulation", "the standard RRG pair").
+PROPRIETARY_GATE = "named:proprietary-as-original"
+_APPROXIMATION_SAID = re.compile(r"\bapproximat\w*|\bnot\s+(?:the\s+)?(?:original|official)\b", re.I)
+
+
+def check_proprietary(envelope: Mapping[str, Any], withheld: Any) -> None:
+    """A build for a name whose formula is not public (``indicator_names.proprietary_of``) is an APPROXIMATION, and the
+    model's reply must say so: a reply that does not is refused, with the sentence to write as its repair."""
+    if not withheld or envelope.get("disposition") != "change" or not envelope.get("ops"):
+        return
+    from api.services import indicator_names
+    owned = [(w, indicator_names.proprietary_of(w.get("id"))) for w in withheld]
+    owned = [(w, o) for w, o in owned if o]
+    if not owned:
+        return
+    said = " ".join([str(envelope.get("reply") or "")] + [text for _o, text in _assumption_texts(envelope)])
+    if _APPROXIMATION_SAID.search(said):
+        return
+    w, owner = owned[0]
+    raise _Refused(
+        PROPRIETARY_GATE,
+        f"{w['name']} is proprietary ({owner}): its formula is not published, so nothing built here is the original, "
+        f"and the reply presents it as if it were. Keep the formula and say in `reply`, in plain words, that it is an "
+        f"approximation of {w['name']}, not the original (which is proprietary), and what it computes.",
+        member=w["name"])
+
+
 def withheld_notes(envelope: Mapping[str, Any], withheld: Any) -> List[Dict[str, Any]]:
     """What the member is told, by the door itself, when a turn built something for a withheld
     name: it is not in the checked library, so it is not offered under that name. Said ONCE, on the
     first output (it was once per output: the same sentence three times on a three-line indicator)."""
     if not withheld or envelope.get("disposition") != "change":
         return []
-    names = " or ".join(w["name"] for w in withheld)
-    text = (f"{names} is not in UCT's checked library yet, so this is not offered under that name. It was built from "
-            "what the name is generally understood to mean. Check the formula before you rely on it.")
+    from api.services import indicator_names
+    owned = [(w, indicator_names.proprietary_of(w.get("id"))) for w in withheld]
+    if any(owner for _w, owner in owned):
+        # ⭐⭐ (2026-12-02 final sweep, T011 / T059, lane L1) a proprietary formula is not public: what was built is an
+        # approximation, and the door says so in its own words
+        w, owner = next((w, o) for w, o in owned if o)
+        text = (f"{w['name']} is proprietary ({owner}) and its formula is not published, so this is an approximation "
+                "of it, not the original, and it is not offered under that name. Check the formula before you rely "
+                "on it.")
+    else:
+        names = " or ".join(w["name"] for w in withheld)
+        text = (f"{names} is not in UCT's checked library yet, so this is not offered under that name. It was built "
+                "from what the name is generally understood to mean. Check the formula before you rely on it.")
     first = next((key for key, _tree in _patch_outputs(envelope) if isinstance(key, str)), None)
     return [] if first is None else [{"output": first, "text": text[:named_indicators.SENTENCE_MAX]}]
 
@@ -6002,6 +6084,9 @@ RUNNING_VALUE_GATE = "unsupported:running-value"
 RUNNING_VALUE_FN = "accum"
 RUNNING_VALUE_SELF = "self"
 RUNNING_VALUES_FNS = ("accum2", "accum3", "accum4")
+#: Gates whose refusal says the FORMULA LANGUAGE cannot hold the request, never that UCT cannot: a script lane may
+#: (`_converse_turn` hands such a refusal on, T244).
+SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE})
 #: The most bars a formula may reach back (the budget gate's own cap): a warm-up past it is refused there.
 RUNNING_VALUE_WINDOW_CAP = 960
 
@@ -8592,7 +8677,13 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # no assistant call: here it is written as a script instead, and the refusal stands if that fails
     by_name = (not result.get("ok")) and any(
         named_indicators.needs_script(named_indicators.entry(i)) for i in trace.get("named_held") or [])
-    if result.get("disposition") != "unsupported" and not by_name:
+    # ⭐⭐ (2026-12-02 final sweep, T244, lane L1) A RUNNING VALUE THE FORMULA LANGUAGE CANNOT HOLD IS THE SCRIPT LANE'S.
+    # "kama minus 2 atr trailing stop that only ratchets up" is a ratchet over KAMA (a running value inside a running
+    # value): the formula lane refused it twice under `unsupported:running-value` and the member was told no, while the
+    # JavaScript lane builds such state exactly (T028's two-term Cyber Cycle). That refusal hands the turn on like an
+    # unsupported answer does.
+    beyond_a_formula = (not result.get("ok")) and result.get("gate") in SCRIPT_LANE_GATES
+    if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula:
         return result
     # ⭐⭐ THE SCRIPT LANE FIRST (2026-11-29): JavaScript can say what the formula language cannot, and the member's chart
     # runs it whatever its form; the Pine turn stays for what only Pine is asked for (pasted Pine, a named method, a
@@ -9204,6 +9295,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_output_renames(envelope, message, view, turns)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
             check_withheld(envelope, withheld, understood_turn.get("member_names"))   # an unchecked name is never written
+            check_proprietary(envelope, withheld)              # a proprietary name's build says it is an approximation
             check_house_overrides(envelope, overridden)        # the member's own house number is used (G6)
             envelope = with_pine_twins(envelope)              # TradingView's calculation where the engine has it
             envelope = with_running_value_notes(envelope)      # the door says where a running value starts
@@ -9218,7 +9310,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 envelope = _with_door_notes(envelope, as_before_notes(as_before) + standard_notes(standard_used)
                                             + house_terms.override_notes(overridden)           # G6: the member's own
                                             + trader_terms.door_notes(house_terms.without_applied(term_hits, overridden),
-                                                                      message, term_defaults))   # G4: each word's reading
+                                                                      message, term_defaults,    # G4: each word's reading
+                                                                      [t for _k, t in _patch_outputs(envelope)]))
             if replayed and envelope.get("ops") == replayed[0].get("ops"):
                 raise _Refused("envelope:replayed",
                                f"this is the patch the app already refused ({replayed[1]}); change it")

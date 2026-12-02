@@ -12,7 +12,8 @@
       "id": "distribution_day",
       "phrases": ["distribution day", "distribution days"],
       "source": {"kind": "house", "slug": "distribution_day_count"},
-      "definition": "a day the close is down 0.2% or more from the day before, on higher volume than the day before"
+      "definition": "a day the close is down 0.2% or more from the day before, on higher volume than the day before",
+      "not_built": "O'Neil's count also drops a distribution day once the index closes 5% above that day's close (it otherwise stays 25 sessions); a count over a fixed window of sessions does not test the 5% rally"
     },
     {
       "id": "follow_through_day",
@@ -37,6 +38,7 @@
       "phrases": ["undercut and rally", "undercut and rallies", "undercut & rally", "undercut-and-rally", "u&r", "u & r"],
       "source": {"kind": "setup", "name": "Classic U&R"},
       "definition": "the bar's low breaks below the lowest low of the prior {n} bars and the bar closes back above that low",
+      "holds": ["lowest"],
       "ask": {"text": "Which prior low should the undercut break? UCT has no published lookback for an undercut and rally.", "choices": ["The lowest low of the last 10 bars", "The lowest low of the last 20 bars", "The lowest low of the last 50 bars"]},
       "override": {"title": "Undercut and rally", "what": "lookback", "range": [2, 260], "words": "The lowest low of the last {n} bars"},
       "default": "The lowest low of the last 10 bars",
