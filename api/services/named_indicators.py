@@ -700,9 +700,133 @@ def output_at(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
 def held(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = ()) -> List[Tuple[int, str, Dict[str, Any]]]:
     """Which of these trees hold which of the entry's outputs: (index of the tree, output key, numbers)."""
     out: List[Tuple[int, str, Dict[str, Any]]] = []
+    lines = twin_keys(e)
+    whole = not lines or ribbon_whole(trees, e, inputs)
     for i, tree in enumerate(trees):
         for o in e["outputs"]:
+            if not whole and o["key"] in lines:
+                continue                        # one EMA is not Guppy's ribbon (`ribbon_whole`)
             got = output_in(tree, e, o, inputs)
             if got is not None:
                 out.append((i, o["key"], got))
     return out
+
+
+def bind(e: Mapping[str, Any], found: Sequence[Tuple[Mapping[str, Any], Dict[str, Any]]],
+         taken: Optional[set] = None) -> Optional[Tuple[Mapping[str, Any], Dict[str, Any]]]:
+    """⭐ (lane L1 part 3, 2026-12-01) WHICH OUTPUT a line is, when several outputs of one entry hold the WHOLE line.
+
+    Guppy's ribbon is twelve lines of ONE shape (`ema(close, n)`), so `ema(close, 8)` IS every one of them with a
+    different number, and the first-found rule read the 5, 8, 10 ... lines all as line 1. In a formula holding the
+    whole ribbon (`ribbon_whole`) a line is bound BY ITS ORDER: the first line of the entry not already bound to an
+    earlier line of the same formula (`taken`, the output keys bound so far, updated). So a member who moves line 2
+    from 5 to 8 (the third line's length) still has line 2. `found` is (output, numbers) in the entry's order. The
+    window's port is `checkedLibrary.js::partAt`."""
+    if not found:
+        return None
+    # ⛔ (review of #3677) never past the last line: once every output is bound a further line of the shape is none
+    # of them (it used to fall back to the first, so an EMA 200 after the twelve was bound as line 1 again)
+    got = next((f for f in found if not taken or f[0]["key"] not in taken), None)
+    if got is not None and taken is not None:
+        taken.add(got[0]["key"])
+    return got
+
+
+def whole_output(tree: Any, e: Mapping[str, Any], inputs: Sequence[str] = (), taken: Optional[set] = None,
+                 ribbon: bool = False) -> Optional[Tuple[Mapping[str, Any], Dict[str, Any]]]:
+    """The ONE output of `e` the WHOLE tree is, or None. A line that is several of its outputs at once is one only in a
+    formula holding the whole ribbon (`ribbon`, from `ribbon_whole`), bound by its order (`bind`)."""
+    params = {p["key"]: p for p in e["params"]}
+    found = []
+    for o in e["outputs"]:
+        sites = {tuple(path): key for key, paths in (o.get("sites") or {}).items() for path in paths}
+        bound: Dict[str, Any] = {}
+        if _same(tree, o["tree"], (), sites, params, frozenset(inputs), bound):
+            found.append((o, {k: (v[1] if v[0] == "num" else None) for k, v in bound.items()}))
+    if len(found) > 1 and not ribbon:
+        return None
+    return bind(e, found, taken)
+
+
+def twin_keys(e: Mapping[str, Any]) -> frozenset:
+    """The keys of the outputs that share their WHOLE shape with another output of the entry (Guppy's twelve EMAs of
+    the close); empty for every entry whose lines differ in shape."""
+    return frozenset(o["key"] for o in e["outputs"] if twins_of(o["tree"], e) > 1)
+
+
+def ribbon_whole(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = ()) -> bool:
+    """⭐ (lane L1 part 3) DO THESE LINES HOLD THE WHOLE RIBBON? A line of one shape with others (one EMA of the close)
+    says nothing on its own: an EMA 10 or an EMA 50 is not Guppy's indicator. Lines of that shape count as the entry
+    only when the formula has at least as many of them as the entry has, and are then bound by `bind`."""
+    need = len(twin_keys(e))
+    return need == 0 or sum(1 for t in trees if twins_of(t, e, inputs) > 1) >= need
+
+
+def ribbon_choice(n: int, size: int, fit: Any) -> Optional[List[int]]:
+    """⭐ (re-review of #3677, 2026-12-02) WHICH `size` of `n` lines of one shape are the ribbon, as their indices, in order;
+    None when none is. `fit(i, j)`: line i sits on the entry's default number for its j-th line.
+
+    The ribbon is the `size` lines, IN ORDER but not necessarily side by side, that sit on the most default numbers;
+    among those the fewest lines skipped between its first and last, then the earliest. So an extra EMA 20 inside
+    the twelve (between 15 and 30) is skipped, not bound as the 30 while the 60 goes unbound, and an EMA 200 before or
+    after them is left out. ⛔ With MORE lines than the entry has and NOT ONE of them on a default number there is no
+    telling which are the ribbon, so none is bound (an exactly-`size` ribbon retuned throughout is still bound by order).
+    A dynamic programme over (line, place in the ribbon); the window's twin is `checkedLibrary.js::ribbonChoice`."""
+    if size <= 0 or n < size:
+        return None
+    # best[j][i]: (lines on a default, -lines skipped) for the ribbon's places j.. with place j on line i
+    best: List[List[Optional[Tuple[int, int]]]] = [[None] * n for _ in range(size)]
+    for j in range(size - 1, -1, -1):
+        for i in range(j, n - size + j + 1):
+            here = 1 if fit(i, j) else 0
+            if j == size - 1:
+                best[j][i] = (here, 0)
+                continue
+            best[j][i] = max((best[j + 1][k][0] + here, best[j + 1][k][1] - (k - i - 1))
+                             for k in range(i + 1, n - size + j + 2))
+    top = max(best[0][i] for i in range(n - size + 1))
+    if n > size and top[0] == 0:
+        return None
+    pick = [min(i for i in range(n - size + 1) if best[0][i] == top)]
+    for j in range(1, size):
+        i = pick[-1]
+        here = 1 if fit(i, j - 1) else 0
+        pick.append(min(k for k in range(i + 1, n - size + j + 1)
+                        if (best[j][k][0] + here, best[j][k][1] - (k - i - 1)) == best[j - 1][i]))
+    return pick
+
+
+def ribbon_lines(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = ()) -> List[Optional[str]]:
+    """⭐ (review of #3677, 2026-12-02) WHICH output each WHOLE line of a formula is bound to as one of the entry's lines of
+    one shape (Guppy's twelve EMAs of the close), or None: one per tree, in order.
+
+    EXACTLY the entry's lines are bound, never more. With an extra EMA beside the ribbon (an EMA 200 before or after the
+    twelve) the order rule ran past the last line and bound the extra one as line 1 again. Now the ribbon's lines are
+    chosen by `ribbon_choice` (in order, on the most default numbers) and bound by their order; a line not chosen is no
+    library output (a plain EMA). A moved line keeps its place: the numbers choose WHICH lines, never a line's place
+    among them. Fewer such lines than the entry has: none is bound (`ribbon_whole`).
+    The window's port is `checkedLibrary.js::ribbonContext`."""
+    keys = [o["key"] for o in e["outputs"] if o["key"] in twin_keys(e)]
+    out: List[Optional[str]] = [None] * len(trees)
+    shaped = [i for i, t in enumerate(trees) if isinstance(t, dict) and twins_of(t, e, inputs) > 1]
+    if not keys:                                    # fewer lines than the entry has: `ribbon_choice` binds none
+        return out
+    outputs = {o["key"]: o for o in e["outputs"]}
+    defaults = {p["key"]: p["default"] for p in e["params"]}
+
+    def fits(i: int, j: int) -> bool:
+        got = output_at(trees[shaped[i]], e, outputs[keys[j]], inputs)
+        return got is not None and all(v == defaults.get(k) for k, v in got.items())
+
+    for j, i in enumerate(ribbon_choice(len(shaped), len(keys), fits) or ()):
+        out[shaped[i]] = keys[j]
+    return out
+
+
+def twins_of(tree: Any, e: Mapping[str, Any], inputs: Sequence[str] = ()) -> int:
+    """How many outputs of `e` the WHOLE tree is (more than one only for lines of one shape, as Guppy's)."""
+    params = {p["key"]: p for p in e["params"]}
+    return sum(1 for o in e["outputs"] if _same(
+        tree, o["tree"], (), {tuple(path): key for key, paths in (o.get("sites") or {}).items() for path in paths},
+        params, frozenset(inputs), {}))
+

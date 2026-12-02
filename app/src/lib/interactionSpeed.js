@@ -43,6 +43,10 @@
 //            sent: it can hold a ticker), frame time no script accounts for '(unattributed)'. Sent with `s` (a 0-99
 //            draw made once per page) and `opt` (localStorage 'uct.rum.detail' is '1'): the SERVER keeps it for
 //            sessions whose draw is under its flag (PERF_RUM_DETAIL_PCT, 25 by default) and for every opted-in one.
+//   buf      (2026-12-02) what the chart's DOUBLE BUFFER decided for each press, per chart: [type, outcome, count] rows,
+//            `type` a RUM_TYPES index (the press's own: flip-key for a list walk's arrow), `outcome` a RUM_BUFFER index
+//            ('flip': the prepared layer was shown; anything else is the reason it was refused and the chart took the
+//            full switch). Present only when a decision was made. The hit rate of a list walk is flip / all, per type.
 //   NEVER a symbol, text, a URL beyond a chunk name, a member id, or anything typed.
 //
 // COST. Observers only, and their callbacks copy a few numbers into a queue. Everything else (matching, the board's
@@ -53,8 +57,8 @@
 // ⛔ ZERO IMPORTS. perfBeacon (the after-load chunk) starts it; everything else reaches it through `window`.
 
 export const RUM_VERSION = 1
-/** Where the page finds `{ mark, flip, content, peek, take }`. ChartTfBar, SymbolActionsMenu, ChartsWorkspace and
- *  switchSpeed hold the same literal; interactionSpeed.test pins them equal. */
+/** Where the page finds `{ mark, flip, content, buffer, peek, take }`. ChartTfBar, SymbolActionsMenu, ChartsWorkspace,
+ *  chart/doubleBuffer and switchSpeed hold the same literal; interactionSpeed.test pins them equal. */
 export const INTERACTION_GLOBAL = '__uctInteractionSpeed'
 /** What the /charts board publishes for this file: `{ widgets: [[type, color, tf], ...], cohort: { name: bool } }`
  *  (no symbol in it). null or absent: no board on screen. */
@@ -73,11 +77,21 @@ export const RUM_MEM = ['unknown', '<=1', '2', '4', '>=8']
 export const RUM_CORES = ['unknown', '<=2', '<=4', '<=8', '<=16', '>16']
 export const RUM_DPR = ['unknown', '1x', '1.5x', '2x', '3x+']
 export const RUM_VW = ['unknown', '<=640', '<=1024', '<=1440', '<=1920', '<=2560', '>2560']
-/** One bit each (APPEND ONLY). device-store: switchSpeed's env; board-*: the board's own decisions; rum-detail: opted in. */
-export const RUM_COHORT = ['device-store', 'board-keepalive', 'board-premount', 'rum-detail']
+/** One bit each (APPEND ONLY). device-store: switchSpeed's env; board-*: the board's own decisions; rum-detail: opted in;
+ *  rig (2026-12-02): an AUTOMATED browser, so the members' numbers can be read without it: `navigator.webdriver === true`
+ *  (a driver that starts Chrome with --enable-automation or headless), or localStorage RUM_RIG_KEY = '1' (the speed rig
+ *  drives a plain Chrome over its debugging port, where webdriver stays false: it sets the key itself). */
+export const RUM_COHORT = ['device-store', 'board-keepalive', 'board-premount', 'rum-detail', 'rig']
 /** APPEND ONLY. `unmatched-mark`: a mark no Event Timing entry met before it expired (never a sample: the interaction,
  *  if it was one, is in the browser's own count and lands under `fast-inferred` as `other`). */
 export const RUM_COUNTERS = ['overflow', 'fast-inferred', 'loaf-overflow', 'unclocked', 'unmatched-mark']
+/** APPEND ONLY. The double buffer's decision for one chart on one press (chart/doubleBuffer.js `why`): 'flip', or why it
+ *  was refused. A reason this list does not hold is counted as 'other'. */
+export const RUM_BUFFER = ['flip', 'stale', 'no-front', 'no-slot', 'no-shadow', 'shadow-other-row', 'shadow-other-tf', 'shadow-other-session', 'shadow-unreported', 'shadow-short', 'sym', 'tf', 'session', 'settings', 'cutoff', 'anchor', 'tf-replay', 'ext-dated', 'sym-and-tf', 'view-short', 'view-frame', 'view-lock', 'view-zoom', 'view-anchor', 'view-price', 'view-reserve', 'view-dwm', 'view-offset', 'view-locked-past', 'view-unknown', 'other', 'shadow-abandoned']
+/** A symbol press's decision takes the type of the switch-speed press made at most this long before it. */
+export const BUFFER_PRESS_MS = 5000
+/** localStorage: '1' marks this browser as the rig's (cohort `rig`). Read when a report is built. */
+export const RUM_RIG_KEY = 'uct.rum.rig'
 export const RUM_MAX_CELLS = 64
 export const RUM_MAX_SCRIPTS = 20
 export const RUM_MAX_COUNT = 100000
@@ -207,6 +221,8 @@ export function createInteractionSpeed({ win = globalThis.window, doc = globalTh
   let cohortSeen = 0
   let gesture = null               // { start, last, worst, n }
   const ended = []                 // gestures over, counted at idle (after the long frames queued with them)
+  const buf = new Map()            // type * RUM_BUFFER.length + outcome -> count (the double buffer's decisions)
+  let pressType = -1, pressAt = 0  // the last switch-speed press: its type, and when this file heard of it
   let gestureTimer = 0
   let icBase = null, icAccounted = 0
   let etOn = false                 // this browser reports Event Timing per interaction (start() decides)
@@ -290,8 +306,21 @@ export function createInteractionSpeed({ win = globalThis.window, doc = globalTh
   /** switchSpeed's press: its trigger code (list-key 0, click 1, typed 2, other 3), the press's timeStamp and the
    *  event's kind (1 a key, 2 a pointer, 3 a form event: no Event Timing entry ever meets a form event, so no mark). */
   function flip(trig, t0, kind) {
+    pressType = typeOfTrigger(trig, kind)
+    pressAt = now()
     if (kind !== 1 && kind !== 2) return
     markAt(typeOfTrigger(trig, kind), t0)
+  }
+  /** The double buffer's decision for one chart on one press (doubleBuffer.noteDecision): `press` 'sym' | 'tf' | 'ext',
+   *  `why` its reason ('flip' when the prepared layer was shown). Two integer reads and one map write: no queue. */
+  function buffer(press, why) {
+    const type = press === 'tf' ? T_TF
+      : press === 'sym' && pressType >= 0 && now() - pressAt <= BUFFER_PRESS_MS ? pressType : T_OTHER
+    let o = RUM_BUFFER.indexOf(why)
+    if (o < 0) o = RUM_BUFFER.indexOf('other')   // (APPEND ONLY: 'other' is no longer the last)
+    const k = type * RUM_BUFFER.length + o
+    const n = buf.get(k) || 0
+    if (n < RUM_MAX_COUNT) buf.set(k, n + 1)
   }
   /** switchSpeed's frame callback: a content-correct sample (the same codes). */
   function content(trig, ms, kind) {
@@ -468,6 +497,9 @@ export function createInteractionSpeed({ win = globalThis.window, doc = globalTh
     try { if (win.__uctSwitchSpeed?.env?.()?.store === true) cohort |= 1 }   // RUM_COHORT[0] device-store
     catch { /* none */ }
     if (optedIn) cohort |= 1 << 3                                           // RUM_COHORT[3] rum-detail
+    let rig = nav?.webdriver === true
+    if (!rig) { try { rig = win.localStorage?.getItem(RUM_RIG_KEY) === '1' } catch { rig = false } }
+    if (rig) cohort |= 1 << 4                                               // RUM_COHORT[4] rig (an automated browser)
     return [_clsMem(nav?.deviceMemory), _clsCores(nav?.hardwareConcurrency), _clsDpr(dpr), _clsVw(vw), cohort]
   }
 
@@ -483,12 +515,16 @@ export function createInteractionSpeed({ win = globalThis.window, doc = globalTh
       .map(([chunk, fn, pos, n, tot, mx, forced]) => [chunk, fn, pos, Math.min(n, RUM_MAX_COUNT),
         Math.min(Math.round(tot), RUM_MAX_SCRIPT_MS), Math.min(Math.round(mx), RUM_MAX_MS), Math.min(Math.round(forced), Math.min(Math.round(tot), RUM_MAX_SCRIPT_MS))])
       .filter((s) => s[3] > 0)
-    if (!outCells.length && !outCounters.some((n, i) => n > 0 && i !== C_FAST) && !top.length) return null
+    const outBuf = [...buf].sort((a, b) => a[0] - b[0]).map(([k, n]) => [Math.floor(k / RUM_BUFFER.length), k % RUM_BUFFER.length, n])
+    if (!outCells.length && !outCounters.some((n, i) => n > 0 && i !== C_FAST) && !top.length && !outBuf.length) return null
     const out = {
       v: RUM_VERSION, env: env(), build, cells: outCells, counters: outCounters,
       loaf: top.length ? { s: draw, opt: optedIn ? 1 : 0, scripts: top } : null,
     }
+    // (only when a decision was made: a page with no buffered chart sends the field it always sent)
+    if (outBuf.length) out.buf = outBuf
     if (reset) {
+      buf.clear()
       cells.clear(); counters.fill(0); total = 0; scripts.clear(); done.clear()
       cohortSeen = 0; shapeSrc = undefined
     }
@@ -524,7 +560,7 @@ export function createInteractionSpeed({ win = globalThis.window, doc = globalTh
   }
 
   return {
-    start, stop, mark, flip, content,
+    start, stop, mark, flip, content, buffer,
     peek: () => snapshot(false), take: () => snapshot(true),
     // tests
     _flush: (force) => flush(!!force), _onEvents: onEvents, _onLoaf: onLoaf, _onScroll: onScroll,
@@ -537,7 +573,7 @@ export function startInteractionSpeed({ win = globalThis.window, doc = globalThi
     if (!win || win[INTERACTION_GLOBAL]) return win?.[INTERACTION_GLOBAL] || null
     const inst = createInteractionSpeed({ win, doc, perf })
     inst.start()
-    win[INTERACTION_GLOBAL] = { mark: inst.mark, flip: inst.flip, content: inst.content, peek: inst.peek, take: inst.take, stop: inst.stop }
+    win[INTERACTION_GLOBAL] = { mark: inst.mark, flip: inst.flip, content: inst.content, buffer: inst.buffer, peek: inst.peek, take: inst.take, stop: inst.stop }
     return win[INTERACTION_GLOBAL]
   } catch { return null }
 }

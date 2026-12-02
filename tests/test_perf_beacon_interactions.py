@@ -90,13 +90,19 @@ def test_the_servers_interaction_lists_are_the_pages_own():
         return json.loads(m.group(1).replace("'", '"').replace("_", ""))   # 100_000-style numbers are not used for lists
 
     for name in ("RUM_MEASURES", "RUM_TYPES", "RUM_WIDGETS", "RUM_TF", "RUM_MEM", "RUM_CORES", "RUM_DPR", "RUM_VW",
-                 "RUM_COHORT", "RUM_COUNTERS", "RUM_BUCKET_EDGES_MS"):
+                 "RUM_COHORT", "RUM_COUNTERS", "RUM_BUFFER", "RUM_BUCKET_EDGES_MS"):
         page = tuple(json.loads(re.search(rf"^export const {name} = (.+?)\s*$", src, re.M).group(1).replace("'", '"')))
         assert page == getattr(pb, name), name
     for name in ("RUM_MAX_CELLS", "RUM_MAX_SCRIPTS", "RUM_MAX_COUNT", "RUM_MAX_TOTAL", "RUM_MAX_MS", "RUM_MAX_CHARTS",
                  "RUM_MAX_GROUPS", "RUM_MAX_POS", "RUM_MAX_SCRIPT_MS", "RUM_VERSION", "RUM_UNDER_MS"):
         assert js(name) == getattr(pb, name), name
     assert pb.RUM_BUCKET_EDGES_MS == pb.SWITCH_BUCKET_EDGES_MS
+    # APPEND ONLY: a stored cohort mask and a stored `buf:` name keep the meaning they were written with
+    assert pb.RUM_COHORT[:4] == ("device-store", "board-keepalive", "board-premount", "rum-detail")
+    assert pb.RUM_COHORT[4] == "rig" and pb._RIG_BIT == 16
+    assert pb.RUM_BUFFER[:3] == ("flip", "stale", "no-front") and pb.RUM_BUFFER[30] == "other"
+    assert pb.RUM_BUFFER[31:] == ("shadow-abandoned",)
+    assert len(set(pb.RUM_BUFFER)) == len(pb.RUM_BUFFER)
     # the page names the same out-of-build buckets for a long frame's script
     for bucket in pb.RUM_CHUNK_BUCKETS:
         assert f"'{bucket}'" in src, bucket
@@ -167,7 +173,7 @@ BAD = [
     lambda r: r["interactions"].update(build="https://x.example/a.js"),
     lambda r: r["interactions"].update(env=[4, 3, 3, 4]),
     lambda r: r["interactions"].update(env=[5, 3, 3, 4, 0]),
-    lambda r: r["interactions"].update(env=[4, 3, 3, 4, 16]),
+    lambda r: r["interactions"].update(env=[4, 3, 3, 4, 32]),             # a cohort bit that does not exist
     lambda r: r["interactions"].update(env=[4, 3, 3, 4, "1"]),
     lambda r: r["interactions"].update(counters=[0, 0, 0, 0]),
     lambda r: r["interactions"].update(counters=[0, 0, 0, 0, -1]),
@@ -203,6 +209,25 @@ BAD = [
     lambda r: r["interactions"].update(cells=[], counters=[0, 0, 0, 0, 0], loaf=None),
     lambda r: r["interactions"]["loaf"]["scripts"].__setitem__(1, ["(unattributed)", "f", 0, 2, 90, 60, 0]),   # a bucket named
     lambda r: r["interactions"]["loaf"]["scripts"].__setitem__(1, ["(3p)", "", 5, 2, 90, 60, 0]),             # ...or placed
+    # the double buffer's decisions (`buf`): present means a non-empty list of [type, outcome, count], each pair once
+    lambda r: r["interactions"].update(buf=[]),
+    lambda r: r["interactions"].update(buf=None),
+    lambda r: r["interactions"].update(buf={"0": 1}),
+    lambda r: r["interactions"].update(buf=[[0, 0]]),
+    lambda r: r["interactions"].update(buf=[[0, 0, 1, 1]]),
+    lambda r: r["interactions"].update(buf=[(0, 0, 1)]),                  # a row that is not a list
+    lambda r: r["interactions"].update(buf=[[0, 0, 0]]),                  # a row that counts nothing
+    lambda r: r["interactions"].update(buf=[[7, 0, 1]]),                  # no such type
+    lambda r: r["interactions"].update(buf=[[0, len(pb.RUM_BUFFER), 1]]), # no such outcome
+    lambda r: r["interactions"].update(buf=[[0, -1, 1]]),
+    lambda r: r["interactions"].update(buf=[[0, "stale", 1]]),            # a name, not an index
+    lambda r: r["interactions"].update(buf=[[0, 1, "NVDA"]]),
+    lambda r: r["interactions"].update(buf=[[0, 1, 1.5]]),
+    lambda r: r["interactions"].update(buf=[[0, 1, True]]),
+    lambda r: r["interactions"].update(buf=[[0, 1, pb.RUM_MAX_COUNT + 1]]),
+    lambda r: r["interactions"].update(buf=[[0, 1, 1], [0, 1, 2]]),       # a pair twice
+    lambda r: r["interactions"].update(buf=[[0, 1, 1], "NVDA"]),
+    lambda r: r["interactions"].update(buf=[[t, o, 1] for t in range(7) for o in range(len(pb.RUM_BUFFER))] + [[0, 0, 1]]),
 ]
 
 
@@ -222,6 +247,68 @@ def test_the_good_report_itself_passes_so_the_refusals_above_are_each_their_own_
     assert pb.validate_interaction_report(_report(interactions=fast_only))["cells"][0][2] == 0
     open_bucket = _field(cells=[_cell(counts=[0] * 10 + [2], mx=900)])
     assert pb.validate_interaction_report(_report(interactions=open_bucket))["cells"][0][2] == 900
+
+
+def test_the_buffers_decisions_are_stored_as_named_counters_and_a_report_of_them_alone_is_one(store):
+    # (2026-12-02) `buf`: [type, outcome, count] rows -> perf_switch_counters `buf:<type>:<outcome>`, summed per day+client
+    flip, stale, other_row = pb.RUM_BUFFER.index("flip"), pb.RUM_BUFFER.index("stale"), pb.RUM_BUFFER.index("shadow-other-row")
+    buf = [[0, flip, 7], [0, stale, 2], [0, other_row, 1], [3, flip, 4]]
+    row = pb.validate_interaction_report(_report(interactions=_field(buf=buf)))
+    assert row["buf"] == [(0, flip, 7), (0, stale, 2), (0, other_row, 1), (3, flip, 4)]
+    assert pb.validate_interaction_report(_report())["buf"] == []          # a page from before it: still a report
+    alone = _field(cells=[], counters=[0, 0, 0, 0, 0], loaf=None, buf=[[0, flip, 1]])
+    assert pb.validate_interaction_report(_report(interactions=alone))["cells"] == []   # decisions alone make one
+    assert _record(_report(interactions=_field(buf=buf))) == {"stored": 1, "dropped": 0, "invalid": 0}
+    assert _record(_report(interactions=alone), ip="203.0.113.10") == {"stored": 1, "dropped": 0, "invalid": 0}
+    assert _record(_report(), ip="203.0.113.11") == {"stored": 1, "dropped": 0, "invalid": 0}
+    names = {r["name"]: r["n"] for r in _rows(store, "perf_switch_counters") if r["name"].startswith("buf")}
+    assert names == {"buf:flip-key:flip": 8, "buf:flip-key:stale": 2, "buf:flip-key:shadow-other-row": 1, "buf:tf:flip": 4}
+    got = pb.interaction_summary(days=1, now=NOW)["buffer"]
+    assert got == [
+        {"client": "browser", "type": "flip-key", "rig": False, "decisions": 11, "flips": 8, "full": 3, "hit_pct": 72.7,
+         "reasons": {"stale": 2, "shadow-other-row": 1}},
+        {"client": "browser", "type": "tf", "rig": False, "decisions": 4, "flips": 4, "full": 0, "hit_pct": 100.0, "reasons": {}},
+    ]
+    assert list(got[0]["reasons"]) == ["stale", "shadow-other-row"]         # most frequent first
+
+
+def test_an_automated_browser_is_marked_rig_and_read_apart_from_the_members(store):
+    # (2026-12-02) cohort bit `rig` (navigator.webdriver): the speed rig's cells name it, its buffer decisions are
+    # summed under their own prefix, and `by_type_members` is the rollup without it
+    flip, stale = pb.RUM_BUFFER.index("flip"), pb.RUM_BUFFER.index("stale")
+    member = _field(env=[4, 3, 3, 4, 0b00011], cells=[_cell(counts=[4] + [0] * 10, mx=0)], buf=[[0, flip, 9], [0, stale, 1]])
+    rig = _field(env=[4, 3, 3, 4, 0b10011], cells=[_cell(counts=[0] * 10 + [6], mx=900)], buf=[[0, flip, 1], [0, stale, 3]])
+    assert _record(_report(interactions=member)) == {"stored": 1, "dropped": 0, "invalid": 0}
+    assert _record(_report(interactions=rig), ip="203.0.113.10") == {"stored": 1, "dropped": 0, "invalid": 0}
+    names = {r["name"]: r["n"] for r in _rows(store, "perf_switch_counters") if r["name"].startswith("buf")}
+    assert names == {"buf:flip-key:flip": 9, "buf:flip-key:stale": 1, "bufrig:flip-key:flip": 1, "bufrig:flip-key:stale": 3}
+    it = pb.interaction_summary(days=1, now=NOW)
+    cohorts = sorted(tuple(c["cohort"]) for c in it["cells"])
+    assert cohorts == [("device-store", "board-keepalive"), ("device-store", "board-keepalive", "rig")]
+    everyone = {(x["measure"], x["type"]): x for x in it["by_type"]}[("input", "flip-key")]
+    members = {(x["measure"], x["type"]): x for x in it["by_type_members"]}[("input", "flip-key")]
+    assert (everyone["samples"], everyone["p100"]) == (10, 900)
+    assert (members["samples"], members["p100"], members["le_40_pct"]) == (4, 0, 100.0)
+    by_rig = {b["rig"]: b for b in it["buffer"]}
+    assert (by_rig[False]["flips"], by_rig[False]["full"], by_rig[False]["hit_pct"]) == (9, 1, 90.0)
+    assert (by_rig[True]["flips"], by_rig[True]["full"], by_rig[True]["hit_pct"]) == (1, 3, 25.0)
+    assert [b["rig"] for b in it["buffer"]] == [False, True]                # the members first
+    assert "rig" in it["legend"] and "buffer" in it["legend"]
+
+
+def test_a_stored_buffer_name_outside_the_lists_is_not_read(store):
+    assert _record(_report(interactions=_field(buf=[[0, 0, 2]]))) == {"stored": 1, "dropped": 0, "invalid": 0}
+    conn = sqlite3.connect(store)
+    try:
+        with conn:
+            day = pb.switch_day(NOW)
+            conn.executemany("INSERT INTO perf_switch_counters (day, client, name, n) VALUES (?,?,?,?)", [
+                (day, "browser", "buf:flip-key:a-reason-nobody-lists", 5), (day, "browser", "buf:warp:flip", 5),
+                (day, "browser", "buffer:flip-key:flip", 5), (day, "browser", "rum:overflow", 5)])
+    finally:
+        conn.close()
+    got = pb.interaction_summary(days=1, now=NOW)["buffer"]
+    assert [(b["type"], b["decisions"], b["flips"]) for b in got] == [("flip-key", 2, 2)]
 
 
 def test_an_edge_is_in_its_own_bucket_here():

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import {
-  BOARD_GLOBAL, INTERACTION_GLOBAL, RUM_BUCKET_EDGES_MS, RUM_COHORT, RUM_COUNTERS, RUM_MAX_CELLS, RUM_MAX_SCRIPTS,
+  BOARD_GLOBAL, BUFFER_PRESS_MS, INTERACTION_GLOBAL, RUM_BUCKET_EDGES_MS, RUM_BUFFER, RUM_COHORT, RUM_RIG_KEY, RUM_COUNTERS, RUM_MAX_CELLS, RUM_MAX_SCRIPTS,
   RUM_TYPES, RUM_WIDGETS, MARK_EXPIRE_MS, SETTLE_MS, SCROLL_GESTURE_END_MS,
   boardShape, buildIdOf, chunkName, createInteractionSpeed, rumBucketOf, startInteractionSpeed,
 } from './interactionSpeed'
@@ -92,6 +92,7 @@ describe('the vocabulary', () => {
     for (const f of ['components/chart/pane/ChartTfBar.jsx', 'components/chart/pane/SymbolActionsMenu.jsx', 'pages/charts/ChartsWorkspace.jsx', 'lib/switchSpeed.js']) {
       expect(src(f), f).toContain(INTERACTION_GLOBAL)
     }
+    expect(src('components/chart/doubleBuffer.js')).toContain(`const INTERACTION_GLOBAL = '${INTERACTION_GLOBAL}'`)
     expect(src('pages/charts/ChartsWorkspace.jsx')).toContain(`const RUM_BOARD_GLOBAL = '${BOARD_GLOBAL}'`)
     expect(src('components/chart/pane/ChartTfBar.jsx')).toContain(`const RUM_TF = ${T.tf}`)
     for (const f of ['components/chart/pane/ChartTfBar.jsx', 'components/chart/pane/SymbolActionsMenu.jsx', 'pages/charts/ChartsWorkspace.jsx']) {
@@ -143,6 +144,19 @@ describe('the board and the page', () => {
     expect(s.env.slice(0, 4)).toEqual([4, 3, 3, 4])                    // >=8 GB, <=8 cores, 2x, <=1920
     expect(RUM_COHORT.filter((_, i) => s.env[4] & (1 << i))).toEqual(['device-store', 'board-keepalive', 'rum-detail'])
     expect(s.build).toBe('AbC12_-9')
+    // (2026-12-02) an automated browser marks itself `rig`; only the literal true does (a member's browser says false)
+    const bitsOf = (nav) => { const r = page({ nav }); r.inst.content(0, 30, 1); const mask = r.inst.take().env[4]; return RUM_COHORT.filter((_, i) => mask & (1 << i)) }
+    expect(bitsOf({ deviceMemory: 8, hardwareConcurrency: 8, webdriver: true })).toEqual(['rig'])
+    expect(bitsOf({ deviceMemory: 8, hardwareConcurrency: 8, webdriver: false })).toEqual([])
+    expect(bitsOf({ deviceMemory: 8, hardwareConcurrency: 8, webdriver: 'true' })).toEqual([])
+    // ...and the speed rig, which drives a plain Chrome (webdriver false), marks itself in localStorage: '1' only
+    const keyed = (v) => { const r = page({ storage: { [RUM_RIG_KEY]: v } }); r.inst.content(0, 30, 1); const mask = r.inst.take().env[4]; return RUM_COHORT.filter((_, i) => mask & (1 << i)) }
+    expect(RUM_RIG_KEY).toBe('uct.rum.rig')
+    expect(keyed('1')).toEqual(['rig'])
+    expect(keyed('0')).toEqual([])
+    expect(keyed('true')).toEqual([])
+    expect(RUM_COHORT.slice(0, 4)).toEqual(['device-store', 'board-keepalive', 'board-premount', 'rum-detail'])   // append only
+    expect(RUM_COHORT[4]).toBe('rig')
     const bare = page({ nav: {} })
     bare.win.devicePixelRatio = 0
     bare.win.innerWidth = 0
@@ -430,10 +444,75 @@ describe('caps, take and the global', () => {
     const doc = { addEventListener: vi.fn(), removeEventListener: vi.fn() }
     const g = startInteractionSpeed({ win, doc, perf: { now: () => 0 } })
     expect(win[INTERACTION_GLOBAL]).toBe(g)
-    expect(Object.keys(g).sort()).toEqual(['content', 'flip', 'mark', 'peek', 'stop', 'take'])
+    expect(Object.keys(g).sort()).toEqual(['buffer', 'content', 'flip', 'mark', 'peek', 'stop', 'take'])
     expect(doc.addEventListener).toHaveBeenCalledWith('scroll', expect.any(Function), { capture: true, passive: true })
     expect(startInteractionSpeed({ win, doc, perf: { now: () => 0 } })).toBe(g)
     const none = {}
     expect(startInteractionSpeed({ win: none, doc, perf: {} })).toBeTruthy()           // no observers: still a door
+  })
+})
+
+// (2026-12-02) the double buffer's decisions: flip or the refusal's reason, per press type
+describe("the double buffer's decisions (`buf`)", () => {
+  const rows = (snap) => Object.fromEntries((snap?.buf || []).map(([t, o, n]) => [`${RUM_TYPES[t]}:${RUM_BUFFER[o]}`, n]))
+
+  it("a symbol press's decision is counted under the press's own type, a flip and each reason apart", () => {
+    const p = page({ board: { widgets: [['chart', 'A', '15']] } })
+    p.inst.flip(0, 9000, 1)                       // a list key
+    p.inst.buffer('sym', 'flip')
+    p.inst.buffer('sym', 'flip')
+    p.inst.buffer('sym', 'stale')
+    p.inst.flip(1, 9100, 2)                       // a click
+    p.inst.buffer('sym', 'shadow-other-row')
+    p.inst.flip(2, 9200, 1)                       // typed
+    p.inst.buffer('sym', 'no-front')
+    const s = p.inst.peek()
+    expect(rows(s)).toEqual({ 'flip-key:flip': 2, 'flip-key:stale': 1, 'flip-click:shadow-other-row': 1, 'typed:no-front': 1 })
+    expect(s.buf.flat().every(Number.isInteger)).toBe(true)
+    expect(JSON.stringify(s.buf)).not.toMatch(/[A-Za-z]/)        // indexes and counts: no name, no symbol
+  })
+
+  it('a timeframe press is `tf`; a decision with no press behind it, or a press too old, is `other`; an unknown reason is `other`', () => {
+    const p = page()
+    p.inst.buffer('sym', 'flip')                  // no press yet (the agent moved the symbol)
+    p.inst.flip(0, 9000, 1)
+    p.inst.buffer('tf', 'shadow-other-tf')
+    p.inst.buffer('ext', 'flip')
+    p.inst.buffer('sym', 'a-reason-from-a-later-build')
+    p.at(10000 + BUFFER_PRESS_MS + 1)
+    p.inst.buffer('sym', 'stale')
+    expect(rows(p.inst.peek())).toEqual({ 'other:flip': 2, 'tf:shadow-other-tf': 1, 'flip-key:other': 1, 'other:stale': 1 })
+  })
+
+  it('a page that decided nothing sends no `buf` key at all; decisions alone make a report; take() forgets them', () => {
+    const p = page()
+    p.inst.content(0, 20, 1)
+    expect('buf' in p.inst.take()).toBe(false)
+    expect(p.inst.peek()).toBeNull()
+    p.inst.flip(0, 9000, 1)
+    p.inst.buffer('sym', 'flip')
+    const s = p.inst.take()
+    expect(s.cells).toEqual([])
+    expect(rows(s)).toEqual({ 'flip-key:flip': 1 })
+    expect(p.inst.take()).toBeNull()
+    // with NO press behind them (no mark, no counter): the decisions alone are the report
+    const q = page()
+    q.inst.buffer('tf', 'flip')
+    const only = q.inst.peek()
+    expect(only).not.toBeNull()
+    expect([only.cells, only.counters.some((n) => n > 0), only.loaf]).toEqual([[], false, null])
+    expect(rows(only)).toEqual({ 'tf:flip': 1 })
+  })
+
+  it('the reasons the buffer can give are all named (none falls into `other`)', () => {
+    const js = src('components/chart/doubleBuffer.js') + src('components/chart/useDoubleBuffer.js')
+    const given = new Set([...js.matchAll(/why: '([a-z-]+)'/g)].map((m) => m[1]))
+    for (const m of js.matchAll(/(?:return |\? |: )'((?:view|shadow)-[a-z-]+)'/g)) given.add(m[1])
+    expect(given.size).toBeGreaterThan(20)
+    for (const why of given) expect(RUM_BUFFER, why).toContain(why)
+    // APPEND ONLY: an index keeps its meaning, so 'other' stays where it was and newer reasons follow it
+    expect(RUM_BUFFER[30]).toBe('other')
+    expect(RUM_BUFFER.slice(31)).toEqual(['shadow-abandoned'])
+    expect(new Set(RUM_BUFFER).size).toBe(RUM_BUFFER.length)
   })
 })

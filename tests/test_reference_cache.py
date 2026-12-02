@@ -106,7 +106,8 @@ def test_ticker_meta_kept_only_when_it_names_the_company(monkeypatch):
 
 def test_ticker_ipo_kept_only_when_the_first_trade_day_is_final(monkeypatch):
     monkeypatch.setattr(meta_router, "get_ipo_date", lambda t: {"symbol": t, "list_date": "1999-01-22",
-                                                                "first_trade_date": "1999-01-22", "first_trade_final": True})
+                                                                "first_trade_date": "1999-01-22", "first_trade_final": True,
+                                                                "history_from_first_trade": True})
     r = Response()
     meta_router.ticker_ipo("nvda", response=r)
     assert _cc(r) == "private, max-age=%d" % rc.TICKER_IPO_FINAL_S
@@ -136,3 +137,22 @@ def test_chart_markers_kept_only_when_a_history_was_built(monkeypatch):
     r = Response()
     assert earnings_router.chart_markers_endpoint("nvda", days=730, response=r) == {"earnings": [], "splits": [], "dividends": []}
     assert _cc(r) is None, "an empty answer may be a build that has not finished"
+
+
+def test_ticker_ipo_final_without_the_history_fact_is_not_kept_and_is_the_leaders(monkeypatch):
+    """(2026-12-02, review of #3665) a final answer cached before `history_from_first_trade` existed is being
+    resolved once more: a browser must not keep it for a day, and a follower must not go on serving it."""
+    from api.routers import ticker_meta as meta_router
+    from api.services import route_lanes
+    old = {"symbol": "FHB", "list_date": "2016-08-04", "first_trade_date": "2016-08-04", "first_trade_final": True}
+    new = dict(old, history_from_first_trade=True)
+    monkeypatch.setattr(meta_router, "get_ipo_date", lambda t: old)
+    r = Response()
+    meta_router.ticker_ipo("fhb", response=r)
+    assert "max-age" not in (r.headers.get("cache-control") or "")
+    monkeypatch.setattr(meta_router._ticker_ipo, "peek", lambda t: old)
+    assert meta_router.ticker_ipo_follower("FHB", response=Response()) is route_lanes.HAND_OFF
+    monkeypatch.setattr(meta_router._ticker_ipo, "peek", lambda t: new)
+    r = Response()
+    assert meta_router.ticker_ipo_follower("FHB", response=r) == new
+    assert "max-age=%d" % rc.TICKER_IPO_FINAL_S in r.headers.get("cache-control")

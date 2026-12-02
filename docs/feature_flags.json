@@ -3621,6 +3621,16 @@
       "last_changed": "never set",
       "note": "The repeat-visit board snapshot's build default (app/src/lib/boardSnapshot.js boardSnapshotEnabled, read AFTER localStorage `uct.boardSnapshot`, '1' on / '0' off, which wins). '1' lets a returning member's /charts render its first frame from the board this device last saw stored for that member (uct.boardSnapshot.v1, never another member's, nothing written from it) and arms the early-paint proof rule of the charts' saved copies (data/barStore/earlyPaint.js, #3364). Unset or anything else: off. Deleting the record (sign-out, another member, the signed-in mark cleared) runs either way."
     },
+    "VITE_CHART_CONFLATION": {
+      "status": "dark",
+      "where": [],
+      "owner": "owner",
+      "railway_value": "UNSET",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web)",
+      "baked_measured_on": "not measured (declared 2026-12-01 with the read, #3624)",
+      "last_changed": "never set",
+      "note": "Zoomed-out chart conflation (app/src/components/chart/conflationSwitch.js, read once at module load AFTER localStorage `uct.conflation`, which wins: '1' on, '0' off). '1' turns on lightweight-charts' timeScale.enableConflation with a 1 CSS px threshold: it acts only while bars are narrower than a pixel (zoomed out). Live A/B #3624 (rig 46721003521): zoomed-out SPY tick receive->paint p50 21 ms on vs 85 off, p100 88 vs 261. Unset or anything else: off (the library default)."
+    },
     "VITE_BOARD_KEEPALIVE": {
       "status": "dark",
       "where": [],

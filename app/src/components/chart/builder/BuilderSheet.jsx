@@ -115,7 +115,7 @@ import { carryPriorParamIds, savedParamManifest, carryNotice, inputPlaces } from
 import ParamControls from './ParamControls'
 import SettingsFields from './studio/SettingsFields'
 import { settingsOfTrees } from './authoring/derivedSettings'
-import { libraryParts, namedByTitle } from './authoring/checkedLibrary'
+import { libraryParts, namedByTitle, ribbonContext } from './authoring/checkedLibrary'
 import { nameOfTree } from './authoring/derivedName'
 import { noLongerChecked } from './authoring/readback'
 import { collapseExpansions } from '../engine/ast/callExpansions'
@@ -2393,9 +2393,14 @@ export default function BuilderSheet({
   // sheet says so. Putting the formula back puts the title back. A title the member then types
   // themselves is theirs and is left alone.
   const libraryClaim = useMemo(() => namedByTitle(name), [name])
-  const formHolds = useCallback((entry) => formTrees.some((o) => {
-    try { return libraryParts(collapseExpansions(o.tree)).some((p) => p.entry.id === entry.id) } catch { return false }
-  }), [formTrees])
+  const formHolds = useCallback((entry) => {
+    // (lane L1 part 3) the lines read together: a line of Guppy's ribbon is one only in the whole ribbon
+    let ctx = null
+    try { ctx = ribbonContext(formTrees.map((o) => collapseExpansions(o.tree))) } catch { ctx = null }
+    return formTrees.some((o) => {
+      try { return libraryParts(collapseExpansions(o.tree), [], ctx).some((p) => p.entry.id === entry.id) } catch { return false }
+    })
+  }, [formTrees])
   const claimArmedRef = useRef(null)          // the library indicator the title and the formulas last agreed on
   const [lostClaim, setLostClaim] = useState(null)   // {name, derived}: the title that gave way, and to what
   useEffect(() => {

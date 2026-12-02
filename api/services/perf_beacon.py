@@ -110,7 +110,8 @@ interactions: {v, env, build, cells, counters, loaf}}`, where
 
   * `env`       five whole numbers: memory, cores, pixel-ratio and viewport
                 classes (RUM_MEM / RUM_CORES / RUM_DPR / RUM_VW) and a cohort
-                bitmask (RUM_COHORT)
+                bitmask (RUM_COHORT; its `rig` bit, 2026-12-02, is an
+                automated browser: `navigator.webdriver`, the speed rig)
   * `build`     the entry chunk's 8-character content hash, or ''
   * `cells`     up to RUM_MAX_CELLS lists of 19 whole numbers: measure, type,
                 charts, widget-type bitmask (RUM_WIDGETS), linked groups, most
@@ -126,6 +127,17 @@ interactions: {v, env, build, cells, counters, loaf}}`, where
                 KEPT only for a page whose draw is under PERF_RUM_DETAIL_PCT (25
                 when unset, 0 keeps none) or that opted in: the rest is counted
                 as `rum:detail-skipped` and dropped.
+  * `buf`       OPTIONAL (2026-12-02; a page that made no such decision, and a
+                page from before it, send none): what the chart's double buffer
+                decided per chart per press, `[type, outcome, count]` rows, each
+                (type, outcome) once: `type` a RUM_TYPES index (the press's own),
+                `outcome` a RUM_BUFFER index ('flip', or the reason the prepared
+                layer was refused and the chart took the full switch). Summed
+                per ET day and client as `buf:<type>:<outcome>` in
+                `perf_switch_counters` (no new table; a report whose cohort has
+                the `rig` bit is summed apart, as `bufrig:<type>:<outcome>`);
+                the read's `buffer` gives flips, full switches, the hit rate and
+                the reasons per client, type and `rig` (false: members).
 
 Every number is rebuilt from a checked whole number and every name matched by an
 anchored pattern (`validate_interaction_report`), so nothing else can be stored:
@@ -231,8 +243,12 @@ RUM_MEM = ("unknown", "<=1", "2", "4", ">=8")
 RUM_CORES = ("unknown", "<=2", "<=4", "<=8", "<=16", ">16")
 RUM_DPR = ("unknown", "1x", "1.5x", "2x", "3x+")
 RUM_VW = ("unknown", "<=640", "<=1024", "<=1440", "<=1920", "<=2560", ">2560")
-RUM_COHORT = ("device-store", "board-keepalive", "board-premount", "rum-detail")
+RUM_COHORT = ("device-store", "board-keepalive", "board-premount", "rum-detail", "rig")
 RUM_COUNTERS = ("overflow", "fast-inferred", "loaf-overflow", "unclocked", "unmatched-mark")
+RUM_BUFFER = ("flip", "stale", "no-front", "no-slot", "no-shadow", "shadow-other-row", "shadow-other-tf", "shadow-other-session", "shadow-unreported", "shadow-short", "sym", "tf", "session", "settings", "cutoff", "anchor", "tf-replay", "ext-dated", "sym-and-tf", "view-short", "view-frame", "view-lock", "view-zoom", "view-anchor", "view-price", "view-reserve", "view-dwm", "view-offset", "view-locked-past", "view-unknown", "other", "shadow-abandoned")
+BUFFER_PREFIX = "buf:"
+BUFFER_RIG_PREFIX = "bufrig:"         # the same decisions from an automated browser (cohort `rig`), kept apart
+_RIG_BIT = 1 << RUM_COHORT.index("rig")
 RUM_CHUNK_BUCKETS = ("(none)", "(ext)", "(blob)", "(3p)", "(page)", "(asset)", "(unattributed)")
 RUM_MAX_CELLS = 64
 RUM_MAX_SCRIPTS = 20
@@ -574,7 +590,7 @@ def _rum_bucket_of(ms: int) -> int:
 def validate_interactions(f: Any) -> dict[str, Any]:
     """The `interactions` field as {'env','build','cells','counters','loaf'}, or ValueError. Pure: no I/O. Every
     number a whole one in its range, every name an anchored match, and nothing else: there is nothing to clean."""
-    if not isinstance(f, dict) or set(f) != {"v", "env", "build", "cells", "counters", "loaf"}:
+    if not isinstance(f, dict) or set(f) - {"buf"} != {"v", "env", "build", "cells", "counters", "loaf"}:
         raise ValueError("interactions keys")
     if type(f["v"]) is not int or f["v"] != RUM_VERSION:
         raise ValueError("interactions version")
@@ -636,9 +652,23 @@ def validate_interactions(f: Any) -> dict[str, Any]:
             seen_s.add((chunk, fn, pos))
             found.append((chunk, fn, pos, n, total, mx, forced))
         scripts = {"draw": draw, "opt": opt, "scripts": found}
-    if not out and not any(totals) and not (scripts and scripts["scripts"]):
+    buf: list[tuple[int, int, int]] = []
+    if "buf" in f:
+        rows_b = f["buf"]
+        if not isinstance(rows_b, list) or not rows_b or len(rows_b) > len(RUM_TYPES) * len(RUM_BUFFER):
+            raise ValueError("interactions buf")
+        seen_b = set()
+        for r in rows_b:
+            if not isinstance(r, list) or len(r) != 3:
+                raise ValueError("buf row")
+            itype, outcome, n = _whole(r[0], len(RUM_TYPES) - 1), _whole(r[1], len(RUM_BUFFER) - 1), _whole(r[2], RUM_MAX_COUNT)
+            if n < 1 or (itype, outcome) in seen_b:
+                raise ValueError("buf row twice or empty")
+            seen_b.add((itype, outcome))
+            buf.append((itype, outcome, n))
+    if not out and not any(totals) and not (scripts and scripts["scripts"]) and not buf:
         raise ValueError("interactions empty")
-    return {"env": env_t, "build": build, "cells": out, "counters": totals, "loaf": scripts}
+    return {"env": env_t, "build": build, "cells": out, "counters": totals, "loaf": scripts, "buf": buf}
 
 
 def validate_interaction_report(report: Any) -> dict[str, Any]:
@@ -725,6 +755,8 @@ def _record_interactions(row: dict[str, Any], ip: str | None, now: float) -> dic
                 names = [(f"rum:{name}", n) for name, n in zip(RUM_COUNTERS, row["counters"]) if n]
                 if loaf and loaf["scripts"] and not keep_detail:
                     names.append(("rum:detail-skipped", 1))
+                buf_prefix = BUFFER_RIG_PREFIX if env[4] & _RIG_BIT else BUFFER_PREFIX
+                names.extend((f"{buf_prefix}{RUM_TYPES[t]}:{RUM_BUFFER[o]}", n) for t, o, n in row["buf"])
                 if names:
                     conn.executemany(
                         "INSERT INTO perf_switch_counters (day, client, name, n) VALUES (?,?,?,?)"
@@ -1364,6 +1396,11 @@ RUM_LEGEND: dict[str, Any] = {
             "page with localStorage uct.rum.detail = '1'). A chunk is a build file's name without its hash; '(3p)' "
             "another origin, '(ext)' an extension, '(page)' the page itself, '(unattributed)' frame time no script "
             "accounts for. `source` is the original file and line, for the build this server is serving only.",
+    "buffer": "what the chart's double buffer decided, per chart per press: `flips` showed the prepared layer, `full` "
+              "took the full switch for the reason named (`reasons`); hit_pct = flips of all decisions. `type` is the "
+              "press's own (flip-key: a list key). `rig` true: an automated browser (the speed rig), never a member.",
+    "rig": "cohort `rig` is an automated browser (navigator.webdriver: the speed rig or a test driver). Each cell names "
+           "it in `cohort`; `by_type_members` is `by_type` without those cells.",
     "senders": "not counted for interactions: one page behind most of a cell shows as a high p100 with few `reports`.",
 }
 
@@ -1563,9 +1600,12 @@ def interaction_summary(days: int = 7, now: float | None = None, limit: int = 50
         counter_rows = conn.execute(
             "SELECT day, name, SUM(n) FROM perf_switch_counters WHERE day >= ? AND name LIKE 'rum:%'"
             " GROUP BY day, name ORDER BY day DESC", (first,)).fetchall()
+        buffer_rows = conn.execute(
+            "SELECT client, name, SUM(n) FROM perf_switch_counters WHERE day >= ? AND (name LIKE ? OR name LIKE ?)"
+            " GROUP BY client, name", (first, BUFFER_PREFIX + "%", BUFFER_RIG_PREFIX + "%")).fetchall()
     finally:
         conn.close()
-    cells, rollup = [], {}
+    cells, rollup, members = [], {}, {}
     nk = len(group_cols)
     for r in rows:
         (client, measure, itype, charts, wmask, groups, maxg, tf, mem, cores, dpr, vw, cohort, build) = r[:nk]
@@ -1576,9 +1616,10 @@ def interaction_summary(days: int = 7, now: float | None = None, limit: int = 50
                       "tf": RUM_TF[tf]},
             "device": {"memory": RUM_MEM[mem], "cores": RUM_CORES[cores], "dpr": RUM_DPR[dpr], "viewport": RUM_VW[vw]},
             "cohort": _bits(cohort, RUM_COHORT), "build": build, "reports": reports, **_rum_stats(counts, mx)})
-        agg = rollup.setdefault((measure, itype), [[0] * _RUM_NB, 0])
-        agg[0] = [a + b for a, b in zip(agg[0], counts)]
-        agg[1] = max(agg[1], mx)
+        for into in ((rollup,) if cohort & _RIG_BIT else (rollup, members)):
+            agg = into.setdefault((measure, itype), [[0] * _RUM_NB, 0])
+            agg[0] = [a + b for a, b in zip(agg[0], counts)]
+            agg[1] = max(agg[1], mx)
     cells.sort(key=lambda c: -c["samples"])
     served = serving_build()
     located = source_locations([(r[1], r[3]) for r in scripts if served and r[0] == served])
@@ -1595,7 +1636,35 @@ def interaction_summary(days: int = 7, now: float | None = None, limit: int = 50
         "detail_pct": rum_detail_pct(), "serving_build": served,
         "by_type": [{"measure": RUM_MEASURES[m], "type": RUM_TYPES[t], **_rum_stats(c, mx)}
                     for (m, t), (c, mx) in sorted(rollup.items())],
+        "by_type_members": [{"measure": RUM_MEASURES[m], "type": RUM_TYPES[t], **_rum_stats(c, mx)}
+                            for (m, t), (c, mx) in sorted(members.items())],
         "cells": cells[:limit], "cells_total": len(cells),
         "loaf": loaf, "counters": [{"day": d, **c} for d, c in sorted(counters.items(), reverse=True)],
+        "buffer": _buffer_summary(buffer_rows),
         "legend": RUM_LEGEND,
     }
+
+
+def _buffer_summary(rows: list[tuple[str, str, int]]) -> list[dict[str, Any]]:
+    """The double buffer's decisions per client, press type and `rig` (an automated browser's, kept apart from the
+    members'): flips, full switches, the hit rate (flips of all, in percent) and the refusal reasons, most frequent
+    first. A name outside the two lists is not read."""
+    by: dict[tuple[str, str, bool], dict[str, int]] = {}
+    for client, name, n in rows:
+        rig = name.startswith(BUFFER_RIG_PREFIX)
+        if not rig and not name.startswith(BUFFER_PREFIX):
+            continue
+        itype, _, outcome = name[len(BUFFER_RIG_PREFIX if rig else BUFFER_PREFIX):].rpartition(":")
+        if itype not in RUM_TYPES or outcome not in RUM_BUFFER or not n:
+            continue
+        slot = by.setdefault((client, itype, rig), {})
+        slot[outcome] = slot.get(outcome, 0) + int(n)
+    out = []
+    for (client, itype, rig), counts in by.items():
+        flips = counts.get("flip", 0)
+        total = sum(counts.values())
+        reasons = sorted(((k, v) for k, v in counts.items() if k != "flip"), key=lambda kv: (-kv[1], kv[0]))
+        out.append({"client": client, "type": itype, "rig": rig, "decisions": total, "flips": flips, "full": total - flips,
+                    "hit_pct": round(100.0 * flips / total, 1) if total else None, "reasons": dict(reasons)})
+    out.sort(key=lambda r: (r["rig"], RUM_TYPES.index(r["type"]), r["client"]))
+    return out

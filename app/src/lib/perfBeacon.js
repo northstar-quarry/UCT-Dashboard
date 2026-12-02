@@ -27,7 +27,7 @@
 // integers, enum indexes and short anchored names (`interactionsField`) exactly like `switchesField`.
 import { isDesktopApp } from './desktopBridge'
 import {
-  INTERACTION_GLOBAL, RUM_BUCKET_EDGES_MS, RUM_COHORT, RUM_CORES, RUM_COUNTERS, RUM_DPR, RUM_MAX_CELLS, RUM_MAX_CHARTS, RUM_MAX_COUNT, RUM_MAX_GROUPS,
+  INTERACTION_GLOBAL, RUM_BUCKET_EDGES_MS, RUM_BUFFER, RUM_COHORT, RUM_CORES, RUM_COUNTERS, RUM_DPR, RUM_MAX_CELLS, RUM_MAX_CHARTS, RUM_MAX_COUNT, RUM_MAX_GROUPS,
   RUM_MAX_MS, RUM_MAX_POS, RUM_MAX_SCRIPTS, RUM_MAX_SCRIPT_MS, RUM_MEASURES, RUM_MEM, RUM_TF, RUM_TYPES, RUM_VW, RUM_WIDGETS, startInteractionSpeed,
 } from './interactionSpeed'
 
@@ -148,7 +148,7 @@ const below = (v, n) => Number.isInteger(v) && v >= 0 && v < n
 
 /**
  * The `interactions` field, REBUILT: `{ v, env: [5 ints], build, cells: [[7 dims, 11 counts, max]...], counters,
- * loaf: null | { s, opt, scripts: [[chunk, fn, pos, n, total, max, forced]...] } }`, or undefined (nothing is sent) if
+ * loaf: null | { s, opt, scripts: [[chunk, fn, pos, n, total, max, forced]...] }, buf?: [[type, outcome, n]...] }`, or undefined (nothing is sent) if
  * any part is not exactly that. A chunk and a function are short anchored names; everything else a whole number.
  */
 export function interactionsField(raw) {
@@ -185,7 +185,23 @@ export function interactionsField(raw) {
     }
     loaf = { s: l.s, opt: l.opt, scripts }
   }
-  return { v: 1, env: raw.env.slice(), build: raw.build, cells, counters: raw.counters.slice(), loaf }
+  const out = { v: 1, env: raw.env.slice(), build: raw.build, cells, counters: raw.counters.slice(), loaf }
+  // (2026-12-02) the double buffer's decisions, when the page made any: [type, outcome, count] rows, each pair once
+  if (raw.buf !== undefined) {
+    if (!Array.isArray(raw.buf) || !raw.buf.length || raw.buf.length > RUM_TYPES.length * RUM_BUFFER.length) return undefined
+    const seen = new Set()
+    const buf = []
+    for (const r of raw.buf) {
+      if (!Array.isArray(r) || r.length !== 3 || !below(r[0], RUM_TYPES.length) || !below(r[1], RUM_BUFFER.length)) return undefined
+      if (!wholeNumber(r[2], RUM_MAX_COUNT) || r[2] < 1) return undefined
+      const k = r[0] * RUM_BUFFER.length + r[1]
+      if (seen.has(k)) return undefined
+      seen.add(k)
+      buf.push([r[0], r[1], r[2]])
+    }
+    out.buf = buf
+  }
+  return out
 }
 
 /** The interactions report's body, fitted under MAX_BODY_BYTES by dropping the smallest long-frame scripts first

@@ -756,6 +756,51 @@ def laguerre_rsi(bars, gamma=0.5):
     return out
 
 
+#: ⭐⭐ (2026-12-02 capability sweep, T028) Ehlers' Cyber Cycle, alpha 0.07, as cTrader publishes it.
+CYBER_ALPHA = 0.07
+CYBER_WINDOW = 400    # the entry's restart, as its text says
+
+
+def _cyber_smooth(mid, i):
+    return (mid[i] + 2 * mid[i - 1] + 2 * mid[i - 2] + mid[i - 3]) / 6
+
+
+def cyber_cycle_carried(bars):
+    """As PUBLISHED, from the first bar: Ehlers' start-up rule (price - 2 x price[1] + price[2]) / 4 on the first
+    seven bars, then the two-pole high-pass of the 1-2-2-1 smoothed midpoint."""
+    a, mid = CYBER_ALPHA, [(h + l) / 2 for h, l in zip(col(bars, "h"), col(bars, "l"))]
+    out = []
+    for i in range(len(mid)):
+        if i < 2:
+            out.append(NAN)
+        elif i < 7:
+            out.append((mid[i] - 2 * mid[i - 1] + mid[i - 2]) / 4)
+        else:
+            hp = _cyber_smooth(mid, i) - 2 * _cyber_smooth(mid, i - 1) + _cyber_smooth(mid, i - 2)
+            out.append((1 - a / 2) ** 2 * hp + 2 * (1 - a) * out[i - 1] - (1 - a) ** 2 * out[i - 2])
+    return out
+
+
+def cyber_cycle(bars, window=CYBER_WINDOW):
+    """The same recursion restarted from zero `window` bars back on every bar (what the entry's accum2 does)."""
+    a, mid = CYBER_ALPHA, [(h + l) / 2 for h, l in zip(col(bars, "h"), col(bars, "l"))]
+    out = []
+    for i in range(len(mid)):
+        if i < window + 5:
+            out.append(NAN)
+            continue
+        c1 = c2 = 0.0
+        for j in range(i - window + 1, i + 1):
+            hp = _cyber_smooth(mid, j) - 2 * _cyber_smooth(mid, j - 1) + _cyber_smooth(mid, j - 2)
+            c1, c2 = (1 - a / 2) ** 2 * hp + 2 * (1 - a) * c1 - (1 - a) ** 2 * c2, c1
+        out.append(c1)
+    return out
+
+
+def cyber_trigger(bars):
+    return [NAN] + cyber_cycle(bars)[:-1]
+
+
 def ulcer_index(bars, length=14):
     c = col(bars, "c")
     top = highest(c, length)
@@ -939,6 +984,7 @@ REFERENCES = {
     "laguerre_rsi": {"lrsi": laguerre_rsi},
     "ulcer_index": {"ulcer": ulcer_index},
     "trix": {"trix": trix_line},
+    "ehlers_cyber_cycle": {"cycle": cyber_cycle, "trigger": cyber_trigger},
 }
 
 #: Other numbers for the second pass: each inside the parameter's own range, none a default.
@@ -989,6 +1035,7 @@ OTHER = {
     "laguerre_rsi": {"gamma": 0.7},
     "ulcer_index": {"length": 20},
     "trix": {"length": 15},
+    "ehlers_cyber_cycle": {},
 }
 
 # ⭐ LANE L1 (2026-12-01): the classics the 2026-12-02 sweep built from memory, each against its own plain-Python
@@ -1415,3 +1462,20 @@ def test_CONTROL_without_its_guard_the_stages_draw_numbers_the_published_recursi
     assert early and any(not (ok(want[i]) and math.isclose(raw[i], want[i], rel_tol=1e-9, abs_tol=1e-9)) for i in early)
 
 
+def test_the_cyber_cycle_restarted_400_bars_back_is_ehlers_carried_from_his_first_bars():
+    """⭐⭐ (2026-12-02 capability sweep, T028) The entry restarts its two running values from zero 400 bars back on every
+    bar; Ehlers starts his from the first bars with (price - 2 x price[1] + price[2]) / 4. After 400 bars the two agree
+    to a billionth of the cycle's swing. CONTROL: restarted 40 bars back they do not, so it is the window that makes
+    them agree; and the sweep's build (0.8649 where (1 - alpha / 2)^2 = 0.931225 belongs) is not the published cycle."""
+    bars = _walk(29, n=1400)
+    carried, restarted = cyber_cycle_carried(bars), cyber_cycle(bars)
+    scale = max(abs(v) for v in carried[-500:])
+    assert max(abs(a - b) for a, b in zip(restarted[-500:], carried[-500:])) < 1e-8 * scale
+    short = cyber_cycle(bars, window=40)
+    assert max(abs(a - b) for a, b in zip(short[-500:], carried[-500:])) > 1e-4 * scale
+    e = ENTRIES["ehlers_cyber_cycle"]
+    tree = next(o["tree"] for o in e["outputs"] if o["key"] == "cycle")
+    wrong = json.loads(json.dumps(tree).replace('"value": 0.931225', '"value": 0.8649'))
+    assert wrong != tree
+    with pytest.raises(AssertionError):
+        _compare(_engine(wrong, _bars(11)), cyber_cycle(_bars(11)), "the sweep's coefficients")

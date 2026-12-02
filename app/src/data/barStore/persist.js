@@ -125,10 +125,17 @@ export function rowHashLegacy(b) {
 // (j = i + the offset of this array's first row in the last one, by time) proves the cache row and its fingerprint still
 // stand. Plain array reads; an unchanged row is never rebuilt, re-hashed or looked up in a table.
 // Bounded by keys AND rows (the oldest key goes first): what it holds is the cache rows most keys also hold in the
-// in-memory cache (memPutMonotonic keeps the written array), plus the store's own arrays of the newest keys.
+// in-memory cache (memPutMonotonic keeps the written array).
+//
+// ⛔⛔ (2026-12-02, master red since #3479: StockChart.closureChains "AAA: store bars") THE STORE'S OWN ARRAY IS HELD
+// WEAKLY. Held strongly, this memo kept every evicted symbol's store bars alive (up to 64 keys / 300k rows) after the
+// store's LRU had let go of them: the store's memory bound stopped bounding anything. Reuse needs the array only while the
+// store still has it (an unchanged row is the SAME object there), so a WeakRef loses nothing: a key the store dropped has
+// no rows left to compare against, and its entry goes at its next encode.
 export const ENC_KEYS_MAX = 64
 export const ENC_ROWS_MAX = 300_000
-const _lastEnc = new Map()   // key -> { date, bars, rows, hashes }   (newest last)
+const _weakOf = typeof globalThis.WeakRef === 'function' ? (v) => new globalThis.WeakRef(v) : (v) => ({ deref: () => v })
+const _lastEnc = new Map()   // key -> { date, barsRef (WeakRef of the store's array), n, rows, hashes }   (newest last)
 let _encRows = 0
 export function __resetEncodeMemoForTests() { _lastEnc.clear(); _encRows = 0 }
 // the cache rows it keeps, named to the bar census (the store's own arrays are the registry's)
@@ -156,20 +163,23 @@ function _offsetIn(prev, bars) {
   const b = _indexOfT(bars, prev[0].t)
   return b >= 0 ? -b : null
 }
-/** The reusable last encode of `s` (same key and date mode), or null. */
+/** The reusable last encode of `s` (same key and date mode, the store's array still alive), or null. */
 function _prevOf(s, date) {
   const e = s.key != null ? _lastEnc.get(s.key) : null
-  return e && e.date === date ? e : null
+  if (!e || e.date !== date) return null
+  const bars = e.barsRef.deref()
+  if (!bars) { _encRows -= e.n; _lastEnc.delete(s.key); return null }   // the store let the array go: nothing to reuse
+  return { date, bars, rows: e.rows, hashes: e.hashes }
 }
 function _keep(s, date, bars, rows, hashes) {
   if (s.key == null) return
   const old = _lastEnc.get(s.key)
-  if (old) { _encRows -= old.bars.length; _lastEnc.delete(s.key) }
-  _lastEnc.set(s.key, { date, bars, rows, hashes })
+  if (old) { _encRows -= old.n; _lastEnc.delete(s.key) }
+  _lastEnc.set(s.key, { date, barsRef: _weakOf(bars), n: bars.length, rows, hashes })
   _encRows += bars.length
   while (_lastEnc.size > 1 && (_lastEnc.size > ENC_KEYS_MAX || _encRows > ENC_ROWS_MAX)) {
     const k = _lastEnc.keys().next().value
-    _encRows -= _lastEnc.get(k).bars.length
+    _encRows -= _lastEnc.get(k).n
     _lastEnc.delete(k)
   }
 }
