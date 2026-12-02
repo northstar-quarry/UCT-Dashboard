@@ -374,6 +374,9 @@ def _wanted_timeframe(message: str) -> Optional[str]:
 
 #: ⭐⭐ (2026-12-02, owner ruling) the read prefix of Cboe's own indices in the formula data vocabulary
 SERVED_INDEX_PREFIX = "CBOE:"
+#: ⭐⭐ (2026-12-02, final sweep T300) other names of a Cboe index UCT reads: FRED's VIXCLS IS Cboe's VIX close, which
+#: UCT reads as CBOE:VIX (VIXCLS itself is not on UCT's FRED list)
+INDEX_WORDS = {"VIXCLS": "VIX"}
 
 
 def served_index_read(symbol: Any) -> Optional[str]:
@@ -408,7 +411,7 @@ def served_index_reads_in(message: Any) -> List[str]:
     found: List[str] = []
     for m in re.finditer(r"(?<![A-Za-z0-9:])\^?([A-Za-z][A-Za-z0-9]{1,6})(?![A-Za-z0-9])", message):
         word = m.group(1)
-        for read in (SERVED_INDEX_PREFIX + word.upper(),
+        for read in (SERVED_INDEX_PREFIX + INDEX_WORDS.get(word.upper(), word.upper()),
                      *((CASH_INDEX_PREFIX + word, SERVED_WORD_READS.get(word)) if word.isupper() else ())):
             if read and read in formula_data_reads() and read not in found:
                 found.append(read)

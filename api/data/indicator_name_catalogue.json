@@ -45,7 +45,21 @@
     "jurik moving average",
     "jma"
    ],
-   "distinctive": true
+   "distinctive": true,
+   "proprietary": "Jurik Research"
+  },
+  {
+   "id": "relative_rotation_graph",
+   "name": "Relative Rotation Graph",
+   "aliases": [
+    "relative rotation graph",
+    "relative rotation graphs",
+    "jdk rs ratio",
+    "jdk rs momentum",
+    "rs ratio and rs momentum"
+   ],
+   "distinctive": true,
+   "proprietary": "RRG Research (Julius de Kempenaer)"
   },
   {
    "id": "least_squares_moving_average",
