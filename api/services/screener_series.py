@@ -85,8 +85,8 @@ READS: Dict[str, Tuple[str, str]] = {
                                      "the last 30 days"),
     "insider_cluster_days": ("num", "the insider buying cluster: days in the window on which insiders bought (an "
                                     "insider cluster buy)"),
-    "fund_net_adds": ("num", "fund adds: funds that added or opened a position less funds that cut or sold out, from "
-                             "13F filings (fund net adds)"),
+    "fund_net_adds": ("num", "fund adds: funds adding to or opening a stake less funds cutting or selling out, from "
+                             "13F filings (the fund adds count)"),
     "inst_pct": ("num", "institutional ownership, percent of the company held by institutions"),
     "insider_own_pct": ("num", "insider ownership, percent of the company held by insiders"),
     "stage2": ("num", "the Weinstein stage 2 flag, 1 in stage 2 (close above the 50, 150 and 200-day averages in "

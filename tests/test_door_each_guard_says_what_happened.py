@@ -95,7 +95,7 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
     # what it read is real: sixteen guard gates (E101 added the intraday read's placement), each with its one owner, and the fourteen ways a reference can be wrong
     # (U-DAILY (e96) added the daily read's two: `check_daily_reads` had borrowed `envelope:reference`)
     raised = raisers()
-    assert set(dc.GUARD_REFUSALS) <= set(raised) and len(dc.GUARD_REFUSALS) == 34  # (lane L1) + envelope:release-average, envelope:first-claim, envelope:never-true  # (2026-12-01 re-sweep) + envelope:signal-every-bar  # (2026-12-01, sweep) + the five formula shapes and a price over a company total  # (2026-11-30) + envelope:data-read-symbol  # (2026-11-30, G6) + envelope:house-number-unused  # (2026-11-29, G1) + envelope:picture-number-unstated  # (2026-11-29) + envelope:data-read-current (E106 U7)  # (2026-11-29) + envelope:adjustable-claim  # (2026-11-29) + envelope:input-unwired, check_unwired_inputs
+    assert set(dc.GUARD_REFUSALS) <= set(raised) and len(dc.GUARD_REFUSALS) == 35  # (lane D2) + envelope:data-read-econ  # (lane L1) + envelope:release-average, envelope:first-claim, envelope:never-true  # (2026-12-01 re-sweep) + envelope:signal-every-bar  # (2026-12-01, sweep) + the five formula shapes and a price over a company total  # (2026-11-30) + envelope:data-read-symbol  # (2026-11-30, G6) + envelope:house-number-unused  # (2026-11-29, G1) + envelope:picture-number-unstated  # (2026-11-29) + envelope:data-read-current (E106 U7)  # (2026-11-29) + envelope:adjustable-claim  # (2026-11-29) + envelope:input-unwired, check_unwired_inputs
     assert {gate: next(iter(raised[gate])) for gate in dc.GUARD_REFUSALS} == {
         "envelope:days-as-bars": "check_day_lengths", "envelope:days-choice-in-days": "check_day_lengths",
         "envelope:date-number": "check_date_numbers", "envelope:bars-back-sign": "_refuse_negative_bars_back",
@@ -130,7 +130,9 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
         "envelope:release-average": "check_release_averages", "envelope:first-claim": "check_first_claims",
         "envelope:never-true": "check_never_true",
         # ⭐⭐ (2026-12-01 re-sweep, S010): a trade signal marks the bar its condition becomes true
-        "envelope:signal-every-bar": "check_signal_transitions"}
+        "envelope:signal-every-bar": "check_signal_transitions",
+        # (lane D2, 2026-12-01): an economic series a formula never reads (PIT class L or X)
+        "envelope:data-read-econ": "check_data_reads"}
 
 
 @pytest.mark.parametrize("gate", sorted(dc.GUARD_REFUSALS))

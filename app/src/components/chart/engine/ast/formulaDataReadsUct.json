@@ -1,5 +1,5 @@
 {
-  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), and UCT's FRED list (2026-11-30, FRED:<ID>, each value from the session after ALFRED shows it published), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and api/services/econ/fred.py (SERIES), and UCT's sector / industry / theme and volume breadth reads recorded each evening from the day the record began (api/services/universe_pit.py READS), and the screener's per-stock columns read on the chart's symbol from the screener history archive (api/services/screener_series.py READS) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.",
+  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), and UCT's FRED list (2026-11-30, FRED:<ID>, each value from the session after ALFRED shows it published), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and api/services/econ/fred.py (SERIES), and UCT's sector / industry / theme and volume breadth reads recorded each evening from the day the record began (api/services/universe_pit.py READS), and the screener's per-stock columns read on the chart's symbol from the screener history archive (api/services/screener_series.py READS) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed. (Lane D2, 2026-12-01) and UCT's economic series members see under Economic (ECON:<SYMBOL>, PIT class V or U only, api/services/econ/registry/series.json), served by /api/econ/bars/ECON:<SYMBOL>, never the stock bars route.",
   "reads": [
     {
       "ticker": "AAII:BEARS",
@@ -2216,6 +2216,387 @@
       ]
     },
     {
+      "ticker": "ECON:USCORECPINSA",
+      "family": "econ",
+      "field": "ECON:USCORECPINSA",
+      "period": null,
+      "venue": "bars",
+      "words": "Core CPI (NSA), Index 1982-84=100 (each month's release, held until the next; UCT's economic series as members see it under Economic, from U.S. Bureau of Labor Statistics; also called core cpi nsa: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "ECON:USCORECPIYOY",
+      "family": "econ",
+      "field": "ECON:USCORECPIYOY",
+      "period": null,
+      "venue": "bars",
+      "words": "Core CPI YoY %, Percent (each month's release, held until the next; UCT's economic series as members see it under Economic, from UCT (derived from BLS); also called core cpi yoy, core inflation rate, core cpi year over year: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "ECON:USCPINSA",
+      "family": "econ",
+      "field": "ECON:USCPINSA",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI-U All Items (NSA), Index 1982-84=100 (each month's release, held until the next; UCT's economic series as members see it under Economic, from U.S. Bureau of Labor Statistics; also called cpi nsa, cpi unadjusted, cpi-u nsa: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "ECON:USCPIYOY",
+      "family": "econ",
+      "field": "ECON:USCPIYOY",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI YoY % (headline), Percent (each month's release, held until the next; UCT's economic series as members see it under Economic, from UCT (derived from BLS); also called cpi yoy, inflation rate, headline inflation, cpi year over year: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "ECON:USDEBT",
+      "family": "econ",
+      "field": "ECON:USDEBT",
+      "period": null,
+      "venue": "bars",
+      "words": "Total Public Debt Outstanding (Debt to the Penny), USD (each business day's value; UCT's economic series as members see it under Economic, from U.S. Treasury, Bureau of the Fiscal Service; also called national debt, federal debt, us debt, debt to the penny: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USDEBTPUB",
+      "family": "econ",
+      "field": "ECON:USDEBTPUB",
+      "period": null,
+      "venue": "bars",
+      "words": "Debt Held by the Public, USD (each business day's value; UCT's economic series as members see it under Economic, from U.S. Treasury, Bureau of the Fiscal Service; also called debt held by public, marketable debt: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USDISCRATE",
+      "family": "econ",
+      "field": "ECON:USDISCRATE",
+      "period": null,
+      "venue": "bars",
+      "words": "Primary Credit (Discount) Rate, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called discount rate, primary credit rate, discount window: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USDOLLARIDX",
+      "family": "econ",
+      "field": "ECON:USDOLLARIDX",
+      "period": null,
+      "venue": "bars",
+      "words": "Nominal Broad U.S. Dollar Index, Index Jan 2006=100 (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called dollar index, trade weighted dollar, broad dollar, usd index: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USFEDBAL",
+      "family": "econ",
+      "field": "ECON:USFEDBAL",
+      "period": null,
+      "venue": "bars",
+      "words": "Fed Total Assets (Balance Sheet), Millions USD (each week's release, held until the next; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called fed balance sheet, fed total assets, qt, qe: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "ECON:USFEDFUNDSL",
+      "family": "econ",
+      "field": "ECON:USFEDFUNDSL",
+      "period": null,
+      "venue": "bars",
+      "words": "Fed Funds Target Range - Lower Limit, Percent (each business day's value; UCT's economic series as members see it under Economic, from Federal Reserve Bank of New York; also called fed funds lower bound, target range lower: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USFEDFUNDSU",
+      "family": "econ",
+      "field": "ECON:USFEDFUNDSU",
+      "period": null,
+      "venue": "bars",
+      "words": "Fed Funds Target Range - Upper Limit, Percent (each business day's value; UCT's economic series as members see it under Economic, from Federal Reserve Bank of New York; also called fed funds target, target range upper, fomc rate, fed rate: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USFEDUST",
+      "family": "econ",
+      "field": "ECON:USFEDUST",
+      "period": null,
+      "venue": "bars",
+      "words": "Fed Holdings: U.S. Treasury Securities, Millions USD (each week's release, held until the next; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called fed treasury holdings, soma treasuries: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "ECON:USPRIME",
+      "family": "econ",
+      "field": "ECON:USPRIME",
+      "period": null,
+      "venue": "bars",
+      "words": "Bank Prime Loan Rate, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called prime rate, bank prime loan rate, wsj prime: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USRESBAL",
+      "family": "econ",
+      "field": "ECON:USRESBAL",
+      "period": null,
+      "venue": "bars",
+      "words": "Reserve Balances with Federal Reserve Banks, Millions USD (each week's release, held until the next; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called bank reserves, reserve balances, reserves: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "ECON:USRRP",
+      "family": "econ",
+      "field": "ECON:USRRP",
+      "period": null,
+      "venue": "bars",
+      "words": "ON RRP Facility Take-up, USD (each business day's value; UCT's economic series as members see it under Economic, from Federal Reserve Bank of New York; also called reverse repo, on rrp, rrp, overnight reverse repo: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST10Y",
+      "family": "econ",
+      "field": "ECON:UST10Y",
+      "period": null,
+      "venue": "bars",
+      "words": "10Y Treasury Constant Maturity Yield, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called treasury yield, 10 year treasury, 10y yield, ten year: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST10Y2Y",
+      "family": "econ",
+      "field": "ECON:UST10Y2Y",
+      "period": null,
+      "venue": "bars",
+      "words": "10Y-2Y Treasury Spread, Percentage points (each business day's value; UCT's economic series as members see it under Economic, from UCT (derived from Treasury/H.15); also called 2s10s, yield curve, 10s2s, curve inversion: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST10Y3M",
+      "family": "econ",
+      "field": "ECON:UST10Y3M",
+      "period": null,
+      "venue": "bars",
+      "words": "10Y-3M Treasury Spread, Percentage points (each business day's value; UCT's economic series as members see it under Economic, from UCT (derived from Treasury/H.15); also called 3m10y, yield curve 3 month, recession indicator curve: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST10YBE",
+      "family": "econ",
+      "field": "ECON:UST10YBE",
+      "period": null,
+      "venue": "bars",
+      "words": "10Y Breakeven Inflation, Percentage points (each business day's value; UCT's economic series as members see it under Economic, from UCT (derived from Treasury/H.15); also called breakeven, 10y breakeven, inflation expectations market, tips breakeven: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST10YTIPS",
+      "family": "econ",
+      "field": "ECON:UST10YTIPS",
+      "period": null,
+      "venue": "bars",
+      "words": "10Y TIPS Real Yield (constant maturity), Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called tips yield, real yield, real rates, inflation indexed 10y: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST1Y",
+      "family": "econ",
+      "field": "ECON:UST1Y",
+      "period": null,
+      "venue": "bars",
+      "words": "1Y Treasury Constant Maturity Yield, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called treasury yield, 1 year treasury: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST2Y",
+      "family": "econ",
+      "field": "ECON:UST2Y",
+      "period": null,
+      "venue": "bars",
+      "words": "2Y Treasury Constant Maturity Yield, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called treasury yield, 2 year treasury, 2y yield, two year: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST30Y",
+      "family": "econ",
+      "field": "ECON:UST30Y",
+      "period": null,
+      "venue": "bars",
+      "words": "30Y Treasury Constant Maturity Yield, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called treasury yield, 30 year treasury, long bond, 30y yield: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST3M",
+      "family": "econ",
+      "field": "ECON:UST3M",
+      "period": null,
+      "venue": "bars",
+      "words": "3M Treasury Constant Maturity Yield, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called treasury yield, 3 month treasury, 3m bill, t-bill: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST5Y",
+      "family": "econ",
+      "field": "ECON:UST5Y",
+      "period": null,
+      "venue": "bars",
+      "words": "5Y Treasury Constant Maturity Yield, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called treasury yield, 5 year treasury, 5y yield: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST5YBE",
+      "family": "econ",
+      "field": "ECON:UST5YBE",
+      "period": null,
+      "venue": "bars",
+      "words": "5Y Breakeven Inflation, Percentage points (each business day's value; UCT's economic series as members see it under Economic, from UCT (derived from Treasury/H.15); also called 5y breakeven: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST5YTIPS",
+      "family": "econ",
+      "field": "ECON:UST5YTIPS",
+      "period": null,
+      "venue": "bars",
+      "words": "5Y TIPS Real Yield (constant maturity), Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called tips yield, real yield, real rates, inflation indexed 5y: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST6M",
+      "family": "econ",
+      "field": "ECON:UST6M",
+      "period": null,
+      "venue": "bars",
+      "words": "6M Treasury Constant Maturity Yield, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called treasury yield, 6 month treasury: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USTGA",
+      "family": "econ",
+      "field": "ECON:USTGA",
+      "period": null,
+      "venue": "bars",
+      "words": "Treasury General Account Closing Balance (DTS), Millions USD (each business day's value; UCT's economic series as members see it under Economic, from U.S. Treasury, Bureau of the Fiscal Service; also called tga, treasury general account, treasury cash balance, treasury cash: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USTGAFED",
+      "family": "econ",
+      "field": "ECON:USTGAFED",
+      "period": null,
+      "venue": "bars",
+      "words": "Treasury General Account (H.4.1, Wed level), Millions USD (each week's release, held until the next; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called tga fed, treasury general account weekly: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:A191RL1Q225SBEA",
+      "family": "econ_fred",
+      "field": "FRED:A191RL1Q225SBEA",
+      "period": null,
+      "venue": "bars",
+      "words": "Real GDP % chg q/q SAAR (BEA-published), Percent, annualized (each quarter's release, held until the next; the economic series members see under Economic as USRGDPQA, read from FRED series A191RL1Q225SBEA in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:AMTMNO",
+      "family": "econ_fred",
+      "field": "FRED:AMTMNO",
+      "period": null,
+      "venue": "bars",
+      "words": "Factory Orders (Total Manufacturing New Orders), Millions USD (each month's release, held until the next; the economic series members see under Economic as USFACTORD, read from FRED series AMTMNO in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:AWHAETP",
+      "family": "econ_fred",
+      "field": "FRED:AWHAETP",
+      "period": null,
+      "venue": "bars",
+      "words": "Average Weekly Hours, All Private, Hours (each month's release, held until the next; the economic series members see under Economic as USAWH, read from FRED series AWHAETP in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "FRED:BAMLC0A0CM",
       "family": "fred",
       "field": "FRED:BAMLC0A0CM",
@@ -2249,6 +2630,227 @@
       ]
     },
     {
+      "ticker": "FRED:BOGMBASE",
+      "family": "econ_fred",
+      "field": "FRED:BOGMBASE",
+      "period": null,
+      "venue": "bars",
+      "words": "Monetary Base (NSA), Billions USD (each month's release, held until the next; the economic series members see under Economic as USMONBASE, read from FRED series BOGMBASE in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:BOPGSTB",
+      "family": "econ_fred",
+      "field": "FRED:BOPGSTB",
+      "period": null,
+      "venue": "bars",
+      "words": "Trade Balance: Goods & Services (BOP basis), Millions USD (each month's release, held until the next; the economic series members see under Economic as USTRADEBAL, read from FRED series BOPGSTB in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:BOPTEXP",
+      "family": "econ_fred",
+      "field": "FRED:BOPTEXP",
+      "period": null,
+      "venue": "bars",
+      "words": "Exports of Goods & Services, Millions USD (each month's release, held until the next; the economic series members see under Economic as USEXPORTS, read from FRED series BOPTEXP in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:BOPTIMP",
+      "family": "econ_fred",
+      "field": "FRED:BOPTIMP",
+      "period": null,
+      "venue": "bars",
+      "words": "Imports of Goods & Services, Millions USD (each month's release, held until the next; the economic series members see under Economic as USIMPORTS, read from FRED series BOPTIMP in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:BUSINV",
+      "family": "econ_fred",
+      "field": "FRED:BUSINV",
+      "period": null,
+      "venue": "bars",
+      "words": "Total Business Inventories, Millions USD (each month's release, held until the next; the economic series members see under Economic as USBUSINV, read from FRED series BUSINV in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CES0500000003",
+      "family": "econ_fred",
+      "field": "FRED:CES0500000003",
+      "period": null,
+      "venue": "bars",
+      "words": "Average Hourly Earnings, All Private, USD per hour (each month's release, held until the next; the economic series members see under Economic as USAHE, read from FRED series CES0500000003 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CIVPART",
+      "family": "econ_fred",
+      "field": "FRED:CIVPART",
+      "period": null,
+      "venue": "bars",
+      "words": "Labor Force Participation Rate, Percent (each month's release, held until the next; the economic series members see under Economic as USLFPR, read from FRED series CIVPART in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CPIAUCSL",
+      "family": "econ_fred",
+      "field": "FRED:CPIAUCSL",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI-U All Items (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPI, read from FRED series CPIAUCSL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CPIENGSL",
+      "family": "econ_fred",
+      "field": "FRED:CPIENGSL",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Energy (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPIENERGY, read from FRED series CPIENGSL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CPILFESL",
+      "family": "econ_fred",
+      "field": "FRED:CPILFESL",
+      "period": null,
+      "venue": "bars",
+      "words": "Core CPI: All Items Less Food & Energy (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCORECPI, read from FRED series CPILFESL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CPIUFDSL",
+      "family": "econ_fred",
+      "field": "FRED:CPIUFDSL",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Food (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPIFOOD, read from FRED series CPIUFDSL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CUSR0000SACL1E",
+      "family": "econ_fred",
+      "field": "FRED:CUSR0000SACL1E",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Commodities Less Food & Energy (Core Goods) (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPICOREGDS, read from FRED series CUSR0000SACL1E in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CUSR0000SAH1",
+      "family": "econ_fred",
+      "field": "FRED:CUSR0000SAH1",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Shelter (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPISHELTER, read from FRED series CUSR0000SAH1 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CUSR0000SASL2RS",
+      "family": "econ_fred",
+      "field": "FRED:CUSR0000SASL2RS",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Services Less Rent of Shelter (SA), Index Dec 1982=100 (each month's release, held until the next; the economic series members see under Economic as USCPISVCXSH, read from FRED series CUSR0000SASL2RS in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CUSR0000SASLE",
+      "family": "econ_fred",
+      "field": "FRED:CUSR0000SASLE",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Services Less Energy Services (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPISVCXEN, read from FRED series CUSR0000SASLE in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CUSR0000SEHC",
+      "family": "econ_fred",
+      "field": "FRED:CUSR0000SEHC",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Owners' Equivalent Rent (SA), Index Dec 1982=100 (each month's release, held until the next; the economic series members see under Economic as USCPIOER, read from FRED series CUSR0000SEHC in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CUSR0000SETA02",
+      "family": "econ_fred",
+      "field": "FRED:CUSR0000SETA02",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Used Cars & Trucks (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPIUSEDCAR, read from FRED series CUSR0000SETA02 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "FRED:DFF",
       "family": "fred",
       "field": "FRED:DFF",
@@ -2268,6 +2870,19 @@
       "words": "the 10-year Treasury inflation-indexed (real) yield, percent (FRED series DFII10, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
       "charts": [
         "D"
+      ]
+    },
+    {
+      "ticker": "FRED:DGORDER",
+      "family": "econ_fred",
+      "field": "FRED:DGORDER",
+      "period": null,
+      "venue": "bars",
+      "words": "Durable Goods New Orders (advance), Millions USD (each month's release, held until the next; the economic series members see under Economic as USDURGOODS, read from FRED series DGORDER in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
       ]
     },
     {
@@ -2304,6 +2919,32 @@
       ]
     },
     {
+      "ticker": "FRED:DSPI",
+      "family": "econ_fred",
+      "field": "FRED:DSPI",
+      "period": null,
+      "venue": "bars",
+      "words": "Disposable Personal Income, Millions USD, SAAR (each month's release, held until the next; the economic series members see under Economic as USDPI, read from FRED series DSPI in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:DSPIC96",
+      "family": "econ_fred",
+      "field": "FRED:DSPIC96",
+      "period": null,
+      "venue": "bars",
+      "words": "Real Disposable Personal Income, Millions chained 2017 USD, SAAR (each month's release, held until the next; the economic series members see under Economic as USRDPI, read from FRED series DSPIC96 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "FRED:DTWEXBGS",
       "family": "fred",
       "field": "FRED:DTWEXBGS",
@@ -2315,12 +2956,357 @@
       ]
     },
     {
+      "ticker": "FRED:EFFR",
+      "family": "econ_fred",
+      "field": "FRED:EFFR",
+      "period": null,
+      "venue": "bars",
+      "words": "Effective Federal Funds Rate, Percent (each business day's value; the economic series members see under Economic as USEFFR, read from FRED series EFFR in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:EMRATIO",
+      "family": "econ_fred",
+      "field": "FRED:EMRATIO",
+      "period": null,
+      "venue": "bars",
+      "words": "Employment-Population Ratio, Percent (each month's release, held until the next; the economic series members see under Economic as USEPOP, read from FRED series EMRATIO in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:GACDISA066MSFRBNY",
+      "family": "fred",
+      "field": "FRED:GACDISA066MSFRBNY",
+      "period": null,
+      "venue": "bars",
+      "words": "the Empire State manufacturing survey (NY Fed, a regional PMI; ISM is not licensed) (FRED series GACDISA066MSFRBNY, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:GASDESW",
+      "family": "econ_fred",
+      "field": "FRED:GASDESW",
+      "period": null,
+      "venue": "bars",
+      "words": "Retail Diesel Price (U.S. average), USD per gallon (each week's release, held until the next; the economic series members see under Economic as USDIESELPRICE, read from FRED series GASDESW in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:GASREGW",
+      "family": "econ_fred",
+      "field": "FRED:GASREGW",
+      "period": null,
+      "venue": "bars",
+      "words": "Retail Gasoline Price, Regular (U.S. average), USD per gallon (each week's release, held until the next; the economic series members see under Economic as USGASPRICE, read from FRED series GASREGW in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:GDP",
+      "family": "fred",
+      "field": "FRED:GDP",
+      "period": null,
+      "venue": "bars",
+      "words": "nominal GDP (gross domestic product), billions of dollars, annual rate (FRED series GDP, each quarter's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:GDPC1",
+      "family": "fred",
+      "field": "FRED:GDPC1",
+      "period": null,
+      "venue": "bars",
+      "words": "real GDP, billions of chained dollars, annual rate (FRED series GDPC1, each quarter's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:GFDEGDQ188S",
+      "family": "econ_fred",
+      "field": "FRED:GFDEGDQ188S",
+      "period": null,
+      "venue": "bars",
+      "words": "Total Public Debt as % of GDP (UCT-computed), Percent of GDP (each quarter's release, held until the next; the economic series members see under Economic as USDEBTGDP, read from FRED series GFDEGDQ188S in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:HOUST",
+      "family": "econ_fred",
+      "field": "FRED:HOUST",
+      "period": null,
+      "venue": "bars",
+      "words": "Housing Starts, Total (SAAR), Thousands of units, SAAR (each month's release, held until the next; the economic series members see under Economic as USHOUST, read from FRED series HOUST in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:HPIPONM226S",
+      "family": "econ_fred",
+      "field": "FRED:HPIPONM226S",
+      "period": null,
+      "venue": "bars",
+      "words": "FHFA House Price Index, Purchase-Only (U.S., SA), Index Jan 1991=100 (each month's release, held until the next; the economic series members see under Economic as USFHFAHPI, read from FRED series HPIPONM226S in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:HSN1F",
+      "family": "econ_fred",
+      "field": "FRED:HSN1F",
+      "period": null,
+      "venue": "bars",
+      "words": "New Home Sales (SAAR), Thousands of units, SAAR (each month's release, held until the next; the economic series members see under Economic as USNEWHOME, read from FRED series HSN1F in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:IA001260M",
+      "family": "econ_fred",
+      "field": "FRED:IA001260M",
+      "period": null,
+      "venue": "bars",
+      "words": "PCE Price: Services ex Energy & Housing, Index 2017=100 (each month's release, held until the next; the economic series members see under Economic as USPCESVCXHE, read from FRED series IA001260M in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:IC4WSA",
+      "family": "econ_fred",
+      "field": "FRED:IC4WSA",
+      "period": null,
+      "venue": "bars",
+      "words": "Initial Claims 4-Week Average, Number of claims (each week's release, held until the next; the economic series members see under Economic as USICSA4W, read from FRED series IC4WSA in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:ICSA",
+      "family": "econ_fred",
+      "field": "FRED:ICSA",
+      "period": null,
+      "venue": "bars",
+      "words": "Initial Jobless Claims (SA), Number of claims (each week's release, held until the next; the economic series members see under Economic as USICSA, read from FRED series ICSA in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:INDPRO",
+      "family": "econ_fred",
+      "field": "FRED:INDPRO",
+      "period": null,
+      "venue": "bars",
+      "words": "Industrial Production Index, Total, Index 2022=100 (each month's release, held until the next; the economic series members see under Economic as USINDPRO, read from FRED series INDPRO in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:IPMAN",
+      "family": "econ_fred",
+      "field": "FRED:IPMAN",
+      "period": null,
+      "venue": "bars",
+      "words": "Manufacturing Production (NAICS), Index 2022=100 (each month's release, held until the next; the economic series members see under Economic as USMFGPROD, read from FRED series IPMAN in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:IR",
+      "family": "econ_fred",
+      "field": "FRED:IR",
+      "period": null,
+      "venue": "bars",
+      "words": "Import Price Index: All Commodities (NSA), Index 2000=100 (each month's release, held until the next; the economic series members see under Economic as USIMPPRICE, read from FRED series IR in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:ISRATIO",
+      "family": "econ_fred",
+      "field": "FRED:ISRATIO",
+      "period": null,
+      "venue": "bars",
+      "words": "Total Business Inventories/Sales Ratio, Ratio (each month's release, held until the next; the economic series members see under Economic as USBUSISR, read from FRED series ISRATIO in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:JTSHIL",
+      "family": "econ_fred",
+      "field": "FRED:JTSHIL",
+      "period": null,
+      "venue": "bars",
+      "words": "JOLTS Hires (level), Thousands (each month's release, held until the next; the economic series members see under Economic as USJOLTSH, read from FRED series JTSHIL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:JTSJOL",
+      "family": "fred",
+      "field": "FRED:JTSJOL",
+      "period": null,
+      "venue": "bars",
+      "words": "JOLTS job openings, thousands (FRED series JTSJOL, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:JTSLDL",
+      "family": "econ_fred",
+      "field": "FRED:JTSLDL",
+      "period": null,
+      "venue": "bars",
+      "words": "JOLTS Layoffs & Discharges (level), Thousands (each month's release, held until the next; the economic series members see under Economic as USJOLTSL, read from FRED series JTSLDL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:JTSQUL",
+      "family": "econ_fred",
+      "field": "FRED:JTSQUL",
+      "period": null,
+      "venue": "bars",
+      "words": "JOLTS Quits (level), Thousands (each month's release, held until the next; the economic series members see under Economic as USJOLTSQ, read from FRED series JTSQUL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:JTSQUR",
+      "family": "econ_fred",
+      "field": "FRED:JTSQUR",
+      "period": null,
+      "venue": "bars",
+      "words": "JOLTS Quits Rate, Percent (each month's release, held until the next; the economic series members see under Economic as USJOLTSQR, read from FRED series JTSQUR in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:LB0000031Q020SBEA",
+      "family": "econ_fred",
+      "field": "FRED:LB0000031Q020SBEA",
+      "period": null,
+      "venue": "bars",
+      "words": "Real Final Sales to Private Domestic Purchasers, Millions chained 2017 USD, SAAR (each quarter's release, held until the next; the economic series members see under Economic as USFSPDP, read from FRED series LB0000031Q020SBEA in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:LNS12300060",
+      "family": "econ_fred",
+      "field": "FRED:LNS12300060",
+      "period": null,
+      "venue": "bars",
+      "words": "Prime-Age (25-54) Employment-Population Ratio, Percent (each month's release, held until the next; the economic series members see under Economic as USEPOP2554, read from FRED series LNS12300060 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:M1SL",
+      "family": "econ_fred",
+      "field": "FRED:M1SL",
+      "period": null,
+      "venue": "bars",
+      "words": "M1 Money Stock (SA), Billions USD (each month's release, held until the next; the economic series members see under Economic as USM1, read from FRED series M1SL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "FRED:M2SL",
       "family": "fred",
       "field": "FRED:M2SL",
       "period": null,
       "venue": "bars",
-      "words": "the M2 money stock, billions of dollars (FRED series M2SL, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "words": "the M2 money stock, billions of dollars (FRED series M2SL, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:MANEMP",
+      "family": "econ_fred",
+      "field": "FRED:MANEMP",
+      "period": null,
+      "venue": "bars",
+      "words": "Manufacturing Payrolls, Thousands of jobs (each month's release, held until the next; the economic series members see under Economic as USMFGNFP, read from FRED series MANEMP in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
       "charts": [
         "D",
         "W",
@@ -2333,10 +3319,75 @@
       "field": "FRED:MORTGAGE30US",
       "period": null,
       "venue": "bars",
-      "words": "the 30-year fixed mortgage rate average, percent (FRED series MORTGAGE30US, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "words": "the 30-year fixed mortgage rate average, percent (FRED series MORTGAGE30US, each week's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
       "charts": [
         "D",
         "W"
+      ]
+    },
+    {
+      "ticker": "FRED:MSACSR",
+      "family": "econ_fred",
+      "field": "FRED:MSACSR",
+      "period": null,
+      "venue": "bars",
+      "words": "New Home Months' Supply, Months (each month's release, held until the next; the economic series members see under Economic as USNHMSUPPLY, read from FRED series MSACSR in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:MTSDS133FMS",
+      "family": "econ_fred",
+      "field": "FRED:MTSDS133FMS",
+      "period": null,
+      "venue": "bars",
+      "words": "Monthly Federal Deficit/Surplus (MTS), USD (each month's release, held until the next; the economic series members see under Economic as USMTSDEF, read from FRED series MTSDS133FMS in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:MTSO133FMS",
+      "family": "econ_fred",
+      "field": "FRED:MTSO133FMS",
+      "period": null,
+      "venue": "bars",
+      "words": "Monthly Federal Outlays (MTS), USD (each month's release, held until the next; the economic series members see under Economic as USMTSOUT, read from FRED series MTSO133FMS in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:MTSR133FMS",
+      "family": "econ_fred",
+      "field": "FRED:MTSR133FMS",
+      "period": null,
+      "venue": "bars",
+      "words": "Monthly Federal Receipts (MTS), USD (each month's release, held until the next; the economic series members see under Economic as USMTSREC, read from FRED series MTSR133FMS in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:NEWORDER",
+      "family": "econ_fred",
+      "field": "FRED:NEWORDER",
+      "period": null,
+      "venue": "bars",
+      "words": "Core Capital Goods Orders (Nondefense ex Aircraft), Millions USD (each month's release, held until the next; the economic series members see under Economic as USCORECAPEX, read from FRED series NEWORDER in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
       ]
     },
     {
@@ -2345,10 +3396,140 @@
       "field": "FRED:NFCI",
       "period": null,
       "venue": "bars",
-      "words": "the Chicago Fed National Financial Conditions Index (FRED series NFCI, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "words": "the Chicago Fed National Financial Conditions Index (FRED series NFCI, each week's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
       "charts": [
         "D",
         "W"
+      ]
+    },
+    {
+      "ticker": "FRED:PAYEMS",
+      "family": "fred",
+      "field": "FRED:PAYEMS",
+      "period": null,
+      "venue": "bars",
+      "words": "nonfarm payrolls (NFP), thousands (FRED series PAYEMS, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PCE",
+      "family": "fred",
+      "field": "FRED:PCE",
+      "period": null,
+      "venue": "bars",
+      "words": "personal consumption expenditures (consumer spending), billions (FRED series PCE, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PCEC96",
+      "family": "econ_fred",
+      "field": "FRED:PCEC96",
+      "period": null,
+      "venue": "bars",
+      "words": "Real Personal Consumption Expenditures, Millions chained 2017 USD, SAAR (each month's release, held until the next; the economic series members see under Economic as USRPCE, read from FRED series PCEC96 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PCEPI",
+      "family": "fred",
+      "field": "FRED:PCEPI",
+      "period": null,
+      "venue": "bars",
+      "words": "the PCE price index (inflation) (FRED series PCEPI, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PCEPILFE",
+      "family": "fred",
+      "field": "FRED:PCEPILFE",
+      "period": null,
+      "venue": "bars",
+      "words": "the core PCE price index (FRED series PCEPILFE, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PERMIT",
+      "family": "econ_fred",
+      "field": "FRED:PERMIT",
+      "period": null,
+      "venue": "bars",
+      "words": "Building Permits, Total (SAAR), Thousands of units, SAAR (each month's release, held until the next; the economic series members see under Economic as USPERMIT, read from FRED series PERMIT in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PI",
+      "family": "econ_fred",
+      "field": "FRED:PI",
+      "period": null,
+      "venue": "bars",
+      "words": "Personal Income, Millions USD, SAAR (each month's release, held until the next; the economic series members see under Economic as USPERSINC, read from FRED series PI in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PNFIC1",
+      "family": "econ_fred",
+      "field": "FRED:PNFIC1",
+      "period": null,
+      "venue": "bars",
+      "words": "Real Nonresidential Fixed Investment, Millions chained 2017 USD, SAAR (each quarter's release, held until the next; the economic series members see under Economic as USRNRFI, read from FRED series PNFIC1 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PPIFIS",
+      "family": "fred",
+      "field": "FRED:PPIFIS",
+      "period": null,
+      "venue": "bars",
+      "words": "the producer price index (PPI), final demand (FRED series PPIFIS, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PSAVERT",
+      "family": "econ_fred",
+      "field": "FRED:PSAVERT",
+      "period": null,
+      "venue": "bars",
+      "words": "Personal Saving Rate, Percent of DPI (each month's release, held until the next; the economic series members see under Economic as USSAVRATE, read from FRED series PSAVERT in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
       ]
     },
     {
@@ -2360,6 +3541,19 @@
       "words": "overnight reverse repurchase agreements at the Fed, billions of dollars (FRED series RRPONTSYD, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
       "charts": [
         "D"
+      ]
+    },
+    {
+      "ticker": "FRED:RSAFS",
+      "family": "fred",
+      "field": "FRED:RSAFS",
+      "period": null,
+      "venue": "bars",
+      "words": "retail sales (retail trade and food services), millions of dollars (FRED series RSAFS, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
       ]
     },
     {
@@ -2379,7 +3573,7 @@
       "field": "FRED:STLFSI4",
       "period": null,
       "venue": "bars",
-      "words": "the St. Louis Fed Financial Stress Index (FRED series STLFSI4, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "words": "the St. Louis Fed Financial Stress Index (FRED series STLFSI4, each week's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
       "charts": [
         "D",
         "W"
@@ -2419,12 +3613,199 @@
       ]
     },
     {
+      "ticker": "FRED:TCU",
+      "family": "econ_fred",
+      "field": "FRED:TCU",
+      "period": null,
+      "venue": "bars",
+      "words": "Capacity Utilization, Total Industry, Percent of capacity (each month's release, held until the next; the economic series members see under Economic as USCAPUTIL, read from FRED series TCU in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:TOTALSL",
+      "family": "econ_fred",
+      "field": "FRED:TOTALSL",
+      "period": null,
+      "venue": "bars",
+      "words": "Consumer Credit Outstanding, Total (SA), Millions USD (each month's release, held until the next; the economic series members see under Economic as USCONSCRED, read from FRED series TOTALSL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:TOTBKCR",
+      "family": "econ_fred",
+      "field": "FRED:TOTBKCR",
+      "period": null,
+      "venue": "bars",
+      "words": "Bank Credit, All Commercial Banks (weekly SA), Millions USD (each week's release, held until the next; the economic series members see under Economic as USBANKCRED, read from FRED series TOTBKCR in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:TOTCI",
+      "family": "econ_fred",
+      "field": "FRED:TOTCI",
+      "period": null,
+      "venue": "bars",
+      "words": "Commercial & Industrial Loans, All Commercial Banks (weekly SA), Millions USD (each week's release, held until the next; the economic series members see under Economic as USCILOANS, read from FRED series TOTCI in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:TTLCONS",
+      "family": "econ_fred",
+      "field": "FRED:TTLCONS",
+      "period": null,
+      "venue": "bars",
+      "words": "Construction Spending, Total (SAAR), Millions USD, SAAR (each month's release, held until the next; the economic series members see under Economic as USCONSTSPD, read from FRED series TTLCONS in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:U6RATE",
+      "family": "econ_fred",
+      "field": "FRED:U6RATE",
+      "period": null,
+      "venue": "bars",
+      "words": "U-6 Underemployment Rate, Percent (each month's release, held until the next; the economic series members see under Economic as USU6, read from FRED series U6RATE in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:UNRATE",
+      "family": "econ_fred",
+      "field": "FRED:UNRATE",
+      "period": null,
+      "venue": "bars",
+      "words": "Unemployment Rate (U-3), Percent (each month's release, held until the next; the economic series members see under Economic as USUNRATE, read from FRED series UNRATE in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:USGOVT",
+      "family": "econ_fred",
+      "field": "FRED:USGOVT",
+      "period": null,
+      "venue": "bars",
+      "words": "Government Payrolls, Thousands of jobs (each month's release, held until the next; the economic series members see under Economic as USGOVNFP, read from FRED series USGOVT in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:USPRIV",
+      "family": "econ_fred",
+      "field": "FRED:USPRIV",
+      "period": null,
+      "venue": "bars",
+      "words": "Private Nonfarm Payrolls, Thousands of jobs (each month's release, held until the next; the economic series members see under Economic as USPRIVNFP, read from FRED series USPRIV in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "FRED:WALCL",
       "family": "fred",
       "field": "FRED:WALCL",
       "period": null,
       "venue": "bars",
-      "words": "the Federal Reserve's total assets, millions of dollars (FRED series WALCL, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "words": "the Federal Reserve's total assets, millions of dollars (FRED series WALCL, each week's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:WCESTUS1",
+      "family": "econ_fred",
+      "field": "FRED:WCESTUS1",
+      "period": null,
+      "venue": "bars",
+      "words": "Crude Oil Inventories ex SPR, Thousand barrels (each week's release, held until the next; the economic series members see under Economic as USCRUDEINV, read from FRED series WCESTUS1 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:WCRFPUS2",
+      "family": "econ_fred",
+      "field": "FRED:WCRFPUS2",
+      "period": null,
+      "venue": "bars",
+      "words": "U.S. Crude Oil Field Production (weekly), Thousand barrels/day (each week's release, held until the next; the economic series members see under Economic as USCRUDEPROD, read from FRED series WCRFPUS2 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:WCSSTUS1",
+      "family": "econ_fred",
+      "field": "FRED:WCSSTUS1",
+      "period": null,
+      "venue": "bars",
+      "words": "Strategic Petroleum Reserve Stocks, Thousand barrels (each week's release, held until the next; the economic series members see under Economic as USSPR, read from FRED series WCSSTUS1 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:WDISTUS1",
+      "family": "econ_fred",
+      "field": "FRED:WDISTUS1",
+      "period": null,
+      "venue": "bars",
+      "words": "Distillate Fuel Oil Inventories, Thousand barrels (each week's release, held until the next; the economic series members see under Economic as USDISTINV, read from FRED series WDISTUS1 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:WGTSTUS1",
+      "family": "econ_fred",
+      "field": "FRED:WGTSTUS1",
+      "period": null,
+      "venue": "bars",
+      "words": "Total Motor Gasoline Inventories, Thousand barrels (each week's release, held until the next; the economic series members see under Economic as USGASINV, read from FRED series WGTSTUS1 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:WPULEUS3",
+      "family": "econ_fred",
+      "field": "FRED:WPULEUS3",
+      "period": null,
+      "venue": "bars",
+      "words": "Refinery Utilization (% of operable capacity), Percent (each week's release, held until the next; the economic series members see under Economic as USREFUTIL, read from FRED series WPULEUS3 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
       "charts": [
         "D",
         "W"
@@ -2645,7 +4026,7 @@
       "field": "fund_net_adds",
       "period": null,
       "venue": "bars",
-      "words": "fund adds: funds that added or opened a position less funds that cut or sold out, from 13F filings (fund net adds), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "fund adds: funds adding to or opening a stake less funds cutting or selling out, from 13F filings (the fund adds count), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
       "charts": [
         "D"
       ]

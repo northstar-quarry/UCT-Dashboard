@@ -163,6 +163,32 @@
       "current": true
     },
     {
+      "ticker": "EV-FDN-D0",
+      "family": "financial",
+      "field": "UCT_DP_NOTIONAL",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily dark-pool block notional (dollars of $4M-plus off-exchange prints that session) (UCT's own dark-pool store: the symbol's off-exchange block prints of $4 million notional or more (07:00-19:00 ET, the screener's Dark Pool columns' definition) summed by notional each session, known from the session after it (its prints are posted that night and the all-symbol flat file the next morning, so never on its own session) and standing for that one session; a session with no qualifying print found has no value (never 0: no block, blocks under the floor and a symbol not polled read the same); history begins with the oldest session the store keeps (about 120 sessions), nothing older exists)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FDV-D0",
+      "family": "financial",
+      "field": "UCT_DP_PRINTS",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily dark-pool block prints (count of $4M-plus off-exchange prints that session) (UCT's own dark-pool store: the symbol's off-exchange block prints of $4 million notional or more (07:00-19:00 ET, the screener's Dark Pool columns' definition) counted each session, known from the session after it (its prints are posted that night and the all-symbol flat file the next morning, so never on its own session) and standing for that one session; a session with no qualifying print found has no value (never 0: no block, blocks under the floor and a symbol not polled read the same); history begins with the oldest session the store keeps (about 120 sessions), nothing older exists)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FDW-D0",
       "family": "financial",
       "field": "UCT_ANALYST_DOWNGRADES",
