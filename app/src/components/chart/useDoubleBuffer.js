@@ -525,6 +525,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     // a symbol AND a timeframe change in one render (a template, the agent): the normal switch of both
     const { d, report, s, view: viewSeen } = symPress && tfMoved ? { d: { flip: false, why: 'sym-and-tf' }, report: null, s: hiddenOf(buf)[0], view: null }
       : decide(sym, buf, slotOk, settings, cutoff, anchor, tfPress ? String(tf) : null, { why: true })
+    // (the timeframe walk) the timeframe this press LEFT; a symbol press ends the walk (shadowTargetsFor `tfLeft`)
+    const tfLeft = tfPress && buf.tfs[f] != null ? String(buf.tfs[f]) : null
     const now = _now()
     const t = timesRef.current
     pendingRef.current = {
@@ -533,7 +535,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     }
     t.press = now
     if (d.flip) {
-      setBufNow({ ...buf, front: s, ext: extOn ? extNow : buf.ext })
+      setBufNow({ ...buf, front: s, ext: extOn ? extNow : buf.ext, tfLeft })
     } else {
       const syms = buf.syms.slice()
       const tfs = buf.tfs.slice()
@@ -544,7 +546,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       reportsRef.current[f] = null   // the front's next pass reports the new symbol / timeframe
       // (the hidden layer follows in the retarget the front's new timeframe schedules; its chart's report names its own
       // timeframe, so it cannot be flipped to at the old one meanwhile)
-      setBufNow({ ...buf, syms, tfs, exts, front: f, ext: extOn ? extNow : buf.ext })
+      setBufNow({ ...buf, syms, tfs, exts, front: f, ext: extOn ? extNow : buf.ext, tfLeft })
     }
   } else if (extPress) {
     // ⭐ (E1) THE SESSION FLIP. The spare holds the front's symbol and timeframe in the session pressed, drawn with the very
@@ -840,7 +842,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // cover): a cold row is never rendered hidden for a pointer
       let hover = null
       try { const h = hoverNextFor(f); if (h && barsNowFor({ sym: h, tf: ftf, ext: !!b.ext })?.length) hover = h } catch { hover = null }
-      const full = shadowTargetsFor(f, ftf, habit, n, otherExt, hover)
+      // (the timeframe walk) never in change-date mode: no timeframe target is named there at all (`habit` above)
+      // ⛔ (review of #3713, F1) A TYPED CANDIDATE ENDS THE WALK ORDER: the member is typing a symbol, and the typed name
+      // must lead the targets (the urgent re-target below prepares it in the keystroke's task)
+      const typedSym = typedNextFor(f)
+      const full = shadowTargetsFor(f, ftf, habit, n, otherExt, hover, cutoffRef.current || typedSym ? null : b.tfLeft ?? null)
       if (heavy) {
         // keep the pane holding the one target (or the first holding anything); every other hidden pane goes
         const hid = hiddenOf(b)
@@ -879,7 +885,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // never render in the same stretch after a press, and a layer already on a target (the old front: the row behind)
       // is never moved.
       const last = lastFrontRef.current
-      const first = urgent ? full.slice(0, 1) : planRetarget(b, full, avoid, full, last).slice(0, 1).map(([, tg]) => tg)
+      // (review of #3713, F1) the urgent re-target moves a layer to THE TYPED SYMBOL and to nothing else: never to
+      // whatever leads the targets (a timeframe of the front's own symbol would be rendered hidden in a keystroke's task,
+      // outside the lane, and recorded as the typed candidate)
+      const first = urgent ? full.filter((tg) => typedSym && tg.sym === typedSym).slice(0, 1) : planRetarget(b, full, avoid, full, last).slice(0, 1).map(([, tg]) => tg)
       const targets = first
       if (!targets.length) return false
       const plan = planRetarget(b, targets, avoid, full, last)
