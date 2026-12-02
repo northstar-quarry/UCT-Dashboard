@@ -30870,6 +30870,76 @@
     "XMTR",
     "WLTH"
    ]
+  },
+  {
+   "id": "cloud/46831408511-1/ACT-trace-m1",
+   "at": "2026-12-02T07:23:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CTSH",
+    "SAIL",
+    "MCRI",
+    "D",
+    "VTR",
+    "IRON",
+    "TEAM",
+    "RHI",
+    "HCC",
+    "WTBA",
+    "IEX",
+    "GOOD",
+    "WSBC"
+   ],
+   "reused": [
+    "CTSH",
+    "SAIL",
+    "MCRI",
+    "D",
+    "VTR",
+    "IRON",
+    "TEAM",
+    "RHI",
+    "HCC",
+    "WTBA",
+    "IEX",
+    "GOOD",
+    "WSBC"
+   ]
+  },
+  {
+   "id": "cloud/46831408511-1/ACT-trace-owner",
+   "at": "2026-12-02T07:23:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EIKN",
+    "UTZ",
+    "MSBI",
+    "BBDC",
+    "PNFP",
+    "V",
+    "GPI",
+    "KRYS",
+    "IIIV",
+    "OCS",
+    "LW",
+    "BSRR",
+    "CUK"
+   ],
+   "reused": [
+    "EIKN",
+    "UTZ",
+    "MSBI",
+    "BBDC",
+    "PNFP",
+    "V",
+    "GPI",
+    "KRYS",
+    "IIIV",
+    "OCS",
+    "LW",
+    "BSRR",
+    "CUK"
+   ]
   }
  ]
 }
