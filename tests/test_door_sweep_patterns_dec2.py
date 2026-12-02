@@ -66,6 +66,37 @@ def test_controls_the_corrector_still_takes_out_a_false_claim(text, ticker):
     assert f"({ticker})" in fixed
 
 
+#: (review of #3715) a NAME after the data word is no exemption unless it is a fund or a place outside the US: a company,
+#: an exchange or the US names the stock's own data, which UCT holds. Each of these was caught before this lane and must be.
+NAMED_BUT_HELD = [
+    "UCT has no short interest data for Tesla.",
+    "UCT does not serve open interest for Nvidia options.",
+    "UCT has no implied volatility from Cboe.",
+    "UCT doesn't have shares outstanding for Alphabet.",
+    "UCT has no put/call ratio for Amazon.",
+    "UCT has no economic data for the United States.",
+    "No short interest is available for Tesla — so I built the volume line instead.",
+    "UCT has no 13F institutional ownership data for Microsoft.",
+    "UCT doesn't hold institutional ownership data on Berkshire Hathaway shares.",
+]
+
+
+@pytest.mark.parametrize("text", NAMED_BUT_HELD)
+def test_a_company_an_exchange_or_the_us_after_the_data_word_is_still_a_false_claim(text):
+    assert cat.false_claims(text), text
+
+
+@pytest.mark.parametrize("text", [
+    "UCT has no 13F holdings for Fidelity Contrafund.",
+    "UCT doesn't hold 13F positions for the Vanguard Total Stock Market Index Fund.",
+    "UCT has no 13F data for Renaissance Technologies LLC.",
+    "UCT has no economic data from Japan.",
+    "UCT does not hold Treasury yields from Europe.",
+])
+def test_a_named_fund_or_a_place_outside_the_us_after_it_is_a_true_absence(text):
+    assert cat.false_claims(text) == [], text
+
+
 # ── T298: the adjustable-claim mend ──────────────────────────────────────────────────────────────────────────────────
 
 T298_REST = ("Each month's release is placed on the session after the day it was published (never a later revision put "
@@ -83,7 +114,8 @@ def env(reply, tree=CPI):
     "I plotted the Consumer Price Index for All Urban Consumers (FRED:CPIAUCSL, index 1982-1984 = 100, seasonally "
     "adjusted) as a line in its own pane.",
     "I plotted FRED's CPI index level (CPIAUCSL, seasonally adjusted, 1982-84 = 100) in a pane below the chart.",
-    "This draws the 20-day split-adjusted close average, not adjusted for dividends.",
+    "This draws the 20-day split-adjusted close average, not the dividend-adjusted one.",
+    "I plotted CPI (inflation-adjusted dollars, 1982-84 = 100) in its own pane.",
 ])
 def test_adjusted_describing_the_data_is_no_settings_claim_and_the_opening_survives(opening):
     e = env(opening + " " + T298_REST)
@@ -92,13 +124,48 @@ def test_adjusted_describing_the_data_is_no_settings_claim_and_the_opening_survi
     dc.check_adjustable_claims(e, {"empty": True})          # and no repair is asked for
 
 
-def test_an_opening_sentence_that_does_claim_is_never_cut_the_check_repairs_it():
-    tree = {"type": "call", "name": "sma", "args": [CLOSE, {"type": "num", "value": 20}]}
-    e = env("A 20-day average with a 3-bar delay, both adjustable in the settings. It is drawn on price.", tree)
+SMA20 = {"type": "call", "name": "sma", "args": [CLOSE, {"type": "num", "value": 20}]}
+
+
+@pytest.mark.parametrize("reply, mended_to", [
+    # (review of #3715) only the claiming CLAUSE of the opening sentence goes; its head and the rest stay
+    ("A 20-day average with a 3-bar delay, both adjustable in the settings. It is drawn on price.",
+     "A 20-day average with a 3-bar delay. It is drawn on price."),
+    ("Built a 20-bar SMA whose 50-bar smoothing is adjustable in the settings. It is drawn on price.",
+     "Built a 20-bar SMA. It is drawn on price."),
+    ("I built the 20-day average, and its 3-bar delay can be changed in the settings, on price.",
+     "I built the 20-day average, on price."),
+])
+def test_the_opening_sentence_loses_only_its_claiming_clause(reply, mended_to):
+    e = env(reply, SMA20)
+    mended, n = dc.mend_adjustable_claims(e, {"empty": True})
+    assert n == 1 and mended["reply"] == mended_to
+    dc.check_adjustable_claims(mended, {"empty": True})       # nothing left to repair
+
+
+def test_a_claim_in_the_opening_head_is_left_whole_for_the_check_to_repair():
+    e = env("The 3-bar delay is adjustable in the settings, and the average is drawn on price.", SMA20)
     mended, n = dc.mend_adjustable_claims(e, {"empty": True})
     assert n == 0 and mended is e
     with pytest.raises(dc._Refused):
         dc.check_adjustable_claims(e, {"empty": True})
+
+
+def test_a_head_that_still_claims_after_the_cut_is_left_whole():
+    e = env("The 3-bar delay is adjustable in the settings, and its 3 can be changed any time. Drawn on price.", SMA20)
+    mended, n = dc.mend_adjustable_claims(e, {"empty": True})
+    assert n == 0 and mended is e
+
+
+@pytest.mark.parametrize("reply", [
+    # (review of #3715) "adjusted for" / "un-adjusted" about a NUMBER are claims, not descriptions of the data
+    "The 14 can be adjusted for shorter swings.",
+    "The 2.0 multiplier is adjusted for volatility, change it any time.",
+    "The 50 can be un-adjusted later in settings.",
+])
+def test_adjusted_about_a_number_is_still_a_claim(reply):
+    with pytest.raises(dc._Refused):
+        dc.check_adjustable_claims(env("I built the 20-day average. " + reply, SMA20), {"empty": True})
 
 
 def test_control_a_later_false_sentence_is_still_mended_away():
@@ -120,6 +187,7 @@ def test_control_a_plain_adjustable_claim_is_still_refused(reply):
 # (values: tests/named_indicators_values_sweep.py, held by tests/test_named_indicators_values.py)
 
 from api.services import named_indicators as ni  # noqa: E402
+import re as _re_lib  # noqa: E402
 from tests.test_p2_truth_server import conv  # noqa: E402,F401 -- fixture by name
 
 DAILY = {"sym": "AAPL", "tf": "D"}
@@ -198,6 +266,18 @@ def test_the_kalman_entry_says_it_is_the_standard_one_dimensional_form():
     note = ni.entry("kalman_filter")["evidence"]["published"]["note"]
     assert "standard one-dimensional form" in note and "P += Q" in note and "K = P / (P + R)" in note
     assert {p["key"] for p in ni.entry("kalman_filter")["params"]} == {"q", "r"}
+    # (review of #3715) what the member reads names the gain too: the settled (steady-state) gain, not a running one
+    says = ni.entry("kalman_filter")["outputs"][0]["says"]
+    assert "settled gain" in says and "one-dimensional Kalman filter" in says
+
+
+def test_the_darvas_top_is_held_as_long_as_its_bottom_can_be():
+    """(review of #3715) the top's valuewhen window and the bottom's guard window are ONE number, so an old box never
+    draws a top with no bottom (or a bottom under a top already dropped)."""
+    top, bottom = (o["formula"] for o in ni.entry("darvas_box")["outputs"][:2])
+    top_window = int(_re_lib.search(r", high\[3\], (\d+)\)$", top).group(1))
+    guard_window = int(_re_lib.search(r"^!na\(valuewhen\(.*?, high\[3\], (\d+)\)\)", bottom).group(1))
+    assert top_window == guard_window == 300
 
 
 def _bar(i, o, h, l, c):
@@ -276,6 +356,16 @@ def test_the_recipe_never_tests_a_gap_on_the_bar_that_made_it():
     assert "NEVER ITS OWN FILL" in r["shows"]
 
 
+def test_the_kept_boxes_never_reach_the_box_ceiling():
+    """(review of #3715) three arrays of at most `keep` boxes each: at the input's largest `keep` they stay under
+    max_boxes_count, so the oldest-box collector never deletes an OPEN gap (which then could never fill)."""
+    import re
+    src = next(x for x in pa.recipes() if x["id"] == "fair-value-gaps")["source"]
+    ceiling = int(re.search(r"max_boxes_count=(\d+)", src).group(1))
+    keep_max = int(re.search(r'keep = input\.int\(\d+, "Gaps kept", minval=1, maxval=(\d+)\)', src).group(1))
+    assert src.count("var box[] ") == 3 and 3 * keep_max < ceiling
+
+
 # ── T165: the ADR after earnings is averaged over ONLY the sessions since the report ───────────────────────────────────
 # (`api/services/formula_data_recipes.py::post_earnings_adr`, handed to the turn as `uct_language_notes.data_recipes`)
 
@@ -283,6 +373,7 @@ import json as _json  # noqa: E402
 import math as _math  # noqa: E402
 import pathlib as _pathlib  # noqa: E402
 import random as _random  # noqa: E402
+import re as _re  # noqa: E402
 
 from api.services import formula_data_recipes as fdr  # noqa: E402
 
@@ -308,6 +399,8 @@ def test_the_post_earnings_adr_ask_is_handed_its_recipe(words):
 @pytest.mark.parametrize("words", [
     "adr 20", "average daily range", "volume in the days after earnings", "days since earnings", "range expansion",
     "earnings date", "plot ROE",
+    # (review of #3715) "range" alone beside "post earnings" is not the ADR
+    "post earnings drift scan with an orange range box", "my address book after earnings", "quadrant chart after earnings",
 ])
 def test_CONTROL_other_asks_are_not_handed_it(words):
     from api.services import definition_conversation as dc
@@ -322,39 +415,64 @@ def test_a_single_phrase_asked_entry_still_matches_as_before():
     assert fdr.recipes_for("adr", reads, "D") == [] and fdr.recipes_for("after earnings", reads, "D") == []
 
 
-def test_the_fixture_is_the_recipe_with_its_read_stood_in():
+def _restored(formula):
+    for st in PEA_FIXTURE["standins"]:
+        formula = _re.sub(r"\b" + st["as"] + r"\b", st["read"].replace("\\", "\\\\"), formula)
+    return formula
+
+
+def test_the_fixture_is_the_recipe_with_its_reads_stood_in():
     r = next(x for x in fdr.RECIPES if x["id"] == "post_earnings_adr")
-    assert fdr.tickers_of(r) == ["EV-FRD-D0"]
-    assert PEA_FIXTURE["standin_formula"] == r["formula"].replace(PEA_FIXTURE["read"], PEA_FIXTURE["standin"])
+    assert fdr.tickers_of(r) == ["EV-FRD-D0", "EV-FLS-D0"]
+    stood = r["formula"]
+    for st in PEA_FIXTURE["standins"]:
+        assert _re.search(r"\b" + st["as"] + r"\b", r["formula"]) is None     # a field the recipe never reads itself
+        stood = stood.replace(st["read"], st["as"])
+    assert PEA_FIXTURE["standin_formula"] == stood and _restored(stood) == r["formula"]
     assert "sma(high / low, 10)" not in r["formula"] and "accum(" in r["formula"] and "valuewhen(" in r["formula"]
 
 
-def _pea_bars(seed=5, n=400):
-    """Daily bars whose `v` is a days-since-report series: a report every 63 sessions, known on the session after it."""
-    rnd, bars, c, frd = _random.Random(seed), [], 100.0, 40.0
+#: EV-FLS-D0's codes: 1 before the open, 2 after the close, 3 during the session, None where the calendar gives none
+BMO, AMC, DURING, NO_SESSION = 1, 2, 3, None
+
+
+def _pea_bars(sessions, seed=5, n=420):
+    """Daily bars standing in the two reads: `v` the calendar days since the report (a report every 63 sessions, known
+    on the session after it, where it falls to 1), `o` the report's session (known on that same bar, carried)."""
+    rnd, bars, c, frd, fls, k = _random.Random(seed), [], 100.0, 40.0, None, 0
     for i in range(n):
         o = c * (1 + rnd.uniform(-.01, .01))
         c = o * (1 + rnd.uniform(-.03, .03))
         h, l = max(o, c) * (1 + rnd.uniform(0, .02)), min(o, c) * (1 - rnd.uniform(0, .02))
-        frd = 1.0 if i % 63 == 10 else frd + (1 if i % 5 else 3)
-        bars.append({"t": f"d{i}", "o": o, "h": h, "l": l, "c": c, "v": frd})
+        if i % 63 == 10:
+            frd, fls, k = 1.0, sessions[k % len(sessions)], k + 1
+        else:
+            frd += 1 if i % 5 else 3
+        bars.append({"t": f"d{i}", "o": fls, "h": h, "l": l, "c": c, "v": frd})
     return bars
 
 
 def _pea_reference(bars):
-    """mean(high / low - 1) over the sessions from the report-known bar through this one (at most 10), over the classic
-    ADR % 20 of the 20 sessions ending two before the report-known bar; blank elsewhere."""
+    """On each bar from the report-known bar K: mean(high / low - 1) over the sessions from the first reaction day
+    (the report date, K - 1, for a report before the open or during the session; else K) through this one, while there
+    are at most 10, over the classic ADR % 20 of the 20 sessions ending before the first reaction day (K - 1 for a
+    report after the close, else K - 2); blank elsewhere. Reads no bar after the one it is on."""
     r = [b["h"] / b["l"] - 1 for b in bars]
     out, known = [], None
     for i, b in enumerate(bars):
         if i > 0 and b["v"] < bars[i - 1]["v"]:
             known = i
-        if known is None or i - known + 1 > 10 or known < 21:
+        if known is None or known < 22:
             out.append(float("nan"))
             continue
-        post = 100 * sum(r[known:i + 1]) / (i - known + 1)
-        normal = 100 * (sum(bars[k]["h"] / bars[k]["l"] for k in range(known - 21, known - 1)) / 20 - 1)
-        out.append(post / normal)
+        session = bars[known]["o"]
+        first = known - 1 if session in (BMO, DURING) else known
+        if i - first + 1 > 10:
+            out.append(float("nan"))
+            continue
+        end = known - 1 if session == AMC else known - 2
+        normal = 100 * (sum(bars[j]["h"] / bars[j]["l"] for j in range(end - 19, end + 1)) / 20 - 1)
+        out.append(100 * sum(r[first:i + 1]) / (i - first + 1) / normal)
     return out
 
 
@@ -362,22 +480,43 @@ def _blank(v):
     return v is None or (isinstance(v, float) and _math.isnan(v))
 
 
-def test_the_post_earnings_adr_equals_its_independent_calculation():
+def _pea_engine(bars):
     from api.services import ast_interpret, call_expansions
-    bars = _pea_bars()
-    got = ast_interpret.interpret(call_expansions.expand_calls(PEA_FIXTURE["tree"]), bars)
-    want = _pea_reference(bars)
-    valued = 0
+    return ast_interpret.interpret(call_expansions.expand_calls(PEA_FIXTURE["tree"]), bars)
+
+
+@pytest.mark.parametrize("sessions, valued", [
+    ([BMO], 18), ([AMC], 20), ([DURING], 18), ([NO_SESSION], 20), ([BMO, AMC, DURING, NO_SESSION], 19),
+])
+def test_the_post_earnings_adr_equals_its_independent_calculation(sessions, valued):
+    bars = _pea_bars(sessions)
+    got, want = _pea_engine(bars), _pea_reference(bars)
+    n = 0
     for i in range(300, len(bars)):
         assert _blank(got[i]) == _blank(want[i]), (i, got[i], want[i])
         if not _blank(want[i]):
-            valued += 1
+            n += 1
             assert _math.isclose(got[i], want[i], rel_tol=1e-9), (i, got[i], want[i])
-    assert valued == 20                                     # two reports in the compared bars, ten sessions each
-    # CONTROL: the sweep's rolling 10-bar ADR is NOT this on the 3rd session (it averages seven pre-report sessions)
+    assert n == valued        # two reports in the compared bars: 10 sessions each, 9 shown where the report day counts
+
+
+@pytest.mark.parametrize("session", [BMO, AMC])
+def test_the_report_session_decides_the_window_and_nothing_is_read_ahead(session):
+    bars = _pea_bars([session])
+    got = _pea_engine(bars)
     known = next(i for i in range(300, len(bars)) if bars[i]["v"] < bars[i - 1]["v"])
+    assert _blank(got[known - 1])                       # the report date itself: not known yet, so nothing is drawn
+    r = [b["h"] / b["l"] - 1 for b in bars]
+    if session == BMO:      # the report date reacted: it is session 1, and the ADR before it ends the session before
+        first, end = known - 1, known - 2
+    else:                   # after the close: the session after reacts, and the ADR before it ends on the report date
+        first, end = known, known - 1
+    normal = 100 * (sum(bars[j]["h"] / bars[j]["l"] for j in range(end - 19, end + 1)) / 20 - 1)
+    assert _math.isclose(got[known + 2], 100 * sum(r[first:known + 3]) / (known + 3 - first) / normal, rel_tol=1e-9)
+    # NO LOOK-AHEAD: every value is the same on the bars up to it alone
+    for i in range(known - 1, known + 10):
+        alone = _pea_engine(bars[:i + 1])[i]
+        assert _blank(alone) == _blank(got[i]) and (_blank(alone) or _math.isclose(alone, got[i], rel_tol=1e-12)), i
+    # CONTROL: the sweep's rolling 10-bar ADR is NOT this on the 3rd session (it averages pre-report sessions)
     rolling = 100 * (sum(b["h"] / b["l"] for b in bars[known - 7:known + 3]) / 10 - 1)
-    since = 100 * sum(b["h"] / b["l"] - 1 for b in bars[known:known + 3]) / 3
-    normal = 100 * (sum(b["h"] / b["l"] for b in bars[known - 21:known - 1]) / 20 - 1)
-    assert _math.isclose(got[known + 2], since / normal, rel_tol=1e-9)
     assert not _math.isclose(got[known + 2], rolling / normal, rel_tol=1e-3)

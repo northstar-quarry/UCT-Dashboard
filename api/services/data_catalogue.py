@@ -148,12 +148,16 @@ _TRUE_AFTER = re.compile(
     r"(?:for|of|from)\s+(?:a|an|any|each|one|individual|specific|named|single|particular)\s+"
     r"(?:single\s+|individual\s+|specific\s+|one\s+|hedge[\s-]+)?" + _PART + r"\b|"
     r"yet\b|fund['’]s\b|in\s+real[\s-]?time\b|(?:from|for|in)\s+(?:outside|beyond)\s+(?:the\s+)?u\.?s\b)", re.I)
-#: ⭐⭐ (2026-12-02 final sweep T277 / T287) ... or a NAMED holder or place right after it ("13F data for Fidelity
-#: Contrafund", "economic data from Hong Kong"): a proper name (a capital, then lower case; case kept), never UCT's own
-#: words for where a read is used (Pine, JavaScript) and never a ticker (all capitals: "short interest for AAPL" is held).
-_NAMED_AFTER = re.compile(
-    r"^(?:\s+(?!(?:or|and)\b)[\w/()'’-]+){0,2}?\s+(?:for|from|of)\s+(?:the\s+)?"
-    r"(?!(?:UCT|Pine|JavaScript|TradingView|This|That|These|Those|Each|Every|Any|All)\b)[A-Z][a-z]")
+#: ⭐⭐ (2026-12-02 final sweep T277 / T287) ... or, right after it, a place OUTSIDE THE US ("economic data from Hong
+#: Kong") or a named FUND ("13F holdings for Fidelity Contrafund"): one fund's book, one foreign market. ⛔ NEVER ANY
+#: OTHER NAME (review of #3715): a company, an exchange or the US after it is the stock's own data, which UCT holds, so
+#: "no short interest data for Tesla", "no implied volatility from Cboe", "no economic data for the United States" stay
+#: false claims. The fund is told by a word of its name holding "fund" (Fund, Contrafund) or a firm noun.
+_AFTER_LEAD = r"^(?:\s+(?!(?:or|and)\b)[\w/()'’-]+){0,2}?\s+(?:for|from|of|in|on)\s+(?:the\s+)?"
+_FOREIGN_AFTER = re.compile(_AFTER_LEAD + r"(?:" + _FOREIGN + r")", re.I)
+_FUND_AFTER = re.compile(
+    _AFTER_LEAD + r"(?:[A-Z][\w&.'’-]*\s+){0,5}"
+    r"(?:(?=[A-Z])[\w&'’-]*(?i:fund)\w*|(?:Capital|Management|Partners|Advisors|Advisers|Investments|LLC|LP)\b)")
 #: ... about UCT, the engine, a script or the data itself (so "bars where no figure exists yet are blank" is not one).
 _ABOUT_UCT = re.compile(r"\b(?:uct|engine|here|lane|script|available|serves?|served|holds?|held|have|has|reads?|"
                         r"access|feed|feeds|publish(?:es)?|provides?|data|source)\b", re.I)
@@ -180,7 +184,8 @@ def _claims_absence(s: str, m: "re.Match[str]") -> bool:
     negs = list(_ABSENT_BEFORE.finditer(before))
     phrase = before[negs[-1].end():] if negs else before[-30:]           # the name's own noun phrase, before it
     if (_TRUE_BEFORE.search(phrase + m.group(0)) or _NAMED_HOLDER.search(phrase)
-            or _TRUE_AFTER.search(s[m.end():]) or _NAMED_AFTER.search(s[m.end():])):
+            or _TRUE_AFTER.search(s[m.end():]) or _FOREIGN_AFTER.search(s[m.end():])
+            or _FUND_AFTER.search(s[m.end():])):
         return False
     if negs and not _BEFORE_GAP_TURN.search(phrase):
         return True

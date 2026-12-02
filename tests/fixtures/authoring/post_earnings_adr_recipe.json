@@ -1,8 +1,16 @@
 {
- "_": "SWEEP T165 (2026-12-02): the post-earnings ADR recipe (api/services/formula_data_recipes.py, post_earnings_adr) with its one data read stood in by `volume`, so its arithmetic can be held to an independent calculation on synthetic bars (tests/test_door_sweep_patterns_dec2.py). `tree` is what the formula parser gives for `standin_formula` (held by app/src/components/chart/engine/ast/postEarningsAdrRecipe.test.js).",
- "read": "sym(\"EV-FRD-D0\", close)",
- "standin": "volume",
- "standin_formula": "((barssince((volume < volume[1]), 500) + 1) <= 10) ? (100 * accum(high / low - 1, (volume < volume[1]) ? high / low - 1 : self + high / low - 1, 300) / (barssince((volume < volume[1]), 500) + 1)) / valuewhen((volume < volume[1]), 100 * (sma(high / low, 20)[2] - 1), 300) : 0 / 0",
+ "_": "SWEEP T165 (2026-12-02): the post-earnings ADR recipe (api/services/formula_data_recipes.py, post_earnings_adr) with its two data reads stood in by bar fields (the days since the report by `volume`, the report's session by `open`), so its arithmetic can be held to an independent calculation on synthetic bars (tests/test_door_sweep_patterns_dec2.py). `tree` is what the formula parser gives for `standin_formula` (held by app/src/components/chart/engine/ast/postEarningsAdrRecipe.test.js).",
+ "standins": [
+  {
+   "read": "sym(\"EV-FRD-D0\", close)",
+   "as": "volume"
+  },
+  {
+   "read": "sym(\"EV-FLS-D0\", close)",
+   "as": "open"
+  }
+ ],
+ "standin_formula": "((barssince((volume < volume[1]), 500) + 1 + valuewhen((volume < volume[1]), (open == 1 || open == 3) ? 1 : 0, 300)) <= 10) ? (100 * accum(high / low - 1, (volume < volume[1]) ? high / low - 1 + ((open == 1 || open == 3) ? high[1] / low[1] - 1 : 0) : self + high / low - 1, 300) / (barssince((volume < volume[1]), 500) + 1 + valuewhen((volume < volume[1]), (open == 1 || open == 3) ? 1 : 0, 300))) / valuewhen((volume < volume[1]), 100 * ((open == 2 ? sma(high / low, 20)[1] : sma(high / low, 20)[2]) - 1), 300) : 0 / 0",
  "tree": {
   "type": "op",
   "name": "?:",
@@ -16,8 +24,48 @@
       "name": "+",
       "args": [
        {
+        "type": "op",
+        "name": "+",
+        "args": [
+         {
+          "type": "call",
+          "name": "barssince",
+          "args": [
+           {
+            "type": "op",
+            "name": "<",
+            "args": [
+             {
+              "type": "series",
+              "name": "volume"
+             },
+             {
+              "type": "offset",
+              "value": 1,
+              "args": [
+               {
+                "type": "series",
+                "name": "volume"
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 500
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 1
+         }
+        ]
+       },
+       {
         "type": "call",
-        "name": "barssince",
+        "name": "valuewhen",
         "args": [
          {
           "type": "op",
@@ -40,14 +88,58 @@
           ]
          },
          {
+          "type": "op",
+          "name": "?:",
+          "args": [
+           {
+            "type": "op",
+            "name": "||",
+            "args": [
+             {
+              "type": "op",
+              "name": "==",
+              "args": [
+               {
+                "type": "series",
+                "name": "open"
+               },
+               {
+                "type": "num",
+                "value": 1
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "==",
+              "args": [
+               {
+                "type": "series",
+                "name": "open"
+               },
+               {
+                "type": "num",
+                "value": 3
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 1
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         },
+         {
           "type": "num",
-          "value": 500
+          "value": 300
          }
         ]
-       },
-       {
-        "type": "num",
-        "value": 1
        }
       ]
      },
@@ -127,25 +219,111 @@
              },
              {
               "type": "op",
-              "name": "-",
+              "name": "+",
               "args": [
                {
                 "type": "op",
-                "name": "/",
+                "name": "-",
                 "args": [
                  {
-                  "type": "series",
-                  "name": "high"
+                  "type": "op",
+                  "name": "/",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
                  },
                  {
-                  "type": "series",
-                  "name": "low"
+                  "type": "num",
+                  "value": 1
                  }
                 ]
                },
                {
-                "type": "num",
-                "value": 1
+                "type": "op",
+                "name": "?:",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "||",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "==",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "open"
+                     },
+                     {
+                      "type": "num",
+                      "value": 1
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "==",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "open"
+                     },
+                     {
+                      "type": "num",
+                      "value": 3
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "/",
+                    "args": [
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       }
+                      ]
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "num",
+                    "value": 1
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 0
+                 }
+                ]
                }
               ]
              },
@@ -198,8 +376,48 @@
         "name": "+",
         "args": [
          {
+          "type": "op",
+          "name": "+",
+          "args": [
+           {
+            "type": "call",
+            "name": "barssince",
+            "args": [
+             {
+              "type": "op",
+              "name": "<",
+              "args": [
+               {
+                "type": "series",
+                "name": "volume"
+               },
+               {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "volume"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 500
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 1
+           }
+          ]
+         },
+         {
           "type": "call",
-          "name": "barssince",
+          "name": "valuewhen",
           "args": [
            {
             "type": "op",
@@ -222,14 +440,58 @@
             ]
            },
            {
+            "type": "op",
+            "name": "?:",
+            "args": [
+             {
+              "type": "op",
+              "name": "||",
+              "args": [
+               {
+                "type": "op",
+                "name": "==",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "open"
+                 },
+                 {
+                  "type": "num",
+                  "value": 1
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "==",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "open"
+                 },
+                 {
+                  "type": "num",
+                  "value": 3
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             },
+             {
+              "type": "num",
+              "value": 0
+             }
+            ]
+           },
+           {
             "type": "num",
-            "value": 500
+            "value": 300
            }
           ]
-         },
-         {
-          "type": "num",
-          "value": 1
          }
         ]
        }
@@ -272,30 +534,80 @@
           "name": "-",
           "args": [
            {
-            "type": "offset",
-            "value": 2,
+            "type": "op",
+            "name": "?:",
             "args": [
              {
-              "type": "call",
-              "name": "sma",
+              "type": "op",
+              "name": "==",
               "args": [
                {
-                "type": "op",
-                "name": "/",
-                "args": [
-                 {
-                  "type": "series",
-                  "name": "high"
-                 },
-                 {
-                  "type": "series",
-                  "name": "low"
-                 }
-                ]
+                "type": "series",
+                "name": "open"
                },
                {
                 "type": "num",
-                "value": 20
+                "value": 2
+               }
+              ]
+             },
+             {
+              "type": "offset",
+              "value": 1,
+              "args": [
+               {
+                "type": "call",
+                "name": "sma",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "/",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 20
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "offset",
+              "value": 2,
+              "args": [
+               {
+                "type": "call",
+                "name": "sma",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "/",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 20
+                 }
+                ]
                }
               ]
              }

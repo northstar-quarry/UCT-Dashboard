@@ -22622,8 +22622,8 @@
      "key": "top",
      "label": "Box top",
      "type": "value",
-     "formula": "valuewhen(high[3] >= highest(high, {lookback})[3] && high[3] > highest(high, 3), high[3], 500)",
-     "says": "a new high that the next three bars did not exceed, shown from the third of them",
+     "formula": "valuewhen(high[3] >= highest(high, {lookback})[3] && high[3] > highest(high, 3), high[3], 300)",
+     "says": "a new high that the next three bars did not exceed, shown from the third of them for 300 bars",
      "tree": {
       "type": "call",
       "name": "valuewhen",
@@ -22712,7 +22712,7 @@
        },
        {
         "type": "num",
-        "value": 500
+        "value": 300
        }
       ]
      },
@@ -23185,6 +23185,12 @@
      "maths": "sha256:20f72c3644459fc0b6dbd587973e962d002472f3b5597d4513442c8ca7d93529",
      "since": "2026-12-02",
      "why": "first entry (sweep fix lane: the 2026-12-02 final sweep built it from recall)"
+    },
+    {
+     "version": 2,
+     "maths": "sha256:a9250a84f0d0bb070c08719ff5a54c6a7d9959d25f8c8645c5ddd7ec0a4944a7",
+     "since": "2026-12-02",
+     "why": "the top is held 300 bars, as long as the bottom can be (review of #3715: the top was held 500, so an old box drew a top with no bottom)"
     }
    ]
   },
@@ -23226,7 +23232,7 @@
      "label": "Kalman",
      "type": "value",
      "formula": "accum(close, self + ({q} + sqrt({q} * {q} + 4 * {q} * {r})) / 2 / (({q} + sqrt({q} * {q} + 4 * {q} * {r})) / 2 + {r}) * (close - self), 300)",
-     "says": "the close smoothed by the standard one-dimensional Kalman filter with noises Q and R",
+     "says": "the close smoothed by the standard one-dimensional Kalman filter at its settled gain, noises Q and R",
      "tree": {
       "type": "call",
       "name": "accum",

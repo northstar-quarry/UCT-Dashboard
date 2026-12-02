@@ -3504,8 +3504,31 @@ _ADJUSTABLE_WORDS = re.compile(
     r"in (?:the|its) settings|as a setting|a setting)\b", re.I)
 #: ⭐⭐ (2026-12-02 final sweep T298) "ADJUSTED" THAT DESCRIBES THE DATA IS NOT A SETTING: "CPI (index 1982-1984 = 100,
 #: seasonally adjusted)" was read as calling 1982 adjustable, and the mend cut the reply's opening sentence.
-_ADJUSTED_DATA = re.compile(r"\b(?:seasonally|split|dividends?|inflation|risk|volatility|calendar|price|working[\s-]+day)"
-                            r"[\s-]+adjusted\b|\b(?:not|un)[\s-]?adjusted\b|\badjusted\s+for\b", re.I)
+#: ⛔ ONLY THE DATA'S OWN DESCRIPTORS (review of #3715): "adjusted for shorter swings", "adjusted for volatility",
+#: "un-adjusted later" are claims about a setting and stay claims.
+_ADJUSTED_DATA = re.compile(r"\b(?:seasonally|split|dividends?|inflation)[\s-]+adjusted\b", re.I)
+#: Where a clause of the OPENING sentence begins after its head: a comma, a spaced dash, or a relative / joining word
+#: ("Built a 20-bar SMA | whose 50-bar smoothing is adjustable in the settings").
+_LATER_CLAUSE = re.compile(r",\s+(?:(?:and|but|with|which|whose)\s+)?|\s+[—–]\s+|\s+(?=(?:whose|which|with|and|both|each|its)\b)",
+                           re.I)
+
+
+def _opening_without_claim(sentence: str, number: str) -> Optional[str]:
+    """The opening sentence with each LATER clause that calls `number` (or, naming no number, "both" / "each") adjustable
+    taken out, its head and every other clause kept. None when the head itself makes the claim or nothing was taken."""
+    end = re.search(r"[.!?;]*$", sentence).group(0)
+    body = sentence[:len(sentence) - len(end)]
+    cuts = [0] + [m.start() for m in _LATER_CLAUSE.finditer(body) if m.start() > 0] + [len(body)]
+    parts = [body[a:b] for a, b in zip(cuts, cuts[1:]) if a < b]
+    num = re.compile(r"(?<![\d.])" + re.escape(number) + r"(?![\d])")
+    kept = [parts[0]] + [p for p in parts[1:] if not (
+        _ADJUSTABLE_WORDS.search(_ADJUSTED_DATA.sub(" ", p)) and (num.search(p) or not re.search(r"\d", p)))]
+    if len(kept) == len(parts):
+        return None
+    out = "".join(kept).rstrip(" ,;—–-")
+    if _ADJUSTABLE_WORDS.search(_ADJUSTED_DATA.sub(" ", out)) and num.search(out):
+        return None
+    return out + (end or ".")
 #: a number a sentence says is adjustable; a timeframe ("the 15-minute chart") is a chart, never a setting
 _CLAIMED_NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)(?!\.?\d)(?!\s*-?\s*(?:minute|min\b|hour|hr\b|h\b|m\b|week chart|day chart))")
 #: ⭐⭐ (2026-12-01) where a sentence starts OFFERING something else, a number is an offer, not a claim about a setting
@@ -3675,10 +3698,14 @@ def mend_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> Tuple[Mapp
             return envelope, 0
         cut = {sentence for sentence, _n in claims}
         said = re.split(r"(?<=[.!?;])\s+", str(envelope.get("reply") or "").strip())
-        # ⭐⭐ (2026-12-02 final sweep T298) THE OPENING SENTENCE IS NEVER CUT: it says what was built. A claim in it is
-        # left for the check (`check_adjustable_claims`), whose repair rewrites the reply whole.
+        # ⭐⭐ (2026-12-02 final sweep T298) THE OPENING SENTENCE IS NEVER CUT WHOLE: it says what was built. Only the
+        # CLAUSE of it that makes the claim is taken out (review of #3715); a claim in its head is left for the check
+        # (`check_adjustable_claims`), whose repair rewrites the reply whole.
         if said and said[0] in cut:
-            return envelope, 0
+            trimmed = _opening_without_claim(said[0], next(n for s, n in claims if s == said[0]))
+            if trimmed is None:
+                return envelope, 0
+            said[0] = trimmed
         kept = " ".join(s for s in said if s not in cut).strip()
         if not kept:
             return envelope, 0

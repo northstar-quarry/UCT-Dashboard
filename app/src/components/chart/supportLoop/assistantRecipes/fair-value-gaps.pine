@@ -1,7 +1,9 @@
 //@version=5
 indicator("Fair Value Gaps", overlay=true, max_boxes_count=200)
 minPct = input.float(0.0, "Smallest gap %", minval=0.0)
-keep = input.int(30, "Gaps kept", minval=1)
+// three arrays of at most `keep` boxes (open bullish, open bearish, filled) stay under max_boxes_count: 3 x 66 = 198,
+// so the oldest-box collector never takes an OPEN gap (which would then never be filled)
+keep = input.int(30, "Gaps kept", minval=1, maxval=66)
 var box[] bulls = array.new_box(0)
 var box[] bears = array.new_box(0)
 var box[] filled = array.new_box(0)

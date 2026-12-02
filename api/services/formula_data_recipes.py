@@ -57,15 +57,24 @@ def _nm(k: int) -> str:
 #: since the latest report, known from the session after its report date; it FALLS on the bar a new report becomes known.
 _FRD = 'sym("EV-FRD-D0", close)'
 _REPORT_KNOWN = f"({_FRD} < {_FRD}[1])"
-#: the sessions from the report-known bar to this one, that bar counted as 1
-_SESSIONS_SINCE = f"(barssince({_REPORT_KNOWN}, 500) + 1)"
-#: ADR % over ONLY those sessions: their sum of (high / low - 1), restarted on the report-known bar, over their count
-_ADR_SINCE_REPORT = (f"(100 * accum(high / low - 1, {_REPORT_KNOWN} ? high / low - 1 : self + high / low - 1, 300) / "
-                     f"{_SESSIONS_SINCE})")
-#: UCT's ADR % (100 * (sma(high / low, 20) - 1)) FROZEN at the report: the 20 sessions that end the session before the
-#: report date (two back from the report-known bar), so no post-report session is in it whether it came before the open
-#: or after the close
-_ADR_AT_REPORT = f"valuewhen({_REPORT_KNOWN}, 100 * (sma(high / low, 20)[2] - 1), 300)"
+#: (review of #3715) EV-FLS-D0 is the report's session, known on the SAME bar (the session after the report date):
+#: 1 before the open, 2 after the close, 3 during the session, blank when the calendar gives none. Before the open or
+#: during the session, the report date's own session (the bar BEFORE the report-known bar) is the first reaction day.
+_FLS = 'sym("EV-FLS-D0", close)'
+_REPORT_DAY_REACTS = f"({_FLS} == 1 || {_FLS} == 3)"
+#: ... 1 when the report date's session counts (frozen on the report-known bar), else 0
+_REPORT_DAY_COUNTS = f"valuewhen({_REPORT_KNOWN}, {_REPORT_DAY_REACTS} ? 1 : 0, 300)"
+#: the sessions since the report: the report-known bar counted as 1, plus the report date's session when it reacted
+_SESSIONS_SINCE = f"(barssince({_REPORT_KNOWN}, 500) + 1 + {_REPORT_DAY_COUNTS})"
+#: ADR % over ONLY those sessions: their sum of (high / low - 1), restarted on the report-known bar (with the report
+#: date's session, one bar back, added there when it reacted), over their count
+_ADR_SINCE_REPORT = (f"(100 * accum(high / low - 1, {_REPORT_KNOWN} ? high / low - 1 + ({_REPORT_DAY_REACTS} ? "
+                     f"high[1] / low[1] - 1 : 0) : self + high / low - 1, 300) / {_SESSIONS_SINCE})")
+#: UCT's ADR % (100 * (sma(high / low, 20) - 1)) FROZEN at the report: the 20 sessions before the first reaction day
+#: (ending the report date's session for a report after the close, else the session before the report date; and the
+#: session before the report date when the calendar gives no session)
+_ADR_AT_REPORT = (f"valuewhen({_REPORT_KNOWN}, 100 * (({_FLS} == 2 ? sma(high / low, 20)[1] : sma(high / low, 20)[2]) "
+                  f"- 1), 300)")
 
 
 RECIPES: tuple = (
@@ -185,14 +194,19 @@ RECIPES: tuple = (
      "asked": ("post earnings adr", "post earnings average daily range", "post earnings range expansion",
                ("adr", "after earnings"), ("average daily range", "after earnings"), ("daily range", "after earnings"),
                ("adr", "since earnings"), ("average daily range", "since earnings"), ("adr", "after the report"),
-               ("average daily range", "after the report"), ("adr", "post earnings"), ("range", "post earnings")),
+               ("average daily range", "after the report"), ("adr", "post earnings"),
+               ("daily range", "post earnings"), ("average daily range", "post earnings")),
      "formula": f"({_SESSIONS_SINCE} <= 10) ? {_ADR_SINCE_REPORT} / {_ADR_AT_REPORT} : 0 / 0",
-     "means": "the ADR % of ONLY the sessions since the latest earnings report became known (the session after its "
-              "report date: UCT does not hold whether a report came before the open or after the close), the average "
-              "of (high / low - 1) over those sessions and no earlier one, divided by UCT's ADR % (100 times the "
-              "20-session average of high / low minus 1) frozen at the report, the 20 sessions ending the session "
-              "before the report date; shown for the first 10 sessions only, so the value on the 10th is the 10-day "
-              "reading. Its two parts, to draw as lines: the post-report ADR % is "
+     "means": "the ADR % of ONLY the sessions since the latest earnings report, the average of (high / low - 1) over "
+              "those sessions and no earlier one, divided by UCT's ADR % (100 times the 20-session average of "
+              "high / low minus 1) frozen at the report over the 20 sessions before the first reaction day. The report's "
+              "session (EV-FLS-D0, known from the session after the report date) decides the first reaction day: a "
+              "report before the open or during the session reacts on the report date itself, which is counted as "
+              "session 1 once the report is known; a report after the close reacts on the next session, and the ADR "
+              "before it then ends on the report date; where the calendar gives no session, the window starts on the "
+              "session after the report date. Shown for the first 10 sessions only, so the value on the 10th is the "
+              "10-day reading; nothing is drawn before the report is known. Its two parts, to draw as lines: the "
+              "post-report ADR % is "
               f"{_ADR_SINCE_REPORT}, the ADR % before the report is {_ADR_AT_REPORT}. A rolling 10-bar average is "
               "NOT it: early in the window it averages pre-report sessions"},
     {"id": "put_call_stock", "name": "the stock's put/call ratio",
