@@ -115,6 +115,7 @@ import { createBoardGroupSymsView, createGroupSymsStore } from './groupSymsStore
 import { createGroupTfStore } from './groupTfStore'
 import { applyTfPresses, createTfPressQueue } from './tfPressQueue'
 import { afterPaint } from '../../utils/afterPaint'
+import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
@@ -1878,16 +1879,33 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // fall back to widgetCanvasByType (the global default) in WidgetHost. This is
   // what makes "changing one widget's canvas never touches another" true for the
   // chrome, matching the isolated list/chart surfaces.
+  // ⚡ (2026-12-02, the timeframe press) HELD BY CONTENT. This map is on the workspace value, so a new map is a new value
+  // and EVERY workspace reader on the board renders again (the news tape, Options Flow, the theme tracker, the lists).
+  // It was rebuilt for every layout write, and a timeframe press's layout write (tfPressQueue.js, after the frame) changes
+  // no widget's chrome: cloud rig 46967344880 measured ~130 ms of board-wide render a press at 4x CPU in that task. Each
+  // widget's entry is now worked out once per widget object (a write replaces only the written widget), and a map whose
+  // entries are all equal to the last one's IS the last one.
+  const canvasByIdMemoRef = useRef({ theme: undefined, byWidget: new WeakMap(), out: null })
   const widgetCanvasById = useMemo(() => {
+    const memo = canvasByIdMemoRef.current
+    if (memo.theme !== chartsTheme) { memo.theme = chartsTheme; memo.byWidget = new WeakMap(); memo.out = null }
     const out = {}
     // Include popped-out layout widgets too — they're removed from layout.widgets
     // while popped, but their per-widget chrome (canvas-colored border) must still
     // resolve in the popped window's WidgetHost.
     const all = [...(layout.widgets || []), ...poppedLayouts.flatMap(pl => pl.widgets || [])]
     for (const w of all) {
-      const entry = widgetOwnChrome(w, chartsTheme)
+      const keyed = !!w && typeof w === 'object'
+      let entry
+      if (keyed && memo.byWidget.has(w)) entry = memo.byWidget.get(w)
+      else {
+        entry = widgetOwnChrome(w, chartsTheme)
+        if (keyed) memo.byWidget.set(w, entry)
+      }
       if (entry) out[w.id] = entry
     }
+    if (memo.out && sameStructure(memo.out, out)) return memo.out
+    memo.out = out
     return out
   }, [layout.widgets, poppedLayouts, chartsTheme])
 
