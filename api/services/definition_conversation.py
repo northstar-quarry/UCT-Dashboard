@@ -647,6 +647,9 @@ REFUSALS: Mapping[str, str] = {
     # ⭐⭐ (2026-12-02, T072) the read-back never says the member named something they did not
     "envelope:named-not-said": (
         "the UCT Agent said you named something your request did not, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-02, final sweep T300) a neighbouring Cboe index is never called VIX
+    "envelope:vix-named": (
+        "the UCT Agent called a different Cboe index VIX, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-02, T198) an assumption that names a timeframe is one the formula reads
     "envelope:timeframe-claim": (
         "the UCT Agent said a value was taken on a timeframe its formula does not read, so nothing was offered to "
@@ -990,6 +993,24 @@ OPENING_RANGE_ONCE_RULE = (
     "one whole session, the entire lookback budget, so NOTHING may be wrapped around it: no offset, average, crossOver, "
     "barssince, valuewhen or accum of openingRangeHigh / openingRangeLow; compare and combine it only.")
 _OPENING_RANGE_CALLS = frozenset({"openingRangeHigh", "openingRangeLow"})
+#: ⭐⭐ (2026-12-02, final sweep T221) "m2 money supply yoy growth" dead-ended: tf(sym(FRED:M2SL)) is refused, and the
+#: engine's own hint, sym('FRED:M2SL', tf(...)), is refused next (a data read is its value, close). The way: read it as
+#: its value and compare RELEASES (each a bar where it changes).
+DATA_READ_RELEASES_REPAIR = (
+    "A UCT data read ({read}) is ALWAYS written sym('{read}', close), never inside a `tf` and never over anything but "
+    "close. To compare or average its releases (a monthly series' year over year, a weekly one's 4-week average), with "
+    "x = sym('{read}', close) and release = x != offset 1 of x: the value n releases back is valuewhenOccurrence(release, "
+    "x, n), so year over year of a monthly series is (x / valuewhenOccurrence(release, x, 12) - 1) * 100.")
+#: ⭐⭐ (2026-12-02, final sweep T176) "IV rank over WHATEVER HISTORY THERE IS": a 252-bar highest / lowest is blank on
+#: a read whose history is shorter (UCT's options log began 2026-09-30); the running extreme since the read began is
+#: the member's window.
+AVAILABLE_HISTORY_RULE = (
+    "A rank, high or low \"over whatever history there is\" (\"all available\", \"since it began\", \"as much as "
+    "there is\") of a series with a short history is taken over the history the series HAS, never a fixed window that "
+    "is blank until it fills: the running high is accum(x, max(nz(self, x), x), 300) and the running low "
+    "accum(x, min(nz(self, x), x), 300) (each starts at the series' first value), and say in `assumptions` that the window "
+    "is the history UCT holds "
+    "(where it begins). ")
 #: ⭐⭐ (2026-12-02, capability sweep T198) AN AVERAGE OF A RELEASE IS AN AVERAGE OF RELEASES. "jobless claims 4 week
 #: average" was sma(EV-FIC-D0, 4) over DAILY bars of a value carried between weekly releases (about one release), while
 #: its assumption said it was taken on the weekly timeframe. `check_timeframe_claims` holds such a sentence to the tree.
@@ -1119,7 +1140,7 @@ DAY_LENGTH_CHOICE_RULE = (
     "`uct_language_notes.data_reads_macro` lists the market-wide economic series (Treasury yields, the federal funds "
     "rate, CPI, unemployment, jobless claims), read the same way: each value is placed POINT IN TIME, on the session "
     "its release became known (its `means` says when), never on the day or month it describes. "
-    + RELEASE_AVERAGE_RULE +
+    + RELEASE_AVERAGE_RULE + AVAILABLE_HISTORY_RULE +
     # ⭐⭐ (2026-11-30) FRED by series id (`fred_data_reads`, derived from the vocabulary)
     "`uct_language_notes.data_reads_fred` lists the FRED series UCT reads by id (the St. Louis Fed's series, ticker "
     "`FRED:<ID>`), read as `sym(<ticker>, close)`: each value is placed on the session after the day ALFRED shows it "
@@ -3783,7 +3804,8 @@ AVERAGE_QUESTION: Mapping[str, Any] = clarify_question("average_kind")
 _CROSS_WORD = re.compile(r"\bcross(?:es|ed|ing|over|overs)?\b", re.I)
 _PRICE_WORD = re.compile(r"\bprice\b", re.I)
 #: More than one average in one request.
-_SEVERAL_AVERAGES = re.compile(r"\b(?:averages|emas|smas|wmas|hmas|mas|ribbon|ribbons)\b", re.I)
+#: ⭐⭐ (2026-12-02, final sweep T013) "ema clouds" (Ripster's) are PAIRS of averages, as a ribbon is
+_SEVERAL_AVERAGES = re.compile(r"\b(?:averages|emas|smas|wmas|hmas|mas|ribbon|ribbons|clouds?)\b", re.I)
 #: Words that say WHEN a cross counts: on the close, or as soon as price trades through.
 _CROSS_SETTLED = re.compile(
     r"\b(?:close|closes|closed|closing|touch|touches|touched|intraday|intrabar|wick|wicks|trades?\s+through|high|low)\b", re.I)
@@ -3911,7 +3933,10 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
     kinds = [n for n in names if n in AVERAGE_TERMS]
     numbers = (understood.get("notes") or {}).get("member_numbers") or []
     words = str(understood.get("request_text") or "")
-    if not kinds and _KIND_WORD.search(words):
+    # ⭐⭐ (2026-12-02, final sweep T224 / T047) a kind word is an average's kind only beside an average: "broad trade
+    # WEIGHTED dollar index" names no average, and "volume WEIGHTED macd" is the VW-MACD with its own usual numbers;
+    # each was given UCT's standard 50
+    if not kinds and bare and _KIND_WORD.search(words):
         kinds = ["named-in-words"]
     if not numbers and _NUMBER_WORD.search(words):
         numbers = ["named-in-words"]
@@ -4399,21 +4424,51 @@ def named_claims(text: Any) -> List[str]:
     return [a or b for a, b in _NAMED_CLAIM.findall(text) if (a or b) and (a or b).isupper() and (a or b) != "I"]
 
 
+#: ⭐⭐ (2026-12-02, final sweep T047 / T224 / T013) "the 50 you gave", "if by "50" you meant", "given you mentioned 50":
+#: a claim that the member wrote a NUMBER. The door's standard length was appended to the request and read as theirs.
+_NUMBER_CLAIM = re.compile(
+    r"\bthe\s+[\"“]?(\d+(?:\.\d+)?)[\"”]?(?:[- ]\w+)?\s+you\s+(?:gave|mentioned|named|asked\s+for|wrote|typed|specified|said)\b"
+    r"|\b[Yy]ou\s+(?:gave|mentioned|wrote|typed|said|specified)\s+(?:a\s+|an\s+|the\s+)?[\"“]?(\d+(?:\.\d+)?)\b"
+    r"|\bby\s+[\"“]?(\d+(?:\.\d+)?)[\"”]?\s+you\s+meant\b")
+
+
+def number_claims(text: Any) -> List[str]:
+    """The numbers a sentence says the member wrote."""
+    if not isinstance(text, str):
+        return []
+    return [next(g for g in m if g) for m in _NUMBER_CLAIM.findall(text)]
+
+
+def _said_texts(envelope: Mapping[str, Any]) -> List[Any]:
+    """Every sentence a turn shows the member: its reply, its assumptions and its questions."""
+    return ([envelope.get("reply")] + [a.get("text") for a in envelope.get("assumptions") or [] if isinstance(a, Mapping)]
+            + [q.get("text") for q in envelope.get("questions") or [] if isinstance(q, Mapping)])
+
+
 def check_named_not_said(envelope: Mapping[str, Any], asked_words: Any, view: Any = None) -> None:
-    """⛔ THE READ-BACK NEVER SAYS THE MEMBER NAMED WHAT THEY DID NOT (T072). A reply or assumption that says the member
-    named a symbol their own words (before the door filled any default in) do not hold is refused for its repair."""
-    if envelope.get("disposition") != "change":
+    """⛔ THE READ-BACK NEVER SAYS THE MEMBER NAMED WHAT THEY DID NOT (T072; T047 / T224 / T013 for numbers). A reply,
+    assumption or question that says the member named a symbol, or wrote a number, that their own words (before the door
+    filled any default in) do not hold is refused for its repair."""
+    if envelope.get("disposition") not in ("change", "clarify"):
+        return
+    existing = view.get("definition") if isinstance(view, Mapping) else None   # (earlier turns may have named it)
+    if existing is not None:
         return
     words = {w.upper() for w in re.findall(r"[A-Za-z0-9.\-]+", str(asked_words or ""))}
-    existing = view.get("definition") if isinstance(view, Mapping) else None   # (earlier turns may have named it)
-    texts = [envelope.get("reply")] + [a.get("text") for a in envelope.get("assumptions") or [] if isinstance(a, Mapping)]
-    for text in texts:
-        for sym in named_claims(text):
-            if sym.upper() not in words and existing is None:
+    numbers = {float(n) for n in re.findall(r"\d+(?:\.\d+)?", str(asked_words or ""))}
+    for text in _said_texts(envelope):
+        for sym in named_claims(text) if envelope.get("disposition") == "change" else ():
+            if sym.upper() not in words:
                 raise _Refused("envelope:named-not-said",
                                f'"{str(text)[:160]}" says the member named {sym}, and their request does not name it. '
                                f"{sym} was filled in by the door (uct_language_notes.door_filled), not written by the "
                                "member: never say they named it, and read the chart's own symbol for its own figures.")
+        for n in number_claims(text):
+            if float(n) not in numbers:
+                raise _Refused("envelope:named-not-said",
+                               f'"{str(text)[:160]}" says the member wrote {n}, and their request holds no {n}. A number '
+                               "in uct_language_notes.door_filled is UCT's default, not the member's: say it is UCT's "
+                               "default, never that they gave it, and never put it in place of an indicator's own numbers.")
 
 
 #: "taken on the weekly timeframe", "computed on monthly bars", "read on the daily timeframe": a sentence that says the
@@ -4423,6 +4478,38 @@ _TIMEFRAME_CLAIM = re.compile(
     r"(weekly|monthly|daily)\s+(?:timeframe|time\s+frame|bars|candles|data|closes)\b"
     r"|\bon\s+the\s+(weekly|monthly|daily)\s+timeframe\b", re.I)
 _TIMEFRAME_CODES = {"weekly": "W", "monthly": "M", "daily": "D"}
+
+
+#: ⭐⭐ (2026-12-02, final sweep T300) "fred VIXCLS" drew VIX9D and called it "UCT's own Cboe VIX close". The Cboe term
+#: indices UCT reads beside VIX spot, by their read and the words that name each (VIX spot itself is CBOE:VIX).
+_VIX_NEIGHBOURS = {"CBOE:VIX9D": r"9[\s-]?d(?:ay)?", "CBOE:VIX3M": r"3[\s-]?m(?:onth)?", "CBOE:VIX6M": r"6[\s-]?m(?:onth)?",
+                   "CBOE:VVIX": r"vvix|vix\s+of\s+vix|vol(?:atility)?\s+of\s+(?:the\s+)?vix"}
+
+
+def check_vix_names(envelope: Mapping[str, Any]) -> None:
+    """⛔ A NEIGHBOURING CBOE INDEX IS NEVER CALLED VIX (T300). An output reading VIX9D, VIX3M, VIX6M or VVIX whose label
+    says VIX without that index's own words, or a reply that calls the line VIX while no formula reads VIX spot
+    (CBOE:VIX), is refused for its repair."""
+    if envelope.get("disposition") != "change":
+        return
+    outputs = [(o.get("key"), o.get("label"), o.get("tree")) for op in envelope.get("ops") or [] if isinstance(op, Mapping)
+               for o in (op.get("outputs") or [op] if op.get("op") in ("create", "add_output") else [])
+               if isinstance(o, Mapping)]
+    reads = {str(n.get("value")) for _k, _l, t in outputs for n in _walk(t) if n.get("type") == "sym"}
+    for key, label, tree in outputs:
+        mine = {str(n.get("value")) for n in _walk(tree) if n.get("type") == "sym"}
+        for read, own in _VIX_NEIGHBOURS.items():
+            if (read in mine and "CBOE:VIX" not in mine and isinstance(label, str) and re.search(r"\bvix\b", label, re.I)
+                    and not re.search(own, label, re.I)):
+                raise _Refused("envelope:vix-named", f'"{label}" ({key}) reads {read}, not VIX spot: label it by its '
+                               f"own name, or read VIX spot as sym('CBOE:VIX', close).")
+    used = [r for r in _VIX_NEIGHBOURS if r in reads]
+    reply = envelope.get("reply")
+    if used and "CBOE:VIX" not in reads and isinstance(reply, str):
+        bare = re.sub("|".join(rf"vix\s*(?:{own})" for own in _VIX_NEIGHBOURS.values()) + r"|\bvvix\b", " ", reply, flags=re.I)
+        if re.search(r"\bvix\b", bare, re.I):
+            raise _Refused("envelope:vix-named", f"the reply calls the line VIX and it reads {', '.join(used)}, not VIX "
+                           "spot: say which Cboe index it is, or read VIX spot as sym('CBOE:VIX', close).")
 
 
 def check_timeframe_claims(envelope: Mapping[str, Any], chart: Any = None) -> None:
@@ -4790,6 +4877,19 @@ def held_read_as_checked(understanding: Mapping[str, Any], advisory: Any) -> Tup
         return ({**understanding, "terms": terms}, read_as) if read_as else (understanding, [])
     except Exception:                              # noqa: BLE001 -- the planner's reading stands
         return understanding, []
+
+
+def misspelt_notes(envelope: Mapping[str, Any], misspelt: Any) -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-12-02 final sweep, T019, lane L1) The member's sentence when a misspelt name was read as a library name
+    (`named_indicators.typo_reading`): what they wrote and what it was read as, so a wrong reading is seen at once."""
+    if not misspelt or envelope.get("disposition") != "change":
+        return []
+    out = []
+    for t in misspelt:
+        e = named_indicators.entry(t.get("id")) or {}
+        out.append({"text": (f"“{t.get('wrote')}” is read as {e.get('name') or t.get('read_as')}. Say if you meant "
+                             "something else.")[:named_indicators.SENTENCE_MAX]})
+    return out
 
 
 def read_as_notes(envelope: Mapping[str, Any], read_as: Any) -> List[Dict[str, Any]]:
@@ -6238,7 +6338,8 @@ def _check_scopes(where: str, tree: Any) -> None:
             if child.get("type") != "series" or child.get("name") != "close":
                 what = (formula_data_reads()[value]["words"] if value in formula_data_reads()
                         else f"your own series {value}")
-                raise _Refused("envelope:data-field", f"{where}: sym {value} reads {child.get('name')!r}",
+                raise _Refused("envelope:data-field", f"{where}: sym {value} reads {child.get('name')!r}. "
+                               + DATA_READ_RELEASES_REPAIR.format(read=value),
                                member=f"it reads {what} as something other than its value")
             continue
         refused_other = other_symbol_read_refusal(value) if kind == "sym" else None
@@ -6584,6 +6685,12 @@ def _check_tree(where: str, tree: Any, inputs: frozenset = frozenset()) -> None:
         check_budget(tree, None)
     except (BudgetExceeded, TableRefusal) as exc:
         detail = f"{where}: {exc}"
+        reads_in_tf = [str(n.get("value")) for t in _walk(tree) if t.get("type") in ("tf", "tf_live")
+                       for n in _walk(t) if n.get("type") == "sym" and n.get("value") in formula_data_reads()]
+        if reads_in_tf:
+            # ⭐⭐ (2026-12-02, final sweep T221) never the engine's "sym(<read>, tf(...))" hint for a DATA read: that
+            # spelling is refused next (a data read is its value), and the turn dead-ended there
+            detail += " " + DATA_READ_RELEASES_REPAIR.format(read=reads_in_tf[0])
         if exc.guard == LOOKBACK_GUARD:
             detail += " " + lookback_repair()
             if any(n.get("type") == "call" and n.get("name") in _OPENING_RANGE_CALLS for n in _walk(tree)):
@@ -8659,6 +8766,13 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
         return False
 
 
+def _lexicon_term_of(phrase: Any) -> Optional[str]:
+    """The key of the door lexicon's term a whole phrase is ("average true range" -> atr), or None."""
+    stems, _cost = dc._stem_key(dc._form_tokens(str(phrase or "")))
+    rows = CHART_LEXICON["index"].get(stems) or []
+    return rows[0].get("key") if rows else None
+
+
 def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
     """The deterministic half of a turn, before any model call: the pre-flight, the
     member's own names, and the planner. ⭐ PURE (no model, no clock, no network),
@@ -8702,6 +8816,8 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
     # (`derivedName.memberCueNames`, one shared rule in `preflightRules.json`).
     member_names, unnamed = conversation_preflight.naming_split(message)
     plain = _product_nouns_plain(unnamed if member_names else message)
+    # ⭐⭐ (2026-12-02 final sweep, T019, lane L1) A MISSPELT LIBRARY NAME ("demarkr") is read as the name, and said
+    plain, typos = named_indicators.typo_reading(plain, dc._lexicon_vocabulary(CHART_LEXICON), _lexicon_term_of)
     # ⭐ 2026-11-18 -- THE WHOLE-PHRASE RULE, on this door: a short Title-Case name with an unknown word
     # in it is an unknown name even when another of its words is known (`dc._foreign_words`).
     understanding = dc.plan(plain, dc.INDICATOR_KIND, lexicon=CHART_LEXICON, strict_names=True,
@@ -8805,6 +8921,9 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
         notes["lengths_not_a_name"] = [{"wrote": r["wrote"], "rule": LENGTHS_NOT_A_NAME_RULE} for r in lengths_read]
     if modified:
         notes["modified_names"] = [{"wrote": m["wrote"], "not": m["name"], "rule": MODIFIED_NAME_RULE} for m in modified]
+    if typos:
+        notes["misspelt_names"] = [{"wrote": t["wrote"], "read_as": (named_indicators.entry(t["id"]) or {}).get("name")}
+                                   for t in typos]
     for term in notes["matched_terms"] if own_words else ():
         if term.get("rule") == NAMED_UNCHECKED_RULE:
             term["rule"] = NAMED_OWN_WORDS_RULE
@@ -8835,6 +8954,7 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
             # ⭐⭐ (2026-12-01) what the door read differently from the words' name, said in the read-back of a change
             **({"lengths_read": lengths_read} if lengths_read else {}),
             **({"read_as": read_as} if read_as else {}),
+            **({"misspelt": typos} if typos else {}),
             "member_names": list(member_names or []),
             # the chart's own symbol: naming it is not naming something to compare WITH
             "chart_sym": chart.get("sym") if isinstance(chart, Mapping) else None}
@@ -9645,6 +9765,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
             check_named_not_said(envelope, asked_words, view)   # never "because you named X" of an X never named (T072)
             check_timeframe_claims(envelope, chart)             # an assumption's timeframe is one the tree reads (T198)
+            check_vix_names(envelope)                           # VIX9D / VIX3M / VIX6M are never called "VIX" (T300)
             check_built_in_reads(envelope, built_in_reads)     # a built-in's value is its recorded read (T052)
             check_withheld(envelope, withheld, understood_turn.get("member_names"))   # an unchecked name is never written
             check_proprietary(envelope, withheld)              # a proprietary name's build says it is an approximation
@@ -9658,7 +9779,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = _with_door_notes(envelope, days_chart_notes(envelope, message, chart, unwrapped_daily))
             envelope = _with_door_notes(envelope, current_read_notes(envelope))    # a current-only read shades no past (S184)
             envelope = _with_door_notes(envelope, lengths_read_notes(envelope, understood_turn.get("lengths_read"))
-                                        + read_as_notes(envelope, understood_turn.get("read_as")))
+                                        + read_as_notes(envelope, understood_turn.get("read_as"))
+                                        + misspelt_notes(envelope, understood_turn.get("misspelt")))
             if envelope.get("disposition") == "change":
                 envelope = _with_door_notes(envelope, as_before_notes(choices_read(as_before, envelope))
                                             + standard_notes(choices_read(standard_used, envelope))
