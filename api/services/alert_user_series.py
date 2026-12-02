@@ -824,7 +824,8 @@ def _make_value_fn(def_id: str, plot_key: str,
             "store it as a single-tree document.")
     else:
         tree = compute.get("ast")
-    budget = compute.get("budget")
+    from api.services.ast_budget import document_budget
+    budget = document_budget(compute)   # E1b: the whole document's class (`ast_budget.document_budget`)
     address = f"{def_id}.{plot_key}"
     # ⭐⭐ (train e95, the 2b bind audit) THE GATES BELOW READ THE TREE A BINDING DRAWS: at the declared defaults here
     # (``ast_bind.tree_at_settings``, as the member door decides), and at each instance's own settings in
@@ -2251,7 +2252,7 @@ def _gate_budget(definition: Mapping[str, Any], def_id: str) -> None:
     from api.services import ast_budget
     compute = definition.get("compute") or {}
     try:
-        ast_budget.check_budget(compute.get("ast"), compute.get("budget"))
+        ast_budget.check_budget(compute.get("ast"), ast_budget.document_budget(compute))   # E1b
     except ast_budget.BudgetExceeded as exc:
         raise AdmissionRefused(
             "budget",

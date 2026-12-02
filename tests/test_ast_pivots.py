@@ -298,7 +298,7 @@ def test_a_FORWARD_reach_spends_no_LOOKBACK_budget_and_the_left_side_still_does(
     linter's business and is already reported there. So `pivothigh(high, 2, 900)`
     fits the budget while `pivothigh(high, 900, 2)` does not, at the same node
     count."""
-    cap = ast_budget.DEFAULT_BUDGET["maxLookback"]
+    cap = ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_REACH]   # E1b: pivots are the REACH class
     assert ast_budget.budget_result(PH(2, cap + 1), None)["ok"] is True
     over = ast_budget.budget_result(PH(cap + 1, 2), None)
     assert over["ok"] is False and over["guard"] == "budget:lookback", over

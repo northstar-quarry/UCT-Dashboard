@@ -329,6 +329,8 @@ function ensureInputClock() {
 }
 /** Note a press by hand (the workspace's own switch, a test). */
 export function noteBoardInput(at = Date.now()) { _lastInput = at }
+/** How long ago the page's last key, pointer or wheel press was (the same clock; Infinity before the first). */
+export function msSinceBoardInput(now = Date.now()) { ensureInputClock(); return _lastInput > now ? 0 : now - _lastInput }
 
 // ⭐⭐ (2026-11-29, cloud profile 46219051597: after every flip a 50-110 ms task, the hidden layer's first pass of the row
 // ahead, its candles one atomic ~11k-row setData) A HIDDEN LAYER'S FULL PASS NEVER STARTS IN FRONT OF A PRESS. It starts

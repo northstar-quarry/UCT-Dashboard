@@ -376,6 +376,21 @@ def recurrences(manifest: Optional[Mapping[str, Any]] = None) -> Mapping[str, An
     return out
 
 
+#: ⭐⭐ E1b (2026-12-02) -- the declaration that an entry's work per bar grows FASTER than its window
+#: (``windowWork: "superlinear"``: ``median`` and ``rci`` rank the window against itself, the percentiles
+#: sort it). ``ast_budget.lookback_class`` keeps a tree holding one on the recurrence budget. The port of
+#: ``parse.js::SUPERLINEAR_WINDOWS``; same idiom as ``recurrences``.
+WINDOW_WORK = "windowWork"
+SUPERLINEAR_WINDOW_WORK = "superlinear"
+
+
+def superlinear_windows(manifest: Optional[Mapping[str, Any]] = None) -> frozenset:
+    """Every function entry declaring ``windowWork: "superlinear"``, by name."""
+    m = manifest if manifest is not None else TABLE
+    return frozenset(name for name, spec in (m.get(FUNCTIONS_SECTION) or {}).items()
+                     if isinstance(spec, Mapping) and spec.get(WINDOW_WORK) == SUPERLINEAR_WINDOW_WORK)
+
+
 def multi_states(manifest: Optional[Mapping[str, Any]] = None) -> Mapping[str, Any]:
     """Every function entry that declares a ``multiState``, by name --
     ``closedTable.json``'s ``_functions_multi_state``. The port of

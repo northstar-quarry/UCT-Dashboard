@@ -173,6 +173,16 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('implicit chart target — the fa
       expect(transcript()).not.toMatch(/Apply as I read it/)
       expect(pushes('proposal'), transcript()).toBe(0)
     }, 60000)
+    // (T1 choice, AUDIT-1) "<op> SPY. <Op>." with NVDA clicked, the model writes both on SPY: the 2nd sentence grounds to the
+    // click, so T1 sees a crossing — it must never offer "Apply as I read it" moving the op onto NVDA (the click alone). NVDA untouched.
+    it.each(PAIRS)('(T1 choice) NVDA clicked, "%s SPY. %s." the model writes both on SPY → no re-aim onto NVDA offered, NVDA untouched', async (a, b) => {
+      const m = mount(['SPY', 'NVDA'], NVDA)
+      const nvda0 = stored(m.board, NVDA)
+      p.st.envelopes.push(plan([[a, 'SPY'], [b, 'SPY']]))
+      await m.say(`${FRAG[a].at('SPY')[0].toUpperCase()}${FRAG[a].at('SPY').slice(1)}. ${FRAG[b].bare[0].toUpperCase()}${FRAG[b].bare.slice(1)}.`)
+      expect(transcript()).not.toMatch(/Apply as I read it/)
+      expect(stored(m.board, NVDA), transcript()).toBe(nvda0)
+    }, 60000)
     // (g) a set: "both charts" with one clicked → both
     it.each(OPNAMES)('(g) NVDA clicked, "%s" on both charts → both, no ask / card', async (k) => {
       const m = mount(['SPY', 'NVDA'], NVDA)
