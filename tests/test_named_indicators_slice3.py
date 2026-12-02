@@ -279,8 +279,8 @@ def test_triple_exponential_average_is_no_longer_a_spelling_of_tema(conv):
 
 def test_the_build_tool_and_the_browser_test_have_a_probe_number_for_every_setting():
     """Each derives an output's parameter sites by parsing it again with a different number per
-    setting, from a fixed pool. Know Sure Thing has nine settings; a pool shorter than an entry's
-    settings stops the build."""
+    setting, from a fixed pool. Know Sure Thing has nine settings and Guppy's ribbon twelve; a pool shorter than an
+    entry's settings stops the build."""
     import pathlib
     import re
     root = pathlib.Path(__file__).resolve().parents[1]
@@ -290,7 +290,8 @@ def test_the_build_tool_and_the_browser_test_have_a_probe_number_for_every_setti
     for text, pattern in ((tool, r"^INT_PROBES = \(([^)]*)\)"), (browser, r"^const INT_PROBES = \[([^\]]*)\]")):
         (pool,) = re.findall(pattern, text, flags=re.M)
         numbers = [n for n in pool.split(",") if n.strip()]
-        assert len(numbers) >= most == 9 and len(set(numbers)) == len(numbers)
+        # (lane L1 part 3: Guppy's Multiple Moving Average has twelve, as many as each pool holds)
+        assert len(numbers) >= most == 12 and len(set(numbers)) == len(numbers)
 
 
 def test_no_spelling_in_the_library_is_another_entrys_and_no_ALIAS_is_a_bare_short_acronym():

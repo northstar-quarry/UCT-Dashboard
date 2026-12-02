@@ -84,9 +84,17 @@ def test_the_cases_cover_every_output_and_every_parameter():
 def test_the_door_recognises_each_case_as_constructed(case):
     e, o, tree = built(case)
     inputs = case.get("inputs") or []
-    got = at_root(tree, e, o, inputs)
     want = case["expect"]
+    if case.get("twin"):
+        # ⭐ (lane L1 part 3) a line that is several outputs of its entry at once (one EMA of the close) is no library
+        # output alone: it is read only in the whole ribbon (tests/test_named_gmma_l1.py)
+        assert ni.whole_output(tree, e, inputs) is None and want is None
+        return
+    got = at_root(tree, e, o, inputs)
     assert (got is None) == (want is None), (got, want)
+    # and the door binds the whole tree to that same output
+    bound = ni.whole_output(tree, e, inputs)
+    assert (bound is not None and bound[0]["key"] == o["key"] and bound[1] == got) == (want is not None), bound
     if want is not None:
         assert got == {k: (None if v is None else float(v)) for k, v in want.items()}
     if "expect_inside" in case:
