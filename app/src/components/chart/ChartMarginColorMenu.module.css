@@ -22,3 +22,4 @@
 .row:hover { background: rgba(127, 127, 127, 0.15); }
 .row[aria-current="true"] { color: var(--accent, #c9a227); }
 .custom { width: 28px; height: 18px; padding: 0; border: 0; background: none; cursor: pointer; }
+.menu:focus { outline: none; }

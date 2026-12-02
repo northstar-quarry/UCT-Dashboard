@@ -54,9 +54,9 @@ describe('ChartMarginColorMenu', () => {
       onClose={() => { calls.close++ }} />)
     expect(other.body.querySelector('[role="menu"]')).toBeTruthy()
     expect(document.body.querySelector('[role="menu"]')).toBeNull()
-    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.pointerDown(document.body)
     expect(calls.close).toBe(0)
-    other.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    other.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     expect(calls.close).toBe(1)
   })
 
@@ -82,10 +82,24 @@ describe('ChartMarginColorMenu', () => {
     const { getByRole, calls } = setup()
     fireEvent.pointerDown(getByRole('menu'))
     expect(calls.close).toBe(0)
-    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.keyDown(getByRole('menu'), { key: 'Escape' })
     expect(calls.close).toBe(1)
     fireEvent.pointerDown(document.body)
     expect(calls.close).toBe(2)
+  })
+
+  it('opens with focus on the menu, so Escape reaches it; Escape stops at the menu and never reaches the chart', () => {
+    const outer = vi.fn()
+    document.addEventListener('keydown', outer)
+    const { getByRole, calls } = setup()
+    const menu = getByRole('menu')
+    expect(document.activeElement).toBe(menu)
+    fireEvent.keyDown(menu, { key: 'Escape' })
+    expect(calls.close).toBe(1)
+    expect(outer).not.toHaveBeenCalled()
+    fireEvent.keyDown(menu, { key: 'a' })
+    expect(calls.close).toBe(1)
+    document.removeEventListener('keydown', outer)
   })
 
   it('stays inside the window near its right and bottom edges', () => {

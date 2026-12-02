@@ -27,14 +27,18 @@ export default function ChartMarginColorMenu({ x, y, current = null, onPick, onR
   }, [])
   useEffect(() => {
     const onDown = (e) => { if (!ref.current?.contains(e.target)) onClose?.() }
-    const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
     doc.addEventListener('pointerdown', onDown, true)
-    doc.addEventListener('keydown', onKey)
-    return () => {
-      doc.removeEventListener('pointerdown', onDown, true)
-      doc.removeEventListener('keydown', onKey)
-    }
+    return () => doc.removeEventListener('pointerdown', onDown, true)
   }, [onClose, doc])
+  // Escape is the menu's own key, not the page's (TERM-063: no raw document key listener): the menu takes focus when it
+  // opens, as a menu does, and Escape stops at it so the chart's own Escape never fires underneath.
+  useEffect(() => { ref.current?.focus?.({ preventScroll: true }) }, [])
+  const onKeyDown = (e) => {
+    if (e.key !== 'Escape') return
+    e.stopPropagation()
+    e.nativeEvent?.stopImmediatePropagation?.()
+    onClose?.()
+  }
 
   const win = doc.defaultView || window
   const left = Math.max(EDGE, Math.min(x, win.innerWidth - MENU_W - EDGE))
@@ -42,7 +46,7 @@ export default function ChartMarginColorMenu({ x, y, current = null, onPick, onR
   const pick = (v) => { onPick?.(v); onClose?.() }
 
   return createPortal(
-    <div ref={ref} role="menu" aria-label="Margin arrow color" className={styles.menu} style={{ left: `${left}px`, top: `${top}px` }}>
+    <div ref={ref} role="menu" aria-label="Margin arrow color" tabIndex={-1} onKeyDown={onKeyDown} className={styles.menu} style={{ left: `${left}px`, top: `${top}px` }}>
       <div className={styles.title}>Arrow color</div>
       <div className={styles.swatches}>
         {MARGIN_ARROW_PRESETS.map((c) => (
