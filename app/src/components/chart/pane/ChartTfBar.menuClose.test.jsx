@@ -4,6 +4,7 @@
 //   M1 (red first) right after the pick the timeframe is asked for and the menu is still in the document (0 elements
 //      removed in the press commit)
 //   M2 (control) after the frame the menu is gone
+//   M3 (review of #3765) a chevron reopen inside that frame stays open: the deferred close is cancelled by the press
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, fireEvent, act, within } from '@testing-library/react'
 import ChartTfBar from './ChartTfBar'
@@ -23,7 +24,7 @@ function openAndPick() {
   const pick = within(menu).getAllByRole('button').find((b) => !b.getAttribute('aria-label') && !b.getAttribute('aria-current') && b.textContent.trim())
   expect(pick, 'NON-VACUITY: no row to pick').toBeTruthy()
   act(() => { fireEvent.click(pick) })
-  return { onTf, elements }
+  return { onTf, elements, r }
 }
 
 describe('ChartTfBar timeframe menu close', () => {
@@ -42,5 +43,16 @@ describe('ChartTfBar timeframe menu close', () => {
     openAndPick()
     act(() => { vi.advanceTimersByTime(300) })
     expect(document.querySelector('[role="dialog"][aria-label="Timeframes"]'), 'the menu never closed').toBeNull()
+  })
+
+  it('M3 (review of #3765) a chevron reopen inside the frame after a pick leaves the menu open', () => {
+    const { r } = openAndPick()
+    act(() => { vi.advanceTimersByTime(0) })   // the menu's outside-press listener is armed a tick after it opens
+    const chevron = r.getByLabelText('More timeframes')
+    // a real press on the chevron: its mousedown is outside the menu (the menu closes), its click toggles it open again
+    act(() => { fireEvent.mouseDown(chevron); fireEvent.click(chevron) })
+    expect(document.querySelector('[role="dialog"][aria-label="Timeframes"]'), 'NON-VACUITY: the reopen did not open the menu').toBeTruthy()
+    act(() => { vi.advanceTimersByTime(300) })
+    expect(document.querySelector('[role="dialog"][aria-label="Timeframes"]'), 'the pick closed the menu the member reopened').toBeTruthy()
   })
 })

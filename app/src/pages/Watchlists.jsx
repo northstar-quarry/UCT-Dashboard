@@ -228,7 +228,7 @@ import useTickerTags from '../hooks/useTickerTags'
 import useWatchlistAlerts from '../hooks/useWatchlistAlerts'
 import { subscribeChartReadouts, getChartReadout, hasFreshReadouts } from '../lib/chartReadoutStore'
 import useTagColors from '../hooks/useTagColors'
-import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromIDB, prewarmVisibleList, prefetchBarsToIDB, createNeighborHold, abortUrgentFamily } from '../utils/barsWarm'
+import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromIDB, prewarmVisibleList, prefetchBarsToIDB, createNeighborHold, abortUrgentFamily, warmers, listPrewarmDisabled } from '../utils/barsWarm'
 import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent } from './listUrgentWarm'
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
@@ -2354,16 +2354,23 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // after the frame, in front of the next input. Now a run for the same rows warms only the timeframes the previous run
   // did not have (a timeframe left and come back to is new again, so it is re-warmed as before); a new row set (a list,
   // scroll or tag change) warms every timeframe, as before.
-  const _listWarmedRef = useRef({ tickers: null, tfs: new Set() })
+  // ⛔ (review of #3765) "WARMED" MEANS A WARMER RAN, AND WHICH ONE. A warm asked for while the kill switch was on warmed
+  // nothing, and a warm made before the chart chunk registered the store's warmers went to the LEGACY module, whose caches
+  // the flip refuses (barsWarm.js: first candles 118-229 ms on such rows). Before this cut the next press re-warmed and
+  // healed both; now neither is recorded as warmed: the set is kept only for the warmer module that ran it, and nothing
+  // is recorded while the switch is on.
+  const _listWarmedRef = useRef({ tickers: null, src: null, tfs: new Set() })
   useEffect(() => {
     if (!allTickers.length) return
     const w = _listWarmedRef.current
+    const src = warmers()
     // the rows by CONTENT: a render that rebuilds the same rows (a hook answering a new array) is the same row set
     const rowsKey = allTickers.join(',')
-    const had = w.tickers === rowsKey ? w.tfs : new Set()
+    const had = w.tickers === rowsKey && w.src === src ? w.tfs : new Set()
     for (const tf of warmTfs) if (!had.has(tf)) prewarmVisibleList(allTickers, { chartTf: tf })
     w.tickers = rowsKey
-    w.tfs = new Set(warmTfs)
+    w.src = src
+    w.tfs = listPrewarmDisabled() ? new Set() : new Set(warmTfs)
   }, [allTickers, warmTfs])
 
   // Same-frame scan paint: promote the ±6 arrow-nav neighbors' cached bars from

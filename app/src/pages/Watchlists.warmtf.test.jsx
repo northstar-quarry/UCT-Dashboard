@@ -27,6 +27,7 @@ vi.mock('../utils/prefetchBars', () => ({
   prefetchBars: (syms, tf) => { warmCalls.prefetchBars.push(tf) },
   prefetchBarOnIntent: (sym, tf) => { warmCalls.prefetchBarOnIntent.push(tf) },
   prewarmVisibleList: (syms, opts) => { warmCalls.prewarmVisibleList.push(opts?.chartTf) },
+  listPrewarmDisabled: () => localStorage.getItem('uct.listprewarm.off') === '1',
 }))
 vi.mock('../lib/chartReadoutStore', () => ({
   subscribeChartReadouts: () => () => {}, getChartReadout: () => null, hasFreshReadouts: () => false,
@@ -103,6 +104,7 @@ vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }))
 
 
 const Watchlists = (await import('./Watchlists')).default
+const { STORE_WARMERS_KEY, WARMER_NAMES } = await import('../utils/barsWarm')
 
 beforeEach(() => {
   localStorage.clear()
@@ -111,7 +113,7 @@ beforeEach(() => {
   hub.tfs = undefined
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) })))
 })
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => { vi.unstubAllGlobals(); delete globalThis[STORE_WARMERS_KEY] })
 
 test('embedded: the visible-list warm uses the LINKED CHART timeframe', async () => {
   hub.tf = '5'
@@ -222,4 +224,31 @@ test('W3 (control) a new row set walks every linked timeframe again', async () =
     await screen.findByText('MSFT')
     expect(warmCalls.prewarmVisibleList).toEqual(expect.arrayContaining(['60', 'D']))
   } finally { WL.items = items }
+})
+
+// (review of #3765) "warmed" is recorded only for the warmer module that ran it, and never while the kill switch is on.
+test('W4 (red first) a warm made before the store registers its warmers is made again through the store', async () => {
+  hub.tf = '60'
+  hub.tfs = ['60', 'D']
+  const { rerender } = render(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  await screen.findByText('AAPL')
+  expect([...warmCalls.prewarmVisibleList].sort(), 'NON-VACUITY: the first warm went to the legacy module').toEqual(['60', 'D'])
+  const storeCalls = []
+  const store = Object.fromEntries(WARMER_NAMES.map((n) => [n, () => {}]))
+  store.prewarmVisibleList = (syms, opts) => { storeCalls.push(opts?.chartTf) }
+  globalThis[STORE_WARMERS_KEY] = store
+  rerender(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  expect([...storeCalls].sort(), 'store warms of the rows the legacy module warmed').toEqual(['60', 'D'])
+})
+
+test('W5 (red first) a warm asked for while the kill switch is on is made again once it is off', async () => {
+  localStorage.setItem('uct.listprewarm.off', '1')
+  hub.tf = '60'
+  hub.tfs = ['60', 'D']
+  const { rerender } = render(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  await screen.findByText('AAPL')
+  localStorage.removeItem('uct.listprewarm.off')
+  warmCalls.prewarmVisibleList = []
+  rerender(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  expect([...warmCalls.prewarmVisibleList].sort(), 'warms once the switch is off').toEqual(['60', 'D'])
 })
