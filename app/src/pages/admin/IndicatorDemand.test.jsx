@@ -8,7 +8,7 @@ const DIGEST = {
   ranked: [
     { key: 'k1', rank: 1, gate: 'unsupported:other-symbol', members: 3, count: 4, score: 3, last_seen: '2026-12-01',
       first_seen: '2026-11-30', status: 'resolved', fixed_in: 'abc123def456', kinds: { refusal: 4 }, lanes: { door: 4 },
-      likely_cause: 'api/services/conversation_preflight.py', examples: ['plot AAPL on this chart'], cost_usd: 0, builds: ['b1'] },
+      likely_cause: 'conversation_preflight (the pre-flight)', examples: ['plot AAPL on this chart'], cost_usd: 0, builds: ['b1'] },
     { key: 'k2', rank: 2, gate: null, members: 1, count: 1, score: 1, last_seen: '2026-12-01', first_seen: '2026-12-01',
       status: 'not_replayable', kinds: { clarify: 1 }, lanes: { formula: 1 }, likely_cause: 'questions',
       examples: ['a fast cross'], cost_usd: 0.01, builds: [] },
