@@ -329,5 +329,12 @@ def test_CONTROL_no_reference_accepts_another_outputs_formula():
 
     for mine, want in wants.items():
         assert agree(trees[mine], want), mine
-        accepted = [other for other, got in trees.items() if other != mine and agree(got, want)]
+        accepted = [other for other, got in trees.items() if other != mine and agree(got, want)
+                    and frozenset((mine, other)) not in SAME_LEVEL]
         assert accepted == [], (mine, accepted)
+
+
+#: (lane L1, 2026-12-01) the floor and Fibonacci pivots are published on ONE pivot, (H + L + C) / 3 of the bar before,
+#: so the Fibonacci R3 / S3 (one whole range from it) ARE the floor R2 / S2: the same levels by two names, and only these
+SAME_LEVEL = frozenset({frozenset({("floor_pivot_points", "r2"), ("fibonacci_pivot_points", "r3")}),
+                        frozenset({("floor_pivot_points", "s2"), ("fibonacci_pivot_points", "s3")})})

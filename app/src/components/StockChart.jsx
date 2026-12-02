@@ -16112,7 +16112,9 @@ function StockChartBody({
     if (chart) {
       sub(() => { const ts = chart.timeScale(); ts.subscribeVisibleLogicalRangeChange(wake); unsub.push(() => ts.unsubscribeVisibleLogicalRangeChange(wake)) })
     }
-    sub(() => { const s = candleSeriesRef.current; if (s && typeof s.subscribeDataChanged === 'function') { s.subscribeDataChanged(wake); unsub.push(() => s.unsubscribeDataChanged(wake)) } })
+    // (2026-12-01) a data change: one pass next frame, every frame again only if the chip's place changed (`nudge`)
+    const nudge = () => loop.nudge()
+    sub(() => { const s = candleSeriesRef.current; if (s && typeof s.subscribeDataChanged === 'function') { s.subscribeDataChanged(nudge); unsub.push(() => s.unsubscribeDataChanged(nudge)) } })
     let ro = null
     if (container) {
       sub(() => { ro = new ResizeObserver(wake); ro.observe(container) })
@@ -19053,6 +19055,13 @@ function StockChartBody({
       if (!i) { i = nextNodeId++; nodeIds.set(node, i) }
       return i
     }
+    // ⚡ (2026-12-01, live open 46709388220, the page probe's sampled stacks: ~53k of ~54k product layout reads in 10 min
+    // on an idle 9-chart board were THIS pass's `container.clientHeight` / `clientWidth`, read at the start of a frame,
+    // after the frame's DOM writes) THE CONTAINER'S BOX COMES FROM ITS RESIZE OBSERVER. It is read inside the observer's
+    // delivery (layout is clean there) and kept; the pass reads the kept box. Until the first delivery, or with no
+    // ResizeObserver, the pass reads it itself, as before.
+    let box = null, boxLive = false
+    const readBox = () => { box = { w: container.clientWidth || 0, h: container.clientHeight || 0 } }
     const tick = () => {
       let settled = true
       let sig = ''
@@ -19062,7 +19071,8 @@ function StockChartBody({
         if (rbNow && rbNow !== rbSeenNode) { rbSeenNode = rbNow; rbSeenAt = performance.now() }
         if (rbNow && performance.now() - rbSeenAt > LOOKBACK_REVEAL_MAX_MS) revealRangeBar(rbNow)
         const panes = chart.panes ? chart.panes() : null
-        const H = container.clientHeight || 0
+        const cur = boxLive && box ? box : (readBox(), box)
+        const H = cur.h
         // ─── WHO OWNS WHICH EDGE ─────────────────────────────────────
         //
         // ⚰️⚰️ THIS BLOCK READ `panes[0]` AND CALLED IT THE PRICE PANE. Three
@@ -19112,7 +19122,7 @@ function StockChartBody({
           H, axisH, paneHeights.join(','), plan.lookbackBottom, plan.volumeLegendTop, plan.collapseThresholdPx,
           idOf(rbNow), idOf(volLegendRef.current), idOf(wrapperRef.current), idOf(studyStackRef.current),
           idOf(legendRef.current), paneLegendRefs.current.size, compactLegendRef.current ? 1 : 0,
-          container.clientWidth || 0,
+          cur.w,
         ].join('|')
         if (rbNow && !rbNow.hasAttribute('data-placed')) settled = false // waiting to reveal: keep measuring
         if (priceH > 0 && H > 0) {
@@ -19264,16 +19274,19 @@ function StockChartBody({
     let ro = null
     // Its first delivery comes after this frame's layout and before its paint: a first pass still waiting (this effect
     // ran inside an animation-frame callback, so the start above asked for the NEXT frame) runs there instead.
-    try { ro = new ResizeObserver(() => { if (!loop.runPendingStart()) wake() }); ro.observe(container) } catch { /* no ResizeObserver: the safety pass covers it */ }
+    try { ro = new ResizeObserver(() => { readBox(); boxLive = true; if (!loop.runPendingStart()) wake() }); ro.observe(container) } catch { /* no ResizeObserver: the safety pass covers it */ }
     const unsub = []
     const sub = (fn) => { try { fn() } catch { /* API missing: the safety pass covers it */ } }
     // ⛔ NO crosshair subscription here: the chart has exactly TWO crosshair subscribers (the
     // legend's and the hovered-bar recorder's) and legendFromDefinitions.test.jsx pins that count.
     // A hand-moved crosshair arrives as pointer movement on the container, which wakes this loop.
     sub(() => { const ts = chart.timeScale(); ts.subscribeVisibleLogicalRangeChange(wake); unsub.push(() => ts.unsubscribeVisibleLogicalRangeChange(wake)) })
+    // (2026-12-01) a data change (every live tick) moves no size by itself: ONE pass in the next frame, which goes back to
+    // every frame only if what it measures changed (adaptiveFrameLoop `nudge`); a woken loop spent two frames per tick
+    const nudge = () => loop.nudge()
     sub(() => {
       const s = candleSeriesRef.current
-      if (s && typeof s.subscribeDataChanged === 'function') { s.subscribeDataChanged(wake); unsub.push(() => s.unsubscribeDataChanged(wake)) }
+      if (s && typeof s.subscribeDataChanged === 'function') { s.subscribeDataChanged(nudge); unsub.push(() => s.unsubscribeDataChanged(nudge)) }
     })
     return () => {
       loop.stop()

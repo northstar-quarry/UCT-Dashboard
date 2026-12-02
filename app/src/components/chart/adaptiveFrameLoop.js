@@ -167,6 +167,18 @@ export function createAdaptiveFrameLoop({
       clearPending()
       frameId = raf(run)
     },
+    /**
+     * ⚡ (2026-12-01, live open 46709388220: an idle 9-chart board's chrome loops measured every frame through the
+     * session: each live tick's data change woke them back to every frame for IDLE_AFTER_FRAMES passes)
+     * Something MAY have changed (a data change, which moves no size by itself): measure ONCE, in the next frame. A
+     * changed signature (or a null one) goes back to every frame exactly as `wake()` does; an unchanged one stays on
+     * the safety timer, so a stream of ticks costs one measurement each, not IDLE_AFTER_FRAMES. Every frame already: nothing.
+     */
+    nudge() {
+      if (stopped || parked || !idle || frameId !== null) return
+      clearPending()
+      frameId = raf(run)
+    },
     stop() {
       stopped = true
       parked = false

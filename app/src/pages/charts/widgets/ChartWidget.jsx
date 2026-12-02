@@ -440,6 +440,13 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   })()
   const tfBarCodes = useMemo(() => tfBarKey.split(','), [tfBarKey])
   const dated = !!anchorKey
+  // the intraday tails' warm, per symbol (below): aborted when the symbol changes or the widget unmounts, never by a press
+  const tailCtlRef = useRef({ sym: null, ctl: null })
+  useEffect(() => () => {
+    const tc = tailCtlRef.current
+    try { tc.ctl?.abort() } catch { /* gone */ }
+    tc.sym = null; tc.ctl = null
+  }, [sym])
   useEffect(() => {
     if (!sym || replayCutoff) return undefined
     let alive = true
@@ -469,7 +476,14 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           idleH = null
           if (!alive || ctl?.signal?.aborted || _tailWarmed.has(sym) || _tailWarmed.size >= TAIL_WARM_SYMS_MAX) return
           _tailWarmed.add(sym)
-          try { prefetchAllTimeframes(sym, { tfs: intra, showExtended: !!paneExtRef.current, edge: 'tail', signal: ctl?.signal }) } catch { /* a warm only */ }
+          // ⚡ (2026-12-01, the owner board's scoreboard 46714318726: the FIRST 1m press of every walk 385-556 ms, the second
+          // 74-91) THE TAILS' WARM OUTLIVES A TIMEFRAME PRESS. It ran on this effect's signal, which every timeframe press
+          // aborts: the walk presses ~1.5 s apart, the warm's queued pages (1m last) were dropped at the next press, and the
+          // symbol stayed marked warmed. It runs on the SYMBOL's signal now (tailCtlRef), aborted only when the symbol
+          // changes or the widget goes.
+          const tc = tailCtlRef.current
+          if (tc.sym !== sym || !tc.ctl) { try { tc.ctl?.abort() } catch { /* gone */ } tc.sym = sym; tc.ctl = typeof AbortController === 'function' ? new AbortController() : null }
+          try { prefetchAllTimeframes(sym, { tfs: intra, showExtended: !!paneExtRef.current, edge: 'tail', signal: tc.ctl?.signal }) } catch { /* a warm only */ }
         }
         idleH = typeof requestIdleCallback === 'function' ? { i: requestIdleCallback(go, { timeout: 3000 }) } : { t: setTimeout(go, 500) }
       })

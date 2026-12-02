@@ -654,6 +654,19 @@ function ChartPane({
   const [paneOuterWidth, setPaneOuterWidth] = useState(null)
   const [studioDockHost, setStudioDockHost] = useState(null)
   const [studioOpen, setStudioOpen] = useState(false)
+  // ⭐ (2026-12-01, ruling C) the room the studio asks for besides its column: the rule row above the chart
+  // (`strip`) and, where the pane is too narrow for a column, the conversation sheet below the chart (`sheet`)
+  const [studioRoom, setStudioRoom] = useState(null)
+  const onStudioDockChange = useCallback((openNow, room) => {
+    setStudioOpen(!!openNow)
+    if (!openNow) setStudioRoom(null)
+    else if (room && typeof room === 'object') {
+      // ⭐ (2026-12-02) `column`: the width the member dragged the conversation to (remembered per member by the studio)
+      const column = Number.isFinite(room.column) && room.column > 0 ? Math.round(room.column) : null
+      setStudioRoom((prev) => (prev && prev.strip === room.strip && prev.sheet === room.sheet && prev.column === column
+        ? prev : { strip: room.strip | 0, sheet: room.sheet | 0, column }))
+    }
+  }, [])
   // Timeframe/info collision measurement. The TF bar and the info row share one
   // flex-wrap row; when they don't fit on one line it WRAPS (info + holdings drop
   // to their own lines, stealing chart height). A width threshold can't see the
@@ -1530,7 +1543,7 @@ function ChartPane({
   // Docked = the chart section gives up `studioDockW` on the right. Below
   // STUDIO_DOCK_W_MIN + STUDIO_DOCK_MIN_CHART_W the chart would be a sliver, so the
   // dock OVERLAYS the right edge instead (the narrow fallback) — still no backdrop.
-  const studioDockW = studioDockWidth(paneOuterWidth)
+  const studioDockW = studioDockWidth(paneOuterWidth, studioRoom && studioRoom.column)
   const studioDocked = studioOpen && (paneOuterWidth == null || paneOuterWidth >= STUDIO_DOCK_W_MIN + STUDIO_DOCK_MIN_CHART_W)
   // ── /charts integrated header (WidgetHost → ChartWidget slots.identityDragClass) ──
   // The session switch is always the short RTH|EXT form (left of the clock), the settings
@@ -1635,10 +1648,14 @@ function ChartPane({
   const paneClass = styles.chartWidget
     + (studioOpen ? ` ${styles.studioOpen}` : '')
     + (studioDocked ? ` ${styles.studioDocked}` : '')
+    + (studioOpen && !studioDocked && studioRoom ? ` ${styles.studioStacked}` : '')
 
   return (
     <div ref={paneRef} className={paneClass} onPointerEnter={onActivate} onFocusCapture={onActivate}
-      style={studioOpen ? { '--studio-dock-w': `${studioDocked ? studioDockW : STUDIO_DOCK_W_MAX}px` } : undefined}>
+      style={studioOpen ? {
+        '--studio-dock-w': `${studioDocked ? studioDockW : STUDIO_DOCK_W_MAX}px`,
+        ...(studioRoom ? { '--studio-strip-h': `${studioRoom.strip}px`, '--studio-sheet-h': `${studioRoom.sheet}px` } : {}),
+      } : undefined}>
       {slots?.top}
       {/* Top border row: logo + company name + day $/% change — sits above the
           timeframe/meta row so a long company name never pushes the session
@@ -1725,7 +1742,7 @@ function ChartPane({
           headerCustomStats={shownCustomStats}
           onHeaderCustomStats={shownCustomStats ? onHeaderCustomStats : null}
           studioDockHost={studioDockHost}
-          onStudioDockChange={setStudioOpen}
+          onStudioDockChange={onStudioDockChange}
           tf={effectiveTf}
           /* The old drawing-toolbar compare entry is retired — comparisons are
              managed by the /charts Tools → Compare Symbols panel now (rendering via

@@ -41,6 +41,10 @@ from api.services.uct_agent.study.store import STORE
 from tests.test_uct_agent_study_series import (BREADTH, DROPS, SPY_CLOSE, SPY_DAY, _breadth_rows, _cal,  # noqa: F401
                                                _spy_bars, world)
 
+#: UCT_AGENT_STUDY_DATASETS fails closed; this module studies other things, so every dataset is listed by name
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
 ME = 7
 ROLE = {"role": "admin"} if "role" in inspect.signature(gw.read).parameters else {}
 US_BREADTH = {"ds": "breadth.daily", "key": {"universe": "us"}, "field": BREADTH}
@@ -234,6 +238,7 @@ def fund_world(monkeypatch):
     from api.services.uct_agent.study import catalog, periods as PR
     for name in FX.ENVS:
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(catalog.DATASETS_ENV, "fundamentals.quarterly,fundamentals.annual")   # the list fails closed (2026-12-01)
     monkeypatch.setenv(gw.DATA_ENV, "1")
     monkeypatch.setenv(gw.KINDS_ENV, f"fundamentals,{skinds.RUN_KIND}")
     monkeypatch.setenv(PR.PIT_ENABLED_ENV, "1")

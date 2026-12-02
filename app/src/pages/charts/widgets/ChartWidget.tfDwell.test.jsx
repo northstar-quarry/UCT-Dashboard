@@ -209,6 +209,20 @@ test('T2 each symbol once a page load; leaving before the idle moment warms noth
   act(() => { vi.advanceTimersByTime(4000) })
   expect(tailWarms().length, 'the same symbol was tail-warmed twice').toBe(1)
 })
+// ⚡ (2026-12-01, the owner board's scoreboard 46714318726: the first 1m press of every walk 385-556 ms, the second 74-91)
+test('T2b a timeframe press does not abort the tails warm; leaving the symbol or the widget does', () => {
+  const r = render(<Wrap initialOpts={optsFor('D')} />)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 3500) })
+  expect(tailWarms()).toHaveLength(1)
+  const sig = tailWarms()[0].signal
+  expect(sig, 'NON-VACUITY: the warm carries a signal').toBeTruthy()
+  act(() => { ctl.setOpts(optsFor('W')) })          // a press on the same symbol: the walk's next timeframe
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 3500) })
+  act(() => { ctl.setOpts(optsFor('5')) })
+  expect(sig.aborted, 'a timeframe press dropped the tails warm').toBe(false)
+  r.unmount()
+  expect(sig.aborted, 'the widget went and its warm kept running').toBe(true)
+})
 test('T3 the cap: past TAIL_WARM_SYMS_MAX symbols a page load, no tail warm', () => {
   __fillTailWarmForTests(TAIL_WARM_SYMS_MAX)
   render(<Wrap initialOpts={optsFor('D')} />)

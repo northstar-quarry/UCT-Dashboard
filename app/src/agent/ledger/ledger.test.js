@@ -8,6 +8,24 @@ import { OUTCOME_MAP } from './outcomes'
 import { statsOf } from './stats'
 import { schemaProblems } from './validate'
 import { compoundSeeds, followUpSeeds } from './seeds'
+
+// A row's own random ids (`r-<uuid>`, `<uuid>`) can contain digit runs like "182". Leak checks look at the row's JSON with
+// every id-shaped string masked, so a random id can't fail them while a real value anywhere else still does (pinned below).
+const ID_SHAPED = /^(?:[a-z]+-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const leakText = (row) => JSON.stringify(row, (k, v) => (typeof v === 'string' && ID_SHAPED.test(v) ? '<id>' : v))
+
+describe('leakText: random ids are masked, real values are not', () => {
+  it('masks a prefixed or bare id that happens to contain "182"', () => {
+    const row = { v: 1, id: 'r-18218218-1821-4182-8182-182182182182', steps: [{ id: '18218218-1821-4182-8182-182182182182' }] }
+    expect(JSON.stringify(row)).toMatch(/182/)
+    expect(leakText(row)).not.toMatch(/NVDA|182|xxxx/)
+  })
+  it('CONTROL: "182" or a ticker in any non-id field is still caught', () => {
+    expect(leakText({ id: 'r-00000000-0000-4000-8000-000000000000', note: 'NVDA 182.40' })).toMatch(/NVDA|182/)
+    expect(leakText({ id: 'r-00000000-0000-4000-8000-000000000000', steps: [{ late: 182.4 }] })).toMatch(/182/)
+    expect(leakText({ id: 'x182' })).toMatch(/182/)   // not id-shaped: never masked
+  })
+})
 import { planCompound, stepSpan } from '../compound'
 import { turnStart, turnEnd, _resetTurns } from '../trace'
 import * as client from '../agentClient'
@@ -337,7 +355,7 @@ describe('rows (shadow)', () => {
     const st = statsOf(r, { visibleMs: 40, verifiedMs: 95 })
     expect(st.verify).toEqual({ verified: 0, mismatch: 1, superseded: 0, unverifiable: 0, not_saved: 0, visible_ms: 40, verified_ms: 95 })
     expect(schemaProblems(st, 'stats')).toEqual([])
-    expect(JSON.stringify(r) + JSON.stringify(st)).not.toMatch(/NVDA|182|quotes/)
+    expect(leakText(r) + leakText(st)).not.toMatch(/NVDA|182|quotes/)
   })
   it('rev 3 (AUDIT): annotate keeps only listed keys and closed values; garbage is dropped and counted', () => {
     L().open('send', 'x'); L().onRecord({ outcomeData: { kind: 'applied' } })
@@ -355,7 +373,7 @@ describe('rows (shadow)', () => {
     expect(r.steps[0].targets).toEqual([{ kind: 'chart', ref: 'c0', method: 'named' }])
     expect(r.steps[0].verify).toEqual({ checked: true, inPlace: true, onTarget: true, saved: 'yes' })
     expect(dropped).toBe(14)   // 6 targets/keys + 2 fact keys + 3 + 1 verify + 1 non-object + 1 unknown step
-    expect(JSON.stringify(r)).not.toMatch(/NVDA|182|xxxx/)
+    expect(leakText(r)).not.toMatch(/NVDA|182|xxxx/)
     expect(schemaProblems(r)).toEqual([])
   })
   it('rev 3: a late save reaches the verifier synchronously and updates verify.saved / verify.late on the closed row', async () => {

@@ -38,6 +38,7 @@ import { useThemeSets, getSetDef, putSetDef } from '../hooks/useThemeSets'
 import { AuthContext } from '../context/AuthContext'
 import { chordById, matchesChord } from './command/chords.js'
 import { DESC, nextSort, sortCaretFor } from '../lib/presentation/dataGrid'
+import { publishScanNeighbors } from '../components/chart/neighborFrames'
 
 // ── TERM-065: the period tabs and the column sort button ask the DataGrid seed ──
 // The sort is ONE {key: period tab, dir} object: clicking the active tab (or the
@@ -1300,7 +1301,11 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
     const navSpace = e.key === ' ' || e.key === 'Spacebar'
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && !navSpace) return
     // Another list widget owns the arrows (user last clicked it) — don't fight it.
-    if (activeRef && activeRef.current != null && activeRef.current !== widgetKey) return
+    // ⛔ (2026-12-01, the owner's board) ON A BOARD, ONLY AS THE ACTIVE LIST: with no list active yet this took the arrows
+    // whenever the board's symbol sat in ANY theme (allStocks is every holding), and a walk down the member's own list
+    // jumped into a theme's holdings, rows nothing had prepared (1-2 s a press). A press or focus in the tracker makes it
+    // the active list (markActiveWidget); off a board (no shared ref) it answers as before.
+    if (activeRef && activeRef.current !== widgetKey) return
     // Don't hijack arrows while user is typing in the search input,
     // any inline editor, etc.
     const tgt = e.target
@@ -1348,6 +1353,22 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [handleKeyDown])
+
+  // ⭐ (2026-12-01) THE ACTIVE TRACKER NAMES ITS NEXT ROWS for the linked charts to prepare (neighbour frames, the double
+  // buffer's shadows), as the watchlist does: ±1 then ±2, the way the member is moving first. Only as the board's active
+  // list (a list that does not own the arrows must not steer what the charts prepare).
+  const scanPrevRef = useRef(null)
+  useEffect(() => {
+    if (!activeRef || activeRef.current !== widgetKey || !selectedSym || !allStocks.length) return
+    let idx = selectedNavKey ? allStocks.findIndex(s => s.key === selectedNavKey) : -1
+    if (idx < 0) idx = allStocks.findIndex(s => s.sym === selectedSym)
+    if (idx < 0) return
+    const prev = scanPrevRef.current
+    const dir = prev != null && prev === idx + 1 ? -1 : 1
+    scanPrevRef.current = idx
+    const at = (i) => (i >= 0 && i < allStocks.length ? allStocks[i].sym : null)
+    publishScanNeighbors(selectedSym, [at(idx + dir), at(idx + 2 * dir)].filter(Boolean), [at(idx - dir), at(idx - 2 * dir)].filter(Boolean))
+  }, [selectedSym, selectedNavKey, allStocks, activeRef, widgetKey])
 
   // Prefetch all timeframes for current ticker + adjacent tickers for active TF
   useEffect(() => {
