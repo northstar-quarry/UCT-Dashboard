@@ -318,7 +318,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     const c = dateWarmCtx.current
     if (!c?.sym) return
     const tfs = [c.tf, ...Array.from(c.tfs || [])]
-    dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current })
+    dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current, tf: c.tf })
   }, [dateWarm])
   // ⭐ (PR 1.3) the lists on this colour warm their next rows on the window this chart reads at the date (groupViewDate)
   // (review of #3020) per timeframe: the key family THIS chart reads (its fetch tf; the date only when that read is a
