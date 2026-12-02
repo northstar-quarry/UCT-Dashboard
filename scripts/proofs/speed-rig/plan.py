@@ -155,6 +155,16 @@ def passes() -> list[dict]:
     for n in (4, 9):
         add(f"COV-MEM50-{n}-shadows", [f"--board={BOARDS_DIR}/mem{n}-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1",
                                        f"--ls=uct.maxShadows.measure={n}", *J], 51, 0, "mem", "m1", "mem")
+    # (2026-12-02, the lead: run 46934467441 flipped presses slower on master since #3704) the 4-chart memory passes with
+    # side B on THREE layers (localStorage `uct.fourthLayer` = '0', doubleBuffer.layerCount; side A keeps the default 4):
+    # dispatch with base_ref = build_ref, so the A/B difference is the fourth layer alone
+    add("COV-MEM50-4-no4l", [f"--board={BOARDS_DIR}/mem4-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1",
+                             "--ls-b=uct.fourthLayer=0", *J], 51, 0, "mem", "m1", "mem")
+    add("COV-MEM50-4-shadows-no4l", [f"--board={BOARDS_DIR}/mem4-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1",
+                                     "--ls=uct.maxShadows.measure=4", "--ls-b=uct.fourthLayer=0", *J], 51, 0, "mem", "m1", "mem")
+    # ACT-trace-m1-plain's walk (12 arrows, traces at 3, 6, 9) the same way, side B on three layers
+    add("COV-trace-m1-no4l", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9",
+                              "--ls-b=uct.fourthLayer=0", *J], 13, 0, "arrows", "m1", "def")
     # (2026-11-28, the new categories: interactions.mjs drives them, grade_acts.py grades them) every member-felt
     # interaction that is not a switch: panning into older history, wheel zoom, the crosshair legend, indicators, the
     # session toggle, the range buttons, the search list, a list switch, Multi Chart layouts, a pane resize, a return from
@@ -354,7 +364,7 @@ DATE_EXTRA_X = 2
 #: only when no used name is left; each is recorded and graded 'reused'. Cold passes (every COV- pass, ACT-open*, the
 #: dated ones) keep the never-used-first rule and the reuse window.
 #: the memory probes on boards of 1/4/9 charts measure what the layers HOLD, not a cold load: warm too
-WARM_PASSES = {"COV-MEM50-1", "COV-MEM50-4", "COV-MEM50-9", "COV-MEM50-4-shadows", "COV-MEM50-9-shadows"}
+WARM_PASSES = {"COV-MEM50-1", "COV-MEM50-4", "COV-MEM50-9", "COV-MEM50-4-shadows", "COV-MEM50-9-shadows", "COV-MEM50-4-no4l", "COV-MEM50-4-shadows-no4l"}
 
 
 def is_warm(p: dict) -> bool:
@@ -460,7 +470,8 @@ def build(args, led: dict) -> tuple[dict, dict]:
     sel = [p for p in allp if re.search(args.select, p["name"]) and (not p["name"].startswith("ACT-") or "ACT" in args.select)
            and (not p["name"].startswith("COV-tf-axis") or "axis" in args.select)
            and (not p["name"].endswith("-net") and not p["name"].startswith("COV-tf-net") or "net" in args.select)
-           and (not p["name"].endswith("-shadows") or "shadows" in args.select)]
+           and (not p["name"].endswith("-shadows") or "shadows" in args.select)
+           and (not p["name"].endswith("-no4l") or "no4l" in args.select)]
     if args.limit:
         sel = sel[:args.limit]
     if not sel:
@@ -603,7 +614,7 @@ def self_check() -> None:
     assert sorted(n for n in names if n.endswith("-net")) == ["COV-MEM50-9-net", "COV-def-m1-arrows-net", "COV-rand-m1m15-net", "COV-rand-m1m5-net", "COV-tf-def-net"]
     optin = set(axis) | {"COV-tf-net-zo", "COV-tf-net-force-zo", "COV-tf-net-stamp-zo", "COV-tf-net-bump-zo", "COV-tf-net-logctl-zo", "COV-MEM50-9-net",
                           "COV-def-m1-arrows-net", "COV-tf-def-net", "COV-rand-m1m5-net", "COV-rand-m1m15-net",
-                          "COV-MEM50-4-shadows", "COV-MEM50-9-shadows"}
+                          "COV-MEM50-4-shadows", "COV-MEM50-9-shadows", "COV-MEM50-4-no4l", "COV-MEM50-4-shadows-no4l", "COV-trace-m1-no4l"}
     sh = {p["name"]: p for p in allp if p["name"].endswith("-shadows")}
     assert sorted(sh) == ["COV-MEM50-4-shadows", "COV-MEM50-9-shadows"], sorted(sh)
     for n in (4, 9):   # the cap-2 pass plus the measurement key, nothing else: the pair differs in the cap alone

@@ -71,8 +71,18 @@
         const cur = P.cur
         if (cur) {
           const cv = this.canvas
-          if (cv !== P.lastCv) { P.lastCv = cv; P.lastW = widgetOf(cv); P.lastRoot = P.lastW && typeof window.__paintRead === 'function' ? lwcRoot(cv) : null }
-          if (P.lastW) cur.set(P.lastW, (cur.get(P.lastW) || 0) + 1)
+          if (cv !== P.lastCv) {
+            P.lastCv = cv; P.lastW = widgetOf(cv); P.lastRoot = P.lastW && typeof window.__paintRead === 'function' ? lwcRoot(cv) : null
+            // (2026-12-02, the 4th-layer bisect) is this canvas in a hidden layer: asked once per canvas per callback
+            const hc = P.hidC || (P.hidC = new Map())
+            let h = hc.get(cv)
+            if (h === undefined) { h = !!(P.lastW && typeof __inHidden === 'function' && __inHidden(cv)); hc.set(cv, h) }
+            P.lastHid = h
+          }
+          if (P.lastW) {
+            cur.set(P.lastW, (cur.get(P.lastW) || 0) + 1)
+            if (P.lastHid) { const H = P.curH || (P.curH = new Map()); H.set(P.lastW, (H.get(P.lastW) || 0) + 1) }
+          }
           if (P.lastRoot) { const m = P.lwc || (P.lwc = new Map()); let s = m.get(P.lastW); if (!s) m.set(P.lastW, (s = new Set())); s.add(P.lastRoot) }
         }
         return f.apply(this, arguments)
@@ -85,13 +95,20 @@
       const outer = P.cur
       P.cur = new Map()
       const outerLwc = P.lwc
+      const outerH = P.curH
+      const outerC = P.hidC
       P.lwc = null
+      P.curH = null
+      P.hidC = null
       P.lastCv = null
       try { return cb(t) } finally {
         const drew = P.cur
         const lwc = P.lwc
+        const hid = P.curH
         P.cur = outer
         P.lwc = outerLwc
+        P.curH = outerH
+        P.hidC = outerC
         P.lastCv = null
         if (lwc && typeof window.__paintRead === 'function') {
           const at = performance.now()
@@ -106,7 +123,8 @@
           const A = P.armed
           const ps = []
           for (const [w, draws] of drew) {
-            const p = { w, t, s: s0, end, draws, complete: null }
+            // hd: how many of those draws went into a hidden layer's canvases (a callback with hd === draws drew no front pixel)
+            const p = { w, t, s: s0, end, draws, hd: (hid && hid.get(w)) || 0, complete: null }
             // the ONE read: an armed chart whose first paint of the new symbol has not been found yet
             if (A && A.need[w] && !A.found[w] && end >= A.key()) {
               try {
