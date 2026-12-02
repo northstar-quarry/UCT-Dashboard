@@ -235,6 +235,7 @@ import { afterPaint } from '../utils/afterPaint'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
 import { publishScanNeighbors, publishTypedNext } from '../components/chart/neighborFrames'
 import { createHoverNext } from '../utils/hoverNext'
+import { layerCount } from '../components/chart/doubleBuffer'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../components/artifactHistory/ArtifactHistory'
@@ -3473,7 +3474,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const onRowIntent = useCallback((sym) => {
     if (!sym) { hoverNext.leave(); return }   // the pointer left the row
     for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf)
-    hoverNext.over(sym)
+    // (lead ruling) four-layer widgets only: on a two-layer widget the named row would take the row ahead's only layer
+    if (layerCount() === 4) hoverNext.over(sym)
   }, [hoverNext])
   hoverNextRef.current = hoverNext
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {

@@ -240,6 +240,21 @@ describe('doubleBuffer: the layer count and what the hidden layers hold', () => 
     expect(at(4)).toBe(2)
   })
 
+  it('N9 the shadow cap: MAX_SHADOWS, raised only by the measurement key (an integer above it, at most 16)', () => {
+    const cap = (v) => { if (v == null) localStorage.removeItem(db.MAX_SHADOWS_MEASURE_KEY); else localStorage.setItem(db.MAX_SHADOWS_MEASURE_KEY, v); db.__resetShadowCapForTests(); return db.shadowCap() }
+    try {
+      expect(cap(null)).toBe(db.MAX_SHADOWS)
+      for (const bad of ['', '1', '2', '2.5', 'x', '17', '-4']) expect(cap(bad), bad).toBe(db.MAX_SHADOWS)
+      expect(cap('4')).toBe(4)
+      const scope = {}
+      const got = [1, 2, 3, 4, 5].map((k) => db.acquireShadow(scope, { k }))
+      expect(got.map((r) => typeof r)).toEqual(['function', 'function', 'function', 'function', 'object'])   // the fifth: null
+      expect(cap(null)).toBe(db.MAX_SHADOWS)
+      const s2 = {}
+      expect([1, 2, 3].map((k) => db.acquireShadow(s2, { k }) === null)).toEqual([false, false, true])
+    } finally { localStorage.removeItem(db.MAX_SHADOWS_MEASURE_KEY); db.__resetShadowCapForTests() }
+  })
+
   it('N8b shadowTargetsFor: three hidden layers hold the row ahead, the row behind, then the habitual timeframe; two as before', () => {
     nf.publishScanNeighbors('BBB', ['CCC', 'DDD'], ['AAA', 'EEE'])
     const names = (n, ext = null) => db.shadowTargetsFor('BBB', 'D', ['W', '60'], n, ext).map((t) => `${t.sym}@${t.tf}${t.ext == null ? '' : t.ext ? '+ext' : '-ext'}`)

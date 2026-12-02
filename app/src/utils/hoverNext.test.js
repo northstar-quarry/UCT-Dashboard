@@ -1,6 +1,8 @@
 // A row the pointer rests on is named as the next click (utils/hoverNext.js): after the dwell, once, never the selected
 // row, never a row the pointer only crossed, nothing after cancel.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { createHoverNext } from './hoverNext'
 
 describe('createHoverNext', () => {
@@ -67,5 +69,21 @@ describe('createHoverNext', () => {
     const c = make()
     c.h.over('BBB'); c.h.cancel(); vi.advanceTimersByTime(200)
     expect(c.publish).not.toHaveBeenCalled()
+  })
+})
+
+// (lead ruling, 2026-12-02) FOUR-LAYER WIDGETS ONLY: on a two-layer widget a named row takes the row ahead's only layer.
+// The one call site names a row only under `layerCount() === 4`. Comments are stripped first; the control proves the scan
+// sees a real call in the same file.
+describe('the watchlist names a hovered row on four-layer widgets only', () => {
+  const src = fs.readFileSync(path.resolve(import.meta.dirname, '../pages/Watchlists.jsx'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+  it('CONTROL: the scan sees the page use the helper', () => {
+    expect(src.match(/hoverNext\.leave\(\)/g)).toHaveLength(1)
+  })
+  it('every hoverNext.over call is behind the four-layer check', () => {
+    const calls = src.match(/^.*hoverNext\.over\(.*$/gm) || []
+    expect(calls).toHaveLength(1)
+    expect(calls[0].trim()).toBe('if (layerCount() === 4) hoverNext.over(sym)')
   })
 })

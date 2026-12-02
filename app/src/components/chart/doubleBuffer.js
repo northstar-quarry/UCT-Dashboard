@@ -32,6 +32,23 @@ export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 export const TOUCH_TIER_QUERY = '(max-width: 1024px), (pointer: coarse)'
 /** The most shadows a board holds (each one a second chart's canvases, ~25-40 MB at DPR 2). */
 export const MAX_SHADOWS = 2
+// ⛔ MEASUREMENT ONLY (lead ruling, 2026-12-02): localStorage `uct.maxShadows.measure` = 3..16 raises the cap for THIS
+// browser so the speed rig can read heap and canvases with more buffered widgets. No product code writes the key; without
+// it (or with anything else in it) the cap is MAX_SHADOWS. Read once per page load.
+export const MAX_SHADOWS_MEASURE_KEY = 'uct.maxShadows.measure'
+let _cap = null
+export function shadowCap() {
+  if (_cap === null) {
+    _cap = MAX_SHADOWS
+    try {
+      const v = typeof localStorage !== 'undefined' ? Number(localStorage.getItem(MAX_SHADOWS_MEASURE_KEY)) : NaN
+      if (Number.isInteger(v) && v > MAX_SHADOWS && v <= 16) _cap = v
+    } catch { /* storage refused: the cap */ }
+  }
+  return _cap
+}
+/** Tests: re-read the cap. */
+export function __resetShadowCapForTests() { _cap = null }
 
 let _flag = null
 /** Is the double buffer on for this page load? Off on the touch tier, under the server's chart-speed kill, or with
@@ -59,7 +76,7 @@ export function acquireShadow(scope, owner) {
   const s = scope && typeof scope === 'object' ? scope : _NO_SCOPE
   let set = _held.get(s)
   if (!set) { set = new Set(); _held.set(s, set) }
-  if (!set.has(owner) && set.size >= MAX_SHADOWS) return null
+  if (!set.has(owner) && set.size >= shadowCap()) return null
   set.add(owner)
   return () => { set.delete(owner) }
 }
