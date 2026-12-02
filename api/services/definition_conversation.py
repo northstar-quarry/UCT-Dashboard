@@ -639,6 +639,15 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:first-claim": (
         "the assistant said only the first bar is marked, and its formula marks every bar the condition holds, so "
         "nothing was offered to apply"),
+    # ⭐⭐ (2026-12-02 final sweep, T042 / T059) `check_same_line_twice`, `check_reply_disowns`, `check_flat_around_level`
+    "envelope:same-line-twice": (
+        "the assistant gave one line several names, as if it were several lines, so nothing was offered to apply"),
+    "envelope:reply-disowns": (
+        "the assistant offered, in its reply, to build something else instead of what its change builds, so nothing "
+        "was offered to apply"),
+    "envelope:flat-around-level": (
+        "the assistant built a line that would sit flat on its centre level instead of moving, so nothing was offered "
+        "to apply"),
 }
 
 #: Gates THIS door owns. The ledger, transport, unsupported-node and internal
@@ -2719,6 +2728,19 @@ def _release_cadences() -> Dict[str, Tuple[Optional[str], str]]:
     return out
 
 
+def _is_a_bar_count(source: Any) -> bool:
+    """⭐⭐ (2026-12-02 final sweep, T149) Is a window's source a CONDITION (or `cond ? 1 : 0`)? sum(close > gap high
+    && ..., 3) counts the bars of the window the condition held; the release is read inside the condition, never
+    averaged, so the release-average rule is not about it."""
+    if not isinstance(source, Mapping) or source.get("type") != "op":
+        return False
+    if source.get("name") in _BOOL_OPS:
+        return True
+    args = source.get("args") or []
+    return (source.get("name") == "?:" and len(args) == 3
+            and all(isinstance(a, Mapping) and a.get("type") == "num" for a in args[1:]))
+
+
 def check_release_averages(envelope: Mapping[str, Any], chart: Any) -> None:
     """An average (or a sum) over bars of a RELEASE series counts one release many times. It is refused, with the
     shape that averages releases: each of the last n releases read by valuewhenOccurrence on the bars where the
@@ -2734,6 +2756,8 @@ def check_release_averages(envelope: Mapping[str, Any], chart: Any) -> None:
             if not (node.get("type") == "call" and node.get("name") in _AVERAGE_CALLS and args):
                 continue
             source = args[0]
+            if _is_a_bar_count(source):
+                continue                           # counting the BARS a condition held is not averaging a release
             reads = [t for t in _sym_reads(source) if t in cadences]
             if not reads:
                 continue
@@ -2778,11 +2802,67 @@ def _marks_a_first(tree: Any) -> bool:
     return False
 
 
+#: ⭐⭐ (2026-12-02 final sweep, T134 / T137 / T067 / T239) A CLAIM IS A STATEMENT, NOT AN OFFER OR A DENIAL. 13 of 158
+#: requests tripped the first-claim gate and 5 dead-ended on sentences that never said only the first bar is marked:
+#: "if you'd rather only mark the first new high, just say so" (an OFFER of the other build), "markers show on every
+#: bar ..., not only the first bar it crosses" (a DENIAL). A clause is cut at a sentence end, a semicolon or a dash.
+_CLAIM_CLAUSES = re.compile(r"(?<=[.!?;])\s+|\s*[\u2014\u2013]\s*|\s+--?\s+")
+_CLAIM_OFFER = re.compile(
+    r"\bif\s+you(?:'d|\s+would)?\s+(?:rather|prefer|want|like)\b|\bif\s+you'd\s+like\b|\bsay\s+(?:the\s+word|so)\b|"
+    r"\btell\s+me\b|\blet\s+me\s+know\b|\bjust\s+ask\b|\bask\s+(?:me|and)\b|\bwould\s+you\s+(?:like|prefer|rather)\b|"
+    r"\bI\s+(?:can|could|will)\b|\bI'(?:ll|d)\b|\bshould\s+you\b|\bcan\s+(?:instead|also)\b|\bcould\s+(?:instead|also)\b",
+    re.I)
+#: the words just before the match that deny it: "not only the first", "not just the first bar", "rather than only"
+_CLAIM_DENIED = re.compile(r"(?:\bnot|\bnever|n't|\brather\s+than|\binstead\s+of|\bnor)\s+(?:\w+\s+)?$", re.I)
+#: a mark's own nouns: a clause that says "the arrow" is about the output drawn as one
+_MARK_NOUNS = re.compile(r"\b(?:arrows?|markers?|dots?|triangles?|circles?|diamonds?|squares?|flags?|crosses|shapes?)\b", re.I)
+
+
+def first_claim_clauses(text: str) -> List[str]:
+    """The clauses of `text` that STATE only the first bar is marked: an offer of that build ("if you'd rather", "say the
+    word", "tell me") and a denial ("not only the first") are not claims."""
+    out: List[str] = []
+    for clause in _CLAIM_CLAUSES.split(text or ""):
+        if _CLAIM_OFFER.search(clause):
+            continue
+        if any(not _CLAIM_DENIED.search(clause[:m.start()]) for m in _FIRST_ONLY.finditer(clause)):
+            out.append(clause)
+    return out
+
+
+def _marked_outputs(envelope: Mapping[str, Any]) -> set:
+    return {o.get("output") for o in envelope.get("ops") or []
+            if isinstance(o, Mapping) and o.get("op") == "set_marker" and isinstance(o.get("output"), str)}
+
+
+def _claim_about(clause: str, output: Any, conditions: Mapping[Any, Any], labels: Mapping[Any, str],
+                 marked: set) -> List[Any]:
+    """The condition outputs a claim is about: the one its assumption names; else the ones its clause names (by label
+    or key, or "the arrow" for the one output drawn as a mark); else the build's only condition, or its only marked
+    condition. [] when it cannot be told which: an unbound claim is not held to every output."""
+    if output is not None:
+        return [output] if output in conditions else []
+    low = clause.lower()
+    named = [k for k in conditions
+             if any(len(w) >= 3 and re.search(r"(?<![\w])" + re.escape(w.lower()) + r"(?![\w])", low)
+                    for w in (labels.get(k), k) if isinstance(w, str))]
+    if not named and _MARK_NOUNS.search(clause):
+        named = [k for k in conditions if k in marked]
+        named = named if len(named) == 1 else []
+    if named:
+        return named
+    if len(conditions) == 1:
+        return list(conditions)
+    drawn = [k for k in conditions if k in marked]
+    return drawn if len(drawn) == 1 else []
+
+
 def check_first_claims(envelope: Mapping[str, Any]) -> None:
     """A READ-BACK THAT SAYS "ONLY THE FIRST" MATCHES A TRANSITION IN THE TREE (T149: "only the first such close after
     each gap is marked" over `... && barssince(X, 300) == 0`, which is X itself, true on every bar X holds). The claim
-    is in the model's assumptions (about one output, or the change) or its reply; the condition lines it is about must
-    mark a first bar (`_marks_a_first`)."""
+    is a clause of the model's assumptions (about one output, or the change) or its reply that STATES it
+    (`first_claim_clauses`: an offer or a denial is no claim), and is held to the condition it names (`_claim_about`),
+    which must mark a first bar (`_marks_a_first`)."""
     if envelope.get("disposition") not in (None, "change"):
         return
     conditions = {key: (where, tree) for where, key, tree in
@@ -2790,12 +2870,21 @@ def check_first_claims(envelope: Mapping[str, Any]) -> None:
                   if isinstance(tree, Mapping) and tree.get("type") == "op" and tree.get("name") in _BOOL_OPS}
     if not conditions:
         return
+    labels: Dict[Any, str] = {}
+    for op in envelope.get("ops") or []:
+        rows = (op.get("outputs") or []) if isinstance(op, Mapping) and op.get("op") == "create" else (
+            [op] if isinstance(op, Mapping) and op.get("op") == "add_output" else [])
+        for o in rows:
+            label = o.get("label") if isinstance(o, Mapping) else None
+            label = label.get("untrusted_text") if isinstance(label, Mapping) else label
+            if isinstance(label, str):
+                labels[o.get("key")] = label
+    marked = _marked_outputs(envelope)
     reply = envelope.get("reply") if isinstance(envelope.get("reply"), str) else ""
-    claims = [(output, text) for output, text in _assumption_texts(envelope) if _FIRST_ONLY.search(text)]
-    if _FIRST_ONLY.search(reply):
-        claims.append((None, reply))
+    claims = [(output, clause) for output, text in _assumption_texts(envelope) for clause in first_claim_clauses(text)]
+    claims += [(None, clause) for clause in first_claim_clauses(reply)]
     for output, text in claims:
-        about = [conditions[output]] if output in conditions else list(conditions.values())
+        about = [conditions[k] for k in _claim_about(text, output, conditions, labels, marked)]
         if not about or any(_marks_a_first(tree) for _where, tree in about):
             continue
         where = about[0][0]
@@ -2803,8 +2892,9 @@ def check_first_claims(envelope: Mapping[str, Any]) -> None:
             "envelope:first-claim",
             f"{where}: the change says {text[:120]!r}, and its condition marks EVERY bar it holds "
             "(barssince(X, n) == 0 is X itself). Mark the first bar: X && !(offset 1 of X) for the first of a run, "
-            "or X && offset 1 of barssince(X, n) >= barssince(<the event>, n) for the first after each event; or, if "
-            "every bar is meant, say that instead.")
+            "or X && offset 1 of barssince(X, n) >= barssince(<the event>, n) for the first after each event (the "
+            "offset 1 is what makes it the first: on a bar where X holds, barssince(X, n) is 0); or, if every bar is "
+            "meant, say that instead.")
 
 
 def _keyed_outputs(envelope: Mapping[str, Any]) -> List[Tuple[str, Any, Any]]:
@@ -2858,8 +2948,124 @@ def check_never_true(envelope: Mapping[str, Any]) -> None:
                         "finished day below a day (crossOver for the first bar through it).")
 
 
+#: ⭐⭐ (2026-12-02 final sweep, T042) ONE LINE UNDER SEVERAL NAMES. "AVWAPs from the last 3 swing lows" shipped vwap1,
+#: vwap2 and vwap3 with the SAME tree, labelled "from last", "from 2nd-last", "from 3rd-last": three names on one line.
+def check_same_line_twice(envelope: Mapping[str, Any]) -> None:
+    """Two visible outputs of one create with the same tree and different labels are refused: the labels promise two
+    lines and the chart draws one."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    for i, op in enumerate(envelope.get("ops") or []):
+        if not (isinstance(op, Mapping) and op.get("op") == "create"):
+            continue
+        seen: Dict[str, Tuple[int, Any]] = {}
+        for j, o in enumerate(op.get("outputs") or []):
+            tree = o.get("tree") if isinstance(o, Mapping) else None
+            if not isinstance(tree, Mapping) or tree.get("type") in ("num", "series", "input") or o.get("hidden"):
+                continue
+            label = o.get("label")
+            label = label.get("untrusted_text") if isinstance(label, Mapping) else label
+            key = json.dumps(tree, sort_keys=True)
+            if key in seen and seen[key][1] != label:
+                k, first = seen[key]
+                raise _Refused(
+                    "envelope:same-line-twice",
+                    f"ops[{i}].outputs[{j}]: {label!r} has the same formula as ops[{i}].outputs[{k}] {first!r}, so the "
+                    "two labels name one line. Give each output the formula its label says, or build one output and "
+                    "say so. An average anchored at the k-th latest event (k = 0 for the latest) is the running sums "
+                    "since that event: with P the event, (cum(hlc3 * volume) - valuewhenOccurrence(P, cum(hlc3 * "
+                    "volume)[1], k)) / (cum(volume) - valuewhenOccurrence(P, cum(volume)[1], k)); for a pivot "
+                    "confirmed n bars after its bar (pivotlow(low, n, n)), read the sums n + 1 bars back ([n + 1]) so "
+                    "the line runs from the pivot bar, drawn from the bar it is confirmed.")
+            seen.setdefault(key, (j, label))
+
+
+#: ⭐⭐ (2026-12-02 final sweep, T042) A REPLY THAT DISOWNS WHAT IT SHIPS. "...all three lines would be the same VWAP.
+#: Would you like just the single anchored VWAP...? Say the word and I'll build that one line only." -- over a change
+#: that built the three. A reply asking whether to build something else INSTEAD is a question, and a question is asked
+#: with `questions` and no ops.
+_DISOWNING_ASK = re.compile(
+    r"\b(?:would\s+you\s+(?:like|prefer|rather)|do\s+you\s+want|want\s+me\s+to|shall\s+I|should\s+I)\b[^?]*"
+    r"\b(?:just|only|instead|rather)\b[^?]*\?", re.I)
+_DISOWNING_SAID = re.compile(
+    r"\b(?:all|both|the)\s+(?:\w+\s+){0,2}(?:lines|outputs|averages|vwaps?)\s+would\s+(?:all\s+)?be\s+"
+    r"(?:the\s+same|identical)\b", re.I)
+
+
+def check_reply_disowns(envelope: Mapping[str, Any]) -> None:
+    """A change whose reply asks whether to build something else instead, or says what it built would all be one line,
+    is refused: either build what the reply describes and say what was built, or ask with `questions` and no ops."""
+    if envelope.get("disposition") not in (None, "change") or not envelope.get("ops"):
+        return
+    reply = envelope.get("reply") if isinstance(envelope.get("reply"), str) else ""
+    hit = _DISOWNING_ASK.search(reply) or _DISOWNING_SAID.search(reply)
+    if hit:
+        raise _Refused(
+            "envelope:reply-disowns",
+            f"`reply` says {hit.group(0)[:140]!r} about a change that builds something: the reply disowns what the ops "
+            "ship. Either build what can be built, and say in `reply` what was built, or ask the member with "
+            "`questions` and no ops.")
+
+
+#: ⭐⭐ (2026-12-02 final sweep, T059) A LINE CENTRED ON A LEVEL MUST MOVE. "RS-Momentum ... centred on 100" was
+#: `100 + (x / x[10] - 1) / 100`: a ratio less one is a fraction (a few hundredths), and divided by 100 the line moved by
+#: ten-thousandths of a point around 100, flat on any chart. The model's own shape: no library entry holds it.
+_RATIO_MOVE = 0.1        # the typical size of (a / a[n] - 1), a ratio of a series to an earlier or average value, less one
+FLAT_MOVE = 0.01         # a line centred on a level that moves by no more than this is flat
+
+
+def _typical_move(tree: Any) -> Optional[float]:
+    """The typical size of a term added to a level, read off its shape: (a / b - 1) is `_RATIO_MOVE`, a number times
+    or over it scales it. None when the shape says nothing."""
+    if not isinstance(tree, Mapping) or tree.get("type") != "op":
+        return None
+    name, args = tree.get("name"), tree.get("args") or []
+    if len(args) != 2:
+        return None
+    a, b = args
+    num = lambda n: n.get("value") if isinstance(n, Mapping) and n.get("type") == "num" and isinstance(  # noqa: E731
+        n.get("value"), (int, float)) and not isinstance(n.get("value"), bool) else None
+    if name == "-" and num(b) == 1 and isinstance(a, Mapping) and a.get("type") == "op" and a.get("name") == "/":
+        return _RATIO_MOVE
+    if name == "*" and (num(a) is not None or num(b) is not None):
+        k, other = (num(a), b) if num(a) is not None else (num(b), a)
+        move = _typical_move(other)
+        return None if move is None else abs(k) * move
+    if name == "/" and num(b) not in (None, 0):
+        move = _typical_move(a)
+        return None if move is None else move / abs(num(b))
+    return None
+
+
+def check_flat_around_level(envelope: Mapping[str, Any]) -> None:
+    """`L + E` with L a level (10 or more) and E a term whose typical move is no more than `FLAT_MOVE` is refused: the
+    line is centred on L and never visibly leaves it."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    for where, tree in _trees_of(envelope):
+        for node in _walk(tree):
+            args = node.get("args") or []
+            if not (node.get("type") == "op" and node.get("name") == "+" and len(args) == 2):
+                continue
+            for level, term in ((args[0], args[1]), (args[1], args[0])):
+                if not (isinstance(level, Mapping) and level.get("type") == "num"
+                        and isinstance(level.get("value"), (int, float)) and abs(level["value"]) >= 10):
+                    continue
+                move = _typical_move(term)
+                if move is not None and move <= FLAT_MOVE:
+                    raise _Refused(
+                        "envelope:flat-around-level",
+                        f"{where}: the line is {level['value']:g} plus a term that typically moves by about {move:g} "
+                        f"(a ratio less one is a fraction, about {_RATIO_MOVE:g}), so it sits flat on "
+                        f"{level['value']:g}. A change centred on 100 is 100 + 100 * (x / x[n] - 1), i.e. "
+                        "100 * x / x[n]: multiply by 100, never divide.")
+
+
 def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any) -> None:
     """The checks above, in one call at the door."""
+    check_same_line_twice(envelope)
+    check_reply_disowns(envelope)
+    check_flat_around_level(envelope)
     check_never_true(envelope)
     check_release_averages(envelope, chart)
     check_first_claims(envelope)
@@ -3878,6 +4084,57 @@ def mend_daily_read_on_days(candidate: Any, chart: Any) -> Tuple[Any, bool]:
 
     work = unwrap(copy.deepcopy(dict(candidate)))
     return (work, True) if hits[0] else (candidate, False)
+
+
+#: ⭐⭐ (2026-12-02 final sweep, T149) THE FIRST BAR AFTER AN EVENT, WITH ITS OFFSET. Told by `envelope:first-claim` to
+#: write `X && offset 1 of barssince(X, n) >= barssince(<the event>, n)`, the repair came back as
+#: `X && barssince(X, n) >= barssince(E, n)` -- without the offset. On a bar where X holds, barssince(X, n) is 0, so that
+#: is true only on the event bar itself: the arrow the reply promised ("the first of the next three sessions") never
+#: draws, and the turn ran out of calls. That shape has ONE meaning (the first X since E), so the offset is written in
+#: and the change is checked as it then stands. ⛔ Only where barssince's condition IS the rest of the same `&&` chain.
+MEND_FIRST_AFTER_EVENT = "first-after-event-offset"
+
+
+def _conjuncts(node: Any) -> List[Any]:
+    if isinstance(node, Mapping) and node.get("type") == "op" and node.get("name") == "&&" \
+            and len(node.get("args") or []) == 2:
+        return _conjuncts(node["args"][0]) + _conjuncts(node["args"][1])
+    return [node]
+
+
+def _first_after_event_fix(node: Mapping[str, Any]) -> bool:
+    """IN PLACE: in one `&&` chain, `barssince(Y, n) >= barssince(E, m)` with Y the chain's other conjuncts becomes
+    `offset 1 of barssince(Y, n) >= barssince(E, m)`. True when one was written."""
+    parts = _conjuncts(node)
+    for part in parts:
+        args = part.get("args") if isinstance(part, Mapping) else None
+        if not (part.get("type") == "op" and part.get("name") in (">=", ">") and isinstance(args, list)
+                and len(args) == 2):
+            continue
+        left, right = args
+        if not (isinstance(left, Mapping) and left.get("type") == "call" and left.get("name") == "barssince"
+                and isinstance(right, Mapping) and right.get("type") == "call" and right.get("name") == "barssince"
+                and left.get("args")):
+            continue
+        rest = sorted(json.dumps(p, sort_keys=True) for p in parts if p is not part)
+        if rest and sorted(json.dumps(p, sort_keys=True) for p in _conjuncts(left["args"][0])) == rest:
+            args[0] = {"type": "offset", "value": 1, "args": [left]}
+            return True
+    return False
+
+
+def mend_first_after_event(candidate: Any) -> Tuple[Any, bool]:
+    """``(envelope, mended)``: every first-after-an-event written without its offset given the offset
+    (`_first_after_event_fix`, `MEND_FIRST_AFTER_EVENT`)."""
+    if not isinstance(candidate, Mapping) or not isinstance(candidate.get("ops"), list):
+        return candidate, False
+    work = copy.deepcopy(dict(candidate))
+    hits = 0
+    for _where, tree in _trees_of(work):
+        for node in list(_walk(tree)):
+            if node.get("type") == "op" and node.get("name") == "&&" and _first_after_event_fix(node):
+                hits += 1
+    return (work, True) if hits else (candidate, False)
 
 
 #: ⭐⭐ (2026-12-01 re-sweep, S020) AN OVER-LONG ASSUMPTION IS SHORTENED, NEVER A REFUSAL. The Minervini template's second
@@ -10077,6 +10334,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, respelled = mend_operator_named_function(candidate)
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart)   # a daily read on a daily chart is the value
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
+        candidate, first_offset = mend_first_after_event(candidate)              # the first X after E, with its offset (T149)
         try:
             candidate, mended = mend(candidate, view)
         except _Refused as inlined:                # the inlined form is over its cap: answered by name, nothing built
@@ -10092,6 +10350,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_DAILY_READ_ON_DAYS]
         if cut_assumptions:
             mended = list(mended) + [MEND_ASSUMPTION_LENGTH]
+        if first_offset:
+            mended = list(mended) + [MEND_FIRST_AFTER_EVENT]
         if unheld_choices:
             mended = list(mended) + [MEND_UNHELD_CHOICE]
         if mended:
