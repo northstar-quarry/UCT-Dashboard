@@ -172,3 +172,62 @@ describe('the set noun decides which exclusions remove a chart', () => {
     }, 60000)
   })
 })
+
+// ── PINNED ON PURPOSE: today a NON-chart set on a board of 2+ charts is read by master's readers, which set the daily chart aside
+// ("…every timeframe except the daily"): a NEEDLESS ask (or a card for the rest) — never a wrong write. The set-noun follow-up
+// (2+ charts) is expected to flip these rows to "applied"; until then they hold the safety half: nothing applied before the member
+// answers, and the chart the misreading excludes (the daily one) is NEVER written, before or after any Apply is pressed.
+const NEEDLESS = [
+  ['hide it on every timeframe except the daily', 'log'],
+  ['add RSI to every indicator except the daily one', 'rsi'],
+  ...['line', 'pane', 'level'].map(n => [`put it on a log scale on every ${n} except the daily`, 'log']),
+]
+describe('2+ chart boards: PRESENT needless ask for a non-chart set (pinned on purpose; the set-noun follow-up flips it)', () => {
+  for (const mode of MODES) describe(`[ledger ${mode}]`, () => {
+    beforeEach(() => { _resetLedger(); _setLedgerTestMode(mode); p = setupPanel() })
+    afterEach(() => { vi.restoreAllMocks(); cleanup(); _setLedgerTestMode(null) })
+    it.each(NEEDLESS.flatMap(([t, k]) => [['the daily chart only', t, k], ['both charts', t, k]]))('daily NVDA + weekly SPY, the plan writes %s: "%s" → an ask or a card, nothing applied; the daily chart never written', async (which, text, k) => {
+      for (const disp of ['apply', 'propose']) {
+        cleanup(); _resetLedger(); _setLedgerTestMode(mode); p = setupPanel()
+        const m = mount([['NVDA', 'D'], ['SPY', 'W']])
+        const before = [widgetOf(m.board, 'w0'), widgetOf(m.board, 'w1')]
+        const syms = which === 'both charts' ? ['NVDA', 'SPY'] : ['NVDA']
+        await say(m, text, { disp, ops: (b) => syms.map(s0 => OP[k](b, s0)) })
+        const why = `[${disp}] ${transcript()}`
+        expect([widgetOf(m.board, 'w0'), widgetOf(m.board, 'w1')], `nothing applied · ${why}`).toEqual(before)
+        const asked = reply(text).includes('?') || screen.queryAllByTestId('agent-proposal').length > 0
+        expect(asked, `an ask or a card · ${why}`).toBe(true)
+        await pressApplies()
+        expect(widgetOf(m.board, 'w0'), `the daily chart never written · ${why}`).toBe(before[0])
+      }
+    }, 60000)
+  })
+})
+
+// ── THE BOARD AT EACH OP, every attribute an exclusion can describe (AUDIT-1 review, 12-02): "make it X, then <change> every chart
+// except the X one" on ONE chart, the plan writing that chart — the later change is NEVER written (apply, propose, every Apply
+// pressed). The earlier change is read as the executor plans it (executor.planOps); a change the gate cannot read (a resize) leaves
+// the chart POSSIBLY excluded: the later op is dropped, never written.
+const BOARD_AT_OP = [
+  ['symbol', 'make it AAPL, then switch every chart except the AAPL one to bars', (b) => ({ action: 'chart.setSymbol', target: chartRef(b, 'NVDA'), args: { symbol: 'AAPL' } }), 'bars', 'W'],
+  ['timeframe', 'make it daily, then switch every chart except the daily one to bars', (b) => OP.daily(b, 'NVDA'), 'bars', 'W'],
+  ['chart type', 'make it bars, then put every chart except the bars one on a log scale', (b) => OP.bars(b, 'NVDA'), 'log', 'W'],
+  ['size', 'make it bigger, then switch every chart except the big one to bars', () => ({ action: 'widget.resize', target: 'board', args: { widget: 'w0', edge: 'right', by: 6 } }), 'bars', 'W'],
+]
+describe('the board at each op — every attribute an exclusion describes (symbol, timeframe, chart type, size)', () => {
+  for (const mode of MODES) describe(`[ledger ${mode}]`, () => {
+    beforeEach(() => { _resetLedger(); _setLedgerTestMode(mode); p = setupPanel({ tickers: ['AAPL'] }) })
+    afterEach(() => { vi.restoreAllMocks(); cleanup(); _setLedgerTestMode(null) })
+    it.each(BOARD_AT_OP)('ONE chart, %s: "%s" → the later change is never written', async (_a, text, first, k, tf) => {
+      for (const disp of ['apply', 'propose']) {
+        cleanup(); _resetLedger(); _setLedgerTestMode(mode); p = setupPanel({ tickers: ['AAPL'] })
+        const m = mount([['NVDA', tf]], 'w0')
+        await say(m, text, { disp, ops: (b) => [first(b), OP[k](b, 'NVDA')] })
+        const why = `[${disp}] ${transcript()}`
+        expect(written[k](m.board, 'w0'), why).toBe(false)
+        await pressApplies()
+        expect(written[k](m.board, 'w0'), why).toBe(false)
+      }
+    }, 60000)
+  })
+})

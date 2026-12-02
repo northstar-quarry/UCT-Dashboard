@@ -19,6 +19,7 @@ import { ordinalChart, chartsNamedBy, relativeChart, selectedChart, chartRefOf, 
 import { CLICK_ACT_NP } from './clickRef'
 import { chartsLandedOn } from './chartLanding'
 import { tickerChanged, namedTickers } from './chartRail'
+import { planOps, collectTargets } from './executor'
 
 const INERT = /\b(?:fine|alone|already|leave|leaving|left alone|can stay|stays?|stay put|untouched|as (?:it|they) (?:is|are)|don'?t|do not|doesn'?t|not|never|ignore|skip|keep)\b/i
 const CLAUSES = /[,;.!?]|\b(?:and then|but|then|while|also|plus|although|though)\b/i
@@ -2311,6 +2312,8 @@ export function withoutExcludedCharts(ops, texts, { host, getTargetKind, getCapa
   const board = new Map(charts.map(c => [c.ref, c]))
   const ex = excludedOn(charts)
   const seen = new Set(ex)
+  // an exclusion cue anywhere in the words: a change that cannot be read leaves its chart POSSIBLY excluded
+  const cued = ex.size > 0 || words.some(t => new RegExp(XO_PREFIX.source, 'i').test(t))
   let dropped = 0
   const keep = []
   for (const o of ops) {
@@ -2336,17 +2339,26 @@ export function withoutExcludedCharts(ops, texts, { host, getTargetKind, getCapa
     }
     if (drop) { dropped++; continue }
     keep.push(o)
-    // a change this op makes to a CHART (its snapshot is the chart's own) — the board the next op meets
-    const now = board.get(o.target)
-    if (now && typeof cap?.apply === 'function') {
+    // the board the NEXT op meets. A chart op is planned exactly as the executor plans it (executor.planOps: the kind's
+    // stateOf, its read-only env — target / peer / resourcesInPlan — every check), over this chart's kept ops so far; any other
+    // op whose args name a chart's widget (a resize: "the big one") cannot be read that way. ⛔ FAIL CLOSED: when the words
+    // carry an exclusion cue and that change cannot be read, the chart is POSSIBLY excluded for every later op (dropped: asked)
+    const mine = charts.filter(c => c.ref === o.target || Object.values(o.args || {}).some(v => v != null && v !== '' && (v === c.widgetId || `chart:${v}` === c.ref || v === c.ref)))
+    for (const c of mine) {
       let next = null
-      try { next = cap.apply(now, o.args || {}) } catch { next = null }
-      if (next && next !== now && typeof next === 'object' && typeof next.then !== 'function') {
-        board.set(o.target, next)
-        // only a chart THIS plan changed can newly match the words' description (it became the excluded one); every other reading
-        // of the changed board is the board's own, as before. A chart excluded at an earlier step stays excluded (fail closed)
-        for (const r of excludedOn([...board.values()])) if (board.get(r) !== charts.find(c => c.ref === r)) { ex.add(r); seen.add(r) }
+      if (cap?.target === 'chart' && c.ref === o.target) {
+        try {
+          const r = planOps(collectTargets(host, ['chart']), keep.filter(k => k.target === c.ref && getCapability(k.action)?.target === 'chart'))
+          next = r?.ok ? r.plans.find(pl => pl.ref === c.ref)?.after || null : null
+        } catch { next = null }
       }
+      if (next) {
+        const was = board.get(c.ref)
+        board.set(c.ref, { ...was, ...next })
+        // only a chart THIS plan changed can newly match the words' description (it became the excluded one); every other
+        // reading of the changed board is the board's own, as before. A chart excluded at an earlier step stays excluded
+        for (const r of excludedOn([...board.values()])) if (board.get(r) !== charts.find(x => x.ref === r)) { ex.add(r); seen.add(r) }
+      } else if (cued) { ex.add(c.ref); seen.add(c.ref) }
     }
   }
   // the words exclude EVERY chart on the board: nothing is left for any chart-backed change (the caller says so plainly)
