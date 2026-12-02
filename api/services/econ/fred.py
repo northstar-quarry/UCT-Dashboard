@@ -109,6 +109,18 @@ SERIES: dict[str, tuple[str, str]] = {
     "WALCL": ("W", "the Federal Reserve's total assets, millions of dollars"),
     "MORTGAGE30US": ("W", "the 30-year fixed mortgage rate average, percent"),
     "M2SL": ("M", "the M2 money stock, billions of dollars"),
+    # ⭐⭐ LANE D2 (2026-12-01) the economic series members see under Economic whose UCT history is an L-class backfill
+    # (latest revised values, never a formula read): the same series from ALFRED's vintages, as each was published
+    "GDP": ("Q", "nominal GDP (gross domestic product), billions of dollars, annual rate"),
+    "GDPC1": ("Q", "real GDP, billions of chained dollars, annual rate"),
+    "PAYEMS": ("M", "nonfarm payrolls (NFP), thousands"),
+    "PCEPI": ("M", "the PCE price index (inflation)"),
+    "PCEPILFE": ("M", "the core PCE price index"),
+    "PCE": ("M", "personal consumption expenditures (consumer spending), billions"),
+    "PPIFIS": ("M", "the producer price index (PPI), final demand"),
+    "RSAFS": ("M", "retail sales (retail trade and food services), millions of dollars"),
+    "JTSJOL": ("M", "JOLTS job openings, thousands"),
+    "GACDISA066MSFRBNY": ("M", "the Empire State manufacturing survey (NY Fed, a regional PMI; ISM is not licensed)"),
 }
 
 #: Days a value stands with no newer one before it is late, by FRED frequency (`data_freshness.member_due`'s cadence).

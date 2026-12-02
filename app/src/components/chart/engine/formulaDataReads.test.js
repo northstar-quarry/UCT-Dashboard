@@ -62,6 +62,9 @@ const FIN_WORDS = {
   UCT_13F_SHARES_CHANGE: 'quarter-over-quarter change in institutional shares (percent, 13F)',
   UCT_NEWS_SENTIMENT: 'news sentiment (bullish less bearish news items that session)',
   UCT_LAST_EARNINGS_SESSION: 'earnings report session (1 before the open, 2 after the close)',
+  // ⭐⭐ D3-B (2026-12-01): a symbol's dark-pool block prints per session (`pine_financial_more.dp_points`)
+  UCT_DP_NOTIONAL: 'dark-pool block notional (dollars of $4M-plus off-exchange prints that session)',
+  UCT_DP_PRINTS: 'dark-pool block prints (count of $4M-plus off-exchange prints that session)',
   // ⭐⭐ D3-C (2026-12-01): the current levels as UCT recorded them after each close (`level_history`)
   UCT_GEX_CALL_WALL_RECORDED: 'GEX call wall, as recorded', UCT_GEX_PUT_WALL_RECORDED: 'GEX put wall, as recorded',
   UCT_GEX_ZERO_GAMMA_RECORDED: 'GEX zero gamma level, as recorded',

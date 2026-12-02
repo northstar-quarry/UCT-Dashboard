@@ -525,7 +525,9 @@ UCT_STORES = ("level_history",   # ⭐⭐ D3-C (2026-12-01): the daily record of
               # ⭐⭐ E106 Part I2 (2026-11-30): `pine_financial_econ`
               "treasury_par_yields", "econ_release",
               # ⭐⭐ E108 (2026-11-30): `pine_financial_more`
-              "options_oi_log", "analyst_actions", "analyst_timeline", "institutional_13f", "earnings_timing")
+              "options_oi_log", "analyst_actions", "analyst_timeline", "institutional_13f", "earnings_timing",
+              # ⭐⭐ D3-B (2026-12-01): a symbol's dark-pool block notional and prints per session
+              "darkpool_daily")
 
 
 def _econ():

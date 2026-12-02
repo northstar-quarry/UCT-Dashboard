@@ -29,7 +29,11 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 VARIANT = re.compile(r"-(?:QB|TB|YB|DB)\d+$")
 #: Families counted, never listed (too many to name one by one, and each asked for by what it is).
 COUNTED_FAMILIES = {"mi_positioning": "COT positioning series (one per futures contract)",
-                    "fred": "FRED economic series (by their FRED id)"}
+                    "fred": "FRED economic series (by their FRED id)",
+                    # ⭐⭐ (lane D2, 2026-12-01) the econ registry's series a member sees under Economic (PIT class V/U)
+                    "econ": "UCT economic series (ECON:<SYMBOL>, as listed under Add indicator > Economic)",
+                    "econ_fred": ("economic series members see under Economic, read from FRED's vintages "
+                                  "(FRED:<ID>)")}
 MEANS_MAX = 80
 VARIANT_RULE = ("A financial or earnings read ending in -Q0 / -T0 / -Y0 / -D0 is the latest one; -QB1 to -QB8, -TB1 to "
                 "-TB8, -YB1 to -YB3 and -DB1 to -DB7 are the ones before it, as UCT knew them on each bar.")
@@ -64,6 +68,18 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
      "EV-FRV-Q0"),
     ("analyst ratings and price targets", r"analyst[\s-]+(?:ratings?|price[\s-]+targets?|upgrades?|downgrades?)|"
      r"price[\s-]+targets?", "EV-FPT-D0"),
+    # ⭐⭐ (lane D2, 2026-12-01) the economic series: UCT's own (ECON:, PIT class V/U) and the agencies' figures it holds
+    # only as a latest-revised backfill, read from ALFRED's vintages (FRED:)
+    ("GDP", r"\bgdp\b|gross[\s-]+domestic[\s-]+product", "FRED:GDP"),
+    ("nonfarm payrolls", r"non[\s-]?farm[\s-]+payrolls?|\bpayrolls?\b|\bnfp\b|jobs[\s-]+report", "FRED:PAYEMS"),
+    ("the PCE price index", r"\bpce\b|personal[\s-]+consumption[\s-]+expenditures?", "FRED:PCEPI"),
+    ("the PPI", r"\bppi\b|producer[\s-]+price", "FRED:PPIFIS"),
+    ("retail sales", r"retail[\s-]+sales", "FRED:RSAFS"),
+    ("JOLTS job openings", r"\bjolts\b|job[\s-]+openings", "FRED:JTSJOL"),
+    ("the M2 money supply", r"\bm2\b|money[\s-]+(?:supply|stock)", "FRED:M2SL"),
+    ("Treasury yields", r"treasury[\s-]+yields?|yield[\s-]+curve|bond[\s-]+yields?", "ECON:UST10Y"),
+    ("the Fed's balance sheet", r"(?:fed(?:eral reserve)?['’]?s?|fed)[\s-]+balance[\s-]+sheet", "ECON:USFEDBAL"),
+    ("economic data", r"economic[\s-]+(?:data|series|releases?|indicators?)|macro(?:economic)?[\s-]+data", "ECON:UST10Y"),
 )
 
 #: The thing is said NOT to be there, just BEFORE its name in the same clause ("no open interest", "has no access to 13F

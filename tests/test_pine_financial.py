@@ -229,6 +229,8 @@ def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
         "UCT_13F_HOLDERS:D": "holders_13f", "UCT_13F_SHARES:D": "shares_13f",
         "UCT_13F_SHARES_CHANGE:D": "shares_13f_change", "UCT_NEWS_SENTIMENT:D": "news_sentiment",
         "UCT_LAST_EARNINGS_SESSION:D": "report_session",
+        # ⭐ D3-B (2026-12-01): tests/test_pine_financial_darkpool_daily.py
+        "UCT_DP_NOTIONAL:D": "dp_notional", "UCT_DP_PRINTS:D": "dp_prints",
         # ⭐ D3-C (2026-12-01): tests/test_level_history.py
         "UCT_GEX_CALL_WALL_RECORDED:D": "call_wall", "UCT_GEX_PUT_WALL_RECORDED:D": "put_wall",
         "UCT_GEX_ZERO_GAMMA_RECORDED:D": "zero_gamma", "UCT_DARK_POOL_LEVEL_RECORDED:D": "dark_pool_level",
