@@ -170,7 +170,7 @@
    "group": "example",
    "turns": [
     {
-     "words": "A ribbon of EMAs 8, 13, 21, 34, 55, 89, 144, 233 and 377, green when stacked.",
+     "words": "A ribbon of EMAs 5, 8, 10, 13, 21, 26, 34, 45 and 55, green when stacked.",
      "expect": {
       "kind": "change",
       "outputs": [
@@ -186,7 +186,41 @@
           },
           {
            "type": "num",
+           "value": 5
+          }
+         ]
+        }
+       },
+       {
+        "type": "series",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
            "value": 8
+          }
+         ]
+        }
+       },
+       {
+        "type": "series",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 10
           }
          ]
         }
@@ -237,6 +271,23 @@
           },
           {
            "type": "num",
+           "value": 26
+          }
+         ]
+        }
+       },
+       {
+        "type": "series",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
            "value": 34
           }
          ]
@@ -254,75 +305,24 @@
           },
           {
            "type": "num",
+           "value": 45
+          }
+         ]
+        }
+       },
+       {
+        "type": "series",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
            "value": 55
-          }
-         ]
-        }
-       },
-       {
-        "type": "series",
-        "tree": {
-         "type": "call",
-         "name": "ema",
-         "args": [
-          {
-           "type": "series",
-           "name": "close"
-          },
-          {
-           "type": "num",
-           "value": 89
-          }
-         ]
-        }
-       },
-       {
-        "type": "series",
-        "tree": {
-         "type": "call",
-         "name": "ema",
-         "args": [
-          {
-           "type": "series",
-           "name": "close"
-          },
-          {
-           "type": "num",
-           "value": 144
-          }
-         ]
-        }
-       },
-       {
-        "type": "series",
-        "tree": {
-         "type": "call",
-         "name": "ema",
-         "args": [
-          {
-           "type": "series",
-           "name": "close"
-          },
-          {
-           "type": "num",
-           "value": 233
-          }
-         ]
-        }
-       },
-       {
-        "type": "series",
-        "tree": {
-         "type": "call",
-         "name": "ema",
-         "args": [
-          {
-           "type": "series",
-           "name": "close"
-          },
-          {
-           "type": "num",
-           "value": 377
           }
          ]
         }

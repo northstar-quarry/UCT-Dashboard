@@ -461,8 +461,26 @@
       "op": "create",
       "name": "EMA Ribbon",
       "placement": "price",
-      "primary": "ema8",
+      "primary": "ema5",
       "outputs": [
+       {
+        "key": "ema5",
+        "label": "EMA 5",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 5
+          }
+         ]
+        }
+       },
        {
         "key": "ema8",
         "label": "EMA 8",
@@ -477,6 +495,24 @@
           {
            "type": "num",
            "value": 8
+          }
+         ]
+        }
+       },
+       {
+        "key": "ema10",
+        "label": "EMA 10",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 10
           }
          ]
         }
@@ -518,6 +554,24 @@
         }
        },
        {
+        "key": "ema26",
+        "label": "EMA 26",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 26
+          }
+         ]
+        }
+       },
+       {
         "key": "ema34",
         "label": "EMA 34",
         "tree": {
@@ -531,6 +585,24 @@
           {
            "type": "num",
            "value": 34
+          }
+         ]
+        }
+       },
+       {
+        "key": "ema45",
+        "label": "EMA 45",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 45
           }
          ]
         }
@@ -552,90 +624,52 @@
           }
          ]
         }
-       },
-       {
-        "key": "ema89",
-        "label": "EMA 89",
-        "tree": {
-         "type": "call",
-         "name": "ema",
-         "args": [
-          {
-           "type": "series",
-           "name": "close"
-          },
-          {
-           "type": "num",
-           "value": 89
-          }
-         ]
-        }
-       },
-       {
-        "key": "ema144",
-        "label": "EMA 144",
-        "tree": {
-         "type": "call",
-         "name": "ema",
-         "args": [
-          {
-           "type": "series",
-           "name": "close"
-          },
-          {
-           "type": "num",
-           "value": 144
-          }
-         ]
-        }
-       },
-       {
-        "key": "ema233",
-        "label": "EMA 233",
-        "tree": {
-         "type": "call",
-         "name": "ema",
-         "args": [
-          {
-           "type": "series",
-           "name": "close"
-          },
-          {
-           "type": "num",
-           "value": 233
-          }
-         ]
-        }
-       },
-       {
-        "key": "ema377",
-        "label": "EMA 377",
-        "tree": {
-         "type": "call",
-         "name": "ema",
-         "args": [
-          {
-           "type": "series",
-           "name": "close"
-          },
-          {
-           "type": "num",
-           "value": 377
-          }
-         ]
-        }
        }
       ]
      },
      {
       "op": "set_color_states",
-      "output": "ema8",
+      "output": "ema5",
       "states": [
        {
         "when": {
          "type": "op",
          "name": "&&",
          "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 5
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 8
+              }
+             ]
+            }
+           ]
+          },
           {
            "type": "op",
            "name": ">",
@@ -664,7 +698,57 @@
               },
               {
                "type": "num",
-               "value": 13
+               "value": 10
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        "color": "#089981"
+       }
+      ],
+      "otherwise": "#787B86"
+     },
+     {
+      "op": "set_color_states",
+      "output": "ema8",
+      "states": [
+       {
+        "when": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 5
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 8
               }
              ]
             }
@@ -684,7 +768,7 @@
               },
               {
                "type": "num",
-               "value": 13
+               "value": 8
               }
              ]
             },
@@ -698,7 +782,91 @@
               },
               {
                "type": "num",
-               "value": 21
+               "value": 10
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        "color": "#089981"
+       }
+      ],
+      "otherwise": "#787B86"
+     },
+     {
+      "op": "set_color_states",
+      "output": "ema10",
+      "states": [
+       {
+        "when": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 5
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 8
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 8
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 10
               }
              ]
             }
@@ -734,7 +902,7 @@
               },
               {
                "type": "num",
-               "value": 8
+               "value": 5
               }
              ]
             },
@@ -748,7 +916,7 @@
               },
               {
                "type": "num",
-               "value": 13
+               "value": 8
               }
              ]
             }
@@ -768,7 +936,7 @@
               },
               {
                "type": "num",
-               "value": 13
+               "value": 8
               }
              ]
             },
@@ -782,7 +950,7 @@
               },
               {
                "type": "num",
-               "value": 21
+               "value": 10
               }
              ]
             }
@@ -818,7 +986,7 @@
               },
               {
                "type": "num",
-               "value": 8
+               "value": 5
               }
              ]
             },
@@ -832,7 +1000,7 @@
               },
               {
                "type": "num",
-               "value": 13
+               "value": 8
               }
              ]
             }
@@ -852,7 +1020,7 @@
               },
               {
                "type": "num",
-               "value": 13
+               "value": 8
               }
              ]
             },
@@ -866,7 +1034,91 @@
               },
               {
                "type": "num",
-               "value": 21
+               "value": 10
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        "color": "#089981"
+       }
+      ],
+      "otherwise": "#787B86"
+     },
+     {
+      "op": "set_color_states",
+      "output": "ema26",
+      "states": [
+       {
+        "when": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 5
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 8
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 8
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 10
               }
              ]
             }
@@ -902,7 +1154,7 @@
               },
               {
                "type": "num",
-               "value": 8
+               "value": 5
               }
              ]
             },
@@ -916,7 +1168,7 @@
               },
               {
                "type": "num",
-               "value": 13
+               "value": 8
               }
              ]
             }
@@ -936,7 +1188,7 @@
               },
               {
                "type": "num",
-               "value": 13
+               "value": 8
               }
              ]
             },
@@ -950,7 +1202,91 @@
               },
               {
                "type": "num",
-               "value": 21
+               "value": 10
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        "color": "#089981"
+       }
+      ],
+      "otherwise": "#787B86"
+     },
+     {
+      "op": "set_color_states",
+      "output": "ema45",
+      "states": [
+       {
+        "when": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 5
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 8
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 8
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "ema",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 10
               }
              ]
             }
@@ -986,7 +1322,7 @@
               },
               {
                "type": "num",
-               "value": 8
+               "value": 5
               }
              ]
             },
@@ -1000,62 +1336,12 @@
               },
               {
                "type": "num",
-               "value": 13
+               "value": 8
               }
              ]
             }
            ]
           },
-          {
-           "type": "op",
-           "name": ">",
-           "args": [
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 13
-              }
-             ]
-            },
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 21
-              }
-             ]
-            }
-           ]
-          }
-         ]
-        },
-        "color": "#089981"
-       }
-      ],
-      "otherwise": "#787B86"
-     },
-     {
-      "op": "set_color_states",
-      "output": "ema89",
-      "states": [
-       {
-        "when": {
-         "type": "op",
-         "name": "&&",
-         "args": [
           {
            "type": "op",
            "name": ">",
@@ -1084,293 +1370,7 @@
               },
               {
                "type": "num",
-               "value": 13
-              }
-             ]
-            }
-           ]
-          },
-          {
-           "type": "op",
-           "name": ">",
-           "args": [
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 13
-              }
-             ]
-            },
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 21
-              }
-             ]
-            }
-           ]
-          }
-         ]
-        },
-        "color": "#089981"
-       }
-      ],
-      "otherwise": "#787B86"
-     },
-     {
-      "op": "set_color_states",
-      "output": "ema144",
-      "states": [
-       {
-        "when": {
-         "type": "op",
-         "name": "&&",
-         "args": [
-          {
-           "type": "op",
-           "name": ">",
-           "args": [
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 8
-              }
-             ]
-            },
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 13
-              }
-             ]
-            }
-           ]
-          },
-          {
-           "type": "op",
-           "name": ">",
-           "args": [
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 13
-              }
-             ]
-            },
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 21
-              }
-             ]
-            }
-           ]
-          }
-         ]
-        },
-        "color": "#089981"
-       }
-      ],
-      "otherwise": "#787B86"
-     },
-     {
-      "op": "set_color_states",
-      "output": "ema233",
-      "states": [
-       {
-        "when": {
-         "type": "op",
-         "name": "&&",
-         "args": [
-          {
-           "type": "op",
-           "name": ">",
-           "args": [
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 8
-              }
-             ]
-            },
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 13
-              }
-             ]
-            }
-           ]
-          },
-          {
-           "type": "op",
-           "name": ">",
-           "args": [
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 13
-              }
-             ]
-            },
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 21
-              }
-             ]
-            }
-           ]
-          }
-         ]
-        },
-        "color": "#089981"
-       }
-      ],
-      "otherwise": "#787B86"
-     },
-     {
-      "op": "set_color_states",
-      "output": "ema377",
-      "states": [
-       {
-        "when": {
-         "type": "op",
-         "name": "&&",
-         "args": [
-          {
-           "type": "op",
-           "name": ">",
-           "args": [
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 8
-              }
-             ]
-            },
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 13
-              }
-             ]
-            }
-           ]
-          },
-          {
-           "type": "op",
-           "name": ">",
-           "args": [
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 13
-              }
-             ]
-            },
-            {
-             "type": "call",
-             "name": "ema",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 21
+               "value": 10
               }
              ]
             }
@@ -1395,8 +1395,26 @@
       "op": "create",
       "name": "EMA Ribbon",
       "placement": "price",
-      "primary": "ema8",
+      "primary": "ema5",
       "outputs": [
+       {
+        "key": "ema5",
+        "label": "EMA 5",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 5
+          }
+         ]
+        }
+       },
        {
         "key": "ema8",
         "label": "EMA 8",
@@ -1411,6 +1429,24 @@
           {
            "type": "num",
            "value": 8
+          }
+         ]
+        }
+       },
+       {
+        "key": "ema10",
+        "label": "EMA 10",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 10
           }
          ]
         }
@@ -1452,6 +1488,24 @@
         }
        },
        {
+        "key": "ema26",
+        "label": "EMA 26",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 26
+          }
+         ]
+        }
+       },
+       {
         "key": "ema34",
         "label": "EMA 34",
         "tree": {
@@ -1470,6 +1524,24 @@
         }
        },
        {
+        "key": "ema45",
+        "label": "EMA 45",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 45
+          }
+         ]
+        }
+       },
+       {
         "key": "ema55",
         "label": "EMA 55",
         "tree": {
@@ -1483,78 +1555,6 @@
           {
            "type": "num",
            "value": 55
-          }
-         ]
-        }
-       },
-       {
-        "key": "ema89",
-        "label": "EMA 89",
-        "tree": {
-         "type": "call",
-         "name": "ema",
-         "args": [
-          {
-           "type": "series",
-           "name": "close"
-          },
-          {
-           "type": "num",
-           "value": 89
-          }
-         ]
-        }
-       },
-       {
-        "key": "ema144",
-        "label": "EMA 144",
-        "tree": {
-         "type": "call",
-         "name": "ema",
-         "args": [
-          {
-           "type": "series",
-           "name": "close"
-          },
-          {
-           "type": "num",
-           "value": 144
-          }
-         ]
-        }
-       },
-       {
-        "key": "ema233",
-        "label": "EMA 233",
-        "tree": {
-         "type": "call",
-         "name": "ema",
-         "args": [
-          {
-           "type": "series",
-           "name": "close"
-          },
-          {
-           "type": "num",
-           "value": 233
-          }
-         ]
-        }
-       },
-       {
-        "key": "ema377",
-        "label": "EMA 377",
-        "tree": {
-         "type": "call",
-         "name": "ema",
-         "args": [
-          {
-           "type": "series",
-           "name": "close"
-          },
-          {
-           "type": "num",
-           "value": 377
           }
          ]
         }
@@ -1584,7 +1584,7 @@
               },
               {
                "type": "num",
-               "value": 8
+               "value": 5
               }
              ]
             },
@@ -1598,7 +1598,7 @@
               },
               {
                "type": "num",
-               "value": 13
+               "value": 8
               }
              ]
             }
@@ -1618,7 +1618,7 @@
               },
               {
                "type": "num",
-               "value": 13
+               "value": 8
               }
              ]
             },
@@ -1632,7 +1632,7 @@
               },
               {
                "type": "num",
-               "value": 21
+               "value": 10
               }
              ]
             }
