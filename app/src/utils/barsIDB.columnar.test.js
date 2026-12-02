@@ -462,7 +462,7 @@ describe('layout 2 -> 3, a few chunks a call', () => {
     expect(did, 'the ABA happened while the migration staged').toBe(true)
     expect(rows().get('AAA_D').wseq, 'B carries the count the migration read').toBe(1)
     expect(res).toBe('conflict')
-    expect(rows().get('AAA_D').chunks.every((c) => c.g === 'bbb'), 'B's manifest stands as written').toBe(true)
+    expect(rows().get('AAA_D').chunks.every((c) => c.g === 'bbb'), "B's manifest stands as written").toBe(true)
     expect(chunkKeysOf('AAA_D'), 'nothing of the attempt is left').toEqual(listedKeys('AAA_D'))
     expect((await IDB.idbGet('AAA', 'D'))?.bars, 'B is served').toEqual(b)
     // and the key is not stuck: a write merges into it, and the migration then finishes it
@@ -494,8 +494,8 @@ describe('layout 2 -> 3, a few chunks a call', () => {
     await IDB.idbPutMonotonic('AAA', 'D', s, { returnRows: false })
     const second = rows().get('AAA_D').wseq
     expect(Number.isInteger(second), 'still a number (older code adds 1 to it)').toBe(true)
-    expect(second, 'the fresh write after a delete does not repeat the deleted manifest's count').not.toBe(first)
-    expect(second, 'and is never the 1 an older tab's fresh write takes').not.toBe(1)
+    expect(second, "the fresh write after a delete does not repeat the deleted manifest's count").not.toBe(first)
+    expect(second, "and is never the 1 an older tab's fresh write takes").not.toBe(1)
     // CONTROL: a write over a manifest counts on from it
     const add = { t: nextDay(s[s.length - 1].t), o: 5, h: 6, l: 4, c: 5.5, v: 9 }
     await IDB.idbPutMonotonic('AAA', 'D', [s[s.length - 1], add], { returnRows: false })
