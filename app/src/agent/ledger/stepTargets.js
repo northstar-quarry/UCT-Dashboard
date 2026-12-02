@@ -111,7 +111,12 @@ export function groundSpan(span, ctx = {}) {
     if (wordsNameASet(text)) {
       const ex = (() => { try { return excludedCharts(message, live, sel, { subject: ctx.subject || null }) } catch { return new Set() } })()
       const members = live.map(c => c.ref).filter(r => !ex.has(r))
-      return members.map(r => ref('chart', r, 'set', { set: { members, excluded: [...ex].filter(x => typeof x === 'string') } }))
+      const excluded = [...ex].filter(x => typeof x === 'string')
+      // (AUDIT-1, 12-02) a set that excludes EVERY live chart ("all charts except NVDA", NVDA the only chart) grounds to NO chart —
+      // an explicit empty set (ref null, method 'set'), never [] and never unresolved: T1 judges the step, so any write in it is
+      // outside every step (a card; an instant reading declines)
+      if (!members.length && live.length) return [ref('chart', null, 'set', { set: { members: [], excluded }, excludedAll: true })]
+      return members.map(r => ref('chart', r, 'set', { set: { members, excluded } }))
     }
     if (Array.isArray(ctx.pickedRefs) && ctx.pickedRefs.length) return ctx.pickedRefs.map(r => ref('chart', String(r), 'answer'))
     if (live.length === 1) return [ref('chart', live[0].ref, 'only')]
@@ -217,7 +222,8 @@ export function deriveSteps(message, ops, read, { live = null, sel = null } = {}
 const CHART_SCOPED_ARGS = ['instance', 'instanceId', 'drawing', 'drawingId', 'id', 'pane', 'paneId', 'edits', 'ref']
 const chartScoped = (op) => !!op && (/^[a-z]+:/i.test(String(op.target || '')) || CHART_SCOPED_ARGS.some(k => op.args && op.args[k] != null))
 const refsOf = (targets) => new Set((targets || []).filter(t => t.ref && t.method !== 'unresolved').map(t => t.ref))
-const unresolvedOnly = (targets) => !(targets || []).some(t => t.ref && t.method !== 'unresolved')
+// (an excluded-all set is JUDGED: it resolves to "no chart", so every write in its step is outside it)
+const unresolvedOnly = (targets) => !(targets || []).some(t => (t.ref && t.method !== 'unresolved') || t.excludedAll)
 
 /**
  * T1–T3 over a plan split into steps.

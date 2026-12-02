@@ -1012,6 +1012,16 @@ function blankAnchorRel(text, list) {
   for (const r of list) s = s.slice(0, r.index) + ' '.repeat(r.end - r.index) + s.slice(r.end)
   return s
 }
+// (AUDIT-1, 12-02) a ticker set aside from a SET by the exclusion cue right before it: a set of charts ("all / every / each … charts",
+// "the charts", "everything"), then a cue (except (for) · but (not) · other than · apart / aside from · excluding · save for · besides ·
+// minus), then the ticker (optionally "the / my", "$"). Structural: the set noun, the cue, the ticker — no sentence list.
+const SET_NOUN = String.raw`(?:\b(?:all|every|each)\b(?:\s+(?:of\s+)?(?:the|my|your|these|those))?\s+(?:charts?|ones?|panels?|graphs?)|\bthe\s+(?:charts|ones|panels|graphs)|\beverything|\ball\s+of\s+them)`
+const SET_CUE = String.raw`(?:except(?:\s+for)?|but(?:\s+not)?|other\s+than|apart\s+from|aside\s+from|excluding|save\s+for|besides|minus)`
+function setExcepted(words, sym) {
+  const t = String(sym || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  if (!t) return false
+  return new RegExp(String.raw`${SET_NOUN}\s+${SET_CUE}\s+(?:(?:the|my)\s+)?\$?${t}(?![A-Za-z0-9])`, 'i').test(String(words || ''))
+}
 /** The charts an exclusion in the words names (by symbol, position, order, or "this one" = the click). */
 export function excludedCharts(text0, charts = [], sel = null, opts = {}) {
   // (H-RDR-1 follow-up) an ANCHOR-RELATIVE exclusion ("except the one left of AAPL") is read whole, first, and blanked for every
@@ -1034,7 +1044,10 @@ export function excludedCharts(text0, charts = [], sel = null, opts = {}) {
   const namedSyms = namedTickers(textA, [...shownSyms])
   // (pl-exclhole2) an indicator's abbreviation is no NEW symbol: "add RSI to every chart instead of SPY" changes no ticker
   const fresh = namedSyms.filter(t => !shownSyms.has(t) && !XO_INDICATOR_ABBR.test(t)), onBoard = namedSyms.filter(t => shownSyms.has(t))
-  const changed = (sym) => !!sym && (tickerChanged(textA, sym, fresh) || tickerChanged(textA, sym, onBoard, { tight: true }))
+  // (AUDIT-1, 12-02) …except a ticker that is the direct object of an exclusion cue right after a SET of charts: "change every chart
+  // but NVDA to AAPL", "all charts except NVDA to AAPL", "the charts other than NVDA to AAPL" — the "to AAPL" is the set's change,
+  // and NVDA is the chart set aside (it read as "NVDA to AAPL": the excluded chart re-symboled)
+  const changed = (sym) => !!sym && !setExcepted(textA, sym) && (tickerChanged(textA, sym, fresh) || tickerChanged(textA, sym, onBoard, { tight: true }))
   const changedIn = (phrase) => namedTickers(phrase, [...shownSyms]).some(t => shownSyms.has(t) && changed(t))
   // ⛔ (pl-exclhole, AUDIT 11-23 T2) EXCLUSION OBJECTS, read first: every exclusion cue's object — a description by timeframe,
   // chart type, size or ticker, a position, and any LIST of them (commas, "and", "or", "&") — is placed exactly, or the exclusion
@@ -2241,7 +2254,8 @@ export function everyExceptNothing(text, charts = [], sel = null, opts = {}) {
 export function nothingLeftText(v, n) {
   const why = v?.why?.kind === 'timeframe' ? `Every chart here is on ${v.why.word}`
     : v?.why?.kind === 'ticker' ? `Every chart here shows ${v.why.word}`
-      : `The charts you asked me to leave alone are all ${n} charts here`
+      : n === 1 ? 'The chart you asked me to leave alone is the only chart here'
+        : `The charts you asked me to leave alone are all ${n} charts here`
   return `${why}, so that leaves nothing to change. Nothing has changed.`
 }
 
@@ -2251,7 +2265,9 @@ export function nothingLeftText(v, n) {
  */
 export function withoutExcludedCharts(ops, texts, { host, getTargetKind, getCapability, subject = null }) {
   const charts = host?.charts?.list?.() || []
-  if (charts.length < 2 || !Array.isArray(ops) || !ops.length) return { ops, dropped: 0 }
+  // (AUDIT-1, 12-02) a ONE-chart board too: "all charts except NVDA" with NVDA the only chart excludes every chart there is — the
+  // gate used to start at two charts, so a plan writing that chart ran (apply) or was carded (propose), in every op family
+  if (!charts.length || !Array.isArray(ops) || !ops.length) return { ops, dropped: 0 }
   const sel = selectedChart(host)
   const ex = new Set()
   for (const t of new Set((texts || []).filter(x => typeof x === 'string' && x.trim()))) {
@@ -2260,6 +2276,8 @@ export function withoutExcludedCharts(ops, texts, { host, getTargetKind, getCapa
   }
   ex.delete(UNPLACED)
   if (!ex.size) return { ops, dropped: 0 }
+  // the words exclude EVERY chart on the board: nothing is left for any chart-backed change (the caller says so plainly)
+  const nothingLeft = charts.every(c => ex.has(c.ref))
   let dropped = 0
   const keep = []
   for (const o of ops) {
@@ -2284,7 +2302,7 @@ export function withoutExcludedCharts(ops, texts, { host, getTargetKind, getCapa
     }
     keep.push(o)
   }
-  return { ops: dropped ? keep : ops, dropped }
+  return { ops: dropped ? keep : ops, dropped, nothingLeft: !!dropped && nothingLeft }
 }
 
 /**
