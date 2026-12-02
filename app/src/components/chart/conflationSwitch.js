@@ -30,11 +30,15 @@ export function resolveConflationSwitch({ buildConst, read } = {}) {
 let _build
 try { _build = import.meta.env.VITE_CHART_CONFLATION } catch { _build = undefined }
 
+// (Reads this module's own key by NAME, not a parameter: the settings census resolves a storage key from the call that
+// names it, and a key handed in through `read` is one it cannot follow. lib/persistence/persistenceManifest.test.js;
+// the same shape as barStoreSwitch.js.)
+function _readStorage() {
+  try { return globalThis.localStorage?.getItem(CONFLATION_STORAGE_KEY) ?? null } catch { return null }
+}
+
 /** The switch, read once. */
-export const CHART_CONFLATION = resolveConflationSwitch({
-  buildConst: _build,
-  read: (k) => { try { return globalThis.localStorage?.getItem(k) ?? null } catch { return null } },
-})
+export const CHART_CONFLATION = resolveConflationSwitch({ buildConst: _build, read: _readStorage })
 
 /** The library's time-scale options for the switch: nothing at all when off (the library's defaults stand). */
 export function conflationTimeScaleOptions(on = CHART_CONFLATION, dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1) {
