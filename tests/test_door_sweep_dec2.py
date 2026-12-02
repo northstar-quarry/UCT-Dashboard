@@ -402,7 +402,7 @@ def test_VIX_the_formula_read_is_served_exactly_the_bars_of_the_vix_chart(idx_en
 def test_VIX_is_in_the_vocabulary_generated_from_its_own_source():
     reads = {r["ticker"]: r for r in formula_data_reads_uct.derive()}
     assert reads["CBOE:VIX"] == formula_data_reads_uct.VIX_SPOT_READ and reads["CBOE:VIX"]["venue"] == "bars"
-    assert dc.formula_data_reads()["CBOE:VIX"]["charts"] == ["D", "W", "M"]
+    assert dc.formula_data_reads()["CBOE:VIX"]["charts"] == ["D", "M"]  # (lane D1: placed by session date; no W, see VIX_SPOT_READ)
     assert "CBOE:VIX" in data_catalogue.reads()
 
 
@@ -413,14 +413,15 @@ def test_VIX_a_bare_vix_in_a_request_resolves_to_the_spot_read(words):
     assert got["refusal"] is None and got["other_sym"] is None
     assert got["notes"]["index_reads"][0]["read"] == "CBOE:VIX"
     # CONTROL: an index the vocabulary does not serve stays ambiguous; VIX futures stay unheld
-    assert conversation_preflight.check("use SPX", DAILY)["gate"] == conversation_preflight.GATE_SYMBOL_AMBIGUOUS
+    # (lane D1: SPX is a read now, INDEX:SPX; XSP is SPX scaled, no read)
+    assert conversation_preflight.check("use XSP", DAILY)["gate"] == conversation_preflight.GATE_SYMBOL_AMBIGUOUS
     assert [m["what"] for m in data_catalogue.unheld_markets("vix futures term structure VX1 VX2")] == [
         "vix futures", "VX1", "VX2"]
 
 
 def test_VIX_a_choice_offering_the_vix_index_itself_is_now_kept():
     ask = {"disposition": "clarify", "ops": [], "questions": [{"id": "q", "text": "Which line?", "choices": [
-        "The VIX index itself", "Cboe's VIX 3-month (VIX3M)", "The SPX index itself"]}]}
+        "The VIX index itself", "Cboe's VIX 3-month (VIX3M)", "The XSP index itself"]}]}  # (lane D1: SPX is a read now)
     got, dropped = dc.mend_unbuildable_choices(ask)
     assert got["questions"][0]["choices"] == ["The VIX index itself", "Cboe's VIX 3-month (VIX3M)"]
-    assert [d["what"] for d in dropped] == ["SPX"]
+    assert [d["what"] for d in dropped] == ["XSP"]

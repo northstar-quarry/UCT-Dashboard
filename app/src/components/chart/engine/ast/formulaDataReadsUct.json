@@ -1,5 +1,5 @@
 {
-  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), and UCT's FRED list (2026-11-30, FRED:<ID>, each value from the session after ALFRED shows it published), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and api/services/econ/fred.py (SERIES), and UCT's sector / industry / theme and volume breadth reads recorded each evening from the day the record began (api/services/universe_pit.py READS), and the screener's per-stock columns read on the chart's symbol from the screener history archive (api/services/screener_series.py READS) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed. (Lane D2, 2026-12-01) and UCT's economic series members see under Economic (ECON:<SYMBOL>, PIT class V or U only, api/services/econ/registry/series.json), served by /api/econ/bars/ECON:<SYMBOL>, never the stock bars route.",
+  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), and UCT's FRED list (2026-11-30, FRED:<ID>, each value from the session after ALFRED shows it published), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and api/services/econ/fred.py (SERIES), and UCT's sector / industry / theme and volume breadth reads recorded each evening from the day the record began (api/services/universe_pit.py READS), and the screener's per-stock columns read on the chart's symbol from the screener history archive (api/services/screener_series.py READS) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed. (Lane D2, 2026-12-01) and UCT's economic series members see under Economic (ECON:<SYMBOL>, PIT class V or U only, api/services/econ/registry/series.json), served by /api/econ/bars/ECON:<SYMBOL>, never the stock bars route; and the Breadth Library's US: / NYSE: / NASDAQ: identities (api/services/breadth_symbols.py library_rows), each read over that session's own members (?pit=1), refused by name where not point in time or not published.",
   "reads": [
     {
       "ticker": "AAII:BEARS",
@@ -68,9 +68,9 @@
       "words": "Cboe Volatility Index (VIX) spot, the members' VIX or ^VIX (the same bars as UCT's VIX chart, Cboe's index level)",
       "charts": [
         "D",
-        "W",
         "M"
-      ]
+      ],
+      "placement": "session-date"
     },
     {
       "ticker": "CBOE:VIX3M",
@@ -2216,6 +2216,19 @@
       ]
     },
     {
+      "ticker": "CRYPTO:BTCUSD",
+      "family": "crypto",
+      "field": "CRYPTO:BTCUSD",
+      "period": null,
+      "venue": "bars",
+      "pair": "BTCUSD",
+      "words": "Bitcoin in US dollars (BTCUSD, the same daily bars as UCT's BTCUSD chart, from FMP; a day is a UTC day, so on a stock chart each session reads the newest day that closed before it)",
+      "charts": [
+        "D"
+      ],
+      "placement": "next-session"
+    },
+    {
       "ticker": "ECON:USCORECPINSA",
       "family": "econ",
       "field": "ECON:USCORECPINSA",
@@ -3812,6 +3825,58 @@
       ]
     },
     {
+      "ticker": "INDEX:DJX",
+      "family": "index",
+      "field": "INDEX:DJX",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe's Dow Jones index (DJX, the Dow Jones Industrial Average divided by 100), the same daily bars as UCT's DJX chart, each session's close on that session's bar",
+      "charts": [
+        "D",
+        "M"
+      ],
+      "placement": "session-date"
+    },
+    {
+      "ticker": "INDEX:NDX",
+      "family": "index",
+      "field": "INDEX:NDX",
+      "period": null,
+      "venue": "bars",
+      "words": "the Nasdaq-100 index (NDX), the same daily bars as UCT's NDX chart, each session's close on that session's bar",
+      "charts": [
+        "D",
+        "M"
+      ],
+      "placement": "session-date"
+    },
+    {
+      "ticker": "INDEX:RUT",
+      "family": "index",
+      "field": "INDEX:RUT",
+      "period": null,
+      "venue": "bars",
+      "words": "the Russell 2000 index (RUT), the same daily bars as UCT's RUT chart, each session's close on that session's bar",
+      "charts": [
+        "D",
+        "M"
+      ],
+      "placement": "session-date"
+    },
+    {
+      "ticker": "INDEX:SPX",
+      "family": "index",
+      "field": "INDEX:SPX",
+      "period": null,
+      "venue": "bars",
+      "words": "the S&P 500 index (SPX), the same daily bars as UCT's SPX chart, each session's close on that session's bar",
+      "charts": [
+        "D",
+        "M"
+      ],
+      "placement": "session-date"
+    },
+    {
       "ticker": "INDUSTRY:A20",
       "family": "uct_universe_symbol",
       "field": "INDUSTRY:A20",
@@ -3856,6 +3921,105 @@
       ]
     },
     {
+      "ticker": "NASDAQ:A10",
+      "family": "breadth_library",
+      "field": "pct_above_10sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 10-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A100",
+      "family": "breadth_library",
+      "field": "pct_above_100sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 100-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A150",
+      "family": "breadth_library",
+      "field": "pct_above_150sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 150-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A20",
+      "family": "breadth_library",
+      "field": "pct_above_20sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 20-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A200",
+      "family": "breadth_library",
+      "field": "pct_above_200sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 200-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A20E",
+      "family": "breadth_library",
+      "field": "pct_above_20ema",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 20-Day EMA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A40",
+      "family": "breadth_library",
+      "field": "pct_above_40sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 40-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A5",
+      "family": "breadth_library",
+      "field": "pct_above_5sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 5-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A50",
+      "family": "breadth_library",
+      "field": "pct_above_50sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 50-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "NASDAQ:AD",
       "family": "mi_breadth",
       "field": "NASDAQ:AD",
@@ -3889,12 +4053,111 @@
       ]
     },
     {
+      "ticker": "NASDAQ:ADV",
+      "family": "breadth_library",
+      "field": "advancing",
+      "period": null,
+      "venue": "bars",
+      "words": "Advancing Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:D20W",
+      "family": "breadth_library",
+      "field": "down_20pct_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 20%+ in 5 Days over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:D25M",
+      "family": "breadth_library",
+      "field": "down_25pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 25%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:D25Q",
+      "family": "breadth_library",
+      "field": "down_25pct_quarter",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 25%+ in a Quarter over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:D4",
+      "family": "breadth_library",
+      "field": "down_4pct_today",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 4%+ Today over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:D50M",
+      "family": "breadth_library",
+      "field": "down_50pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 50%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:DEC",
+      "family": "breadth_library",
+      "field": "declining",
+      "period": null,
+      "venue": "bars",
+      "words": "Declining Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:DNV",
+      "family": "breadth_library",
+      "field": "down_on_volume",
+      "period": null,
+      "venue": "bars",
+      "words": "Down-Volume Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "NASDAQ:HLI",
       "family": "mi_breadth",
       "field": "NASDAQ:HLI",
       "period": null,
       "venue": "bars",
       "words": "Nasdaq · High-Low Index (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:HVC",
+      "family": "breadth_library",
+      "field": "hvc_52w",
+      "period": null,
+      "venue": "bars",
+      "words": "High-Volume Closes (52W Vol Hi) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
       "charts": [
         "D"
       ]
@@ -3922,6 +4185,149 @@
       ]
     },
     {
+      "ticker": "NASDAQ:MD",
+      "family": "breadth_library",
+      "field": "magna_down",
+      "period": null,
+      "venue": "bars",
+      "words": "Momentum Down (13% in 34 Days) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:MU",
+      "family": "breadth_library",
+      "field": "magna_up",
+      "period": null,
+      "venue": "bars",
+      "words": "Momentum Up (13% in 34 Days) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:NA",
+      "family": "breadth_library",
+      "field": "adv_decline",
+      "period": null,
+      "venue": "bars",
+      "words": "Net Advancers (Daily) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:NETHL",
+      "family": "breadth_library",
+      "field": "net_new_high_low",
+      "period": null,
+      "venue": "bars",
+      "words": "Net New 52-Week Highs-Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:NH",
+      "family": "breadth_library",
+      "field": "new_52w_highs",
+      "period": null,
+      "venue": "bars",
+      "words": "New 52-Week Highs over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:NH20",
+      "family": "breadth_library",
+      "field": "new_20d_highs",
+      "period": null,
+      "venue": "bars",
+      "words": "New 20-Day Highs over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:NL",
+      "family": "breadth_library",
+      "field": "new_52w_lows",
+      "period": null,
+      "venue": "bars",
+      "words": "New 52-Week Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:NL20",
+      "family": "breadth_library",
+      "field": "new_20d_lows",
+      "period": null,
+      "venue": "bars",
+      "words": "New 20-Day Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:NRH",
+      "family": "breadth_library",
+      "field": "near_52w_high",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Within 5% of 52W High over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:PH",
+      "family": "breadth_library",
+      "field": "hi_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks at 52-Week Highs over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:PL",
+      "family": "breadth_library",
+      "field": "lo_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks at 52-Week Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:R10",
+      "family": "breadth_library",
+      "field": "ratio_10day",
+      "period": null,
+      "venue": "bars",
+      "words": "10-Day Up/Down Ratio over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:R5",
+      "family": "breadth_library",
+      "field": "ratio_5day",
+      "period": null,
+      "venue": "bars",
+      "words": "5-Day Up/Down Ratio over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "NASDAQ:RHP",
       "family": "mi_breadth",
       "field": "NASDAQ:RHP",
@@ -3933,12 +4339,221 @@
       ]
     },
     {
+      "ticker": "NASDAQ:S2",
+      "family": "breadth_library",
+      "field": "stage2_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Stage 2 Uptrend Count over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:S4",
+      "family": "breadth_library",
+      "field": "stage4_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Stage 4 Downtrend Count over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:U20W",
+      "family": "breadth_library",
+      "field": "up_20pct_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 20%+ in 5 Days over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:U25M",
+      "family": "breadth_library",
+      "field": "up_25pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 25%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:U25Q",
+      "family": "breadth_library",
+      "field": "up_25pct_quarter",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 25%+ in a Quarter over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:U4",
+      "family": "breadth_library",
+      "field": "up_4pct_today",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 4%+ Today over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:U50M",
+      "family": "breadth_library",
+      "field": "up_50pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 50%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "NASDAQ:UNCH",
       "family": "mi_breadth",
       "field": "NASDAQ:UNCH",
       "period": null,
       "venue": "bars",
       "words": "Nasdaq · Unchanged Issues (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:UNI",
+      "family": "breadth_library",
+      "field": "universe_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Universe Count over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:UPV",
+      "family": "breadth_library",
+      "field": "up_on_volume",
+      "period": null,
+      "venue": "bars",
+      "words": "Up-Volume Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:UV",
+      "family": "breadth_library",
+      "field": "up_vol_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "Up/Down Volume Ratio over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A10",
+      "family": "breadth_library",
+      "field": "pct_above_10sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 10-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A100",
+      "family": "breadth_library",
+      "field": "pct_above_100sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 100-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A150",
+      "family": "breadth_library",
+      "field": "pct_above_150sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 150-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A20",
+      "family": "breadth_library",
+      "field": "pct_above_20sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 20-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A200",
+      "family": "breadth_library",
+      "field": "pct_above_200sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 200-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A20E",
+      "family": "breadth_library",
+      "field": "pct_above_20ema",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 20-Day EMA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A40",
+      "family": "breadth_library",
+      "field": "pct_above_40sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 40-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A5",
+      "family": "breadth_library",
+      "field": "pct_above_5sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 5-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A50",
+      "family": "breadth_library",
+      "field": "pct_above_50sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 50-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
       "charts": [
         "D"
       ]
@@ -3977,12 +4592,111 @@
       ]
     },
     {
+      "ticker": "NYSE:ADV",
+      "family": "breadth_library",
+      "field": "advancing",
+      "period": null,
+      "venue": "bars",
+      "words": "Advancing Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:D20W",
+      "family": "breadth_library",
+      "field": "down_20pct_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 20%+ in 5 Days over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:D25M",
+      "family": "breadth_library",
+      "field": "down_25pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 25%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:D25Q",
+      "family": "breadth_library",
+      "field": "down_25pct_quarter",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 25%+ in a Quarter over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:D4",
+      "family": "breadth_library",
+      "field": "down_4pct_today",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 4%+ Today over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:D50M",
+      "family": "breadth_library",
+      "field": "down_50pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 50%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:DEC",
+      "family": "breadth_library",
+      "field": "declining",
+      "period": null,
+      "venue": "bars",
+      "words": "Declining Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:DNV",
+      "family": "breadth_library",
+      "field": "down_on_volume",
+      "period": null,
+      "venue": "bars",
+      "words": "Down-Volume Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "NYSE:HLI",
       "family": "mi_breadth",
       "field": "NYSE:HLI",
       "period": null,
       "venue": "bars",
       "words": "NYSE · High-Low Index (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:HVC",
+      "family": "breadth_library",
+      "field": "hvc_52w",
+      "period": null,
+      "venue": "bars",
+      "words": "High-Volume Closes (52W Vol Hi) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
       "charts": [
         "D"
       ]
@@ -4010,12 +4724,232 @@
       ]
     },
     {
+      "ticker": "NYSE:MD",
+      "family": "breadth_library",
+      "field": "magna_down",
+      "period": null,
+      "venue": "bars",
+      "words": "Momentum Down (13% in 34 Days) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:MU",
+      "family": "breadth_library",
+      "field": "magna_up",
+      "period": null,
+      "venue": "bars",
+      "words": "Momentum Up (13% in 34 Days) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:NA",
+      "family": "breadth_library",
+      "field": "adv_decline",
+      "period": null,
+      "venue": "bars",
+      "words": "Net Advancers (Daily) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:NETHL",
+      "family": "breadth_library",
+      "field": "net_new_high_low",
+      "period": null,
+      "venue": "bars",
+      "words": "Net New 52-Week Highs-Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:NH",
+      "family": "breadth_library",
+      "field": "new_52w_highs",
+      "period": null,
+      "venue": "bars",
+      "words": "New 52-Week Highs over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:NH20",
+      "family": "breadth_library",
+      "field": "new_20d_highs",
+      "period": null,
+      "venue": "bars",
+      "words": "New 20-Day Highs over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:NL",
+      "family": "breadth_library",
+      "field": "new_52w_lows",
+      "period": null,
+      "venue": "bars",
+      "words": "New 52-Week Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:NL20",
+      "family": "breadth_library",
+      "field": "new_20d_lows",
+      "period": null,
+      "venue": "bars",
+      "words": "New 20-Day Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:NRH",
+      "family": "breadth_library",
+      "field": "near_52w_high",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Within 5% of 52W High over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:PH",
+      "family": "breadth_library",
+      "field": "hi_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks at 52-Week Highs over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:PL",
+      "family": "breadth_library",
+      "field": "lo_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks at 52-Week Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:R10",
+      "family": "breadth_library",
+      "field": "ratio_10day",
+      "period": null,
+      "venue": "bars",
+      "words": "10-Day Up/Down Ratio over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:R5",
+      "family": "breadth_library",
+      "field": "ratio_5day",
+      "period": null,
+      "venue": "bars",
+      "words": "5-Day Up/Down Ratio over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "NYSE:RHP",
       "family": "mi_breadth",
       "field": "NYSE:RHP",
       "period": null,
       "venue": "bars",
       "words": "NYSE · Record High Percent (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:S2",
+      "family": "breadth_library",
+      "field": "stage2_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Stage 2 Uptrend Count over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:S4",
+      "family": "breadth_library",
+      "field": "stage4_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Stage 4 Downtrend Count over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:U20W",
+      "family": "breadth_library",
+      "field": "up_20pct_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 20%+ in 5 Days over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:U25M",
+      "family": "breadth_library",
+      "field": "up_25pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 25%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:U25Q",
+      "family": "breadth_library",
+      "field": "up_25pct_quarter",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 25%+ in a Quarter over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:U4",
+      "family": "breadth_library",
+      "field": "up_4pct_today",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 4%+ Today over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:U50M",
+      "family": "breadth_library",
+      "field": "up_50pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 50%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
       "charts": [
         "D"
       ]
@@ -4032,12 +4966,45 @@
       ]
     },
     {
+      "ticker": "NYSE:UNI",
+      "family": "breadth_library",
+      "field": "universe_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Universe Count over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:UPV",
+      "family": "breadth_library",
+      "field": "up_on_volume",
+      "period": null,
+      "venue": "bars",
+      "words": "Up-Volume Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:UV",
+      "family": "breadth_library",
+      "field": "up_vol_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "Up/Down Volume Ratio over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "SCR:ACCDIS",
       "family": "uct_screener_symbol",
       "field": "accdis",
       "period": null,
       "venue": "bars",
-      "words": "the accumulation/distribution grade (A/D rating: up-day over down-day volume, 65 sessions), A=5, B=4, C=3, D=2, E=1, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the accumulation/distribution grade (A/D rating: up-day over down-day volume, 65 sessions), A=5, B=4, C=3, D=2, E=1, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4048,7 +5015,7 @@
       "field": "base_pivot_px",
       "period": null,
       "venue": "bars",
-      "words": "the base pivot price of the stock's current base structure, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the base pivot price of the stock's current base structure, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4059,7 +5026,7 @@
       "field": "base_relation_count",
       "period": null,
       "venue": "bars",
-      "words": "the base count of named structures (Darvas box, green line breakout, pocket pivot, power play) that fired beyond the base shape, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the base count of named structures (Darvas box, green line breakout, pocket pivot, power play) that fired beyond the base shape, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4070,7 +5037,7 @@
       "field": "beta",
       "period": null,
       "venue": "bars",
-      "words": "the beta: sensitivity to the broad market (1.0 moves with it), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the beta: sensitivity to the broad market (1.0 moves with it), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4081,7 +5048,7 @@
       "field": "days_to_lockup",
       "period": null,
       "venue": "bars",
-      "words": "the days to the IPO lockup expiry, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the days to the IPO lockup expiry, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4092,7 +5059,7 @@
       "field": "earnings_setup_grade",
       "period": null,
       "venue": "bars",
-      "words": "the earnings setup grade (ER grade), A+=12, A=11, A-=10, B+=9, B=8, B-=7, C+=6, C=5, C-=4, D+=3, D=2, D-=1, F=0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the earnings setup grade (ER grade), A+=12, A=11, A-=10, B+=9, B=8, B-=7, C+=6, C=5, C-=4, D+=3, D=2, D-=1, F=0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4103,7 +5070,7 @@
       "field": "eps_beat_streak",
       "period": null,
       "venue": "bars",
-      "words": "the earnings beat streak: reported quarters in a row that beat the EPS consensus, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the earnings beat streak: reported quarters in a row that beat the EPS consensus, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4114,7 +5081,7 @@
       "field": "eps_next_5y_growth",
       "period": null,
       "venue": "bars",
-      "words": "the analysts' long-term EPS growth estimate (EPS next 5Y, per annum), in percent (an estimate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the analysts' long-term EPS growth estimate (EPS next 5Y, per annum), in percent (an estimate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4125,7 +5092,7 @@
       "field": "eps_next_y_growth",
       "period": null,
       "venue": "bars",
-      "words": "the analysts' EPS growth estimate for the coming fiscal period (EPS next Y), in percent (an estimate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the analysts' EPS growth estimate for the coming fiscal period (EPS next Y), in percent (an estimate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4136,7 +5103,7 @@
       "field": "eps_surprise_last",
       "period": null,
       "venue": "bars",
-      "words": "the earnings surprise of the newest report, in percent (EPS surprise: reported EPS against the consensus), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the earnings surprise of the newest report, in percent (EPS surprise: reported EPS against the consensus), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4147,7 +5114,7 @@
       "field": "factor_growth",
       "period": null,
       "venue": "bars",
-      "words": "the factor loading on the growth factor (growth stocks over value stocks), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the factor loading on the growth factor (growth stocks over value stocks), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4158,7 +5125,7 @@
       "field": "factor_mkt",
       "period": null,
       "venue": "bars",
-      "words": "the factor loading on the market (SPY), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the factor loading on the market (SPY), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4169,7 +5136,7 @@
       "field": "factor_mom",
       "period": null,
       "venue": "bars",
-      "words": "the factor loading on momentum, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the factor loading on momentum, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4180,7 +5147,7 @@
       "field": "factor_r2",
       "period": null,
       "venue": "bars",
-      "words": "the factor R squared: the share of the stock's moves the factors explain, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the factor R squared: the share of the stock's moves the factors explain, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4191,7 +5158,7 @@
       "field": "factor_size",
       "period": null,
       "venue": "bars",
-      "words": "the factor loading on size, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the factor loading on size, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4202,7 +5169,7 @@
       "field": "fund_net_adds",
       "period": null,
       "venue": "bars",
-      "words": "fund adds: funds adding to or opening a stake less funds cutting or selling out, from 13F filings (the fund adds count), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "fund adds: funds adding to or opening a stake less funds cutting or selling out, from 13F filings (the fund adds count), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4213,7 +5180,7 @@
       "field": "implied_move_pct",
       "period": null,
       "venue": "bars",
-      "words": "the options-implied earnings move, in percent, of an upcoming report, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the options-implied earnings move, in percent, of an upcoming report, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4224,7 +5191,7 @@
       "field": "index_ndx",
       "period": null,
       "venue": "bars",
-      "words": "Nasdaq-100 membership, 1 a member of the Nasdaq-100 index, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "Nasdaq-100 membership, 1 a member of the Nasdaq-100 index, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4235,7 +5202,7 @@
       "field": "index_sp500",
       "period": null,
       "venue": "bars",
-      "words": "S&P 500 membership, 1 a member of the S&P 500 index, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "S&P 500 membership, 1 a member of the S&P 500 index, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4246,7 +5213,7 @@
       "field": "insider_buys_30d",
       "period": null,
       "venue": "bars",
-      "words": "insider buying: Form 4 open-market purchases filed in the last 30 days (a count), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "insider buying: Form 4 open-market purchases filed in the last 30 days (a count), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4257,7 +5224,7 @@
       "field": "insider_buy_value_30d",
       "period": null,
       "venue": "bars",
-      "words": "insider buying in dollars: the value of Form 4 open-market purchases filed in the last 30 days, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "insider buying in dollars: the value of Form 4 open-market purchases filed in the last 30 days, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4268,7 +5235,7 @@
       "field": "insider_cluster_days",
       "period": null,
       "venue": "bars",
-      "words": "the insider buying cluster: days in the window on which insiders bought (an insider cluster buy), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the insider buying cluster: days in the window on which insiders bought (an insider cluster buy), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4279,7 +5246,7 @@
       "field": "insider_own_pct",
       "period": null,
       "venue": "bars",
-      "words": "insider ownership, percent of the company held by insiders, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "insider ownership, percent of the company held by insiders, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4290,7 +5257,7 @@
       "field": "inst_pct",
       "period": null,
       "venue": "bars",
-      "words": "institutional ownership, percent of the company held by institutions, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "institutional ownership, percent of the company held by institutions, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4301,7 +5268,7 @@
       "field": "iv_percentile",
       "period": null,
       "venue": "bars",
-      "words": "the IV percentile, 0-100 (the share of the past year's sessions with lower implied volatility), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the IV percentile, 0-100 (the share of the past year's sessions with lower implied volatility), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4312,7 +5279,7 @@
       "field": "iv_rank",
       "period": null,
       "venue": "bars",
-      "words": "the IV rank, 0-100 (where the latest implied volatility sits between its 52-week low and high), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the IV rank, 0-100 (where the latest implied volatility sits between its 52-week low and high), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4323,7 +5290,7 @@
       "field": "opt_bull_pct_1d",
       "period": null,
       "venue": "bars",
-      "words": "the options flow bullish percent of the stock's newest session (bullish premium as a percent of its classified premium), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the options flow bullish percent of the stock's newest session (bullish premium as a percent of its classified premium), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4334,7 +5301,7 @@
       "field": "opt_net_premium_1d",
       "period": null,
       "venue": "bars",
-      "words": "the options flow net premium of the stock's newest session in dollars (bullish less bearish premium of the session's classified flow), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the options flow net premium of the stock's newest session in dollars (bullish less bearish premium of the session's classified flow), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4345,7 +5312,7 @@
       "field": "opt_net_premium_5d",
       "period": null,
       "venue": "bars",
-      "words": "the options flow net premium of the stock's five newest sessions in dollars (bullish less bearish premium), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the options flow net premium of the stock's five newest sessions in dollars (bullish less bearish premium), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4356,7 +5323,7 @@
       "field": "pattern_engine_conf",
       "period": null,
       "venue": "bars",
-      "words": "the pattern engine's confidence, 0-100, of its best active detection (a raw detector score), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the pattern engine's confidence, 0-100, of its best active detection (a raw detector score), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4367,7 +5334,7 @@
       "field": "pattern_engine_dir",
       "period": null,
       "venue": "bars",
-      "words": "the direction of the pattern engine's best active detection: 1 bullish, -1 bearish, 0 neutral, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the direction of the pattern engine's best active detection: 1 bullish, -1 bearish, 0 neutral, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4378,7 +5345,7 @@
       "field": "pattern_engine_flat_base",
       "period": null,
       "venue": "bars",
-      "words": "the pattern engine's flat base flag, 1 with an active flat-base detection, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the pattern engine's flat base flag, 1 with an active flat-base detection, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4389,7 +5356,7 @@
       "field": "pattern_engine_vcp",
       "period": null,
       "venue": "bars",
-      "words": "the pattern engine's VCP flag, 1 with an active VCP detection, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the pattern engine's VCP flag, 1 with an active VCP detection, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4400,7 +5367,7 @@
       "field": "peg",
       "period": null,
       "venue": "bars",
-      "words": "the PEG ratio (P/E divided by the earnings growth rate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the PEG ratio (P/E divided by the earnings growth rate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4411,7 +5378,7 @@
       "field": "pe_fwd",
       "period": null,
       "venue": "bars",
-      "words": "the forward PE (forward P/E: price over the consensus forward earnings estimate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the forward PE (forward P/E: price over the consensus forward earnings estimate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4422,7 +5389,7 @@
       "field": "rating_eps",
       "period": null,
       "venue": "bars",
-      "words": "the EPS rating, 1-99 (earnings growth ranked against every rated company), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the EPS rating, 1-99 (earnings growth ranked against every rated company), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4433,7 +5400,7 @@
       "field": "rating_growth",
       "period": null,
       "venue": "bars",
-      "words": "the growth rating, 1-99 (the blend of earnings and sales growth ranked against every rated company), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the growth rating, 1-99 (the blend of earnings and sales growth ranked against every rated company), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4444,7 +5411,7 @@
       "field": "rating_smr",
       "period": null,
       "venue": "bars",
-      "words": "the SMR rating, 1-99 (sales growth, margins and return on equity), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the SMR rating, 1-99 (sales growth, margins and return on equity), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4455,7 +5422,7 @@
       "field": "rating_value",
       "period": null,
       "venue": "bars",
-      "words": "the value rating, 1-99, higher is cheaper, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the value rating, 1-99, higher is cheaper, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4466,7 +5433,7 @@
       "field": "rrg_quadrant",
       "period": null,
       "venue": "bars",
-      "words": "the RRG rotation quadrant against SPY: 1 Leading, 2 Weakening, 3 Lagging, 4 Improving, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the RRG rotation quadrant against SPY: 1 Leading, 2 Weakening, 3 Lagging, 4 Improving, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4477,7 +5444,7 @@
       "field": "seas_month_avg",
       "period": null,
       "venue": "bars",
-      "words": "the seasonality average: the stock's average return in this calendar month over past years, in percent, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the seasonality average: the stock's average return in this calendar month over past years, in percent, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4488,7 +5455,7 @@
       "field": "seas_month_up_pct",
       "period": null,
       "venue": "bars",
-      "words": "the seasonality up percent: the share of past years the stock rose in this calendar month, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the seasonality up percent: the share of past years the stock rose in this calendar month, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4499,7 +5466,7 @@
       "field": "seas_month_years",
       "period": null,
       "venue": "bars",
-      "words": "the seasonality years: how many past years the seasonality figures rest on, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the seasonality years: how many past years the seasonality figures rest on, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4510,7 +5477,7 @@
       "field": "sector_rs_pct",
       "period": null,
       "venue": "bars",
-      "words": "the sector RS rank, 1-99 (relative strength ranked within the stock's own sector), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the sector RS rank, 1-99 (relative strength ranked within the stock's own sector), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4521,7 +5488,7 @@
       "field": "sponsorship",
       "period": null,
       "venue": "bars",
-      "words": "the sponsorship grade (institutional ownership graded in fifths), A=5, B=4, C=3, D=2, E=1, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the sponsorship grade (institutional ownership graded in fifths), A=5, B=4, C=3, D=2, E=1, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4532,7 +5499,7 @@
       "field": "stage2",
       "period": null,
       "venue": "bars",
-      "words": "the Weinstein stage 2 flag, 1 in stage 2 (close above the 50, 150 and 200-day averages in order, the 200-day rising), else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the Weinstein stage 2 flag, 1 in stage 2 (close above the 50, 150 and 200-day averages in order, the 200-day rising), else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4543,7 +5510,7 @@
       "field": "stage4",
       "period": null,
       "venue": "bars",
-      "words": "the Weinstein stage 4 flag, 1 in stage 4 (the mirror of stage 2), else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the Weinstein stage 4 flag, 1 in stage 4 (the mirror of stage 2), else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -4554,7 +5521,7 @@
       "field": "uct_composite",
       "period": null,
       "venue": "bars",
-      "words": "the UCT Composite rating, 1-99 (the house composite of the EPS, RS, growth, SMR, accumulation/distribution and value ratings; a rebuilt past session has no value leg, so it renormalises over the rest), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build of that evening, or the history backfill's point-in-time rebuild of that day), each session's value on that session's bar and never earlier",
+      "words": "the UCT Composite rating, 1-99 (the house composite of the EPS, RS, growth, SMR, accumulation/distribution and value ratings; a rebuilt past session has no value leg, so it renormalises over the rest), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -5155,6 +6122,105 @@
       ]
     },
     {
+      "ticker": "US:A10",
+      "family": "breadth_library",
+      "field": "pct_above_10sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 10-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A100",
+      "family": "breadth_library",
+      "field": "pct_above_100sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 100-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A150",
+      "family": "breadth_library",
+      "field": "pct_above_150sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 150-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A20",
+      "family": "breadth_library",
+      "field": "pct_above_20sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 20-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A200",
+      "family": "breadth_library",
+      "field": "pct_above_200sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 200-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A20E",
+      "family": "breadth_library",
+      "field": "pct_above_20ema",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 20-Day EMA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A40",
+      "family": "breadth_library",
+      "field": "pct_above_40sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 40-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A5",
+      "family": "breadth_library",
+      "field": "pct_above_5sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 5-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A50",
+      "family": "breadth_library",
+      "field": "pct_above_50sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 50-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "US:AD",
       "family": "mi_breadth",
       "field": "US:AD",
@@ -5188,12 +6254,111 @@
       ]
     },
     {
+      "ticker": "US:ADV",
+      "family": "breadth_library",
+      "field": "advancing",
+      "period": null,
+      "venue": "bars",
+      "words": "Advancing Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:D20W",
+      "family": "breadth_library",
+      "field": "down_20pct_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 20%+ in 5 Days over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:D25M",
+      "family": "breadth_library",
+      "field": "down_25pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 25%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:D25Q",
+      "family": "breadth_library",
+      "field": "down_25pct_quarter",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 25%+ in a Quarter over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:D4",
+      "family": "breadth_library",
+      "field": "down_4pct_today",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 4%+ Today over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:D50M",
+      "family": "breadth_library",
+      "field": "down_50pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 50%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:DEC",
+      "family": "breadth_library",
+      "field": "declining",
+      "period": null,
+      "venue": "bars",
+      "words": "Declining Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:DNV",
+      "family": "breadth_library",
+      "field": "down_on_volume",
+      "period": null,
+      "venue": "bars",
+      "words": "Down-Volume Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "US:HLI",
       "family": "mi_breadth",
       "field": "US:HLI",
       "period": null,
       "venue": "bars",
       "words": "US · High-Low Index (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:HVC",
+      "family": "breadth_library",
+      "field": "hvc_52w",
+      "period": null,
+      "venue": "bars",
+      "words": "High-Volume Closes (52W Vol Hi) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
       "charts": [
         "D"
       ]
@@ -5221,12 +6386,265 @@
       ]
     },
     {
+      "ticker": "US:MD",
+      "family": "breadth_library",
+      "field": "magna_down",
+      "period": null,
+      "venue": "bars",
+      "words": "Momentum Down (13% in 34 Days) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:MU",
+      "family": "breadth_library",
+      "field": "magna_up",
+      "period": null,
+      "venue": "bars",
+      "words": "Momentum Up (13% in 34 Days) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:NA",
+      "family": "breadth_library",
+      "field": "adv_decline",
+      "period": null,
+      "venue": "bars",
+      "words": "Net Advancers (Daily) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:NETHL",
+      "family": "breadth_library",
+      "field": "net_new_high_low",
+      "period": null,
+      "venue": "bars",
+      "words": "Net New 52-Week Highs-Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:NH",
+      "family": "breadth_library",
+      "field": "new_52w_highs",
+      "period": null,
+      "venue": "bars",
+      "words": "New 52-Week Highs over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:NH20",
+      "family": "breadth_library",
+      "field": "new_20d_highs",
+      "period": null,
+      "venue": "bars",
+      "words": "New 20-Day Highs over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:NL",
+      "family": "breadth_library",
+      "field": "new_52w_lows",
+      "period": null,
+      "venue": "bars",
+      "words": "New 52-Week Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:NL20",
+      "family": "breadth_library",
+      "field": "new_20d_lows",
+      "period": null,
+      "venue": "bars",
+      "words": "New 20-Day Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:NRH",
+      "family": "breadth_library",
+      "field": "near_52w_high",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Within 5% of 52W High over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:PH",
+      "family": "breadth_library",
+      "field": "hi_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks at 52-Week Highs over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:PL",
+      "family": "breadth_library",
+      "field": "lo_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks at 52-Week Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:R10",
+      "family": "breadth_library",
+      "field": "ratio_10day",
+      "period": null,
+      "venue": "bars",
+      "words": "10-Day Up/Down Ratio over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:R5",
+      "family": "breadth_library",
+      "field": "ratio_5day",
+      "period": null,
+      "venue": "bars",
+      "words": "5-Day Up/Down Ratio over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "US:RHP",
       "family": "mi_breadth",
       "field": "US:RHP",
       "period": null,
       "venue": "bars",
       "words": "US · Record High Percent (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:S2",
+      "family": "breadth_library",
+      "field": "stage2_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Stage 2 Uptrend Count over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:S4",
+      "family": "breadth_library",
+      "field": "stage4_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Stage 4 Downtrend Count over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:U20W",
+      "family": "breadth_library",
+      "field": "up_20pct_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 20%+ in 5 Days over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:U25M",
+      "family": "breadth_library",
+      "field": "up_25pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 25%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:U25Q",
+      "family": "breadth_library",
+      "field": "up_25pct_quarter",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 25%+ in a Quarter over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:U4",
+      "family": "breadth_library",
+      "field": "up_4pct_today",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 4%+ Today over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:U50M",
+      "family": "breadth_library",
+      "field": "up_50pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 50%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:UNI",
+      "family": "breadth_library",
+      "field": "universe_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Universe Count over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:UPV",
+      "family": "breadth_library",
+      "field": "up_on_volume",
+      "period": null,
+      "venue": "bars",
+      "words": "Up-Volume Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:UV",
+      "family": "breadth_library",
+      "field": "up_vol_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "Up/Down Volume Ratio over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
       "charts": [
         "D"
       ]

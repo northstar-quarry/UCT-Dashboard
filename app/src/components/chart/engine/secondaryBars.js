@@ -65,7 +65,10 @@ import FORMULA_DATA_READS_UCT_DOC from './ast/formulaDataReadsUct.json'
  *  `api/services/breadth_published.py`), each session's value from that session, never the chart's reconstructed or
  *  model-rebuilt history. The chart's own `/api/bars/<symbol>` (no `pit`) is unchanged. */
 export const PUBLISHED_ONLY_SYMBOLS = Object.freeze(new Set((FORMULA_DATA_READS_UCT_DOC.reads || [])
-  .filter((r) => r && r.family === 'uct_breadth').map((r) => String(r.ticker).toUpperCase())))
+  // ⭐⭐ (lane D2, 2026-12-01) and the Breadth Library's US / NYSE / Nasdaq identities (`breadth_library`): read over each
+  // session's own members, or refused by name, by the same `?pit=1` door (`breadth_published.build_library_bars`)
+  .filter((r) => r && (r.family === 'uct_breadth' || r.family === 'breadth_library'))
+  .map((r) => String(r.ticker).toUpperCase())))
 
 /**
  * The request URL for one (symbol, timeframe, count).

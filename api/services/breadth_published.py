@@ -57,8 +57,108 @@ NO_PUBLISHED_RECORD = ("breadth_score",)
 
 
 def serves(ticker: str) -> bool:
-    """Is ``ticker`` one of the 45 UCT symbols this read answers for? (A namespaced library identity is not.)"""
-    return (ticker or "").strip().upper() in bs.SYMBOLS
+    """Is ``ticker`` one this read answers for: one of the 45 UCT symbols, or (lane D2, 2026-12-01) a Breadth Library
+    identity of another universe (``US:A50``, ``NYSE:NH`` ...), served point in time or refused by name
+    (``library_refusal``)? Anything else is not this read's."""
+    t = (ticker or "").strip().upper()
+    return t in bs.SYMBOLS or library_row(t) is not None
+
+
+# ── ⭐⭐ LANE D2 (2026-12-01, the data-reach audit #4) THE BREADTH LIBRARY'S OTHER UNIVERSES, READ POINT IN TIME ──────────
+#
+# Members see the US: / NYSE: / NASDAQ: universes x every metric in breadth search and charts (``bs.library_rows``,
+# published by ``BREADTH_LIBRARY_UNIVERSES``). A formula reads one as ``sym('US:A50', close)`` on this read (``?pit=1``):
+# the chart's own series for that universe (``bs.build_breadth_bars``: its own store, never the UCT collector's), because
+# each session's value is measured over THAT session's members (``breadth_universes`` source ``pit``: the US V2
+# survivorship-free frame, the NYSE / Nasdaq venue ledger of the Exchange Breadth V1 authority), never today's list run
+# back over the past. ⛔ A universe whose membership is not point in time is refused BY NAME (``library_refusal``): a
+# universe of another source, and NYSE / Nasdaq while the exchange authority does not serve them (their only other rows
+# are the V2 producer's TODAY-venue membership). So is a series not published right now.
+
+#: The words a formula read of a library identity carries in its freshness block (``historyBasis``).
+HISTORY_BASIS_PIT_MEMBERSHIP = "pit-membership"
+REFUSE_NOT_PIT = ("{t} ({name}, {universe}) is measured over a universe whose membership is not point in time (UCT's "
+                  "own universe is read through its UCT symbols, as UCT published them), so a formula never reads it")
+REFUSE_EXCHANGE = ("{t} ({name}, {universe}) is point in time only from UCT's exchange breadth authority, which is not "
+                   "serving {universe} right now, so a formula never reads it (never today's listings run back over "
+                   "the past)")
+REFUSE_UNPUBLISHED = ("{t} ({name}, {universe}) is not published to members right now, so a formula does not read it")
+
+
+def library_row(ticker: str) -> Optional[dict]:
+    """The Breadth Library row of a NON-UCT identity (``US:A50``), whatever its publication; None for anything else (a
+    UCT symbol or alias, an ordinary ticker). The key test is pure (no disk) before any row is built."""
+    t = (ticker or "").replace(" ", "").strip().upper()
+    if not t or t in bs.SYMBOLS or t not in bs._library_keys():
+        return None
+    from api.services import breadth_universes as bu
+    row = bs._library_index().get(t)
+    if row is None or bu.normalize(row["universe"]) == bu.DEFAULT_UNIVERSE:
+        return None
+    return row
+
+
+def library_refusal(ticker: str) -> Optional[str]:
+    """Why a library identity is NOT read point in time right now (a clause the member reads), or None (it is read, or
+    it is not a library identity at all)."""
+    row = library_row(ticker)
+    if row is None:
+        return None
+    from api.services import breadth_universes as bu
+    uni = bu.normalize(row["universe"])
+    words = {"t": row["symbol"], "name": row.get("name") or row["metric"], "universe": row.get("universe_label") or uni}
+    if not bu.is_pit(uni):
+        return REFUSE_NOT_PIT.format(**words)
+    if uni in bu.EXCHANGE_UNIVERSE_IDS:
+        try:
+            from api.services import breadth_exchange_authority as ea
+            served = ea.serves(uni)
+        except Exception:                                   # noqa: BLE001 -- unreadable: not served
+            served = False
+        if not served:
+            return REFUSE_EXCHANGE.format(**words)
+    if not bs.is_published(uni, row["metric"]):
+        return REFUSE_UNPUBLISHED.format(**words)
+    return None
+
+
+def library_history_words(row: dict) -> str:
+    return (f"each session's value is measured over that session's own members ({row.get('universe_label')}: "
+            f"{row.get('universe_description') or 'point-in-time membership'}), never today's list run back over the past")
+
+
+def build_library_bars(sym: str, tf: str = "D", bars: int = 400) -> dict:
+    """``{ticker, tf, bars, pit, freshness?, note?}`` for a library identity: the universe's own series, or a refusal
+    by name with no bars."""
+    req = (sym or "").strip().upper()
+    tf = (tf or "D").upper()
+    if tf not in ("D", "W", "M"):
+        tf = "D"
+    res = {"ticker": req, "tf": tf, "bars": [], "pit": True}
+    row = library_row(req)
+    if row is None:
+        return res
+    why = library_refusal(req)
+    if why:
+        res["note"] = f"Not served: {why}."
+        return res
+    got = bs.build_breadth_bars(row["symbol"], tf, bars) or {}
+    res["bars"] = list(got.get("bars") or [])
+    f = got.get("freshness") if isinstance(got.get("freshness"), dict) else None
+    if f is None and res["bars"]:
+        try:
+            from api.services import data_freshness as df
+            f = df.block(df.RULE_DAILY, res["bars"][-1]["t"], res["bars"][0]["t"])
+        except Exception:                                   # noqa: BLE001
+            f = None
+    if f:
+        f = dict(f)
+        f["historyBasis"] = HISTORY_BASIS_PIT_MEMBERSHIP
+        f["historyFrom"] = library_history_words(row)
+        res["freshness"] = f
+    if not res["bars"]:
+        res["note"] = f"UCT holds no session of {row['symbol']} yet."
+    return res
 
 
 def _finite(v) -> Optional[float]:
@@ -169,7 +269,8 @@ def build_bars(sym: str, tf: str = "D", bars: int = 400) -> dict:
     metric = bs._METRIC_OF.get(req)
     res = {"ticker": req, "tf": tf, "bars": [], "pit": True}
     if not metric:
-        return res
+        # ⭐⭐ (lane D2) a Breadth Library identity of another universe: point in time by membership, or refused by name
+        return build_library_bars(req, tf, bars) if library_row(req) is not None else res
     daily = _bodies(published_series(metric))
     body = bs._append_today_candle(daily, metric) if daily else daily
     series = bs._resample(body, tf) or []

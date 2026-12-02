@@ -38,7 +38,9 @@ DOC = ("E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment ser
        "read on the chart's symbol from the screener history archive (api/services/screener_series.py READS) by "
        "api/services/formula_data_reads_uct.py (--write / --check); never hand-typed. (Lane D2, 2026-12-01) and UCT's "
        "economic series members see under Economic (ECON:<SYMBOL>, PIT class V or U only, api/services/econ/registry/"
-       "series.json), served by /api/econ/bars/ECON:<SYMBOL>, never the stock bars route.")
+       "series.json), served by /api/econ/bars/ECON:<SYMBOL>, never the stock bars route; and the "
+       "Breadth Library's US: / NYSE: / NASDAQ: identities (api/services/breadth_symbols.py library_rows), each read "
+       "over that session's own members (?pit=1), refused by name where not point in time or not published.")
 _SOURCE_WORDS = {
     "uct_exposure": "the Morning Wire's published rating",
     "cnn_fear_greed": "CNN's index as UCT records it",
@@ -93,6 +95,13 @@ def unserved_now(ticker: Any) -> Optional[str]:
     ``is_market_indicator`` gives ``/api/bars``): a series whose universe is not currently verified is refused by
     name. Any other ticker answers None (its own door decides)."""
     t = str(ticker or "").strip().upper()
+    if t.startswith(CRYPTO_PREFIX):
+        # ⭐⭐ (lane D1) Bitcoin is served only while `CRYPTO_BARS_ENABLED` is on (the switch its chart reads)
+        from api import crypto_bars
+        if crypto_bars.is_pair(t[len(CRYPTO_PREFIX):]) and crypto_bars.mode() == "off":
+            return (f"{t} ({crypto_bars.PAIRS[t[len(CRYPTO_PREFIX):]]['name']}) is not switched on for members right "
+                    "now (UCT's Bitcoin chart is off), so nothing that reads it is computed")
+        return None
     from api.services.market_indicators import registry as mi
     if t not in mi.EXCHANGE_SERIES_IDS:
         return None
@@ -176,7 +185,63 @@ def _fred_reads() -> List[Dict[str, Any]]:
 VIX_SPOT_READ = {"ticker": "CBOE:VIX", "family": "mi_volatility", "field": "CBOE:VIX", "period": None, "venue": "bars",
                  "words": ("Cboe Volatility Index (VIX) spot, the members' VIX or ^VIX (the same bars as UCT's VIX chart, "
                            "Cboe's index level)"),
-                 "charts": ["D", "W", "M"]}
+                 # ⭐⭐ (2026-12-01, lane D1) an index's daily row is keyed by the UNIX UTC MIDNIGHT of its session date,
+                 # so it matched no stock bar (keyed by the date) and every value was blank: placed by its session date
+                 # (`otherSymbols.js::placeDataReadRows`). Not on a weekly chart: the index's weekly row is keyed by its
+                 # Monday and a stock's week by its Friday, so no week would match (served on D and M only).
+                 "charts": ["D", "M"], "placement": "session-date"}
+
+#: ⭐⭐ (2026-12-01, lane D1) THE CASH INDEXES, read by a formula from EXACTLY the bars their charts are served
+#: (`api/index_bars.py::INDEX_MAP`, through `index_bars.index_alias` in every bars door), placed by session date as VIX
+#: spot is (a value of session D on the chart bar of D: the index's close is known at that session's close, as the
+#: stock's own close is). DECIDED, never an unchecked fetch: SPX, NDX and RUT are reads; DJX (Cboe's Dow index, the Dow
+#: Jones Industrial Average over 100, the only Dow series UCT serves) is a read and says so; XSP and XND are the S&P 500
+#: over 10 and the Nasdaq-100 over 100, the same series as SPX and NDX scaled, so they are not reads: their bare
+#: spellings are ambiguous (`crossContext.json::ambiguousBare`) and the door names the read to use instead.
+CASH_INDEX_READS = {
+    "SPX": "the S&P 500 index (SPX)",
+    "NDX": "the Nasdaq-100 index (NDX)",
+    "RUT": "the Russell 2000 index (RUT)",
+    "DJX": "Cboe's Dow Jones index (DJX, the Dow Jones Industrial Average divided by 100)",
+}
+CASH_INDEX_PREFIX = "INDEX:"
+#: The spellings that are NOT reads, and the read that is (said by name wherever one is asked for).
+CASH_INDEX_SCALED = {"XSP": ("INDEX:SPX", 10), "XND": ("INDEX:NDX", 100)}
+
+
+def _cash_index_reads() -> List[Dict[str, Any]]:
+    from api import index_bars
+    out = []
+    for sym, words in sorted(CASH_INDEX_READS.items()):
+        if sym not in index_bars.INDEX_MAP:                     # the chart's own map is the authority
+            continue
+        out.append({"ticker": CASH_INDEX_PREFIX + sym, "family": "index", "field": CASH_INDEX_PREFIX + sym,
+                    "period": None, "venue": "bars",
+                    "words": (f"{words}, the same daily bars as UCT's {sym} chart, each session's close on that "
+                              "session's bar"),
+                    "charts": ["D", "M"], "placement": "session-date"})
+    return out
+
+
+#: ⭐⭐ (2026-12-01, lane D1; owner said "you decide", ruled YES under OR-2026-11-30-ALL-DATA) BITCOIN, read by a formula
+#: as `sym('CRYPTO:BTCUSD', close)` from EXACTLY the bars UCT's BTCUSD chart is served (`api/crypto_bars.py`, FMP, through
+#: `crypto_bars.pair_alias` in every bars door), only while `CRYPTO_BARS_ENABLED` serves it (`unserved_now`). A Bitcoin
+#: day is a UTC day, closing at 19:00 / 20:00 New York, AFTER the stock session of the same date: on a stock chart each
+#: session reads the newest UTC day closed BEFORE it (`placement: next-session`), never one closed after it.
+CRYPTO_PREFIX = "CRYPTO:"
+
+
+def _crypto_reads() -> List[Dict[str, Any]]:
+    from api import crypto_bars
+    out = []
+    for pair, spec in sorted(crypto_bars.PAIRS.items()):
+        out.append({"ticker": CRYPTO_PREFIX + pair, "family": "crypto", "field": CRYPTO_PREFIX + pair, "period": None,
+                    "venue": "bars", "pair": pair,
+                    "words": (f"{spec['name']} in US dollars ({pair}, the same daily bars as UCT's {pair} chart, from "
+                              "FMP; a day is a UTC day, so on a stock chart each session reads the newest day that "
+                              "closed before it)"),
+                    "charts": ["D"], "placement": "next-session"})
+    return out
 
 
 #: ⭐⭐ LANE D2 (2026-12-01, the data-reach audit #3) UCT's ECONOMIC SERIES (``econ/registry/series.json``): every series a
@@ -195,6 +260,37 @@ def econ_refusal(ticker: Any) -> Optional[str]:
     unknown or malformed id), as a clause the member reads; None for a read, and for any ticker not ``ECON:``."""
     from api.services.econ import formula_bars
     return formula_bars.refusal(ticker)
+
+
+#: ⭐⭐ LANE D2 (2026-12-01, the data-reach audit #4) THE BREADTH LIBRARY'S OTHER UNIVERSES: every identity members can
+#: see in breadth search and charts (``breadth_symbols.library_rows``: US: / NYSE: / NASDAQ: x every metric) whose
+#: universe's membership is point in time (``breadth_universes`` source ``pit``), read as ``sym('US:A50', close)`` from
+#: ``/api/bars/<id>?pit=1`` (`breadth_published.build_library_bars`): each session's value over that session's own
+#: members. Written whatever the deploy publishes; gated where it is READ (`breadth_published.library_refusal`: not
+#: published right now, or NYSE / Nasdaq while the exchange authority does not serve them, is refused by name).
+BREADTH_LIBRARY_FAMILY = "breadth_library"
+
+
+def _breadth_library_reads() -> List[Dict[str, Any]]:
+    from api.services import breadth_universes as bu
+    out = []
+    for row in breadth_symbols.library_rows():
+        sym, uni = (row.get("symbol") or "").upper(), bu.normalize(row["universe"])
+        if not sym or sym in breadth_symbols.SYMBOLS or uni == bu.DEFAULT_UNIVERSE or not bu.is_pit(uni):
+            continue
+        out.append({"ticker": sym, "family": BREADTH_LIBRARY_FAMILY, "field": row["metric"], "period": None,
+                    "venue": "bars",
+                    "words": (f"{row['name']} over {row['universe_label']} ({bu.DESCRIPTIONS.get(uni, '')} Each "
+                              "session's value is measured over that session's own members, never today's list run "
+                              "back over the past)"),
+                    "charts": ["D"]})
+    return out
+
+
+def breadth_refusal(ticker: Any) -> Optional[str]:
+    """⭐⭐ (lane D2) Why a Breadth Library read is NOT served right now (a clause the member reads), or None."""
+    from api.services import breadth_published
+    return breadth_published.library_refusal(str(ticker or ""))
 
 
 def derive() -> List[Dict[str, Any]]:
@@ -220,6 +316,8 @@ def derive() -> List[Dict[str, Any]]:
     if VIX_SPOT_READ["ticker"] not in have:
         reads.append(dict(VIX_SPOT_READ))
     have = {r["ticker"] for r in reads}
+    reads.extend(r for r in _cash_index_reads() + _crypto_reads() if r["ticker"] not in have)   # (lane D1)
+    have = {r["ticker"] for r in reads}
     reads.extend(r for r in _fred_reads() if r["ticker"] not in have)
     have = {r["ticker"] for r in reads}
     reads.extend(r for r in _econ_reads() if r["ticker"] not in have)    # (lane D2) the econ registry, V/U only
@@ -233,6 +331,8 @@ def derive() -> List[Dict[str, Any]]:
     from api.services import screener_series
     have = {r["ticker"] for r in reads}
     reads.extend(r for r in screener_series.formula_reads() if r["ticker"] not in have)
+    have = {r["ticker"] for r in reads}
+    reads.extend(r for r in _breadth_library_reads() if r["ticker"] not in have)   # (lane D2) PIT-membership universes
     return sorted(reads, key=lambda r: r["ticker"])
 
 
