@@ -309,6 +309,7 @@ import { resolveShowExtended } from '../utils/viewSession'
 import * as realtimeCandle from '../lib/realtimeCandle'
 import { newestSeriesBar, newestRealLogicalIndex } from './chart/newestSeriesBar'
 import { captureFollow, applyFollow } from './chart/followNewest'
+import { conflationTimeScaleOptions } from './chart/conflationSwitch'
 import { barsHistorySplitEnabled } from '../utils/barsHistorySplit'
 import { LIVE_PERIOD_SECONDS } from '../lib/liveBarMerge'
 import { publishChartReadout } from '../lib/chartReadoutStore'
@@ -12918,6 +12919,8 @@ function StockChartBody({
         // ⭐ (2026-11-28, cold-arch 3.3 item 7) zoomed all the way out, a daily chart holds 2014 to today: the library's
         // 0.5 px floor held 787 bars on a 394 px plot (chart/zoomOutLimit.js)
         minBarSpacing: MIN_BAR_SPACING,
+        // (2026-11-30) zoomed out, bars narrower than a CSS pixel are merged at draw (chart/conflationSwitch.js, switched)
+        ...conflationTimeScaleOptions(),
       },
     }
 
