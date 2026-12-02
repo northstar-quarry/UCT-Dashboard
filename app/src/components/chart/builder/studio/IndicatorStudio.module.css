@@ -245,3 +245,21 @@
 .columnSheet[data-snap='peek'] .history,
 .columnSheet[data-snap='peek'] .foot { display: none; }
 .columnSheet .head { padding-top: 2px; }
+
+/* the settings window (StudioSettingsWindow: the chart dialog's own look, plus these) */
+.settingsTop { display: flex; align-items: flex-end; gap: 10px; }
+.settingsTop > :first-child { flex: 1 1 auto; min-width: 0; }
+.defaultsMenu { position: relative; flex: none; padding-bottom: 6px; }
+.defaultsMenu .moreMenu { top: 34px; }
+.moreItem:disabled { opacity: 0.45; cursor: default; }
+.moreItem:focus-visible { outline: 2px solid var(--menu-accent, #dcbb5e); outline-offset: -2px; }
+.colorInput { width: 44px; height: 28px; padding: 0 2px; border: 1px solid var(--menu-border, #2c2c30); border-radius: 6px; background: #0b0b0c; cursor: pointer; }
+.fieldset { border: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.radioRow, .checkRow { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
+.radioRow input, .checkRow input { accent-color: var(--menu-accent, #dcbb5e); }
+.tfGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 10px; }
+.settingsNote { min-height: 18px; margin: 6px 2px 0; font-size: 12px; color: var(--menu-text-dim, #b4b4ba); }
+@media (max-width: 1024px) {
+  .radioRow, .checkRow { min-height: var(--tap-min, 44px); }
+  .colorInput { width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
+}
