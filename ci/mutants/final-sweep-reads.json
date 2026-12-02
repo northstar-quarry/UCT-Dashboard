@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-02 final prod sweep, the door's reads: T045 (a word the library reads as an indicator is no ticker; every script lane is told UCT's checked formula, its published definition and UCT's trader-term definitions), T199 (a monthly or weekly release is one per calendar period, an unchanged one included, in the script lane and in the formula lane's repair), T218 (economic reads at two scales of one unit are never added, subtracted or compared; the unit is the economic registry's). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "FU-1",
+      "mutant": "a word the library reads as an indicator is another symbol again",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if other_sym and other_sym.upper() in library_words(understanding.get(\"terms\")):\n        other_sym = None\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_T045s_vpci",
+      "expectRed": "test_THE_FINDING_T045s_vpci"
+    },
+    {
+      "id": "FU-2",
+      "mutant": "the script lane is not told the checked formulas",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    definitions = dconv.script_definitions(message, chart)\n",
+      "to": "    definitions = []\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_the_script_lane_is_told_dormeiers",
+      "expectRed": "test_THE_FINDING_the_script_lane_is_told_dormeiers"
+    },
+    {
+      "id": "FU-3",
+      "mutant": "the published definition is left out of what the script lane is told",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if published.get(\"says\"):\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_the_script_lane_is_told_dormeiers",
+      "expectRed": "test_THE_FINDING_the_script_lane_is_told_dormeiers"
+    },
+    {
+      "id": "FU-4",
+      "mutant": "a trader term's definition is not told to the script lane",
+      "file": "api/services/definition_conversation.py",
+      "from": "        for hit in trader_terms.found(message):\n            definition",
+      "to": "        for hit in []:\n            definition",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_the_script_lane_is_told_a_trader_terms",
+      "expectRed": "test_THE_FINDING_the_script_lane_is_told_a_trader_terms"
+    },
+    {
+      "id": "FU-5",
+      "mutant": "the script lane is not told a monthly release is one per month",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    releases = dconv.script_release_rule([r[\"ticker\"] for r in reads])\n",
+      "to": "    releases = None\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_T199_the_script_lane",
+      "expectRed": "test_THE_FINDING_T199_the_script_lane"
+    },
+    {
+      "id": "FU-6",
+      "mutant": "a release series is counted only where it changed in the formula repair",
+      "file": "api/services/definition_conversation.py",
+      "from": "            period = RELEASE_PERIOD_STARTS.get(code)\n",
+      "to": "            period = None\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_the_formula_repair_reads_one_release_per_month",
+      "expectRed": "test_THE_FINDING_the_formula_repair_reads_one_release_per_month"
+    },
+    {
+      "id": "FU-7",
+      "mutant": "a weekly or monthly read is told no release rule",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if code in _SCRIPT_PERIOD_STARTS:\n            by.setdefault",
+      "to": "        if False:\n            by.setdefault",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_T199_the_script_lane",
+      "expectRed": "test_THE_FINDING_T199_the_script_lane"
+    },
+    {
+      "id": "FU-8",
+      "mutant": "economic reads in different units pass",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if a and b and a[0] == b[0] and not math.isclose(a[1], b[1], rel_tol=1e-9):",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_T218s_net_liquidity",
+      "expectRed": "test_THE_FINDING_T218s_net_liquidity"
+    },
+    {
+      "id": "FU-9",
+      "mutant": "a scaled read is not rescaled by its number",
+      "file": "api/services/definition_conversation.py",
+      "from": "            return inner[0], inner[1] / num[1] if name == \"*\" else inner[1] * num[1], inner[2]",
+      "to": "            return inner",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_CONTROL_the_same_line_in_one_unit_passes",
+      "expectRed": "test_CONTROL_the_same_line_in_one_unit_passes"
+    },
+    {
+      "id": "FU-10",
+      "mutant": "reads in different base units are held to one scale",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if a and b and a[0] == b[0] and",
+      "to": "        if a and b and",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_CONTROL_reads_in_different_base_units",
+      "expectRed": "test_CONTROL_reads_in_different_base_units"
+    },
+    {
+      "id": "FU-11",
+      "mutant": "the unit rule is never called with the shapes",
+      "file": "api/services/definition_conversation.py",
+      "from": "    check_unit_scales(envelope)\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_AT_THE_SHAPES_the_unit_rule",
+      "expectRed": "test_AT_THE_SHAPES_the_unit_rule"
+    },
+    {
+      "id": "FU-12",
+      "mutant": "the unit is a table of its own, not the registry's",
+      "file": "api/services/definition_conversation.py",
+      "from": "    raw, scale = units.get(\"raw\"), units.get(\"scale\")",
+      "to": "    raw, scale = units.get(\"raw\"), 1",
+      "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_THE_UNITS_are_the_registrys",
+      "expectRed": "test_THE_UNITS_are_the_registrys"
+    }
+  ]
+}
