@@ -221,6 +221,22 @@ const CTRL_KEY_TO_COMMAND = Object.freeze(Object.assign(Object.create(null), {
  * Match a KeyboardEvent to a command id. Returns null on no match.
  * Ignores events with ctrl/meta held (so browser shortcuts like Ctrl+F work).
  */
+/**
+ * ⚡ (2026-12-02, cloud rig run 46835619898, source-mapped) A KEY THE CHART'S DOCUMENT LISTENER NEVER BINDS: a bare
+ * ArrowUp / ArrowDown, the key of a list walk. `matchShortcut` answers null for it and touches no latch (no Shift), and
+ * nothing else in StockChart's handler reads it, so the handler may leave BEFORE it asks whether a modal is open:
+ * that question is a `querySelector` over the whole page, and it was ~4 ms of a ~30 ms arrow-press key task at 4x
+ * (once per chart that is not hidden). Any modifier makes it a different key: this answers false.
+ * ⛔ A key added to `matchShortcut` or to StockChart's handler must leave this list (keyboardShortcuts.test.js
+ * sweeps every key this answers true for through `matchShortcut`).
+ */
+export function chartNeverBindsKey(event) {
+  if (!event || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false
+  return event.key === 'ArrowUp' || event.key === 'ArrowDown'
+}
+/** Every bare key `chartNeverBindsKey` answers true for (the rail's sweep). */
+export const CHART_NEVER_BOUND_KEYS = Object.freeze(['ArrowUp', 'ArrowDown'])
+
 export function matchShortcut(event) {
   if (!event) return null;
   _observeShift(event);

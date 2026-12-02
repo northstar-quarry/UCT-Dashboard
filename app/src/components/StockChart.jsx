@@ -1953,7 +1953,7 @@ import { normalizeToPctChange } from './chart/comparisonUtils'
 import CompanyLogo from './CompanyLogo'
 import { composeScreenshot, downloadBlob, copyBlobToClipboard, chartStateToUrl, urlToChartState } from './chart/chartScreenshot'
 import ScreenshotPopover from './chart/ScreenshotPopover'
-import { INDICATOR_CHORDS, matchShortcut, resolveTfCycle } from './chart/keyboardShortcuts'
+import { INDICATOR_CHORDS, matchShortcut, resolveTfCycle, chartNeverBindsKey } from './chart/keyboardShortcuts'
 import { RANGE_OPTS } from './chart/rangeOptions'
 import useWatermarkAnchorMigration from './chart/useWatermarkAnchorMigration'
 import { anyAverageOn, withAveragesShown } from './chart/averageVisibility'
@@ -10617,6 +10617,9 @@ function StockChartBody({
       // member's formula keystrokes drove chart shortcuts and opened the ticker
       // search — a screenshot caught `SMA(CLOSE,` in the symbol box with the
       // builder still rendered over it.
+      // ⚡ a key this handler never binds (a list walk's bare ArrowUp / ArrowDown) leaves before the modal question:
+      // that is a query over the whole page, per chart, per press (keyboardShortcuts.chartNeverBindsKey)
+      if (chartNeverBindsKey(e)) return
       if (isModalOpen(e.target)) return
       // Ignore when typing in inputs/textareas/contentEditable
       const target = e.target
