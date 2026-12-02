@@ -78,6 +78,17 @@ NAMED_BUT_HELD = [
     "No short interest is available for Tesla — so I built the volume line instead.",
     "UCT has no 13F institutional ownership data for Microsoft.",
     "UCT doesn't hold institutional ownership data on Berkshire Hathaway shares.",
+    # (re-review of #3715) a fund-like NAME is an exemption for a 13F / institutional-holdings claim only, and only a
+    # whole-word Fund / Contrafund or a firm noun not followed by a company's own word (Corp, stock)
+    "UCT has no short interest for Apollo Global Management.",
+    "UCT has no options data / implied volatility for Brookfield Asset Management.",
+    "UCT has no implied volatility for Brookfield Asset Management.",
+    "UCT has no short interest data for KKR Investments.",
+    "UCT has no open interest for Blackstone Capital stock.",
+    "UCT has no institutional ownership for Ares Management Corp.",
+    "UCT has no short interest for the Fundamental Global stock.",
+    "UCT has no 13F holdings for Fundamental Global.",
+    "UCT has no short interest for the Invesco QQQ Trust fund.",
 ]
 
 
@@ -90,6 +101,8 @@ def test_a_company_an_exchange_or_the_us_after_the_data_word_is_still_a_false_cl
     "UCT has no 13F holdings for Fidelity Contrafund.",
     "UCT doesn't hold 13F positions for the Vanguard Total Stock Market Index Fund.",
     "UCT has no 13F data for Renaissance Technologies LLC.",
+    "UCT has no 13F institutional ownership data for Renaissance Technologies LLC.",
+    "UCT has no 13F holdings for Apollo Global Management.",
     "UCT has no economic data from Japan.",
     "UCT does not hold Treasury yields from Europe.",
 ])
@@ -127,34 +140,26 @@ def test_adjusted_describing_the_data_is_no_settings_claim_and_the_opening_survi
 SMA20 = {"type": "call", "name": "sma", "args": [CLOSE, {"type": "num", "value": 20}]}
 
 
-@pytest.mark.parametrize("reply, mended_to", [
-    # (review of #3715) only the claiming CLAUSE of the opening sentence goes; its head and the rest stay
-    ("A 20-day average with a 3-bar delay, both adjustable in the settings. It is drawn on price.",
-     "A 20-day average with a 3-bar delay. It is drawn on price."),
-    ("Built a 20-bar SMA whose 50-bar smoothing is adjustable in the settings. It is drawn on price.",
-     "Built a 20-bar SMA. It is drawn on price."),
-    ("I built the 20-day average, and its 3-bar delay can be changed in the settings, on price.",
-     "I built the 20-day average, on price."),
-])
-def test_the_opening_sentence_loses_only_its_claiming_clause(reply, mended_to):
-    e = env(reply, SMA20)
-    mended, n = dc.mend_adjustable_claims(e, {"empty": True})
-    assert n == 1 and mended["reply"] == mended_to
-    dc.check_adjustable_claims(mended, {"empty": True})       # nothing left to repair
+#: (re-review of #3715) the opening sentences a clause cut garbled ("Built ADX with.", "Built a MACD (12, 26, 9) with.",
+#: "...whose bars are, and which marks...", "Built a 20/50 cross and the 20 fixed.", "...retracement and which is drawn in
+#: gold."). The opening sentence is never rewritten: the mend leaves the reply whole and the check repairs it.
+GARBLED_BY_A_CLAUSE_CUT = [
+    "Built ADX with its 25 level adjustable in the settings.",
+    "Built a MACD (12, 26, 9) with each length adjustable in the settings.",
+    "Built a 3-bar pattern whose bars are each adjustable, and which marks the breakout.",
+    "Built a 20/50 cross with the 50 adjustable and the 20 fixed.",
+    "Built a line at the 0.618 retracement, which you can change in the settings and which is drawn in gold.",
+    "A 20-day average with a 3-bar delay, both adjustable in the settings.",
+]
 
 
-def test_a_claim_in_the_opening_head_is_left_whole_for_the_check_to_repair():
-    e = env("The 3-bar delay is adjustable in the settings, and the average is drawn on price.", SMA20)
+@pytest.mark.parametrize("opening", GARBLED_BY_A_CLAUSE_CUT)
+def test_an_opening_sentence_that_claims_is_never_rewritten_the_check_repairs_it(opening):
+    e = env(opening + " It is drawn on price.", SMA20)
     mended, n = dc.mend_adjustable_claims(e, {"empty": True})
-    assert n == 0 and mended is e
+    assert n == 0 and mended is e and mended["reply"].startswith(opening)
     with pytest.raises(dc._Refused):
         dc.check_adjustable_claims(e, {"empty": True})
-
-
-def test_a_head_that_still_claims_after_the_cut_is_left_whole():
-    e = env("The 3-bar delay is adjustable in the settings, and its 3 can be changed any time. Drawn on price.", SMA20)
-    mended, n = dc.mend_adjustable_claims(e, {"empty": True})
-    assert n == 0 and mended is e
 
 
 @pytest.mark.parametrize("reply", [
@@ -369,6 +374,7 @@ def test_the_kept_boxes_never_reach_the_box_ceiling():
 # ── T165: the ADR after earnings is averaged over ONLY the sessions since the report ───────────────────────────────────
 # (`api/services/formula_data_recipes.py::post_earnings_adr`, handed to the turn as `uct_language_notes.data_recipes`)
 
+import datetime as _dt  # noqa: E402
 import json as _json  # noqa: E402
 import math as _math  # noqa: E402
 import pathlib as _pathlib  # noqa: E402
@@ -434,45 +440,77 @@ def test_the_fixture_is_the_recipe_with_its_reads_stood_in():
 
 #: EV-FLS-D0's codes: 1 before the open, 2 after the close, 3 during the session, None where the calendar gives none
 BMO, AMC, DURING, NO_SESSION = 1, 2, 3, None
+_EPOCH = _dt.date(1970, 1, 1)
+#: weekdays with no session in the synthetic calendar (a holiday report date is tested on one of them)
+_HOLIDAYS = {_dt.date(2024, 7, 4), _dt.date(2024, 9, 2), _dt.date(2024, 11, 28)}
 
 
-def _pea_bars(sessions, seed=5, n=420):
-    """Daily bars standing in the two reads: `v` the calendar days since the report (a report every 63 sessions, known
-    on the session after it, where it falls to 1), `o` the report's session (known on that same bar, carried)."""
-    rnd, bars, c, frd, fls, k = _random.Random(seed), [], 100.0, 40.0, None, 0
-    for i in range(n):
+def _sessions(start=_dt.date(2023, 7, 3), n=440):
+    out, d = [], start
+    while len(out) < n:
+        if d.weekday() < 5 and d not in _HOLIDAYS:
+            out.append(d)
+        d += _dt.timedelta(days=1)
+    return out
+
+
+def _pea_bars(reports, seed=5, timed=True):
+    """Daily bars standing in the two reads. `reports` is ``[(report date, calendar date or None, session)]``: EV-FRD-D0
+    (`v`) is the calendar days from the latest report date, known from the first session AFTER it; EV-FLS-D0 (`o`) is
+    the calendar's session, placed the same way from the CALENDAR's date (which may differ, or be missing: then the
+    previous session is carried), a None session blank until the next step. `t` is unix seconds (or, untimed, the
+    store's YYYYMMDD int, where `time` is blank)."""
+    days = _sessions()
+    rnd, bars, c = _random.Random(seed), [], 100.0
+    frd_pts = sorted([(_dt.date(2023, 6, 1), None)] + [(r, None) for r, _c, _s in reports])
+    fls_pts = sorted([(_dt.date(2023, 6, 1), NO_SESSION)] + [(cal, s) for _r, cal, s in reports if cal is not None],
+                     key=lambda p: p[0])
+    for d in days:
         o = c * (1 + rnd.uniform(-.01, .01))
         c = o * (1 + rnd.uniform(-.03, .03))
         h, l = max(o, c) * (1 + rnd.uniform(0, .02)), min(o, c) * (1 - rnd.uniform(0, .02))
-        if i % 63 == 10:
-            frd, fls, k = 1.0, sessions[k % len(sessions)], k + 1
-        else:
-            frd += 1 if i % 5 else 3
-        bars.append({"t": f"d{i}", "o": fls, "h": h, "l": l, "c": c, "v": frd})
+        rep = max(r for r, _ in frd_pts if r < d)
+        fls = max(fls_pts, key=lambda p: p[0] if p[0] < d else _dt.date.min)[1]
+        t = (int(_dt.datetime(d.year, d.month, d.day, 14, 30, tzinfo=_dt.timezone.utc).timestamp()) if timed
+             else int(d.strftime("%Y%m%d")))
+        bars.append({"t": t, "day": d, "o": fls, "h": h, "l": l, "c": c, "v": float((d - rep).days)})
     return bars
 
 
-def _pea_reference(bars):
-    """On each bar from the report-known bar K: mean(high / low - 1) over the sessions from the first reaction day
-    (the report date, K - 1, for a report before the open or during the session; else K) through this one, while there
-    are at most 10, over the classic ADR % 20 of the 20 sessions ending before the first reaction day (K - 1 for a
-    report after the close, else K - 2); blank elsewhere. Reads no bar after the one it is on."""
-    r = [b["h"] / b["l"] - 1 for b in bars]
-    out, known = [], None
+def _pea_reference(bars, reports):
+    """On each bar from the report-known bar K (the first session after the report date R): mean(high / low - 1) over the
+    sessions from the first reaction day through this one while there are at most 10, over the classic ADR % 20 of the
+    20 sessions ending before the first reaction day; blank elsewhere. The first reaction day is R's own session (K - 1)
+    only when K - 1 IS R and the calendar's session for THIS report (its date R) is before the open or during it; the ADR
+    ends on K - 1 when K - 1 is before R or the calendar says after the close for R; else on K - 2. A chart whose bars
+    carry no time knows neither. Reads no bar after the one it is on."""
+    timed = bars[0]["t"] > 10 ** 9
+    sess = {r: s for r, cal, s in reports if cal == r and s is not None}
+    prev_sess = {}
+    known_cal = sorted(((cal, s) for _r, cal, s in reports if cal is not None), key=lambda p: p[0])
+    for r, cal, s in reports:
+        before = [p for p in known_cal if p[0] < r]
+        prev_sess[r] = before[-1][1] if before else NO_SESSION
+    rr = [b["h"] / b["l"] - 1 for b in bars]
+    out, known, rep = [], None, None
     for i, b in enumerate(bars):
         if i > 0 and b["v"] < bars[i - 1]["v"]:
-            known = i
+            known, rep = i, b["day"] - _dt.timedelta(days=int(b["v"]))
         if known is None or known < 22:
             out.append(float("nan"))
             continue
-        session = bars[known]["o"]
+        prior = bars[known - 1]["day"]
+        session = sess.get(rep) if timed and prior == rep and sess.get(rep) != prev_sess.get(rep) else None
         first = known - 1 if session in (BMO, DURING) else known
+        if timed and (prior < rep or session == AMC):
+            end = known - 1
+        else:
+            end = known - 2
         if i - first + 1 > 10:
             out.append(float("nan"))
             continue
-        end = known - 1 if session == AMC else known - 2
         normal = 100 * (sum(bars[j]["h"] / bars[j]["l"] for j in range(end - 19, end + 1)) / 20 - 1)
-        out.append(100 * sum(r[first:i + 1]) / (i - first + 1) / normal)
+        out.append(100 * sum(rr[first:i + 1]) / (i - first + 1) / normal)
     return out
 
 
@@ -482,35 +520,65 @@ def _blank(v):
 
 def _pea_engine(bars):
     from api.services import ast_interpret, call_expansions
-    return ast_interpret.interpret(call_expansions.expand_calls(PEA_FIXTURE["tree"]), bars)
+    rows = [{k: b[k] for k in ("t", "o", "h", "l", "c", "v")} for b in bars]
+    return ast_interpret.interpret(call_expansions.expand_calls(PEA_FIXTURE["tree"]), rows)
 
 
-@pytest.mark.parametrize("sessions, valued", [
-    ([BMO], 18), ([AMC], 20), ([DURING], 18), ([NO_SESSION], 20), ([BMO, AMC, DURING, NO_SESSION], 19),
-])
-def test_the_post_earnings_adr_equals_its_independent_calculation(sessions, valued):
-    bars = _pea_bars(sessions)
-    got, want = _pea_engine(bars), _pea_reference(bars)
+_D = _dt.date
+#: each case: two reports in the compared bars (from bar 300), (report date, the calendar's date for it, its session)
+PEA_CASES = {
+    "before the open, a weekday": [(_D(2024, 11, 6), _D(2024, 11, 6), BMO), (_D(2025, 2, 4), _D(2025, 2, 4), DURING)],
+    "after the close, a weekday": [(_D(2024, 11, 6), _D(2024, 11, 6), AMC), (_D(2025, 2, 4), _D(2025, 2, 4), BMO)],
+    # (re-review of #3715) a Saturday report (Berkshire's) or a holiday one: the previous bar is BEFORE the report, so it
+    # is neither a reaction day nor out of the ADR before it, whatever the session says
+    "before the open, a Saturday": [(_D(2024, 11, 2), _D(2024, 11, 2), BMO), (_D(2025, 2, 4), _D(2025, 2, 4), AMC)],
+    "before the open, a holiday": [(_D(2024, 11, 28), _D(2024, 11, 28), BMO), (_D(2025, 2, 4), _D(2025, 2, 4), BMO)],
+    # the calendar's session did not step on the report-known bar: read as no session given
+    "the calendar repeats the session": [(_D(2024, 8, 6), _D(2024, 8, 6), BMO), (_D(2024, 11, 6), _D(2024, 11, 6), BMO),
+                                         (_D(2025, 2, 4), _D(2025, 2, 4), BMO)],
+    "the calendar dates it a day later": [(_D(2024, 11, 6), _D(2024, 11, 7), BMO), (_D(2025, 2, 4), _D(2025, 2, 4), BMO)],
+    "the calendar lacks the report": [(_D(2024, 11, 6), None, BMO), (_D(2025, 2, 4), _D(2025, 2, 4), BMO)],
+    "the calendar gives no session": [(_D(2024, 11, 6), _D(2024, 11, 6), NO_SESSION), (_D(2025, 2, 4), _D(2025, 2, 4), BMO)],
+}
+
+
+@pytest.mark.parametrize("timed", [True, False])
+@pytest.mark.parametrize("case", sorted(PEA_CASES))
+def test_the_post_earnings_adr_equals_its_independent_calculation(case, timed):
+    reports = PEA_CASES[case]
+    bars = _pea_bars(reports, timed=timed)
+    got, want = _pea_engine(bars), _pea_reference(bars, reports)
     n = 0
     for i in range(300, len(bars)):
-        assert _blank(got[i]) == _blank(want[i]), (i, got[i], want[i])
+        assert _blank(got[i]) == _blank(want[i]), (case, i, bars[i]["day"], got[i], want[i])
         if not _blank(want[i]):
             n += 1
-            assert _math.isclose(got[i], want[i], rel_tol=1e-9), (i, got[i], want[i])
-    assert n == valued        # two reports in the compared bars: 10 sessions each, 9 shown where the report day counts
+            assert _math.isclose(got[i], want[i], rel_tol=1e-9), (case, i, bars[i]["day"], got[i], want[i])
+    assert n >= 18                     # two reports in the compared bars, 9 or 10 sessions shown each
 
 
-@pytest.mark.parametrize("session", [BMO, AMC])
-def test_the_report_session_decides_the_window_and_nothing_is_read_ahead(session):
-    bars = _pea_bars([session])
+def _first_known(bars, from_day):
+    return next(i for i in range(1, len(bars)) if bars[i]["day"] > from_day and bars[i]["v"] < bars[i - 1]["v"])
+
+
+@pytest.mark.parametrize("case, reaction_day_is_report_day, adr_ends_on_prior_bar", [
+    ("before the open, a weekday", True, False),
+    ("after the close, a weekday", False, True),
+    ("before the open, a Saturday", False, True),      # Friday came before the report: pre-report, in the ADR
+    ("before the open, a holiday", False, True),
+    ("the calendar repeats the session", False, False),
+    ("the calendar dates it a day later", False, False),
+    ("the calendar lacks the report", False, False),
+])
+def test_the_report_session_decides_the_window_and_nothing_is_read_ahead(case, reaction_day_is_report_day,
+                                                                         adr_ends_on_prior_bar):
+    bars = _pea_bars(PEA_CASES[case])
     got = _pea_engine(bars)
-    known = next(i for i in range(300, len(bars)) if bars[i]["v"] < bars[i - 1]["v"])
-    assert _blank(got[known - 1])                       # the report date itself: not known yet, so nothing is drawn
+    known = _first_known(bars, _D(2024, 10, 1))
+    assert _blank(got[known - 1])                       # the bar before the report is known: nothing is drawn
     r = [b["h"] / b["l"] - 1 for b in bars]
-    if session == BMO:      # the report date reacted: it is session 1, and the ADR before it ends the session before
-        first, end = known - 1, known - 2
-    else:                   # after the close: the session after reacts, and the ADR before it ends on the report date
-        first, end = known, known - 1
+    first = known - 1 if reaction_day_is_report_day else known
+    end = known - 1 if adr_ends_on_prior_bar else known - 2
     normal = 100 * (sum(bars[j]["h"] / bars[j]["l"] for j in range(end - 19, end + 1)) / 20 - 1)
     assert _math.isclose(got[known + 2], 100 * sum(r[first:known + 3]) / (known + 3 - first) / normal, rel_tol=1e-9)
     # NO LOOK-AHEAD: every value is the same on the bars up to it alone

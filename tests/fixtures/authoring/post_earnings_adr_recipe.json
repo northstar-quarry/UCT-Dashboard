@@ -10,7 +10,7 @@
    "as": "open"
   }
  ],
- "standin_formula": "((barssince((volume < volume[1]), 500) + 1 + valuewhen((volume < volume[1]), (open == 1 || open == 3) ? 1 : 0, 300)) <= 10) ? (100 * accum(high / low - 1, (volume < volume[1]) ? high / low - 1 + ((open == 1 || open == 3) ? high[1] / low[1] - 1 : 0) : self + high / low - 1, 300) / (barssince((volume < volume[1]), 500) + 1 + valuewhen((volume < volume[1]), (open == 1 || open == 3) ? 1 : 0, 300))) / valuewhen((volume < volume[1]), 100 * ((open == 2 ? sma(high / low, 20)[1] : sma(high / low, 20)[2]) - 1), 300) : 0 / 0",
+ "standin_formula": "((barssince((volume < volume[1]), 500) + 1 + valuewhen((volume < volume[1]), ((!na(open) && (na(open[1]) || open != open[1])) && (!na(time) && !na(time[1]) && round((time - time[1]) / 86400) == volume) && (open == 1 || open == 3)) ? 1 : 0, 300)) <= 10) ? (100 * accum(high / low - 1, (volume < volume[1]) ? high / low - 1 + (((!na(open) && (na(open[1]) || open != open[1])) && (!na(time) && !na(time[1]) && round((time - time[1]) / 86400) == volume) && (open == 1 || open == 3)) ? high[1] / low[1] - 1 : 0) : self + high / low - 1, 300) / (barssince((volume < volume[1]), 500) + 1 + valuewhen((volume < volume[1]), ((!na(open) && (na(open[1]) || open != open[1])) && (!na(time) && !na(time[1]) && round((time - time[1]) / 86400) == volume) && (open == 1 || open == 3)) ? 1 : 0, 300))) / valuewhen((volume < volume[1]), 100 * ((((!na(time) && !na(time[1]) && round((time - time[1]) / 86400) > volume) || ((!na(open) && (na(open[1]) || open != open[1])) && (!na(time) && !na(time[1]) && round((time - time[1]) / 86400) == volume) && open == 2)) ? sma(high / low, 20)[1] : sma(high / low, 20)[2]) - 1), 300) : 0 / 0",
  "tree": {
   "type": "op",
   "name": "?:",
@@ -93,33 +93,205 @@
           "args": [
            {
             "type": "op",
-            "name": "||",
+            "name": "&&",
             "args": [
              {
               "type": "op",
-              "name": "==",
+              "name": "&&",
               "args": [
                {
-                "type": "series",
-                "name": "open"
+                "type": "op",
+                "name": "&&",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "!",
+                  "args": [
+                   {
+                    "type": "call",
+                    "name": "na",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "open"
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "||",
+                  "args": [
+                   {
+                    "type": "call",
+                    "name": "na",
+                    "args": [
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "open"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "!=",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "open"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "open"
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
                },
                {
-                "type": "num",
-                "value": 1
+                "type": "op",
+                "name": "&&",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "&&",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "!",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "na",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "time"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "!",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "na",
+                      "args": [
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "time"
+                         }
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "==",
+                  "args": [
+                   {
+                    "type": "call",
+                    "name": "round",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "/",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "-",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "time"
+                         },
+                         {
+                          "type": "offset",
+                          "value": 1,
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "time"
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 86400
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "series",
+                    "name": "volume"
+                   }
+                  ]
+                 }
+                ]
                }
               ]
              },
              {
               "type": "op",
-              "name": "==",
+              "name": "||",
               "args": [
                {
-                "type": "series",
-                "name": "open"
+                "type": "op",
+                "name": "==",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "open"
+                 },
+                 {
+                  "type": "num",
+                  "value": 1
+                 }
+                ]
                },
                {
-                "type": "num",
-                "value": 3
+                "type": "op",
+                "name": "==",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "open"
+                 },
+                 {
+                  "type": "num",
+                  "value": 3
+                 }
+                ]
                }
               ]
              }
@@ -251,33 +423,205 @@
                 "args": [
                  {
                   "type": "op",
-                  "name": "||",
+                  "name": "&&",
                   "args": [
                    {
                     "type": "op",
-                    "name": "==",
+                    "name": "&&",
                     "args": [
                      {
-                      "type": "series",
-                      "name": "open"
+                      "type": "op",
+                      "name": "&&",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "!",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "na",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "open"
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "op",
+                        "name": "||",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "na",
+                          "args": [
+                           {
+                            "type": "offset",
+                            "value": 1,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "open"
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "op",
+                          "name": "!=",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "open"
+                           },
+                           {
+                            "type": "offset",
+                            "value": 1,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "open"
+                             }
+                            ]
+                           }
+                          ]
+                         }
+                        ]
+                       }
+                      ]
                      },
                      {
-                      "type": "num",
-                      "value": 1
+                      "type": "op",
+                      "name": "&&",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "&&",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "!",
+                          "args": [
+                           {
+                            "type": "call",
+                            "name": "na",
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "time"
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "op",
+                          "name": "!",
+                          "args": [
+                           {
+                            "type": "call",
+                            "name": "na",
+                            "args": [
+                             {
+                              "type": "offset",
+                              "value": 1,
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "time"
+                               }
+                              ]
+                             }
+                            ]
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "op",
+                        "name": "==",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "round",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "/",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "-",
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "time"
+                               },
+                               {
+                                "type": "offset",
+                                "value": 1,
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "time"
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 86400
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "series",
+                          "name": "volume"
+                         }
+                        ]
+                       }
+                      ]
                      }
                     ]
                    },
                    {
                     "type": "op",
-                    "name": "==",
+                    "name": "||",
                     "args": [
                      {
-                      "type": "series",
-                      "name": "open"
+                      "type": "op",
+                      "name": "==",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "open"
+                       },
+                       {
+                        "type": "num",
+                        "value": 1
+                       }
+                      ]
                      },
                      {
-                      "type": "num",
-                      "value": 3
+                      "type": "op",
+                      "name": "==",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "open"
+                       },
+                       {
+                        "type": "num",
+                        "value": 3
+                       }
+                      ]
                      }
                     ]
                    }
@@ -445,33 +789,205 @@
             "args": [
              {
               "type": "op",
-              "name": "||",
+              "name": "&&",
               "args": [
                {
                 "type": "op",
-                "name": "==",
+                "name": "&&",
                 "args": [
                  {
-                  "type": "series",
-                  "name": "open"
+                  "type": "op",
+                  "name": "&&",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "!",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "na",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "open"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "||",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "na",
+                      "args": [
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "open"
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "op",
+                      "name": "!=",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "open"
+                       },
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "open"
+                         }
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
                  },
                  {
-                  "type": "num",
-                  "value": 1
+                  "type": "op",
+                  "name": "&&",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "&&",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "!",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "na",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "time"
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "op",
+                      "name": "!",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "na",
+                        "args": [
+                         {
+                          "type": "offset",
+                          "value": 1,
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "time"
+                           }
+                          ]
+                         }
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "==",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "round",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "/",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "-",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "time"
+                           },
+                           {
+                            "type": "offset",
+                            "value": 1,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "time"
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 86400
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "series",
+                      "name": "volume"
+                     }
+                    ]
+                   }
+                  ]
                  }
                 ]
                },
                {
                 "type": "op",
-                "name": "==",
+                "name": "||",
                 "args": [
                  {
-                  "type": "series",
-                  "name": "open"
+                  "type": "op",
+                  "name": "==",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "open"
+                   },
+                   {
+                    "type": "num",
+                    "value": 1
+                   }
+                  ]
                  },
                  {
-                  "type": "num",
-                  "value": 3
+                  "type": "op",
+                  "name": "==",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "open"
+                   },
+                   {
+                    "type": "num",
+                    "value": 3
+                   }
+                  ]
                  }
                 ]
                }
@@ -539,15 +1055,289 @@
             "args": [
              {
               "type": "op",
-              "name": "==",
+              "name": "||",
               "args": [
                {
-                "type": "series",
-                "name": "open"
+                "type": "op",
+                "name": "&&",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "&&",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "!",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "na",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "time"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "!",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "na",
+                      "args": [
+                       {
+                        "type": "offset",
+                        "value": 1,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "time"
+                         }
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": ">",
+                  "args": [
+                   {
+                    "type": "call",
+                    "name": "round",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "/",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "-",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "time"
+                         },
+                         {
+                          "type": "offset",
+                          "value": 1,
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "time"
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 86400
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "series",
+                    "name": "volume"
+                   }
+                  ]
+                 }
+                ]
                },
                {
-                "type": "num",
-                "value": 2
+                "type": "op",
+                "name": "&&",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "&&",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "&&",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "!",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "na",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "open"
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "op",
+                      "name": "||",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "na",
+                        "args": [
+                         {
+                          "type": "offset",
+                          "value": 1,
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "open"
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "op",
+                        "name": "!=",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "open"
+                         },
+                         {
+                          "type": "offset",
+                          "value": 1,
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "open"
+                           }
+                          ]
+                         }
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "&&",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "&&",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "!",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "na",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "time"
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "op",
+                        "name": "!",
+                        "args": [
+                         {
+                          "type": "call",
+                          "name": "na",
+                          "args": [
+                           {
+                            "type": "offset",
+                            "value": 1,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "time"
+                             }
+                            ]
+                           }
+                          ]
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "op",
+                      "name": "==",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "round",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "/",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "-",
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "time"
+                             },
+                             {
+                              "type": "offset",
+                              "value": 1,
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "time"
+                               }
+                              ]
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 86400
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "series",
+                        "name": "volume"
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "==",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "open"
+                   },
+                   {
+                    "type": "num",
+                    "value": 2
+                   }
+                  ]
+                 }
+                ]
                }
               ]
              },

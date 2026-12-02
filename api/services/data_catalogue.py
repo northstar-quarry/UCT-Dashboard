@@ -149,15 +149,22 @@ _TRUE_AFTER = re.compile(
     r"(?:single\s+|individual\s+|specific\s+|one\s+|hedge[\s-]+)?" + _PART + r"\b|"
     r"yet\b|fund['’]s\b|in\s+real[\s-]?time\b|(?:from|for|in)\s+(?:outside|beyond)\s+(?:the\s+)?u\.?s\b)", re.I)
 #: ⭐⭐ (2026-12-02 final sweep T277 / T287) ... or, right after it, a place OUTSIDE THE US ("economic data from Hong
-#: Kong") or a named FUND ("13F holdings for Fidelity Contrafund"): one fund's book, one foreign market. ⛔ NEVER ANY
-#: OTHER NAME (review of #3715): a company, an exchange or the US after it is the stock's own data, which UCT holds, so
-#: "no short interest data for Tesla", "no implied volatility from Cboe", "no economic data for the United States" stay
-#: false claims. The fund is told by a word of its name holding "fund" (Fund, Contrafund) or a firm noun.
+#: Kong"), or, for a 13F / institutional-holdings claim ONLY, a named FUND or filer ("13F holdings for Fidelity
+#: Contrafund"): one fund's book, one foreign market. ⛔ NEVER ANY OTHER NAME (reviews of #3715): a company, an exchange
+#: or the US after it is the stock's own data, which UCT holds, so "no short interest data for Tesla", "no implied
+#: volatility from Cboe", "no economic data for the United States", "no short interest for Apollo Global Management",
+#: "no institutional ownership for Ares Management Corp" stay false claims.
 _AFTER_LEAD = r"^(?:\s+(?!(?:or|and)\b)[\w/()'’-]+){0,2}?\s+(?:for|from|of|in|on)\s+(?:the\s+)?"
 _FOREIGN_AFTER = re.compile(_AFTER_LEAD + r"(?:" + _FOREIGN + r")", re.I)
+#: The claims a named fund or filer makes true: one holder's 13F book is not the stock's aggregate, which UCT holds.
+_HOLDINGS_CLAIMS = frozenset({"EV-FHS-D0", "SCR:FUND_NET_ADDS"})
+#: The fund or filer: a capitalised name (up to four words between the claim and its "for": "13F institutional ownership
+#: data for ...") ending in a WHOLE word Fund / Contrafund or a firm noun, and NOT then a company's own word (Corp, Inc,
+#: stock, shares: "Ares Management Corp" is a stock, whose holders UCT holds).
 _FUND_AFTER = re.compile(
-    _AFTER_LEAD + r"(?:[A-Z][\w&.'’-]*\s+){0,5}"
-    r"(?:(?=[A-Z])[\w&'’-]*(?i:fund)\w*|(?:Capital|Management|Partners|Advisors|Advisers|Investments|LLC|LP)\b)")
+    r"^(?:\s+(?!(?:or|and)\b)[\w/()'’-]+){0,4}?\s+(?:for|of|from|by|in)\s+(?:the\s+)?(?:[A-Z][\w&.'’-]*\s+){0,5}"
+    r"(?:(?=[A-Z])\w*(?i:fund)|Capital|Management|Partners|Advisors|Advisers|Investments|LLC|LP)\b"
+    r"(?!\s+(?i:corp(?:oration)?|inc|co|ltd|plc|group|holdings|stock|shares?|options|common)\b)")
 #: ... about UCT, the engine, a script or the data itself (so "bars where no figure exists yet are blank" is not one).
 _ABOUT_UCT = re.compile(r"\b(?:uct|engine|here|lane|script|available|serves?|served|holds?|held|have|has|reads?|"
                         r"access|feed|feeds|publish(?:es)?|provides?|data|source)\b", re.I)
@@ -176,16 +183,17 @@ def _clause_start(s: str, at: int) -> int:
     return max([0] + [e.end() for e in _CLAUSE_END.finditer(s, 0, at)])
 
 
-def _claims_absence(s: str, m: "re.Match[str]") -> bool:
+def _claims_absence(s: str, m: "re.Match[str]", holdings: bool = False) -> bool:
     """Does sentence `s` say the thing matched at `m` is not there (the absence bound to THAT noun, in its own clause),
-    and not a true absence (one fund's, a named holder's, by strike, the future ...)?"""
+    and not a true absence (one fund's, a named holder's, by strike, the future ...)? `holdings`: the claim is a 13F /
+    institutional-holdings one, the only kind a named fund after it makes true."""
     start = max(m.start() - _BEFORE_CHARS, _clause_start(s, m.start()))
     before = s[start:m.start()]
     negs = list(_ABSENT_BEFORE.finditer(before))
     phrase = before[negs[-1].end():] if negs else before[-30:]           # the name's own noun phrase, before it
     if (_TRUE_BEFORE.search(phrase + m.group(0)) or _NAMED_HOLDER.search(phrase)
             or _TRUE_AFTER.search(s[m.end():]) or _FOREIGN_AFTER.search(s[m.end():])
-            or _FUND_AFTER.search(s[m.end():])):
+            or (holdings and _FUND_AFTER.search(s[m.end():]))):
         return False
     if negs and not _BEFORE_GAP_TURN.search(phrase):
         return True
@@ -262,7 +270,8 @@ def sentences(text: Any) -> List[str]:
 
 
 def _first_claim(s: str, claims: List[Tuple[str, "re.Pattern[str]", Optional[str]]]) -> Optional[Tuple[str, str, "re.Match[str]"]]:
-    hit = next(((what, ticker, m) for what, rx, ticker in claims for m in rx.finditer(s) if _claims_absence(s, m)),
+    hit = next(((what, ticker, m) for what, rx, ticker in claims for m in rx.finditer(s)
+                if _claims_absence(s, m, ticker in _HOLDINGS_CLAIMS)),
                None)
     # a claim with no proving read (a feed not being updated, `claim_reads`) is a TRUE absence: no claim at all
     return hit if hit is None or hit[1] is not None else None

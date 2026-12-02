@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Sweep fix lane 'patterns' (2026-12-02 final capability sweep): T277 / T287 / T298 (a reply's opening sentence survives the held-data corrector and the adjustable-claim mend), T104 / T106 / T107 (checked library entries; their text is held to the shipped parser's trees, which the values file holds to independent references), T110 (the Fair Value Gaps recipe), T165 (the post-earnings ADR recipe), and the review of #3715 (exemptions only for a fund or a place outside the US, the report's session, the opening sentence's claiming clause, the FVG box ceiling, the Darvas windows). Every rule, broken once, must turn its rail red.",
+ "about": "Sweep fix lane 'patterns' (2026-12-02 final capability sweep): T277 / T287 / T298 (a reply's opening sentence survives the held-data corrector and the adjustable-claim mend), T104 / T106 / T107 (checked library entries; their text is held to the shipped parser's trees, which the values file holds to independent references), T110 (the Fair Value Gaps recipe), T165 (the post-earnings ADR recipe), and the reviews of #3715 (a fund exempts only a 13F claim and a place outside the US any claim, the report's session used only when it stepped with the report and only on a report date that was a session, the opening sentence never rewritten, the FVG box ceiling, the Darvas windows). Every rule, broken once, must turn its rail red.",
  "mutants": [
   {
    "id": "SP-1",
@@ -22,21 +22,57 @@
   },
   {
    "id": "SP-2b",
-   "mutant": "a named fund after the data word no longer marks it a true absence (T287)",
+   "mutant": "a named fund after a 13F claim no longer marks it a true absence (T287)",
    "file": "api/services/data_catalogue.py",
-   "from": "            or _FUND_AFTER.search(s[m.end():])):",
+   "from": "            or (holdings and _FUND_AFTER.search(s[m.end():]))):",
    "to": "            ):",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "named_fund_or_a_place"
   },
   {
    "id": "SP-2c",
-   "mutant": "ANY capitalised name after the data word exempts it again (review of #3715: Tesla, Cboe, Alphabet)",
+   "mutant": "ANY capitalised name after a 13F claim exempts it again (review of #3715: 13F data for Microsoft)",
    "file": "api/services/data_catalogue.py",
-   "from": "r\"(?:(?=[A-Z])[\\w&'’-]*(?i:fund)\\w*|",
-   "to": "r\"(?:[A-Z][a-z]|",
+   "from": "r\"(?:(?=[A-Z])\\w*(?i:fund)|Capital|",
+   "to": "r\"(?:[A-Z]\\w*|Capital|",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-2e",
+   "mutant": "a fund-like name exempts EVERY claim family again (re-review of #3715: short interest for Apollo Global Management)",
+   "file": "api/services/data_catalogue.py",
+   "from": "or (holdings and _FUND_AFTER.search(s[m.end():]))",
+   "to": "or (True and _FUND_AFTER.search(s[m.end():]))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-2f",
+   "mutant": "'fund' need not be a whole word again (re-review of #3715: Fundamental Global)",
+   "file": "api/services/data_catalogue.py",
+   "from": "r\"(?:(?=[A-Z])\\w*(?i:fund)|Capital|",
+   "to": "r\"(?:(?=[A-Z])\\w*(?i:fund)\\w*|Capital|",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-2g",
+   "mutant": "a firm noun followed by a company's own word (Corp, stock) exempts again (re-review of #3715: Ares Management Corp)",
+   "file": "api/services/data_catalogue.py",
+   "from": "r\"(?!\\s+(?i:corp(?:oration)?|inc|co|ltd|plc|group|holdings|stock|shares?|options|common)\\b)\")",
+   "to": "r\"\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-2h",
+   "mutant": "only two words may stand between a 13F claim and its 'for' (re-review of #3715: '13F institutional ownership data for Renaissance Technologies LLC')",
+   "file": "api/services/data_catalogue.py",
+   "from": "{0,4}?\\s+(?:for|of|from|by|in)\\s+",
+   "to": "{0,1}?\\s+(?:for|of|from|by|in)\\s+",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "named_fund_or_a_place"
   },
   {
    "id": "SP-2d",
@@ -76,30 +112,12 @@
   },
   {
    "id": "SP-5",
-   "mutant": "the adjustable-claim mend cuts the reply's opening sentence WHOLE (T298)",
+   "mutant": "the adjustable-claim mend cuts the reply's opening sentence (T298; re-review of #3715: never rewritten)",
    "file": "api/services/definition_conversation.py",
    "from": "if said and said[0] in cut:",
    "to": "if False:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py tests/test_door_adjustable_claim.py",
-   "expectRed": "loses_only_its_claiming_clause"
-  },
-  {
-   "id": "SP-5b",
-   "mutant": "the opening sentence's claiming clause is not cut, so the turn goes to a paid repair (review of #3715)",
-   "file": "api/services/definition_conversation.py",
-   "from": "trimmed = _opening_without_claim(said[0], next(n for s, n in claims if s == said[0]))",
-   "to": "trimmed = None",
-   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py tests/test_door_adjustable_claim.py",
-   "expectRed": "loses_only_its_claiming_clause"
-  },
-  {
-   "id": "SP-5c",
-   "mutant": "a cut opening whose head still claims the number is mended anyway",
-   "file": "api/services/definition_conversation.py",
-   "from": "if _ADJUSTABLE_WORDS.search(_ADJUSTED_DATA.sub(\" \", out)) and num.search(out):",
-   "to": "if False:",
-   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py tests/test_door_adjustable_claim.py",
-   "expectRed": "head_that_still_claims"
+   "expectRed": "never_rewritten"
   },
   {
    "id": "SP-6",
@@ -151,7 +169,7 @@
    "mutant": "the post-earnings ADR sum is not restarted at the report (T165)",
    "file": "api/services/formula_data_recipes.py",
    "from": "accum(high / low - 1, {_REPORT_KNOWN} ? high / low - 1 + (",
-   "to": "accum(high / low - 1, self + high / low - 1 + 0 * (",
+   "to": "accum(high / low - 1, 0 ? high / low - 1 + (",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "reads_stood_in"
   },
@@ -159,8 +177,8 @@
    "id": "SP-11b",
    "mutant": "a report before the open no longer counts the report date as reaction day 1 (review of #3715)",
    "file": "api/services/formula_data_recipes.py",
-   "from": "_REPORT_DAY_REACTS = f\"({_FLS} == 1 || {_FLS} == 3)\"",
-   "to": "_REPORT_DAY_REACTS = f\"({_FLS} == 3)\"",
+   "from": "f\"({_FLS} == 1 || {_FLS} == 3))\")",
+   "to": "f\"({_FLS} == 3))\")",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "reads_stood_in"
   },
@@ -168,8 +186,26 @@
    "id": "SP-11c",
    "mutant": "a report after the close freezes the ADR before it a session early (review of #3715)",
    "file": "api/services/formula_data_recipes.py",
-   "from": "({_FLS} == 2 ? sma(high / low, 20)[1] : sma(high / low, 20)[2])",
-   "to": "sma(high / low, 20)[2]",
+   "from": "f\"{_FLS} == 2))\")",
+   "to": "f\"{_FLS} == 9))\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "reads_stood_in"
+  },
+  {
+   "id": "SP-11e",
+   "mutant": "a report dated on no session (a Saturday, a holiday) counts the previous Friday as its reaction day (re-review of #3715)",
+   "file": "api/services/formula_data_recipes.py",
+   "from": "_PRIOR_BAR_IS_REPORT_DAY = f\"(!na(time) && !na(time[1]) && {_DAYS_FROM_PRIOR_BAR} == {_FRD})\"",
+   "to": "_PRIOR_BAR_IS_REPORT_DAY = f\"(!na(time) && !na(time[1]) && {_DAYS_FROM_PRIOR_BAR} >= {_FRD})\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "reads_stood_in"
+  },
+  {
+   "id": "SP-11f",
+   "mutant": "the calendar's session is used even when it did not step with the report (re-review of #3715)",
+   "file": "api/services/formula_data_recipes.py",
+   "from": "_FLS_THIS_REPORT = f\"(!na({_FLS}) && (na({_FLS}[1]) || {_FLS} != {_FLS}[1]))\"",
+   "to": "_FLS_THIS_REPORT = f\"(!na({_FLS}))\"",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "reads_stood_in"
   },
