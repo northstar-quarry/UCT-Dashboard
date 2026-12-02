@@ -163,16 +163,15 @@ describe('TL3 the pair form (neighborFrames accepts [top, second])', () => {
     await d.land('CRWD'); await d.land('CRM')
     expect(publish.mock.calls).toEqual([['AAPL', 'CRM']])
   })
-  test('a one-name publish never drops a second the pool already named beside the same top', () => {
+  test('a name that is already the typed next symbol is not published again (it would clear the pool's second)', () => {
     const publish = vi.fn()
-    const nf = { publish, topOf: () => 'CRM', secondOf: () => 'CRWD' }
-    expect(publishTypedLocal('AAPL', 'CRM', nf)).toBe(false)
+    expect(publishTypedLocal('AAPL', 'CRM', { publish, topOf: () => 'CRM' })).toBe(false)
     expect(publish).not.toHaveBeenCalled()
-    // CONTROLS: another top, no second standing, the pair form, a neighborFrames without the pair functions
-    expect(publishTypedLocal('AAPL', 'CRS', nf)).toBe(true)
-    expect(publishTypedLocal('AAPL', 'CRM', { publish, topOf: () => 'CRM', secondOf: () => null })).toBe(true)
-    expect(publishTypedLocal('AAPL', ['CRM', 'CRBG'], nf)).toBe(true)
+    // CONTROLS: another name standing, none standing, a reader that throws, no reader at all
+    expect(publishTypedLocal('AAPL', 'CRS', { publish, topOf: () => 'CRM' })).toBe(true)
+    expect(publishTypedLocal('AAPL', 'CRM', { publish, topOf: () => null })).toBe(true)
+    expect(publishTypedLocal('AAPL', 'CRM', { publish, topOf: () => { throw new Error('x') } })).toBe(true)
     expect(publishTypedLocal('AAPL', 'CRM', { publish })).toBe(true)
-    expect(publish.mock.calls).toEqual([['AAPL', 'CRS'], ['AAPL', 'CRM'], ['AAPL', ['CRM', 'CRBG']], ['AAPL', 'CRM']])
+    expect(publish.mock.calls).toEqual([['AAPL', 'CRS'], ['AAPL', 'CRM'], ['AAPL', 'CRM'], ['AAPL', 'CRM']])
   })
 })

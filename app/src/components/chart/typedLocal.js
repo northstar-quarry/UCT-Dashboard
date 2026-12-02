@@ -113,15 +113,16 @@ export function createTypedLocal({ deviceWarm, devicePaints, publish, pair = fal
 }
 
 /**
- * The device lane's publish: never one that would DROP a second name the candidate pool already put beside the same
- * top one (publishTypedNext with one name clears the second; the last call wins).
- * @param {{publish: Function, topOf?: Function, secondOf?: Function}} o neighborFrames' publishTypedNext / typedNextFor / typedSecondFor
+ * The device lane's publish: one name, and never a name that is ALREADY the chart's typed next symbol. Such a call
+ * would add nothing, and publishTypedNext with one name clears a second name the candidate pool put beside it (the
+ * typed top-2: the pool lane names the pair, this lane only ever brings the top one forward).
+ * @param {{publish: Function, topOf?: Function}} o neighborFrames' publishTypedNext / typedNextFor
  */
-export function publishTypedLocal(center, typed, { publish, topOf = null, secondOf = null } = {}) {
-  if (typeof typed === 'string' && typeof secondOf === 'function' && typeof topOf === 'function') {
-    let keep = false
-    try { keep = !!secondOf(center) && topOf(center) === typed } catch { keep = false }
-    if (keep) return false
+export function publishTypedLocal(center, typed, { publish, topOf = null } = {}) {
+  if (typeof topOf === 'function') {
+    let same = false
+    try { same = topOf(center) === typed } catch { same = false }
+    if (same) return false
   }
   publish(center, typed)
   return true
