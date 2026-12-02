@@ -3061,10 +3061,11 @@ def data_gap_filed(result: Dict[str, Any], filed: bool) -> None:
 
 #: ⭐⭐ E107 (U-DAILY) -- what a turn on a chart below a day is told about the data reads it may use there.
 DATA_READS_BELOW_A_DAY = (
-    "On this chart below a day, a UCT data read (financials, earnings, dividends, splits, NYSE and Nasdaq breadth) is "
-    "read ONLY inside the last finished day, tf(sym(<ticker>, close), 'D'): each bar shows the value of the last "
-    "finished day, never today's before it is final. A current level (GEX walls, dark-pool zones, max pain, the next "
-    "earnings report), UCT's own breadth series and your own series are not read on this chart")
+    "On this chart below a day, a UCT data read (financials, earnings, dividends, splits, NYSE and Nasdaq breadth, "
+    "VIX and the other market indicators, UCT's own breadth series, FRED, your own series) is read ONLY inside the "
+    "last finished day, tf(sym(<ticker>, close), 'D'): each bar shows the value of the PRIOR finished session, never "
+    "today's before it is final; say so in `reply` (\"the prior session's VIX close\"). A current level (GEX walls, "
+    "dark-pool zones, max pain, the next earnings report) is not read on this chart")
 
 
 def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
@@ -3084,7 +3085,7 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
             return {}
     every = [{"ticker": t, "means": r["words"], "family": r.get("family")}
              for t, r in sorted(formula_data_reads().items()) if code in r["charts"]
-             and (where is None or (r.get("venue") != "bars" and not r.get("current")))]
+             and (where is None or not r.get("current"))]
     if not every:
         return {"data_reads_inside": [], "data_reads_where": where} if where else {}
     asked = _data_tokens(message)
@@ -3155,14 +3156,16 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
         for node in _walk(tree):
             if node.get("type") != "sym":
                 continue
-            daily = False
+            # ⭐⭐ E1 (2026-12-02) -- EVERY data read, the `bars` venue (VIX and the Market Indicators, UCT breadth, FRED)
+            # and the member's own series included, is read inside a daily read below a day: fetched as the daily series
+            # it is, its feed's freshness marked (`dailyReadSupply.js::freshDailySeries`), and shown as the last FINISHED
+            # day (the prior session's value), never today's before it is final
+            daily = id(node) in in_daily
             if _own_ticker(node.get("value")):
-                # ⭐⭐ (2026-11-30) the member's own journal series are daily (`member_own_data.LIMITS`); never placed
-                # through a daily read below a day (its door answers a daily chart's own symbol only)
+                # ⭐⭐ (2026-11-30) the member's own journal series are daily (`member_own_data.LIMITS`)
                 entry = {"words": f"your own series {node['value']}", "charts": ["D"]}
             elif node.get("value") in data:
                 entry = data[node["value"]]
-                daily = id(node) in in_daily and entry.get("venue") != "bars"
             else:
                 # ⭐⭐ (lane D2, 2026-12-01) an economic series that is NOT a read (PIT class L or X, not shown to members,
                 # unknown) is refused BY NAME, never built and left to draw nothing
@@ -3176,9 +3179,8 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 continue
             said = chart.get("tf") if isinstance(chart, Mapping) and chart.get("tf") else None
             hint = (" Inside the last finished day it is read on daily bars." if daily else
-                    " On a chart below a day, read it inside the last finished day: tf(<the read>, 'D')."
-                    if below and not _own_ticker(node.get("value")) and "D" in entry["charts"]
-                    and entry.get("venue") != "bars" else "")
+                    " On a chart below a day, read it inside the last finished day: tf(<the read>, 'D'); each bar then "
+                    "shows the prior finished session's value." if below and "D" in entry["charts"] else "")
             raise _Refused(
                 "envelope:data-read-placement",
                 f"{where}: sym {node['value']} ({entry['words']}) is served on a "

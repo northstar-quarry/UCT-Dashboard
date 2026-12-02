@@ -160,7 +160,10 @@ export function gateTree(tree, scope, key, gateCtx = null) {
         throw err('tree:data-read', `${key}: ${data.words} is read as its value (close), nothing else.`, { output: key })
       }
       // ⭐⭐ E107 — U-DAILY: inside a daily read on a chart below a day, the read is on the daily bars it is computed on
-      const daily = !!inDaily && inDaily.has(n) && data.venue !== 'bars'
+      // ⭐⭐ E1 (2026-12-02) — and a `bars`-venue read too (VIX and the Market Indicators, UCT breadth, FRED): inside a
+      // daily read it is fetched as the daily series it is, its freshness marked (`dailyReadSupply.js`), and shown as the
+      // last FINISHED day, never today's before it is final
+      const daily = !!inDaily && inDaily.has(n)
       const tfCode = daily ? 'D' : dataReadTimeframe(gateCtx && gateCtx.tf)
       if (!tfCode || !data.charts.includes(tfCode)) {
         throw err('tree:data-read', `${key}: ${data.words} is served on a ${data.charts.map(chartWord).join(', ')} chart`
@@ -185,8 +188,11 @@ export function gateTree(tree, scope, key, gateCtx = null) {
       if (!child || child.type !== 'series' || child.name !== 'close' || n.args.length !== 1) {
         throw err('tree:data-read', `${key}: your own series ${n.value} is read as its value (close), nothing else.`, { output: key })
       }
-      if (dataReadTimeframe(gateCtx && gateCtx.tf) !== 'D') {
-        throw err('tree:data-read', `${key}: your own series ${n.value} is served on a daily chart, not this one.`, { output: key })
+      // ⭐⭐ E1 (2026-12-02) — inside a daily read on a chart below a day it is read on daily bars as the last finished day
+      const ownDaily = !!inDaily && inDaily.has(n)
+      if (!ownDaily && dataReadTimeframe(gateCtx && gateCtx.tf) !== 'D') {
+        throw err('tree:data-read', `${key}: your own series ${n.value} is served on a daily chart, not this one`
+          + `${belowADay ? ` (there, read it inside the last finished day: tf(sym('${n.value}', close), 'D'))` : ''}.`, { output: key })
       }
       continue
     }
