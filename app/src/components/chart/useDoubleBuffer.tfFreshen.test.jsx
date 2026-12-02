@@ -8,7 +8,7 @@
 //      older bars)
 //   F3 CONTROL: a layer that is current: beforeTf runs nothing, the press flips as before
 //   F4 the press it would not flip anyway (another timeframe than the one held): nothing runs
-//   F5 the stats: presses and pending-at-press per press kind
+//   F5 the stats: presses, pending-at-press and stale-with-pending per press kind; pending is not stale
 //   H1 markHot / hotTarget: the layers holding the first two targets are hot, the front never
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
@@ -140,6 +140,20 @@ describe('useDoubleBuffer: the timeframe press freshens a layer that is behind',
     expect(s.presses).toEqual({ tf: 1 })
     expect(s.pendingAtPress).toEqual({ tf: 1 })
     expect(s.why.stale).toBe(1)
+    expect(s.stalePending).toEqual({ tf: 1 })
+    expect(s.log[s.log.length - 1]).toMatchObject({ why: 'stale', press: 'tf', pend: true })
+  })
+
+  it("F5b pending is not stale: a flip decided with a re-render waiting counts pendingAtPress, not stalePending", async () => {
+    const h = await ready()
+    FR.pending = true
+    FR.onFlush = null
+    press(h, { tf: 'W' })
+    const s = db.doubleBufferStats()
+    expect(s.why.flip, 'NON-VACUITY: the press flipped').toBe(1)
+    expect(s.pendingAtPress).toEqual({ tf: 1 })
+    expect(s.stalePending).toEqual({})
+    expect(s.log[s.log.length - 1]).toMatchObject({ why: 'flip', pend: true })
   })
 })
 
