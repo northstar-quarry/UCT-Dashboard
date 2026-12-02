@@ -29,6 +29,7 @@ vi.mock('./marketSession', async (importOriginal) => ({ ...(await importOriginal
 
 let fake
 let IDB
+let MIG
 let V
 const T0 = Date.UTC(2026, 11, 2, 12, 0)
 let nowMs
@@ -36,6 +37,7 @@ beforeEach(async () => {
   vi.resetModules()
   fake = installFakeIndexedDB()
   IDB = await import('./barsIDB')
+  MIG = await import('./barsIDBMigrate')
   V = IDB._CACHE_LOGIC_VERSION
   await IDB.idbGet('OPEN', 'D')          // the store exists before a test seeds a record straight into it
   nowMs = T0
@@ -75,7 +77,7 @@ describe('the layout 1 -> 2 migration of one key', () => {
     nowMs = T0
     const before = await IDB.idbGet('AAA', 'D')
     expect(before.bars.length).toBe(2600)
-    expect(await IDB.idbMigrateKey('AAA_D')).toBe('migrated')
+    expect(await MIG.idbMigrateKey('AAA_D')).toBe('migrated')
     const m = rows().get('AAA_D')
     expect(m.layout).toBe(2)
     expect(Array.isArray(m.bars)).toBe(false)
@@ -92,7 +94,7 @@ describe('the layout 1 -> 2 migration of one key', () => {
     expect(got.meta).toEqual(meta)
     expect(Math.max(...fake._readLog().slice(readFrom).map((r) => r.rows)), 'no read longer than one chunk').toBeLessThanOrEqual(CHUNK_ROWS)
     // again: nothing to do
-    expect(await IDB.idbMigrateKey('AAA_D')).toBe('skip')
+    expect(await MIG.idbMigrateKey('AAA_D')).toBe('skip')
   })
 
   it('MG2 nothing to do is a skip and not one put', async () => {
@@ -108,7 +110,7 @@ describe('the layout 1 -> 2 migration of one key', () => {
     const putsBefore = fake._puts()
     const all = JSON.stringify([...rows().entries()])
     for (const key of ['SHORT_D', 'OLDV_D', 'AGED_D', 'BAD_D', 'TEN_10', 'DONE_D', chunkKey, 'NOPE_D', 'nokey', '']) {
-      expect(await IDB.idbMigrateKey(key), key).toBe('skip')
+      expect(await MIG.idbMigrateKey(key), key).toBe('skip')
     }
     expect(fake._puts() - putsBefore).toBe(0)
     expect(JSON.stringify([...rows().entries()])).toBe(all)
@@ -119,7 +121,7 @@ describe('the layout 1 -> 2 migration of one key', () => {
     nowMs = T0 - 47 * 3600 * 1000
     seed('AAA_D', s)
     nowMs = T0
-    expect(await IDB.idbMigrateKey('AAA_D')).toBe('migrated')
+    expect(await MIG.idbMigrateKey('AAA_D')).toBe('migrated')
     expect((await IDB.idbGet('AAA', 'D')).bars.length).toBe(900)
     nowMs = T0 + 2 * 3600 * 1000                                   // 49 h after the record was written
     expect(await IDB.idbGet('AAA', 'D'), 'the migration kept the record alive').toBeNull()
@@ -132,7 +134,7 @@ describe('the layout 1 -> 2 migration of one key', () => {
     // every chunk is staged, then the commit fails (its put of the manifest is refused)
     let staged = 0
     fake._onPut((key) => { if (String(key).includes('#')) staged++; else throw new Error('refused') })
-    expect(await IDB.idbMigrateKey('AAA_D')).toBe('error')
+    expect(await MIG.idbMigrateKey('AAA_D')).toBe('error')
     expect(staged).toBeGreaterThan(4)
     fake._onPut(null)
     expect(snapshot('AAA_D'), 'the old record is untouched').toBe(old)
@@ -140,7 +142,7 @@ describe('the layout 1 -> 2 migration of one key', () => {
     // a page closed between staging and the commit cleans nothing up: a staged chunk of such an attempt is left behind
     rows().set('AAA_D#000000032.zzzz', { key: 'AAA_D#000000032.zzzz', bars: s.slice(0, 10) })
     expect((await IDB.idbGet('AAA', 'D')).bars, 'an orphan chunk is never read').toEqual(s)
-    expect(await IDB.idbMigrateKey('AAA_D')).toBe('migrated')
+    expect(await MIG.idbMigrateKey('AAA_D')).toBe('migrated')
     const m = rows().get('AAA_D')
     const listed = m.chunks.map((c) => `AAA_D#${String(c.id).padStart(9, '0')}.${c.g}`).sort()
     expect(chunkKeysOf('AAA_D'), 'only the chunks the manifest lists are left').toEqual(listed)
@@ -153,7 +155,7 @@ describe('the layout 1 -> 2 migration of one key', () => {
     const old = snapshot('AAA_D')
     let n = 0
     fake._onPut((key) => { if (String(key).includes('#') && ++n === 3) throw new Error('QuotaExceededError') })
-    expect(await IDB.idbMigrateKey('AAA_D')).toBe('error')
+    expect(await MIG.idbMigrateKey('AAA_D')).toBe('error')
     fake._onPut(null)
     expect(snapshot('AAA_D')).toBe(old)
     expect(chunkKeysOf('AAA_D'), 'the two chunks staged before the refusal were dropped').toEqual([])
@@ -165,13 +167,13 @@ describe('the layout 1 -> 2 migration of one key', () => {
     seed('AAA_D', s)
     const old = snapshot('AAA_D')
     fake._onPut((key) => { if (key === 'AAA_D') throw new Error('QuotaExceededError') })
-    expect(await IDB.idbMigrateKey('AAA_D')).toBe('error')
+    expect(await MIG.idbMigrateKey('AAA_D')).toBe('error')
     fake._onPut(null)
     expect(snapshot('AAA_D')).toBe(old)
     expect(chunkKeysOf('AAA_D')).toEqual([])
     expect((await IDB.idbGet('AAA', 'D')).bars).toEqual(s)
     // CONTROL: with the store accepting, the same call migrates
-    expect(await IDB.idbMigrateKey('AAA_D')).toBe('migrated')
+    expect(await MIG.idbMigrateKey('AAA_D')).toBe('migrated')
   })
 
   it('MG7 another tab writes the record meanwhile: conflict, their record stands', async () => {
@@ -183,7 +185,7 @@ describe('the layout 1 -> 2 migration of one key', () => {
       // while this tab stages its first chunk, another tab commits a whole record of its own
       if (!did && String(key).includes('#')) { did = true; rows().set('AAA_D', { key: 'AAA_D', bars: theirs, lastT: theirs[theirs.length - 1].t, savedAt: nowMs + 5, v: V }) }
     })
-    expect(await IDB.idbMigrateKey('AAA_D')).toBe('conflict')
+    expect(await MIG.idbMigrateKey('AAA_D')).toBe('conflict')
     fake._onPut(null)
     expect(did).toBe(true)
     expect(rows().get('AAA_D').bars, 'their record stands, whole').toEqual(theirs)
@@ -201,7 +203,7 @@ describe('the layout 1 -> 2 migration of one key', () => {
       // what a reader's transaction would find under the key at this moment
       seen.push({ put: String(key), whole: Array.isArray(cur.bars) && JSON.stringify(cur) === old, chunksStored: chunkKeysOf('AAA_D').length })
     })
-    expect(await IDB.idbMigrateKey('AAA_D')).toBe('migrated')
+    expect(await MIG.idbMigrateKey('AAA_D')).toBe('migrated')
     fake._onPut(null)
     const m = rows().get('AAA_D')
     const manifestPut = seen[seen.length - 1]
@@ -219,8 +221,8 @@ describe('the layout 1 -> 2 migration of one key', () => {
     seed('AAA_5', tail)
     const hist = fives(1500, S5 - 5000 * 300)
     seed('AAA_5@hist', hist, { createdAt: T0 - 3 * DAY, meta: { cacheKey: 'h', historyRev: 1, adjBasis: 'b' } })
-    expect(await IDB.idbMigrateKey('AAA_5')).toBe('migrated')
-    expect(await IDB.idbMigrateKey('AAA_5@hist')).toBe('migrated')
+    expect(await MIG.idbMigrateKey('AAA_5')).toBe('migrated')
+    expect(await MIG.idbMigrateKey('AAA_5@hist')).toBe('migrated')
     expect(rows().get('AAA_5').layout).toBe(2)
     expect((await IDB.idbGet('AAA', '5')).bars).toEqual(tail)
     const h = await IDB.idbGetHistoryEntry('AAA', '5')
@@ -231,7 +233,7 @@ describe('the layout 1 -> 2 migration of one key', () => {
     const deep = fives(4000)
     seed('DEEP_5', deep)
     const before = await IDB.idbGet('DEEP', '5')
-    expect(await IDB.idbMigrateKey('DEEP_5')).toBe('migrated')
+    expect(await MIG.idbMigrateKey('DEEP_5')).toBe('migrated')
     const after = await IDB.idbGet('DEEP', '5')
     expect(after.bars).toEqual(before.bars)
     expect(after.bars.length).toBe(3000)
@@ -240,7 +242,7 @@ describe('the layout 1 -> 2 migration of one key', () => {
   it('MG10 after a migration the next write is an ordinary chunked write', async () => {
     const s = days('2015-01-02', 2600)
     seed('AAA_D', s)
-    expect(await IDB.idbMigrateKey('AAA_D')).toBe('migrated')
+    expect(await MIG.idbMigrateKey('AAA_D')).toBe('migrated')
     const readBefore = fake._rowsRead()
     const d = { t: '2030-01-02', o: 1, h: 2, l: 0.5, c: 1, v: 1 }
     nowMs = T0 + 60000
@@ -260,7 +262,7 @@ describe('the walk over the store', () => {
     let after = ''
     const log = []
     for (let i = 0; i < 20; i++) {
-      const r = await IDB.idbMigrateStep({ after, maxKeys: 8 })
+      const r = await MIG.idbMigrateStep({ after, maxKeys: 8 })
       expect(r.error).toBeUndefined()
       log.push(r)
       expect(r.migrated, 'at most one migration a slice').toBeLessThanOrEqual(1)
@@ -278,25 +280,25 @@ describe('the walk over the store', () => {
     // records looked at: the six series, never a chunk record
     expect(log.reduce((a, r) => a + r.examined, 0)).toBe(6)
     // a small `maxKeys` bounds a slice
-    const one = await IDB.idbMigrateStep({ after: '', maxKeys: 1 })
+    const one = await MIG.idbMigrateStep({ after: '', maxKeys: 1 })
     expect(one.examined).toBe(1)
     expect(one.done).toBe(false)
     // a second walk migrates nothing
     let again = 0
     after = ''
-    for (let i = 0; i < 20; i++) { const r = await IDB.idbMigrateStep({ after, maxKeys: 8 }); again += r.migrated; after = r.after; if (r.done) break }
+    for (let i = 0; i < 20; i++) { const r = await MIG.idbMigrateStep({ after, maxKeys: 8 }); again += r.migrated; after = r.after; if (r.done) break }
     expect(again).toBe(0)
   })
 
   it('MG12 an older tab writes the whole record again: the walk migrates it again', async () => {
     const big = days('2015-01-02', 900)
     seed('AAA_D', big)
-    expect((await IDB.idbMigrateStep({ after: '' })).migrated).toBe(1)
+    expect((await MIG.idbMigrateStep({ after: '' })).migrated).toBe(1)
     const theirs = days('2015-01-02', 950, 60)
     for (const k of chunkKeysOf('AAA_D')) rows().delete(k)
     seed('AAA_D', theirs)
     expect((await IDB.idbGet('AAA', 'D')).bars).toEqual(theirs)
-    expect((await IDB.idbMigrateStep({ after: '' })).migrated).toBe(1)
+    expect((await MIG.idbMigrateStep({ after: '' })).migrated).toBe(1)
     expect(rows().get('AAA_D').layout).toBe(2)
     expect((await IDB.idbGet('AAA', 'D')).bars).toEqual(theirs)
   })
