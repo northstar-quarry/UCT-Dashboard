@@ -18,8 +18,11 @@ def test_the_committed_file_is_the_registry():
     # (the exact V/U set is railed off the registry's own JSON in tests/test_data_reach_d2_econ.py)
     econ = {r["ticker"] for r in reads if r["family"] in ("econ", "econ_fred")}
     assert len({t for t in econ if t.startswith("ECON:")}) == 30 and len(econ) == 30 + 71
+    # ⭐⭐ (2026-12-01, lane D1) and the exchange breadth rows, whatever their stored status (gated where read)
+    from api.services import screener_series                             # ⭐ (2026-12-01, D3-A) screener columns
     assert tickers == (set(breadth_symbols.SYMBOLS) | published | fred_ids | set(universe_pit.READS)
-                       | {u.VIX_SPOT_READ["ticker"]} | econ)   # the five registries and VIX spot
+                       | {u.VIX_SPOT_READ["ticker"]} | econ | set(mi.EXCHANGE_SERIES_IDS)
+                       | {screener_series.ticker_of(c) for c in screener_series.READS})   # + D3-A screener columns
     assert {r["ticker"] for r in reads if r["family"] == "fred"} == fred_ids
     assert all(r["venue"] == "bars" for r in reads)
     by = {r["ticker"]: r for r in reads}

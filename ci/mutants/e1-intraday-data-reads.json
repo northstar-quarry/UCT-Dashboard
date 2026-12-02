@@ -42,8 +42,8 @@
    "id": "I5",
    "mutant": "server: the turn below a day is not told the bars-venue reads",
    "file": "api/services/definition_conversation.py",
-   "from": "             and (where is None or not r.get(\"current\"))]",
-   "to": "             and (where is None or (r.get(\"venue\") != \"bars\" and not r.get(\"current\")))]",
+   "from": "             and (where is None or not r.get(\"current\")) and unserved_now(t) is None",
+   "to": "             and (where is None or (r.get(\"venue\") != \"bars\" and not r.get(\"current\"))) and unserved_now(t) is None",
    "rail": "python -m pytest tests/test_intraday_data_reads.py -q",
    "expectRed": "test_a_turn_below_a_day_is_told_the_bars_reads"
   },

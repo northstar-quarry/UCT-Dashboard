@@ -22,7 +22,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from api.services import breadth_symbols
 
@@ -34,7 +34,8 @@ DOC = ("E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment ser
        "read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED "
        "from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and "
        "api/services/econ/fred.py (SERIES), and UCT's sector / industry / theme and volume breadth reads recorded each "
-       "evening from the day the record began (api/services/universe_pit.py READS) by "
+       "evening from the day the record began (api/services/universe_pit.py READS), and the screener's per-stock columns "
+       "read on the chart's symbol from the screener history archive (api/services/screener_series.py READS) by "
        "api/services/formula_data_reads_uct.py (--write / --check); never hand-typed. (Lane D2, 2026-12-01) and UCT's "
        "economic series members see under Economic (ECON:<SYMBOL>, PIT class V or U only, api/services/econ/registry/"
        "series.json), served by /api/econ/bars/ECON:<SYMBOL>, never the stock bars route.")
@@ -65,12 +66,84 @@ def _market_indicator_reads() -> List[Dict[str, Any]]:
     from api.services.market_indicators import registry as mi
     out = []
     for s in sorted(mi.SERIES.values(), key=lambda x: x.id):
-        if s.status != "published":
+        # ⭐⭐ (2026-12-01, lane D1) THE EXCHANGE BREADTH ROWS ARE WRITTEN WHATEVER THEIR STORED STATUS. NYMO / NYSI / NYAD /
+        # NAMO / NASI / NAAD and the NYSE: / NASDAQ: ADR / ADP / UNCH / RHP / HLI rows are DORMANT in the table and published
+        # exactly while `breadth_exchange_authority` serves their universe (`registry._effective`, live for members since
+        # 2026-10-07). This generator runs where no authority is installed, so filtering on the stored status dropped every
+        # one of them. They are written here, and each read is gated where it is READ (`unserved_now`), on the runtime row.
+        if s.status != "published" and s.id not in mi.EXCHANGE_SERIES_IDS:
             continue
         charts = ["D", "W"] if s.frequency == "weekly" else ["D"]
+        shown = f" ({s.display_symbol})" if s.display_symbol else ""
         out.append({"ticker": s.id, "family": f"mi_{s.family}", "field": s.id, "period": None, "venue": "bars",
-                    "words": f"{s.display} ({_MI_WORDS.get(s.family, 'UCT market data')})", "charts": charts})
+                    "words": f"{s.display}{shown} ({_MI_WORDS.get(s.family, 'UCT market data')})", "charts": charts})
     return out
+
+
+#: ⭐⭐ (2026-12-01, lane D1) the sentence a read of an exchange breadth series answers while its universe's authority is
+#: not serving a verified build: refused by name, never the last value served as if current.
+EXCHANGE_NOT_VERIFIED = ("{ticker} ({display}) is UCT's own exchange breadth, published only while UCT's exchange "
+                         "breadth build for {universe} is verified, and it is not verified right now, so nothing that "
+                         "reads it is computed (never an old value shown as today's)")
+
+
+def unserved_now(ticker: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-01, lane D1) Why a read of the UCT vocabulary is NOT served right now (a clause the member reads), or
+    None. The exchange breadth series are asked of the runtime registry row (``registry.get``, the same predicate
+    ``is_market_indicator`` gives ``/api/bars``): a series whose universe is not currently verified is refused by
+    name. Any other ticker answers None (its own door decides)."""
+    t = str(ticker or "").strip().upper()
+    from api.services.market_indicators import registry as mi
+    if t not in mi.EXCHANGE_SERIES_IDS:
+        return None
+    try:
+        s = mi.get(t)
+        live = s is not None and s.status == "published"
+    except Exception:                                  # noqa: BLE001 -- an unreadable registry serves nothing
+        s, live = None, False
+    if live:
+        return None
+    display = (s.display_symbol or s.display) if s is not None else t
+    universe = {"NYSE": "NYSE", "NASDAQ": "Nasdaq"}.get(t.split(":", 1)[0], t.split(":", 1)[0])
+    return EXCHANGE_NOT_VERIFIED.format(ticker=t, display=display, universe=universe)
+
+
+#: ⭐⭐ (2026-12-01, lane D1) THE RECORDED FEEDS WHOSE LIVENESS THE DOOR ASKS BEFORE IT OFFERS THEM. UCTPC (Cboe's equity
+#: put/call ratio as UCT records it) is filled into the evening record by a job of its own (`breadth_putcall_backfill`),
+#: not by the collector, and the Market Indicators registry recorded it QUARANTINED: a dead feed from 2026-08-07. A
+#: reply is never "corrected" to say UCT holds it, and a formula is never built on it, while its newest published value
+#: is past the day the next one was due (`data_freshness.due_of`, the rule its bars carry).
+RECORDED_FEEDS = ("UCTPC",)
+FEED_STALE = ("{ticker} ({name}) is not being updated: its newest published value is {last} and the next one was due "
+              "by {due}, so nothing that reads it is built (never an old value shown as today's)")
+FEED_UNKNOWN = ("{ticker} ({name}) could not be checked for an update right now, so nothing that reads it is built "
+                "(never an old value shown as today's)")
+
+
+def stale_feed(ticker: Any, today: Any = None, series: Any = None) -> Optional[str]:
+    """⭐⭐ (2026-12-01, lane D1) Why a recorded feed (``RECORDED_FEEDS``) is not offered right now, or None: its newest
+    value UCT published (``breadth_published.published_series``) is late by its own rule. ``series`` / ``today`` are
+    the published ``[(date, value)]`` and the New York day (read when not given). Unreadable is not live."""
+    t = str(ticker or "").strip().upper()
+    if t not in RECORDED_FEEDS:
+        return None
+    spec = breadth_symbols.SYMBOLS.get(t) or {}
+    name = spec.get("name") or t
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from api.services import breadth_published, data_freshness
+        pts = breadth_published.published_series(spec.get("metric")) if series is None else list(series)
+        day = today or datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+        last = pts[-1][0] if pts else None
+        due = data_freshness.due_of(data_freshness.RULE_DAILY, last) if last else None
+    except Exception:                                  # noqa: BLE001 -- not read: not live
+        return FEED_UNKNOWN.format(ticker=t, name=name)
+    if not last or not due:
+        return FEED_UNKNOWN.format(ticker=t, name=name)
+    if str(day)[:10] >= due["lateFrom"]:
+        return FEED_STALE.format(ticker=t, name=name, last=str(last)[:10], due=due["nextDue"])
+    return None
 
 
 #: ⭐⭐ (2026-11-30) FRED / ALFRED by series id (`api/services/econ/fred.py`, owner ruling 2026-11-30): UCT's own FRED
@@ -155,6 +228,11 @@ def derive() -> List[Dict[str, Any]]:
     from api.services import universe_pit
     have = {r["ticker"] for r in reads}
     reads.extend(r for r in universe_pit.formula_reads() if r["ticker"] not in have)
+    # ⭐⭐ (2026-12-01, D3-A) the screener's per-stock columns, each session's value from the screener history archive
+    # (`api/services/screener_series.py::READS`), read on the chart's own symbol
+    from api.services import screener_series
+    have = {r["ticker"] for r in reads}
+    reads.extend(r for r in screener_series.formula_reads() if r["ticker"] not in have)
     return sorted(reads, key=lambda r: r["ticker"])
 
 

@@ -68,6 +68,21 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
      "EV-FRV-Q0"),
     ("analyst ratings and price targets", r"analyst[\s-]+(?:ratings?|price[\s-]+targets?|upgrades?|downgrades?)|"
      r"price[\s-]+targets?", "EV-FPT-D0"),
+    # ⭐⭐ (2026-12-01, D3-A) the screener's per-stock columns, each read on the chart's symbol from the screener history
+    # archive (`screener_series.READS`): a reply saying UCT has no IV rank, no beat streak or no forward P/E is false
+    ("IV rank and IV percentile", r"\biv[\s-]+(?:rank|percentile)|implied[\s-]+volatility[\s-]+(?:rank|percentile)",
+     "SCR:IV_RANK"),
+    ("the earnings surprise", r"(?:earnings|eps)[\s-]+surprises?", "SCR:EPS_SURPRISE_LAST"),
+    ("the earnings beat streak", r"beat[\s-]+streaks?|consecutive[\s-]+(?:earnings[\s-]+)?beats", "SCR:EPS_BEAT_STREAK"),
+    ("insider buying clusters", r"insider[\s-]+(?:buying[\s-]+)?clusters?|cluster(?:ed)?[\s-]+insider[\s-]+buy",
+     "SCR:INSIDER_CLUSTER_DAYS"),
+    ("fund adds (13F fund net adds)", r"fund[\s-]+(?:net[\s-]+)?adds", "SCR:FUND_NET_ADDS"),
+    ("a stock's beta", r"\bbeta\b", "SCR:BETA"),
+    ("Weinstein stage 2 and stage 4", r"\bstage[\s-]*(?:2|two|4|four)\b", "SCR:STAGE2"),
+    ("the forward P/E", r"forward[\s-]+(?:p/?e|price[\s-]+(?:to[\s-]+)?earnings)|\bfwd[\s-]+p/?e\b", "SCR:PE_FWD"),
+    ("the PEG ratio", r"\bpeg\b", "SCR:PEG"),
+    ("the UCT Composite and the EPS, growth, SMR and A/D ratings", r"uct[\s-]+composite|composite[\s-]+rating|"
+     r"(?:eps|smr|growth|accumulation[\s/-]+distribution)[\s-]+rating", "SCR:UCT_COMPOSITE"),
     # ⭐⭐ (lane D2, 2026-12-01) the economic series: UCT's own (ECON:, PIT class V/U) and the agencies' figures it holds
     # only as a latest-revised backfill, read from ALFRED's vintages (FRED:)
     ("GDP", r"\bgdp\b|gross[\s-]+domestic[\s-]+product", "FRED:GDP"),
@@ -172,8 +187,13 @@ def index(code: Optional[str], vocabulary: Optional[Mapping[str, Mapping[str, An
     ``{"reads": [{ticker, means}], "counted": [line], "rule": VARIANT_RULE}``."""
     vocabulary = reads() if vocabulary is None else vocabulary
     rows, counted = [], {}
+    from api.services.formula_data_reads_uct import RECORDED_FEEDS
     for ticker, r in sorted(vocabulary.items()):
         if code is not None and code not in (r.get("charts") or ()):
+            continue
+        # ⭐⭐ (2026-12-01, lane D1) a recorded feed whose liveness is asked per turn (UCTPC) is never in this constant
+        # list ("never say UCT does not have one of these"): a turn is handed it only while it is being updated
+        if ticker in RECORDED_FEEDS:
             continue
         family = r.get("family")
         if family in COUNTED_FAMILIES:
@@ -201,16 +221,23 @@ def index_text(code: Optional[str] = None) -> str:
 def claim_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[Tuple[str, "re.Pattern[str]", str]]:
     """The claims whose proving read the vocabulary serves (a read that leaves takes its claim with it)."""
     vocabulary = reads() if vocabulary is None else vocabulary
-    return [(what, re.compile(rx, re.I), ticker) for what, rx, ticker in CLAIMS if ticker in vocabulary]
+    # ⭐⭐ (2026-12-01, lane D1) A RECORDED FEED THAT IS NOT BEING UPDATED IS NOT HELD. "UCT has no Cboe put/call ratio" is
+    # TRUE while UCTPC is late by its own rule (`formula_data_reads_uct.stale_feed`): its claim stays in the list with no
+    # proving read (ticker None), so the sentence is left as written and no later claim ("the put/call ratio") cuts it
+    from api.services.formula_data_reads_uct import stale_feed
+    return [(what, re.compile(rx, re.I), None if stale_feed(ticker) else ticker) for what, rx, ticker in CLAIMS
+            if ticker in vocabulary]
 
 
 def sentences(text: Any) -> List[str]:
     return [s for s in _SENTENCE.split(str(text or "").strip()) if s.strip()]
 
 
-def _first_claim(s: str, claims: List[Tuple[str, "re.Pattern[str]", str]]) -> Optional[Tuple[str, str, "re.Match[str]"]]:
-    return next(((what, ticker, m) for what, rx, ticker in claims for m in rx.finditer(s) if _claims_absence(s, m)),
-                None)
+def _first_claim(s: str, claims: List[Tuple[str, "re.Pattern[str]", Optional[str]]]) -> Optional[Tuple[str, str, "re.Match[str]"]]:
+    hit = next(((what, ticker, m) for what, rx, ticker in claims for m in rx.finditer(s) if _claims_absence(s, m)),
+               None)
+    # a claim with no proving read (a feed not being updated, `claim_reads`) is a TRUE absence: no claim at all
+    return hit if hit is None or hit[1] is not None else None
 
 
 def false_claims(text: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[Dict[str, Any]]:
@@ -329,7 +356,9 @@ def _unreadable_index_symbols() -> Tuple[str, ...]:
             / "crossContext.json")
     try:
         bare = json.loads(path.read_text(encoding="utf-8")).get("ambiguousBare") or []
-        held = {t.split(":", 1)[1].upper() for t in reads() if ":" in t}
+        # ⭐⭐ (2026-12-01, lane D1) a read held under the bare spelling itself (`ADD`, NYSE advancing less declining) is
+        # readable by that name: only the colon form was taken out, so ADD was reported as an index no formula reads
+        held = {(t.split(":", 1)[1] if ":" in t else t).upper() for t in reads()}
     except Exception:                              # noqa: BLE001 -- no list read: nothing is taken out by it
         return ()
     return tuple(b for b in bare if isinstance(b, str) and b.upper() not in held)
