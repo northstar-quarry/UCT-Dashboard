@@ -12,6 +12,7 @@
 //   R6 (review of #3721, F3) the next held read is released when the one before it has ANSWERED, not on a timer
 //   R7 (F2) a held read pins nothing (registry.refs is 0 through the hold) and tells its caller when it is about to
 //      read (`onRead`: at the release for a held read, at once for one that is not held)
+//   R9 a warm hydrate whose mem half THROWS after its wait was queued does not stall the reads held behind it
 //   R8 a server answer lands during the hold, then the held read lands an OLDER copy: no row regresses
 //   never delayed, one case per class of read a display waits on (each with a press 0 ms ago)
 //   A1 a hydrate that says nothing (every caller that was not classified warm)
@@ -205,6 +206,21 @@ describe('a held read: pacing, pins, and an answer landing meanwhile', () => {
     r.persist.wakeRead(keyOf({ sym: 'DDD', tf: '5' }))
     await settle()
     expect(told.slice(6)).toEqual(['onRead:DDD', 'read:DDD'])
+  })
+
+  it('R9 a warm hydrate whose mem half throws does not stall the reads held behind it', async () => {
+    const r = rig()
+    r.io.memPeekEntry.mockImplementation((sym) => { if (sym === 'AAA') throw new Error('mem record unreadable'); return null })
+    r.press(50)
+    let failed = null
+    r.persist.hydrate(K, { warm: true }).catch((e) => { failed = e })
+    r.persist.hydrate(K2, { warm: true })
+    await settle()
+    expect(failed?.message, 'the hydrate itself fails, as it did before the gate').toBe('mem record unreadable')
+    await vi.advanceTimersByTimeAsync(INPUT_QUIET_MS - 50)        // quiet: the dead wait is released, and hands back at once
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.readsOf('BBB'), 'BBB waited for the give-up bound behind a wait nobody consumed').toBe(1)
+    expect(r.readsOf('AAA')).toBe(0)
   })
 
   it('R8 an answer lands during the hold, then the held read lands an older copy: no row regresses', async () => {

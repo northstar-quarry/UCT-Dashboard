@@ -764,7 +764,13 @@ export function createPersist({
     // at once: `onRead`, the caller's pin)
     const held = holdable ? gate.hold(key) : null
     if (!held) _told(onRead)
-    const m = _hydrateMem(key)
+    let m
+    try { m = _hydrateMem(key) } catch (err) {
+      // (review of #3721) the wait just queued has no consumer now: hand its ticket straight back when it is released,
+      // or the work held behind it would wait out the give-up bound
+      if (held) held.then((t) => t.done())
+      throw err
+    }
     // The on-device read leaves NOW, beside the IndexedDB read below, and lands when it lands (a
     // busy IndexedDB can take hundreds of ms; the device answers in ~1). Only for an entry that
     // holds no server answer and nothing but (at most) an older device copy.
