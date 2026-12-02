@@ -20,6 +20,17 @@ import { isTradingDay } from '../../../lib/marketClock/sessionCalendar.js'
 const DAY_MS = 86_400_000
 const isoUtc = (ms) => new Date(ms).toISOString().slice(0, 10)
 
+/**
+ * (the date layer; review of #3722, F4) The `anchorFromView` a layer's chart is given. Following the widget (`forced`
+ * null): the widget's date's own `fromView`. FORCED to a date: true when that date is the one the member's own pan or zoom
+ * last set (`viewKey`), so the old front a date flip holds at that date keeps the very props it drew with, and the press
+ * renders no chart. `anchorKey`: the widget's `date|width` (null: the present).
+ */
+export function anchorFromViewFor(forced, anchorKey, viewDate, viewKey) {
+  if (forced == null) return anchorKey && viewDate?.fromView ? true : undefined
+  return viewKey != null && forced === viewKey ? true : undefined
+}
+
 /** Does `tf` count its bars in dated (D/W/M) periods? */
 export function isDatedTf(tf) {
   try { return isDateTf(fetchTf(String(tf))) } catch { return isDateTf(String(tf)) }

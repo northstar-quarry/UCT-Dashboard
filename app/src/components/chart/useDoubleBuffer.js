@@ -139,11 +139,24 @@ export function anchKeyOf(v) { return v == null || v === ANCHOR_PRESENT ? null :
  * can move a layer to the same symbol and timeframe at another date (the date being typed, or back to the widget's): the
  * old chart's late pass names the same row and would make the layer flippable to the old date. Forced: the report names
  * that very date. Following the widget after a forced date: it names the widget's (`anchorNow`).
+ * ⛔ (review of #3722, F1) `fromAnch` is the layer's RAW forced value: ANCHOR_PRESENT is a forced date (the present), not
+ * "none". Folded to null, a layer held at the present and re-targeted to the same row at the date Go set took the old
+ * chart's late pass at the present as the end of its hold.
  */
 export function holdNamesAnchor(iss, r, anchorNow) {
   if (iss.anch != null) return (r.anchor || null) === anchKeyOf(iss.anch)
   if (iss.fromAnch == null) return true
   return (r.anchor || null) === (anchorNow || null)
+}
+/**
+ * ⛔ (review of #3722, F2) A LAYER FORCED TO THE DATE THE WIDGET IS AT FOLLOWS THE WIDGET (null). The planner (`holds`) and
+ * the press (`holdsAt`) compare the raw value: a layer left at D0 (or ANCHOR_PRESENT) once the widget is back at D0 (or at
+ * the present) held no target, was re-targeted to the very props it had, ran no pass, and never reported again.
+ * `widgetAnch`: the widget's date (null: the present).
+ */
+export function anchFollowing(v, widgetAnch) {
+  if (v == null) return null
+  return v === widgetAnch || (v === ANCHOR_PRESENT && widgetAnch == null) ? null : v
 }
 /** The layers as shown: `base` (the press state) with the hidden layers' overlay of the SAME press applied. */
 export function withOverlay(base, o) {
@@ -154,7 +167,7 @@ export function withOverlay(base, o) {
     for (const k of Object.keys(o.hid)) {
       const i = Number(k)
       if (i === base.front) continue   // the front is the press's alone
-      syms[i] = o.hid[k].sym; tfs[i] = o.hid[k].tf; exts[i] = o.hid[k].ext; anchs[i] = o.hid[k].anch ?? null
+      syms[i] = o.hid[k].sym; tfs[i] = o.hid[k].tf; exts[i] = o.hid[k].ext; anchs[i] = anchFollowing(o.hid[k].anch ?? null, base.anch)
     }
   }
   return { ...base, syms, tfs, exts, anchs, pins: o.pinsOff ? base.pins.map(() => false) : base.pins }
@@ -578,7 +591,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   // ⛔ the press state, written while rendering and nowhere else (see `withOverlay`). `x` is built from `buf`, the layers
   // as shown, so it takes in what the hidden layers were set to; `moved`: a press that moved a layer (a later overlay
   // planned under the press before it is the previous front's, and is ignored)
-  const setBufNow = (x0, moved = true) => { const x = { ...x0, anch: anchNow }; bufNow = moved ? { ...x, gen: buf.gen + 1 } : x; setPress(bufNow) }
+  // ⛔ (review of #3722, F2) a layer forced to the date the widget is now at follows it (anchFollowing): Latest soon after a
+  // date flip, or a Go back to a date the others were held at, would otherwise leave them unflippable for good
+  const setBufNow = (x0, moved = true) => { const x = { ...x0, anchs: x0.anchs.map((v) => anchFollowing(v, anchNow)), anch: anchNow }; bufNow = moved ? { ...x, gen: buf.gen + 1 } : x; setPress(bufNow) }
   if (symPress || tfPress) {
     const f = buf.front
     // a symbol AND a timeframe change in one render (a template, the agent): the normal switch of both
@@ -650,6 +665,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     t.press = now
     if (d.flip) {
       const was = buf.anch ?? ANCHOR_PRESENT
+      // (a layer already forced to the date gone to, a Go back to D0, follows the widget: setBufNow's anchFollowing)
       setBufNow({ ...buf, front: s, anchs: buf.anchs.map((v, i) => (i === s ? null : v ?? was)) })
     } else {
       // today's path: the layers following the widget take the date in this render; the layer forced to it follows too
@@ -835,7 +851,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   const holdFor = (i, tg, b) => {
     const r = reportsRef.current[i]
     // (the date layer) `anch`: the date the re-target forces (null: the widget's); `fromAnch`: the one the layer held
-    return { sym: tg.sym, tf: tg.tf, ext: tg.ext ?? null, anch: tg.anchor ?? null, fromAnch: anchKeyOf(b.anchs?.[i]), symMoved: String(b.syms[i] || '').toUpperCase() !== String(tg.sym || '').toUpperCase(),
+    return { sym: tg.sym, tf: tg.tf, ext: tg.ext ?? null, anch: tg.anchor ?? null, fromAnch: b.anchs?.[i] ?? null, symMoved: String(b.syms[i] || '').toUpperCase() !== String(tg.sym || '').toUpperCase(),
       was: r ? { report: r, at: timesRef.current.report[i] } : (issuedRef.current[i]?.was ?? null) }
   }
   const [reporters] = useState(() => IDX.map((i) => (r) => {
@@ -865,14 +881,17 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     // ⛔ (review of #3727) ...OF THE ROW THE LAYER IS SET TO. A split pass of the OLD row that straddles the re-target's
     // commit (the new row cold: no newer pass cancelled it) reports the old symbol after the hold ended; ending the
     // window on it sent the new row's first pass to idle time, the very wait the window exists to remove.
-    if (reportNamesRow(r, bufRef.current, i)) handles[i].promptUntil = 0
+    // (review of #3722, F1) ...AT ITS DATE: a layer following the widget is at the widget's (a pass at the old date of a
+    // layer re-targeted by a date alone names the same symbol and timeframe)
+    if (reportNamesRow(r, bufRef.current, i, anchorRef.current)) handles[i].promptUntil = 0
     // the re-target that holds the lane is done once ITS layers report ITS rows (a pass of the row a layer held before is
     // not). (P1) one re-target can move more than one hidden layer: the lane is held until every one of them reported.
     const want = retargetWantRef.current
     if (want) {
       const left = want.filter((w) => !(w.s === i && String(r.sym || '').toUpperCase() === String(w.sym).toUpperCase()
         && (w.tf == null || String(r.tf) === String(w.tf)) && (w.ext == null || !!r.ext === w.ext)
-        && (w.anch == null || (r.anchor || null) === w.anch)))
+        // (review of #3722, F1) at ITS date: the one it forces, else the widget's (never "any date")
+        && (r.anchor || null) === (w.anch != null ? anchKeyOf(w.anch) : (anchorRef.current || null))))
       if (left.length !== want.length) {
         retargetWantRef.current = left.length ? left : null
         if (!left.length) retargetSettled(owner)
@@ -1108,7 +1127,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const wasAnchs = prevAnchsRef.current
     prevAnchsRef.current = buf.anchs
     for (const i of IDX) {
-      const moved = buf.syms[i] !== was[i] || buf.tfs[i] !== wasTfs[i] || buf.exts[i] !== wasExts[i] || buf.anchs[i] !== wasAnchs[i]
+      // (review of #3722, F2) a forced date that became null because the widget is AT it now (anchFollowing) moved nothing:
+      // the layer's chart props are the same, so it renders nothing, and a hold issued for it must wait on a report
+      const anchMovedI = buf.anchs[i] !== wasAnchs[i] && !(buf.anchs[i] == null && anchFollowing(wasAnchs[i], buf.anch) == null)
+      const moved = buf.syms[i] !== was[i] || buf.tfs[i] !== wasTfs[i] || buf.exts[i] !== wasExts[i] || anchMovedI
       if (i !== buf.front && buf.syms[i] != null && moved) timesRef.current.set[i] = _now()
       // the re-target COMMITTED (or the layer is the front): from here the flip rule's own row checks refuse a late pass
       // of the old row ('sym' / 'tf' / 'session'), and the layer's chart reports the row it is set to
@@ -1159,8 +1181,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       const w = h.was
       // its canvas never left that row: the newest pass it reported there is its report again (the flip rule still
       // checks those bars against the store's of now, and the view)
-      if (w && !reportsRef.current[i] && String(w.report.sym || '').toUpperCase() === String(buf.syms[i] || '').toUpperCase() && String(w.report.tf) === String(buf.tfs[i])
-        && (buf.exts[i] == null || !!w.report.ext === !!buf.exts[i])) { reportsRef.current[i] = w.report; timesRef.current.report[i] = w.at }
+      // (review of #3722) ...and at the date it is committed to (reportNamesRow: the forced one, else the widget's)
+      if (w && !reportsRef.current[i] && reportNamesRow(w.report, buf, i, anchorRef.current)) { reportsRef.current[i] = w.report; timesRef.current.report[i] = w.at }
     }
     if (freed) { scheduleMirror(); retargetKickRef.current?.() }   // (reviewer, d) the passes dropped meanwhile skipped both
   }, [nonces])   // eslint-disable-line react-hooks/exhaustive-deps -- reads the commit's own buf
@@ -1208,12 +1230,15 @@ export function takeHold(holds, j, tg, make) {
 }
 
 /** Does the report `r` name the row layer `i` is set to in `b` (its symbol, its timeframe, its forced session and its
- *  forced date if any)? */
-export function reportNamesRow(r, b, i) {
+ *  date: the forced one, ANCHOR_PRESENT reporting none, else the widget's `anchorNow`)?
+ *  ⛔ (review of #3722, F1) a layer following the widget is at the WIDGET's date, not at any date: the old chart's pass at
+ *  the date it was held at, straddling a date-only re-target's commit, names the same symbol and timeframe. */
+export function reportNamesRow(r, b, i, anchorNow = null) {
   if (!r || !b || b.syms[i] == null) return false
+  const v = b.anchs?.[i] ?? null
   return String(r.sym || '').toUpperCase() === String(b.syms[i]).toUpperCase() && String(r.tf) === String(b.tfs[i])
     && (b.exts?.[i] == null || !!r.ext === b.exts[i])
-    && (anchKeyOf(b.anchs?.[i]) == null || (r.anchor || null) === anchKeyOf(b.anchs[i]))
+    && (r.anchor || null) === (v != null ? anchKeyOf(v) : (anchorNow || null))
 }
 
 /** (one hidden layer at a time) how long the next target waits for the issued layer's report before it is issued anyway. */
