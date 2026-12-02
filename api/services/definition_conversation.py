@@ -574,6 +574,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
         "the assistant read UCT data that is not served on this chart's timeframe, so nothing was offered to apply"),
     "envelope:data-field": (
         "the assistant read a UCT data series as something other than its value, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-01, lane D2) an economic series a formula never reads (PIT class L or X: `formula_bars.refusal`)
+    "envelope:data-read-econ": (
+        "the assistant read an economic series UCT does not serve to a formula, so nothing was offered to apply"),
     # ⭐⭐ (2026-11-30) a data read of another symbol UCT does not serve that way (`EV-FRG-D0@NVDA`)
     "envelope:data-read-symbol": (
         "the assistant read UCT data of another symbol that UCT serves for the chart's own symbol only, so nothing was "
@@ -2614,8 +2617,14 @@ _AVERAGE_CALLS = frozenset({"sma", "ema", "wma", "rma", "hma", "median", "sum"})
 _RELEASE_WORDS = (
     (re.compile(r"\beach week's\b", re.I), "W", "week"),
     (re.compile(r"\beach month's\b", re.I), "M", "month"),
+    # ⭐⭐ (lane D2) a quarter's figure (GDP) has no chart whose one bar is one quarter
+    (re.compile(r"\beach quarter's\b", re.I), None, "quarter"),
     (re.compile(r"\brelease\b|\beach report\b|\bfor the latest earnings report\b", re.I), None, "release"),
 )
+#: ⭐⭐ (lane D2, 2026-12-01) The UCT half of the vocabulary whose release series the rule reads too: the economic series
+#: (`ECON:`, the econ registry) and the FRED reads (`FRED:`), each saying its cadence in its own words
+#: (`formula_data_reads_uct`: "each month's release ...") and so read by the same words as the agencies' EV-F reads.
+_RELEASE_UCT_PREFIXES = ("ECON:", "FRED:")
 
 
 @functools.lru_cache(maxsize=1)
@@ -2628,10 +2637,16 @@ def _release_cadences() -> Dict[str, Tuple[Optional[str], str]]:
         reads = json.loads(path.read_text(encoding="utf-8")).get("reads") or []
     except Exception:                              # noqa: BLE001 -- an unreadable catalogue holds nothing back
         return {}
+    try:
+        uct = json.loads(path.with_name("formulaDataReadsUct.json").read_text(encoding="utf-8")).get("reads") or []
+    except Exception:                              # noqa: BLE001 -- the same
+        uct = []
+    reads = list(reads) + [r for r in uct if isinstance(r.get("ticker"), str)
+                           and r["ticker"].startswith(_RELEASE_UCT_PREFIXES)]
     out: Dict[str, Tuple[Optional[str], str]] = {}
     for r in reads:
         ticker, words, period = r.get("ticker"), str(r.get("words") or ""), r.get("period")
-        if not (isinstance(ticker, str) and ticker.startswith("EV-F")):
+        if not (isinstance(ticker, str) and ticker.startswith(("EV-F",) + _RELEASE_UCT_PREFIXES)):
             continue
         if period in ("FQ", "TTM"):
             out[ticker] = (None, "quarter")
@@ -2894,9 +2909,9 @@ def data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
 DATA_GAPS: Tuple[Dict[str, Any], ...] = (
     # ⭐⭐ (2026-11-30) CPI, unemployment, jobless claims, Treasury yields and the fed funds rate left this row: Part I2
     # serves them to a formula (`macro_data_reads`), and the rail below caught the row still calling them missing
-    {"id": "economic_data", "label": "economic data beyond what a formula reads (GDP, payrolls, PPI, retail sales, PMI)",
-     "econ": True,
-     "asked": ("ppi", "gdp", "nonfarm payrolls", "payrolls", "retail sales", "pmi", "ism")},
+    # ⭐⭐ (2026-12-01, lane D2) and the "economic_data" row left this table whole: UCT's economic series a member sees
+    # (ECON:<SYMBOL>, PIT class V/U) and the agencies' figures UCT holds only as a latest-revised backfill (GDP, payrolls,
+    # PCE, PPI, retail sales, JOLTS, the Empire State survey, as FRED:<ID> from ALFRED's vintages) are formula reads
     # ⭐⭐ E108 (2026-11-30) open interest, analyst ratings / price targets / upgrades / downgrades, 13F institutional
     # ownership and the news SENTIMENT left this table: `pine_financial_more` (and the news store's sentiment) serve them
     # to a formula, and the rail below would catch a row still calling them missing. What the headlines or posts SAY
@@ -3100,6 +3115,13 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 entry = data[node["value"]]
                 daily = id(node) in in_daily and entry.get("venue") != "bars"
             else:
+                # ⭐⭐ (lane D2, 2026-12-01) an economic series that is NOT a read (PIT class L or X, not shown to members,
+                # unknown) is refused BY NAME, never built and left to draw nothing
+                from api.services.formula_data_reads_uct import econ_refusal
+                why = econ_refusal(node.get("value"))
+                if why:
+                    raise _Refused("envelope:data-read-econ", f"{where}: sym {node['value']}: {why}. Build it without "
+                                   "that read, or with the read it names.", member=why)
                 continue
             if ("D" if daily else code) in entry["charts"]:
                 continue
