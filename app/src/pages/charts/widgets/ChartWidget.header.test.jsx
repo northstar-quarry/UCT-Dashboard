@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { vi } from 'vitest'
@@ -154,13 +154,11 @@ test('the timeframe bar renders every favorited interval', () => {
   }
 })
 
-test('clicking a timeframe button reports the new code to the host', async () => {
+test('clicking a timeframe button reports the new code to the host', () => {
   const onOptsChange = vi.fn()
   render(<Wrap opts={{ tf: 'D' }} onOptsChange={onOptsChange} />)
   fireEvent.click(screen.getByRole('button', { name: '1W' }))
-  // (2026-12-02) the press is the chart's own first; the host's layout write follows the frame (usePressedTf.js)
-  expect(onOptsChange).not.toHaveBeenCalled()
-  await waitFor(() => expect(onOptsChange).toHaveBeenCalledWith(expect.objectContaining({ tf: 'W' })))
+  expect(onOptsChange).toHaveBeenCalledWith(expect.objectContaining({ tf: 'W' }))
 })
 
 test('the more-timeframes chevron opens the timeframe menu', () => {

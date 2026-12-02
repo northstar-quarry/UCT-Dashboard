@@ -108,7 +108,6 @@ test('a timeframe press records the habit, and the next dwell warms that timefra
   act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
   act(() => { captured.props.onTfChange?.('45') })     // the bar's own press (StockChart's onTfChange is the same setTf)
   expect(habitualTfs('D', { k: 1 })).toEqual(['45'])
-  act(() => { vi.advanceTimersByTime(300) })           // (2026-12-02) the press's layout write lands after the frame (usePressedTf.js)
   captured.warms.length = 0
   act(() => { ctl.setOpts(optsFor('D')) })              // back on D
   act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })

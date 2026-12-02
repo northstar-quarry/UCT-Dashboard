@@ -38,7 +38,8 @@ vi.mock('./WidgetHost', async () => {
   const { useWorkspace } = await import('./WorkspaceContext')
   const { usePressedTf } = await import('./widgets/usePressedTf')
   const { useGroupTfSet } = await import('./groupTfStore')
-  function Chart({ widget, onOptsChange }) {
+  const { memo, useRef, useState } = await import('react')
+  function ChartBody({ widget, onOptsChange }) {
     const ws = useWorkspace()
     const { setGroupTf, registerGroupTf, pressChartTf } = ws
     const tfSet = useGroupTfSet(ws, widget.color)   // (as ChartWidget reads it)
@@ -71,10 +72,15 @@ vi.mock('./WidgetHost', async () => {
     N.nonReader++
     return <button data-testid="publish-5" onClick={() => ws.setGroupTf(color, '5')}>5</button>
   }
+  // (as WidgetHost's body: memoized on its widget, with a writer that is stable for the host's life)
+  const Chart = memo(ChartBody, (a, b) => a.widget === b.widget)
   function StubHost({ widget, onOptsChange }) {
     N.host++
-    if (widget.id !== 'w1') return <div><Chart widget={widget} onOptsChange={onOptsChange} /></div>
-    return <div><Chart widget={widget} onOptsChange={onOptsChange} /><Reader color={widget.color} /><NonReader color={widget.color} /></div>
+    const ref = useRef(onOptsChange)
+    ref.current = onOptsChange
+    const [write] = useState(() => (o) => ref.current(o))
+    if (widget.id !== 'w1') return <div><Chart widget={widget} onOptsChange={write} /></div>
+    return <div><Chart widget={widget} onOptsChange={write} /><Reader color={widget.color} /><NonReader color={widget.color} /></div>
   }
   return { default: StubHost }
 })

@@ -16,7 +16,7 @@
 //   S3 a hidden board's chart cannot reach the queue: a press there is refused (it writes through its gate, which is shut)
 //   S4 CONTROL: with no switch the press lands in the board it was made on, after the frame
 import { render, act, cleanup } from '@testing-library/react'
-import { useSyncExternalStore } from 'react'
+import React from 'react'
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -46,7 +46,7 @@ vi.mock('react-grid-layout', () => ({
 }))
 vi.mock('../journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 
-const prefStore = (() => {
+const prefStore = vi.hoisted(() => (() => {
   let prefs = {}
   const subs = new Set()
   return {
@@ -55,10 +55,10 @@ const prefStore = (() => {
     write: (k, v) => { prefs = { ...prefs, [k]: v }; subs.forEach(f => f()) },
     subscribe: (f) => { subs.add(f); return () => subs.delete(f) },
   }
-})()
-const setPref = vi.fn((k, v) => { prefStore.write(k, v); return Promise.resolve(true) })
+})())
+const setPref = vi.hoisted(() => vi.fn())
 vi.mock('../../hooks/usePreferences', () => ({
-  default: function usePreferences() { const prefs = useSyncExternalStore(prefStore.subscribe, prefStore.get); return { prefs, setPref, loading: false } },
+  default: function usePreferences() { const prefs = React.useSyncExternalStore(prefStore.subscribe, prefStore.get); return { prefs, setPref, loading: false } },
   mergeIntoPreferenceCache: (...a) => { prefStore.write(a[0], a[1]); return Promise.resolve() },
   settlePreferenceWrites: () => {},
   refreshPreferences: async () => prefStore.get(),
@@ -75,12 +75,14 @@ vi.mock('../../context/AuthContext', async () => {
   return { AuthContext: createContext(value), useAuth: () => value }
 })
 // two saved boards whose chart has the SAME widget id, on different timeframes' worth of identity (`name`)
-const ONE = { id: 1, name: 'Board One', scope: 'user', groups: null, layout: { widgets: [
-  { id: 'chart-1', type: 'chart', color: 'A', x: 0, y: 0, w: 12, h: 20, opts: { tf: 'D', name: 'one' } },
-], cols: 24 } }
-const SAME = { id: 2, name: 'Board Same', scope: 'user', groups: null, layout: { widgets: [
-  { id: 'chart-1', type: 'chart', color: 'A', x: 0, y: 0, w: 12, h: 20, opts: { tf: 'D', name: 'same' } },
-], cols: 24 } }
+const { ONE, SAME } = vi.hoisted(() => ({
+  ONE: { id: 1, name: 'Board One', scope: 'user', groups: null, layout: { widgets: [
+    { id: 'chart-1', type: 'chart', color: 'A', x: 0, y: 0, w: 12, h: 20, opts: { tf: 'D', name: 'one' } },
+  ], cols: 24 } },
+  SAME: { id: 2, name: 'Board Same', scope: 'user', groups: null, layout: { widgets: [
+    { id: 'chart-1', type: 'chart', color: 'A', x: 0, y: 0, w: 12, h: 20, opts: { tf: 'D', name: 'same' } },
+  ], cols: 24 } },
+}))
 vi.mock('../../data/barStore/prefetch', async (importOriginal) => {
   const orig = await importOriginal()
   return { ...orig, prefetch: (keys) => Promise.resolve((keys || []).map(() => ({ gen: 1 }))) }
@@ -96,7 +98,8 @@ import ChartsWorkspace from './ChartsWorkspace'
 beforeEach(() => {
   Object.assign(hosts, { ws: {}, renders: [], wsAll: [] })
   try { localStorage.clear() } catch { /* */ }
-  setPref.mockClear()
+  setPref.mockReset()
+  setPref.mockImplementation((k, v) => { prefStore.write(k, v); return Promise.resolve(true) })
   globalThis.fetch = vi.fn(async (url) => {
     const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } })
     if (String(url).startsWith('/api/watchlists')) return json([])
