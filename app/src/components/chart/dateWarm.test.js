@@ -15,7 +15,7 @@ function rig({ touch = false } = {}) {
 const ms = (iso) => Date.parse(`${iso}T00:00:00Z`)
 const ctx = { sym: 'AAA', neighbors: ['BBB', 'CCC', 'DDD'], tfs: ['5', '15', 'D'], showExtended: false }
 
-describe('the front chart's own window is read into the store ahead of Go (2026-12-02, zero-network item 3)', () => {
+describe('the front chart own window is read into the store ahead of Go (2026-12-02, zero-network item 3)', () => {
   const rig2 = ({ carries = true } = {}) => {
     const ensured = []
     const store = {
@@ -26,7 +26,7 @@ describe('the front chart's own window is read into the store ahead of Go (2026-
     return { dw: createDateWarm({ store: () => store, enabled: true, touch: () => false, now: () => NOW }), ensured, store }
   }
   const keyOf = (s, tf, iso = '2006-03-14') => viewKeyFor(s, tf, { showExtended: false, window: viewWindowOfDate(iso, tf) })
-  it('ONE read: the front symbol on the pane's own timeframe, background, a warm, under the draft's signal', () => {
+  it('ONE read: the front symbol on the pane own timeframe, background, a warm, under the draft signal', () => {
     const { dw, ensured, store } = rig2()
     dw.draft(ms('2006-03-14'), { ...ctx, tf: '5' })
     expect(ensured.map((e) => e.key)).toEqual([keyOf('AAA', '5')])
