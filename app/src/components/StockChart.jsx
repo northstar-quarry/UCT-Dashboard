@@ -8,7 +8,7 @@ import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { recordPaint, PaintMemberContext, noteMemberView } from './chart/paintLog'
 import { LayerPaintContext } from './chart/layerPaint'
-import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning } from './chart/boardVisibility'
+import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
 import ChartMarginArrows from './chart/ChartMarginArrows'
@@ -12681,7 +12681,14 @@ function StockChartBody({
       // the series after candles and volume, one per task; the report after the last (or at once on a show / unmount: see
       // `flush`). A cancel (a newer pass) drops what is left and reports nothing: the newer pass reports its own row.
       let timer = null
-      const done = () => { _splitQ.closed = true; if (splitApplyRef.current === state) splitApplyRef.current = null; _reportLayer?.() }
+      // ⭐ (2026-12-02, rig 46981299642 owner@3: LPTH D refused 'stale' with NOTHING waiting, its report 600 rows, the store
+      // 7,530) A SPLIT STILL APPLYING IS WAITING WORK OF THE LAYER. Its feed's re-render has committed (nothing pending),
+      // but the layer reports only after the last series: until then its report is the previous pass's, and a press was
+      // refused 'stale' with no re-render for the freshener to run. Registered as the layer's pending work (boardVisibility
+      // addPendingCurrent), so the press's freshener (flushCurrentNow, inside its synchronous pass) applies the rest and
+      // reports in the press's own task, and the decision reads this pass's report. Taken away when it is done or cancelled.
+      let unpend = () => {}
+      const done = () => { unpend(); _splitQ.closed = true; if (splitApplyRef.current === state) splitApplyRef.current = null; _reportLayer?.() }
       const step = () => {
         timer = null
         const it = _splitQ.items.shift()
@@ -12690,7 +12697,7 @@ function StockChartBody({
         else done()
       }
       const state = {
-        cancel: () => { if (timer) timer(); timer = null; _splitQ.items.length = 0; _splitQ.closed = true },
+        cancel: () => { unpend(); if (timer) timer(); timer = null; _splitQ.items.length = 0; _splitQ.closed = true },
         flush: () => {
           if (timer) timer()
           timer = null
@@ -12700,6 +12707,9 @@ function StockChartBody({
         pending: () => _splitQ.items.length,
       }
       splitApplyRef.current = state
+      // (`done` and `cancel` take it away first: a finished or cancelled split is never flushed, its report would be an
+      // older pass's)
+      unpend = addPendingCurrent(boardVisibilityRef.current, () => state.flush())
       timer = splitTask(step)
     } else _reportLayer?.()
     // TEMP DIAGNOSTIC — log only when the painted ticker changes (transitions are
