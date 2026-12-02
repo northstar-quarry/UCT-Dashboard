@@ -991,6 +991,12 @@ OTHER = {
     "trix": {"length": 15},
 }
 
+# ⭐ LANE L1 (2026-12-01): the classics the 2026-12-02 sweep built from memory, each against its own plain-Python
+# reference (`tests/named_indicators_values_l1.py`), held by every rail below exactly as the others are
+from tests.named_indicators_values_l1 import OTHER_L1, REFERENCES_L1  # noqa: E402
+REFERENCES.update(REFERENCES_L1)
+OTHER.update(OTHER_L1)
+
 ENTRIES = {e["id"]: e for e in ni.entries()}
 SETTLED = 150         # compare the last bars, where a smoothing's starting convention no longer shows
 
