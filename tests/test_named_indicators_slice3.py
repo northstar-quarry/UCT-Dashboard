@@ -318,21 +318,37 @@ def test_CONTROL_no_reference_accepts_another_outputs_formula():
     assert set(trees) == set(wants)
     tail = range(len(bars) - values.SETTLED, len(bars))
 
-    def agree(got, want):
+    def agree(got, want, blanks=False):
+        valued = 0
         for i in tail:
             g, w = got[i], want[i]
+            if blanks and not values.ok(w) and not values.ok(g):
+                continue                       # (an output blank by definition on this bar: blank on both sides)
             if not values.ok(g) or not values.ok(w):
                 return False
             g = 1.0 if g is True else 0.0 if g is False else float(g)
             if not math.isclose(g, w, rel_tol=1e-9, abs_tol=1e-9):
                 return False
-        return True
+            valued += 1
+        return valued >= (values.BLANKS_VALUED_MIN if blanks else 1)
 
+    for key in RARE_ON_THESE_BARS:                     # the exemption below holds ONLY outputs that never fire here
+        assert all(values.ok(wants[key][i]) and wants[key][i] == 0.0 for i in tail), key
     for mine, want in wants.items():
-        assert agree(trees[mine], want), mine
-        accepted = [other for other, got in trees.items() if other != mine and agree(got, want)
-                    and frozenset((mine, other)) not in SAME_LEVEL]
+        blanks = mine in values.BLANKS
+        assert agree(trees[mine], want, blanks), mine
+        if mine in RARE_ON_THESE_BARS:
+            continue
+        accepted = [other for other, got in trees.items() if other != mine and agree(got, want, blanks)
+                    and frozenset((mine, other)) not in SAME_LEVEL and other not in RARE_ON_THESE_BARS]
         assert accepted == [], (mine, accepted)
+
+
+#: ⭐ (sweep fix lane "patterns", 2026-12-02) Raschke's Holy Grail needs ADX above 30 AND a first pullback to the 20 EMA;
+#: on these bars ADX is above 30 only through a trend with no pullback, so both outputs are 0 on every compared bar and
+#: agree with any other never-firing condition. They are told apart on bars where they fire instead
+#: (`tests/test_door_sweep_patterns_dec2.py::test_the_holy_grail_fires_and_its_reference_tells_it_apart`).
+RARE_ON_THESE_BARS = frozenset({("holy_grail_setup", "buy"), ("holy_grail_setup", "sell")})
 
 
 #: (lane L1, 2026-12-01) the floor and Fibonacci pivots are published on ONE pivot, (H + L + C) / 3 of the bar before,
