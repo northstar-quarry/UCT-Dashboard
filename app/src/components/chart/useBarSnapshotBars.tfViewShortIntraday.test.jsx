@@ -26,6 +26,7 @@ import { createBarStore } from '../../data/barStore/index'
 import { createRegistry, DEFAULT_DEPTH_CAPS } from '../../data/barStore/registry'
 import { ACTION } from '../../data/barStore/types'
 import { LAKE_JOIN_WAIT_MS } from '../../data/barStore/prefetch'
+import { BoardVisibilityContext, createBoardVisibility } from './boardVisibility'
 
 
 const S = vi.hoisted(() => ({ store: null, saved60: null }))
@@ -204,6 +205,32 @@ describe('an intraday timeframe press never paints a page short of the view it w
     expect(mine.length, 'CONTROL: the chart asked the lake for the key it is short of').toBeGreaterThan(0)
     expect(mine.filter((a) => !a.awaited), 'a short chart asked the lake as a background join').toEqual([])
   })
+
+  // (review of #3710, the lead's ruling) ...on a SHOWN board only: a double buffer's shadow there is the next flip's paint
+  // (awaited); a chart on a board that is itself hidden (a kept board) keeps the quiet background join
+  for (const [name, mk, want] of [
+    ['a shadow slot of the visible board asks AWAITED', () => { const board = createBoardVisibility({ layer: true }); const slot = createBoardVisibility({ layer: true, parent: board }); slot.set('hidden'); return slot }, true],
+    ['a chart on a kept (hidden) board asks a background join', () => { const board = createBoardVisibility({ layer: true, kept: true }); board.set('hidden'); return createBoardVisibility({ layer: true, parent: board }) }, false],
+    ['a chart on a board of a workspace that is away asks a background join', () => { const board = createBoardVisibility({ layer: true }); board.away = true; return createBoardVisibility({ layer: true, parent: board }) }, false],
+  ]) {
+    it(`I1c ${name}`, async () => {
+      world({ lakeDelayMs: 500, restDelayMs: 80 })
+      const asks = []
+      const real = S.store.lakeSeed
+      S.store.lakeSeed = (key, opts) => { asks.push({ key, awaited: opts?.awaited === true }); return real(key, opts) }
+      const vis = mk()
+      const wrapper = ({ children }) => <BoardVisibilityContext.Provider value={vis}>{children}</BoardVisibilityContext.Provider>
+      const p = params({ resolvedTf: 'D', _barsTf: 'D', isIntraday: false })
+      const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p, wrapper })
+      const q = await pressFromDaily(h, { ...p, isIntraday: true }, '5', 300)
+      await watch(h, q, 300, [])
+      const K = S.store.registry.keys().find((k) => k.endsWith('_5')) || null
+      // the chart's own ask is the last one for the key (the switch hold's earlier ask is awaited on every board)
+      const mine = asks.filter((a) => a.key === K)
+      expect(mine.length, 'CONTROL: the chart asked the lake').toBeGreaterThan(0)
+      expect(mine.at(-1).awaited).toBe(want)
+    })
+  }
 
   it('I2 bounded: a lake that never answers: held at most TF_SWITCH_EMPTY_HOLD_MS, then the rows held paint', async () => {
     world({ lakeDelayMs: 60_000, restDelayMs: 80 })
