@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import TimeframeMenu from '../../../pages/charts/widgets/TimeframeMenu'
+import { afterPaint } from '../../../utils/afterPaint'
 
 // Timeframe buttons + the more-timeframes chevron. Owns only the menu's
 // open/anchor state; favorites and custom intervals are the host's.
@@ -61,7 +62,11 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
       {showMenu && open && (
         <TimeframeMenu
           tf={tf}
-          onSelect={(code) => { markRum(RUM_TF); onTf(code); setOpen(false) }}
+          // ⚡ (2026-12-02, the timeframe press: cloud rig 46967344880) THE MENU CLOSES AFTER THE FRAME THAT SHOWS THE PICK.
+          // Closed in the press, its ~134-element portal left the document in the commit the member waits on (removeChild
+          // ~5 ms and the removal's own style and layout in the press frame at 4x CPU); one frame later it is the same close,
+          // off the press. A pick that lands while the menu is gone is a no-op close.
+          onSelect={(code) => { markRum(RUM_TF); onTf(code); afterPaint(() => setOpen(false)) }}
           favorites={menu.favorites || []}
           onToggleFav={menu.onToggleFav}
           customCodes={menu.customCodes || []}
