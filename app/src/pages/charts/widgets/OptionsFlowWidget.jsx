@@ -27,7 +27,7 @@ import useMobileSWR from '../../../hooks/useMobileSWR'
 import { menuThemeVars } from '../../../utils/dividerColor'
 import UIcon from '../../../components/ui/UIcon'
 import { parseCSV } from '../../optionsFlow/flowCompute'
-import { parsedOnce, rowsOf } from './optionsFlowParsed'
+import { fetchFlow, parsedOnce, rowsOf, SYMBOL_COLS_QUERY } from './optionsFlowParsed'
 import NewsSettingsPanel from './NewsSettingsPanel'
 import {
   mergeOptionsFlowWidgetSettings, optionsFlowWidgetStyleVars, optionsFlowDefaultsForTheme, OPTIONS_FLOW_TEXT_SIZES,
@@ -122,7 +122,7 @@ function normCsv(r, i) {
 
 // Unified fetcher: branch on the URL so one SWR fetcher serves all three sources.
 async function flowFetcher(url) {
-  const r = await fetch(url)
+  const r = await fetchFlow(url)     // (a 400 to a `cols=` read falls back to the full read)
   if (!r.ok) throw new Error(`flow ${r.status}`)
   if (url.includes('/flow/ticker/')) {
     const text = await r.text()
@@ -209,7 +209,9 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
   // ── data source keyed by (scope, symbol, lead) ──
   const swrKey = useMemo(() => {
     if (scope === 'symbol') {
-      return symForScope ? `/api/flow/ticker/${symForScope}?source=stocks&days=1` : null
+      // (2026-12-02) only the columns the rows read (optionsFlowParsed.SYMBOL_COLS). `days=1` is NOT read by the route
+      // (it answers every retained day); left as it was: one day or all days is the owner's call, not a speed change
+      return symForScope ? `/api/flow/ticker/${symForScope}?source=stocks&days=1${SYMBOL_COLS_QUERY}` : null
     }
     if (lead === 'sentiment') return '/api/flow/top-conviction?limit=24'
     return `/api/live/massive/recent?limit=120&sort_by=${lead === 'biggest' ? 'premium' : 'recent'}`

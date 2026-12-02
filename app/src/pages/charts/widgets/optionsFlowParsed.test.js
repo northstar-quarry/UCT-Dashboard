@@ -1,6 +1,7 @@
 // The Options Flow widget parses and normalises an answer once (2026-12-02, zero-network item 6): optionsFlowParsed.js
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { rowsOf, parsedOnce, TEXT_KEEP, __resetOptionsFlowParsedForTests } from './optionsFlowParsed'
+import { rowsOf, parsedOnce, TEXT_KEEP, SYMBOL_COLS, SYMBOL_COLS_QUERY, fetchFlow, __resetOptionsFlowParsedForTests } from './optionsFlowParsed'
+import { parseCSV } from '../../optionsFlow/flowCompute'
 
 beforeEach(() => { __resetOptionsFlowParsedForTests() })
 
@@ -75,5 +76,55 @@ describe('OP3 the widget goes through both', () => {
     expect(/parsedOnce\(url, text, \(t\) => \(\{ kind: 'csv', rows: parseCSV\(t\) \}\)\)/.test(src)).toBe(true)
     expect(src.match(/\.map\(normCsv\)/g)?.length).toBe(1)
     expect(src.match(/\.map\(normAlert\)/g)?.length).toBe(1)
+  })
+})
+
+describe('OP4 the symbol-scope read asks only the columns its rows read', () => {
+  it('every name is one of the server columns (api/flow_db.COLUMNS), none twice', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const py = fs.readFileSync(path.resolve(__dirname, '../../../../../api/flow_db.py'), 'utf8')
+    const block = py.match(/^COLUMNS = \[([\s\S]*?)\]/m)
+    expect(block, 'api/flow_db.py no longer declares COLUMNS = [...]').toBeTruthy()
+    const server = [...block[1].matchAll(/"([A-Za-z]+)"/g)].map((m) => m[1])
+    expect(server.length).toBeGreaterThan(15)
+    expect(SYMBOL_COLS.filter((c) => !server.includes(c)), 'a column the server would answer 400 for').toEqual([])
+    expect(new Set(SYMBOL_COLS).size).toBe(SYMBOL_COLS.length)
+    expect(SYMBOL_COLS.length).toBeLessThan(server.length)
+    expect(SYMBOL_COLS_QUERY).toBe(`&cols=${SYMBOL_COLS.join(',')}`)
+  })
+  it('a projected answer parses to every field the widget rows read (normCsv)', () => {
+    const line = { CreatedDate: '12/02/2026', CreatedTime: '10:31:05', Symbol: 'NVDA', Type: 'SWEEP', Side: 'A', CallPut: 'CALL',
+      Strike: '150', Spot: '148.2', Premium: '1250000', ExpirationDate: '12/19/2026', Dte: '17', ER: 'F', Sector: 'Technology' }
+    const text = `${SYMBOL_COLS.join(',')}\n${SYMBOL_COLS.map((c) => line[c]).join(',')}\n`
+    const [row] = parseCSV(text)
+    expect(row).toMatchObject({ ticker: 'NVDA', cp: 'CALL', side: 'A', premium: '1250000', date: '12/02/2026', time: '10:31:05',
+      strike: '150', expiry: '12/19/2026', dte: '17', spot: '148.2', type: 'SWEEP', sector: 'Technology', er: 'F' })
+    // the widget file reads no other field of a parsed row
+    return import('node:fs').then((fs) => import('node:path').then((path) => {
+      const src = fs.readFileSync(path.resolve(__dirname, 'OptionsFlowWidget.jsx'), 'utf8')
+      const body = src.slice(src.indexOf('function normCsv('), src.indexOf('// Unified fetcher'))
+      const read = [...new Set([...body.matchAll(/\br\.([a-z]+)\b/g)].map((m) => m[1]))].sort()
+      expect(read).toEqual(['cp', 'date', 'dte', 'er', 'expiry', 'premium', 'sector', 'side', 'spot', 'strike', 'ticker', 'time', 'type'])
+      expect(src.includes('?source=stocks&days=1${SYMBOL_COLS_QUERY}')).toBe(true)
+    }))
+  })
+  it('a 400 to the projected read falls back to the full read; anything else is returned as it is', async () => {
+    const U = '/api/flow/ticker/NVDA?source=stocks&days=1' + SYMBOL_COLS_QUERY
+    const seen = []
+    const refuse = async (u) => { seen.push(u); return u.includes('cols=') ? { status: 400, ok: false } : { status: 200, ok: true, full: true } }
+    expect(await fetchFlow(U, refuse)).toMatchObject({ status: 200, full: true })
+    expect(seen).toEqual([U, '/api/flow/ticker/NVDA?source=stocks&days=1'])
+    // CONTROL: a 200 is one request; a 500 is not retried; a 400 to a URL without cols is not retried
+    const calls = []
+    const ok = async (u) => { calls.push(u); return { status: 200, ok: true } }
+    await fetchFlow(U, ok)
+    expect(calls).toEqual([U])
+    const down = vi.fn(async () => ({ status: 500, ok: false }))
+    expect((await fetchFlow(U, down)).status).toBe(500)
+    expect(down).toHaveBeenCalledTimes(1)
+    const bad = vi.fn(async () => ({ status: 400, ok: false }))
+    expect((await fetchFlow('/api/live/massive/recent?limit=120', bad)).status).toBe(400)
+    expect(bad).toHaveBeenCalledTimes(1)
   })
 })

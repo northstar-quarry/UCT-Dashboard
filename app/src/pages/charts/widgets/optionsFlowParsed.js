@@ -37,4 +37,24 @@ export function parsedOnce(url, text, parse) {
   return out
 }
 
+/**
+ * ⭐ THE COLUMNS THE SYMBOL-SCOPE WIDGET READS (2026-12-02): 13 of the flow table's 22. The per-ticker route sends every
+ * column unless asked (`?cols=`, api/flow_router.get_flow_ticker); the widget's rows (normCsv) read only these.
+ * ⛔ THE NAMES ARE THE SERVER'S (api/flow_db.COLUMNS), EXACTLY: an unknown name is a 400 there, never a narrower body.
+ * A rail reads that Python list and fails on a name it does not hold; and `fetchFlow` falls back to the full read on a
+ * 400, so a server whose list moved still answers the widget.
+ */
+export const SYMBOL_COLS = Object.freeze(['CreatedDate', 'CreatedTime', 'Symbol', 'Type', 'Side', 'CallPut', 'Strike',
+  'Spot', 'Premium', 'ExpirationDate', 'Dte', 'ER', 'Sector'])
+/** The `&cols=` query part for the symbol-scope read. */
+export const SYMBOL_COLS_QUERY = `&cols=${SYMBOL_COLS.join(',')}`
+const _withoutCols = (url) => String(url).replace(/([?&])cols=[^&]*&?/, '$1').replace(/[?&]$/, '')
+
+/** `fetch(url)`; a 400 to a URL that asked for columns is asked again WITHOUT them (the full read, as before). */
+export async function fetchFlow(url, doFetch = (u) => fetch(u)) {
+  const r = await doFetch(url)
+  if (r.status !== 400 || !/[?&]cols=/.test(url)) return r
+  return doFetch(_withoutCols(url))
+}
+
 export function __resetOptionsFlowParsedForTests() { _texts.clear() }
