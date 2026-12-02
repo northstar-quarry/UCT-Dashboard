@@ -3325,6 +3325,46 @@ function cumCol(series) {
   return out
 }
 
+/** ⭐⭐ E1 (2026-12-02) — `cummax(source)` / `cummin(source)`: the highest / lowest `source` so far, over every bar
+ *  of the loaded history. NO WINDOW, so "the all-time high", "the highest volume ever" and an anchor at either work
+ *  on any history length (a window of the whole history was refused `budget:lookback`, and would be blank until its
+ *  last bar). `cum`'s `na` rule, word for word: `na` before the first finite input, `na` ON an `na` bar, the extreme
+ *  HELD across it. Bar `i` reads bars `0..i` only, so it cannot repaint; what it depends on is how much history was
+ *  loaded, which `_requirement_tags.extreme_dependent` discloses (and refuses outside a pane). From the listing it is
+ *  the all-time value. Python twin: `ast_interpret._cum_extreme_col`. */
+function cumExtremeCol(series, higher) {
+  const out = nan(series.length)
+  let best = NaN
+  for (let i = 0; i < series.length; i++) {
+    const v = series[i]
+    if (!Number.isFinite(v)) continue      // out[i] stays NaN AND `best` is held
+    if (Number.isNaN(best) || (higher ? v > best : v < best)) best = v
+    out[i] = best
+  }
+  return out
+}
+
+/** ⭐⭐ E1 (2026-12-02) — `cumSince(source, condition)`: the running total of `source` from the most recent bar where
+ *  `condition` was true (that bar included), restarting on every such bar. `na` before the first true bar (a total
+ *  from an anchor the history does not hold is not known, never 0); an `na` condition is not a restart (the anchored
+ *  VWAP's reset test, `vwapAnchorAccumulate`); an `na` source is `cum`'s rule (held, `na` on that bar). Tagged
+ *  `anchor_dependent` with the anchored VWAP, whose before-the-first-anchor withholding it shares.
+ *  Python twin: `ast_interpret._cum_since_col`. */
+function cumSinceCol(series, condition) {
+  const out = nan(series.length)
+  let total = NaN
+  for (let i = 0; i < series.length; i++) {
+    const c = condition[i]
+    if (Number.isFinite(c) && c !== 0) total = 0
+    if (Number.isNaN(total)) continue      // before the first anchor: no total
+    const v = series[i]
+    if (!Number.isFinite(v)) continue      // out[i] stays NaN AND `total` is held
+    total += v
+    out[i] = total
+  }
+  return out
+}
+
 export const FINITE_WINDOW = Object.freeze({
   sma: { reduce: windowMean, span: (n) => n, na: NA.SKIP },
   wma: { reduce: windowWeightedMean, span: (n) => n, na: NA.FFILL },
@@ -4135,6 +4175,10 @@ export const FN = Object.freeze({
   max: (a, b) => elementwise2(a, b, POINTWISE.max),
   rma: carriedFn('rma'),
   cum: cumCol,
+  // ⭐⭐ E1 — the running extremes and the anchored running total (`cumExtremeCol`, `cumSinceCol`)
+  cummax: (series) => cumExtremeCol(series, true),
+  cummin: (series) => cumExtremeCol(series, false),
+  cumSince: (series, condition) => cumSinceCol(series, condition),
   wma: windowFn('wma'),
   // ⭐ HULL — `wma` THREE TIMES, and the two derived windows are computed HERE so
   // the manifest carries one period and the member writes one number. Alan Hull's

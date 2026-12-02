@@ -467,6 +467,24 @@ def _fred_response(ticker, tf, bars):
     return resp
 
 
+def _unserved_read_refusal(ticker) -> "JSONResponse | None":
+    """⭐⭐ (2026-12-01, lane D1) A read of the formula vocabulary that is NOT served right now (an exchange breadth series
+    whose universe's authority is not serving a verified build: `formula_data_reads_uct.unserved_now`, asked of the
+    runtime registry row, the predicate `_is_market_indicator` routes on) answers so BY NAME, never an empty or stale
+    200 off the stock path. Any other ticker: None (its own branch serves it)."""
+    try:
+        from api.services.formula_data_reads_uct import unserved_now
+        why = unserved_now(ticker)
+    except Exception:  # noqa: BLE001 -- the registry could not be read: the ordinary routing decides
+        return None
+    if not why:
+        return None
+    resp = JSONResponse(status_code=409, content={"ticker": (ticker or "").strip().upper(), "bars": [],
+                                                  "error": why, "refusal": "data-read:not-served-now"})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 def is_universe_symbol(ticker) -> bool:
     """⭐ (2026-11-30, gaps #5 + #8) A sector / industry / theme or volume breadth read (`SECTOR:ETF@AAPL`, `VOL:TRIN`):
     served by THIS pod from the evening's point-in-time record (`api/services/universe_pit.py`); never the tier, never
@@ -847,6 +865,9 @@ async def get_bars(
     ticker = index_alias(ticker)
     if is_econ_symbol(ticker):          # ⛔ before proxy, provider, add-ons -- see is_econ_symbol
         return _econ_refusal(ticker)
+    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) by name, before proxy or provider
+    if _unserved is not None:
+        return _unserved
     if is_theme_index_symbol(ticker):   # ⛔ same place, same reason -- see is_theme_index_symbol
         return _theme_index_refusal(ticker, tf)
     if is_fred_symbol(ticker):          # ⭐ (2026-11-30) FRED by id: this pod, point in time, before proxy/provider
@@ -1323,6 +1344,9 @@ def serve_bars(
         return _fred_refusal(ticker)
     if is_theme_index_symbol(ticker):   # the Worker sends /api/bars/* straight to the tier: it enters here
         return _theme_index_refusal(ticker, tf)
+    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) the tier enters here too
+    if _unserved is not None:
+        return _unserved
     _bars_fetch.set_request_interactive(not warm)
     try:
         sess = _bars_fetch.normalize_session(session) if tf in _INTRADAY_TFS else None
@@ -2519,6 +2543,9 @@ async def get_bars_history(
         return _econ_refusal(ticker)
     if is_fred_symbol(ticker):
         return _fred_refusal(ticker)
+    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) the sealed history: by name too
+    if _unserved is not None:
+        return _unserved
     # ⭐ (2026-12-01) ON A WEB FOLLOWER this route answers ONLY the plain proxied case: a stock's sealed history from the
     # bars worker's deep store, through this process's own breaker and limiter (both per process by design: a follower
     # holding its own breaker is harmless). Everything composed from leader-held stores (a currency pair, a market

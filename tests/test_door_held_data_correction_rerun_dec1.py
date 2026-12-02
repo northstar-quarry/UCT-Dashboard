@@ -19,7 +19,7 @@ import pytest
 
 from api.services import data_catalogue as cat
 from api.services import definition_conversation as dconv
-from tests.test_door_data_catalogue_dec1 import FALSE
+from tests.test_door_data_catalogue_dec1 import FALSE, _uctpc_live  # noqa: F401 -- (lane D1) UCTPC held while updated
 
 S280_TRUE = [
     "UCT does not hold Renaissance Technologies' 13F holdings or any single manager's positions.",

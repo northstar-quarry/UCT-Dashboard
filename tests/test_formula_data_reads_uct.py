@@ -23,7 +23,9 @@ def test_the_committed_file_is_the_registry():
     library = {r["symbol"] for r in breadth_symbols.library_rows()
                if r["symbol"] and r["universe"] != bu.DEFAULT_UNIVERSE and bu.is_pit(r["universe"])}
     assert tickers == (set(breadth_symbols.SYMBOLS) | published | fred_ids | set(universe_pit.READS)
-                       | {u.VIX_SPOT_READ["ticker"]} | econ | library)   # the six registries and VIX spot
+                       | {u.VIX_SPOT_READ["ticker"]} | econ | library
+                       # ⭐⭐ (2026-12-01, lane D1) and the exchange breadth rows, whatever their stored status (gated where read)
+                       | set(mi.EXCHANGE_SERIES_IDS))   # the six registries and VIX spot
     assert {r["ticker"] for r in reads if r["family"] == "fred"} == fred_ids
     assert all(r["venue"] == "bars" for r in reads)
     by = {r["ticker"]: r for r in reads}

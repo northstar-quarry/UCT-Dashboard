@@ -238,6 +238,6 @@ def test_the_report_in_plain_words_has_the_acronym_rows(store):
 
 def test_only_a_library_id_may_be_recorded_as_built_from_an_acronym():
     assert tel._prop_violation("converse_turn", "acronym_built", "on_balance_volume") is None
-    for bad in ("obv", "OBV", "klinger_volume_oscillator", "my private words", ""):
+    for bad in ("obv", "OBV", "mesa_adaptive_moving_average", "my private words", ""):
         assert tel._prop_violation("converse_turn", "acronym_built", bad) is not None, bad
     assert "acronym_built" in json.dumps(sorted(tel.EVENT_SCHEMAS["converse_turn"]))

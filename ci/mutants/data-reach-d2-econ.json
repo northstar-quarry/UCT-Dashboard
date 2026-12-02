@@ -132,8 +132,8 @@
    "id": "D2E-15",
    "mutant": "the reads the plain words name are not handed first",
    "file": "api/services/definition_conversation.py",
-   "from": "    pinned = [{\"ticker\": t, \"means\": served[t][\"means\"]} for t in econ_phrase_reads(message) if t in served]",
-   "to": "    pinned = []",
+   "from": "    pinned += [{\"ticker\": t, \"means\": served[t][\"means\"]} for t in econ_phrase_reads(message)",
+   "to": "    pinned += [{\"ticker\": t, \"means\": served[t][\"means\"]} for t in []",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k plain_word",
    "expectRed": "failed"
   },
