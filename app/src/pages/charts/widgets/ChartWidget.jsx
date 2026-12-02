@@ -1065,7 +1065,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const boardVisAny = useContext(BoardVisibilityContext)   // any board handle (the <Activity> one too): it must be a layer
   const [dbEligible] = useState(() => isMainTab && doubleBufferEligible({ scope: groupScope, color: activeColor, parentVis: boardVisAny }))
   // (lane C, plan 2.4) a THIRD layer (two hidden panes) on a desktop of 8 GB or more; decided once (doubleBuffer.thirdLayerOn)
-  // (2026-12-02) FOUR on such a desktop (doubleBuffer.layerCount): the row ahead, the row behind and the habitual timeframe
+  // (2026-12-02) FOUR only with the opt-in `uct.fourthLayer` = '1' (doubleBuffer.layerCount; rig bisect 46967272445: the
+  // fourth drew inside the press and bought no flips): the row ahead, the row behind and the habitual timeframe
   const [dbLayers] = useState(() => (dbEligible ? layerCount() : 2))
   const layerInstRef = useRef(DB_SLOTS.map(() => null))
   const layerElRef = useRef(DB_SLOTS.map(() => null))
