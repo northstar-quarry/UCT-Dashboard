@@ -48,7 +48,6 @@ import useIndicatorConversation from './useIndicatorConversation'
 import { claimPreview, releasePreview, installPreview, removePreview } from './previewChannel'
 import { withPendingInputs } from './editPreview'
 import { hasSomethingToSend } from './sendConversation'
-import SettingsFields from './SettingsFields'
 import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
 import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
@@ -60,6 +59,8 @@ import MicButton from './MicButton'
 import CodeView, { codeLines } from './CodeView'
 import { readSplitWidth, writeSplitWidth, clampSplit, SPLIT_STEP, SPLIT_MIN, SPLIT_MAX, sheetHeight, sheetRoom, nextSnap, snapNear, SNAP_WORDS } from './studioLayout'
 import useHistoryUserId from '../../useHistoryUserId'
+import StudioSettingsWindow, { looksOf } from './StudioSettingsWindow'
+import { setInstanceVisibility } from '../../engine/instanceControls'
 import styles from './IndicatorStudio.module.css'
 
 const SendConversationDialog = lazy(() => import('./SendConversationDialog'))
@@ -493,10 +494,14 @@ export default function IndicatorStudio({
   // ⭐ (2026-12-02) ON A PHONE, A NEW BUILD LOWERS THE SHEET TO ITS PEEK: the member sees the result on the chart, and
   // the chips row and one line say what it is (dragging or pressing the grabber brings the conversation back)
   const lastBuildRef = useRef(null)
+  // the looks it was built with (the settings window's "Reset to how it was built")
+  const builtLooksRef = useRef(null)
   useEffect(() => {
     if (!buildEntry || buildEntry === lastBuildRef.current) return
     lastBuildRef.current = buildEntry
+    if (state.working) builtLooksRef.current = looksOf(state.working)
     if (stacked) setSnap('peek')
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read at the build only
   }, [buildEntry, stacked])
 
   const [openChip, setOpenChip] = useState(null)
@@ -615,10 +620,28 @@ export default function IndicatorStudio({
   const [confirmLeave, setConfirmLeave] = useState(null)
   const askOrClose = useCallback(() => { if (editMode && conv.dirty) setConfirmLeave('close'); else close() }, [editMode, conv.dirty, close])
   const askOrCancel = useCallback(() => { if (editMode && conv.dirty) setConfirmLeave('discard'); else cancel() }, [editMode, conv.dirty, cancel])
+  // ⭐ (2026-12-02) THE SETTINGS WINDOW (Inputs / Style / Visibility / Defaults) and the timeframes it is shown on,
+  // kept here until the indicator is added (then stored on the chart's copy, `setInstanceVisibility`)
+  const [settingsWin, setSettingsWin] = useState(false)
+  const [visibility, setVisibility] = useState(null)
+  // ⭐ (2026-12-02) the timeframes chosen in the settings window ride on the chart's copy: the instance this save adds
+  // (or, editing, every copy of the indicator on this chart) gets them through the chart's own writer
+  const visibilityRef = useRef(visibility)
+  visibilityRef.current = visibility
+  const withVisibility = useCallback((write, defId = null) => (typeof write !== 'function' ? write : (next) => {
+    const vis = visibilityRef.current
+    if (!vis || !next || !Array.isArray(next.indicatorInstances)) { write(next); return }
+    const had = new Set(((settingsRef.current && settingsRef.current.indicatorInstances) || []).map((i) => i && i.instanceId))
+    let out = next
+    for (const inst of next.indicatorInstances) {
+      if (inst && inst.instanceId && (!had.has(inst.instanceId) || (defId && inst.defId === defId))) out = setInstanceVisibility(out, inst.instanceId, vis, engineRegistry)
+    }
+    write(out)
+  }), [])
   const save = useCallback(async () => {
-    const res = await conv.save({ settings: settingsRef.current, onChange, beforeAttach: clearPreview })
+    const res = await conv.save({ settings: settingsRef.current, onChange: withVisibility(onChange, editMode ? open.defId : null), beforeAttach: clearPreview })
     if (res.ok) onClose?.({ saved: res, receipt: res.receipt })
-  }, [conv, onChange, clearPreview, onClose])
+  }, [conv, onChange, clearPreview, onClose, withVisibility, editMode, open])
   /** Save to My Indicators WITHOUT adding it to this chart (the preview goes, nothing is added). */
   const saveOnly = useCallback(async () => {
     const res = await conv.save({ settings: null, onChange: null, beforeAttach: clearPreview })
@@ -633,9 +656,9 @@ export default function IndicatorStudio({
   /** ⭐ (2026-12-02) SAVE AS NEW (editing a saved indicator): the one being edited stays as it is; this is stored as a
    *  new indicator and added to the chart beside it. */
   const saveAsNew = useCallback(async () => {
-    const res = await conv.save({ settings: settingsRef.current, onChange, beforeAttach: clearPreview, asNew: true })
+    const res = await conv.save({ settings: settingsRef.current, onChange: withVisibility(onChange), beforeAttach: clearPreview, asNew: true })
     if (res.ok) onClose?.({ saved: res, receipt: res.receipt })
-  }, [conv, onChange, clearPreview, onClose])
+  }, [conv, onChange, clearPreview, onClose, withVisibility])
   /** ⭐ (2026-12-02) OPEN IN EDITOR, FOR A DRAFT TOO: the formula of its main line opens in the formula editor. The
    *  conversation is kept (closing keeps the draft), so coming back finds it as it was. */
   const draftSource = useMemo(() => {
@@ -680,7 +703,6 @@ export default function IndicatorStudio({
   const [view, setView] = useState('chat')
   useEffect(() => { if (!state.working) setView('chat') }, [state.working])
   const [codeOpen, setCodeOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const code = useMemo(() => (codeOpen || copied ? formulaLines(state.working) : []), [codeOpen, copied, state.working])
   const copy = useCallback(async () => {
@@ -868,10 +890,8 @@ export default function IndicatorStudio({
       </div>
       {!onChange && !editMode && <p className={styles.replyNote} data-testid="create-indicator-no-chart">No chart can be changed from here, so it can be saved to My Indicators but not added.</p>}
       <div className={styles.cardLinks}>
-        {plainSettings.length > 0 && (
-          <button type="button" className={styles.linkBtn} aria-expanded={settingsOpen} data-testid="create-indicator-settings-toggle"
-            onClick={() => setSettingsOpen((v) => !v)}>Settings ({plainSettings.length})</button>
-        )}
+        <button type="button" className={styles.linkBtn} aria-haspopup="dialog" data-testid="create-indicator-settings-toggle"
+          onClick={() => setSettingsWin(true)}>{plainSettings.length ? `Settings (${plainSettings.length})` : 'Settings'}</button>
         <button type="button" className={styles.linkBtn} aria-expanded={codeOpen} data-testid="create-indicator-view-code" onClick={() => setCodeOpen((v) => !v)}>View code</button>
         <button type="button" className={styles.linkBtn} data-testid="create-indicator-copy" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
         {historyAvailable && (
@@ -885,15 +905,6 @@ export default function IndicatorStudio({
         <div className={styles.codeBox} data-testid="create-indicator-code">
           <pre className={styles.code}>{code.join('\n') || 'No formula to show.'}</pre>
           <ul className={styles.exact}>{rb.outputs.map((o) => <li key={o.key}>{plainText(o.phrase || o.sentence || o.label)}</li>)}</ul>
-        </div>
-      )}
-      {settingsOpen && (
-        <div className={styles.settingsBox}>
-          <SettingsFields settings={plainSettings} onSet={(s, v) => conv.setNumber(settingsList.find((x) => x.id === s.id) || s, v)} disabled={busy || saving} label="Settings" />
-          {!blocked && settingsList.length > 0 ? (
-            <LazyVariants state={state} getBars={() => (chartOf() ? chartOf().bars : [])} tf={tf} sym={sym}
-              onKeep={conv.keepVariant} ask={variantAsk} busy={busy || saving} />
-          ) : null}
         </div>
       )}
     </section>
@@ -1164,6 +1175,16 @@ export default function IndicatorStudio({
     <>
       {column}
       {!floating && strip}
+      {settingsWin && state.working && (
+        <StudioSettingsWindow open onClose={() => setSettingsWin(false)} def={state.working} settings={plainSettings}
+          onSetNumber={(s, v) => conv.setNumber(settingsList.find((x) => x.id === s.id) || s, v)}
+          onSetStyle={conv.setStyle} onSetLooks={conv.setLooks} builtLooks={builtLooksRef.current}
+          visibility={visibility} onVisibility={setVisibility} userId={userId} busy={busy || saving}
+          extra={!blocked && settingsList.length > 0 ? (
+            <LazyVariants state={state} getBars={() => (chartOf() ? chartOf().bars : [])} tf={tf} sym={sym}
+              onKeep={conv.keepVariant} ask={variantAsk} busy={busy || saving} />
+          ) : null} />
+      )}
       {sendOpen && (
         <Suspense fallback={null}>
           <SendConversationDialog open onClose={() => setSendOpen(false)} transcript={transcript}

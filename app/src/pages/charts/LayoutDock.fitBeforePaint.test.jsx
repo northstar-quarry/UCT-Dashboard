@@ -42,4 +42,23 @@ describe('the Layout Dock is fitted before its first paint', () => {
     // 3 tabs + the + (28) + its 10 px gap, +1: LayoutDock's own formula
     expect(lane.style.width).toBe(`${3 * TAB_W + NEW_W + 10 + 1}px`)
   })
+
+  // ⚡ (2026-12-01, scoreboard 46714318726: the fit was 44-188 ms of every timeframe press, a forced layout inside the
+  // press's commit) a re-render with EQUAL tabs (a new entries array, as every preference write hands it) reads no layout;
+  // a renamed tab or the dirty dot does
+  it('re-renders with equal tabs measure nothing; a rename and the dirty dot measure again', () => {
+    let reads = 0
+    const d = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { reads += 1; return d.get.call(this) } })
+    flushSync(() => root.render(<LayoutDock entries={ENTRIES} activeId={1} onOpen={() => {}} />))
+    expect(reads).toBeGreaterThan(0)
+    reads = 0
+    for (let i = 0; i < 5; i++) flushSync(() => root.render(<LayoutDock entries={ENTRIES.map((e) => ({ ...e }))} activeId={1} onOpen={() => {}} />))
+    expect(reads).toBe(0)
+    flushSync(() => root.render(<LayoutDock entries={ENTRIES.map((e) => ({ ...e }))} activeId={1} dirty onOpen={() => {}} />))
+    expect(reads).toBeGreaterThan(0)
+    reads = 0
+    flushSync(() => root.render(<LayoutDock entries={ENTRIES.map((e) => (e.id === 2 ? { ...e, name: 'Breadth two' } : { ...e }))} activeId={1} dirty onOpen={() => {}} />))
+    expect(reads).toBeGreaterThan(0)
+  })
 })

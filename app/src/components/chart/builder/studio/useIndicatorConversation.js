@@ -41,7 +41,7 @@ import { keepAssistantName, keepAssistantLabel } from '../authoring/readableName
 import {
   restoreConversation, initialConversationState, initialTranscript, hasSomethingToKeep,
   localTurn, modelTurn, undoTurn, saveConversation, noteDiscarded, previewDefinitionOf,
-  historySteps, goBackToTurn, styleTurn, codeTurn, stackFlipOn,
+  historySteps, goBackToTurn, styleTurn, looksTurn, codeTurn, stackFlipOn,
 } from '../authoring/authoringSession'
 
 // Re-exported for existing importers (the functions moved with the pipeline).
@@ -285,6 +285,14 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     if (out.ok) take(out)
     return out
   }, [busy, saving, gateCtx, take])
+  /** ⭐ (2026-12-02) Several outputs' looks as ONE step (the settings window's Defaults menu). */
+  const setLooks = useCallback((changes) => {
+    const cur = stateRef.current
+    if (busy || saving || !cur.working) return { ok: false, message: 'Wait for the current step to finish.' }
+    const out = looksTurn(cur, changes, { gateCtx })
+    if (out.ok) take(out)
+    return out
+  }, [busy, saving, gateCtx, take])
   /** ⭐ (2026-12-02) The Code tab: check (`dryRun`) or apply hand-typed formulas, one Undo step, no model call. */
   const checkCode = useCallback((sources) => codeTurn(stateRef.current, sources, { gateCtx, dryRun: true }), [gateCtx])
   const applyCode = useCallback((sources) => {
@@ -408,7 +416,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   return {
     state, transcript, rb, busy, saving, acked, setAcked, needsAck, questions, changeSeq,
     previewDefinition, send, flipTo, stop, undo, goBackTo, steps, save, discard, dirty, restored, recovered, dropped, editing,
-    setStyle, checkCode, applyCode,
+    setStyle, setLooks, checkCode, applyCode,
     settleOffer,
     allowanceLeft, settings, setNumber, keepVariant, savedVersions, savedVersionsError, loadVersions, restoreVersion,
     canUndo: state.history.length > 0 && !busy && !saving,
