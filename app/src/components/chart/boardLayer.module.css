@@ -24,7 +24,8 @@
    rig run 46749700741). Clipped to nothing, the layer paints nothing and is hit by nothing; it keeps its box.
    ⛔ Never add an inherited property here (railed: boardLayer.flipOnly.test.jsx). */
 .slotLayerHidden {
-  clip-path: inset(50%);
+  opacity: 0;
+  z-index: -1;
 }
 /* ...and THE REST (boardLayer.js useLayerRest): in idle time, never in a flip, the hidden layer also leaves find-in-page.
    ⛔ Only ever compounded with the hidden class: a layer shown again must be visible whatever the attribute says. */

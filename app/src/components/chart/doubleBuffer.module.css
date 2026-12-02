@@ -15,6 +15,7 @@
   display: flex;
   min-width: 0;
   min-height: 0;
+  will-change: opacity;
 }
 
 /* The hidden layer is this same `.layer` box plus the keep-alive's `.slotLayerHidden` (boardLayer.module.css: a clip,
