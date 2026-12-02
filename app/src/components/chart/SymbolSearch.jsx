@@ -414,6 +414,14 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     if (!lastCandidatesRef.current && !lastIntentRef.current) return   // nothing was told this session: nothing to withdraw
     try { onTypedCandidates?.(null) } catch { /* a close never breaks search */ }
   }, [open, onTypedCandidates])
+  // (review of #3719, F3) ...and when the search UNMOUNTS while open (its widget closed, the board changed)
+  const typedCloseRef = useRef(onTypedCandidates)
+  typedCloseRef.current = onTypedCandidates
+  useEffect(() => () => {
+    if (!typedOpenRef.current || (!lastCandidatesRef.current && !lastIntentRef.current)) return
+    typedOpenRef.current = false
+    try { typedCloseRef.current?.(null) } catch { /* a close never breaks search */ }
+  }, [])
   // A new search session may warm the same text again.
   useEffect(() => { if (!open) { lastIntentRef.current = null; knownRef.current = new Set(); lastCandidatesRef.current = '' } }, [open])
   // the universe the keystroke reads (lib/tickerUniverse): fetched the first time a search that warms opens, never before

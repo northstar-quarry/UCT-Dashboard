@@ -190,11 +190,6 @@ export function typedNextFor(sym) {
   const t = _typedNext.get(String(sym || '').toUpperCase())
   return t && Date.now() - t.at <= TYPED_NEXT_MS ? t.sym : null
 }
-/** (typed top-2) The second typed candidate named for the charts on `sym` now, or null. */
-export function typedSecondFor(sym) {
-  const t = _typedNext.get(String(sym || '').toUpperCase())
-  return t && Date.now() - t.at <= TYPED_NEXT_MS ? t.second || null : null
-}
 
 /** Called with the centre whenever a list (or a typed next symbol) publishes. Returns the unsubscribe. */
 export function subscribeScanNeighbors(cb) {

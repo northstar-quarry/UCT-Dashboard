@@ -156,16 +156,16 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
   it('Y10 publishTypedNext: the pair is two distinct symbols, never the centre, never a third; a string is the old form', () => {
     nf.publishTypedNext('AAA', ['nvda', 'NVDA', 'aaa', 'NVAX', 'BBB'])
     expect(nf.typedNextFor('AAA')).toBe('NVDA')
-    expect(nf.typedSecondFor('AAA')).toBe('NVAX')
+    expect(nf.scanNeighborsFor('AAA', 2).slice(0, 2)).toEqual(['NVDA', 'NVAX'])
     nf.publishTypedNext('AAA', 'NVAX')
     expect(nf.typedNextFor('AAA')).toBe('NVAX')
-    expect(nf.typedSecondFor('AAA')).toBe(null)
+    expect(nf.scanNeighborsFor('AAA', 2)).not.toContain('NVDA')
     nf.publishTypedNext('AAA', ['AAA'])
     expect(nf.typedNextFor('AAA')).toBe(null)
     nf.publishTypedNext('AAA', ['NVDA', 'NVAX'])
     nf.publishTypedNext('AAA', null)
     expect(nf.typedNextFor('AAA')).toBe(null)
-    expect(nf.typedSecondFor('AAA')).toBe(null)
+    expect(nf.scanNeighborsFor('AAA', 2)).not.toContain('NVDA')
   })
 
   it('Y4 the typed name cleared: back to the list row ahead (after the frame)', async () => {

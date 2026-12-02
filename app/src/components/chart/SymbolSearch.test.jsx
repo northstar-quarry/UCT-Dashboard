@@ -3,7 +3,7 @@
 // text, since `sym` is empty) with only a `title` — the sweep's a11y check
 // (aria-label OR textContent) never reads `title`. Pins the fix for both the
 // empty-symbol state (the actual bug) and the normal ticker-chosen state.
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, fireEvent, within, cleanup } from '@testing-library/react'
 import { test, expect, vi, beforeEach } from 'vitest'
 import SymbolSearch, { EXACT_PREFIX_SETTLE_MS } from './SymbolSearch'
 
@@ -413,5 +413,16 @@ test('candidates: closing the search tells the host null, once; CONTROL a search
   fireEvent.keyDown(document, { key: 'Escape' })
   await wait(DEB)
   expect(onTypedCandidates.mock.calls.at(-1)).toEqual([null])
+  expect(onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toHaveLength(1)
+})
+
+// (review of #3719, F3) ...and when the search unmounts while open
+test('candidates: unmounting an open search that told something tells null once; CONTROL one that told nothing does not', async () => {
+  const quiet = await openWithCandidates()
+  cleanup()
+  expect(quiet.onTypedCandidates, 'CONTROL').not.toHaveBeenCalled()
+  const { input, onTypedCandidates } = await openWithCandidates()
+  fireEvent.change(input, { target: { value: 'cr' } }); await wait(DEB)
+  cleanup()
   expect(onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toHaveLength(1)
 })

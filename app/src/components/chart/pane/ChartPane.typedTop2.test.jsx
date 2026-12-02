@@ -127,3 +127,70 @@ test('P5 the search closed (null): the typed names are withdrawn, no warm is tou
   await flush()
   expect(last()).toEqual(['NVDA', ['AMZN', 'AMD']])
 })
+
+// (review of #3719, F1) [A, B] held, the list becomes [B, C] while B's own warm is still pending: nothing is published
+// (A stays the top, B keeps its layer); when B is told, it is told WITH C
+test('P6 the second becomes the top while its warm is pending: the old pair stands, then [B, C]', async () => {
+  rows.AMZN = 1e6; rows.AMD = 1e6; rows.AMAT = 1e6
+  let landWarm = null
+  mount()
+  chartSearch().onTypedCandidates(['AMZN', 'AMD'])
+  await flush()
+  expect(last()).toEqual(['NVDA', ['AMZN', 'AMD']])
+  storeWarm.mockImplementation((s) => (s === 'AMD' ? new Promise((r) => { landWarm = r }) : Promise.resolve('warm')))
+  const n = published.length
+  chartSearch().onTypedCandidates(['AMD', 'AMAT'])
+  await flush()
+  expect(landWarm, 'NON-VACUITY: the new top one is still warming').toBeTypeOf('function')
+  expect(published.slice(n), 'nothing named while the intended top waits').toEqual([])
+  landWarm('warm')
+  await flush()
+  expect(last()).toEqual(['NVDA', ['AMD', 'AMAT']])
+})
+
+// (F2) a tell that waited across a timeframe change names nothing: its rows were measured on the other timeframe
+test('P7 the second waits for its join, the timeframe changes, the join lands: not named; CONTROL same timeframe, named', async () => {
+  for (const change of [true, false]) {
+    cleanup(); published.length = 0; search.props.length = 0
+    for (const k of Object.keys(rows)) delete rows[k]
+    const nf = await import('../neighborFrames'); nf.__resetScanForTests()
+    rows.AMZN = 1e6
+    const view = mount()
+    chartSearch().onTypedCandidates(['AMZN', 'AMD'])
+    await flush()
+    const land = landLake.AMD
+    expect(land).toBeTypeOf('function')
+    if (change) view.rerender(<ChartPane sym="NVDA" tf="D" onTfChange={() => {}} onSymbolChange={vi.fn()} />)
+    rows.AMD = 1e6
+    land(true)
+    await flush()
+    expect(published.some(([, t]) => Array.isArray(t) && t.includes('AMD')), change ? 'after a timeframe change' : 'CONTROL').toBe(!change)
+  }
+})
+
+// (F3) the pane unmounts with names standing; a picked result changes the symbol before the close is handled
+test('P8 unmount withdraws the names and nothing pending tells late', async () => {
+  rows.AMZN = 1e6
+  const view = mount()
+  chartSearch().onTypedCandidates(['AMZN', 'AMD'])
+  await flush()
+  const land = landLake.AMD
+  view.unmount()
+  expect(last()).toEqual(['NVDA', null])
+  const n = published.length
+  rows.AMD = 1e6
+  land(true)
+  await flush()
+  expect(published.slice(n)).toEqual([])
+})
+test('P9 the symbol changed before the close: the names of the OLD centre are withdrawn', async () => {
+  rows.AMZN = 1e6; rows.AMD = 1e6
+  const view = mount()
+  chartSearch().onTypedCandidates(['AMZN', 'AMD'])
+  await flush()
+  view.rerender(<ChartPane sym="AMZN" tf="5" onTfChange={() => {}} onSymbolChange={vi.fn()} />)
+  chartSearch().onTypedCandidates(null)
+  expect(published).toContainEqual(['NVDA', null])
+  const nf = await import('../neighborFrames')
+  expect(nf.typedNextFor('NVDA')).toBe(null)
+})
