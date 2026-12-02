@@ -2,10 +2,10 @@
 //
 // The device lane of the typed text (2026-12-02, zero-network item 1): three completions with no pause, read from the
 // device only, and the top one named the typed next symbol exactly when its device copy paints and covers the view.
-import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, it, test, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
-import { createTypedLocal, publishTypedLocal, typedLocalList, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS } from './typedLocal'
+import { createTypedLocal, publishTypedLocal, typedLocalList, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS } from './typedLocal'
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
@@ -15,6 +15,8 @@ beforeEach(async () => {
   ;(await import('../../lib/tickerUniverse')).__resetTickerUniverseForTests()
   global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? POP : { symbols: [] }) }))
 })
+
+afterEach(() => { cleanup() })
 
 const openSearch = async (props = {}) => {
   const onTypedLocal = vi.fn()
@@ -65,6 +67,25 @@ describe('TL1 SymbolSearch tells three completions with no pause', () => {
     fireEvent.change(input, { target: { value: 'f' } }); await wait(15)
     expect(onTypedLocal.mock.calls).toEqual([[['F']]])
   })
+  it('F1 the search closing (Escape) or unmounting tells null ONCE, and only after it told a list', async () => {
+    const { input, onTypedLocal } = await openSearch()
+    fireEvent.keyDown(input, { key: 'Escape' })
+    await wait(15)
+    expect(onTypedLocal, 'null told with nothing told before').not.toHaveBeenCalled()
+    cleanup()
+    const again = await openSearch()
+    fireEvent.change(again.input, { target: { value: 'cr' } }); await wait(15)
+    fireEvent.keyDown(again.input, { key: 'Escape' }); await wait(15)
+    expect(again.onTypedLocal.mock.calls).toEqual([[['CRM', 'CRWD', 'CRBG']], [null]])
+    cleanup()
+    await wait(5)
+    expect(again.onTypedLocal).toHaveBeenCalledTimes(2)
+    // unmounted while open, after a list
+    const third = await openSearch()
+    fireEvent.change(third.input, { target: { value: 'cr' } }); await wait(15)
+    cleanup()
+    expect(third.onTypedLocal.mock.calls.at(-1)).toEqual([null])
+  })
   it('without the prop nothing changes (the list helper is pure)', async () => {
     const { input, onTypedCandidates } = await openSearch({ onTypedLocal: null })
     fireEvent.change(input, { target: { value: 'cr' } }); await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
@@ -75,103 +96,146 @@ describe('TL1 SymbolSearch tells three completions with no pause', () => {
   })
 })
 
-// a device whose reads resolve when the test says so
-const device = () => {
+// a device whose reads resolve when the test says so, and a settle clock the test turns
+const rig = (over = {}) => {
   const gates = new Map()
   const paints = new Set()
-  const asked = []
-  return {
-    asked, paints,
-    deviceWarm: vi.fn((s, tf, o) => { asked.push([s, tf, o]); return new Promise((res) => gates.set(s, res)) }),
+  const urgent = []
+  const background = []
+  const timers = []
+  const publish = vi.fn()
+  const tl = createTypedLocal({
+    deviceWarm: vi.fn((s, tf, o) => { urgent.push([s, tf, o]); return new Promise((res) => gates.set(s, res)) }),
+    deviceWarmBackground: vi.fn((s, tf, o) => { background.push([s, tf, o]); return Promise.resolve(true) }),
     devicePaints: vi.fn((s) => paints.has(s)),
+    publish,
+    timers: { set: (fn, ms) => { const t = { fn, ms, off: false }; timers.push(t); return t }, clear: (t) => { t.off = true } },
+    ...over,
+  })
+  return {
+    tl, publish, urgent, background, timers, paints,
     land: async (s, ok = true) => { if (ok) paints.add(s); gates.get(s)?.(ok); await flush() },
+    settle: async () => { for (const t of timers.splice(0)) if (!t.off) t.fn(); await flush() },
   }
 }
 const CTX = (over = {}) => ({ center: 'AAPL', tf: 'D', showExtended: false, covers: () => true, ...over })
 
-describe('TL2 the host reads the device for each and names the top one only when its copy is ready', () => {
-  it('all three are read from the device (and only the device) in the report\'s own task', () => {
-    const d = device(); const publish = vi.fn()
-    const tl = createTypedLocal({ ...d, publish })
-    expect(tl.report(['crm', 'CRWD', 'CRBG', 'CRBN'], CTX({ showExtended: true }))).toEqual(['CRM', 'CRWD', 'CRBG'])
-    expect(d.asked).toEqual([['CRM', 'D', { showExtended: true }], ['CRWD', 'D', { showExtended: true }], ['CRBG', 'D', { showExtended: true }]])
-    expect(publish).not.toHaveBeenCalled()
+describe('TL2 reads at the keystroke, names only when the text held', () => {
+  it('F4 at the keystroke ONE urgent read (the top one); the others wait for the text to hold, on the background lane', async () => {
+    const r = rig()
+    expect(r.tl.report(['crm', 'CRWD', 'CRBG', 'CRBN'], CTX({ showExtended: true }))).toEqual(['CRM', 'CRWD', 'CRBG'])
+    expect(r.urgent).toEqual([['CRM', 'D', { showExtended: true }]])
+    expect(r.background).toEqual([])
+    expect(r.timers.map((t) => t.ms)).toEqual([TYPED_LOCAL_SETTLE_MS])
+    await r.settle()
+    expect(r.background).toEqual([['CRWD', 'D', { showExtended: true }], ['CRBG', 'D', { showExtended: true }]])
+    expect(r.urgent.length).toBe(1)
   })
-  it('the top one is named when its read lands and the copy paints and covers', async () => {
-    const d = device(); const publish = vi.fn()
-    createTypedLocal({ ...d, publish }).report(['CRM', 'CRWD'], CTX())
-    await d.land('CRWD')
-    expect(publish, 'named before the TOP read landed').not.toHaveBeenCalled()
-    await d.land('CRM')
-    expect(publish.mock.calls).toEqual([['AAPL', 'CRM']])
+  it('F4 latest only: a text typed through never sends its second and third', async () => {
+    const r = rig()
+    r.tl.report(['NVDA', 'NVO', 'NVS'], CTX())
+    r.tl.report(['NVDA', 'NVDL'], CTX())
+    r.tl.report(['NVDA'], CTX())
+    await r.settle()
+    expect(r.background, 'a superseded text read its other names').toEqual([])
+    expect(r.urgent.map((u) => u[0])).toEqual(['NVDA', 'NVDA', 'NVDA'])
   })
-  it('never named: the device rule refuses the copy, or it does not cover the view, or the read failed', async () => {
+  it('F2 three fast keystrokes: ONE publish, of the text they stop on, and only after it held', async () => {
+    const r = rig()
+    r.tl.report(['NVO', 'NVS'], CTX());   await r.land('NVO')
+    r.tl.report(['NVDL', 'NVDA'], CTX()); await r.land('NVDL')
+    r.tl.report(['NVDA'], CTX());         await r.land('NVDA')
+    expect(r.publish, 'named before the text held').not.toHaveBeenCalled()
+    await r.settle()
+    expect(r.publish.mock.calls).toEqual([['AAPL', 'NVDA']])
+  })
+  it('F2 the read may land after the settle: named then (a paste and a pause)', async () => {
+    const r = rig()
+    r.tl.report(['CRWD'], CTX())
+    await r.settle()
+    expect(r.publish).not.toHaveBeenCalled()
+    await r.land('CRWD')
+    expect(r.publish.mock.calls).toEqual([['AAPL', 'CRWD']])
+  })
+  it('never named: the device rule refuses the copy, it does not cover the view, or the read threw', async () => {
     for (const how of ['refused', 'short', 'throws']) {
-      const d = device(); const publish = vi.fn()
-      const tl = createTypedLocal({ ...d, publish })
-      if (how === 'throws') d.deviceWarm.mockImplementationOnce(() => { throw new Error('x') })
-      tl.report(['CRM'], CTX({ covers: () => how !== 'short' }))
-      await d.land('CRM', how === 'short')
-      if (how === 'throws') await flush()
-      expect(publish, how).not.toHaveBeenCalled()
+      const r = rig(how === 'throws' ? { deviceWarm: () => { throw new Error('x') } } : {})
+      r.tl.report(['CRM'], CTX({ covers: () => how !== 'short' }))
+      await r.land('CRM', how === 'short')
+      await r.settle()
+      expect(r.publish, how).not.toHaveBeenCalled()
     }
   })
-  it('a newer text, a moved chart, a reset: the older report names nothing', async () => {
-    const d = device(); const publish = vi.fn()
-    const tl = createTypedLocal({ ...d, publish })
-    tl.report(['CRM'], CTX())
-    tl.report(['CRBG'], CTX())
-    await d.land('CRM')
-    expect(publish).not.toHaveBeenCalled()
-    await d.land('CRBG')
-    expect(publish.mock.calls).toEqual([['AAPL', 'CRBG']])
-    publish.mockClear()
-    tl.report(['CRS'], CTX({ live: () => false }))
-    await d.land('CRS')
-    expect(publish).not.toHaveBeenCalled()
-    tl.report(['CRWD'], CTX()); tl.reset()
-    await d.land('CRWD')
-    expect(publish).not.toHaveBeenCalled()
-  })
-  it('the chart\'s own symbol and duplicates are dropped; an empty list reads nothing', () => {
-    const d = device(); const publish = vi.fn()
-    const tl = createTypedLocal({ ...d, publish })
-    expect(tl.report(['AAPL', 'crm', 'CRM'], CTX())).toEqual(['CRM'])
-    expect(tl.report([], CTX())).toEqual([])
-    expect(tl.report(null, CTX())).toEqual([])
-    expect(d.deviceWarm).toHaveBeenCalledTimes(1)
+  it('a moved chart or a newer intent (live false) names nothing; the own symbol and duplicates are dropped', async () => {
+    const r = rig()
+    r.tl.report(['CRS'], CTX({ live: () => false }))
+    await r.land('CRS'); await r.settle()
+    expect(r.publish).not.toHaveBeenCalled()
+    expect(r.tl.report(['AAPL', 'crm', 'CRM'], CTX())).toEqual(['CRM'])
+    expect(r.tl.report([], CTX())).toEqual([])
+    expect(r.tl.report(null, CTX())).toEqual([])
   })
 })
 
-describe('TL3 the pair form (neighborFrames accepts [top, second])', () => {
-  it('pair on: the second is named beside the top one when it is ready too, else the top one alone', async () => {
-    const d = device(); const publish = vi.fn()
-    const tl = createTypedLocal({ ...d, publish, pair: true })
-    tl.report(['CRM', 'CRWD', 'CRBG'], CTX())
-    await d.land('CRM')
-    expect(publish, 'pair: waits for the second read too').not.toHaveBeenCalled()
-    await d.land('CRWD')
-    expect(publish.mock.calls).toEqual([['AAPL', ['CRM', 'CRWD']]])
-    publish.mockClear()
-    tl.report(['CRS', 'CRBN'], CTX())
-    await d.land('CRS'); await d.land('CRBN', false)
-    expect(publish.mock.calls).toEqual([['AAPL', 'CRS']])
+describe('TL3 the search closed', () => {
+  it('F1 a read in flight when the search closes names nothing afterwards', async () => {
+    const r = rig()
+    r.tl.report(['CRM'], CTX())
+    await r.settle()
+    expect(r.tl.end({ withdraw: true })).toBe(false)             // nothing was named: nothing to withdraw
+    await r.land('CRM')
+    expect(r.publish, 'published for a closed search').not.toHaveBeenCalled()
+    // CONTROL: the same sequence without the close names it
+    const c = rig()
+    c.tl.report(['CRM'], CTX()); await c.settle(); await c.land('CRM')
+    expect(c.publish.mock.calls).toEqual([['AAPL', 'CRM']])
   })
-  it('CONTROL pair off: the same reads name the top one alone', async () => {
-    const d = device(); const publish = vi.fn()
-    createTypedLocal({ ...d, publish }).report(['CRM', 'CRWD'], CTX())
-    await d.land('CRWD'); await d.land('CRM')
-    expect(publish.mock.calls).toEqual([['AAPL', 'CRM']])
+  it('F1 a name this lane published is withdrawn on close while it still stands, once', async () => {
+    const r = rig()
+    r.tl.report(['CRM'], CTX()); await r.land('CRM'); await r.settle()
+    expect(r.tl.end({ withdraw: true, standing: () => 'CRM' })).toBe(true)
+    expect(r.publish.mock.calls).toEqual([['AAPL', 'CRM'], ['AAPL', null]])
+    expect(r.tl.end({ withdraw: true, standing: () => 'CRM' })).toBe(false)
+    // another name stands there now (another lane): left alone; and end() without withdraw never publishes
+    const o = rig()
+    o.tl.report(['CRM'], CTX()); await o.land('CRM'); await o.settle()
+    expect(o.tl.end({ withdraw: true, standing: () => 'TSLA' })).toBe(false)
+    const p = rig()
+    p.tl.report(['CRM'], CTX()); await p.land('CRM'); await p.settle()
+    expect(p.tl.end()).toBe(false)
+    expect(o.publish).toHaveBeenCalledTimes(1)
+    expect(p.publish).toHaveBeenCalledTimes(1)
   })
-  test('a name that is already the typed next symbol is not published again (it would clear the pool's second)', () => {
+})
+
+describe('TL4 one name, never the standing one (the pair of the pool is never cleared: F5)', () => {
+  test('a name that is already the typed next symbol is not published again; null always is', () => {
     const publish = vi.fn()
     expect(publishTypedLocal('AAPL', 'CRM', { publish, topOf: () => 'CRM' })).toBe(false)
     expect(publish).not.toHaveBeenCalled()
-    // CONTROLS: another name standing, none standing, a reader that throws, no reader at all
+    // CONTROLS: another name standing, none standing, a reader that throws, no reader at all, a withdrawal
     expect(publishTypedLocal('AAPL', 'CRS', { publish, topOf: () => 'CRM' })).toBe(true)
     expect(publishTypedLocal('AAPL', 'CRM', { publish, topOf: () => null })).toBe(true)
     expect(publishTypedLocal('AAPL', 'CRM', { publish, topOf: () => { throw new Error('x') } })).toBe(true)
     expect(publishTypedLocal('AAPL', 'CRM', { publish })).toBe(true)
-    expect(publish.mock.calls).toEqual([['AAPL', 'CRS'], ['AAPL', 'CRM'], ['AAPL', 'CRM'], ['AAPL', 'CRM']])
+    expect(publishTypedLocal('AAPL', null, { publish, topOf: () => null })).toBe(true)
+    expect(publish.mock.calls).toEqual([['AAPL', 'CRS'], ['AAPL', 'CRM'], ['AAPL', 'CRM'], ['AAPL', 'CRM'], ['AAPL', null]])
+  })
+  test('against neighborFrames as it is on this branch, and as the typed top-2 work stores it ({sym, second})', async () => {
+    const nf = await import('./neighborFrames')
+    nf.__setNeighborFramesForTests(true)
+    nf.__resetScanForTests()
+    try {
+      nf.publishTypedNext('AAPL', 'CRM')
+      const spy = vi.fn(nf.publishTypedNext)
+      expect(publishTypedLocal('AAPL', 'CRM', { publish: spy, topOf: nf.typedNextFor })).toBe(false)
+      expect(publishTypedLocal('AAPL', 'CRWD', { publish: spy, topOf: nf.typedNextFor })).toBe(true)
+      expect(nf.typedNextFor('AAPL')).toBe('CRWD')
+    } finally { nf.__resetScanForTests(); nf.__setNeighborFramesForTests(null) }
+    // the pair form: a store holding a second beside the top; the reader of the top answers the top either way
+    const pair = new Map([['AAPL', { sym: 'CRM', second: 'CRWD' }]])
+    const publishPair = vi.fn((c, t) => { if (t) pair.set(c, { sym: t, second: null }); else pair.delete(c) })
+    expect(publishTypedLocal('AAPL', 'CRM', { publish: publishPair, topOf: (c) => pair.get(c)?.sym ?? null })).toBe(false)
+    expect(pair.get('AAPL').second, 'a one-name publish cleared the second').toBe('CRWD')
   })
 })

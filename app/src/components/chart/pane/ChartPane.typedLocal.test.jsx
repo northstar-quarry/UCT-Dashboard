@@ -24,7 +24,10 @@ vi.mock('../../../data/deviceStore/switch', async (orig) => ({ ...(await orig())
 vi.mock('../../../utils/prefetchBars', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => legacyWarm(...a) }))
 vi.mock('../barStoreSwitch', () => ({ BARSTORE: true }))
 const published = vi.hoisted(() => [])
-vi.mock('../neighborFrames', async (orig) => ({ ...(await orig()), publishTypedNext: (c, t) => { published.push([c, t]) } }))
+const standing = vi.hoisted(() => ({ v: null }))
+vi.mock('../neighborFrames', async (orig) => ({ ...(await orig()), publishTypedNext: (c, t) => { published.push([c, t]); standing.v = t }, typedNextFor: () => standing.v }))
+const bgReads = vi.hoisted(() => [])
+vi.mock('../../../data/barStore', async (orig) => ({ ...(await orig()), getBarStore: () => ({ persist: { refreshDevice: (key, o) => { bgReads.push([key, o]); return Promise.resolve(true) } } }) }))
 vi.mock('../../StockChart', () => ({ default: () => <div data-testid="chart" /> }))
 vi.mock('../ChartSettingsModal', () => ({ default: () => null }))
 vi.mock('../../../pages/charts/widgets/ChartMarketClock', () => ({ default: () => <span /> }))
@@ -45,46 +48,119 @@ import { viewNeed } from '../paintLog'
 const chartSearch = () => [...search.props].reverse().find((p) => typeof p.onTypedCandidates === 'function')
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 beforeEach(() => {
-  search.props.length = 0; published.length = 0; deviceOn.v = true
+  search.props.length = 0; published.length = 0; deviceOn.v = true; standing.v = null; bgReads.length = 0
   for (const m of [storeWarm, poolWarm, legacyWarm, heldRows, deviceWarm, devicePaints]) m.mockReset()
   deviceWarm.mockImplementation(() => Promise.resolve(true)); devicePaints.mockImplementation(() => true); heldRows.mockImplementation(() => 0)
 })
 afterEach(() => { cleanup() })
 const pane = (props = {}) => render(<ChartPane sym="NVDA" tf="D" onTfChange={() => {}} onSymbolChange={vi.fn()} {...props} />)
 
-test('the three are read from the device only: no pool warm, no typed warm, no legacy warm', async () => {
+const SETTLE = 130     // past TYPED_LOCAL_SETTLE_MS
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+
+test('one urgent device read at once (the top one); the others on the background lane after the text held; no network warm', async () => {
+  const { TYPED_LOCAL_SETTLE_MS } = await import('../typedLocal')
+  expect(TYPED_LOCAL_SETTLE_MS).toBeLessThan(SETTLE)
   pane()
   chartSearch().onTypedLocal(['AMZN', 'AMD', 'AMAT'])
-  expect(deviceWarm.mock.calls.map((c) => [c[0], c[1]])).toEqual([['AMZN', 'D'], ['AMD', 'D'], ['AMAT', 'D']])
-  await flush()
+  expect(deviceWarm.mock.calls.map((c) => [c[0], c[1]])).toEqual([['AMZN', 'D']])
+  expect(bgReads).toEqual([])
+  await wait(SETTLE)
+  expect(bgReads.length).toBe(2)
+  expect(bgReads.every(([key, o]) => typeof key === 'string' && !(o && o.urgent))).toBe(true)
+  expect(bgReads.map(([key]) => key).join(' ')).toMatch(/AMD.*AMAT/)
+  expect(deviceWarm).toHaveBeenCalledTimes(1)
   expect(poolWarm).not.toHaveBeenCalled()
   expect(storeWarm).not.toHaveBeenCalled()
   expect(legacyWarm).not.toHaveBeenCalled()
 })
 
-test('the top one is named the typed next symbol when its device copy paints and covers the view', async () => {
+test('the top one is named once the text held, when its device copy paints and covers the view', async () => {
   const need = viewNeed(null, 'D')
   heldRows.mockImplementation((s) => (s === 'AMZN' ? need : 0))
   pane()
   chartSearch().onTypedLocal(['AMZN', 'AMD'])
-  expect(published).toEqual([])
   await flush()
+  expect(published, 'named before the text held').toEqual([])
+  await wait(SETTLE)
   expect(published).toEqual([['NVDA', 'AMZN']])
   expect(heldRows).toHaveBeenCalledWith('AMZN', 'D', expect.objectContaining({ upTo: need }))
 })
 
-test('not named: rows short of the view; the device rule refuses the copy (CONTROL: the test above)', async () => {
+test('F2 three fast texts: one publish, of the last', async () => {
+  const need = viewNeed(null, 'D')
+  heldRows.mockImplementation(() => need)
+  pane()
+  chartSearch().onTypedLocal(['NVO', 'NVS']); await wait(10)
+  chartSearch().onTypedLocal(['NVDL', 'NVDA']); await wait(10)
+  chartSearch().onTypedLocal(['NVDS'])
+  await wait(SETTLE)
+  expect(published).toEqual([['NVDA', 'NVDS']])
+})
+
+test('not named: rows short of the view; the device rule refuses the copy (CONTROL: the tests above)', async () => {
   const need = viewNeed(null, 'D')
   heldRows.mockImplementation(() => need - 1)
   pane()
   chartSearch().onTypedLocal(['AMZN'])
-  await flush()
+  await wait(SETTLE)
   expect(published).toEqual([])
   heldRows.mockImplementation(() => need)
   devicePaints.mockImplementation(() => false)
   chartSearch().onTypedLocal(['AMD'])
-  await flush()
+  await wait(SETTLE)
   expect(published).toEqual([])
+})
+
+test('F1 the search closes with the read in flight: nothing is named afterwards; a standing name of this lane is withdrawn', async () => {
+  const need = viewNeed(null, 'D')
+  heldRows.mockImplementation(() => need)
+  let land
+  deviceWarm.mockImplementation(() => new Promise((r) => { land = r }))
+  pane()
+  chartSearch().onTypedLocal(['AMZN'])
+  await wait(SETTLE)
+  chartSearch().onTypedLocal(null)                 // Escape
+  land(true); await flush(); await wait(20)
+  expect(published, 'named for a closed search').toEqual([])
+  // a name that did get published is taken back on close
+  deviceWarm.mockImplementation(() => Promise.resolve(true))
+  chartSearch().onTypedLocal(['AMD'])
+  await wait(SETTLE)
+  expect(published).toEqual([['NVDA', 'AMD']])
+  chartSearch().onTypedLocal(null)
+  expect(published).toEqual([['NVDA', 'AMD'], ['NVDA', null]])
+})
+
+test('F1 unmount with a name standing withdraws it', async () => {
+  const need = viewNeed(null, 'D')
+  heldRows.mockImplementation(() => need)
+  const view = pane()
+  chartSearch().onTypedLocal(['AMZN'])
+  await wait(SETTLE)
+  expect(published).toEqual([['NVDA', 'AMZN']])
+  view.unmount()
+  expect(published.at(-1)).toEqual(['NVDA', null])
+})
+
+test('F3 the device lane named a newer text: an OLDER settled-text warm resolving afterwards publishes nothing', async () => {
+  const need = viewNeed(null, 'D')
+  heldRows.mockImplementation(() => need)
+  let landOld
+  storeWarm.mockImplementation(() => new Promise((r) => { landOld = r }))
+  pane()
+  chartSearch().onTypedIntent('TSLA')              // T0, the settled-text lane: its warm is in flight
+  chartSearch().onTypedLocal(['AMZN'])             // T1, the device lane
+  await wait(SETTLE)
+  expect(published).toEqual([['NVDA', 'AMZN']])
+  landOld(true); await flush(); await wait(20)
+  expect(published.filter(([, t]) => t === 'TSLA'), 'the older text was named again').toEqual([])
+  // CONTROL: with no newer text the same settled-text warm does publish its name
+  published.length = 0; standing.v = null
+  storeWarm.mockImplementation(() => Promise.resolve(true))
+  chartSearch().onTypedIntent('META')
+  await flush(); await wait(20)
+  expect(published).toEqual([['NVDA', 'META']])
 })
 
 test('a settled-text intent for another symbol made meanwhile wins: the older device read names nothing', async () => {
@@ -94,11 +170,10 @@ test('a settled-text intent for another symbol made meanwhile wins: the older de
   deviceWarm.mockImplementation(() => new Promise((r) => { land = r }))
   pane()
   chartSearch().onTypedLocal(['AMZN'])
-  await new Promise((r) => setTimeout(r, 3))
+  await wait(3)
   chartSearch().onTypedIntent('TSLA')
-  const before = published.length
-  land(true); await flush()
-  expect(published.slice(before).filter(([, t]) => t === 'AMZN')).toEqual([])
+  land(true); await wait(SETTLE)
+  expect(published.filter(([, t]) => t === 'AMZN')).toEqual([])
 })
 
 test('the device store off: the search is not offered the lane (CONTROL: on, it is)', () => {
