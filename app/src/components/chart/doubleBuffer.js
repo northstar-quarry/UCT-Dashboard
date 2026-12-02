@@ -671,10 +671,11 @@ export function noteFreshen(ran, flips = true) {
 // key+100 and key+170 ms. A press in that window waited for them.
 // The lane starts one widget's re-target, then holds every other until that layer's chart has REPORTED the row (its
 // whole pass committed: chart/layerPaint.js) or RETARGET_SETTLE_MAX_MS passed, and starts the next in a later task.
-// ⛔⛔ NO FLIP EVER LANDS ON A HALF-RETARGETED LAYER, lane or not: the layer's report of the row it held goes when the
-// re-target COMMITS (2026-12-02: until then it is still drawn on that row and flips to it), and flipDecision flips only
-// to a layer whose chart reported the pressed row after its pass (useDoubleBuffer `decide`). A press for the NEW row of a
-// layer still waiting in the lane finds its old row (`shadow-other-row`): the press takes the normal path.
+// ⛔⛔ NO FLIP EVER LANDS ON A HALF-RETARGETED LAYER, lane or not: the layer's report of the row it held is cleared when
+// the re-target is ISSUED (React renders its chart with the new row before the transition commits, and a chart writes
+// refs while rendering), a late pass of the old row cannot write it back while the re-target is pending (useDoubleBuffer
+// `issuedRef`), and flipDecision flips only to a layer whose chart reported the pressed row after its pass
+// (useDoubleBuffer `decide`). A press for either row of such a layer is refused: the press takes the normal path.
 /** The most a re-target holds the lane while its chart has not reported (no bars yet for the row, a failed pass). */
 export const RETARGET_SETTLE_MAX_MS = 400
 const _lane = { busy: null, q: [], armed: false }

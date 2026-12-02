@@ -277,6 +277,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   settingsRef.current = settings
   const reportsRef = useRef(IDX.map(() => null))   // each layer's chart's last committed pass (F3)
   const lastFrontRef = useRef(null)   // the layer that was the front before the last flip (planRetarget `last`)
+  const issuedRef = useRef([])        // per layer: the row of a re-target ISSUED and not yet committed or reported
   const pendingRef = useRef(null)           // the press's decision, applied in its commit (F8: no side effect in render)
   const mirrorRef = useRef({ timer: 0, idle: 0 })
   const heldRef = useRef(false)             // the widget holds a shadow NOW (set in the board handle's own task)
@@ -724,6 +725,15 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   const [reporters] = useState(() => IDX.map((i) => (r) => {
     // (E1) with the session flip on, the settings THIS layer drew with (`stores`), not the widget's
     const st = layerStoresRef.current
+    // ⛔⛔ (re-review of #3704) A RE-TARGET IS ISSUED AND PENDING FOR THIS LAYER: only a report of THAT row counts. The old
+    // chart is still committed and still ticks; its late pass would write the old row's report back and make the layer
+    // flippable to the old row while its component has already rendered the new one (the F1 hole, by another door).
+    const iss = issuedRef.current[i]
+    if (iss) {
+      const names = String(r.sym || '').toUpperCase() === String(iss.sym).toUpperCase() && String(r.tf) === String(iss.tf) && (iss.ext == null || !!r.ext === iss.ext)
+      if (!names) return
+      issuedRef.current[i] = null
+    }
     reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: st ? st[i] : settingsRef.current }
     timesRef.current.report[i] = _now()
     handles[i].promptUntil = 0   // (lane C) its first pass of the row is drawn: later updates go back to idle time
@@ -840,7 +850,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       const plan = planRetarget(b, targets, avoid, full, last)
       if (!plan.length) return false
       if (urgent) lastTypedRef.current = targets[0].sym
-      for (const [i] of plan) {
+      for (const [i, tg] of plan) {
         // ⛔⛔ (review of #3704, F1) THE LAYER'S REPORT GOES WHEN THE RE-TARGET IS ISSUED, never later. The report proves
         // what the canvas drew, not what the chart COMPONENT holds: the re-target is a transition, and React renders the
         // layer's chart with the NEW symbol before it commits (a render it may discard). StockChart and ChartPane write
@@ -850,6 +860,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
         // reports again.
         reportsRef.current[i] = null
         timesRef.current.report[i] = null   // (its `set` time is stamped when the retarget COMMITS: LOW-4, below)
+        issuedRef.current[i] = { sym: tg.sym, tf: tg.tf, ext: tg.ext ?? null }
         timesRef.current.ask[i] = _now()
         // (lane C) the layer's FIRST pass of its new row is rendered in its own task, not left for idle time
         handles[i].promptUntil = _now() + RETARGET_PROMPT_MS
@@ -857,8 +868,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       retargetWantRef.current = plan.map(([i, tg]) => ({ s: i, sym: tg.sym, tf: tg.tf, ext: tg.ext ?? null }))
       noteRetarget()
       const set = () => setOvl(overlayWrite(base, (x) => {
-        if (x.front !== b.front) return x
-        const p2 = planRetarget(x, targets, avoid, full, last)
+        // the plan is made again on the state the write lands on: a layer it no longer moves is released (its chart's
+        // next pass reports the row it holds), a layer it moves instead is held the same way
+        const p2 = x.front !== b.front ? [] : planRetarget(x, targets, avoid, full, last)
+        for (const [i] of plan) if (!p2.some(([j]) => j === i)) issuedRef.current[i] = null
+        for (const [j, tg] of p2) if (!plan.some(([i]) => i === j)) { reportsRef.current[j] = null; timesRef.current.report[j] = null; issuedRef.current[j] = { sym: tg.sym, tf: tg.tf, ext: tg.ext ?? null } }
         if (!p2.length) return x
         const syms = x.syms.slice()
         const tfs = x.tfs.slice()
@@ -910,6 +924,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     })
     return () => {
       alive = false; clearTimeout(nextTimer); if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan(); if (offUse) offUse()
+      // the holds go with the re-target's own lifetime (as retargetWantRef): a press or a mode change re-plans. KNOWN
+      // LIMIT: a re-target abandoned by a press never commits, and its layer reports the row it holds again
+      issuedRef.current = []
       retargetWantRef.current = null; cancelRetarget(owner)
     }
   }, [eligible, slotOk, frontSym, frontTf, cutoff, N, owner, buf.ext, extOn ? anchor : null])   // (F4) entering or leaving change-date mode retargets; (E1) so does the front's session (and, with the session flip, a date)
@@ -927,7 +944,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const wasExts = prevExtsRef.current
     prevExtsRef.current = buf.exts
     for (const i of IDX) {
-      if (i !== buf.front && buf.syms[i] != null && (buf.syms[i] !== was[i] || buf.tfs[i] !== wasTfs[i] || buf.exts[i] !== wasExts[i])) timesRef.current.set[i] = _now()
+      const moved = buf.syms[i] !== was[i] || buf.tfs[i] !== wasTfs[i] || buf.exts[i] !== wasExts[i]
+      if (i !== buf.front && buf.syms[i] != null && moved) timesRef.current.set[i] = _now()
+      // the re-target COMMITTED (or the layer is the front): from here the flip rule's own row checks refuse a late pass
+      // of the old row ('sym' / 'tf' / 'session'), and the layer's chart reports the row it is set to
+      if (moved || i === buf.front) issuedRef.current[i] = null
     }
   }, [buf])   // eslint-disable-line react-hooks/exhaustive-deps -- IDX is fixed for the widget's life
 
