@@ -18,10 +18,15 @@ def test_the_committed_file_is_the_registry():
     # (the exact V/U set is railed off the registry's own JSON in tests/test_data_reach_d2_econ.py)
     econ = {r["ticker"] for r in reads if r["family"] in ("econ", "econ_fred")}
     assert len({t for t in econ if t.startswith("ECON:")}) == 30 and len(econ) == 30 + 71
-    # ⭐⭐ (2026-12-01, lane D1) and the exchange breadth rows, whatever their stored status (gated where read)
+    # ⭐⭐ (lane D2, 2026-12-01) and the Breadth Library's identities over universes with point-in-time membership
+    from api.services import breadth_universes as bu
     from api.services import screener_series                             # ⭐ (2026-12-01, D3-A) screener columns
+    library = {r["symbol"] for r in breadth_symbols.library_rows()
+               if r["symbol"] and r["universe"] != bu.DEFAULT_UNIVERSE and bu.is_pit(r["universe"])}
     assert tickers == (set(breadth_symbols.SYMBOLS) | published | fred_ids | set(universe_pit.READS)
-                       | {u.VIX_SPOT_READ["ticker"]} | econ | set(mi.EXCHANGE_SERIES_IDS)
+                       | {u.VIX_SPOT_READ["ticker"]} | econ | library
+                       # ⭐⭐ (2026-12-01, lane D1) and the exchange breadth rows, whatever their stored status (gated where read)
+                       | set(mi.EXCHANGE_SERIES_IDS)
                        # (lane D1 part 2) the cash indexes and the crypto pairs, each its chart's own bars
                        | {u.CASH_INDEX_PREFIX + s for s in u.CASH_INDEX_READS} | {"CRYPTO:BTCUSD"}
                        | {screener_series.ticker_of(c) for c in screener_series.READS})   # + D3-A screener columns

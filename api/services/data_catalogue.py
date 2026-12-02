@@ -33,7 +33,9 @@ COUNTED_FAMILIES = {"mi_positioning": "COT positioning series (one per futures c
                     # ⭐⭐ (lane D2, 2026-12-01) the econ registry's series a member sees under Economic (PIT class V/U)
                     "econ": "UCT economic series (ECON:<SYMBOL>, as listed under Add indicator > Economic)",
                     "econ_fred": ("economic series members see under Economic, read from FRED's vintages "
-                                  "(FRED:<ID>)")}
+                                  "(FRED:<ID>)"),
+                    # ⭐⭐ (lane D2, 2026-12-01) the Breadth Library's US / NYSE / Nasdaq identities (US:A50 ...)
+                    "breadth_library": "breadth series over US, NYSE and Nasdaq (<UNIVERSE>:<CODE>, e.g. US:A50)"}
 MEANS_MAX = 80
 VARIANT_RULE = ("A financial or earnings read ending in -Q0 / -T0 / -Y0 / -D0 is the latest one; -QB1 to -QB8, -TB1 to "
                 "-TB8, -YB1 to -YB3 and -DB1 to -DB7 are the ones before it, as UCT knew them on each bar.")
@@ -196,6 +198,11 @@ def index(code: Optional[str], vocabulary: Optional[Mapping[str, Mapping[str, An
         if ticker in RECORDED_FEEDS:
             continue
         family = r.get("family")
+        if family == "breadth_library":
+            # ⭐⭐ (lane D2) a Breadth Library read not served right now is never in the list of what UCT holds
+            from api.services.formula_data_reads_uct import breadth_refusal
+            if breadth_refusal(ticker):
+                continue
         if family in COUNTED_FAMILIES:
             counted[family] = counted.get(family, 0) + 1
             continue

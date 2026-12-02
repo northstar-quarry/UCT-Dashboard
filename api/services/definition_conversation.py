@@ -227,6 +227,12 @@ def script_data_read_known(value: Any) -> bool:
     return isinstance(value, str) and (value in formula_data_reads() or _own_ticker(value))
 
 
+def _breadth_refusal(value: Any) -> Optional[str]:
+    """⭐⭐ (lane D2) Why a Breadth Library read (``US:A50``) is not served right now, or None."""
+    from api.services.formula_data_reads_uct import breadth_refusal
+    return breadth_refusal(value)
+
+
 def _own_ticker(value: Any) -> bool:
     from api.services import member_own_data
     return member_own_data.is_door_ticker(value)
@@ -580,6 +586,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
     # ⭐⭐ (2026-12-01, lane D2) an economic series a formula never reads (PIT class L or X: `formula_bars.refusal`)
     "envelope:data-read-econ": (
         "the assistant read an economic series UCT does not serve to a formula, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-01, lane D2) a Breadth Library read not served right now (`breadth_published.library_refusal`)
+    "envelope:data-read-breadth": (
+        "the assistant read a breadth series that is not served to a formula right now, so nothing was offered to apply"),
     # ⭐⭐ (2026-11-30) a data read of another symbol UCT does not serve that way (`EV-FRG-D0@NVDA`)
     "envelope:data-read-symbol": (
         "the assistant read UCT data of another symbol that UCT serves for the chart's own symbol only, so nothing was "
@@ -3183,7 +3192,10 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     every = [{"ticker": t, "means": r["words"], "family": r.get("family")}
              for t, r in sorted(formula_data_reads().items()) if code in r["charts"]
              and (where is None or not r.get("current")) and unserved_now(t) is None
-             and stale_feed(t) is None]
+             and stale_feed(t) is None
+             # ⭐⭐ (lane D2) a Breadth Library read not served right now (not published, or not point in time) is never
+             # handed to a turn (`breadth_published.library_refusal`)
+             and (r.get("family") != "breadth_library" or _breadth_refusal(t) is None)]
     if not every:
         return {"data_reads_inside": [], "data_reads_where": where} if where else {}
     asked = _data_tokens(message)
@@ -3293,6 +3305,12 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 why = unserved_now(node.get("value")) or stale_feed(node.get("value"))
                 if why:
                     raise _Refused("envelope:data-read-unserved", f"{where}: sym {node['value']}: {why}. Build it "
+                                   "without that read, or say it is not served right now.", member=why)
+                # ⭐⭐ (lane D2, 2026-12-01) a Breadth Library read not served right now (not published, or a universe
+                # whose membership is not point in time) is refused BY NAME, never built and left to draw nothing
+                why = _breadth_refusal(node.get("value")) if entry.get("family") == "breadth_library" else None
+                if why:
+                    raise _Refused("envelope:data-read-breadth", f"{where}: sym {node['value']}: {why}. Build it "
                                    "without that read, or say it is not served right now.", member=why)
             else:
                 # ⭐⭐ (lane D2, 2026-12-01) an economic series that is NOT a read (PIT class L or X, not shown to members,
