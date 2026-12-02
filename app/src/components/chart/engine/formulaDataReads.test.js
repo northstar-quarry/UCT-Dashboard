@@ -62,6 +62,13 @@ const FIN_WORDS = {
   UCT_13F_SHARES_CHANGE: 'quarter-over-quarter change in institutional shares (percent, 13F)',
   UCT_NEWS_SENTIMENT: 'news sentiment (bullish less bearish news items that session)',
   UCT_LAST_EARNINGS_SESSION: 'earnings report session (1 before the open, 2 after the close)',
+  // ⭐⭐ D3-C (2026-12-01): the current levels as UCT recorded them after each close (`level_history`)
+  UCT_GEX_CALL_WALL_RECORDED: 'GEX call wall, as recorded', UCT_GEX_PUT_WALL_RECORDED: 'GEX put wall, as recorded',
+  UCT_GEX_ZERO_GAMMA_RECORDED: 'GEX zero gamma level, as recorded',
+  UCT_DARK_POOL_LEVEL_RECORDED: 'dark-pool zone price, as recorded',
+  UCT_DARK_POOL_ZONE_LOW_RECORDED: 'dark-pool zone low, as recorded',
+  UCT_DARK_POOL_ZONE_HIGH_RECORDED: 'dark-pool zone high, as recorded',
+  UCT_MAX_PAIN_RECORDED: 'max pain strike, as recorded',
 }
 const REPORT_BACK = (k) => `the earnings report ${k} before the latest one, as UCT knew it on each bar`
 const PERIOD_WORDS = { FQ: 'quarterly', TTM: 'trailing twelve months', FY: 'fiscal year', D: 'daily' }

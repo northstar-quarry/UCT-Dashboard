@@ -3179,6 +3179,17 @@ def register_screener_jobs(scheduler):
                       id="screener_fund_trends_evening", max_instances=1,
                       replace_existing=True, coalesce=True, misfire_grace_time=1800)
 
+    # -- D3-C: the daily record of the current levels (GEX walls, zero gamma, dark-pool zone, max pain) --
+    #
+    # 16:40 ET weekdays, after the close: each tracked symbol's levels, computed through the overlays' own serve
+    # paths, APPENDED to `level_history.db` (a recorded session is never rewritten). On the WEB pod because every
+    # input is the web's (its `darkpool.db`, the overlays' caches). `LEVEL_HISTORY_ENABLED=0` stops it.
+    from api.services import level_history as _level_history
+    scheduler.add_job(_level_history.scheduled_run,
+                      trigger=CronTrigger(day_of_week="mon-fri", hour=16, minute=40, timezone=_ET),
+                      id="level_history_daily_record", max_instances=1,
+                      replace_existing=True, coalesce=True, misfire_grace_time=3 * 3600)
+
     # -- UCT Relative Strength evidence: the web pull of the worker's artifact --
     #
     # 04:30 ET (unit 2b-03): after the worker's 21:30 ET evidence run has
