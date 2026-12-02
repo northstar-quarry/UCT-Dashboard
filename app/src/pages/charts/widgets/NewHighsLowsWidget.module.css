@@ -85,7 +85,8 @@
 .liveOn .dot {
   background: var(--nh-text, var(--wl-text, var(--text-bright)));
   box-shadow: 0 0 6px color-mix(in srgb, currentColor 40%, transparent);
-  animation: nhnlPulse 2s ease-in-out infinite;
+  /* (2026-12-02) three pulses when the feed goes live, then still (styles/endlessAnimations.test.js) */
+  animation: nhnlPulse 2s ease-in-out 3;
 }
 @keyframes nhnlPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 @media (prefers-reduced-motion: reduce) { .liveOn .dot { animation: none; } }
