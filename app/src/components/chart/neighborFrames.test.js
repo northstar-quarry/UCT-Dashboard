@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   scheduleIdle, cancelIdle, cancelIdleFor, __idleQueueLength, IDLE_SLICE_MS,
   publishScanNeighbors, scanNeighborsFor, subscribeScanNeighbors, __resetScanForTests, publishTypedNext, TYPED_NEXT_MS,
+  publishIntentNext, INTENT_NEXT_MS, prepareOrderFor, subscribeIntentNext,
   __setNeighborFramesForTests, neighborFramesOn, NEIGHBOR_FRAMES_KEY,
 } from './neighborFrames'
 
@@ -196,5 +197,56 @@ describe('the scan channel', () => {
     try { localStorage.setItem(NEIGHBOR_FRAMES_KEY, 'yes') } catch { /* */ }
     expect(neighborFramesOn()).toBe(true)
     try { localStorage.removeItem(NEIGHBOR_FRAMES_KEY) } catch { /* */ }
+  })
+})
+
+describe('the row under the pointer (publishIntentNext)', () => {
+  beforeEach(() => { __resetScanForTests(); __setNeighborFramesForTests(true) })
+  afterEach(() => { vi.useRealTimers() })
+  it('I1 (red first) the neighbour frames prepare it ahead of the list rows, after a typed next symbol; their subscriber is told', () => {
+    publishScanNeighbors('AAA', ['BBB', 'CCC'], ['ZZZ'])
+    const told = []
+    const off = subscribeIntentNext((c) => told.push(c))
+    publishIntentNext('aaa', 'mmm')
+    expect(prepareOrderFor('AAA')).toEqual(['MMM', 'BBB', 'ZZZ', 'CCC'])
+    expect(told).toEqual(['AAA'])
+    publishTypedNext('AAA', 'TYP')
+    expect(prepareOrderFor('AAA')).toEqual(['TYP', 'MMM', 'BBB', 'ZZZ', 'CCC'])
+    off()
+  })
+  it('I2 a row already in the list moves to the front (once); the chart symbol itself is no next row; null clears', () => {
+    publishScanNeighbors('AAA', ['BBB', 'CCC'], [])
+    publishIntentNext('AAA', 'CCC')
+    expect(prepareOrderFor('AAA')).toEqual(['CCC', 'BBB'])
+    publishIntentNext('AAA', 'AAA')
+    expect(prepareOrderFor('AAA')).toEqual(['BBB', 'CCC'])
+    publishIntentNext('AAA', 'CCC'); publishIntentNext('AAA', null)
+    expect(prepareOrderFor('AAA')).toEqual(['BBB', 'CCC'])
+  })
+  it('I3 forgotten after INTENT_NEXT_MS', () => {
+    vi.useFakeTimers()
+    publishScanNeighbors('AAA', ['BBB'], [])
+    publishIntentNext('AAA', 'MMM')
+    vi.advanceTimersByTime(INTENT_NEXT_MS + 1)
+    expect(prepareOrderFor('AAA')).toEqual(['BBB'])
+  })
+  it('I4 (2026-12-01, NWS) every other reader of the list rows never follows the pointer: scanNeighborsFor and its subscribers', () => {
+    publishScanNeighbors('AAA', ['BBB'], [])
+    const told = []
+    const off = subscribeScanNeighbors((c) => told.push(c))
+    publishIntentNext('AAA', 'MMM')
+    expect(scanNeighborsFor('AAA'), 'the double buffer would re-target to the hovered row').toEqual(['BBB'])
+    expect(told, 'a list-row subscriber (the double buffer) was told of a hover').toEqual([])
+    off()
+  })
+  it('I5 a press names the same row again (force): the queue it ended is scheduled again', () => {
+    const told = []
+    const off = subscribeIntentNext((c) => told.push(c))
+    publishIntentNext('AAA', 'MMM')
+    publishIntentNext('AAA', 'MMM')
+    expect(told.length).toBe(1)
+    publishIntentNext('AAA', 'MMM', { force: true })
+    expect(told.length).toBe(2)
+    off()
   })
 })
