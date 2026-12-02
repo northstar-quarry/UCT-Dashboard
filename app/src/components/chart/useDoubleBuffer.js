@@ -267,8 +267,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     ext: extOn ? !!ext : null, pins: IDX.map(() => false), front: 0, gen: 0 }))
   const [ovl, setOvl] = useState(OVL_NONE)
   const buf = useMemo(() => withOverlay(press, ovl), [press, ovl])
+  // the press state as COMMITTED (what an overlay is planned under): written in the commit, before every other layout
+  // effect of this hook, never while rendering: a press render React discards never names a press that did not happen
   const pressRef = useRef(press)
-  pressRef.current = press
+  useLayoutEffect(() => { pressRef.current = press }, [press])
   const bufRef = useRef(buf)
   bufRef.current = buf
   const settingsRef = useRef(settings)
@@ -346,7 +348,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   // `asIfCurrent` (2026-11-28, review of #3082): decide as if the shadow's last pass held the store's CURRENT bars (the
   // freshener's probe: "would it flip once current?"); every other check runs as it would
   // (E1) `wantExt`: a SESSION press (the front's symbol and timeframe in that session), held only by a layer FORCED to it
-  const decide = (want_sym, b, okSlot, set, cut, anch, wantTf = null, { asIfCurrent = false, wantExt = null } = {}) => {
+  // `why` (review of #3702, F3): the PRESS asks what a refusal compared (the log's detail); the probes do not pay for it
+  const decide = (want_sym, b, okSlot, set, cut, anch, wantTf = null, { asIfCurrent = false, wantExt = null, why = false } = {}) => {
     const f = b.front
     const fr = reportsRef.current[f]
     const tfPress = wantTf != null
@@ -377,7 +380,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       return v
     }
     let d = flipDecision(want, report, asIfCurrent ? (r) => r?.bars ?? null : barsNowFor, view)
-    if (!d.flip && d.why === 'stale' && !asIfCurrent) detail = { stale: staleDetail(report, hasPendingCurrent(handles[s])) }
+    if (why && !d.flip && d.why === 'stale' && !asIfCurrent) detail = { stale: staleDetail(report, hasPendingCurrent(handles[s])) }
     // ⭐ (2026-11-28, zoomed-out boards: 52 of 330 arrow presses refused 'view-short', p50 ~110 ms vs a flip's ~50) A
     // SHADOW SHORT OF ITS FRAME BECAUSE ITS SYMBOL HAS NO MORE HISTORY FLIPS. FVAV holds 828 1m rows under a 4,019-bar
     // zoomed lock: the normal switch frames the same lock on the same rows (from = lastIdx - anchorFrac x width, before
@@ -424,7 +427,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     // (diagnostics, 2026-12-02) a refusal that is about WHICH ROW a layer holds logs the rows: the front's, each hidden
     // layer's, and what each last reported (a layer re-targeted but not yet drawn reports its old row)
     // (2026-12-02) EVERY refusal that is not about the view logs them (a view refusal logs what it compared, above)
-    if (!d.flip && !asIfCurrent && !String(d.why).startsWith('view')) {
+    if (why && !d.flip && !asIfCurrent && !String(d.why).startsWith('view')) {
       const at = (i) => (b.syms[i] == null ? null : `${b.syms[i]}@${b.tfs[i]}${b.exts[i] == null ? '' : b.exts[i] ? '+ext' : '-ext'}`)
       const rep = (i) => { const r = reportsRef.current[i]; return r ? `${r.sym}@${r.tf}` : null }
       detail = { ...(detail || {}), rows: { want: want_sym, front: at(f), frontReported: rep(f), held: hid.map(at), reported: hid.map(rep), gen: b.gen } }
@@ -510,7 +513,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const f = buf.front
     // a symbol AND a timeframe change in one render (a template, the agent): the normal switch of both
     const { d, report, s, view: viewSeen } = symPress && tfMoved ? { d: { flip: false, why: 'sym-and-tf' }, report: null, s: hiddenOf(buf)[0], view: null }
-      : decide(sym, buf, slotOk, settings, cutoff, anchor, tfPress ? String(tf) : null)
+      : decide(sym, buf, slotOk, settings, cutoff, anchor, tfPress ? String(tf) : null, { why: true })
     const now = _now()
     const t = timesRef.current
     pendingRef.current = {
@@ -539,7 +542,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     // forced to the session it showed (the spare for the press back), and every hidden layer keeps the settings it drew
     // with until after the paint (`pins`): the press renders no chart. Anything else: today's path, exactly.
     const f = buf.front
-    const { d, report, s, view: viewSeen } = decide(sym, buf, slotOk, settings, cutoff, anchor, null, { wantExt: extNow })
+    const { d, report, s, view: viewSeen } = decide(sym, buf, slotOk, settings, cutoff, anchor, null, { wantExt: extNow, why: true })
     const now = _now()
     const t = timesRef.current
     pendingRef.current = {
@@ -620,7 +623,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       { sinceSet: p.sinceSet, sinceReport: p.sinceReport, sinceAsk: p.sinceAsk, sinceSched: p.sinceSched, sincePress: p.sincePress, press: p.press, view: p.view })
     // (E1) the hidden layers held through a session flip take the widget's settings after its paint, once input is quiet,
     // as a transition (a press yields it)
-    if (p.pinned) releasePins()
+    // ⛔ (review of #3702, F1) ...and a press that lands BEFORE that release took the pins into its own state (the release
+    // planned under the session flip is then the press before's, ignored): asked again here, under this press, or the
+    // hidden layers would keep the settings they drew with (every later press refused 'session' / 'settings')
+    if (p.pinned || buf.pins.some(Boolean)) releasePins()
     if (!p.d.flip) return
     recordPaint(p.sym, p.tf, p.bars, 'flip', member)
     // ⚡ (2026-12-01, the 9-chart board's arrow press: `focus()` was 17 ms of every flip's key task, native, FORCED style and
