@@ -59,6 +59,7 @@ import { TXN_SOUND_OPTIONS, txnClampLines, txnSettingsFor, txnWidgetStyleVars } 
 import { categoriesLabel, cleanCategories, cleanPresets, coverageNotice, dayLabel, dayRequest, feedHealth, groupRelated, searchNeedles,
   liveStatus, presetPatch, presetSnapshot, quoteSymbols, viewHealth, visibleItems } from './tradeExchangeNewsModel'
 import useTradeExchangeNewsDay from './useTradeExchangeNewsDay'
+import { createQuoteStore } from './tradeExchangeNewsQuotes'
 import * as library from '../../../lib/tradeExchangeNewsLibrary'
 import { sendHeadlineToNotebook } from '../../../lib/tradeExchangeNewsNotebook'
 import styles from './TradeExchangeNewsWidget.module.css'
@@ -173,9 +174,11 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
 
   // ── daily-performance ticker colours: the shared, pooled price stream, for a
   //    BOUNDED set (the newest loaded rows' distinct symbols). The headline never waits. ──
+  // ⚡ (2026-12-02, the board at rest) read by <QuoteFeed> into this widget's own store, never in this render: a quote
+  // tick re-renders no part of the widget but the headline whose ticker tone it moved (tradeExchangeNewsQuotes)
   const quotesUsed = settings.tickerColorMode === 'performance'
   const quoteSyms = useMemo(() => (quotesUsed ? quoteSymbols(rows) : []), [rows, quotesUsed])
-  const { prices, staleSymbols } = useRealtimePrices(quoteSyms)
+  const [quotes] = useState(createQuoteStore)
 
   // ── new-headline highlight + sound (seeded, never flashes history) ──
   const seenRef = useRef(null)
@@ -254,9 +257,20 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
   // what the reader is looking at; live arrivals follow the auto-follow rule.
   const anchorNext = useRef(false)
   const prevRef = useRef({ topSeq, height: 0, count: rows.length, anchor: null })
+  const { hasNewer: newerAbove } = day
   useLayoutEffect(() => {
     const el = listRef.current
     const prev = prevRef.current
+    // ⚡ (2026-12-02, the board at rest; speed rig 46922771273 at 4x: ~10 ms of every second in this effect's reads) the
+    // live edge FOLLOWED, nothing loading above: an arriving headline simply lands on top, and nothing here would move
+    // the list, so it reads NO layout (scrollHeight and two boxes were a forced layout of the whole board per arrival).
+    // What the reads were keeping (the height and the top row's place) is needed only once the list stops following
+    // or rows load above, and both re-run this effect first (`following` and `newerAbove` are its inputs): so the
+    // record is marked unmeasured, and an unmeasured record never adjusts the scroll.
+    if (el && following && !newerAbove && !anchorNext.current) {
+      prevRef.current = { topSeq, height: 0, count: rows.length, anchor: null }
+      return
+    }
     if (el) {
       const height = el.scrollHeight
       // the first row on screen and where it sits: what a prepend must not move
@@ -278,7 +292,7 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
       }
       prevRef.current = { topSeq, height, count: rows.length, anchor: rowTop(topSeq) }
     }
-  }, [topSeq, rows, following])
+  }, [topSeq, rows, following, newerAbove])
   // A new date, time or filter starts at its top.
   const viewKey = `${day.allHistory ? 'all' : day.dateKey}|${day.at || ''}|${JSON.stringify(dayReq)}`
   useLayoutEffect(() => {
@@ -440,7 +454,7 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
   // The search's hits, marked in every shown headline. Memoised on the (debounced) query,
   // so a live arrival never re-renders the rows already on screen.
   const needles = useMemo(() => { const n = searchNeedles(query); return n.length ? n : null }, [query])
-  const rowProps = { linkedSym, onSym, colorMode: settings.tickerColorMode, prices, staleSymbols, quotesUsed, needles,
+  const rowProps = { linkedSym, onSym, colorMode: settings.tickerColorMode, quotes, needles,
     provisional: feed.provisional, clampLines, onToggleExpand, showCategory: settings.showCategory !== 'off',
     onToggleGroup, onActions, onExplain, onCloseExplain: closeExplain, onSave }
   const renderRow = (it, extra) => (
@@ -478,6 +492,7 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
 
   return (
     <div ref={rootRef} className={`${styles.root} ${settings.density === 'compact' ? styles.compact : styles.comfortable}`} style={rootStyle}>
+      <QuoteFeed syms={quoteSyms} store={quotes} />
       {settingsOpen && (
         <NewsSettingsPanel
           title="News settings"
@@ -776,6 +791,15 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
       </div>
     </div>
   )
+}
+
+/** The widget's price stream, rendering nothing: it holds the newest quotes in `store` (read by the rows that render
+ *  after it) and tells the headlines once committed; only a headline whose ticker tone moved renders again. */
+function QuoteFeed({ syms, store }) {
+  const { prices, staleSymbols } = useRealtimePrices(syms)
+  store.prime(prices, staleSymbols)
+  useLayoutEffect(() => { store.publish() })
+  return null
 }
 
 function footerCount(filtered, total, all) {

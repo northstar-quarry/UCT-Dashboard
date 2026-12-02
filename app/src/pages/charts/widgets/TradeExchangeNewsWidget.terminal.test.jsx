@@ -428,20 +428,31 @@ describe('several widgets and large histories', () => {
     expect(lists.map((l) => [...l.querySelectorAll('[data-seq]')].map((r) => Number(r.dataset.seq)))).toEqual([[2], [1]])
   })
 
-  it('a quote tick re-renders only the rows naming that symbol (1,000 pooled, the loaded part of the day shown)', async () => {
+  // (2026-12-02, the board at rest) a row SHOWS a ticker's tone (up / down / flat / none); the price rides the hover
+  // title, written when the pointer arrives. So a tick that moves no tone renders NO row, and one that flips a tone
+  // renders only the headlines naming that symbol.
+  it('a quote tick that moves no tone renders no row; one that flips a tone renders only the rows naming that symbol (1,000 pooled)', async () => {
     const items = Array.from({ length: 1000 }, (_, i) => H(i + 1, `SYNTHETIC: row ${i + 1} about ${i % 2 ? 'NVDA' : 'AMD'}`, [i % 2 ? 'NVDA' : 'AMD']))
     quotes.prices = { NVDA: { price: 100, change_pct: 1 }, AMD: { price: 50, change_pct: 1 } }
     feed.archive = items                                                     // the server holds the day too
     const { container } = mount({}, items)
     await waitFor(() => expect(rows(container)).toHaveLength(60))         // the day's first step, not the pool
     spy.tokenize.clear()
-    quotes.prices = { ...quotes.prices, AMD: { price: 51, change_pct: 3 } }
-    const t0 = performance.now()
+    quotes.prices = { ...quotes.prices, AMD: { price: 51, change_pct: 3 } }   // AMD still up
     act(() => feed.set({ lastEventAt: NOW + 5 }))
+    expect(spy.tokenize.size, 'a tick that moves no tone re-rendered rows').toBe(0)
+    // ...yet the hover title names the newest price, read as the pointer arrives
+    const amd = within(rowEl(container, rows(container).find((s) => s % 2 === 1))).getByRole('button', { name: 'AMD' })
+    fireEvent.pointerEnter(amd)
+    expect(amd.title).toMatch(/\$51\.00 · \+3\.00% vs prior close/)
+    quotes.prices = { ...quotes.prices, AMD: { price: 49, change_pct: -2 } }  // AMD turns down
+    const t0 = performance.now()
+    act(() => feed.set({ lastEventAt: NOW + 6 }))
     const ms = performance.now() - t0
     const rerendered = [...spy.tokenize.keys()]
     expect(rerendered.length).toBe(rows(container).filter((seq) => seq % 2 === 1).length)   // odd seq = AMD
     expect(rerendered.every((c) => c.endsWith('AMD'))).toBe(true)
+    expect(amd.className).toMatch(/symDown/)
     expect(ms).toBeLessThan(3000)
   })
 })
