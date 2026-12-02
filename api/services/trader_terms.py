@@ -349,9 +349,37 @@ def turn_notes(hits: List[Dict[str, Any]], words: Any, formula_for: Any = None) 
     return {"trader_terms": out, "unknown_trader_term_rule": UNKNOWN_TERM_RULE} if out else {}
 
 
-def door_notes(hits: List[Dict[str, Any]], words: Any, defaulted: Any = ()) -> List[Dict[str, Any]]:
+def _calls_in(tree: Any) -> set:
+    out: set = set()
+    stack = [tree]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, Mapping):
+            if n.get("type") == "call" and isinstance(n.get("name"), str):
+                out.add(n["name"])
+            stack.extend(n.get("args") or [])
+    return out
+
+
+def built_as_house(t: Mapping[str, Any], built_trees: Any) -> bool:
+    """⭐⭐ (2026-12-02 final sweep, T093, lane L1) Does the change hold the house definition's own reads? A term says
+    which calls its definition is made of (``holds``); a change that uses none of them
+    was built from the member's words, and is never said to be UCT's definition. Unknown (no trees, nothing to hold):
+    True, the sentence as before."""
+    need = set(t.get("holds") or ())
+    if not need or built_trees is None:
+        return True
+    have: set = set()
+    for tree in built_trees:
+        have |= _calls_in(tree)
+    return need <= have
+
+
+def door_notes(hits: List[Dict[str, Any]], words: Any, defaulted: Any = (),
+               built_trees: Any = None) -> List[Dict[str, Any]]:
     """The member's sentence for each term a change was built for: what the word was read as, and how to change it.
-    ``defaulted`` lists the terms whose number was UCT's house default (``apply_defaults``), never the member's."""
+    ``defaulted`` lists the terms whose number was UCT's house default (``apply_defaults``), never the member's.
+    ``built_trees``: the change's formulas, so a term built from the member's own rule is never said to be UCT's."""
     notes: List[Dict[str, Any]] = []
     by_door = {d.get("id") for d in defaulted or () if isinstance(d, Mapping)}
     for h in hits:
@@ -361,6 +389,11 @@ def door_notes(hits: List[Dict[str, Any]], words: Any, defaulted: Any = ()) -> L
             # the named library says it already ("Built to UCT's checked formula for ..."): one sentence, one authority
             continue
         said = definition_of(t, words)
+        if said and not built_as_house(t, built_trees):
+            text = (f"“{h['wrote']}” is built from your own rule, not UCT's definition, which is: {said}. Say if you "
+                    "want UCT's instead.")
+            notes.append({"text": text[:300]})
+            continue
         if said and t["id"] in by_door:
             why = f" ({t['default_said']})" if t.get("default_said") else ""
             text = f"“{h['wrote']}” is read as UCT's definition: {said}{why}. Pick another to change it."

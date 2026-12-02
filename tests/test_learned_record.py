@@ -245,7 +245,8 @@ def test_the_catalogue_is_names_only_in_one_spelling_each_id_once():
     assert set(doc) == {"_", "names"} and len(doc["names"]) >= 100
     seen_ids, seen_spellings = set(), {}
     for row in doc["names"]:
-        assert set(row) - {"distinctive"} == {"id", "name", "aliases"}, row    # no formula, no description
+        assert set(row) - {"distinctive", "proprietary"} == {"id", "name", "aliases"}, row    # no formula, no description
+        assert row.get("proprietary") is None or isinstance(row["proprietary"], str), row    # (lane L1) who owns it
         assert row.get("distinctive", True) is True                           # the mark is `true` or absent
         assert names.ID.fullmatch(row["id"]) and row["id"] not in seen_ids and row["id"] != names.OTHER
         seen_ids.add(row["id"])
