@@ -5,6 +5,9 @@
 import { describe, expect, it } from 'vitest'
 import { DATA_READ_PLACEMENTS as P, placeDataReadRows, resolveFormulaSymbols } from './otherSymbols'
 import { FORMULA_DATA_READS } from './ast/parse'
+import { dailyReadSupplyFor } from './dailyReadSupply.js'
+import { frameKey } from './mtfProjection.js'
+import { SOURCE_STATUS } from './secondaryBars.js'
 
 const utc = (d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 1000
 const row = (t, c) => ({ t, o: c, h: c, l: c, c, v: 0 })
@@ -34,6 +37,19 @@ describe('an index read is placed by its session date', () => {
     const r = resolveFormulaSymbols(def, { secondary, chartBars: STOCK, tf: 'D' })
     expect(r.refused).toEqual([])
     expect(r.symbols['INDEX:SPX'].map((b) => b.t)).toEqual(['2026-11-20', '2026-11-23', '2026-11-24'])
+  })
+})
+
+describe('inside a daily read below a day (E1: every bars read), the same placement on the daily bars', () => {
+  const spx = [row(utc('2026-11-20'), 6600), row(utc('2026-11-23'), 6650), row(utc('2026-11-24'), 6700)]
+  const entry = (bars) => ({ status: SOURCE_STATUS.AVAILABLE, bars, newestBarIsForming: false })
+  const DEF = { id: 'u_spx_d', compute: { kind: 'ast', ast: { type: 'tf', value: 'D', args: [
+    { type: 'sym', value: 'INDEX:SPX', args: [{ type: 'series', name: 'close' }] }] } }, plots: [{ key: 'value', style: 'line' }] }
+
+  it('INDEX:SPX read at D on a 5-minute chart is handed on the stock\'s own daily keys', () => {
+    const frames = new Map([[frameKey('D', 'NVDA'), entry(STOCK)], [frameKey('D', 'INDEX:SPX'), entry(spx)]])
+    const got = dailyReadSupplyFor(DEF, frames, 'NVDA', '5')
+    expect(got.frame.symbols['INDEX:SPX'].map((b) => b.t)).toEqual(['2026-11-20', '2026-11-23', '2026-11-24'])
   })
 })
 
