@@ -148,6 +148,13 @@ def passes() -> list[dict]:
     # COV-MEM50-9) the same pass with EVERY press's bars / hist / lake answers captured (rig --net-press). OPT-IN ("net")
     add("COV-MEM50-9-net", [f"--board={BOARDS_DIR}/mem9-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1",
                             "--net-press=" + ",".join(str(k) for k in range(50)), *J], 51, 0, "mem", "m1", "mem")
+    # (2026-12-02, the lead: raise MAX_SHADOWS only with numbers) the 4- and 9-chart memory passes with EVERY chart of the
+    # board double-buffered: localStorage `uct.maxShadows.measure` (doubleBuffer.shadowCap; no product code writes it)
+    # raises the board's cap of 2 for this browser. Read against COV-MEM50-4 / -9 of the same run (cap 2): heap after a
+    # forced GC, canvases, canvas pixels, and each press's long tasks. OPT-IN: runs only when the select names "shadows"
+    for n in (4, 9):
+        add(f"COV-MEM50-{n}-shadows", [f"--board={BOARDS_DIR}/mem{n}-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1",
+                                       f"--ls=uct.maxShadows.measure={n}", *J], 51, 0, "mem", "m1", "mem")
     # (2026-11-28, the new categories: interactions.mjs drives them, grade_acts.py grades them) every member-felt
     # interaction that is not a switch: panning into older history, wheel zoom, the crosshair legend, indicators, the
     # session toggle, the range buttons, the search list, a list switch, Multi Chart layouts, a pane resize, a return from
@@ -331,7 +338,7 @@ DATE_EXTRA_X = 2
 #: only when no used name is left; each is recorded and graded 'reused'. Cold passes (every COV- pass, ACT-open*, the
 #: dated ones) keep the never-used-first rule and the reuse window.
 #: the memory probes on boards of 1/4/9 charts measure what the layers HOLD, not a cold load: warm too
-WARM_PASSES = {"COV-MEM50-1", "COV-MEM50-4", "COV-MEM50-9"}
+WARM_PASSES = {"COV-MEM50-1", "COV-MEM50-4", "COV-MEM50-9", "COV-MEM50-4-shadows", "COV-MEM50-9-shadows"}
 
 
 def is_warm(p: dict) -> bool:
@@ -436,7 +443,8 @@ def build(args, led: dict) -> tuple[dict, dict]:
     # 45 switch passes it was (its tickers, its wall time), and '^ACT-' (or any regex holding "ACT") runs the new ones
     sel = [p for p in allp if re.search(args.select, p["name"]) and (not p["name"].startswith("ACT-") or "ACT" in args.select)
            and (not p["name"].startswith("COV-tf-axis") or "axis" in args.select)
-           and (not p["name"].endswith("-net") and not p["name"].startswith("COV-tf-net") or "net" in args.select)]
+           and (not p["name"].endswith("-net") and not p["name"].startswith("COV-tf-net") or "net" in args.select)
+           and (not p["name"].endswith("-shadows") or "shadows" in args.select)]
     if args.limit:
         sel = sel[:args.limit]
     if not sel:
@@ -578,7 +586,14 @@ def self_check() -> None:
     assert [n for n in names if n.startswith("COV-tf-net")] == ["COV-tf-net-zo", "COV-tf-net-force-zo", "COV-tf-net-stamp-zo", "COV-tf-net-bump-zo", "COV-tf-net-logctl-zo"]
     assert sorted(n for n in names if n.endswith("-net")) == ["COV-MEM50-9-net", "COV-def-m1-arrows-net", "COV-rand-m1m15-net", "COV-rand-m1m5-net", "COV-tf-def-net"]
     optin = set(axis) | {"COV-tf-net-zo", "COV-tf-net-force-zo", "COV-tf-net-stamp-zo", "COV-tf-net-bump-zo", "COV-tf-net-logctl-zo", "COV-MEM50-9-net",
-                          "COV-def-m1-arrows-net", "COV-tf-def-net", "COV-rand-m1m5-net", "COV-rand-m1m15-net"}
+                          "COV-def-m1-arrows-net", "COV-tf-def-net", "COV-rand-m1m5-net", "COV-rand-m1m15-net",
+                          "COV-MEM50-4-shadows", "COV-MEM50-9-shadows"}
+    sh = {p["name"]: p for p in allp if p["name"].endswith("-shadows")}
+    assert sorted(sh) == ["COV-MEM50-4-shadows", "COV-MEM50-9-shadows"], sorted(sh)
+    for n in (4, 9):   # the cap-2 pass plus the measurement key, nothing else: the pair differs in the cap alone
+        ctl = next(p for p in allp if p["name"] == f"COV-MEM50-{n}")
+        assert [a for a in sh[f"COV-MEM50-{n}-shadows"]["args"] if a not in ctl["args"]] == [f"--ls=uct.maxShadows.measure={n}"]
+        assert not any("maxShadows" in a for a in ctl["args"])
     allp = [p for p in allp if p["name"] not in optin]   # opt-in: the default-sweep counts below are the 49 passes' own
     names = [n for n in names if n not in optin]
     assert len(names) == 49 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
@@ -632,7 +647,7 @@ def self_check() -> None:
     assert set(spares) <= {t for r in led2["runs"] for t in r["tickers"]}, "a spare was not recorded in the ledger"
     cold_got = [t for n, p in plan["passes"].items() if n not in WARM_PASSES for t in p["tickers"]["list"] + p["tickers"]["typed"]]
     assert not set(cold_got) & {f"T{i:04d}" for i in range(100)}, "a ticker an earlier run used was handed out to a cold pass"
-    warm_got = [t for n in WARM_PASSES for t in plan["passes"][n]["tickers"]["list"]]
+    warm_got = [t for n in WARM_PASSES if n in plan["passes"] for t in plan["passes"][n]["tickers"]["list"]]   # (the -shadows pair is opt-in)
     assert set(warm_got) >= {f"T{i:04d}" for i in range(100)}, "the warm memory passes did not take the used names first"
     # browser lanes on ONE account: PER_ACCOUNT lanes, every pass once, never more lanes per account than it may carry
     flat1 = [n for ln in plan["lanes"] for n in ln["passes"]]
