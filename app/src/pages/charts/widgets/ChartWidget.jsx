@@ -28,6 +28,7 @@ import { prefetchReplayTimeframes, prefetchAllTimeframes } from '../../../utils/
 import { whenFirstChartPainted } from '../../../lib/firstChartPaint'
 import { noteTfPress, habitualTfs } from '../../../components/chart/tfHabit'
 import { usePressedTf } from './usePressedTf'
+import { useLatestCallback } from '../../../components/chart/latestCallback'
 import { useGroupTfSet } from '../groupTfStore'
 import { TF_ORDER } from '../../../components/chart/keyboardShortcuts'
 import { viewCacheTf, resolveShowExtended } from '../../../utils/viewSession'
@@ -427,11 +428,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const tfRegId = useId()
   useEffect(() => registerGroupTf?.(activeColor, tfRegId, barsTf), [activeColor, tfRegId, barsTf, registerGroupTf])
 
-  const setTf = useCallback((nextTf) => {
+  const setTf = useLatestCallback((nextTf) => {
     if (nextTf === tf) return
     noteTfPress(tf, nextTf)   // (lane C, PR 1.5) the member's habits: what the dwell below and the hidden layer prepare
     pressTf(nextTf)
-  }, [tf, pressTf])
+  })
 
   // EVERY chart surface in the workspace owns its OWN settings, so editing one
   // widget (or tab) never touches another or the dashboard. The global blob is
@@ -754,7 +755,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
 
   // Every ticker change routes through here; the pane adds the refocus so the
   // user can type the next ticker without re-clicking the chart.
-  const handleSymbolChange = useCallback((s) => {
+  const handleSymbolChange = useLatestCallback((s) => {
     if (!s) return
     // Searching a ticker ABANDONS "Group only" theme view: restore a normal chart of
     // the new ticker by clearing the hide-base flag + the group overlays.
@@ -762,7 +763,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
       persistActiveSettings({ ...chartCsRef.current, compareHideBase: false, comparisonSymbols: [], preset: 'custom' })
     }
     setGroupSym(activeColor, s)
-  }, [activeColor, setGroupSym, persistActiveSettings])
+  })
   // ⭐ (2026-11-23, the typed ticker) the settled typed text starts the linked group's device reads (the same ones the
   // Enter's setGroupSym starts: handoffGroups.primeGroup), so Enter can show it in its own task (typedIntentPrime.js)
   const handleTypedIntent = useCallback((s) => { primeTypedIntent(groupScope, activeColor, s) }, [groupScope, activeColor])
@@ -775,13 +776,13 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const dock = useMemo(() => normalizeDock(opts?.dock), [opts?.dock])
   const dockRef = useRef(dock)
   dockRef.current = dock
-  const setDock = useCallback((updater) => {
+  const setDock = useLatestCallback((updater) => {
     const next = typeof updater === 'function' ? updater(dockRef.current) : updater
     // A refused transform (a duplicate add, a no-op collapse) hands back the SAME
     // dock — nothing to persist.
     if (next === dockRef.current) return
     onOptsChange?.({ ...(opts || {}), dock: next })
-  }, [opts, onOptsChange])
+  })
 
   // ⭐ THE HOST FEATURES THIS WIDGET OFFERS TO Indicators → Add to Chart. The
   // dock stays the one owner of their state (per WIDGET, shared by every chart
@@ -800,25 +801,25 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     () => Object.fromEntries(extraTabs.map(t => [t.id, t.color])),
     [extraTabs],
   )
-  const handleAddTab = useCallback(() => {
+  const handleAddTab = useLatestCallback(() => {
     onOptsChange?.(addChartTab(opts, { color: activeColor, tf: 'D' }))
-  }, [opts, activeColor, onOptsChange])
-  const handleSelectTab = useCallback((idx) => {
+  })
+  const handleSelectTab = useLatestCallback((idx) => {
     onOptsChange?.(setActiveChartTab(opts, idx))
-  }, [opts, onOptsChange])
-  const handleCloseTab = useCallback((id) => {
+  })
+  const handleCloseTab = useLatestCallback((id) => {
     onOptsChange?.(closeChartTab(opts, id))
-  }, [opts, onOptsChange])
-  const handleRenameTab = useCallback((id, name) => {
+  })
+  const handleRenameTab = useLatestCallback((id, name) => {
     onOptsChange?.(renameChartTab(opts, id, name))
-  }, [opts, onOptsChange])
-  const handleCycleTabColor = useCallback((id) => {
+  })
+  const handleCycleTabColor = useLatestCallback((id) => {
     const t = extraTabs.find(x => x.id === id)
     if (!t) return
     // Tab colours cycle the linkable groups only (no N), A-D or A-H by the flag.
     const next = nextGroup(t.color, extraGroupsOn, { includeNone: false })
     onOptsChange?.(patchChartTab(opts, id, { color: next }))
-  }, [opts, extraTabs, onOptsChange, extraGroupsOn])
+  })
 
   // ── Right-click context menu (charts-workspace only) ──
   // Providing onBarContextMenu makes StockChart route the right-click HERE instead
@@ -875,7 +876,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // so its watermark starts centered. Persisted via onOptsChange like tf.
   const wmPos = opts?.watermarkPos ?? null
   const startWatermarkAdjust = useCallback(() => { setWmAdjusting(true); closeCtx() }, [closeCtx])
-  const endWatermarkAdjust = useCallback((pos) => {
+  const endWatermarkAdjust = useLatestCallback((pos) => {
     // `anchor` = the spot in PIXELS from the pane's nearest edges. It's what keeps
     // the mark where it was put when the chart later changes size (company panel
     // opening, widget resize) — the x/y fraction alone re-resolves against the new
@@ -883,17 +884,17 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     // older build (or a surface that ignores anchors) still reads the position.
     if (pos) onOptsChange?.({ ...(opts || {}), watermarkPos: { x: pos.x, y: pos.y, anchor: pos.anchor ?? null } })
     setWmAdjusting(false)
-  }, [opts, onOptsChange])
+  })
   // A position saved before anchors existed gets one derived + stored on first draw.
-  const adoptWatermarkAnchor = useCallback((anchor) => {
+  const adoptWatermarkAnchor = useLatestCallback((anchor) => {
     if (!anchor) return
     const cur = opts?.watermarkPos
     if (!cur || cur.anchor) return
     onOptsChange?.({ ...(opts || {}), watermarkPos: { ...cur, anchor } })
-  }, [opts, onOptsChange])
-  const resetWatermark = useCallback(() => {
+  })
+  const resetWatermark = useLatestCallback(() => {
     onOptsChange?.({ ...(opts || {}), watermarkPos: null })
-  }, [opts, onOptsChange])
+  })
 
   // Location-aware right-click item — one row keyed to WHERE the click landed,
   // opening Chart settings at the matching section. Order = priority (watermark
