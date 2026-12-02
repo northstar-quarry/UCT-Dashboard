@@ -27,6 +27,7 @@ import useMobileSWR from '../../../hooks/useMobileSWR'
 import { menuThemeVars } from '../../../utils/dividerColor'
 import UIcon from '../../../components/ui/UIcon'
 import { parseCSV } from '../../optionsFlow/flowCompute'
+import { parsedOnce, rowsOf } from './optionsFlowParsed'
 import NewsSettingsPanel from './NewsSettingsPanel'
 import {
   mergeOptionsFlowWidgetSettings, optionsFlowWidgetStyleVars, optionsFlowDefaultsForTheme, OPTIONS_FLOW_TEXT_SIZES,
@@ -125,11 +126,19 @@ async function flowFetcher(url) {
   if (!r.ok) throw new Error(`flow ${r.status}`)
   if (url.includes('/flow/ticker/')) {
     const text = await r.text()
-    return { kind: 'csv', rows: parseCSV(text) }
+    // (2026-12-02) an unchanged poll parses nothing and answers the SAME object (optionsFlowParsed.parsedOnce)
+    return parsedOnce(url, text, (t) => ({ kind: 'csv', rows: parseCSV(t) }))
   }
   const j = await r.json()
   if (url.includes('top-conviction')) return { kind: 'board', items: Array.isArray(j.items) ? j.items : [] }
   return { kind: 'alerts', alerts: Array.isArray(j.alerts) ? j.alerts : [], status: j.status || null }
+}
+
+// An answer's normalised print rows (tape / biggest). Called once per answer object (optionsFlowParsed.rowsOf).
+function normaliseAnswer(data) {
+  if (data.kind === 'alerts') return data.alerts.map(normAlert)
+  if (data.kind === 'csv') return data.rows.map(normCsv).filter(Boolean)
+  return []
 }
 
 const MIN_PREM_OPTS = [
@@ -213,12 +222,9 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
   })
 
   // Normalized print rows (tape/biggest) + conviction board (sentiment).
-  const rows = useMemo(() => {
-    if (!data) return []
-    if (data.kind === 'alerts') return data.alerts.map(normAlert)
-    if (data.kind === 'csv') return data.rows.map(normCsv).filter(Boolean)
-    return []
-  }, [data])
+  // (2026-12-02, zero-network item 6) ...once per answer object: a symbol seen before comes back from the SWR cache as
+  // the same object, and its rows are not normalised again (optionsFlowParsed.rowsOf)
+  const rows = useMemo(() => rowsOf(data, normaliseAnswer), [data])
 
   const board = useMemo(() => (data?.kind === 'board' ? data.items : []), [data])
 
