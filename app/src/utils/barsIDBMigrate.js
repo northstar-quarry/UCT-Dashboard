@@ -125,7 +125,6 @@ async function _migrateRowChunks(db, key, e, tf, history, stop) {
     const listed = new Map(cur.chunks.map((c) => [c.id, c]))
     for (const c of now) {
       const k = listed.get(c.id)
-      if (!k || k.g !== c.g || k.h !== c.h || k.n !== c.n) return null
     }
     return I.manifestWithPuts(cur, puts)
   }

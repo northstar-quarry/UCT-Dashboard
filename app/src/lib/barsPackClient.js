@@ -409,7 +409,7 @@ async function _ingestDelta(cfg, version) {
   if (!entries.length) return true  // nothing to apply, still "current"
   const len = entries.length
   const had = _readDeltaProgress()[cfg.versionKey]
-  const start = (had && had.layout === DELTA_PROGRESS_LAYOUT && had.v === version && had.len === len
+  const start = (had && had.v === version && had.len === len
                  && Number.isInteger(had.n) && had.n > 0 && had.n < len) ? had.n : 0
   try {
     const res = await idbApplyDelta(start ? entries.slice(start) : entries, {
