@@ -25,7 +25,7 @@
 //
 // ⛔ THE PREVIEW IS NEVER CHART STATE (as before): it is reported up through `onPreview`; the only write is
 // Save's, through `onChange`.
-// ⚰️ The old panel (`CreateIndicatorPanel.jsx`) is no longer mounted anywhere and can be deleted with its tests.
+// ⚰️ The old panel (`CreateIndicatorPanel.jsx`) was deleted with its tests on 2026-12-02 (recover from git history).
 
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
