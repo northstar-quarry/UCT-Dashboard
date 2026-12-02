@@ -2841,6 +2841,49 @@ _DATA_STOP = frozenset("the a an of on in to for and or with by from as at is it
                        "values series data read reads".split())
 _DATA_WORD = re.compile(r"[a-z0-9]+(?:/[a-z0-9]+)?")
 #: the words members use for a read whose own words differ (each request word adds its synonyms)
+#: ⭐⭐ LANE D2 (2026-12-01) PLAIN TRADER WORDS FOR THE ECONOMIC READS -> THE READ THEY MEAN, first meant first. GDP,
+#: payrolls, PCE, PPI, retail sales, JOLTS, ISM / PMI and M2 are the agencies' figures UCT holds as a latest-revised
+#: backfill, so they are read from ALFRED's vintages (FRED:<ID>); the Treasury curve and the Fed's balance sheet are UCT's
+#: own unrevised series (ECON:<SYMBOL>). A row's read this chart does not serve is skipped, never named. (Lane D1's
+#: `_DATA_PHRASE_READS` is the same table for the market series; the two merge into one when both have landed.)
+_ECON_PHRASE_READS: Tuple[Tuple["re.Pattern[str]", Tuple[str, ...]], ...] = tuple(
+    (re.compile(rx, re.I), tickers) for rx, tickers in (
+        (r"\bgdp\b|\bgross\s+domestic\s+product\b", ("FRED:GDP", "FRED:GDPC1")),
+        (r"\bnfp\b|\bnon[\s-]?farm\b|\bpayrolls?\b|\bjobs\s+report\b", ("FRED:PAYEMS",)),
+        (r"\bcore\s+pce\b", ("FRED:PCEPILFE",)),
+        (r"\bpce\b|\bpersonal\s+consumption\b", ("FRED:PCEPI", "FRED:PCE")),
+        (r"\bppi\b|\bproducer\s+prices?\b", ("FRED:PPIFIS",)),
+        (r"\bretail\s+sales\b", ("FRED:RSAFS",)),
+        (r"\bjolts\b|\bjob\s+openings\b", ("FRED:JTSJOL",)),
+        (r"\bism\b|\bpmi\b|\bpurchasing\s+managers?\b|\bmanufacturing\s+survey\b", ("FRED:GACDISA066MSFRBNY",)),
+        (r"\b(?:2|two)[\s-]*(?:year|yr|y)\b|\b2s\b", ("ECON:UST2Y", "FRED:DGS2")),
+        (r"\b(?:5|five)[\s-]*(?:year|yr|y)\b", ("ECON:UST5Y",)),
+        (r"\b(?:10|ten)[\s-]*(?:year|yr|y)\b|\b10s\b", ("ECON:UST10Y", "FRED:DGS10")),
+        (r"\b(?:30|thirty)[\s-]*(?:year|yr|y)\b|\blong\s+bond\b", ("ECON:UST30Y",)),
+        (r"\byield\s+curve\b|\b(?:2s10s|10s2s|10y2y|10y-2y)\b|\bcurve\s+inver", ("ECON:UST10Y2Y", "FRED:T10Y2Y",
+                                                                               "ECON:UST10Y3M")),
+        (r"\bm2\b|\bmoney\s+(?:supply|stock)\b", ("FRED:M2SL",)),
+        (r"\bbalance\s+sheet\b|\bfed\s+(?:total\s+)?assets\b|\bwalcl\b", ("ECON:USFEDBAL", "FRED:WALCL")),
+    ))
+
+
+def econ_phrase_reads(message: Any) -> List[str]:
+    """⭐⭐ (lane D2) The economic reads the request's plain words name (``_ECON_PHRASE_READS``), in order, each once. A
+    maturity alone ("2 year") names a Treasury yield only when the request speaks of a yield, a Treasury or a bond."""
+    text = str(message or "")
+    rates = bool(re.search(r"\byields?\b|\btreasur(?:y|ies)\b|\bnotes?\b|\bbonds?\b|\brates?\b", text, re.I))
+    out: List[str] = []
+    for rx, tickers in _ECON_PHRASE_READS:
+        if not rx.search(text):
+            continue
+        if tickers[0].startswith("ECON:UST") and tickers[0] != "ECON:UST10Y2Y" and not rates:
+            continue
+        for t in tickers:
+            if t not in out:
+                out.append(t)
+    return out
+
+
 _DATA_SYNONYMS = {
     "p/e": frozenset({"earnings", "per", "share"}), "pe": frozenset({"earnings", "per", "share"}),
     "eps": frozenset({"earnings", "per", "share"}), "earnings": frozenset({"per", "share"}),
@@ -3067,6 +3110,12 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
              **({"for_another_symbol": f"{r['ticker']}@<SYMBOL> reads that symbol's (e.g. {r['ticker']}@NVDA)"}
                 if (data.get(r["ticker"]) or {}).get("otherSymbol") is True else {})}
             for _, _, r in scored[:DATA_READS_PER_TURN]]
+    # ⭐⭐ (lane D2, 2026-12-01) the economic reads the member's plain words name (`econ_phrase_reads`) come FIRST
+    served = {r["ticker"]: r for r in every}
+    pinned = [{"ticker": t, "means": served[t]["means"]} for t in econ_phrase_reads(message) if t in served]
+    if pinned:
+        first = {p["ticker"] for p in pinned}
+        here = (pinned + [h for h in here if h["ticker"] not in first])[:DATA_READS_PER_TURN]
     out: Dict[str, Any] = {"data_families": _data_families(every)}
     if where:
         out["data_reads_where"] = where

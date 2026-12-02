@@ -118,6 +118,33 @@
    "to": "DATA_GAPS: Tuple[Dict[str, Any], ...] = ({\"id\": \"economic_data\", \"label\": \"economic data\", \"econ\": True, \"asked\": (\"gdp\", \"payrolls\")},",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k left_the_gap_table",
    "expectRed": "left_the_gap_table"
+  },
+  {
+   "id": "D2E-14",
+   "mutant": "the 5-year Treasury's plain words name nothing",
+   "file": "api/services/definition_conversation.py",
+   "from": "        (r\"\\b(?:5|five)[\\s-]*(?:year|yr|y)\\b\", (\"ECON:UST5Y\",)),",
+   "to": "        # (the 5-year row, removed)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k plain_word",
+   "expectRed": "UST5Y"
+  },
+  {
+   "id": "D2E-15",
+   "mutant": "the reads the plain words name are not handed first",
+   "file": "api/services/definition_conversation.py",
+   "from": "    pinned = [{\"ticker\": t, \"means\": served[t][\"means\"]} for t in econ_phrase_reads(message) if t in served]",
+   "to": "    pinned = []",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k plain_word",
+   "expectRed": "failed"
+  },
+  {
+   "id": "D2E-16",
+   "mutant": "a maturity alone names a Treasury yield",
+   "file": "api/services/definition_conversation.py",
+   "from": "    rates = bool(re.search(r\"\\byields?\\b|\\btreasur(?:y|ies)\\b|\\bnotes?\\b|\\bbonds?\\b|\\brates?\\b\", text, re.I))",
+   "to": "    rates = True",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_reach_d2_econ.py -k maturity_alone",
+   "expectRed": "maturity_alone"
   }
  ]
 }

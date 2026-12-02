@@ -279,3 +279,37 @@ def test_the_catalogue_counts_the_econ_families_and_corrects_a_false_absence():
     assert any("UCT economic series" in line for line in idx["counted"])
     claims = cat.false_claims("UCT has no GDP data. The engine does not read nonfarm payrolls.")
     assert {c["ticker"] for c in claims} >= {"FRED:GDP", "FRED:PAYEMS"}
+
+
+# ── 8. plain trader words reach their economic read in the top three ───────────────────────────────────────────────────
+
+PHRASES = [
+    ("GDP growth", "FRED:GDP"), ("real gross domestic product", "FRED:GDPC1"),
+    ("nonfarm payrolls", "FRED:PAYEMS"), ("NFP", "FRED:PAYEMS"), ("the jobs report", "FRED:PAYEMS"),
+    ("PCE inflation", "FRED:PCEPI"), ("core PCE", "FRED:PCEPILFE"), ("personal consumption spending", "FRED:PCE"),
+    ("PPI", "FRED:PPIFIS"), ("producer prices", "FRED:PPIFIS"), ("retail sales", "FRED:RSAFS"),
+    ("JOLTS", "FRED:JTSJOL"), ("job openings", "FRED:JTSJOL"),
+    ("ISM manufacturing", "FRED:GACDISA066MSFRBNY"), ("PMI", "FRED:GACDISA066MSFRBNY"),
+    ("2 year treasury yield", "ECON:UST2Y"), ("the two-year yield", "ECON:UST2Y"),
+    ("5 year treasury", "ECON:UST5Y"), ("10 year treasury yield", "ECON:UST10Y"), ("30 year yield", "ECON:UST30Y"),
+    ("the yield curve", "ECON:UST10Y2Y"), ("2s10s inversion", "ECON:UST10Y2Y"),
+    ("M2", "FRED:M2SL"), ("money supply growth", "FRED:M2SL"),
+    ("the Fed balance sheet", "ECON:USFEDBAL"), ("fed total assets", "ECON:USFEDBAL"),
+]
+
+
+def _inside(message, chart=DAILY):
+    return [r["ticker"] for r in dc.data_turn_notes(chart, message).get("data_reads_inside") or []]
+
+
+@pytest.mark.parametrize("words, read", PHRASES)
+def test_a_plain_word_reaches_its_economic_read_in_the_top_three(words, read):
+    assert read in _inside(words)[:3], (words, _inside(words)[:5])
+
+
+def test_a_maturity_alone_names_no_treasury_and_a_read_not_served_is_never_named():
+    assert "ECON:UST2Y" not in dc.econ_phrase_reads("a 2 year base breakout")
+    assert "ECON:UST2Y" in dc.econ_phrase_reads("the 2 year treasury")
+    weekly = [r["ticker"] for r in dc.data_turn_notes({"sym": "AAPL", "tf": "W"}, "10 year treasury yield")
+              .get("data_reads_inside") or []]
+    assert "ECON:UST10Y" not in weekly                     # a daily series: not served on a weekly chart
