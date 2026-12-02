@@ -241,6 +241,9 @@ ACT_PASSES = [
     # options flow, all linked) the hand-click scoreboard on it, one run and ABBA
     ("score-owner", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--one-run=B", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1"], 13, 0, True),
     ("score-owner-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1"], 13, 0, True),
+    # (2026-12-02) the same sweep with the chart overlays' blur off on side B (rig.mjs --noblur-side): dispatch with
+    # base_ref = build_ref, so the A/B difference is the blur alone
+    ("score-owner-noblur-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--noblur-side=B"], 13, 0, True),
     # (2026-12-01) the same with NO list pressed first: who takes the arrows when no list is active (the Themes steal,
     # fix/arrows-active-list); the walk is graded as ever (the symbol changes on every linked chart)
     ("score-owner-noarm-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1"], 13, 0, True),
