@@ -65,6 +65,9 @@
    "1": "sha256:d7955d5bcf6dcd462a5d5265d0d7e7682e633a2d5554e9ddf90aadb37bf0daea",
    "2": "sha256:ea75caf14350360abe768f0fd4c5fd67136bcb413e6ae950ee1dbdae16a62dae"
   },
+  "ehlers_cyber_cycle": {
+   "1": "sha256:be6e98291a2d8947fb1315b060523006deaa4381e383feb1f3270012e7428c19"
+  },
   "elder_ray": {
    "1": "sha256:4e4b1dc5174c708d07affc689a6c199f3823352c9ae20c2fc8aaee746d4849dd"
   },

@@ -34,6 +34,14 @@
       "definition": "a week whose high is at or below the prior week's high and whose low is at or above the prior week's low"
     },
     {
+      "id": "morning_star",
+      "phrases": ["morning star", "morning stars", "morning-star", "mornin star", "mornin stars", "morning star candle", "morning star pattern"],
+      "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.candlestick.morning_star", "setup": "Morning Star", "constants": ["_MIN_LONG_BODY_PCT", "_MAX_STAR_BODY_RATIO"]},
+      "definition": "three bars, marked on the third: a down bar whose body is at least 40% of its range; then a star whose body is at most 30% of that first body and sits below the first bar's close; then an up bar whose body is at least 40% of its range, closing above the midpoint of the first bar's body",
+      "holds": ["abs"],
+      "not_built": "UCT's morning star detector also wants a decline into the pattern and grades the star's gap and the volume, which this marker does not test"
+    },
+    {
       "id": "undercut_and_rally",
       "phrases": ["undercut and rally", "undercut and rallies", "undercut & rally", "undercut-and-rally", "u&r", "u & r"],
       "source": {"kind": "setup", "name": "Classic U&R"},

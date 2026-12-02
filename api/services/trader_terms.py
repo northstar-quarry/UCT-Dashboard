@@ -211,6 +211,32 @@ def _call(name: str, *args: Any) -> Dict[str, Any]:
     return {"type": "call", "name": name, "args": list(args)}
 
 
+def _morning_star_tree(k: Mapping[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-02 capability sweep, T094) UCT's morning star as ONE checked tree, marked on the bar that completes it,
+    from the house candlestick detector's own constants (`pattern_engine/detectors/candlestick/morning_star.py`), never
+    restated: two bars back a DOWN bar whose body is at least `_MIN_LONG_BODY_PCT` of its range; one bar back a star whose
+    body is at most `_MAX_STAR_BODY_RATIO` of that first body, sitting below the first bar's close (Nison's gap below the
+    body); this bar UP, its body at least `_MIN_LONG_BODY_PCT` of its range, closing above the first body's midpoint."""
+    long_body, star = _n(float(k["_MIN_LONG_BODY_PCT"])), _n(float(k["_MAX_STAR_BODY_RATIO"]))
+
+    def back(n: int, name: str) -> Dict[str, Any]:
+        return {"type": "offset", "value": n, "args": [_s(name)]} if n else _s(name)
+    first_body = _op("-", back(2, "open"), back(2, "close"))
+    tests = [
+        _op("<", back(2, "close"), back(2, "open")),
+        _op(">=", first_body, _op("*", long_body, _op("-", back(2, "high"), back(2, "low")))),
+        _op("<=", _call("abs", _op("-", back(1, "close"), back(1, "open"))), _op("*", star, first_body)),
+        _op("<", _call("max", back(1, "open"), back(1, "close")), back(2, "close")),
+        _op(">", _s("close"), _s("open")),
+        _op(">=", _op("-", _s("close"), _s("open")), _op("*", long_body, _op("-", _s("high"), _s("low")))),
+        _op(">", _s("close"), _op("/", _op("+", back(2, "open"), back(2, "close")), _n(2))),
+    ]
+    tree = tests[0]
+    for t in tests[1:]:
+        tree = _op("&&", tree, t)
+    return tree
+
+
 def _high_tight_flag_tree(k: Mapping[str, Any]) -> Dict[str, Any]:
     """⭐⭐ (2026-12-01 re-sweep, S129) UCT's high tight flag as ONE checked tree, from the house detector's own constants
     (`pattern_engine/detectors/uct/high_tight_flag.py`), never restated: over the last pole + flag bars, the high is
@@ -411,3 +437,7 @@ def door_notes(hits: List[Dict[str, Any]], words: Any, defaulted: Any = (),
             # never silently dropped
             notes.append({"text": f"Not tested here: {t['not_built']}."[:300]})
     return notes
+
+
+#: ⭐⭐ (2026-12-02 capability sweep, T094) the house morning star, one fixed tree from its detector's constants.
+DETECTOR_TREES["morning_star"] = _morning_star_tree

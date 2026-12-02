@@ -1,0 +1,204 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "The Create Indicator door after the 2026-12-02 capability sweep, themes B to E: a VIX9D / VIX3M ratio named for its indices is not 'VIX' (T139); a word with one stated reading is built, never asked (T143/T179/T180/T099/T049/T111/T189); one bar is never asked for two things that cannot both hold (T129); rising over a weekly read counts weeks (T071); a count of the member's entries never draws below zero (T235); FRED's broad dollar index is never titled DXY (T273); vwap() on daily bars is said to be at most the typical price (T128); a quarter's revenue is held (T211); the morning star's body sizes (T094); a rating is not the A/D line, and a proprietary name's script says it is an approximation (T050/T011). Rail: tests/test_door_sweep_themes_b_e.py.",
+  "mutants": [
+    {
+      "id": "BE1",
+      "mutant": "a ratio of VIX9D and VIX3M named for them is called VIX again (T139)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return _VIX_DENIED.sub(\" \", re.sub(named, \" \", reply, flags=re.I))",
+      "to": "    return re.sub(named, \" \", reply, flags=re.I)",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "T139"
+    },
+    {
+      "id": "BE2",
+      "mutant": "\"no per-quarter revenue\" is not caught as a false claim (T211)",
+      "file": "api/services/data_catalogue.py",
+      "from": "     r\"\\b(?:per|each|single|one)[\\s-]+quarter(?:['’]s)?[\\s-]+(?:of[\\s-]+)?revenues?|\\bquarter['’]s\\s+revenues?|\"",
+      "to": "     r\"\\bquarter['’]s\\s+revenues?|\"",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "T211"
+    },
+    {
+      "id": "BE3",
+      "mutant": "an inside bar and its breakout asked of one bar pass (T129)",
+      "file": "api/services/door_shape_gates.py",
+      "from": "            if p2 == cap and s2 == against and _key(level2) == _key(level) and (strict or strict2):",
+      "to": "            if p2 == cap and s2 == against and _key(level2) == _key(level) and False:",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "T129"
+    },
+    {
+      "id": "BE4",
+      "mutant": "rising over a weekly read on daily bars passes (T071)",
+      "file": "api/services/door_shape_gates.py",
+      "from": "            code = higher_tf_only(args[0], minutes) if args else None",
+      "to": "            code = None",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "T071"
+    },
+    {
+      "id": "BE5",
+      "mutant": "rising over a weekly read is refused on a WEEKLY chart too (over-refusal)",
+      "file": "api/services/door_shape_gates.py",
+      "from": "            if m is None or m <= chart_minutes:",
+      "to": "            if m is None:",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "weekly-chart"
+    },
+    {
+      "id": "BE6",
+      "mutant": "a count of the member's entries less one passes (T235)",
+      "file": "api/services/door_shape_gates.py",
+      "from": "                    and left.get(\"name\") == \"cum\" and _reads_own(left)):",
+      "to": "                    and left.get(\"name\") == \"cum\" and not _reads_own(left)):",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "T235"
+    },
+    {
+      "id": "BE7",
+      "mutant": "a floored count is refused (over-refusal)",
+      "file": "api/services/door_shape_gates.py",
+      "from": "        held = guarded or (n.get(\"type\") == \"call\" and n.get(\"name\") == \"max\") or (n.get(\"type\") == \"op\" and n.get(\"name\") == \"?:\")",
+      "to": "        held = guarded or (n.get(\"type\") == \"call\" and n.get(\"name\") == \"min\") or (n.get(\"type\") == \"op\" and n.get(\"name\") == \"?:\")",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "floored"
+    },
+    {
+      "id": "BE8",
+      "mutant": "FRED's broad dollar index titled the US Dollar Index passes (T273)",
+      "file": "api/services/door_shape_gates.py",
+      "from": "            wrong = next((w for w in said if _named(w, row)), None)",
+      "to": "            wrong = None",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "T273"
+    },
+    {
+      "id": "BE9",
+      "mutant": "\"broad\" no longer names DTWEXBGS (over-refusal)",
+      "file": "api/services/door_shape_gates.py",
+      "from": "        \"own\": r\"\\bbroad\\b|dtwexbgs|trade[\\s-]*weighted|\\bfed\\b|federal\\s+reserve\",",
+      "to": "        \"own\": r\"dtwexbgs|trade[\\s-]*weighted|\\bfed\\b|federal\\s+reserve\",",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "broad-us"
+    },
+    {
+      "id": "BE10",
+      "mutant": "vwap() on daily bars says nothing (T128)",
+      "file": "api/services/door_shape_gates.py",
+      "from": "    if envelope.get(\"disposition\") != \"change\" or minutes is None or minutes < _TF_MINUTES[\"D\"]:",
+      "to": "    if envelope.get(\"disposition\") != \"change\" or minutes is None or minutes > 0:",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "T128"
+    },
+    {
+      "id": "BE11",
+      "mutant": "the door's question about a stated reading passes (C)",
+      "file": "api/services/door_readings.py",
+      "from": "        if _asked_about(r, said):",
+      "to": "        if False and _asked_about(r, said):",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "THE_FINDING_C"
+    },
+    {
+      "id": "BE12",
+      "mutant": "a ratio of vocabulary words is read as two tickers (h/l)",
+      "file": "api/services/door_readings.py",
+      "from": "    if a == b or cp.named_tickers(f\"{a}/{b}\", {}) != [a, b]:",
+      "to": "    if a == b:",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "h/l"
+    },
+    {
+      "id": "BE13",
+      "mutant": "a request for a level's history is read as its current level",
+      "file": "api/services/door_readings.py",
+      "from": "    if _HISTORY_ASKED.search(text):",
+      "to": "    if False:",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "max pain history"
+    },
+    {
+      "id": "BE14",
+      "mutant": "any question in a request with a current level is refused (over-refusal)",
+      "file": "api/services/door_readings.py",
+      "from": "    return not r[\"id\"].startswith(\"current:\") or bool(_WHICH_READ.search(said))",
+      "to": "    return True",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "max pain lvl"
+    },
+    {
+      "id": "BE15",
+      "mutant": "the reading gate is not called at the door",
+      "file": "api/services/definition_conversation.py",
+      "from": "            door_readings.check_questions(envelope, message)    # a word with one stated reading is built, not asked (T143/T179/T180/T099/T049)",
+      "to": "            pass",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "AT_THE_DOOR_T143"
+    },
+    {
+      "id": "BE16",
+      "mutant": "the shape gates are not called at the door",
+      "file": "api/services/definition_conversation.py",
+      "from": "            door_shape_gates.check_all(envelope, chart)         # never-together, weekly bars, own counts, read names (T129/T071/T235/T273)",
+      "to": "            pass",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "AT_THE_DOOR_T071"
+    },
+    {
+      "id": "BE17",
+      "mutant": "the morning star's first bar need not be long (T094)",
+      "file": "api/services/trader_terms.py",
+      "from": "        _op(\">=\", first_body, _op(\"*\", long_body, _op(\"-\", back(2, \"high\"), back(2, \"low\")))),",
+      "to": "        _n(1),",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "T094"
+    },
+    {
+      "id": "BE18",
+      "mutant": "an accumulation/distribution RATING is the A/D line again (T050)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                graded = re.search(rf\"\\b{said}\\s+({'|'.join(_GRADE_WORDS)})\\b\", text, re.I)",
+      "to": "                graded = None",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "THE_RULE"
+    },
+    {
+      "id": "BE19",
+      "mutant": "a proprietary name's script need not say it is an approximation (T011/T050)",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        if not honest:",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "T050"
+    },
+    {
+      "id": "BE20",
+      "mutant": "JMA's phase stated wrong passes (T011)",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        wrong = bool(fact and re.search(fact[\"wrong\"], said, re.I))",
+      "to": "        wrong = False",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "T011"
+    },
+    {
+      "id": "BE22",
+      "mutant": "a request that names the NYSE or Nasdaq summation is read as the US one (T189 over-reach)",
+      "file": "api/services/door_readings.py",
+      "from": "        if m and not (row.get(\"unless\") and re.search(row[\"unless\"], text, re.I)):",
+      "to": "        if m:",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "nyse mcclellan"
+    },
+    {
+      "id": "BE21",
+      "mutant": "the script lane never asks a proprietary build to declare itself",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            owned = proprietary_problem(message, reply) if answer.get(\"disposition\") == \"script\" else None",
+      "to": "            owned = None",
+      "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
+      "expectRed": "AT_THE_SCRIPT_LANE"
+    }
+  ]
+}
