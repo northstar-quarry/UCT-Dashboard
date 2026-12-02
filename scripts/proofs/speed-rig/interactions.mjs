@@ -1426,10 +1426,16 @@ export async function runActs(ctx) {
       const sweep = async (p, ms) => { if (!p) return; const steps = Math.round(ms / 16); for (let q = 0; q <= steps; q++) { await mouse('mouseMoved', p.x + 10 + (p.w - 20) * (q / steps), p.y + p.h * (0.35 + 0.3 * Math.sin(q / 9))); await sleep(16) } }
       await one('crosshair hover', null, async () => { await sweep(p1, 3000); await sweep(p2, 3000) }, 0, true)
       // 6) DRAG-PAN
+      // --score-trace-pan=1 (2026-12-02, run 46922771273: one price-axis label paint blocked ~177 ms at 4x, 2.3-2.8 times a
+      // second while panning): a Chromium trace of the pan step alone, with stacks and invalidation tracking, beside the
+      // record as <out>.actpan.trace.json; `panTraceAlign` is the page clock of its '__actAlign' mark
+      const PAN_TRACE = arg('score-trace-pan', '') === '1'
+      if (PAN_TRACE) out.acts.panTraceAlign = await traceStart([...TRACE_CATS, 'disabled-by-default-devtools.timeline.stack', 'disabled-by-default-devtools.timeline.invalidationTracking'])
       await one('pan (drag)', null, async () => {
         if (!p1) return
         for (let r = 0; r < 3; r++) { let x = p1.x + p1.w * 0.7; const y = p1.y + p1.h * 0.5; await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount: 1 }); for (let q = 0; q < 60; q++) { x -= 6; await mouse('mouseMoved', x, y, { button: 'left', buttons: 1 }); await sleep(16) } await mouse('mouseReleased', x, y, { button: 'left', buttons: 0, clickCount: 1 }); await sleep(300) }
       }, 0, true)
+      if (PAN_TRACE) await traceStop('pan')
       // 7) WHEEL-ZOOM
       await one('zoom (wheel)', null, async () => { if (!p1) return; const x = p1.x + p1.w * 0.6, y = p1.y + p1.h * 0.5; for (let q = 0; q < 24; q++) { await mouse('mouseWheel', x, y, { deltaX: 0, deltaY: q < 12 ? -120 : 120 }); await sleep(60) } }, 0, true)
       // 8) WATCHLIST scroll
