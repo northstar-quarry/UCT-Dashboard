@@ -14,6 +14,20 @@
 // and the chart's switch budget is 40 ms: a React render per mouse move on a 23k-line host is exactly the cost
 // that budget exists to keep out. One rAF-throttled `place()` reads the chart and moves three elements.
 //
+// ⛔ NO LAYOUT READ IN THE FRAME CHAIN, AND NO WORK FOR A CHART NOBODY POINTS AT (2026-12-02, cloud scoreboard
+// 46816861929: `getBoundingClientRect <- tick` was 12.2 s of self time inside 80 arrow presses, 27 s of forced style
+// and layout). `place()` ran two `getBoundingClientRect` in a frame on every range change, size change and pointer
+// move of every chart, the hidden double-buffer layers included: a symbol flip retargets the hidden chart, its range
+// changes, and the read forced the whole flip's style and layout inside the frame. Now:
+//   - the wrapper/container offsets are MEASURED (`measure()`, the one DOM read) only when a size changes (a
+//     ResizeObserver, whose callback runs after layout) and at a drag's start; `place()` uses the cached box plus
+//     the library's own numbers;
+//   - the handles are visible only while the chart is hovered or a handle is held (StockChart.module.css
+//     `.wrapper:hover .marginHandle`), so nothing is scheduled unless the pointer is over this chart or a drag is
+//     active, and never inside a hidden layer; the first `place()` after the pointer arrives catches up;
+//   - a `place()` whose inputs did not change writes nothing.
+// Railed: ChartMarginHandles.noLayoutRead.test.jsx.
+//
 // ⭐ THE HANDLES SHOW WHAT THE CHART IS DOING, NOT WHAT IS SAVED. The vertical handles sit at the price scale's
 // LIVE `scaleMargins` (so after a plain axis drag they still mark the candles' real band) and the right handle at
 // the time scale's live `scrollPosition()`. Grabbing one therefore starts from the picture on screen.
@@ -23,6 +37,7 @@ import { marginFromPointer, gapFromPointer } from './chartMarginGeometry'
 // ⛔ The chart's ONE frame chain: a hover may keep at most one animation frame request pending per page
 // (StockChart.hoverFrames.test.jsx, the wheel's late arrival). Never a private requestAnimationFrame here.
 import { sharedRaf, sharedCaf } from './adaptiveFrameLoop'
+import { HIDDEN_LAYER_SELECTOR } from './boardLayer'
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 
@@ -38,17 +53,33 @@ export default function ChartMarginHandles({
   const guideRef = useRef(null)
   const dragRef = useRef(null)      // { which, ... } while a handle is held
   const placeRef = useRef(() => {})
+  const boxRef = useRef(null)       // { ox, oy, h, left, top }: the container in the wrapper, and the wrapper on the page
+  const overRef = useRef(false)     // the pointer is over this chart
+  const placedRef = useRef('')      // what the last place() wrote (its inputs, joined)
   const saved = useRef({ topPct, bottomPct, gapBars })
   useLayoutEffect(() => { saved.current = { topPct, bottomPct, gapBars } })
+
+  // ⛔ THE ONE DOM READ. Called from the ResizeObserver (after layout, so it forces nothing), at a drag's start, and
+  // once by a place() that has no box yet. Never from a chart event or a pointer move.
+  const measure = () => {
+    const el = containerRef.current, layer = layerRef.current
+    if (!el || !layer) return null
+    try {
+      const host = layer.offsetParent || layer.parentElement
+      const hr = host.getBoundingClientRect(), cr = el.getBoundingClientRect()
+      boxRef.current = { ox: cr.left - hr.left, oy: cr.top - hr.top, h: cr.height, left: hr.left, top: hr.top }
+    } catch { /* keep the last box */ }
+    return boxRef.current
+  }
 
   // Geometry of the candles' pane and the plot, in px relative to the layer (= the wrapper).
   const geom = () => {
     const chart = chartRef.current, el = containerRef.current, layer = layerRef.current
     if (!chart || !el || !layer) return null
     try {
-      const host = layer.offsetParent || layer.parentElement
-      const hr = host.getBoundingClientRect(), cr = el.getBoundingClientRect()
-      const ox = cr.left - hr.left, oy = cr.top - hr.top
+      const box = boxRef.current || measure()
+      if (!box) return null
+      const { ox, oy } = box
       const ts = chart.timeScale()
       const plotW = ts.width()
       const axisW = chart.priceScale('right').width() || 0
@@ -62,12 +93,12 @@ export default function ChartMarginHandles({
         const panes = chart.panes?.() || []
         for (let i = 0; i < idx && i < panes.length; i++) paneTop += panes[i].getHeight() + 1
       } else {
-        paneH = cr.height - timeH
+        paneH = box.h - timeH
       }
       const sm = mainPriceScale()?.options?.()?.scaleMargins || { top: 0.1, bottom: 0.1 }
       const barSpacing = ts.options().barSpacing
       const scrollPos = ts.scrollPosition()
-      return { ox, oy, plotW, axisW, timeH, paneTop, paneH, chartH: cr.height, sm, barSpacing, scrollPos, ts }
+      return { ox, oy, plotW, axisW, timeH, paneTop, paneH, chartH: box.h, sm, barSpacing, scrollPos, ts, left: box.left, top: box.top }
     } catch { return null }
   }
 
@@ -75,9 +106,15 @@ export default function ChartMarginHandles({
     const g = geom()
     const t = topRef.current, b = botRef.current, r = gapRef.current
     if (!t || !b || !r) return
-    if (!g || !(g.paneH > 8) || !(g.axisW > 0)) { layerRef.current?.setAttribute('data-off', ''); return }
-    layerRef.current.removeAttribute('data-off')
+    if (!g || !(g.paneH > 8) || !(g.axisW > 0)) { placedRef.current = ''; layerRef.current?.setAttribute('data-off', ''); return }
     const d = dragRef.current
+    const s = saved.current
+    // nothing the handles show has moved since the last write (a pointer move over a still chart): write nothing
+    const inputs = [g.ox, g.oy, g.chartH, g.plotW, g.axisW, g.timeH, g.paneTop, g.paneH, g.sm.top, g.sm.bottom, g.barSpacing, g.scrollPos,
+      d ? d.which : '', d ? d.value : '', s.topPct, s.bottomPct, s.gapBars].join('|')
+    if (inputs === placedRef.current) return
+    placedRef.current = inputs
+    layerRef.current.removeAttribute('data-off')
     const top = d?.which === 'top' ? d.value : g.sm.top
     const bot = d?.which === 'bottom' ? d.value : g.sm.bottom
     const x = g.ox + g.plotW
@@ -86,7 +123,6 @@ export default function ChartMarginHandles({
     const gap = d?.which === 'gap' ? d.value : g.scrollPos
     const gx = g.plotW - (Number.isFinite(gap) ? gap : 0) * g.barSpacing - g.barSpacing / 2
     r.style.transform = `translate(${g.ox + clamp(gx, 0, g.plotW)}px, ${g.oy + g.chartH - g.timeH}px)`
-    const s = saved.current
     t.toggleAttribute('data-set', s.topPct != null)
     b.toggleAttribute('data-set', s.bottomPct != null)
     r.toggleAttribute('data-set', s.gapBars != null)
@@ -112,41 +148,66 @@ export default function ChartMarginHandles({
 
   useLayoutEffect(() => { placeRef.current = place })
 
-  // Follow the chart: pan / zoom / resize, and any pointer move over it (a plain price-axis drag changes the margins
-  // with no chart event). ⛔ NOT `subscribeCrosshairMove`: StockChart's crosshair fan-out has exactly two subscribers
-  // (the legend's and the hovered-bar recorder's), and engine/__tests__/legendFromDefinitions pins that count.
+  // Somebody can see the handles: the pointer is over this chart or a handle is held, and the chart is not in a hidden
+  // layer (a flip can hide a chart under a resting pointer before any pointerleave arrives). Reads no layout.
+  const wanted = () => {
+    if (!overRef.current && !dragRef.current) return false
+    return !layerRef.current?.closest?.(HIDDEN_LAYER_SELECTOR)
+  }
+  const wantedRef = useRef(wanted)
+  const measureRef = useRef(measure)
+  useLayoutEffect(() => { wantedRef.current = wanted; measureRef.current = measure })
+
+  // Follow the chart WHILE IT IS POINTED AT: pan / zoom / resize, and any pointer move over it (a plain price-axis drag
+  // changes the margins with no chart event). ⛔ NOT `subscribeCrosshairMove`: StockChart's crosshair fan-out has
+  // exactly two subscribers (the legend's and the hovered-bar recorder's), and engine/__tests__/legendFromDefinitions
+  // pins that count. A range or size change of a chart nobody points at schedules nothing.
   useEffect(() => {
     if (!ready) return undefined
     const chart = chartRef.current
     if (!chart) return undefined
     let raf = 0
-    const schedule = () => { if (!raf) raf = sharedRaf(() => { raf = 0; placeRef.current() }) }
+    const schedule = () => { if (!raf && wantedRef.current()) raf = sharedRaf(() => { raf = 0; placeRef.current() }) }
     let ts
     try { ts = chart.timeScale() } catch { return undefined }
     try { ts.subscribeVisibleLogicalRangeChange(schedule) } catch { /* */ }
     try { ts.subscribeSizeChange(schedule) } catch { /* */ }
     const host = layerRef.current?.parentElement
-    host?.addEventListener('pointerenter', schedule)
-    host?.addEventListener('pointermove', schedule, { passive: true })
-    schedule()
+    const enter = () => { overRef.current = true; schedule() }
+    const leave = () => { overRef.current = false }
+    host?.addEventListener('pointerenter', enter)
+    host?.addEventListener('pointermove', enter, { passive: true })
+    host?.addEventListener('pointerleave', leave)
+    // the box moves only when the wrapper or the container changes size: measured then, after layout
+    let ro = null
+    if (typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(() => { measureRef.current(); schedule() })
+      if (host) ro.observe(host)
+      if (containerRef.current) ro.observe(containerRef.current)
+    }
     return () => {
       if (raf) sharedCaf(raf)
       try { ts.unsubscribeVisibleLogicalRangeChange(schedule) } catch { /* */ }
       try { ts.unsubscribeSizeChange(schedule) } catch { /* */ }
-      host?.removeEventListener('pointerenter', schedule)
-      host?.removeEventListener('pointermove', schedule)
+      host?.removeEventListener('pointerenter', enter)
+      host?.removeEventListener('pointermove', enter)
+      host?.removeEventListener('pointerleave', leave)
+      ro?.disconnect()
+      overRef.current = false
     }
-  }, [ready, chartRef])
+  }, [ready, chartRef, containerRef])
 
-  // A saved value changed (settings dialog, another tab): re-place once.
+  // A saved value changed (settings dialog, another tab): re-place once if the handles can be seen; otherwise the
+  // next place() sees the new values (they are among its inputs).
   useEffect(() => {
-    if (!ready) return undefined
+    if (!ready || !wantedRef.current()) return undefined
     const id = sharedRaf(() => placeRef.current())
     return () => sharedCaf(id)
   }, [ready, topPct, bottomPct, gapBars])
 
   const begin = (which) => (e) => {
     if (e.button !== 0) return
+    measure()   // a drag starts from where the chart IS: the one read, in the member's own pointerdown
     const g = geom()
     if (!g) return
     e.preventDefault(); e.stopPropagation()
@@ -163,16 +224,15 @@ export default function ChartMarginHandles({
     const g = geom()
     if (!g) return
     e.preventDefault(); e.stopPropagation()
-    const host = layerRef.current.offsetParent || layerRef.current.parentElement
-    const hr = host.getBoundingClientRect()
+    // the wrapper's page position as the drag's start measured it (no read per pointer move)
     if (d.which === 'gap') {
-      const v = gapFromPointer(e.clientX - hr.left - g.ox, g.plotW, g.barSpacing)
+      const v = gapFromPointer(e.clientX - g.left - g.ox, g.plotW, g.barSpacing)
       if (v == null || v === d.value) return
       d.value = v; d.moved = true
       try { g.ts.scrollToPosition(v, false) } catch { /* */ }
     } else {
       const other = d.which === 'top' ? g.sm.bottom : g.sm.top
-      const v = marginFromPointer(d.which, e.clientY - hr.top - g.oy - g.paneTop, g.paneH, other)
+      const v = marginFromPointer(d.which, e.clientY - g.top - g.oy - g.paneTop, g.paneH, other)
       if (v == null) return
       d.value = v; d.moved = true
       const next = d.which === 'top' ? { top: v, bottom: g.sm.bottom } : { top: g.sm.top, bottom: v }
