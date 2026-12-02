@@ -30940,6 +30940,56 @@
     "BSRR",
     "CUK"
    ]
+  },
+  {
+   "id": "cloud/46835663580-1/COV-def-dd-arrows",
+   "at": "2026-12-02T07:48:37+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HKD",
+    "PPLI",
+    "ASPI",
+    "SIGI",
+    "NXTC",
+    "BLSM",
+    "TMCR",
+    "NXTS",
+    "FGL",
+    "DHCNL",
+    "ARI",
+    "PAII",
+    "MMTX"
+   ],
+   "reused": [
+    "HKD",
+    "PPLI",
+    "ASPI",
+    "SIGI",
+    "NXTC",
+    "BLSM",
+    "TMCR",
+    "NXTS",
+    "FGL",
+    "DHCNL",
+    "ARI",
+    "PAII",
+    "MMTX"
+   ]
+  },
+  {
+   "id": "cloud/46835663580-1/COV-def-tabs",
+   "at": "2026-12-02T07:48:37+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HOWL",
+    "GECCG",
+    "TGB"
+   ],
+   "reused": [
+    "HOWL",
+    "GECCG",
+    "TGB"
+   ]
   }
  ]
 }
