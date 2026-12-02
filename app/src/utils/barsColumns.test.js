@@ -13,7 +13,10 @@
 //      seconds (the device pack store's own column, copied as it is) decodes to null
 //   K7 a reader accepts any typed-array class in a column
 //   K8 day numbers and labels: every day of 1900-2100 round-trips; strings that are not a label of a real day are null
-//   K9 columnBuffers names each buffer once; timeKindOf
+//   K9 columnBuffers names each whole buffer once, never a subarray's or a shared one; timeKindOf
+//   K10 a store row (rev / fin / src / ab) is refused   K11 any key order but t o h l c v is refused (hashRows reads a
+//   row in its own key order)   K12 frozen rows encode, a sparse array is refused   K13 bigint values and 64-bit integer
+//   columns are refused   K14 the hash is null exactly when the record does not decode
 //   C1 CONTROL: the fixtures hold what the properties claim to cover (a NaN, a -0, a fractional time), so K1 cannot pass
 //      on rows that never carried them
 // All prices are synthetic.
@@ -222,13 +225,94 @@ describe('the columnar bar chunk codec', () => {
     expect(bufs.length).toBe(6)
     expect(new Set(bufs).size).toBe(6)
     for (const b of bufs) expect(b).toBeInstanceOf(ArrayBuffer)
+    // a transfer detaches the whole buffer: a record holding a view of PART of one names no buffer (the message copies)
     const one = new Float64Array(48)
-    const shared = { layout: 3, n: 8, tk: 's', t: one.subarray(0, 8), o: one.subarray(8, 16), h: one.subarray(16, 24), l: one.subarray(24, 32), c: one.subarray(32, 40), v: one.subarray(40, 48) }
-    expect(columnBuffers(shared).length, 'columns that share one buffer name it once').toBe(1)
+    const parts = { layout: 3, n: 8, tk: 's', t: one.subarray(0, 8).fill(0).map((_, i) => 100 + i), o: one.subarray(8, 16), h: one.subarray(16, 24), l: one.subarray(24, 32), c: one.subarray(32, 40), v: one.subarray(40, 48) }
+    expect(isColumnar(parts)).toBe(true)
+    expect(columnBuffers(parts), 'subarray views are never transferred').toEqual([])
+    const longer = new Float64Array(16)
+    expect(columnBuffers({ ...rec, v: new Float64Array(longer.buffer, 0, 8) }), 'a view shorter than its buffer').toEqual([])
+    expect(columnBuffers({ ...rec, v: new Float64Array(longer.buffer, 64, 8) }), 'a view at an offset').toEqual([])
+    // two whole views of one buffer name it once
+    const whole = new Float64Array(8)
+    expect(columnBuffers({ ...rec, o: whole, h: new Float64Array(whole.buffer) }).length).toBe(5)
+    if (typeof SharedArrayBuffer === 'function') {
+      const sab = new Float64Array(new SharedArrayBuffer(64))
+      const withShared = columnBuffers({ ...rec, c: sab })
+      expect(withShared.length, 'a shared buffer is left out').toBe(5)
+      expect(withShared.some((b) => b instanceof SharedArrayBuffer)).toBe(false)
+    }
     expect(columnBuffers({ layout: 2, bars: [] })).toEqual([])
     for (const tf of ['1', '5', '15', '30', '60', '60e', 5]) expect(timeKindOf(tf), String(tf)).toBe('s')
     for (const tf of ['D', 'W', 'M']) expect(timeKindOf(tf), tf).toBe('d')
     for (const tf of ['d', '4H', '', null, undefined, '60x']) expect(timeKindOf(tf), String(tf)).toBeNull()
+  })
+
+  it('K10 a store row (rev / fin / src / ab) is refused: only the cache shape is columnar', () => {
+    const cache = { t: 1_700_000_100, o: 1, h: 2, l: 0.5, c: 1.5, v: 10 }
+    expect(encodeColumns([cache], 's')).not.toBeNull()
+    for (const extra of [{ rev: 3 }, { fin: true }, { src: 'rest' }, { ab: 1 }, { rev: 3, fin: true, src: 'rest', ab: 1 }]) {
+      expect(encodeColumns([{ ...cache, ...extra }], 's'), `a row carrying ${Object.keys(extra).join(', ')}`).toBeNull()
+    }
+  })
+
+  it('K11 the key order is part of the row: any order but t o h l c v is refused', () => {
+    const v = { t: 1_700_000_100, o: 1, h: 2, l: 0.5, c: 1.5, v: 10 }
+    const ordered = (keys) => Object.fromEntries(keys.map((k) => [k, v[k]]))
+    const canonical = ordered(['t', 'o', 'h', 'l', 'c', 'v'])
+    expect(encodeColumns([canonical], 's'), 'the canonical order encodes').not.toBeNull()
+    for (const keys of [['o', 'h', 'l', 'c', 'v', 't'], ['t', 'o', 'h', 'l', 'v', 'c'], ['v', 'c', 'l', 'h', 'o', 't'], ['t', 'c', 'o', 'h', 'l', 'v']]) {
+      const row = ordered(keys)
+      expect(encodeColumns([row], 's'), keys.join(' ')).toBeNull()
+      // why: the row's own hash is not the hash of the row a columnar record would give back
+      expect(hashRows([row]), `${keys.join(' ')} hashes as its own order`).not.toBe(hashRows([canonical]))
+    }
+    // one row out of order refuses the chunk
+    expect(encodeColumns([v, { ...ordered(['o', 'h', 'l', 'c', 'v', 't']), t: v.t + 300 }], 's')).toBeNull()
+  })
+
+  it('K12 frozen rows encode, a sparse array is refused', () => {
+    const rows = intradayRows(rng(11), 12)
+    const frozen = Object.freeze(rows.map((x) => Object.freeze({ ...x })))
+    expectSameRows(decodeColumns(encodeColumns(frozen, 's')), rows)
+    const holes = rows.slice()
+    delete holes[5]
+    expect(encodeColumns(holes, 's'), 'a hole in the array').toBeNull()
+    expect(encodeColumns(new Array(4), 's'), 'an array of holes').toBeNull()
+  })
+
+  it('K13 bigint values and 64-bit integer columns are refused', () => {
+    const row = { t: 1_700_000_100, o: 1, h: 2, l: 0.5, c: 1.5, v: 10 }
+    for (const k of ['o', 'h', 'l', 'c', 'v']) expect(encodeColumns([{ ...row, [k]: 10n }], 's'), `a bigint ${k}`).toBeNull()
+    expect(encodeColumns([{ ...row, t: 1700000100n }], 's'), 'a bigint time').toBeNull()
+    const rec = encodeColumns([row], 's')
+    for (const C of [BigInt64Array, BigUint64Array]) {
+      const big = { ...rec, v: new C(1) }
+      expect(isColumnar(big), C.name).toBe(false)
+      expect(decodeColumns(big), C.name).toBeNull()
+      expect(hashCols(big), C.name).toBeNull()
+      expect(columnBuffers(big), C.name).toEqual([])
+    }
+  })
+
+  it('K14 the hash is null exactly when the record does not decode', () => {
+    const rec = encodeColumns(intradayRows(rng(3), 16), 's')
+    const dRec = encodeColumns(dateRows(rng(4), 8), 'd')
+    const bad = [
+      { ...rec, t: Float64Array.from(rec.t).reverse() },
+      { ...rec, t: Float64Array.from(rec.t, (x, i) => (i === 7 ? NaN : x)) },
+      { ...rec, t: Float64Array.from(rec.t, (x, i) => (i === 15 ? Infinity : x)) },
+      { ...rec, t: Float64Array.from(rec.t, (x, i) => (i === 9 ? rec.t[8] : x)) },
+      { ...dRec, t: Float64Array.from(dRec.t, (x, i) => (i === 3 ? x + 0.5 : x)) },
+      { ...dRec, t: Float64Array.from(dRec.t).reverse() },
+      { ...rec, n: 15 },
+    ]
+    for (const [i, b] of bad.entries()) {
+      expect(decodeColumns(b), `case ${i} decodes to nothing`).toBeNull()
+      expect(hashCols(b), `case ${i} has no hash`).toBeNull()
+    }
+    expect(hashCols(rec)).not.toBeNull()
+    expect(hashCols(dRec)).not.toBeNull()
   })
 
   it('C1 CONTROL: the random fixtures carry what the properties claim to cover', () => {

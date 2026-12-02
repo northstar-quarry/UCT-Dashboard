@@ -24,8 +24,9 @@
 // ⛔ A 'd' TIME COLUMN IS THE DAY NUMBER, NOT SECONDS. The on-device pack store (data/deviceStore/codec.js) also hands the
 // page six Float64Array columns, but its D / W / M `t` is UTC-midnight SECONDS (day = t / 86400). Anything that writes
 // device rows into a chunk goes through `encodeColumns` with rows carrying the 'YYYY-MM-DD' label; that `t` column is
-// never copied as it is. `encodeColumns` refuses a 'd' row whose time is a number, and `decodeColumns` refuses a 'd'
-// column holding seconds (as day numbers they fall past the year 9999).
+// never copied as it is. `encodeColumns` refuses a 'd' row whose time is a number: that guard is total. `decodeColumns`
+// refuses a 'd' column holding seconds only by MAGNITUDE (as day numbers they fall past the year 9999): midnight seconds
+// within about 40 days of the epoch are also valid day numbers, so a record is trusted to be what its writer encoded.
 // A WRITER writes Float64Array for every column. A READER reads each column by index and accepts any typed-array class
 // there, so a later writer can tighten a column without a new layout.
 
@@ -80,11 +81,18 @@ export function dayNumberOf(label) {
   return Number.isInteger(day) && dayLabelOf(day) === label ? day : null
 }
 
+// ⛔ THE SIX KEYS IN THE ORDER t o h l c v, AND NOTHING ELSE (review of #3714). The order is part of "rebuilt exactly":
+// barsIDBChunks `hashRows` mixes a row's values in the row's own key order, and a decoded row is always t o h l c v. A
+// row keyed {o,h,l,c,v,t} stored as columns would decode to rows whose hash is not the one its manifest recorded, and
+// the chunk would read as corrupt. Such a row is stored as a row.
 function _plainSix(r) {
   if (r === null || typeof r !== 'object' || Array.isArray(r)) return false
   let k = 0
-  for (const key in r) { if (!Object.prototype.hasOwnProperty.call(r, key)) return false; k++ }
-  return k === 6 && 't' in r && 'o' in r && 'h' in r && 'l' in r && 'c' in r && 'v' in r
+  for (const key in r) {
+    if (k >= 6 || key !== COLUMNS[k] || !Object.prototype.hasOwnProperty.call(r, key)) return false
+    k++
+  }
+  return k === 6
 }
 
 /**
@@ -116,7 +124,10 @@ export function encodeColumns(rows, tk) {
   return { layout: COLUMNAR_LAYOUT, n, tk, t, o, h, l, c, v }
 }
 
-const _isColumn = (a, n) => ArrayBuffer.isView(a) && !(a instanceof DataView) && a.length === n
+// (a 64-bit integer array holds bigints: no row value is one, and mixing one into a number throws)
+const _BIG = [typeof BigInt64Array === 'function' ? BigInt64Array : null, typeof BigUint64Array === 'function' ? BigUint64Array : null].filter(Boolean)
+const _isBigArray = (a) => _BIG.some((C) => a instanceof C)
+const _isColumn = (a, n) => ArrayBuffer.isView(a) && !(a instanceof DataView) && !_isBigArray(a) && a.length === n
 
 /** Is `rec` a well-formed columnar record? (the layout, a row count, a known time kind, six columns of that length) */
 export function isColumnar(rec) {
@@ -162,26 +173,43 @@ function _mixStr(hh, s) {
   for (let i = 0; i < s.length; i++) hh = Math.imul(hh ^ s.charCodeAt(i), 16777619)
   return hh
 }
-/** The content hash of a well-formed columnar record's rows (null for anything else). */
+/** The content hash of the rows `decodeColumns(rec)` gives, with no row built; null exactly when `decodeColumns` gives
+ *  null (the same checks: the record's shape, every time in order, a finite time or a real day). */
 export function hashCols(rec) {
   if (!isColumnar(rec)) return null
   const { n, t, o, h, l, c, v } = rec
   const days = rec.tk === TIME_DAYS
   let hh = 2166136261
+  let prev = -Infinity
   for (let i = 0; i < n; i++) {
+    const raw = t[i]
+    if (!(raw > prev)) return null
+    prev = raw
     hh = Math.imul(hh ^ 0x7c, 16777619)
-    if (days) { const label = dayLabelOf(t[i]); if (label === null) return null; hh = _mixStr(hh, label) }
-    else hh = _mixNum(hh, t[i])
+    if (days) { const label = dayLabelOf(raw); if (label === null) return null; hh = _mixStr(hh, label) }
+    else { if (!Number.isFinite(raw)) return null; hh = _mixNum(hh, raw) }
     hh = _mixNum(hh, o[i]); hh = _mixNum(hh, h[i]); hh = _mixNum(hh, l[i]); hh = _mixNum(hh, c[i]); hh = _mixNum(hh, v[i])
     hh = Math.imul(hh ^ 6, 16777619)
   }
   return `${(hh >>> 0).toString(36)}.${n}`
 }
 
-/** The record's column buffers, each once: the transfer list of a `postMessage` that hands the chunk to another thread. */
+/**
+ * The record's column buffers, each once: the transfer list of a `postMessage` that hands the chunk to another thread.
+ * ⛔ A transfer DETACHES the whole buffer. A column that is a view of part of a buffer (a subarray: another offset, or
+ * fewer bytes than the buffer holds) shares it with data this record does not own, so a record holding one names NO
+ * buffer at all: the message then copies it. A SharedArrayBuffer is never transferable and is left out.
+ */
 export function columnBuffers(rec) {
   const out = []
   if (!isColumnar(rec)) return out
-  for (const k of COLUMNS) { const b = rec[k].buffer; if (!out.includes(b)) out.push(b) }
+  const shared = typeof SharedArrayBuffer === 'function' ? SharedArrayBuffer : null
+  for (const k of COLUMNS) {
+    const a = rec[k]
+    const b = a.buffer
+    if (shared && b instanceof shared) continue
+    if (a.byteOffset !== 0 || a.byteLength !== b.byteLength) return []
+    if (!out.includes(b)) out.push(b)
+  }
   return out
 }
