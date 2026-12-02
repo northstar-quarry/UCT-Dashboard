@@ -16,10 +16,12 @@ import { registerBuiltins } from './builtins'
 import { setupPanel, bareSettings } from './testing/panelHarness'
 import { _setLedgerTestMode } from './ledger/flag'
 import { _resetLedger } from './ledger/ledger'
+import { repackAroundMoved, resolveResize } from '../pages/charts/ChartsWorkspace'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
 
+const GEOMETRY = { repack: (ws, id, rect) => repackAroundMoved(ws, id, rect), resize: (ws, id, rect, handle) => resolveResize(ws, { i: id, ...rect }, handle) }
 const MODES = process.env.UCT_TEST_LEDGER ? ['shadow'] : ['off', 'shadow', 'on']
 let p
 let cur = null
@@ -267,9 +269,10 @@ describe('the board at each op — a size change through a board op (resize), tw
       for (const disp of ['apply', 'propose']) {
         cleanup(); _resetLedger(); _setLedgerTestMode(mode); p = setupPanel()
         const widgets = [['NVDA', 0, 8], ['SPY', 8, 16]].map(([, x, w], i) => ({ id: `w${i}`, x, y: 0, w, h: 20, type: 'chart', color: 'N', opts: { tf: 'D', settings: bareSettings() } }))
-        const m = p.mount(widgets, { 'N:w0': 'NVDA', 'N:w1': 'SPY' })
+        // the board's own geometry (ChartsWorkspace's resize / repack), so the resize really runs
+        const m = p.mount(widgets, { 'N:w0': 'NVDA', 'N:w1': 'SPY' }, { geometry: GEOMETRY })
         const text = `make NVDA the big one, then put every chart except the big one ${tail}`
-        await say(m, text, { disp, ops: (b) => [{ action: 'widget.resize', target: 'board', args: { widget: 'w0', edge: 'bottom', by: 20 } }, OP[k](b, 'NVDA')] })
+        await say(m, text, { disp, ops: (b) => [{ action: 'widget.resize', target: 'board', args: { widget: 'w0', edge: 'right', by: 8 } }, OP[k](b, 'NVDA')] })
         const why = `[${disp}] ${transcript()}`
         expect(written[k](m.board, 'w0'), why).toBe(false)
         await pressApplies()
