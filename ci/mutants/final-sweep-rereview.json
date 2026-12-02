@@ -235,6 +235,15 @@
       "to": "\" What each part reads is listed with it.\"",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_L3",
       "expectRed": "test_L3"
+    },
+    {
+      "id": "RR-27",
+      "mutant": "a stop for 'my entry' with no start or reset word is the standard stop, said nothing",
+      "file": "api/services/definition_conversation.py",
+      "from": "    bare = _STOP_BARE_OWN.search(message)\n",
+      "to": "    bare = None\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N3_the_members_own_trades",
+      "expectRed": "test_N3_the_members_own_trades"
     }
   ]
 }

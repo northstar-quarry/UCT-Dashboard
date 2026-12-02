@@ -230,6 +230,8 @@ def test_N2_a_line_or_a_level_the_member_names_is_their_event(message, event):
 @pytest.mark.parametrize("message, series", [
     ("3 atr trailing stop that starts at my entry", "MY:OWN_ENTRIES"),
     ("trailing stop that resets when i sell", "MY:OWN_EXITS"),
+    ("atr stop for my entry", "MY:OWN_ENTRIES"),            # no start or reset word: still their entry (N3)
+    ("trailing stop from my last exit", "MY:OWN_EXITS"),
 ])
 def test_N3_the_members_own_trades_are_their_journals(message, series):
     assert dc.stop_event_reading(message)[0] == "own"
@@ -244,6 +246,7 @@ def test_N3_the_members_own_trades_are_their_journals(message, series):
     ("atr trailing stop that resets on each sell signal", "each sell signal"),
     ("trailing stop that starts after my buy signal", "my buy signal"),
     ("atr trailing stop that starts on the buy signal, resets when price closes below it", "the buy signal"),
+    ("trailing stop after my buy signal", "my buy signal"),  # no start or reset word (N3)
 ])
 def test_N3_a_bar_no_chart_condition_says_is_the_standard_stop_with_a_note(message, event):
     assert dc.stop_event_reading(message) == ("unheld", event)
@@ -255,6 +258,7 @@ def test_N3_a_bar_no_chart_condition_says_is_the_standard_stop_with_a_note(messa
 def test_N3_CONTROL_a_signal_of_a_named_indicator_is_a_chart_condition():
     assert dc.stop_event_reading("atr trailing stop that resets on a macd buy signal") == ("variant", "a macd buy signal")
     assert dc.stop_event_notes(STOP, "3 atr trailing stop") == []
+    assert dc.stop_event_reading("rsi for my entries") == (None, None)       # no stop asked for
 
 
 # ── N4: a count of releases ──────────────────────────────────────────────────
