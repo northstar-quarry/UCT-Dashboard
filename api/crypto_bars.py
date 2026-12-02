@@ -8,9 +8,9 @@ indices) accept the pair symbol `BTCUSD` on the plan already paid for.
 DARK: everything here is behind `CRYPTO_BARS_ENABLED` (unset or 0 = off, `admin` = admins
 only, `1` = everyone the chart-data gate admits). Off, no route reaches this module's vendor
 reads and `/api/bars/BTCUSD` answers exactly as it does today (the stock path, which has no
-such stock). Whether FMP crypto may be shown to members is NOT recorded in the licensing
-table (no `("fmp", "crypto")` row): that is the owner's fact, so the switch stays off until
-he answers.
+such stock). Member display of FMP crypto is recorded in the licensing table since
+2026-12-01: `("fmp", "crypto")` LA, register T-109 (the owner said "you decide"; ruled YES under
+OR-2026-11-30-ALL-DATA). Turning the switch on stays the owner's step.
 
 WHAT IS DIFFERENT FROM A STOCK OR AN INDEX, AND WHAT THIS MODULE DOES ABOUT IT
   * Bitcoin trades every day, all day. A daily bar here is one UTC calendar day and the
@@ -119,6 +119,19 @@ def normalize(symbol) -> str:
 def is_pair(symbol) -> bool:
     """Is this EXACTLY one of the pairs in `PAIRS` (any case, outer spaces ignored)?"""
     return normalize(symbol) in PAIRS
+
+
+#: ⭐⭐ (2026-12-01, lane D1) the formula data vocabulary's spelling of a pair (`CRYPTO:BTCUSD`,
+#: `formula_data_reads_uct._crypto_reads`): the pair's own chart bars, resolved in every bars door before anything else.
+PAIR_READ_PREFIX = "CRYPTO:"
+
+
+def pair_alias(symbol):
+    """The pair a formula spelling names (`CRYPTO:BTCUSD` is `BTCUSD`), or the spelling unchanged."""
+    s = normalize(symbol)
+    if s.startswith(PAIR_READ_PREFIX) and s[len(PAIR_READ_PREFIX):] in PAIRS:
+        return s[len(PAIR_READ_PREFIX):]
+    return symbol
 
 
 def mode() -> str:

@@ -24,8 +24,8 @@
    "id": "I3",
    "mutant": "supply: a data series inside a daily read handed without its freshness (a late feed carried as current)",
    "file": "app/src/components/chart/engine/dailyReadSupply.js",
-   "from": "symbols[s] = freshDailySeries(s, e)",
-   "to": "symbols[s] = e.bars",
+   "from": "const series = usableEntry(e) ? freshDailySeries(s, e, own, sym) : null",
+   "to": "const series = usableEntry(e) ? e.bars : null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/intradayDataReads.test.js",
    "expectRed": "a late feed is withheld and named"
   },
@@ -42,8 +42,8 @@
    "id": "I5",
    "mutant": "server: the turn below a day is not told the bars-venue reads",
    "file": "api/services/definition_conversation.py",
-   "from": "             and (where is None or not r.get(\"current\"))]",
-   "to": "             and (where is None or (r.get(\"venue\") != \"bars\" and not r.get(\"current\")))]",
+   "from": "             and (where is None or not r.get(\"current\")) and unserved_now(t) is None",
+   "to": "             and (where is None or (r.get(\"venue\") != \"bars\" and not r.get(\"current\"))) and unserved_now(t) is None",
    "rail": "python -m pytest tests/test_intraday_data_reads.py -q",
    "expectRed": "test_a_turn_below_a_day_is_told_the_bars_reads"
   },

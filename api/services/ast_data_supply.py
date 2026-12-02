@@ -66,7 +66,11 @@ SERVER_BARS_FAMILIES = frozenset(("uct_breadth", "mi_positioning", "mi_volatilit
 #: whole market) and its sector / industry / theme reads (``SECTOR:ETF`` ..., read on the chart's OWN symbol, which the
 #: chart asks as ``SECTOR:ETF@<symbol>``). The route's own builder (``universe_pit.build_bars``) answers both lanes.
 UNIVERSE_SYMBOL_FAMILY = "uct_universe_symbol"
-SERVER_UNIVERSE_FAMILIES = frozenset(("uct_volume_breadth", UNIVERSE_SYMBOL_FAMILY))
+#: ⭐⭐ (2026-12-01, D3-A) the screener's per-stock columns (``screener_series.READS``: ``SCR:IV_RANK`` ...), read on the
+#: chart's OWN symbol as ``SCR:IV_RANK@<symbol>``, answered by the route's own builder (``screener_series.build_bars``).
+SCREENER_SYMBOL_FAMILY = "uct_screener_symbol"
+CHART_SCOPED_FAMILIES = frozenset((UNIVERSE_SYMBOL_FAMILY, SCREENER_SYMBOL_FAMILY))
+SERVER_UNIVERSE_FAMILIES = frozenset(("uct_volume_breadth", UNIVERSE_SYMBOL_FAMILY, SCREENER_SYMBOL_FAMILY))
 #: The financial door's stores whose fields the server supplies (``pineDataCatalog.json``, ``financial.fields[*].store``).
 #: ``FILINGS_STORE`` names the company filing fields: a catalog field with no ``store`` of its own, read from the
 #: point-in-time fundamentals store (``pine_financial.build_fields``).
@@ -193,7 +197,7 @@ def per_symbol_sweep_kind(ticker: Any) -> Optional[str]:
     if not r:
         return None
     if r.get("venue") == "bars":
-        return "universe" if r.get("family") == UNIVERSE_SYMBOL_FAMILY else None
+        return "universe" if r.get("family") in CHART_SCOPED_FAMILIES else None
     fin = financial_read_of(ticker)
     return "filings" if fin is not None and fin["store"] == FILINGS_STORE else None
 
@@ -219,6 +223,11 @@ def lane_refusal(ticker: Any, tf: Any = None, *, sweep: bool = False) -> Optiona
     if not r:
         return None
     what = "`sym('%s', close)` is %s" % (t, r.get("words") or "UCT data")
+    # ⭐⭐ (2026-12-01, lane D1) an exchange breadth series whose universe is not verified right now: by name, never stale
+    from api.services.formula_data_reads_uct import unserved_now
+    unserved = unserved_now(t)
+    if unserved:
+        return (UNAVAILABLE, "`sym('%s', close)`: %s" % (t, unserved))
     if not is_server_read(t):
         return (NOT_ON_SERVER, "%s, which the chart computes from UCT's own data; alerts, scans and backtests do not "
                                "read it yet, so this answers nothing rather than a value nobody measured" % what)
@@ -298,7 +307,7 @@ def universe_wire_ticker(ticker: str, symbol: Optional[str]) -> Optional[str]:
     read on the chart's own symbol, the ticker itself for a market-wide one; None when a chart-scoped read has no
     symbol to be read on."""
     t = str(ticker).strip().upper()
-    if (read_of(t) or {}).get("family") != UNIVERSE_SYMBOL_FAMILY:
+    if (read_of(t) or {}).get("family") not in CHART_SCOPED_FAMILIES:
         return t
     s = str(symbol or "").strip().upper()
     return "%s@%s" % (t, s) if re.match(r"^[A-Z][A-Z0-9.\-]{0,9}$", s) else None
@@ -314,7 +323,9 @@ def bars_payload(ticker: str, symbol: Optional[str] = None) -> dict:
             return {}
 
         def build_universe() -> dict:
-            from api.services import universe_pit
+            from api.services import screener_series, universe_pit
+            if screener_series.is_ticker(wire):
+                return screener_series.build_bars(wire, "D", BARS_WANT) or {}
             return universe_pit.build_bars(wire, "D", BARS_WANT) or {}
         return _cached(("bars", wire), build_universe)
 
@@ -662,6 +673,12 @@ class SweepSupply:
     def __bool__(self) -> bool:
         return bool(self.tickers)
 
+    def _screener(self):
+        if getattr(self, "_scr_reader", None) is None:
+            from api.services import screener_series
+            self._scr_reader = screener_series.SweepReader()
+        return self._scr_reader
+
     def _universe(self):
         if self._reader is None:
             from api.services import universe_pit
@@ -673,7 +690,9 @@ class SweepSupply:
             wire = universe_wire_ticker(t, symbol)
             if wire is None:
                 return bars_series(t, bars, symbol=None)
-            got = bars_series(t, bars, self._universe().build_bars(wire, "D", BARS_WANT))
+            from api.services import screener_series
+            reader = self._screener() if screener_series.is_ticker(wire) else self._universe()
+            got = bars_series(t, bars, reader.build_bars(wire, "D", BARS_WANT))
             if not isinstance(got, tuple):
                 got.unknown_before_first = True
             return got

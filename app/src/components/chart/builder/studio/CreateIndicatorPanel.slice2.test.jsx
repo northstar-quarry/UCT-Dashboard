@@ -135,16 +135,16 @@ describe('FLOW A — questions do not mutate; a change does, and says so', () =>
 describe('FLOW D — the pre-flight: zero model calls for an explicit other symbol / timeframe', () => {
   // ⭐ PHASE 5: another symbol is AUTHORABLE, so "Compare AAPL with SPY" reaches the
   // model; an AMBIGUOUS spelling is what the browser still answers with zero calls.
-  // (2026-12-02, owner ruling: VIX is the CBOE:VIX read now, so the ambiguous spelling here is SPX)
-  it('"use SPX" on an XRPN chart: answered in the browser, the client is never called; "Compare AAPL with SPY" reaches the model (PHASE 5)', async () => {
+  // (2026-12-02, owner ruling: VIX is the CBOE:VIX read now, so the ambiguous spelling here is XSP: SPX is the INDEX:SPX read since lane D1)
+  it('"use XSP" on an XRPN chart: answered in the browser, the client is never called; "Compare AAPL with SPY" reaches the model (PHASE 5)', async () => {
     const { spy } = mount({ sym: 'XRPN' })
     await say('Add a 20 EMA')
     const calls = spy.mock.calls.length
     const tree = previewTree(); const rev = panel().dataset.revision
-    await say('use SPX')
+    await say('use XSP')
     expect(spy.mock.calls.length).toBe(calls)                // ⛔ ZERO calls
     expect(lastUct().dataset.kind).toBe('unsupported')
-    expect(lastUct().textContent).toMatch(/SPX/)
+    expect(lastUct().textContent).toMatch(/XSP/)
     expect(lastUct().textContent).not.toMatch(/unsupported:|node/)
     expect(previewTree()).toBe(tree)
     expect(panel().dataset.revision).toBe(rev)
