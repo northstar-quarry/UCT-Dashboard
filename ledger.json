@@ -32378,6 +32378,41 @@
     "IR",
     "PHVS"
    ]
+  },
+  {
+   "id": "cloud/46979843555-1/ACT-score-owner-noblur-ab",
+   "at": "2026-12-02T22:00:25+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AAON",
+    "ALM",
+    "BH",
+    "AUGO",
+    "MSFT",
+    "PSN",
+    "KOF",
+    "ADV",
+    "ALK",
+    "ITGR",
+    "MRVI",
+    "BMRC",
+    "CMCSA"
+   ],
+   "reused": [
+    "AAON",
+    "ALM",
+    "BH",
+    "AUGO",
+    "MSFT",
+    "PSN",
+    "KOF",
+    "ADV",
+    "ALK",
+    "ITGR",
+    "MRVI",
+    "BMRC",
+    "CMCSA"
+   ]
   }
  ]
 }
