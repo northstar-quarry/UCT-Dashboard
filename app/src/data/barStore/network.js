@@ -141,6 +141,8 @@ export const PRIORITIES = Object.freeze(['visible', 'urgent', 'grid', 'backgroun
  *  flip. ~16-32 MB of client memory at the most, released as each is joined or after the TTL. */
 export const DEEP_PRIME_TTL_MS = 120_000
 export const DEEP_PRIME_MAX = 16
+/** How many history URLs a LIST's warm is remembered to have fetched after their primes left the map (`deepFetched`). */
+export const DEEP_FETCHED_MAX = 512
 /** The newest rows the origin answers for a daily view's cover whose deep history the edge brings (`_tailJob`). */
 export const EDGE_TAIL_BARS = 30
 /** (review of #2938, T1) A cover's edge history not landed this long after the ask: the origin is asked the cover too. */
@@ -385,6 +387,9 @@ export function createNetwork({
   // takes the primed answer instead of asking again. The handoff waits for the join (`deepPending`,
   // `deepJoined`, bounded) so the first frame holds the whole chart.
   const deepPrimes = new Map()     // url -> { p: Promise<json>, at }: a history fetched ahead of its job
+  // ⭐ (2026-12-02, cloud rig 46899862966, master and branch alike) url -> when a prime that was pushed out of the map
+  // ANSWERED. A list's warm of it inside DEEP_PRIME_TTL_MS asks nothing (`_evictPrimes`, `deepPrime`).
+  const deepFetched = new Map()
   const deepSettled = new Map()    // key -> bars its entry held when its history join settled on this page
   const deepSubs = new Map()       // key -> Set<cb>: waiters on the key's history join settling
   const deepWanted = new Map()     // key -> ms until which a display waits on its join (its job: visible)
@@ -852,6 +857,43 @@ export function createNetwork({
     const held = registry.peek(key)?.bars || []
     const sealed = historySealedDate(p.tf, held.map((b) => unixToDateLabel(b.t)), now())
     return sealed ? barsHistoryUrl(p.sym, p.tf, sealed) : null
+  }
+  /**
+   * ⛔⛔ (2026-12-02, cloud rig 46899862966: one history URL asked up to 12 times in a pass, and the PRESSED symbol's own
+   * primed history gone at its press, `prime0`, so the press asked it again and held 0.9 - 3.6 s) THE MAP IS FULL: WHICH
+   * PRIME LEAVES. It was the oldest, whatever it was. A watchlist press warms its neighbour rows (12 - 30 histories at
+   * `grid`), more than DEEP_PRIME_MAX, so (1) the shown symbol's own prime, asked first, was the one pushed out, and
+   * (2) the next warm of the same rows found the first ones gone, asked them again, and each of those pushed out the
+   * next: every row asked again on every press.
+   *   * The WORST rank leaves first (a list's `background` / `grid` before a shown chart's `urgent` / `visible`), the
+   *     oldest within a rank. The request itself is never aborted (a caller may still hold its promise).
+   *   * A prime that leaves is remembered once it ANSWERS (`deepFetched`, bounded): the browser's HTTP cache has it, which
+   *     is all a list's warm can still give a row whose prime the map cannot keep. A failed one is not remembered.
+   */
+  function _evictPrimes() {
+    while (deepPrimes.size > DEEP_PRIME_MAX) {
+      let victim = null
+      let worst = -1
+      for (const [u, e] of deepPrimes) {
+        const rk = _RANK[e.rank] ?? 3
+        if (rk > worst) { worst = rk; victim = u }
+      }
+      const e = deepPrimes.get(victim)
+      deepPrimes.delete(victim)
+      e?.p?.then?.(() => {
+        deepFetched.delete(victim)
+        deepFetched.set(victim, now())
+        while (deepFetched.size > DEEP_FETCHED_MAX) deepFetched.delete(deepFetched.keys().next().value)
+      }, () => {})
+    }
+  }
+  /** Did a prime of `url` that left the map answer inside the TTL? (a list's warm then asks nothing) */
+  function _fetchedLately(url) {
+    const at = deepFetched.get(url)
+    if (at == null) return false
+    if (now() - at < DEEP_PRIME_TTL_MS) return true
+    deepFetched.delete(url)
+    return false
   }
   /** A primed answer of `url` still fresh, or null. */
   function _primed(url) {
@@ -2282,6 +2324,9 @@ export function createNetwork({
       // ⭐ (2026-12-01) a LIST's deep read waits while a shown chart's first answer is out (LIST_DEEP_YIELD_MAX_MS at most);
       // the shown chart's own (visible / urgent) and a display that waits on the join (`want`) never wait
       const yieldFirst = (priority === 'grid' || priority === 'background') && !want
+      // (`_evictPrimes`) a list's warm of a history this page already fetched and could not keep: nothing to ask. A shown
+      // chart's own ask and a display waiting on the join always ask (the HTTP cache answers them).
+      if (yieldFirst && _fetchedLately(url)) return Promise.resolve(true)
       // (`rank`: the best rank asked of this request so far, read when it leaves; `go`: ends the yield, `_raisePrime`)
       const entry = { p: null, at: now(), ac, holders: 0, pinned: false, rank: priority, go: null }
       const yielded = yieldFirst
@@ -2297,7 +2342,7 @@ export function createNetwork({
       attach(entry)
       deepPrimes.set(url, entry)
       p.catch(() => { if (deepPrimes.get(url)?.p === p) deepPrimes.delete(url) })
-      while (deepPrimes.size > DEEP_PRIME_MAX) deepPrimes.delete(deepPrimes.keys().next().value)
+      _evictPrimes()
       return p.then(() => true, () => false)
     },
     /** Resolves true when `key`'s history join settles (at once when it is not due), false after
