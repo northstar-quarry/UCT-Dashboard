@@ -36,7 +36,7 @@ import { customSpecOf, deriveCustomTf, deriveWmFromDaily } from './customTfRows'
 import { baseBarsFor } from './timeframes'
 import { BARSTORE } from './barStoreSwitch'
 import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
-import { subscribeScanNeighbors, typedNextFor, derivedRowOf } from './neighborFrames'
+import { subscribeScanNeighbors, typedNextFor, hoverNextFor, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
 import { setFlipProbe, setFlipFreshener } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete } from '../../data/barStore/prefetch'
@@ -276,6 +276,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   const settingsRef = useRef(settings)
   settingsRef.current = settings
   const reportsRef = useRef(IDX.map(() => null))   // each layer's chart's last committed pass (F3)
+  const lastFrontRef = useRef(null)   // the layer that was the front before the last flip (planRetarget `last`)
   const pendingRef = useRef(null)           // the press's decision, applied in its commit (F8: no side effect in render)
   const mirrorRef = useRef({ timer: 0, idle: 0 })
   const heldRef = useRef(false)             // the widget holds a shadow NOW (set in the board handle's own task)
@@ -628,6 +629,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     // hidden layers would keep the settings they drew with (every later press refused 'session' / 'settings')
     if (p.pinned || buf.pins.some(Boolean)) releasePins()
     if (!p.d.flip) return
+    lastFrontRef.current = p.from
     recordPaint(p.sym, p.tf, p.bars, 'flip', member)
     // ⚡ (2026-12-01, the 9-chart board's arrow press: `focus()` was 17 ms of every flip's key task, native, FORCED style and
     // layout of the whole board in the middle of the commit, which the commit's later layout effects then dirtied again for
@@ -776,7 +778,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // (E1) the front in the OTHER session, on an intraday front, never at a date or in replay
       // (review F2) and only for a member who uses the toggle (doubleBuffer.sessionWanted): else today's targets exactly
       const otherExt = extOn && sessionWanted() && b.ext != null && sessionTf(ftf) && !cutoffRef.current && !anchorRef.current ? !b.ext : null
-      const full = shadowTargetsFor(f, ftf, habit, n, otherExt)
+      // (2026-12-02) the row the pointer rests on, only once its bars are HELD (as a typed ticker is named only on rows that
+      // cover): a cold row is never rendered hidden for a pointer
+      let hover = null
+      try { const h = hoverNextFor(f); if (h && barsNowFor({ sym: h, tf: ftf, ext: !!b.ext })?.length) hover = h } catch { hover = null }
+      const full = shadowTargetsFor(f, ftf, habit, n, otherExt, hover)
       if (heavy) {
         // keep the pane holding the one target (or the first holding anything); every other hidden pane goes
         const hid = hiddenOf(b)
@@ -814,16 +820,23 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // holds (the row ahead after a press). Its chart's report kicks the next (retargetKickRef), so two hidden charts
       // never render in the same stretch after a press, and a layer already on a target (the old front: the row behind)
       // is never moved.
-      const first = urgent ? full.slice(0, 1) : planRetarget(b, full, avoid, full).slice(0, 1).map(([, tg]) => tg)
+      const last = lastFrontRef.current
+      const first = urgent ? full.slice(0, 1) : planRetarget(b, full, avoid, full, last).slice(0, 1).map(([, tg]) => tg)
       const targets = first
       if (!targets.length) return false
-      const plan = planRetarget(b, targets, avoid, full)
+      const plan = planRetarget(b, targets, avoid, full, last)
       if (!plan.length) return false
       if (urgent) lastTypedRef.current = targets[0].sym
       for (const [i] of plan) {
-        // ⛔ (2026-12-02) THE LAYER'S REPORT IS NOT CLEARED HERE. Until the re-target COMMITS the layer is still fully drawn
-        // on the row it holds and stays flippable to THAT row; its report goes at the commit (the effect below), and the
-        // flip rule never takes a report of another row for the new one (flipDecision: 'sym' / 'tf' / 'session').
+        // ⛔⛔ (review of #3704, F1) THE LAYER'S REPORT GOES WHEN THE RE-TARGET IS ISSUED, never later. The report proves
+        // what the canvas drew, not what the chart COMPONENT holds: the re-target is a transition, and React renders the
+        // layer's chart with the NEW symbol before it commits (a render it may discard). StockChart and ChartPane write
+        // refs while rendering (the live symbol, the tick handler, the drawings' symbol), and those survive a discarded
+        // render. A press flipping to this layer as its OLD row would show the old row's candles while ticks, the
+        // crosshair and drawings used the new row's refs. From here the layer is flippable to nothing until its chart
+        // reports again.
+        reportsRef.current[i] = null
+        timesRef.current.report[i] = null   // (its `set` time is stamped when the retarget COMMITS: LOW-4, below)
         timesRef.current.ask[i] = _now()
         // (lane C) the layer's FIRST pass of its new row is rendered in its own task, not left for idle time
         handles[i].promptUntil = _now() + RETARGET_PROMPT_MS
@@ -832,7 +845,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       noteRetarget()
       const set = () => setOvl(overlayWrite(base, (x) => {
         if (x.front !== b.front) return x
-        const p2 = planRetarget(x, targets, avoid, full)
+        const p2 = planRetarget(x, targets, avoid, full, last)
         if (!p2.length) return x
         const syms = x.syms.slice()
         const tfs = x.tfs.slice()
@@ -901,14 +914,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const wasExts = prevExtsRef.current
     prevExtsRef.current = buf.exts
     for (const i of IDX) {
-      if (i !== buf.front && buf.syms[i] != null && (buf.syms[i] !== was[i] || buf.tfs[i] !== wasTfs[i] || buf.exts[i] !== wasExts[i])) {
-        timesRef.current.set[i] = _now()
-        // ⭐ (2026-12-02) the re-target COMMITTED: the layer's report of the row it held goes now (it was kept while the
-        // re-target waited, the layer still drawn on that row). A report that already names the new row stays (its chart
-        // can report in this very commit, before this effect).
-        const r = reportsRef.current[i]
-        if (r && !reportNames(r, buf.syms[i], buf.tfs[i], buf.exts[i])) { reportsRef.current[i] = null; timesRef.current.report[i] = null }
-      }
+      if (i !== buf.front && buf.syms[i] != null && (buf.syms[i] !== was[i] || buf.tfs[i] !== wasTfs[i] || buf.exts[i] !== wasExts[i])) timesRef.current.set[i] = _now()
     }
   }, [buf])   // eslint-disable-line react-hooks/exhaustive-deps -- IDX is fixed for the widget's life
 
@@ -944,11 +950,6 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
 /** (one hidden layer at a time) how long the next target waits for the issued layer's report before it is issued anyway. */
 export const RETARGET_NEXT_MS = 700
 
-/** A layer's report is of the row the layer is set to (`ext` null: the widget's session, not compared). */
-export function reportNames(r, sym, tf, ext) {
-  return !!r && String(r.sym || '').toUpperCase() === String(sym || '').toUpperCase() && String(r.tf) === String(tf) && (ext == null || !!r.ext === !!ext)
-}
-
 /** (2026-12-02) The press's stage clocks, ms before `now` (null: never): the hidden layer `s` last re-target issued (`sinceAsk`),
  *  committed (`sinceSet`), reported (`sinceReport`); the widget's re-target scheduled (`sinceSched`); the press before. */
 function clocks(t, s, now) {
@@ -959,8 +960,11 @@ function clocks(t, s, now) {
 /** (plan 2.4) Which hidden layers take which targets: `[[layer, target], ...]`, nothing for a layer already holding a
  *  target. The free layers are those holding none of `targets`, taken in this order: empty; holding nothing wanted; holding
  *  a lower-priority target of `full` (the whole list) before a higher one; holding `avoid` (the previous typed candidate,
- *  kept until the new one reports) last. */
-export function planRetarget(b, targets, avoid = null, full = targets) {
+ *  kept until the new one reports) last.
+ *  `last` (review of #3704, F3): the layer that was the front before the last flip. Among free layers of EQUAL rank it is
+ *  taken last: a re-target can run before the list has published the new centre's rows, and that layer is the row behind,
+ *  fully drawn and free to keep. */
+export function planRetarget(b, targets, avoid = null, full = targets, last = null) {
   const hidden = b.syms.map((_, i) => i).filter((i) => i !== b.front)
   // (E1) and the forced session (`b.exts`; a target's `ext`, absent: the widget's)
   const holds = (i, tg) => b.syms[i] === tg.sym && String(b.tfs[i]) === String(tg.tf) && ((b.exts && b.exts[i]) ?? null) === (tg.ext ?? null)
@@ -971,7 +975,7 @@ export function planRetarget(b, targets, avoid = null, full = targets) {
     const k = full.findIndex((tg) => holds(i, tg))
     return k < 0 ? 1 : 10 + (full.length - k)
   }
-  const free = hidden.filter((i) => !targets.some((tg) => holds(i, tg))).sort((x, y) => rank(x) - rank(y))
+  const free = hidden.filter((i) => !targets.some((tg) => holds(i, tg))).sort((x, y) => (rank(x) - rank(y)) || ((x === last ? 1 : 0) - (y === last ? 1 : 0)) || (x - y))
   const out = []
   for (let k = 0; k < missing.length && k < free.length; k++) out.push([free[k], missing[k]])
   return out

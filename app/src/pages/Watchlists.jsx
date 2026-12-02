@@ -233,7 +233,7 @@ import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
-import { publishScanNeighbors, publishTypedNext } from '../components/chart/neighborFrames'
+import { publishScanNeighbors, publishHoverNext } from '../components/chart/neighborFrames'
 import { createHoverNext } from '../utils/hoverNext'
 import { layerCount } from '../components/chart/doubleBuffer'
 import { useIsTouch } from '../hooks/useBreakpoint'
@@ -790,6 +790,7 @@ const WatchRow = React.memo(function WatchRow({
       onClick={activateRow}
       onContextMenu={wlId ? onRowMenu : undefined}
       onPointerEnter={() => (isGroup ? undefined : onIntent(sym))}
+      onPointerMove={(e) => (isGroup ? undefined : onIntent(sym, e.clientX, e.clientY))}
       onPointerLeave={() => (isGroup ? undefined : onIntent(null))}
       onFocus={() => (isGroup ? undefined : onIntent(sym))}
       // Seam: a bare `<div onClick>` was keyboard-inaccessible -- one of
@@ -3466,16 +3467,17 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   }, [])
   const onRowFlag = useCallback((sym) => rowStateRef.current.toggleFlag(sym), [])
   // ⭐ (2026-12-02) a row the pointer rests on is named as the next click (utils/hoverNext.js): ONE hidden layer of the
-  // charts on this list's colour takes it (neighborFrames.publishTypedNext), so the click flips; forgotten after TYPED_NEXT_MS
+  // charts on this list's colour takes it (neighborFrames.publishHoverNext: a soft name, never urgent), so the click flips; forgotten after TYPED_NEXT_MS
   const selectedSymNowRef = useRef(selectedSym)
   selectedSymNowRef.current = selectedSym
-  const [hoverNext] = useState(() => createHoverNext({ publish: publishTypedNext, center: () => selectedSymNowRef.current, delay: ROW_HOVER_NEXT_MS }))
+  const [hoverNext] = useState(() => createHoverNext({ publish: publishHoverNext, center: () => selectedSymNowRef.current, delay: ROW_HOVER_NEXT_MS }))
   useEffect(() => () => hoverNext.cancel(), [hoverNext])
-  const onRowIntent = useCallback((sym) => {
+  const onRowIntent = useCallback((sym, x, y) => {
     if (!sym) { hoverNext.leave(); return }   // the pointer left the row
-    for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf)
+    // the pointer MOVED over the row (never an enter alone: a row that scrolled or re-sorted under a parked pointer).
     // (lead ruling) four-layer widgets only: on a two-layer widget the named row would take the row ahead's only layer
-    if (layerCount() === 4) hoverNext.over(sym)
+    if (x !== undefined) { if (layerCount() === 4) hoverNext.move(sym, x, y); return }
+    for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf)
   }, [hoverNext])
   hoverNextRef.current = hoverNext
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
