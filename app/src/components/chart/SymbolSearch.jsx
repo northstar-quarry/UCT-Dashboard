@@ -9,6 +9,7 @@ import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
 import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
 import { localSuggestionRows, hasLocalRows, mergeServerRows, typedFirst } from './localSuggestions'
+import { useTypedLocalReport } from './typedLocal'
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
 export { POPULAR_RESULTS }
 
@@ -90,7 +91,7 @@ function splitSymLabel(label, customColor = false, reserveName = false) {
   return <><span data-sym-ticker="" {...c}>{m[1]}</span> <span data-sym-name="" {...c} {...r}>{m[2]}</span></>
 }
 
-const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null }, ref) {
+const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null, onTypedLocal = null }, ref) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(POPULAR_RESULTS)
@@ -408,6 +409,10 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // the universe the keystroke reads (lib/tickerUniverse): fetched the first time a search that warms opens, never before
   // (2026-11-28) and the common shares beyond the cap universe (a small cap is known at its last key too)
   useEffect(() => { if (open && onTypedIntent) { ensureTickerUniverse(); ensureCommonShares() } }, [open, onTypedIntent])
+
+  // (2026-12-02, zero-network item 1) ...and, with no pause, the completions the host reads from the DEVICE store alone
+  // (no network: the pause and the cap of two above are budgets for fetches). All of it lives in ./typedLocal.
+  useTypedLocalReport({ open, query, chip, sym, breadthAll, onTypedLocal, openRef })
 
   // Auto-scroll active item into view during keyboard navigation
   useEffect(() => {

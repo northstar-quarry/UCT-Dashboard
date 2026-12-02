@@ -1463,12 +1463,16 @@ export function createPrefetch(o = {}) {
   // The hydrate above exists only because the device read would make the entry; with no device read there is nothing
   // to do, and the key press leaves that key exactly as the store-off key press does (hooks/useSymbolHandoff
   // primeDeviceFor is never called then).
-  function deviceWarm(sym, tf, { showExtended, viewWindow = null } = {}) {
+  // (review of #3723, A) `background`: the same two steps on the device client's BACKGROUND lane (no `urgent`), for a read
+  // that is not a key press's (the typed text's second and third completions). The hydrate still goes first: a caller
+  // going to persist.refreshDevice itself makes the empty entry this function exists to prevent.
+  function deviceWarm(sym, tf, { showExtended, viewWindow = null, background = false } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key || !deviceServesTf(parseKey(key)?.cacheTf)) return Promise.resolve(false)
     const st = S()
-    try { if (!st.peek(key)) _hydrate(key, URGENT) } catch { /* a store with no registry: the read below still leaves */ }
-    try { return Promise.resolve(st.persist?.refreshDevice?.(key, URGENT)).catch(() => false) } catch { return Promise.resolve(false) }
+    const lane = background ? undefined : URGENT
+    try { if (!st.peek(key)) _hydrate(key, lane) } catch { /* a store with no registry: the read below still leaves */ }
+    try { return Promise.resolve(st.persist?.refreshDevice?.(key, lane)).catch(() => false) } catch { return Promise.resolve(false) }
   }
 
   /**
