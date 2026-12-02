@@ -255,6 +255,8 @@ def test_a_setup_with_no_published_rule_is_asked_and_the_members_rule_settles_it
     ("wedge pop / ema crossback qullamaggie", "wedge_pop", "9-bar and the 20-bar EMA"),   # S128
     ("high tight flag", "high_tight_flag", "90% or more above"),                  # S129
     ("alert when the squeeze fires", "squeeze", "inside the Keltner Channels"),  # S247
+    # (2026-12-02 sweep, T086, lane L1) asked for a threshold before; UCT's own PEG detector has one
+    ("power earnings gap markers", "power_earnings_gap", "8% or more above the prior close"),
 ])
 def test_a_common_setup_word_is_BUILT_to_the_house_definition_with_no_question(conv, clean_env, model, words, term, phrase):
     # ⭐⭐ (2026-12-01, capability sweep) asked before ("UCT has no published rule for a VCP yet")

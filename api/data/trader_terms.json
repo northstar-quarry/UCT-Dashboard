@@ -137,6 +137,13 @@
       "not_built": "UCT's detector also wants the flag's volume at most 60% of the pole's, which a chart formula with fixed windows does not test"
     },
     {
+      "id": "power_earnings_gap",
+      "phrases": ["power earnings gap", "power earnings gaps", "earnings power gap"],
+      "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.uct.power_earnings_gap", "setup": "Power Earnings Gap", "constants": ["_MIN_GAP_PCT", "_MAX_GAP_PCT", "_MIN_VOLUME_RATIO", "_AVG_LOOKBACK"]},
+      "definition": "a gap up on an earnings report: the open 8% or more above the prior close (a move of the whole price or more is a split, not a gap), on volume at least 3 times the average of the 20 bars before it, on a session UCT's earnings gap read shows a new report",
+      "not_built": "UCT's detector also wants the gap held for the bars after it with tight ranges, which a marker on the gap day does not test; and UCT's earnings read is known the session after a report's date, so a report before the open is seen on the session after its gap"
+    },
+    {
       "id": "squeeze",
       "phrases": ["the squeeze", "squeeze fires", "squeeze fired", "squeeze firing", "squeeze fire", "squeeze release", "squeeze released", "squeeze releases", "squeeze is on", "squeeze on", "in a squeeze", "squeeze dots"],
       "source": {"kind": "checked_library", "id": "squeeze_momentum", "output": "squeeze_on"},
