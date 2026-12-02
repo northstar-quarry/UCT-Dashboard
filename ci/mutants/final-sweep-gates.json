@@ -6,7 +6,7 @@
       "id": "FS-1",
       "mutant": "an offer of the first-only build is read as a claim again",
       "file": "api/services/definition_conversation.py",
-      "from": "        if _CLAIM_OFFER.search(clause):\n            continue\n",
+      "from": "        clause = clause[:offer.start()] if offer else clause     # what is said before an offer is still said\n",
       "to": "",
       "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_an_offer_or_a_denial",
       "expectRed": "test_THE_FINDING_an_offer_or_a_denial"
@@ -51,7 +51,7 @@
       "id": "FS-7",
       "mutant": "a count of bars a condition held is read as an average of the release again",
       "file": "api/services/definition_conversation.py",
-      "from": "            if _is_a_bar_count(source):\n                continue                           # counting the BARS a condition held is not averaging a release\n",
+      "from": "            if _is_a_bar_count(source) and (all(cadences[t][0] is None for t in reads) or _counts_changes(source)):\n                continue\n",
       "to": "",
       "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_count_of_bars",
       "expectRed": "test_THE_FINDING_a_count_of_bars"
@@ -60,7 +60,7 @@
       "id": "FS-8",
       "mutant": "three labels on one tree pass",
       "file": "api/services/definition_conversation.py",
-      "from": "            if key in seen and seen[key][1] != label:",
+      "from": "            if len(names) > 1 and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))):",
       "to": "            if False:",
       "rail": "python -m pytest tests/test_door_final_sweep_gates_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_three_labels_on_one_tree",
       "expectRed": "test_THE_FINDING_three_labels_on_one_tree"

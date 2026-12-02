@@ -102,7 +102,8 @@ def test_THE_FINDING_T242s_stop_restarted_on_each_breakout_is_the_members_and_pa
 def test_THE_FINDING_the_standard_stop_built_in_place_of_the_members_is_refused_and_the_repair_keeps_the_variant():
     got = refused_by(dc.check_stop_resets, stop(STANDARD), T242)
     assert got is not None and got.gate == "envelope:stop-variant-dropped"
-    assert "accum(0 / 0, E ? close - 3 * atr(high, low, close, 21) : max(self" in got.detail
+    assert "accum(0 / 0, E ? D : max(self, D), 300)" in got.detail and "starts on 'a 20 day breakout'" in got.detail
+    assert "close > highest(high, 20)[1]" in got.detail          # the member's own event, at their length
     assert "never the standard ATR Trailing Stop in its place" in got.detail
 
 

@@ -2486,10 +2486,38 @@ _ONE_WAY_ASK = re.compile(
 #: after a 20 day breakout") or RESTARTS on one ("resets each new breakout"). Its first answer re-seeded the ratchet on
 #: every breakout and was refused as "never resets" (the rule read only a reset on the stop itself); the repair, pointed
 #: at the checked ATR Trailing Stop, built the standard line in place of the member's and said so. Nothing was built.
+#: ⭐⭐ (review of 2026-12-02, H1) THE VARIANT NAMES AN EVENT. "resets when price closes below it", "starts at 3 ATR
+#: below the close", "flips and starts over when price closes through it" are the STANDARD stop in the member's words
+#: (it starts from price and restarts on a close through it): only a start or a restart on an event the member names (a
+#: breakout, a cross, a signal, an entry, a new high, a gap) is their own stop, and a close through the stop is no event.
+_STOP_EVENT_NOUN = (
+    r"(?:break\s*-?\s*outs?|breaks?\s+(?:out|above|below)|breaking\s+out|cross(?:es|ing)?(?:\s*(?:over|under|above|below))?|"
+    r"crossovers?|crossunders?|signals?|entr(?:y|ies)|buys?|sells?|new\s+(?:\d+[\s-]*(?:day|week|bar|month)s?\s+)?"
+    r"(?:highs?|lows?)|gaps?(?:\s+(?:up|down))?|pivots?|earnings|triggers?|setups?)")
 _STOP_VARIANT_ASK = re.compile(
-    r"\b(?:starts?|begins?|kicks?\s+in|activates?|turns?\s+on)\s+(?:only\s+)?(?:after|at|on|when|once|from)\b"
-    r"|\b(?:resets?|restarts?|re-?anchors?|re-?seeds?|starts?\s+(?:over|again|fresh))\s+"
-    r"(?:on|at|after|with|each|every|when|whenever|from)\b", re.I)
+    r"\b(?:(?:starts?|begins?|kicks?\s+in|activates?|turns?\s+on)\s+(?:only\s+)?(?:after|at|on|when|once|from)"
+    r"|(?:resets?|restarts?|re-?anchors?|re-?seeds?|starts?\s+(?:over|again|fresh))\s+"
+    r"(?:on|at|after|with|each|every|when|whenever|from))\s+(?P<event>[^,.;]{0,60}?\b" + _STOP_EVENT_NOUN
+    + r"(?:\s+" + _STOP_EVENT_NOUN + r")?)\b",
+    re.I)
+#: an "event" that is price closing (or crossing) through the stop itself: the standard stop's own reset
+_STOP_SELF_CROSS = re.compile(
+    r"\b(?:price|close[sd]?|closing|candle|bar)\b[^,.;]{0,30}?\b(?:below|above|through|under|over|cross(?:es|ing)?)\b"
+    r"[^,.;]{0,20}?\b(?:it|stop|line|trail|level)\b", re.I)
+
+
+def stop_variant_event(message: Any) -> Optional[str]:
+    """⭐⭐ (review of 2026-12-02, H1) The event the member's own stop starts or restarts on, in their words ("a 20 day
+    breakout"), or None when the stop they asked for is the standard one."""
+    if not isinstance(message, str):
+        return None
+    for m in _STOP_VARIANT_ASK.finditer(message):
+        if not _STOP_SELF_CROSS.search(message[m.start("event"):m.end("event") + 30]):
+            return m.group("event").strip()
+    return None
+
+
+_EVENT_BREAKOUT = re.compile(r"break\s*-?\s*out|breaks?\s+(?:out|above)|breaking\s+out|new\s+(?:\S+\s+){0,3}?highs?", re.I)
 
 
 def _reseeds_on_event(body: Any) -> bool:
@@ -2510,13 +2538,20 @@ def _reseeds_on_event(body: Any) -> bool:
     return False
 
 
-def _variant_stop_repair(where: str) -> str:
-    return (f"{where}: the member asked for their OWN stop, one that starts on an event and restarts at each new one. "
-            "Keep that variant, never the standard ATR Trailing Stop in its place: the event is a condition E (a "
-            "20-bar breakout is close > highest(high, 20)[1]); the stop is accum(0 / 0, E ? close - 3 * atr(high, low, "
-            "close, 21) : max(self, close - 3 * atr(high, low, close, 21)), 300): blank before the first E, re-seeded "
-            "on each E, tightening between (use the member's multiple, length and event). Say in `assumptions` what "
-            "it does after a close below it (it stays until the next E unless the member asked it to flip).")
+def _variant_stop_repair(where: str, event: str) -> str:
+    """The repair toward the member's own stop, on THEIR event (never one made up for them)."""
+    length = re.search(r"(\d+)[\s-]*(?:day|bar|session|week)", event, re.I)
+    shape = (f" (a breakout above the highest high of the {length.group(1)} bars before is close > highest(high, "
+             f"{length.group(1)})[1])" if length and _EVENT_BREAKOUT.search(event) else
+             " (a breakout above the highest high of the N bars before, N the member's, is close > highest(high, N)[1])"
+             if _EVENT_BREAKOUT.search(event) else ", written from the member's own words")
+    return (f"{where}: the member asked for their OWN stop, one that starts on {event!r} and restarts at each new one. "
+            f"Keep that variant, never the standard ATR Trailing Stop in its place: the event is a condition E for "
+            f"{event!r}{shape}, never another event in its place; the stop is accum(0 / 0, E ? D : max(self, D), 300) "
+            "with D the distance the member asked for (for an ATR stop, close - M * atr(high, low, close, L) with "
+            "their multiple M and length L): blank before the first E, re-seeded on each E, tightening between. Say "
+            "in `assumptions` what it does after a close below it (it stays until the next E unless the member asked "
+            "it to flip).")
 
 
 def check_stop_resets(envelope: Mapping[str, Any], message: Any = None) -> None:
@@ -2532,7 +2567,8 @@ def check_stop_resets(envelope: Mapping[str, Any], message: Any = None) -> None:
         return
     if isinstance(message, str) and _ONE_WAY_ASK.search(message):
         return
-    variant = isinstance(message, str) and bool(_STOP_VARIANT_ASK.search(message))
+    event = stop_variant_event(message)
+    variant = event is not None
     for where, tree in _trees_of(envelope):
         for node in _accum_nodes(tree):
             body = node["args"][1]
@@ -2541,10 +2577,10 @@ def check_stop_resets(envelope: Mapping[str, Any], message: Any = None) -> None:
             if variant and _reseeds_on_event(body):
                 continue                           # the member's own stop, re-seeded on their event
             if variant and _resets_on_self(body):
-                raise _Refused("envelope:stop-variant-dropped", _variant_stop_repair(where))
+                raise _Refused("envelope:stop-variant-dropped", _variant_stop_repair(where, event))
             if variant or not _resets_on_self(body):
                 raise _Refused("envelope:stop-no-reset",
-                               _variant_stop_repair(where) if variant else _standard_stop_repair(where))
+                               _variant_stop_repair(where, event) if variant else _standard_stop_repair(where))
 
 
 def _standard_stop_repair(where: str) -> str:
@@ -2801,6 +2837,19 @@ def _is_a_bar_count(source: Any) -> bool:
             and all(isinstance(a, Mapping) and a.get("type") == "num" for a in args[1:]))
 
 
+def _counts_changes(source: Any) -> bool:
+    """Does a condition read a release's CHANGE (``r != r[1]``), so a count of its bars counts releases?"""
+    for node in _walk(source):
+        args = node.get("args") or []
+        if node.get("type") == "op" and node.get("name") == "!=" and len(args) == 2:
+            a, b = args
+            for x, y in ((a, b), (b, a)):
+                if (isinstance(x, Mapping) and x.get("type") == "sym" and isinstance(y, Mapping)
+                        and y.get("type") == "offset" and _sym_reads(y) == [x.get("value")]):
+                    return True
+    return False
+
+
 def check_release_averages(envelope: Mapping[str, Any], chart: Any) -> None:
     """An average (or a sum) over bars of a RELEASE series counts one release many times. It is refused, with the
     shape that averages releases: each of the last n releases read by valuewhenOccurrence on the bars where the
@@ -2816,10 +2865,13 @@ def check_release_averages(envelope: Mapping[str, Any], chart: Any) -> None:
             if not (node.get("type") == "call" and node.get("name") in _AVERAGE_CALLS and args):
                 continue
             source = args[0]
-            if _is_a_bar_count(source):
-                continue                           # counting the BARS a condition held is not averaging a release
             reads = [t for t in _sym_reads(source) if t in cadences]
             if not reads:
+                continue
+            # ⭐⭐ (review of 2026-12-02, M3) counting the BARS a condition held is not averaging a release only when
+            # the release is an EVENT's (one per report, no calendar period) or the condition counts the releases
+            # themselves (r != r[1]): sum(monthly > 4, 6) on a daily chart counts six DAYS, not six releases
+            if _is_a_bar_count(source) and (all(cadences[t][0] is None for t in reads) or _counts_changes(source)):
                 continue
             code, word = cadences[reads[0]]
             if code is not None and tf == code:
@@ -2867,10 +2919,12 @@ def _marks_a_first(tree: Any) -> bool:
 #: "if you'd rather only mark the first new high, just say so" (an OFFER of the other build), "markers show on every
 #: bar ..., not only the first bar it crosses" (a DENIAL). A clause is cut at a sentence end, a semicolon or a dash.
 _CLAIM_CLAUSES = re.compile(r"(?<=[.!?;])\s+|\s*[\u2014\u2013]\s*|\s+--?\s+")
+#: ⭐⭐ (review of 2026-12-02, L1) an OFFER is conditional ("if you'd rather", "say the word", "I could"): "I'll mark only
+#: the first bar of each run." is a statement of what was built, and a claim.
 _CLAIM_OFFER = re.compile(
     r"\bif\s+you(?:'d|\s+would)?\s+(?:rather|prefer|want|like)\b|\bif\s+you'd\s+like\b|\bsay\s+(?:the\s+word|so)\b|"
     r"\btell\s+me\b|\blet\s+me\s+know\b|\bjust\s+ask\b|\bask\s+(?:me|and)\b|\bwould\s+you\s+(?:like|prefer|rather)\b|"
-    r"\bI\s+(?:can|could|will)\b|\bI'(?:ll|d)\b|\bshould\s+you\b|\bcan\s+(?:instead|also)\b|\bcould\s+(?:instead|also)\b",
+    r"\bI\s+could\b|\bI'd\b|\bshould\s+you\b|\bcan\s+(?:instead|also)\b|\bcould\s+(?:instead|also)\b",
     re.I)
 #: the words just before the match that deny it: "not only the first", "not just the first bar", "rather than only"
 _CLAIM_DENIED = re.compile(r"(?:\bnot|\bnever|n't|\brather\s+than|\binstead\s+of|\bnor)\s+(?:\w+\s+)?$", re.I)
@@ -2881,8 +2935,8 @@ def first_claim_clauses(text: str) -> List[str]:
     word", "tell me") and a denial ("not only the first") are not claims."""
     out: List[str] = []
     for clause in _CLAIM_CLAUSES.split(text or ""):
-        if _CLAIM_OFFER.search(clause):
-            continue
+        offer = _CLAIM_OFFER.search(clause)
+        clause = clause[:offer.start()] if offer else clause     # what is said before an offer is still said
         if any(not _CLAIM_DENIED.search(clause[:m.start()]) for m in _FIRST_ONLY.finditer(clause)):
             out.append(clause)
     return out
@@ -3006,15 +3060,22 @@ def check_never_true(envelope: Mapping[str, Any]) -> None:
 
 #: ⭐⭐ (2026-12-02 final sweep, T042) ONE LINE UNDER SEVERAL NAMES. "AVWAPs from the last 3 swing lows" shipped vwap1,
 #: vwap2 and vwap3 with the SAME tree, labelled "from last", "from 2nd-last", "from 3rd-last": three names on one line.
+#: ⭐⭐ (review of 2026-12-02, L2) the words of a label that name WHICH one ("from last", "2nd-last", "20", "#2"): a
+#: "Buy signal" drawn again as a "Buy alert" is one line twice on purpose; "from last" and "from 2nd-last" promise two.
+_LABEL_ORDINAL = re.compile(r"\b(?:\d+(?:st|nd|rd|th)?|first|second|third|fourth|fifth|last|latest|previous|prior|next)\b",
+                            re.I)
+
+
 def check_same_line_twice(envelope: Mapping[str, Any]) -> None:
-    """Two visible outputs of one create with the same tree and different labels are refused: the labels promise two
-    lines and the chart draws one."""
+    """Visible outputs of one create with the same tree are refused when their labels name different ones (an
+    anchor, an ordinal, a length) or when three or more share it: the labels promise several lines and the chart draws
+    one."""
     if envelope.get("disposition") not in (None, "change"):
         return
     for i, op in enumerate(envelope.get("ops") or []):
         if not (isinstance(op, Mapping) and op.get("op") == "create"):
             continue
-        seen: Dict[str, Tuple[int, Any]] = {}
+        seen: Dict[str, List[Tuple[int, Any]]] = {}
         for j, o in enumerate(op.get("outputs") or []):
             tree = o.get("tree") if isinstance(o, Mapping) else None
             if not isinstance(tree, Mapping) or tree.get("type") in ("num", "series", "input") or o.get("hidden"):
@@ -3022,8 +3083,12 @@ def check_same_line_twice(envelope: Mapping[str, Any]) -> None:
             label = o.get("label")
             label = label.get("untrusted_text") if isinstance(label, Mapping) else label
             key = json.dumps(tree, sort_keys=True)
-            if key in seen and seen[key][1] != label:
-                k, first = seen[key]
+            before = seen.setdefault(key, [])
+            before.append((j, label))
+            names = {str(x or "").strip().lower() for _k, x in before}
+            ordinals = {frozenset(w.lower() for w in _LABEL_ORDINAL.findall(str(x or ""))) for _k, x in before}
+            if len(names) > 1 and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))):
+                k, first = before[0]
                 raise _Refused(
                     "envelope:same-line-twice",
                     f"ops[{i}].outputs[{j}]: {label!r} has the same formula as ops[{i}].outputs[{k}] {first!r}, so the "
@@ -3033,16 +3098,17 @@ def check_same_line_twice(envelope: Mapping[str, Any]) -> None:
                     "volume)[1], k)) / (cum(volume) - valuewhenOccurrence(P, cum(volume)[1], k)); for a pivot "
                     "confirmed n bars after its bar (pivotlow(low, n, n)), read the sums n + 1 bars back ([n + 1]) so "
                     "the line runs from the pivot bar, drawn from the bar it is confirmed.")
-            seen.setdefault(key, (j, label))
 
 
 #: ⭐⭐ (2026-12-02 final sweep, T042) A REPLY THAT DISOWNS WHAT IT SHIPS. "...all three lines would be the same VWAP.
 #: Would you like just the single anchored VWAP...? Say the word and I'll build that one line only." -- over a change
 #: that built the three. A reply asking whether to build something else INSTEAD is a question, and a question is asked
 #: with `questions` and no ops.
+#: ⭐⭐ (review of 2026-12-02, M2) only an ask for something INSTEAD of what was built: "would you like me to also add
+#: an arrow only on the first cross?" is a follow-up offer, and a reply may make one.
 _DISOWNING_ASK = re.compile(
     r"\b(?:would\s+you\s+(?:like|prefer|rather)|do\s+you\s+want|want\s+me\s+to|shall\s+I|should\s+I)\b[^?]*"
-    r"\b(?:just|only|instead|rather)\b[^?]*\?", re.I)
+    r"\b(?:instead|rather\s+than)\b[^?]*\?", re.I)
 _DISOWNING_SAID = re.compile(
     r"\b(?:all|both|the)\s+(?:\w+\s+){0,2}(?:lines|outputs|averages|vwaps?)\s+would\s+(?:all\s+)?be\s+"
     r"(?:the\s+same|identical)\b", re.I)
@@ -3117,7 +3183,33 @@ def check_flat_around_level(envelope: Mapping[str, Any]) -> None:
                         "100 * x / x[n]: multiply by 100, never divide.")
 
 
-def check_house_rules(envelope: Mapping[str, Any], message: Any) -> None:
+def _chart_tf(chart: Any) -> str:
+    tf = str((chart or {}).get("tf") or "D").strip().upper() if isinstance(chart, Mapping) else "D"
+    return {"1D": "D", "1W": "W", "1M": "M", "": "D"}.get(tf, tf)
+
+
+def _term_trees(envelope: Mapping[str, Any], hit: Mapping[str, Any], message: Any) -> List[Any]:
+    """⭐⭐ (review of 2026-12-02, H2) The trees of a change that BUILD a term: a new indicator named for it (by its name
+    or a label), else, when the member did not name it as their own one already on the chart ("my trend template"),
+    every new indicator of the change. A change that only adds to or restyles one already built is never held."""
+    creates = [o for o in envelope.get("ops") or [] if isinstance(o, Mapping) and o.get("op") == "create"]
+
+    def said(x: Any) -> str:
+        x = x.get("untrusted_text") if isinstance(x, Mapping) else x
+        return x if isinstance(x, str) else ""
+
+    named = [c for c in creates
+             if any(h.get("id") == hit.get("id") for h in trader_terms.found(
+                 " ; ".join([said(c.get("name"))] + [said(o.get("label")) for o in c.get("outputs") or []
+                                                     if isinstance(o, Mapping)])))]
+    wrote = str(hit.get("wrote") or "")
+    own = bool(wrote) and isinstance(message, str) and re.search(
+        r"\b(?:my|our|the\s+existing|this)\s+(?:\w+\s+){0,2}?" + re.escape(wrote), message, re.I)
+    chosen = named or ([] if own else creates)
+    return [o["tree"] for c in chosen for o in c.get("outputs") or [] if isinstance(o, Mapping) and "tree" in o]
+
+
+def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = None) -> None:
     """⭐⭐ (2026-12-02 final sweep, T237 / T088) A PUBLISHED RULE IS BUILT AS WRITTEN. "minervini trend template" was
     built with the close 25% above the year's low (Minervini's is 30%) and said nothing; "ANTs like marketsmith shows"
     was built as accumulation and distribution days. A trader term whose source is a rule its author published in full
@@ -3126,22 +3218,22 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any) -> None:
     repair is the rule's own formula."""
     if envelope.get("disposition") not in (None, "change"):
         return
-    trees = [tree for _where, tree in _trees_of(envelope)]
-    if not trees:
-        return
+    tf = _chart_tf(chart)
     for hit in trader_terms.found(message):
         t = hit["term"]
         if house_terms.own_number(t, message):
             continue
-        dropped = trader_terms.dropped_numbers(t, trees)
+        trees = _term_trees(envelope, hit, message)
+        dropped = trader_terms.dropped_numbers(t, trees, tf) if trees else []
         if dropped:
             said = ", ".join(named_indicators.number_text(v) for v in dropped)
             raise _Refused(
                 "envelope:house-rule-dropped",
                 f"the member asked for {hit['wrote']!r}, {t['source']['by']}'s published rule, which UCT builds as "
-                f"written: {t['definition']}. Its formula is {dc.formula_for(trader_terms.firm_tree(t))}; this change "
-                f"does not build with {said}. Build that formula (with anything else the member asked for added to it) "
-                "and say in `reply` what was built.")
+                f"written: {t['definition']}. On this chart ({tf}) its formula is "
+                f"{dc.formula_for(trader_terms.published_tree(t, tf))}; this change does not build with {said}. Build "
+                "that formula (with anything else the member asked for added to it) and say in `reply` what was "
+                "built.")
 
 
 def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any) -> None:
@@ -3156,7 +3248,7 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any) 
     check_signal_transitions(envelope, message)
     check_blend_weights(envelope)
     check_stop_resets(envelope, message)
-    check_house_rules(envelope, message)
+    check_house_rules(envelope, message, chart)
     check_rolling_base(envelope)
     check_event_windows(envelope, message)
     check_price_over_company_total(envelope)
@@ -4250,13 +4342,18 @@ def mend_empty_reply(candidate: Any) -> Tuple[Any, bool]:
             return candidate, False
         said: List[str] = []
         changed = 0
+        # (review of 2026-12-02, L3) a style or a marker on an output this change creates is part of that create
+        created = {str(r.get("key")) for o in ops if o.get("op") == "create"
+                   for r in o.get("outputs") or [] if isinstance(r, Mapping) and r.get("key")}
         for o in ops:
             if o.get("op") != "create":
-                changed += 1
+                if str(o.get("output")) not in created:
+                    changed += 1
                 continue
             name = _said_label(o.get("name")) or "the indicator"
             lines = [x for x in (_said_label(r.get("label")) or str(r.get("key") or "")
-                                 for r in o.get("outputs") or [] if isinstance(r, Mapping)) if x]
+                                 for r in o.get("outputs") or [] if isinstance(r, Mapping) and not r.get("hidden"))
+                     if x]
             where = _PLACED.get(str(o.get("placement")), "")
             said.append(f"Built “{name}”{' ' + where if where else ''}"
                         + (f", drawing {', '.join(lines[:-1]) + ' and ' + lines[-1] if len(lines) > 1 else lines[0]}"
@@ -10488,12 +10585,13 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart)   # a daily read on a daily chart is the value
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
         candidate, first_offset = mend_first_after_event(candidate)              # the first X after E, with its offset (T149)
-        candidate, replied = mend_empty_reply(candidate)                         # a change is never shown silent (T237)
         try:
             candidate, mended = mend(candidate, view)
         except _Refused as inlined:                # the inlined form is over its cap: answered by name, nothing built
             logger.warning("[converse] the answer was refused for its inlined size on attempt=%d", attempts)
             return _refusal(SIZE_GATE, inlined.detail, **extra)
+        # AFTER `mend` (review of 2026-12-02, L3): the reply says what the answer as mended builds (T237)
+        candidate, replied = mend_empty_reply(candidate)
         if from_text:
             mended = [MEND_LIST_AS_TEXT] + list(mended)
         if shortened:

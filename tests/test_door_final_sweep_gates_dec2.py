@@ -220,8 +220,8 @@ def test_CONTROL_different_trees_a_hidden_twin_and_a_plain_read_pass():
 
 def test_THE_FINDING_a_reply_asking_whether_to_build_something_else_instead_is_refused():
     built = patch(create([{"key": "vwap1", "label": "AVWAP", "tree": VWAP_FROM_LAST}]),
-                  reply="I can only anchor to the most recent pivot. Would you like just the single anchored VWAP? "
-                        "Say the word and I'll build that one line only.")
+                  reply="I can only anchor to the most recent pivot. Would you like just the single anchored VWAP "
+                        "instead? Say the word and I'll build that one line only.")
     got = refused_by(dc.check_reply_disowns, built)
     assert got is not None and got.gate == "envelope:reply-disowns"
     said = patch(create([{"key": "v", "label": "AVWAP", "tree": VWAP_FROM_LAST}]),
@@ -233,6 +233,11 @@ def test_THE_FINDING_a_reply_asking_whether_to_build_something_else_instead_is_r
     "I built one anchored VWAP from the latest confirmed pivot low; say the word if you'd rather anchor it elsewhere.",
     "Two lines in a pane. Want an alert on the cross too?",
     "It marks every new high; tell me if you'd rather mark only the first.",
+    # (review of 2026-12-02, M2) follow-up offers, word for word as the review probed them
+    "Built a 20-day SMA. Would you like me to also add an arrow only on the first cross?",
+    "Built it. Do you want an alert that fires only on the close?",
+    "I added the line. Would you like it shown only on daily charts?",
+    "Built the RSI pane. Should I shade only the overbought zone too?",
 ])
 def test_CONTROL_an_offer_of_an_addition_or_an_alternative_is_not_a_disowning(reply):
     assert refused_by(dc.check_reply_disowns, patch(create([{"key": "v", "tree": VWAP_FROM_LAST}]), reply=reply)) is None
