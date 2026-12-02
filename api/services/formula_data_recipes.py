@@ -53,6 +53,21 @@ def _nm(k: int) -> str:
     return f'(sym("EV-FNI-{q}", close) / sym("EV-FRV-{q}", close))'
 
 
+#: ⭐ (2026-12-02 final sweep, T165, lane "patterns") the ranges AFTER an earnings report. EV-FRD-D0 is the calendar days
+#: since the latest report, known from the session after its report date; it FALLS on the bar a new report becomes known.
+_FRD = 'sym("EV-FRD-D0", close)'
+_REPORT_KNOWN = f"({_FRD} < {_FRD}[1])"
+#: the sessions from the report-known bar to this one, that bar counted as 1
+_SESSIONS_SINCE = f"(barssince({_REPORT_KNOWN}, 500) + 1)"
+#: ADR % over ONLY those sessions: their sum of (high / low - 1), restarted on the report-known bar, over their count
+_ADR_SINCE_REPORT = (f"(100 * accum(high / low - 1, {_REPORT_KNOWN} ? high / low - 1 : self + high / low - 1, 300) / "
+                     f"{_SESSIONS_SINCE})")
+#: UCT's ADR % (100 * (sma(high / low, 20) - 1)) FROZEN at the report: the 20 sessions that end the session before the
+#: report date (two back from the report-known bar), so no post-report session is in it whether it came before the open
+#: or after the close
+_ADR_AT_REPORT = f"valuewhen({_REPORT_KNOWN}, 100 * (sma(high / low, 20)[2] - 1), 300)"
+
+
 RECIPES: tuple = (
     {"id": "canslim_c", "name": "CANSLIM C (current quarterly earnings)",
      "asked": ("canslim", "can slim", "current quarterly earnings", "quarterly earnings growth", "quarterly eps growth"),
@@ -163,6 +178,23 @@ RECIPES: tuple = (
               "holds the latest dividend, not each payment's date, so a run of equal dividends cannot be counted one by "
               "one: never detect payments by a change in the amount, and say in the reply that this assumes quarterly "
               "payments; blank where no dividend is held"},
+    # ⭐ (2026-12-02 final sweep, T165, lane "patterns") "average daily range in the 10 days after earnings vs normal ADR"
+    # was built as a ROLLING sma(high / low, 10) shown inside the window, so on day 3 it averaged seven PRE-report
+    # sessions, against a rolling ADR 20 that took in the post-report sessions too.
+    {"id": "post_earnings_adr", "name": "ADR after earnings versus the ADR before them",
+     "asked": ("post earnings adr", "post earnings average daily range", "post earnings range expansion",
+               ("adr", "after earnings"), ("average daily range", "after earnings"), ("daily range", "after earnings"),
+               ("adr", "since earnings"), ("average daily range", "since earnings"), ("adr", "after the report"),
+               ("average daily range", "after the report"), ("adr", "post earnings"), ("range", "post earnings")),
+     "formula": f"({_SESSIONS_SINCE} <= 10) ? {_ADR_SINCE_REPORT} / {_ADR_AT_REPORT} : 0 / 0",
+     "means": "the ADR % of ONLY the sessions since the latest earnings report became known (the session after its "
+              "report date: UCT does not hold whether a report came before the open or after the close), the average "
+              "of (high / low - 1) over those sessions and no earlier one, divided by UCT's ADR % (100 times the "
+              "20-session average of high / low minus 1) frozen at the report, the 20 sessions ending the session "
+              "before the report date; shown for the first 10 sessions only, so the value on the 10th is the 10-day "
+              "reading. Its two parts, to draw as lines: the post-report ADR % is "
+              f"{_ADR_SINCE_REPORT}, the ADR % before the report is {_ADR_AT_REPORT}. A rolling 10-bar average is "
+              "NOT it: early in the window it averages pre-report sessions"},
     {"id": "put_call_stock", "name": "the stock's put/call ratio",
      "asked": ("put call ratio", "put/call ratio", "put call", "put/call", "pcr"),
      "formula": 'sym("EV-FOR-D0", close)',
@@ -189,8 +221,9 @@ def _words(text: Any) -> str:
 
 
 def asked(recipe: Mapping[str, Any], message: Any) -> bool:
+    """An ``asked`` entry is one phrase, or a tuple of phrases that must ALL be in the words (in any order)."""
     w = _words(message)
-    return any(_words(p) in w for p in recipe["asked"])
+    return any(all(_words(q) in w for q in ((p,) if isinstance(p, str) else p)) for p in recipe["asked"])
 
 
 def recipes_for(message: Any, reads: Mapping[str, Mapping[str, Any]], chart_code: str,

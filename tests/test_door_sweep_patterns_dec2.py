@@ -274,3 +274,110 @@ def test_the_recipe_never_tests_a_gap_on_the_bar_that_made_it():
     assert src.index("for i = array.size(bulls) - 1 to 0") < src.index("array.push(bulls, box.new(")
     assert "low <= box.get_bottom(b)" in src                         # the full fill: a later low reaches high[2]
     assert "NEVER ITS OWN FILL" in r["shows"]
+
+
+# ── T165: the ADR after earnings is averaged over ONLY the sessions since the report ───────────────────────────────────
+# (`api/services/formula_data_recipes.py::post_earnings_adr`, handed to the turn as `uct_language_notes.data_recipes`)
+
+import json as _json  # noqa: E402
+import math as _math  # noqa: E402
+import pathlib as _pathlib  # noqa: E402
+import random as _random  # noqa: E402
+
+from api.services import formula_data_recipes as fdr  # noqa: E402
+
+PEA = "ADR after earnings versus the ADR before them"
+PEA_FIXTURE = _json.loads((_pathlib.Path(__file__).parent / "fixtures" / "authoring" / "post_earnings_adr_recipe.json")
+                          .read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("words", [
+    "average daily range in the 10 days after earnings vs normal ADR",                         # T165, as asked
+    # CONTROLS: other phrasings of the same ask
+    "adr after earnings",
+    "how does ADR change post-earnings",
+    "daily range expansion after earnings compared with usual",
+    "average daily range since earnings for 10 sessions",
+])
+def test_the_post_earnings_adr_ask_is_handed_its_recipe(words):
+    from api.services import definition_conversation as dc
+    got = dc._served_data_turn_notes({"tf": "D"}, words).get("data_recipes") or []
+    assert PEA in {r["name"] for r in got}
+
+
+@pytest.mark.parametrize("words", [
+    "adr 20", "average daily range", "volume in the days after earnings", "days since earnings", "range expansion",
+    "earnings date", "plot ROE",
+])
+def test_CONTROL_other_asks_are_not_handed_it(words):
+    from api.services import definition_conversation as dc
+    got = dc._served_data_turn_notes({"tf": "D"}, words).get("data_recipes") or []
+    assert PEA not in {r["name"] for r in got}
+
+
+def test_a_single_phrase_asked_entry_still_matches_as_before():
+    """`asked` took tuples (every phrase present); a plain phrase is unchanged."""
+    reads = {t: {"charts": ["D"]} for r in fdr.RECIPES for t in fdr.tickers_of(r)}
+    assert [r["name"] for r in fdr.recipes_for("plot ROE", reads, "D")] == ["return on equity"]
+    assert fdr.recipes_for("adr", reads, "D") == [] and fdr.recipes_for("after earnings", reads, "D") == []
+
+
+def test_the_fixture_is_the_recipe_with_its_read_stood_in():
+    r = next(x for x in fdr.RECIPES if x["id"] == "post_earnings_adr")
+    assert fdr.tickers_of(r) == ["EV-FRD-D0"]
+    assert PEA_FIXTURE["standin_formula"] == r["formula"].replace(PEA_FIXTURE["read"], PEA_FIXTURE["standin"])
+    assert "sma(high / low, 10)" not in r["formula"] and "accum(" in r["formula"] and "valuewhen(" in r["formula"]
+
+
+def _pea_bars(seed=5, n=400):
+    """Daily bars whose `v` is a days-since-report series: a report every 63 sessions, known on the session after it."""
+    rnd, bars, c, frd = _random.Random(seed), [], 100.0, 40.0
+    for i in range(n):
+        o = c * (1 + rnd.uniform(-.01, .01))
+        c = o * (1 + rnd.uniform(-.03, .03))
+        h, l = max(o, c) * (1 + rnd.uniform(0, .02)), min(o, c) * (1 - rnd.uniform(0, .02))
+        frd = 1.0 if i % 63 == 10 else frd + (1 if i % 5 else 3)
+        bars.append({"t": f"d{i}", "o": o, "h": h, "l": l, "c": c, "v": frd})
+    return bars
+
+
+def _pea_reference(bars):
+    """mean(high / low - 1) over the sessions from the report-known bar through this one (at most 10), over the classic
+    ADR % 20 of the 20 sessions ending two before the report-known bar; blank elsewhere."""
+    r = [b["h"] / b["l"] - 1 for b in bars]
+    out, known = [], None
+    for i, b in enumerate(bars):
+        if i > 0 and b["v"] < bars[i - 1]["v"]:
+            known = i
+        if known is None or i - known + 1 > 10 or known < 21:
+            out.append(float("nan"))
+            continue
+        post = 100 * sum(r[known:i + 1]) / (i - known + 1)
+        normal = 100 * (sum(bars[k]["h"] / bars[k]["l"] for k in range(known - 21, known - 1)) / 20 - 1)
+        out.append(post / normal)
+    return out
+
+
+def _blank(v):
+    return v is None or (isinstance(v, float) and _math.isnan(v))
+
+
+def test_the_post_earnings_adr_equals_its_independent_calculation():
+    from api.services import ast_interpret, call_expansions
+    bars = _pea_bars()
+    got = ast_interpret.interpret(call_expansions.expand_calls(PEA_FIXTURE["tree"]), bars)
+    want = _pea_reference(bars)
+    valued = 0
+    for i in range(300, len(bars)):
+        assert _blank(got[i]) == _blank(want[i]), (i, got[i], want[i])
+        if not _blank(want[i]):
+            valued += 1
+            assert _math.isclose(got[i], want[i], rel_tol=1e-9), (i, got[i], want[i])
+    assert valued == 20                                     # two reports in the compared bars, ten sessions each
+    # CONTROL: the sweep's rolling 10-bar ADR is NOT this on the 3rd session (it averages seven pre-report sessions)
+    known = next(i for i in range(300, len(bars)) if bars[i]["v"] < bars[i - 1]["v"])
+    rolling = 100 * (sum(b["h"] / b["l"] for b in bars[known - 7:known + 3]) / 10 - 1)
+    since = 100 * sum(b["h"] / b["l"] - 1 for b in bars[known:known + 3]) / 3
+    normal = 100 * (sum(b["h"] / b["l"] for b in bars[known - 21:known - 1]) / 20 - 1)
+    assert _math.isclose(got[known + 2], since / normal, rel_tol=1e-9)
+    assert not _math.isclose(got[known + 2], rolling / normal, rel_tol=1e-3)
