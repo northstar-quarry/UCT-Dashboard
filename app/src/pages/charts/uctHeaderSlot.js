@@ -36,3 +36,35 @@ export const UCT_ONE_ROW_MIN_W = 240
 // Theme Tracker too (owner 11-13: its periods take the title row).
 // Notebook too (owner 11-14: its title row says "Notebook", or the open note's path).
 export const UCT_ICON_ONLY_TITLE = Object.freeze(['watchlist', 'scanner', 'themes', 'tradeExchangeNews', 'notebook', 'calendar'])
+
+// ── Header size (owner 12-01) ────────────────────────────────────────────────────────────
+// The frame's header row (height, title, tabs, icons, window buttons and whatever a widget
+// portals into it) follows the widget's own Text size setting. A widget reports its text
+// size as a SCALE against its default (1 = default) — WidgetHost turns that into the frame's
+// --uhd-s, which ChartsWorkspace.module.css turns into the header's size. A widget with no
+// text size setting reports nothing and keeps the default (compact) header.
+export const UCT_HEADER_SCALE_MIN = 0.8
+export const UCT_HEADER_SCALE_MAX = 1.45
+export function clampHeaderScale(scale) {
+  const n = Number(scale)
+  if (!Number.isFinite(n) || n <= 0) return 1
+  return Math.min(UCT_HEADER_SCALE_MAX, Math.max(UCT_HEADER_SCALE_MIN, n))
+}
+/** A widget's text size → its header scale. `px` = the chosen size, `basePx` = its default. */
+export function headerScaleFor(px, basePx) {
+  const n = Number(px)
+  const b = Number(basePx)
+  if (!Number.isFinite(n) || n <= 0 || !Number.isFinite(b) || b <= 0) return 1
+  return clampHeaderScale(n / b)
+}
+/** Report this widget's header scale to its frame (no-op outside a frame). */
+export function useUctHeaderScale(scale) {
+  const set = useContext(UctHeaderSlotContext).setScale
+  const s = clampHeaderScale(scale)
+  useLayoutEffect(() => { set?.(s) }, [set, s])
+  useLayoutEffect(() => () => { set?.(1) }, [set])
+}
+// The header's drawn size at the DEFAULT text size: ChartsWorkspace.module.css `--uhd-z` (0.88 × --uhd-s). Code that
+// caches a header fit by width (the chart's row ladder) keys it on width ÷ this zoom: the width in header units.
+export const UCT_HEADER_BASE_ZOOM = 0.88
+export const uctHeaderZoom = (scale) => UCT_HEADER_BASE_ZOOM * clampHeaderScale(scale)
