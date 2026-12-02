@@ -449,19 +449,22 @@ describe('layout 2 -> 3, a few chunks a call', () => {
     // `idbDelete`: its count starts at 1 again
     const b = days('2015-01-02', 2600, 300)
     let did = false
+    let bSeq = null
     fake._onPut((key) => {
       if (!did && String(key).includes('#')) {
         did = true
         for (const k of chunkKeysOf('AAA_D')) rows().delete(k)
         rows().delete('AAA_D')
         seed2('AAA_D', 'D', b, { savedAt: nowMs + 5 }, 'bbb')
+        bSeq = rows().get('AAA_D').wseq
       }
     })
     const res = await MIG.idbMigrateKey('AAA_D')
     fake._onPut(null)
     expect(did, 'the ABA happened while the migration staged').toBe(true)
-    expect(rows().get('AAA_D').wseq, 'B carries the count the migration read').toBe(1)
-    expect(res).toBe('conflict')
+    expect(bSeq, 'B carries the count the migration read (the ABA)').toBe(1)
+    expect(res, 'the migration commits nothing over B').toBe('conflict')
+    expect(rows().get('AAA_D').wseq, 'B is untouched').toBe(1)
     expect(rows().get('AAA_D').chunks.every((c) => c.g === 'bbb'), "B's manifest stands as written").toBe(true)
     expect(chunkKeysOf('AAA_D'), 'nothing of the attempt is left').toEqual(listedKeys('AAA_D'))
     expect((await IDB.idbGet('AAA', 'D'))?.bars, 'B is served').toEqual(b)
