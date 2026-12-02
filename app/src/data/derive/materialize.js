@@ -57,11 +57,12 @@ export function materializeClose(frame, a = 0, b = frame.n) {
   return out
 }
 
-export function materializeVol(frame, a = 0, b = frame.n) {
+/** `volLive`: the live day volume on the last row (null: none); the frame's own by default. */
+export function materializeVol(frame, a = 0, b = frame.n, volLive = frame.volLive) {
   const r = frame.recipe.vol
   if (!r?.on) return null
   const [lo, hi] = _clamp(frame, a, b)
-  const { time, volCode, volLive } = frame
+  const { time, volCode } = frame
   const out = new Array(Math.max(0, hi - lo))
   if (!volCode) {   // blank volume: whitespace points
     for (let i = lo; i < hi; i++) out[i - lo] = _fz({ time: time[i] })
@@ -94,6 +95,22 @@ export function materializeVolMa(frame, a = 0, b = frame.n) {
     const i = m.idx[k]
     if (i >= lo && i < hi) out.push(_fz({ time: time[i], value: m.vals[k] }))
   }
+  return out
+}
+
+/** How many volume-average points the frame holds. */
+export function volMaCount(frame) {
+  const m = frame.volMa
+  return m ? m.vals.length : 0
+}
+/** The volume average's points k in [a, b) (point indices, not rows). */
+export function materializeVolMaPoints(frame, a = 0, b = volMaCount(frame)) {
+  const m = frame.volMa
+  if (!m) return null
+  const lo = Math.max(0, a | 0), hi = Math.min(m.vals.length, b)
+  const out = new Array(Math.max(0, hi - lo))
+  const { time } = frame
+  for (let k = lo; k < hi; k++) out[k - lo] = _fz({ time: time[m.idx ? m.idx[k] : k + m.first], value: m.vals[k] })
   return out
 }
 

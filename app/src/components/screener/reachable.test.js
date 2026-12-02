@@ -846,23 +846,8 @@ const AWAITING_A_DECISION = {
     'BarStore P2 — wired in P3 (ARCH-PLAN): the only future setData/update site.',
   'app/src/data/barStore/framing.js':
     'BarStore P2 — wired in P3 (ARCH-PLAN): framing contract.',
-  // ── DERIVE WORKER CORE — BUILT OFF TO THE SIDE, WIRED IN PR-3 (2026-12-01) ──
-  // Infra step change A1a (zero-network program): the chart's per-bar derivations as typed frames in a
-  // worker. PR-1 is NEW FILES ONLY, behind `uct.deriveWorker` (off), with no caller; PR-3 (A1b) wires
-  // StockChart's memos (peekFrame), useNeighborFrames (requestFrame) and windowedChart (materialize).
-  // Read today only by their own rails (data/derive/*.test.js, lib/workerLane.test.js).
-  'app/src/lib/workerLane.js':
-    'Derive worker A1a — the one worker lane (dead-for-page, deadline, supersede); wired in PR-3.',
-  'app/src/data/derive/columns.js':
-    'Derive worker A1a — bars as typed columns; wired in PR-3.',
-  'app/src/data/derive/deriveCore.js':
-    'Derive worker A1a — chartDerived as a typed frame; wired in PR-3.',
-  'app/src/data/derive/materialize.js':
-    'Derive worker A1a — window points from a frame; wired in PR-3 (windowedChart RowSource).',
-  'app/src/data/derive/deriveClient.js':
-    'Derive worker A1a — the page side (requestFrame / peekFrame), flag off; wired in PR-3.',
-  'app/src/data/derive/derive.worker.js':
-    'Derive worker A1a — the worker itself (reached through deriveClient once that is wired); PR-3.',
+  // (DERIVE WORKER CORE, parked 2026-12-01 by PR-1: wired by PR-3 (A1b) through useNeighborFrames -> deriveFrames ->
+  // derive/deriveClient -> the worker, so its block left this register in the change that reached it.)
   // ── SEVERED BY A UI REMOVAL, FILE AND TESTS LEFT BEHIND (2026-11-17) ──────
   // Found when master was red with these on 2026-11-17 (012f5adf1d). Each lost its LAST product
   // importer in a change that removed the surface on purpose and left the module and its tests in
@@ -991,7 +976,6 @@ const PARKING_EXPIRES = {
   // W9-T13b mounted brokerReport.js, dark, behind the broker gate.)
   'S4 CP1 DIVERGENCE DETECTOR — RECORDED, NOT MOUNTED (2026-09-25, R-29)': '2026-12-31',   // landed on master 2026-09-24/25; expiry added when this line took master (renew or resolve, never lapse)
   'BARSTORE P2 — BUILT OFF TO THE SIDE, WIRED IN P3 (2026-11-11)': '2026-12-31',
-  'DERIVE WORKER CORE — BUILT OFF TO THE SIDE, WIRED IN PR-3 (2026-12-01)': '2026-12-31',
   // Short on purpose: three of the four were removed by the owner, so the decision is one line each.
   'SEVERED BY A UI REMOVAL, FILE AND TESTS LEFT BEHIND (2026-11-17)': '2026-12-31',
   'TEST HELPERS OUTSIDE A TEST-INFRA PATH (2026-11-17)': '2026-12-31',

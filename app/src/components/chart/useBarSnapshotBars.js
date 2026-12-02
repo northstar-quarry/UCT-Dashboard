@@ -39,6 +39,7 @@ import { isNativeTf, fetchTf, resampleSpec } from './timeframes'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
+import { nfLogSlow } from './neighborFrames'
 import { dailyCachePaintVerdict, isDailyTodayBarStaleForPaint, expectedFormingBar, expectedLatestCompletedBar, classifyIntradayTail } from '../../utils/marketSession'
 import { isRthBar } from './barTime'
 import { createTailPollState, TAIL_CATCHUP_MAX_TRIES } from '../../utils/intradayTailPoll'
@@ -650,8 +651,15 @@ export function useBarSnapshotBars({
     if (!_emptyHold) return undefined
     const sw = _emptySwitchRef.current
     const left = Math.max(0, TF_SWITCH_EMPTY_HOLD_MS - (Date.now() - sw.t0))
-    const id = setTimeout(() => { sw.done = true; _setLakeTick((n) => n + 1) }, left + 1)
+    const why = [Array.isArray(chosen) && chosen.length ? `rows${chosen.length}` : 'empty', _behindForming ? 'behind' : '', _viewShort ? 'short' : '', _answered ? 'answered' : 'unanswered']
+    const id = setTimeout(() => {
+      sw.done = true
+      // (the slow-switch log, neighborFrames.nfLogSlow: a press that held to its bound, and what it held for)
+      try { nfLogSlow(['T', key, why.filter(Boolean).join('+'), Date.now() - sw.t0].join(':')) } catch { /* a log */ }
+      _setLakeTick((n) => n + 1)
+    }, left + 1)
     return () => clearTimeout(id)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per hold (`why` is what held it at its start)
   }, [_emptyHold, key])
   // ⭐⭐ (2026-11-28, the cloud A/B's ACGLN M -> 1m: 125-252 ms per press, every one of them the hold below waiting on a
   // one-row `since=` delta, on a Saturday) A RIGHT EDGE SETTLED BY PROOF NEEDS NO ANSWER: the closed session's own server

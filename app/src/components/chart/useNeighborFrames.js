@@ -40,6 +40,7 @@ import {
 import { habitualTfs } from './tfHabit'
 import { TF_ORDER } from './keyboardShortcuts'
 import { lwcSafeData } from './renderPlan'
+import { deriveFramesOn, ohlcFromFrame, closeFromFrame, volFromFrame, volMaFromFrame, prepareFrames } from './deriveFrames'
 
 /** The statuses a chart paints its snapshot as it stands (useBarSnapshotBars `PAINTS`). */
 const PAINTS = new Set([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UPDATING])
@@ -80,13 +81,20 @@ export function deriveDisplay(sessionApplied, r) {
 export function deriveHvc(filtered, r) {
   return r.hvcOn && filtered?.length > 20 ? deriveFrom(filtered, 'hvc', '', () => computeHVC(filtered)) : EMPTY_HVC
 }
+// (A1b, `uct.deriveWorker`) with the derive worker on, each of the four per-bar arrays is a ROW SOURCE over a typed frame
+// (deriveFrames.js: the same points, built when read); null there (a recipe it does not derive) keeps the path below
 export function deriveOhlcBase(display, r) {
+  if (deriveFramesOn()) { const x = ohlcFromFrame(display, r); if (x) return x }
   return deriveRows(display, 'ohlcBase', r.ohlc.sig, r.ohlc.sig, (priors) => ohlcBaseOf(display, r.ohlc.sunrise, r.adjustTime, chartTimesFor(display, r.adjustTime), priors))
 }
 export function deriveClose(display, r) {
+  if (deriveFramesOn()) { const x = closeFromFrame(display, r); if (x) return x }
   return deriveRows(display, 'close', r.close.sig, r.close.sig, (priors) => closeDataOf(display, r.close.p, r.adjustTime, chartTimesFor(display, r.adjustTime), priors))
 }
 export function deriveVol(sessionApplied, hvcSet, volExtremes, r) {
+  // (the frame derives the HVC set and the highest bar from these same rows, by the same rules: the sets passed here
+  // are what it computes)
+  if (deriveFramesOn()) { const x = volFromFrame(sessionApplied, r); if (x) return x }
   const sig = `${r.vol.sig}|hvc${identitySig(hvcSet)}|vx${identitySig(volExtremes)}`
   // (lineage: the recipe without the HVC set's and the extremes' identity, a new object per array; each point's colour is
   // compared with the one THESE sets give it, chartDerived.volDataOf)
@@ -117,6 +125,7 @@ export function deriveVolExtremes(filtered, r) {
   return deriveFrom(filtered, 'volExtremes', r.vx.sig, () => volExtremesOf(filtered, r.vx.entryDate, r.vx.exitDate))
 }
 export function deriveVolMa(sessionApplied, r) {
+  if (deriveFramesOn()) { const x = volMaFromFrame(sessionApplied, r); if (x) return x }
   return deriveRows(sessionApplied, 'volMa', r.volMa.sig, r.volMa.sig, (priors) => volMaDataOf(sessionApplied, r.volMa.period, r.adjustTime, chartTimesFor(sessionApplied, r.adjustTime), priors))
 }
 
@@ -181,6 +190,23 @@ export function* prepareRow(sym, rank, c, tfAt = null) {
   // one chart time per bar first (its own piece), then each array over it
   chartTimesFor(display, r.adjustTime)
   yield
+  // (A1b) with the derive worker on, the four per-bar arrays are the worker's: posted (never waited on here), the row
+  // the next press lands on first; the HVC set and the highest bar stay prepared here (the chart's memos read them)
+  if (deriveFramesOn()) {
+    prepareFrames({
+      sym, tf, display, filtered, r, urgent: rank === 0 && !tfAt,
+      current: () => { const s = store.getBaseSnapshot(key); return !!s && legacyBars(s) === all },
+    })
+    deriveHvc(filtered, r)
+    yield
+    if (r.vol.on) deriveVolExtremes(filtered, r)
+    nfCount('barsPrepared')
+    const binder0 = c.engineRef.current ? c.engineRef.current.binder : null
+    if (binder0 && typeof binder0.prepare === 'function') {
+      yield* binder0.prepare({ bars: filtered, sym, newestBarIsForming: newestBarIsFormingOf(snap), points: rank < POINTS_RANKS })
+    }
+    return
+  }
   // (renderPlan.lwcSafeData) each array is also checked drawable here, so the switch's setData does not scan it again
   if (!hasDerived(display, 'ohlcBase', r.ohlc.sig)) { lwcSafeData(deriveOhlcBase(display, r)); yield }
   if (!hasDerived(display, 'close', r.close.sig)) { lwcSafeData(deriveClose(display, r)); yield }

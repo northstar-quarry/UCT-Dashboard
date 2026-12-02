@@ -208,6 +208,9 @@ const _safeArrays = new WeakSet()
 const _safeStats = { scanned: 0, cached: 0 }
 /** Rows scanned / arrays answered from the kept result (diagnostics, tests). A live object: read it, never write it. */
 export function lwcSafeStats() { return _safeStats }
+/** An array whose points are known drawable without a scan (a row source checked on its typed columns: derive/rowSource):
+ *  `lwcSafeData` answers it as it is. ⛔ Only for an array that can never change (read-only or frozen). */
+export function markLwcSafe(data) { if (data && typeof data === 'object') _safeArrays.add(data); return data }
 export function lwcSafeData(data) {
   if (!Array.isArray(data)) return data
   if (_safeArrays.has(data)) { _safeStats.cached += 1; return data }
