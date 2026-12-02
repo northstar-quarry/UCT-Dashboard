@@ -50,12 +50,16 @@ function fmtStrike(s) {
   return Number.isInteger(v) ? String(v) : v.toFixed(2)
 }
 // Display a print time from either an epoch (alerts) or an ET clock string (CSV).
+// ⚡ (2026-12-01, scoreboard 46714318726: this line was ~70 ms of a re-render of the tape) ONE formatter, made once:
+// `toLocaleTimeString` builds an Intl formatter on every call (60 rows a render). Same output (the same locale and options).
+let _timeFmt = null
 function fmtTime(t) {
   if (t == null || t === '') return ''
   if (typeof t === 'number') {
     const d = new Date(t < 1e12 ? t * 1000 : t)
     if (Number.isNaN(d.getTime())) return ''
-    return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    if (!_timeFmt) _timeFmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+    return _timeFmt.format(d)
   }
   const m = String(t).match(/^(\d{1,2}:\d{2})(?::\d{2})?\s*([AaPp][Mm])?/)
   return m ? `${m[1]}${m[2] ? ' ' + m[2].toUpperCase() : ''}` : String(t)
