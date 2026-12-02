@@ -1,13 +1,22 @@
-/* The keep-alive's LAYER primitive (boardLayer.js): a hidden layer is laid out exactly where the shown one is (the
-   positioned parent's padding box, its own padding the parent's), never painted, never hit; its canvases keep their
-   size. One definition for a kept board's slot and a chart slot. */
+/* The keep-alive's LAYER primitive (boardLayer.js), in two classes.
+   `.boardSlotLayer` is what a hidden layer IS: never painted, never hit. It is the only class a double-buffered chart
+   slot's flip toggles, so it holds the two inherited "not shown" properties and NOTHING ELSE (railed:
+   boardLayer.flipOnly.test.jsx). It used to carry the box and `contain: strict` too, so every arrow press turned both
+   chart layers into (and back out of) a containing block, a stacking context and a paint clip in the frame that showed
+   the press (the 4x-throttled invalidation trace, cloud rig run 46749700741). */
 .boardSlotLayer {
+  visibility: hidden;
+  pointer-events: none;
+}
+/* `.boardSlotBox` is where a kept board's hidden slot lies: exactly where the shown one is (the positioned parent's
+   padding box, its own padding the parent's), its canvases keeping their size, nothing inside affecting the layout or
+   paint of anything outside. A chart slot's layers have their box from doubleBuffer.module.css `.layer`, shown or not.
+   ⛔ Never on a SHOWN chart layer: `contain: strict` makes it the containing block of the `position: fixed` tags and
+   menus a chart renders in place (the IPO tag, the drawing text editor and menu, the keyboard help) and clips them. */
+.boardSlotBox {
   position: absolute;
   inset: 0;
   padding: inherit;
   box-sizing: border-box;
-  visibility: hidden;
-  pointer-events: none;
-  /* nothing inside affects the layout or paint of anything outside */
   contain: strict;
 }

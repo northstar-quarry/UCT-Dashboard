@@ -6,14 +6,20 @@ import styles from './boardLayer.module.css'
 /** The wrapper props of a layer: hidden, it is the absolutely positioned, invisible, inert, aria-hidden layer;
  *  shown, it carries `shownClassName` (if any) and nothing else.
  *  `keepLayout` (the double-buffered chart slot, 2026-11-28): the hidden layer KEEPS `shownClassName` too, so a flip
- *  changes only visibility and hit-testing, never the layer's `display`. ⛔ Without it the chart slot's hidden layer
+ *  changes only visibility and hit-testing, never the layer's `display` (nor, since 2026-12-01, its box or containment). ⛔ Without it the chart slot's hidden layer
  *  was `display: block` and the shown one `display: flex`: every flip changed `display` on BOTH layers, and Blink
  *  rebuilds the layout tree of an element whose `display` changes, so each zoomed-out flip relaid out both panes
  *  (~50 ms of style, layout and paint in the frame that showed the press, the cloud rig's profiles of 2026-11-28).
  *  Not for a kept board: its shown slot is `display: contents`, which a hidden layer cannot keep. */
 export function boardLayerProps(hidden, shownClassName, { keepLayout = false } = {}) {
   if (!hidden) return { className: shownClassName, inert: false, 'aria-hidden': undefined }
-  const className = keepLayout && shownClassName ? `${shownClassName} ${styles.boardSlotLayer}` : styles.boardSlotLayer
+  // ⚡ (2026-12-01) THE CHART SLOT'S FLIP TOGGLES ONE CLASS OF TWO INHERITED PROPERTIES (`visibility`, `pointer-events`).
+  // The layer's box is `shownClassName`'s (doubleBuffer.module.css `.layer`: absolute, inset 0), the same shown or
+  // hidden. A kept board's hidden slot also takes `.boardSlotBox` (the box and `contain: strict`): its shown slot is
+  // `display: contents` and has no box to share. Railed: boardLayer.flipOnly.test.jsx.
+  const className = keepLayout && shownClassName
+    ? `${shownClassName} ${styles.boardSlotLayer}`
+    : `${styles.boardSlotLayer} ${styles.boardSlotBox}`
   // ⛔ (2026-11-29, the cloud rig's invalidation trace) NO `inert` ON THE DOUBLE-BUFFERED CHART SLOT. Blink restyles the
   // WHOLE SUBTREE of an element whose `inert` changes ("Attribute inert"), and a flip toggles it on both layers: 1,428
   // elements, ~10 ms of style in the frame that shows every arrow press. `visibility: hidden` (.boardSlotLayer, a cheap

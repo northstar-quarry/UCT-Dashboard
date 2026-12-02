@@ -17,4 +17,6 @@
   min-height: 0;
 }
 
-/* the hidden layer is the keep-alive's one primitive (boardLayer.js boardLayerProps: absolute, invisible, inert) */
+/* The hidden layer is this same `.layer` box plus the keep-alive's `.boardSlotLayer` (boardLayer.module.css: visibility
+   and pointer-events, nothing else): a flip changes no box, no position and no containment on either layer.
+   ⛔ No `contain` (layout, paint, strict) here: see `.boardSlotBox`. Railed: boardLayer.flipOnly.test.jsx. */
