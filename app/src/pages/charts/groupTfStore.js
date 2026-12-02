@@ -14,6 +14,7 @@
 // ⛔ READERS ARE TOLD AFTER THE PAINT. The mirror exists so lists warm the bars key the chart will read; none of that
 // draws the pressed chart, so `get()` answers the new value at once and the subscribers hear of it in the first slot
 // after the frame that shows the chart's new timeframe (utils/afterPaint: at once on a hidden page).
+import { useRef, useSyncExternalStore } from 'react'
 import { afterPaint } from '../../utils/afterPaint'
 
 const START_TFS = Object.freeze({ A: 'D', B: 'D', C: 'D', D: 'D' })
@@ -35,4 +36,27 @@ export function createGroupTfStore({ defer = afterPaint } = {}) {
     /** Every chart's timeframe per colour (groupTfRegistry's onChange: called only when it changed). */
     setSets: (sets) => { if (sets !== snap.sets) changed({ ...snap, sets }) },
   }
+}
+
+const NO_SUBSCRIPTION = () => () => {}
+
+/**
+ * ⭐ (review of #3669, F6) ONE colour's timeframe set, for a component that must not re-render for another colour's. The
+ * registry republishes every colour's array on any change, so the answer is held by CONTENT: the same timeframes are the
+ * same array, and a chart re-renders only when its own group's set changed. `ws`: the workspace value (useWorkspace()).
+ * On a host with no store the plain `groupTfSets` is read as it is. ⛔ Never destructure `groupTfSets` off the board's
+ * workspace value in a render: that subscribes the component to EVERY timeframe change (WorkspaceContext's reader).
+ */
+export function useGroupTfSet(ws, color) {
+  const store = ws?.groupTfStore || null
+  const held = useRef(null)
+  const snap = () => {
+    const next = (store && color && store.get().sets?.[color]) || null
+    const prev = held.current
+    if (prev && next && prev.length === next.length && prev.every((t, i) => t === next[i])) return prev
+    held.current = next
+    return next
+  }
+  const mine = useSyncExternalStore(store ? store.subscribe : NO_SUBSCRIPTION, snap)
+  return store ? mine : ((color && ws?.groupTfSets?.[color]) || null)
 }

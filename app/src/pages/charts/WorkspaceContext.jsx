@@ -8,6 +8,9 @@ const FALLBACK = {
   // The /charts board's store of `groupSyms` (groupSymsStore.js), which useWorkspace() subscribes a reader
   // to; null here and on every host that supplies a plain `groupSyms`.
   groupSymsStore: null,
+  // The /charts board's queue of timeframe presses (tfPressQueue.js): `(chartId, key, base, tf) => boolean`. null on a
+  // host that has none: a press there writes its options at once (widgets/usePressedTf.js).
+  pressChartTf: null,
   setGroupSym: () => {},
   // The timeframe each color group's chart is CURRENTLY showing, broadcast by
   // ChartWidget so list widgets in the same group warm the cache key the chart
