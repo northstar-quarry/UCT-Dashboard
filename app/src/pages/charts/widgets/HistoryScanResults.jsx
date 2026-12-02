@@ -2,7 +2,9 @@
 // The server rebuilds that day's rows from history (screener/asof_scan.py) as a background job:
 // this view starts it, shows its progress, then lists the stocks in the same watchlist table —
 // every value as of that day's close, plus what happened next (1 week / 1 month / 3 months /
-// 6 months later, and since then). A criterion with no history is never answered with today's
+// 6 months after entry, and since entry). ⛔ The entry is the NEXT session's close, never the
+// screened day's: that day's rows are published the next morning (asof_scan.entry_session), so the
+// banner and footer name both days. A criterion with no history is never answered with today's
 // value: the scan says which one and why.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import Watchlists from '../../Watchlists'
@@ -14,6 +16,12 @@ import { fmtDay } from './scanLibrary'
 import styles from './HistoryScanResults.module.css'
 
 const POLL_MS = 1500
+// ⛔ asof_scan.STATICS_NOTE, word for word: on a past day these columns are TODAY's, and the result says so
+// where the member reads it (the server's receipt carries the same sentence in `notes`).
+const STATICS_NOTE = "Sector, industry, theme, type, exchange, country, IPO date and company name are today's classification, not that day's."
+// ⛔ asof_scan.ENTRY_RULE: a result without it was measured from the screened day's own close (look-ahead, the
+// pre-2026-12-02 server), so it is never shown; the member is asked to run it again instead.
+const ENTRY_RULE = 'next_session_close'
 
 async function post(spec, date) {
   const r = await fetch('/api/screener/asof', {
@@ -67,7 +75,8 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
     [groupSyms, groupTfs, color, setSym],
   )
   const run = useAsOfRun(spec, date)
-  const result = run.state === 'done' ? run.result : null
+  const stale = run.state === 'done' && !run.result?.refused?.length && run.result?.entry_rule !== ENTRY_RULE
+  const result = run.state === 'done' && !stale ? run.result : null
   const rows = useMemo(() => result?.rows || [], [result])
   const symbols = useMemo(() => rows.map((r) => String(r.ticker).toUpperCase()), [rows])
   const crit = useMemo(() => historyCriteriaColumns(spec, metaByKey || {}), [spec, metaByKey])
@@ -81,14 +90,14 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
     banner = (
       <div className={styles.banner} role="status">
         <div className={styles.bannerTop}>
-          <span className={styles.day}>As of {fmtDay(result.session, true)} close</span>
+          <span className={styles.day}>Screened on {fmtDay(result.session, true)}'s data (published the next morning){result.entry ? <>, entered at {fmtDay(result.entry, true)}'s close</> : null}</span>
           {result.market_closed && <span className={styles.note}>· market closed {fmtDay(result.requested)}, showing the trading day before</span>}
           <span className={styles.grow} />
           <button type="button" className={styles.today} onClick={onToday}>Back to today</button>
         </div>
         {!result.refused && (
           <div className={styles.sub}>
-            {result.total.toLocaleString()} of {result.universe.toLocaleString()} stocks matched{result.total > rows.length ? ` (first ${rows.length} shown)` : ''}. {result.source === 'backfill' ? 'Fundamentals as SEC filings had made them public by that close. ' : ''}Sector, industry and type are today's. Only stocks still listed today are included.
+            {result.total.toLocaleString()} of {result.universe.toLocaleString()} stocks matched{result.total > rows.length ? ` (first ${rows.length} shown)` : ''}. {result.source === 'backfill' ? 'Fundamentals as SEC filings had made them public by that close. ' : ''}{STATICS_NOTE} Only stocks still listed today are included.
           </div>
         )}
       </div>
@@ -96,11 +105,11 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
   }
 
   let body = null
-  if (run.state === 'error') {
+  if (run.state === 'error' || stale) {
     body = (
       <div className={styles.center}>
         <div className={styles.centerTitle}>This date isn't available</div>
-        <div className={styles.centerHint}>{run.error || 'Try again.'}</div>
+        <div className={styles.centerHint}>{stale ? 'This result was measured the old way. Reload the page to run it again.' : (run.error || 'Try again.')}</div>
         <button type="button" className={styles.today} onClick={onToday}>Back to today</button>
       </div>
     )
@@ -126,7 +135,7 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
   const scanFooter = result && !result.refused ? (
     <div className={styles.footer}>
       <span>{symbols.length} {symbols.length === 1 ? 'stock' : 'stocks'} on {fmtDay(result.session)}</span>
-      <span className={styles.footFaint}>· values at that day's close · “later” columns measured from that close</span>
+      <span className={styles.footFaint}>· values at that day's close · “after entry” columns measured from the entry at {result.entry ? fmtDay(result.entry) : 'the next session'}'s close</span>
     </div>
   ) : null
 

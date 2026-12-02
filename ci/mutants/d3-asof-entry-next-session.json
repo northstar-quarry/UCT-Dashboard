@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "D3 (2026-12-02): a past-day scan (api/services/screener/asof_scan.py) filters on session T's archived screener rows, which the nightly build publishes ~03:00 on T+1. A signal from them ENTERS AT T+1's CLOSE (the exchange calendar's next session, screener_series.next_session) and every forward return is measured from that entry, never from T's close (look-ahead). The receipt and the widget name the screened day, that it was published the next morning, and the entry day; today's classification stays disclosed; a result measured the old way is never shown.",
+ "mutants": [
+  {
+   "id": "E1",
+   "mutant": "the entry returns to the screened session T (the look-ahead)",
+   "file": "api/services/screener/asof_scan.py",
+   "from": "    entry = entry_session(session)",
+   "to": "    entry = session",
+   "rail": "python -m pytest -q -x -p no:warnings tests/test_screener_asof_scan.py",
+   "expectRed": "test_a7"
+  },
+  {
+   "id": "E2",
+   "mutant": "the horizons are counted from T while the base is the entry close",
+   "file": "api/services/screener/asof_scan.py",
+   "from": "    cal = _calendar_after(entry, max(n for _, n in FORWARD))",
+   "to": "    cal = _calendar_after(session, max(n for _, n in FORWARD))",
+   "rail": "python -m pytest -q -x -p no:warnings tests/test_screener_asof_scan.py",
+   "expectRed": "test_a7"
+  },
+  {
+   "id": "E3",
+   "mutant": "the returns divide by T's close while the horizons follow the entry",
+   "file": "api/services/screener/asof_scan.py",
+   "from": "        base = closes.get((t, entry))                                  # the entry: T+1's close",
+   "to": "        base = closes.get((t, session))                                  # the entry: T+1's close",
+   "rail": "python -m pytest -q -x -p no:warnings tests/test_screener_asof_scan.py",
+   "expectRed": "test_a7"
+  },
+  {
+   "id": "E4",
+   "mutant": "the entry day is the screened day itself instead of the calendar's next session",
+   "file": "api/services/screener/asof_scan.py",
+   "from": "    day = screener_series.next_session(int(session))",
+   "to": "    day = ymd_text(session)",
+   "rail": "python -m pytest -q -x -p no:warnings tests/test_screener_asof_scan.py",
+   "expectRed": "test_a7"
+  },
+  {
+   "id": "E5",
+   "mutant": "the receipt stops saying the screened data was published the next morning",
+   "file": "api/services/screener/asof_scan.py",
+   "from": "            f\"Screened on {ymd_text(session)}'s data (published the next morning), entered at {ymd_text(entry)}'s \"",
+   "to": "            f\"Screened on {ymd_text(session)}'s data, entered at {ymd_text(entry)}'s \"",
+   "rail": "python -m pytest -q -x -p no:warnings tests/test_screener_asof_scan.py",
+   "expectRed": "test_a12"
+  },
+  {
+   "id": "E6",
+   "mutant": "the receipt drops the disclosure that sector, industry, theme and company are today's",
+   "file": "api/services/screener/asof_scan.py",
+   "from": "            STATICS_NOTE,",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:warnings tests/test_screener_asof_scan.py",
+   "expectRed": "test_a12"
+  },
+  {
+   "id": "E7",
+   "mutant": "the widget shows a result measured the old way (no entry rule)",
+   "file": "app/src/pages/charts/widgets/HistoryScanResults.jsx",
+   "from": "  const stale = run.state === 'done' && !run.result?.refused?.length && run.result?.entry_rule !== ENTRY_RULE",
+   "to": "  const stale = false",
+   "rail": "cd app && npx vitest run src/pages/charts/widgets/ScannerWidget.board.test.jsx",
+   "expectRed": "B5b"
+  },
+  {
+   "id": "E8",
+   "mutant": "the widget's banner stops naming the entry day",
+   "file": "app/src/pages/charts/widgets/HistoryScanResults.jsx",
+   "from": "{result.entry ? <>, entered at {fmtDay(result.entry, true)}'s close</> : null}",
+   "to": "",
+   "rail": "cd app && npx vitest run src/pages/charts/widgets/ScannerWidget.board.test.jsx",
+   "expectRed": "B5"
+  },
+  {
+   "id": "E9",
+   "mutant": "the widget loses the close-to-entry column",
+   "file": "app/src/pages/charts/widgets/scanColumns.js",
+   "from": "  { key: 'h:entry', column: 'entry_move_pct', scan: { label: 'Screened close to entry (next session close)', short: 'To entry', width: 74, signed: true, fmt: signedPct } },",
+   "to": "",
+   "rail": "cd app && npx vitest run src/pages/charts/widgets/ScannerWidget.board.test.jsx",
+   "expectRed": "B5"
+  }
+ ]
+}
