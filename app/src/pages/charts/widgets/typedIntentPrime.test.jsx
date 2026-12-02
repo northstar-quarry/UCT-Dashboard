@@ -199,7 +199,7 @@ describe('ChartWidget wires it', () => {
     expect(names, 'groupScope is not read from the board store').toContain('groupSymsStore')
   })
 
-  it('(review of #2624 2d) hands ChartPane the linked charts\' timeframes: typedIntentTfs from its own group's set', () => {
+  it('(review of #2624 2d) hands ChartPane the linked charts\' timeframes: typedIntentTfs from its own group\'s set', () => {
     let expr = null
     walk(ast, (n) => {
       if (n.type === 'JSXOpeningElement' && n.name?.name === 'ChartPane') {

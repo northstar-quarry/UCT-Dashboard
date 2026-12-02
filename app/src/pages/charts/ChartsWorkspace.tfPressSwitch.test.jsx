@@ -25,7 +25,7 @@ vi.mock('./WidgetHost', async () => {
   const { useBoardHidden } = await import('../../components/chart/boardVisibility')
   const { useWorkspace } = await import('./WorkspaceContext')
   return {
-    default: ({ widget }) => {
+    default: function StubHost({ widget }) {
       const hidden = useBoardHidden()
       const ws = useWorkspace()
       // (the latest instance of an id: in the layer mode two boards can each mount one)
