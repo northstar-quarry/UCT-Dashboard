@@ -20269,6 +20269,482 @@
     }
    ],
    "family": "average"
+  },
+  {
+   "id": "guppy_multiple_moving_average",
+   "name": "Guppy Multiple Moving Average",
+   "aliases": [
+    "guppy multiple moving average",
+    "guppy multiple moving averages",
+    "gmma",
+    "gmma ribbon",
+    "guppy ribbon",
+    "guppy moving averages",
+    "guppy multiple moving average ribbon"
+   ],
+   "placement": "overlay",
+   "params": [
+    {
+     "key": "short1",
+     "label": "Short-term EMA 1 length",
+     "default": 3,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "short2",
+     "label": "Short-term EMA 2 length",
+     "default": 5,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "short3",
+     "label": "Short-term EMA 3 length",
+     "default": 8,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "short4",
+     "label": "Short-term EMA 4 length",
+     "default": 10,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "short5",
+     "label": "Short-term EMA 5 length",
+     "default": 12,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "short6",
+     "label": "Short-term EMA 6 length",
+     "default": 15,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "long1",
+     "label": "Long-term EMA 1 length",
+     "default": 30,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "long2",
+     "label": "Long-term EMA 2 length",
+     "default": 35,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "long3",
+     "label": "Long-term EMA 3 length",
+     "default": 40,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "long4",
+     "label": "Long-term EMA 4 length",
+     "default": 45,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "long5",
+     "label": "Long-term EMA 5 length",
+     "default": 50,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "long6",
+     "label": "Long-term EMA 6 length",
+     "default": 60,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "short1",
+     "label": "EMA 3",
+     "type": "value",
+     "formula": "ema(close, {short1})",
+     "says": "the first line of the short-term group: an exponential moving average of the close",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 3
+       }
+      ]
+     },
+     "sites": {
+      "short1": [
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "short2",
+     "label": "EMA 5",
+     "type": "value",
+     "formula": "ema(close, {short2})",
+     "says": "the second line of the short-term group: an exponential moving average of the close",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 5
+       }
+      ]
+     },
+     "sites": {
+      "short2": [
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "short3",
+     "label": "EMA 8",
+     "type": "value",
+     "formula": "ema(close, {short3})",
+     "says": "the third line of the short-term group: an exponential moving average of the close",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 8
+       }
+      ]
+     },
+     "sites": {
+      "short3": [
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "short4",
+     "label": "EMA 10",
+     "type": "value",
+     "formula": "ema(close, {short4})",
+     "says": "the fourth line of the short-term group: an exponential moving average of the close",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 10
+       }
+      ]
+     },
+     "sites": {
+      "short4": [
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "short5",
+     "label": "EMA 12",
+     "type": "value",
+     "formula": "ema(close, {short5})",
+     "says": "the fifth line of the short-term group: an exponential moving average of the close",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 12
+       }
+      ]
+     },
+     "sites": {
+      "short5": [
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "short6",
+     "label": "EMA 15",
+     "type": "value",
+     "formula": "ema(close, {short6})",
+     "says": "the sixth line of the short-term group: an exponential moving average of the close",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 15
+       }
+      ]
+     },
+     "sites": {
+      "short6": [
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "long1",
+     "label": "EMA 30",
+     "type": "value",
+     "formula": "ema(close, {long1})",
+     "says": "the first line of the long-term group: an exponential moving average of the close",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 30
+       }
+      ]
+     },
+     "sites": {
+      "long1": [
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "long2",
+     "label": "EMA 35",
+     "type": "value",
+     "formula": "ema(close, {long2})",
+     "says": "the second line of the long-term group: an exponential moving average of the close",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 35
+       }
+      ]
+     },
+     "sites": {
+      "long2": [
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "long3",
+     "label": "EMA 40",
+     "type": "value",
+     "formula": "ema(close, {long3})",
+     "says": "the third line of the long-term group: an exponential moving average of the close",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 40
+       }
+      ]
+     },
+     "sites": {
+      "long3": [
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "long4",
+     "label": "EMA 45",
+     "type": "value",
+     "formula": "ema(close, {long4})",
+     "says": "the fourth line of the long-term group: an exponential moving average of the close",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 45
+       }
+      ]
+     },
+     "sites": {
+      "long4": [
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "long5",
+     "label": "EMA 50",
+     "type": "value",
+     "formula": "ema(close, {long5})",
+     "says": "the fifth line of the long-term group: an exponential moving average of the close",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 50
+       }
+      ]
+     },
+     "sites": {
+      "long5": [
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "long6",
+     "label": "EMA 60",
+     "type": "value",
+     "formula": "ema(close, {long6})",
+     "says": "the sixth line of the long-term group: an exponential moving average of the close",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 60
+       }
+      ]
+     },
+     "sites": {
+      "long6": [
+       [
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::guppy_multiple_moving_average",
+    "published": {
+     "by": "Daryl Guppy",
+     "url": "https://chartschool.stockcharts.com/table-of-contents/trading-strategies-and-models/trading-strategies/moving-average-trading-strategies/guppy-multiple-moving-average-an-ma-ribbon-designed-to-tip-the-markets-hand",
+     "sources": [
+      {
+       "title": "StockCharts ChartSchool: Guppy Multiple Moving Average (GMMA)",
+       "url": "https://chartschool.stockcharts.com/table-of-contents/trading-strategies-and-models/trading-strategies/moving-average-trading-strategies/guppy-multiple-moving-average-an-ma-ribbon-designed-to-tip-the-markets-hand",
+       "kind": "reference"
+      }
+     ],
+     "read": "2026-12-01",
+     "says": "A ribbon of six short-term exponential moving averages and six long-term ones: \"The short-term EMA ribbon includes the 3, 5, 8, 10, 12, and 15-day EMAs\" and \"The long-term EMA ribbon comprises 30, 35, 40, 45, 50, and 60-day EMAs.\"",
+     "note": "Every line is an EMA of the close, so the twelve lines have one shape; the window and the door tell them apart by their lengths (`named_indicators.bind`)."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "since": "2026-12-01",
+     "why": "first entry",
+     "maths": "sha256:a78df6b18acd00dd2a22ec8c79907ed18a63c0521abd8006cb9878d771c212e9"
+    }
+   ]
   }
  ],
  "held": [

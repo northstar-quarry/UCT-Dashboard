@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Lane L1 part 3 (2026-12-01): Guppy's Multiple Moving Average is one checked 12-line entry, and lines of ONE shape (every GMMA line is ema(close, n)) are read as the entry only in the whole ribbon and then bound by their order, in the door (named_indicators.ribbon_whole / bind, definition_conversation._named_outputs / named_notes) and in the window (checkedLibrary.js ribbonContext / partAt). These mutants put back the first-found rule, let one EMA count as the ribbon, split the member's sentence, and move the reference off Guppy's published lengths.",
+ "mutants": [
+  {
+   "id": "GM-1",
+   "mutant": "the window binds every line of one shape to the first output again (the 5, 8, 10 ... lines read as line 1)",
+   "file": "app/src/components/chart/builder/authoring/checkedLibrary.js",
+   "from": "  const got = found.find((f) => !mine.has(f.output.key)) || found[0]",
+   "to": "  const got = found[0]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/checkedLibrary.test.js",
+   "expectRed": "lines of one shape"
+  },
+  {
+   "id": "GM-2",
+   "mutant": "the window reads one EMA of the close as Guppy's indicator (the ribbon need not be whole)",
+   "file": "app/src/components/chart/builder/authoring/checkedLibrary.js",
+   "from": "  const ribbons = new Set([...count].filter(([id, n]) => n >= TWIN_KEYS.get(id).size).map(([id]) => id))",
+   "to": "  const ribbons = new Set([...count].filter(([id, n]) => n >= 1).map(([id]) => id))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/checkedLibrary.test.js",
+   "expectRed": "a lone EMA"
+  },
+  {
+   "id": "GM-3",
+   "mutant": "the door binds every line of one shape to the first output again",
+   "file": "api/services/named_indicators.py",
+   "from": "    got = next((f for f in found if not taken or f[0][\"key\"] not in taken), found[0])",
+   "to": "    got = found[0]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_the_whole_ribbon_is_held_and_each_line_is_bound_by_its_order"
+  },
+  {
+   "id": "GM-4",
+   "mutant": "the door counts one EMA of the close as the whole ribbon",
+   "file": "api/services/named_indicators.py",
+   "from": "    return need == 0 or sum(1 for t in trees if twins_of(t, e, inputs) > 1) >= need",
+   "to": "    return need == 0 or sum(1 for t in trees if twins_of(t, e, inputs) > 1) >= 1",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_a_lone_ema_or_a_few_is_not_guppys_indicator"
+  },
+  {
+   "id": "GM-5",
+   "mutant": "the door's held() keeps a ribbon line outside the whole ribbon (one EMA passes the named gate)",
+   "file": "api/services/named_indicators.py",
+   "from": "            if not whole and o[\"key\"] in lines:",
+   "to": "            if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_a_lone_ema_or_a_few_is_not_guppys_indicator"
+  },
+  {
+   "id": "GM-6",
+   "mutant": "the member is told about the ribbon once per line (twelve sentences)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if named_indicators.twin_keys(e):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_the_door_names_the_entry_and_says_one_sentence_for_the_ribbon"
+  },
+  {
+   "id": "GM-7",
+   "mutant": "the reference's short ribbon ends at 16, not Guppy's 15",
+   "file": "tests/named_indicators_values_l1.py",
+   "from": "GUPPY = tuple([(f\"short{i + 1}\", n) for i, n in enumerate((3, 5, 8, 10, 12, 15))]",
+   "to": "GUPPY = tuple([(f\"short{i + 1}\", n) for i, n in enumerate((3, 5, 8, 10, 12, 16))]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py -k guppy",
+   "expectRed": "guppy_multiple_moving_average"
+  }
+ ]
+}

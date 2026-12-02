@@ -165,7 +165,9 @@ L1_UNGRADED = ("variable_index_dynamic_average", "chande_kroll_stop", "volume_pr
                "linear_regression_r_squared", "floor_pivot_points", "woodie_pivot_points", "camarilla_pivot_points",
                "fibonacci_pivot_points", "demark_pivot_points", "williams_fractals",
                # (lane L1 part 2)
-               "hikkake_pattern", "linear_regression_slope")
+               "hikkake_pattern", "linear_regression_slope",
+               # (lane L1 part 3)
+               "guppy_multiple_moving_average")
 
 
 def test_what_the_library_claims_about_tradingview_is_what_was_graded():
@@ -428,6 +430,8 @@ BUILT_ON = frozenset({("true_range", "vortex_indicator"), ("true_range", "choppi
                       ("awesome_oscillator", "accelerator_oscillator"),
                       # (lane L1 part 2) the slope is the LSMA line minus itself one bar back
                       ("least_squares_moving_average", "linear_regression_slope")})
+# (lane L1 part 3) a line of Guppy's ribbon is an EMA of the close, which Elder Ray, DEMA, TEMA, the PPO and the Schaff
+# Trend Cycle each hold; but one EMA is not the ribbon (`named_indicators.ribbon_whole`), so none of them holds Guppy's.
 
 
 def test_every_entry_holds_itself_and_no_other_entry():

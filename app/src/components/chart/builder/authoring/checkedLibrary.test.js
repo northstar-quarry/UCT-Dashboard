@@ -16,7 +16,7 @@ import { collapseExpansions } from '../../engine/ast/callExpansions'
 import { applyTurn, newAuthoringState } from './index'
 import { settingsOf, settingPatch, settingRefusal } from './derivedSettings'
 import { noLongerChecked } from './readback'
-import { CHECKED_LIBRARY, libraryParts, libraryOutputOf, settingsWords, namedByTitle } from './checkedLibrary'
+import { CHECKED_LIBRARY, libraryParts, libraryOutputOf, libraryOutputsOf, settingsWords, namedByTitle } from './checkedLibrary'
 import { compactView } from './compactView'
 import { parameterSlots } from './slots'
 
@@ -53,6 +53,7 @@ describe('the window recognises a library formula by the door\'s own rule (the s
   it.each(CASES.map((c) => [`${c.entry}.${c.output}: ${c.kind}`, c]))('%s', (_name, c) => {
     const { e, o, tree } = built(c)
     const whole = libraryOutputOf(tree, c.inputs || [])
+    // (`twin`: a line that is several outputs of its entry at once is no library output alone: expect null)
     const mine = whole && whole.entry.id === e.id && whole.output.key === o.key ? whole.values : null
     if (c.expect === null) expect(mine).toBeNull()
     else expect(mine).toEqual(c.expect)
@@ -65,11 +66,45 @@ describe('the window recognises a library formula by the door\'s own rule (the s
 
   it('no output of one indicator is read as an output of another', () => {
     for (const e of CHECKED_LIBRARY) {
+      // (lane L1 part 3: the lines are read together, as the window reads a definition)
+      const parts = libraryOutputsOf(e.outputs.map((o) => o.tree))
+      e.outputs.forEach((o, i) => expect([parts[i].entry.id, parts[i].output.key]).toEqual([e.id, o.key]))
       for (const o of e.outputs) {
         const whole = libraryOutputOf(o.tree)
-        expect([whole.entry.id, whole.output.key]).toEqual([e.id, o.key])
+        if (whole) expect([whole.entry.id, whole.output.key]).toEqual([e.id, o.key])
+        else expect(e.id).toBe('guppy_multiple_moving_average')        // a lone EMA of the close is no library output
       }
     }
+  })
+
+  // ⭐ (lane L1 part 3, 2026-12-01) Guppy's twelve lines are all `ema(close, n)`: the recognizer read the 5, 8, 10 ...
+  // lines all as line 1. In the whole ribbon a line is now bound by its order.
+  describe('lines of one shape (Guppy\'s ribbon) are bound by their order, and only in the whole ribbon', () => {
+    const gmma = () => ENTRY.get('guppy_multiple_moving_average')
+    const ema = (n) => ({ type: 'call', name: 'ema', args: [{ type: 'series', name: 'close' }, { type: 'num', value: n }] })
+
+    it('the twelve at their defaults are the twelve lines, each with its own setting', () => {
+      const e = gmma()
+      const parts = libraryOutputsOf(e.params.map((p) => ema(p.default)))
+      expect(parts.map((p) => p.output.key)).toEqual(e.outputs.map((o) => o.key))
+      expect(parts.map((p) => Object.values(p.values)[0])).toEqual(e.params.map((p) => p.default))
+    })
+
+    it('a line moved keeps its place, even onto another line\'s length', () => {
+      const lengths = gmma().params.map((p) => p.default)
+      lengths[0] = 6
+      lengths[1] = 8                                                  // line 2 onto the third line's length
+      const parts = libraryOutputsOf(lengths.map(ema))
+      expect(parts.map((p) => p.output.key)).toEqual(gmma().outputs.map((o) => o.key))
+      expect([parts[0].values, parts[1].values, parts[2].values]).toEqual([{ short1: 6 }, { short2: 8 }, { short3: 8 }])
+    })
+
+    it('a lone EMA, or a few, is not Guppy\'s indicator', () => {
+      expect(libraryOutputOf(ema(8))).toBeNull()
+      expect(libraryOutputsOf([ema(10), ema(50)])).toEqual([null, null])
+      const made = make([{ op: 'create', name: 'x', outputs: [{ key: 'a', tree: ema(20) }] }])
+      expect(settingsOf(made.state.working).map((s) => [s.value, !!s.library])).toEqual([[20, false]])
+    })
   })
 
   it('the OUTERMOST output is the one recognised: a signal line is not also the line it smooths', () => {

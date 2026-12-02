@@ -71,21 +71,70 @@ const TABLES = CHECKED_LIBRARY.flatMap((entry) => entry.outputs.map((output) => 
   sites: new Map(Object.entries(output.sites || {}).flatMap(([key, paths]) => paths.map((p) => [p.join('.'), key]))),
 })))
 
-/** The library output `node` IS, whole: `{entry, output, values, places}`; null when it is none. */
-function partAt(node, inputs) {
+/** Every output of the FIRST entry whose output `node` is, whole: `[{entry, output, values, places, t}]`. */
+function matchesAt(node, inputs) {
+  const found = []
   for (const t of TABLES) {
+    if (found.length && t.entry !== found[0].entry) break           // only the first entry that holds it competes
     const bound = new Map()
     const places = []
-    if (same(node, t.output.tree, [], t.sites, t.params, inputs, bound, places)) {
-      return {
-        entry: t.entry, output: t.output,
-        // each setting's number as found; null when one of the member's own inputs drives it
-        values: Object.fromEntries([...bound].map(([k, v]) => [k, v[0] === 'num' ? v[1] : null])),
-        places,
-      }
-    }
+    if (!same(node, t.output.tree, [], t.sites, t.params, inputs, bound, places)) continue
+    // each setting's number as found; null when one of the member's own inputs drives it
+    const values = Object.fromEntries([...bound].map(([k, v]) => [k, v[0] === 'num' ? v[1] : null]))
+    found.push({ entry: t.entry, output: t.output, values, places, t })
   }
-  return null
+  return found
+}
+
+/** entry id -> the keys of its outputs that share their WHOLE shape with another of its outputs (Guppy's twelve EMAs
+ *  of the close); no entry is here whose lines differ in shape. The door's `named_indicators.twin_keys`. */
+const TWIN_KEYS = new Map()
+for (const t of TABLES) {
+  if (matchesAt(t.output.tree, new Set()).length > 1) {
+    if (!TWIN_KEYS.has(t.entry.id)) TWIN_KEYS.set(t.entry.id, new Set())
+    TWIN_KEYS.get(t.entry.id).add(t.output.key)
+  }
+}
+
+/**
+ * ⭐ (lane L1 part 3, 2026-12-01) THE CONTEXT ONE FORMULA'S LINES ARE READ IN: `{ribbons, taken}`.
+ * Lines of one shape with others (one EMA of the close) say nothing on their own: an EMA 10 or an EMA 50 is not
+ * Guppy's indicator. They count as the entry only when the formula holds at least as many of them as the entry has
+ * (`ribbons`, entry ids), and they are then bound one by one, in the formula's order (`taken`). The door's
+ * `named_indicators.ribbon_whole` / `bind`. `trees`: the formula's line trees (`collapseExpansions`), in order.
+ */
+export function ribbonContext(trees, inputs = []) {
+  const declared = inputSet(inputs)
+  const count = new Map()
+  for (const tree of Array.isArray(trees) ? trees : []) {
+    if (!isObj(tree)) continue
+    const found = matchesAt(tree, declared)
+    if (found.length > 1) count.set(found[0].entry.id, (count.get(found[0].entry.id) || 0) + 1)
+  }
+  const ribbons = new Set([...count].filter(([id, n]) => n >= TWIN_KEYS.get(id).size).map(([id]) => id))
+  return { ribbons, taken: new Map() }
+}
+
+/** The library output `node` IS, whole: `{entry, output, values, places}`; null when it is none.
+ *  ⭐ (lane L1 part 3, 2026-12-01) A LINE THAT IS SEVERAL OUTPUTS OF ONE ENTRY AT ONCE. Guppy's twelve averages are all
+ *  `ema(close, n)`, and the first-found rule read the 5, 8, 10 ... lines all as line 1. Such a line is that entry
+ *  only inside a formula holding the whole ribbon (`ribbonContext`; without one it is no library output), and is then
+ *  bound BY ITS ORDER: the first line not already bound by an earlier line of the same formula. So a member who moves
+ *  line 1 from 3 to 6, or line 2 from 5 to 8 (the third line's length), still has line 1 and line 2. (Binding by
+ *  length was tried first and is what read that moved line 2 as line 3.) The door's rule: `named_indicators.bind`. */
+function partAt(node, inputs, ctx) {
+  const found = matchesAt(node, inputs)
+  if (!found.length) return null
+  if (found.length === 1) {
+    const [f] = found
+    return { entry: f.entry, output: f.output, values: f.values, places: f.places }
+  }
+  const id = found[0].entry.id
+  if (!ctx || !ctx.ribbons || !ctx.ribbons.has(id)) return null
+  const mine = ctx.taken.get(id) || new Set()
+  const got = found.find((f) => !mine.has(f.output.key)) || found[0]
+  ctx.taken.set(id, mine.add(got.output.key))
+  return { entry: got.entry, output: got.output, values: got.values, places: got.places }
 }
 
 const inputSet = (inputs) => new Set(Array.isArray(inputs) ? inputs.filter((k) => typeof k === 'string') : [])
@@ -93,16 +142,17 @@ const inputSet = (inputs) => new Set(Array.isArray(inputs) ? inputs.filter((k) =
 /**
  * Every library output `tree` holds, OUTERMOST FIRST and never one inside another (a signal line
  * holds the line it smooths: that is the signal line, not also the line).
- * `tree` is the formula in the form its slots are read from (`collapseExpansions`).
+ * `tree` is the formula in the form its slots are read from (`collapseExpansions`). `ctx` (optional,
+ * `ribbonContext` of the formula's lines, shared across them in order) reads lines of one shape (`partAt`).
  * @returns {Array<{entry, output, at: number[], values: object, places: Array<{key, path: number[], offset: boolean}>}>}
  *   `at` is the part's place in the tree; each place's `path` is from the TREE's root.
  */
-export function libraryParts(tree, inputs = []) {
+export function libraryParts(tree, inputs = [], ctx = null) {
   const declared = inputSet(inputs)
   const out = []
   const walk = (node, at) => {
     if (!isObj(node)) return
-    const part = partAt(node, declared)
+    const part = partAt(node, declared, ctx)
     if (part) {
       out.push({ ...part, at, places: part.places.map((p) => ({ ...p, path: [...at, ...p.path] })) })
       return
@@ -113,9 +163,17 @@ export function libraryParts(tree, inputs = []) {
   return out
 }
 
+/** (lane L1 part 3) The library output each WHOLE tree of one formula is (or null), its lines read together in
+ *  order (`ribbonContext`): what a line is can depend on the lines beside it. */
+export function libraryOutputsOf(trees, inputs = []) {
+  const list = Array.isArray(trees) ? trees : []
+  const ctx = ribbonContext(list, inputs)
+  return list.map((tree) => libraryOutputOf(tree, inputs, ctx))
+}
+
 /** The library output the WHOLE `tree` is, or null. */
-export function libraryOutputOf(tree, inputs = []) {
-  const part = isObj(tree) ? partAt(tree, inputSet(inputs)) : null
+export function libraryOutputOf(tree, inputs = [], ctx = null) {
+  const part = isObj(tree) ? partAt(tree, inputSet(inputs), ctx) : null
   return part ? { ...part, at: [] } : null
 }
 

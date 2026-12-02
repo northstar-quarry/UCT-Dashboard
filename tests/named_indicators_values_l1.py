@@ -438,6 +438,18 @@ def linreg_slope(bars, length=14):
     return out
 
 
+#: Guppy's twelve (StockCharts: "3, 5, 8, 10, 12, and 15-day EMAs" and "30, 35, 40, 45, 50, and 60-day EMAs")
+GUPPY = tuple([(f"short{i + 1}", n) for i, n in enumerate((3, 5, 8, 10, 12, 15))]
+              + [(f"long{i + 1}", n) for i, n in enumerate((30, 35, 40, 45, 50, 60))])
+
+
+def _guppy(key, default):
+    """One line of the ribbon: an exponential average of the close at its own length."""
+    def ref(bars, **p):
+        return ema(col(bars, "c"), p.get(key, default))
+    return ref
+
+
 REFERENCES_L1 = {
     "variable_index_dynamic_average": {"vidya": vidya},
     "chande_kroll_stop": {"stop_long": chande_kroll_long, "stop_short": chande_kroll_short},
@@ -461,6 +473,7 @@ REFERENCES_L1 = {
     "williams_fractals": {"up": _fractal(True), "down": _fractal(False)},
     "hikkake_pattern": {"bullish": _hikkake(True), "bearish": _hikkake(False)},
     "linear_regression_slope": {"slope": linreg_slope},
+    "guppy_multiple_moving_average": {k: _guppy(k, n) for k, n in GUPPY},
 }
 
 #: other numbers for each setting, written at the entry's sites by the values file's second rail
@@ -484,4 +497,5 @@ OTHER_L1 = {
     "williams_fractals": {"periods": 3},
     "hikkake_pattern": {},
     "linear_regression_slope": {"length": 20},
+    "guppy_multiple_moving_average": {k: n + 1 for k, n in GUPPY},
 }
