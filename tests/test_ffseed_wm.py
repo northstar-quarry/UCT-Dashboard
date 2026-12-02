@@ -385,7 +385,7 @@ def test_cold_metadata_is_derived_only_when_the_split_list_clears_the_symbol(sto
     assert read(frozenset({"AAA"})) == (False, {"basis-unknown": 1})        # a split in the span, metadata cold
     assert read(None) == (False, {"basis-unknown": 1})                      # the list did not answer: fail closed
     # warm metadata: the overlay's own declared-split check decides, as on the web pod; no list needed
-    bars_sanitize._META_CACHE.set(bars_sanitize._META_KEY.format("AAA"), {"ipo": None, "splits": []}, ttl=60)
+    bars_sanitize._META_CACHE.set(bars_sanitize._META_KEY.format("AAA"), {"ipo": None, "splits": [], "spinoffs": []}, ttl=60)
     try:
         assert read(None) == (True, {}) and read(frozenset({"AAA"})) == (True, {})
     finally:
@@ -431,3 +431,100 @@ def test_the_build_starts_no_listing_proof_CONTROL_a_request_does(store):
     # CONTROL: the request path, on the same store, starts that proof
     bars_fetch._wm_overlay("AAA", "W", bars_sqlite.get_bars("AAA", "W", 600), 600, WED_YMD, daily_current=True, write=False)
     assert [j for j in store if str(j).startswith("wmlisting::")], "the control cannot see a proof: the rail proves nothing"
+
+
+# ── after the second review of #3716 ────────────────────────────────────────────────────────────────────────────
+
+def test_both_split_reads_of_the_build_carry_a_real_timeout(monkeypatch):
+    from api.services import massive_adapter, reference_corp_actions as rca
+    seen = []
+
+    class _R:
+        value = []
+
+    def get_pages(path, **kw):
+        seen.append(kw.get("timeout", "ABSENT"))
+        return _R()
+    monkeypatch.setattr(massive_adapter, "get_pages", get_pages)
+    assert ffseed.SPLIT_READ_TIMEOUT_S == 20.0
+    rca.fetch_confirmed_splits_strict("2026-11-01", "2026-11-02", timeout=ffseed.SPLIT_READ_TIMEOUT_S)
+    # CONTROL: a caller that passes none keeps the adapter's own default (the argument is not sent at all)
+    rca.fetch_confirmed_splits_strict("2026-11-01", "2026-11-02")
+    assert seen == [20.0, "ABSENT"]
+
+
+def test_the_builds_own_readers_pass_that_timeout(monkeypatch):
+    """(No `store` fixture here: it stubs the range reader, and the REAL readers are what is under test.)"""
+    from api.services import reference_corp_actions as rca
+    seen = []
+    monkeypatch.setattr(rca, "fetch_confirmed_splits_strict",
+                        lambda a, b, timeout=None: seen.append((a, b, timeout)) or [])
+    ffseed._massive_split_range("2026-07-11", "2026-11-25")
+    ffseed._massive_split_rows("2026-11-19")
+    assert seen == [("2026-07-11", "2026-11-25", 20.0), ("2026-11-19", "2026-11-19", 20.0)]
+
+
+def test_the_split_list_is_read_once_before_any_pack_and_shared_by_w_and_m(store, monkeypatch):
+    _seed("W")
+    _seed("M")
+    seq = []
+    monkeypatch.setattr(ffseed, "_massive_split_range", lambda a, b: seq.append("list") or [])
+    ffseed.build(tfs=("D", "W", "M"), symbols=["AAA"], asof=WED, comp="raw", min_symbols=0, splits=lambda a, s: None,
+                 on_pack=lambda tf, data, entry: seq.append(tf))
+    assert seq == ["list", "D", "W", "M"]
+
+
+def test_a_split_list_that_times_out_refuses_w_and_m_and_d_is_published(store, monkeypatch):
+    _seed("W")
+    _seed("M")
+    import httpx
+
+    def hang(a, b):
+        raise httpx.ReadTimeout("stalled")
+    monkeypatch.setattr(ffseed, "_massive_split_range", hang)
+    m = ffseed.build(tfs=("D", "W", "M"), symbols=["AAA"], asof=WED, comp="raw", min_symbols=0,
+                     splits=lambda a, s: None)["manifest"]
+    assert set(m["tfs"]) == {"D"}
+    assert set(m["refused_wm"]) == {"W", "M"}
+    assert m["refused_wm"]["W"]["underived_why"] == {"basis-unknown": 1}
+
+
+def test_the_failed_fetch_sentinel_is_cold_CONTROL_a_real_answer_is_warm(store):
+    from api.services import bars_sanitize
+    _seed("W")
+    key = bars_sanitize._META_KEY.format("AAA")
+    read = lambda recent: (lambda why: (ffseed.wm_store_read("AAA", "W", 600, WED_YMD, recent, why)[2], why))({})   # noqa: E731
+    assert ffseed.meta_is_cold(None) and ffseed.meta_is_cold({"ipo": None, "splits": []})
+    assert not ffseed.meta_is_cold({"ipo": None, "splits": [], "spinoffs": []})
+    try:
+        bars_sanitize._META_CACHE.set(key, {"ipo": None, "splits": []}, ttl=60)          # what a FAILED fetch caches
+        assert read(None) == (False, {"basis-unknown": 1})
+        assert read(frozenset({"AAA"})) == (False, {"basis-unknown": 1})
+        bars_sanitize._META_CACHE.set(key, {"ipo": None, "splits": [], "spinoffs": []}, ttl=60)   # a provider's answer
+        assert read(None) == (True, {})
+    finally:
+        bars_sanitize._META_CACHE.invalidate(key)
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_a_cold_symbol_whose_stored_tail_is_older_than_the_span_is_left_out(store, tf, monkeypatch):
+    from api.services import bars_fetch, bars_sanitize
+    _seed(tf)
+    real = bars_fetch.read_newest
+    old = {"W": 20260619, "M": 20260601}[tf]                    # a period starting before 2026-07-11 (asof - 130 d)
+
+    def stale(sym, t, n, *a, **k):
+        rows = real(sym, t, n, *a, **k)
+        return [r for r in rows if int(r[0]) <= old] if t == tf else rows
+    monkeypatch.setattr(bars_fetch, "read_newest", stale)
+    why = {}
+    assert ffseed.wm_store_read("AAA", tf, 600, WED_YMD, NO_SPLITS, why)[2] is False and why == {"stale-tail": 1}
+    # CONTROL: warm metadata, the same stale tail: the overlay's own declared-split check decides
+    key = bars_sanitize._META_KEY.format("AAA")
+    bars_sanitize._META_CACHE.set(key, {"ipo": None, "splits": [], "spinoffs": []}, ttl=60)
+    try:
+        why2 = {}
+        ffseed.wm_store_read("AAA", tf, 600, WED_YMD, NO_SPLITS, why2)
+        assert "stale-tail" not in why2
+    finally:
+        bars_sanitize._META_CACHE.invalidate(key)

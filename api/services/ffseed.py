@@ -284,9 +284,15 @@ def next_session(asof: date) -> date:
 # array there would yield the keys "0", "1", ... and name nobody (fail OPEN). Symbols use the seed's own
 # spelling (BRK-B), the device folds '.' to '-'.
 
+#: Seconds one page of a split-list read may take inside the build. ⛔ The adapter's `timeout=None` DISABLES the HTTP
+#: client's own default: a stalled socket then held the one seed-builder thread for ever (review of #3716), after the
+#: packs were uploaded and before `latest.json` was written. Both of the build's split reads pass this.
+SPLIT_READ_TIMEOUT_S = 20.0
+
+
 def _massive_split_rows(session_iso: str) -> List[dict]:
     from api.services import reference_corp_actions as rca
-    return rca.fetch_confirmed_splits_strict(session_iso, session_iso)
+    return rca.fetch_confirmed_splits_strict(session_iso, session_iso, timeout=SPLIT_READ_TIMEOUT_S)
 
 
 def _fmp_cached_splits(sym: str) -> List[Tuple[str, float]]:
@@ -511,12 +517,21 @@ WM_SPLIT_SPAN_DAYS = 130
 
 def _massive_split_range(from_iso: str, to_iso: str) -> List[dict]:
     from api.services import reference_corp_actions as rca
-    return rca.fetch_confirmed_splits_strict(from_iso, to_iso)
+    return rca.fetch_confirmed_splits_strict(from_iso, to_iso, timeout=SPLIT_READ_TIMEOUT_S)
+
+
+def meta_is_cold(meta: Optional[dict]) -> bool:
+    """Is this cached corporate-action metadata NOT a provider's answer? None (never fetched), or the sentinel
+    `bars_sanitize` caches for an hour after a FAILED fetch (`{"ipo": None, "splits": []}`): a real answer
+    (`_fetch_meta`) always carries `spinoffs`. The request path reads that sentinel as "no split declared"; the build
+    must not (review of #3716), and anything it cannot tell from an answer is cold (fail closed)."""
+    return not isinstance(meta, dict) or "spinoffs" not in meta
 
 
 def wm_recent_splits(asof: date, rows: Optional[Callable[[str, str], List[dict]]] = None) -> Optional[frozenset]:
     """The vendor tickers with a split executing in the overlay's span (`WM_SPLIT_SPAN_DAYS` before `asof` through the
-    week after it), or None when the vendor could not answer completely. ONE reference read per build.
+    week after it), or None when the vendor could not answer completely. ONE reference read per build (`build` reads
+    it before any pack is built or uploaded, shared by W and M), each page under `SPLIT_READ_TIMEOUT_S`.
     WHY (review of #3716): the overlay refuses a period whose daily and stored W / M row sit on different price bases,
     and for a split-sized step it can tell only from the DECLARED splits (bars_fetch `_wm_same_basis`: the cached
     corporate-action metadata). The build runs with that metadata's warm suppressed, so on the worker a cold symbol
@@ -538,13 +553,28 @@ def _why(counter: Optional[dict], reason: str) -> None:
         counter[reason] = counter.get(reason, 0) + 1
 
 
+def _tail_before_span(newest: dict, tf: str, asof_ymd: int) -> bool:
+    """Does the newest stored W / M row's period start before the split list's span (`WM_SPLIT_SPAN_DAYS`)? The
+    overlay re-derives from that row onward, so a split between it and the span's start is one the list never saw."""
+    try:
+        t = newest.get("t") if isinstance(newest, dict) else newest[0]
+        start = period_start_ymd({"t": t}, tf)
+    except Exception:  # noqa: BLE001 - a row whose period cannot be read is not a row inside the span
+        return True
+    a = int(asof_ymd)
+    lo = date(a // 10000, a // 100 % 100, a % 100) - timedelta(days=WM_SPLIT_SPAN_DAYS)
+    return start < int(lo.strftime("%Y%m%d"))
+
+
 def wm_store_read(sym: str, tf: str, count: int, asof_ymd: int, recent: Optional[frozenset] = None,
                   why: Optional[dict] = None) -> Tuple[List[dict], int, bool]:
     """(served bars, raw stored rows read, derived?) of the newest `count` W / M rows as `/api/bars` answers them with
     the stored daily current through `asof_ymd`. `derived` False: the tail is not the daily's derivation (see above);
     the bars are then the stored rows as they are, and `why` (a counter) is told the reason: `daily-behind` (the stored
     daily's newest row is not the as-of session's), `basis-unknown` (cold metadata and the split list did not clear
-    the symbol: `wm_recent_splits`), `overlay` (the serve path's overlay refused). `recent`: that split list."""
+    the symbol: `wm_recent_splits`), `stale-tail` (cold metadata and the newest stored W / M row is older than the
+    split list's span, so a split the list cannot see may sit between it and today), `overlay` (the serve path's
+    overlay refused). `recent`: that split list."""
     from api.services import bars_fetch, bars_sanitize, bars_sqlite
     from api.services.massive import to_polygon_symbol
     rows = bars_fetch.read_newest(sym, tf, count)
@@ -557,8 +587,11 @@ def wm_store_read(sym: str, tf: str, count: int, asof_ymd: int, recent: Optional
     with bars_sanitize.suppress_meta_warm():           # (the overlay too: no metadata warm, no listing proof)
         if not (d_last and int(d_last) == int(asof_ymd)):
             _why(why, "daily-behind")
-        elif bars_sanitize._meta_cached(S) is None and (recent is None or to_polygon_symbol(S).upper() in recent):
+        elif (cold := meta_is_cold(bars_sanitize._meta_cached(S))) and (
+                recent is None or to_polygon_symbol(S).upper() in recent):
             _why(why, "basis-unknown")
+        elif cold and _tail_before_span(rows[-1], tf, asof_ymd):
+            _why(why, "stale-tail")
         else:
             ov = bars_fetch._wm_overlay(S, tf, rows, count, d_last, daily_current=True, write=False)
             if ov is not None:
@@ -824,6 +857,16 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     if sp is not None:
         manifest["splits"] = sp
     refused: Dict[str, dict] = {}
+    # ⛔ (review of #3716) THE W / M SPLIT LIST IS READ ONCE, HERE, BEFORE ANY PACK IS BUILT OR UPLOADED, and shared by W
+    # and M: a read that fails or times out (None) costs the W / M packs their cold symbols, never the build.
+    tfs = tuple(tfs)
+    wm_list: Optional[frozenset] = None
+    if any(tf in WM_TFS for tf in tfs):
+        try:
+            wm_list = wm_recent_splits(asof)
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed] W/M: the split list read failed")
+            wm_list = None
 
     def refuse_wm(tf: str, why: str, stats: Optional[dict] = None) -> None:
         st = stats or {}
@@ -843,7 +886,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
             # unwritten and no marker, so every tick re-ran the passes and re-uploaded every pack until W succeeded.
             wst: Optional[dict] = None
             try:
-                data, wst = build_tf(tf, symbols, asof, bid, comp=comp, read=read, complete=complete)
+                data, wst = build_tf(tf, symbols, asof, bid, comp=comp, read=read, complete=complete,
+                                     wm_recent=lambda _asof: wm_list)
                 floor = floor_for(tf) if min_symbols is None else min_symbols
                 why = unfit(tf, wst, floor)
                 if why is not None:
