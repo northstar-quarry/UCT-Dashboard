@@ -11,6 +11,7 @@ import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
+import ChartMarginHandles from './chart/ChartMarginHandles'
 // (`foldOffGridBars` / `keepRthBars`: the session filter is `chart/chartDerived.sessionBarsOf`)
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { markChartLayoutPresentational } from '../utils/chartLayoutTable'
@@ -52,6 +53,7 @@ import { barInfoFieldsOf } from './chart/barInfoFields'
 import { crosshairModeOf } from './chart/crosshairMode'
 import {
   candlePartsOf, priceLineOf, gridOptionsFor, rightMarginOf, priceDecimalsOf, priceFormatForDecimals, timeFormatOf,
+  topMarginOf, bottomMarginOf, marginFraction, scaleTimePatch,
   AUTO_PRICE_FORMAT, LINE_STYLE_NUM, sessionBreaksOf, preMarketLevelsOf, nextEarningsMarkerOf, timeZoneOf,
   priceAlertLinesOf, myTradeMarkersOf,
 } from './chart/chartViewOptions'
@@ -1742,7 +1744,7 @@ const DEFAULT_VISIBLE_BARS = {
 const TF_SWITCH_HOLD_SKELETON_MS = 1200
 
 
-function computeDefaultLogicalRange(barsLen, tf, { dailyDefaultBars = null, leftBarPad = 0, rightPadBars = 3, visibleBarsOverride = null, plotWidthPx = null, rightReserve = 0 } = {}) {
+function computeDefaultLogicalRange(barsLen, tf, { dailyDefaultBars = null, leftBarPad = 0, rightPadBars = 3, memberGapBars = null, visibleBarsOverride = null, plotWidthPx = null, rightReserve = 0 } = {}) {
   // visibleBarsOverride wins on ANY timeframe (the Sunday Scan hourly export
   // wants a wider window than the interactive default); dailyDefaultBars stays
   // Daily-only so the Charts workspace is untouched.
@@ -1763,6 +1765,9 @@ function computeDefaultLogicalRange(barsLen, tf, { dailyDefaultBars = null, left
   const effLen = barsLen + (rightReserve > 0 ? rightReserve : 0)
   const from = effLen - visibleBars - leftBarPad
   const hist = (effLen - 1) - from
+  // ⭐ The member's own right gap (TC2000 parity, owner 12-01) wins over the width-fraction anchor: the newest bar sits
+  // `memberGapBars` bars from the price axis on EVERY default reframe, so a symbol / timeframe switch keeps it.
+  if (typeof memberGapBars === 'number' && memberGapBars >= 0 && hist > 0) return { from, to: (effLen - 1) + memberGapBars }
   const to = hist > 0 ? from + hist / lastCandlePos(plotWidthPx) : effLen + rightPadBars
   return { from, to }
 }
@@ -3972,10 +3977,10 @@ function engineFactsSigOf(meta) {
  * ONE derivation for the two passes that re-assert it: `updateChart` on every settling commit, and a metadata answer
  * landing between renders (`settleOnMetaLanded`).
  */
-function settlingFrameOf(pt, { bars, tf, plotWidthPx, dailyDefaultBars, leftBarPad, rightPadBars, visibleBarsOverride }) {
+function settlingFrameOf(pt, { bars, tf, plotWidthPx, dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars = null, visibleBarsOverride }) {
   const rightReserve = _intradayLoadReserve(bars, tf)
-  if (pt.width > 0) return pinNewestRange(bars.length - 1, pt.width, plotWidthPx, rightReserve)
-  return computeDefaultLogicalRange(bars.length, tf, { dailyDefaultBars, leftBarPad, rightPadBars, visibleBarsOverride, plotWidthPx, rightReserve })
+  if (pt.width > 0) return pinNewestRange(bars.length - 1, pt.width, plotWidthPx, rightReserve, memberGapBars)
+  return computeDefaultLogicalRange(bars.length, tf, { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride, plotWidthPx, rightReserve })
 }
 
 /** ...and when the settling is over: the bar count stopped changing, the session candle resolved, and no developing
@@ -4013,7 +4018,7 @@ function settleOnMetaLanded(s, inp) {
   try {
     const ts = chart.timeScale()
     const r = settlingFrameOf(pt, { bars, tf: inp.resolvedTf, plotWidthPx: plotWidthOf(chart, s.containerRef.current),
-      dailyDefaultBars: s.dailyDefaultBars, leftBarPad: s.leftBarPad, rightPadBars: s.rightPadBars, visibleBarsOverride: s.visibleBarsOverride })
+      dailyDefaultBars: s.dailyDefaultBars, leftBarPad: s.leftBarPad, rightPadBars: s.rightPadBars, memberGapBars: s.memberGapBars, visibleBarsOverride: s.visibleBarsOverride })
     // `r` is in CANDLE-index space; the axis is LOGICAL, and a compare / overlay series on it adds interior times
     // (or ends later), so the newest real candle `a` sits at timeToIndex(its time), not at `a`. Set the frame, then
     // restate it as a distance from the newest bar, exactly as updateChart's pass does (`_logicalOffsetOf` and the
@@ -4174,7 +4179,7 @@ function StockChartBody({
   onBarContextMenu = null,  // Journal 2.0: right-click a bar → callback({bar, clientX, clientY})
   entryDate = null,         // ISO date string — zoom centers on trade holding period
   exitDate = null,          // ISO date string — end of holding period zoom
-  priceScaleTopMargin = null, // override the default 0.30 top headroom (0..0.9)
+  priceScaleTopMargin: priceScaleTopMarginProp = null, // override the default 0.30 top headroom (0..0.9)
   dailyDefaultBars = null,  // override the Daily default-zoom bar count (Charts workspace: ~126 ≈ 6 months). Daily only; other TFs keep their own defaults.
   visibleBarsOverride = null, // override the default-zoom bar count on ANY timeframe. null = each TF keeps its own default. Used by the headless /r/chart export, where the hourly default (65 bars) spans only ~4 days once pre/post-market candles are included.
   forceExtendedHours = null,  // null = follow the user's extendedHoursShading setting (today's behavior). false = REGULAR HOURS ONLY, true = force extended. The headless export has no saved settings, so it silently took the ?? true default and rendered pre/post shading bands the owner does not publish.
@@ -4644,6 +4649,15 @@ function StockChartBody({
   // Right margin: the member's bars override the host's `rightPadBars` (Auto = the host's, as before). It is the
   // timeScale `rightOffset` AND the default-zoom right pad, so a reset view keeps the same gap.
   const rightPadBars = rightMarginOf(cs) ?? rightPadBarsProp
+  // ⭐ TC2000 parity (owner 12-01): the member's OWN right gap (null = auto). Every reframe (default zoom, symbol switch,
+  // timeframe switch, the pinned-right nets) places the newest bar this many bars from the price axis, so it no longer
+  // snaps back to the width-fraction anchor on a flip. `rightPadBars` above stays the creation-time `rightOffset`.
+  const memberGapBars = rightMarginOf(cs)
+  // ⭐ Top / bottom margins (owner 12-01): percent of the price pane above the highest and below the lowest candle.
+  // They become the BASE margins every reset / switch falls back to (`priceScaleTopMargin` / `_priceBottomOverride`).
+  const _memberTopM = marginFraction(topMarginOf(cs))
+  const _memberBotM = marginFraction(bottomMarginOf(cs))
+  const priceScaleTopMargin = _memberTopM ?? priceScaleTopMarginProp
   // Time format: 12-hour (absent, as before) or 24-hour, on the time axis and the crosshair label.
   const _h24 = timeFormatOf(cs) === '24'
   // Time zone: the exchange's (absent, as before) or the member's — display only, intraday labels only.
@@ -5484,9 +5498,11 @@ function StockChartBody({
     cs, instances: _volPresenceInstances, shown: showVolume, blankVolume, volumeSeparatePane, volumePaneByDefault,
   }
   const volumePaneExists = volumePaneRequired(_volPresenceOpts)
+  // The candles' bottom margin: the member's own (TC2000 parity, owner 12-01) wins; else the host's gap above a separate volume pane.
+  const _priceBottomOverride = _memberBotM ?? (volumePaneExists ? priceScaleBottomMargin : null)
   // the margins a double-click on the price axis restores (`onDbl`), current every render so the listener never reads stale props
   const axisResetMarginsRef = useRef({ top: null, bottom: null })
-  axisResetMarginsRef.current = { top: priceScaleTopMargin, bottom: volumePaneExists ? priceScaleBottomMargin : null }
+  axisResetMarginsRef.current = { top: priceScaleTopMargin, bottom: _priceBottomOverride }
   // Will a NATIVE volume series (and so its own pane) exist? Narrower than `volumePaneExists`, which
   // is also true when only a GUEST (an MA sent to the Volume pane) holds that pane open with no bars.
   // The lookback bar anchors on the volume SERIES' pane (`lookbackBottomFor`), so this is the question
@@ -6297,7 +6313,7 @@ function StockChartBody({
       if (!Number.isFinite(anchorFrac) || !(w > 0)) return null
       let hLocked = false
       try {
-        const dft = computeDefaultLogicalRange(oldN, resolvedTf, { dailyDefaultBars, leftBarPad, rightPadBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current) })
+        const dft = computeDefaultLogicalRange(oldN, resolvedTf, { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current) })
         const dW = dft.to - dft.from
         const dAnchor = (lastIdx - dft.from) / dW
         if (dW > 0 && (Math.abs(anchorFrac - dAnchor) > 0.02 || Math.abs(w - dW) / dW > 0.08)) hLocked = true
@@ -6342,7 +6358,7 @@ function StockChartBody({
           const yHi = series.priceToCoordinate(hi), yLo = series.priceToCoordinate(lo)
           if (yHi != null && yLo != null) {
             const f = viewLockFractions(paneH, yHi, yLo)
-            const mbase = _mainMargins(paneLayoutRef.current, priceScaleTopMargin, volumePaneExists ? priceScaleBottomMargin : null)
+            const mbase = _mainMargins(paneLayoutRef.current, priceScaleTopMargin, _priceBottomOverride)
             if (f && !(Math.abs(f.top - mbase.top) < 0.03 && Math.abs(f.bottom - mbase.bottom) < 0.03)) {
               top = f.top; bottom = f.bottom; vLocked = true
             }
@@ -7751,6 +7767,10 @@ function StockChartBody({
       openIndicatorLibrary: () => {
         try { return toolbarRef.current?.openIndicatorLibrary?.() ?? false } catch { return false }
       },
+      // ⭐ (2026-12-02) the Ctrl/Cmd+K search palette, for chrome with no keyboard (the phone)
+      openIndicatorPalette: () => {
+        try { return toolbarRef.current?.openIndicatorPalette?.() ?? false } catch { return false }
+      },
       // UCT Agent (uctIntelligence.set): what the Indicators library row and the UCT Intelligence panel offer NOW
       // ({ available, known, availability }), read at call time; null before the first render reached the pattern block
       uctIntelligence: () => (uctIntelAgentRef.current ? { ...uctIntelAgentRef.current } : null),
@@ -8270,14 +8290,14 @@ function StockChartBody({
       try {
         mainPriceScale()?.applyOptions({
           autoScale: true,
-          scaleMargins: _mainMargins(paneLayoutRef.current, priceScaleTopMargin, volumePaneExists ? priceScaleBottomMargin : null),
+          scaleMargins: _mainMargins(paneLayoutRef.current, priceScaleTopMargin, _priceBottomOverride),
         })
       } catch {}
       // HORIZONTAL: reframe to the timeframe default (newest at LAST_CANDLE_POS).
       const ts = chartRef.current?.timeScale(); if (!ts) return
       const len = lastBarCountRef.current || 0
       if (len > 1) {
-        const { from, to } = computeDefaultLogicalRange(len, resolvedTf, { dailyDefaultBars, leftBarPad, rightPadBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current) })
+        const { from, to } = computeDefaultLogicalRange(len, resolvedTf, { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current) })
         ts.setVisibleLogicalRange({ from, to })
       } else {
         ts.resetTimeScale()
@@ -8302,7 +8322,7 @@ function StockChartBody({
       priceManualRangeRef.current = null
       mainPriceScale()?.applyOptions({
         autoScale: true,
-        scaleMargins: _mainMargins(paneLayoutRef.current, priceScaleTopMargin, volumePaneExists ? priceScaleBottomMargin : null),
+        scaleMargins: _mainMargins(paneLayoutRef.current, priceScaleTopMargin, _priceBottomOverride),
       })
     } catch {}
   }
@@ -10606,6 +10626,13 @@ function StockChartBody({
         if (target.isContentEditable) return
       }
 
+      // ⭐ (2026-12-02) Ctrl/Cmd+K → the search palette (`IndicatorPalette`). Only a writable toolbar opens it; a
+      // refusal falls through, so the key is never swallowed where nothing opens.
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') {
+        let opened = false
+        try { opened = toolbarRef.current?.openIndicatorPalette?.() === true } catch { /* noop */ }
+        if (opened) { e.preventDefault(); return }
+      }
 
       // Alt-based chart toggles. Alt is rejected by matchShortcut (so browser
       // Alt shortcuts keep working), so these are handled here. Keyed on e.code
@@ -12095,7 +12122,7 @@ function StockChartBody({
   // never through the values captured in updateChart's closure — otherwise a chart whose
   // anchorDate changed while the bar count held would frame the PREVIOUS anchor.
   const anchorCfgRef = useRef(null)
-  anchorCfgRef.current = { anchorIdx, resolvedTf, dailyDefaultBars, leftBarPad, rightPadBars, visibleBarsOverride,
+  anchorCfgRef.current = { anchorIdx, resolvedTf, dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride,
     frameKey: `${sym}_${resolvedTf}`, barsLen: filteredBars?.length || 0,
     anchorDate, anchorWidth: _anchorBox ? anchorWidth : null, anchorEarliest }
 
@@ -12106,7 +12133,7 @@ function StockChartBody({
   // (refs and scalars only: the store keeps the listener that reads this for the chart's whole life)
   _metaSettleRef.current = {
     chartRef, containerRef, candleRef: candleSeriesRef, paintedRef: prevBarsRef, pendingRef: pendingTfReframeRef, movedRef: userViewMovedRef, countRef: lastBarCountRef,
-    anchorRef: anchorCfgRef, entryDate, exactDateRange, dailyDefaultBars, leftBarPad, rightPadBars, visibleBarsOverride,
+    anchorRef: anchorCfgRef, entryDate, exactDateRange, dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride,
     sessionCandleActive, sessionExtReady,
   }
 
@@ -12169,7 +12196,7 @@ function StockChartBody({
       ? { from: c.anchorIdx + 0.5 - c.anchorWidth, to: c.anchorIdx + 0.5 }
       : computeDefaultLogicalRange(
         c.anchorIdx + 1, c.resolvedTf,
-        { dailyDefaultBars: c.dailyDefaultBars, leftBarPad: c.leftBarPad, rightPadBars: c.rightPadBars,
+        { dailyDefaultBars: c.dailyDefaultBars, leftBarPad: c.leftBarPad, rightPadBars: c.rightPadBars, memberGapBars: c.memberGapBars,
           visibleBarsOverride: c.visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current) })
     anchorRangeRef.current = { from, to }
     try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { return false }
@@ -12224,10 +12251,10 @@ function StockChartBody({
     userViewMovedRef.current = false
     const { from, to } = computeDefaultLogicalRange(
       __heavy.filteredBars.length, resolvedTf,
-      { dailyDefaultBars, leftBarPad, rightPadBars, visibleBarsOverride,
+      { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride,
         plotWidthPx: plotWidthOf(chart, containerRef.current) })
     try { chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { /* mid-load */ }
-  }, [_anchorKey, anchorIdx, filteredBars, resolvedTf, dailyDefaultBars, leftBarPad, rightPadBars, visibleBarsOverride])  // eslint-disable-line react-hooks/exhaustive-deps -- anchorDate is in _anchorKey
+  }, [_anchorKey, anchorIdx, filteredBars, resolvedTf, dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride])  // eslint-disable-line react-hooks/exhaustive-deps -- anchorDate is in _anchorKey
 
   // (owner, 2026-11-27) THE DATE BOX'S ANCHOR BEFORE THE LOADED ROWS: ask for the whole history (D/W/M: their full depth
   // holds every bar back to the listing; intraday reads its window at the date through the switch's range-at-date
@@ -12852,7 +12879,7 @@ function StockChartBody({
         // Locked proportional placement (carried across ticker switches) wins over the
         // default headroom. vertMarginsRef is captured in fractions of the pane, so the
         // candles land in the same relative spot regardless of the stock's price.
-        scaleMargins: vertMarginsRef.current || _mainMargins(paneLayoutRef.current, priceScaleTopMargin, volumePaneExists ? priceScaleBottomMargin : null),
+        scaleMargins: vertMarginsRef.current || _mainMargins(paneLayoutRef.current, priceScaleTopMargin, _priceBottomOverride),
         // A Study chart prints a top or bottom price label only when the whole label fits (the screen check,
         // 2026-11-14: "140.00" cut in half at the top and "52.00" sliced by the volume pane). Every other chart keeps
         // the library default.
@@ -13979,7 +14006,7 @@ function StockChartBody({
         mainPriceScale()?.applyOptions({
           scaleMargins: _mainMargins(
             paneLayout, priceScaleTopMargin,
-            volumePaneExists ? priceScaleBottomMargin : null,
+            _priceBottomOverride,
           ),
         })
       } catch { /* one bad scale must not take the paint down */ }
@@ -14708,7 +14735,7 @@ function StockChartBody({
         // ⭐ PIN TO SCALE → "No scale" frames its own invisible scale in the candles' band
         // (`placement.pinScaleOf`). The LAYOUT's band, never the member's dragged
         // `vertMarginsRef`: "No scale" is independent of the price axis, as on TradingView.
-        mainScaleMargins: _mainMargins(paneLayout, priceScaleTopMargin, volumePaneExists ? priceScaleBottomMargin : null),
+        mainScaleMargins: _mainMargins(paneLayout, priceScaleTopMargin, _priceBottomOverride),
         // FLIP C. `null` in `'bands'` mode, and `resolvePlacement` ignores it
         // there — asserted deep-equal to the pre-Flip-C answer for every pane
         // oscillator in `engine/__tests__/flipCGeometry.test.jsx`.
@@ -15274,14 +15301,14 @@ function StockChartBody({
           if (to < (newBarCount - 1) - 0.5) {
             const _def = computeDefaultLogicalRange(
               newBarCount, resolvedTf,
-              { dailyDefaultBars, leftBarPad, rightPadBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current), rightReserve: _intradayLoadReserve(__heavy.committed.filteredBars, resolvedTf) }
+              { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current), rightReserve: _intradayLoadReserve(__heavy.committed.filteredBars, resolvedTf) }
             )
             from = _def.from; to = _def.to
           }
         } else if (keepPresentOnSymbolChange) {
           // Reserve the developing intraday bucket's slot so the frame doesn't shift when the
           // fresh fetch's newer buckets land (see _intradayLoadReserve). 0 off-gate / on daily.
-          ;({ from, to } = pinNewestRange(newBarCount - 1, width, plotWidthOf(chart, containerRef.current), _intradayLoadReserve(__heavy.committed.filteredBars, resolvedTf)))
+          ;({ from, to } = pinNewestRange(newBarCount - 1, width, plotWidthOf(chart, containerRef.current), _intradayLoadReserve(__heavy.committed.filteredBars, resolvedTf), memberGapBars))
         } else if (paintedGeomRef.current) {
           // Keep the OUTGOING frame's geometry: the newest bar's offset from the right edge
           // and the zoom width, both MEASURED on the outgoing series before this pass touched
@@ -15349,7 +15376,7 @@ function StockChartBody({
             // TF switch: keep the same zoom WIDTH and pin the newest candle to the fixed
             // right anchor, so the chart doesn't move — only the timeframe flips.
             const lastIdx = __heavy.committed.filteredBars.length - 1
-            const { from, to } = pinNewestRange(lastIdx, _pt.width, plotWidthOf(chart, containerRef.current), _intradayLoadReserve(__heavy.committed.filteredBars, resolvedTf))
+            const { from, to } = pinNewestRange(lastIdx, _pt.width, plotWidthOf(chart, containerRef.current), _intradayLoadReserve(__heavy.committed.filteredBars, resolvedTf), memberGapBars)
             _setFrame({ from, to })
           } else if (_hLockActive) {
             // A persisted horizontal lock restored on refresh (first load): open at
@@ -15363,7 +15390,7 @@ function StockChartBody({
             if (_to < (__heavy.committed.filteredBars.length - 1) - 0.5) {
               const _def = computeDefaultLogicalRange(
                 __heavy.committed.filteredBars.length, resolvedTf,
-                { dailyDefaultBars, leftBarPad, rightPadBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current), rightReserve: _intradayLoadReserve(__heavy.committed.filteredBars, resolvedTf) }
+                { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current), rightReserve: _intradayLoadReserve(__heavy.committed.filteredBars, resolvedTf) }
               )
               _from = _def.from; _to = _def.to
             }
@@ -15377,7 +15404,7 @@ function StockChartBody({
             // when today's bar lands a commit later the frame slides ("today's candle opens on
             // tomorrow, then snaps back"). rightReserve pins today's slot up front so it doesn't.
             const { from: _from, to: _to } = computeDefaultLogicalRange(
-              __heavy.committed.filteredBars.length, resolvedTf, { dailyDefaultBars, leftBarPad, rightPadBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current), rightReserve: _intradayLoadReserve(__heavy.committed.filteredBars, resolvedTf) }
+              __heavy.committed.filteredBars.length, resolvedTf, { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current), rightReserve: _intradayLoadReserve(__heavy.committed.filteredBars, resolvedTf) }
             )
             _setFrame({ from: _from, to: _to })
           }
@@ -15421,7 +15448,7 @@ function StockChartBody({
       if (width > 0 && Number.isFinite(from) && Number.isFinite(to) && to > 0 && from < lastIdx) {
         try { _setFrame({ from, to }) } catch {}
       } else if (width > 0 && lastIdx > 0) {
-        const { from: from2, to: to2 } = pinNewestRange(lastIdx, width, plotWidthOf(chart, containerRef.current))
+        const { from: from2, to: to2 } = pinNewestRange(lastIdx, width, plotWidthOf(chart, containerRef.current), 0, memberGapBars)
         try { _setFrame({ from: from2, to: to2 }) } catch {}
       }
       }   // ← closes the `if (anchorOwnsFrame() …) {} else {` wrapper above
@@ -15471,7 +15498,7 @@ function StockChartBody({
         // between renders re-asserts too, `settleOnMetaLanded`. Today's developing daily bar is in the served history,
         // server-include in api/routers/bars.py, so on daily the loaded last bar IS today.)
         const _pt = pendingTfReframeRef.current
-        const { from, to } = settlingFrameOf(_pt, { bars: __heavy.committed.filteredBars, tf: resolvedTf, plotWidthPx: plotWidthOf(chart, containerRef.current), dailyDefaultBars, leftBarPad, rightPadBars, visibleBarsOverride })
+        const { from, to } = settlingFrameOf(_pt, { bars: __heavy.committed.filteredBars, tf: resolvedTf, plotWidthPx: plotWidthOf(chart, containerRef.current), dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride })
         try { _setFrame({ from, to }) } catch { /* mid-load */ }
         // The session preview candle is part of SETTLING, not a post-settle live bar.
         // It lands ~1s after the RTH bars (separate per-symbol /api/bars?tf=5 fetch),
@@ -15523,8 +15550,11 @@ function StockChartBody({
             const pos = w > 0 ? (lastIdx - fr.from) / w : 1  // newest candle's 0..1 screen position
             // Drifted: newest candle pushed left into the middle (pos < 0.85) or shoved
             // off the right edge (pos > 1.02). Re-pin it to the standard load position.
-            if (w > 0 && (pos < 0.85 || pos > 1.02)) {
-              const { from: from2, to: to2 } = pinNewestRange(lastIdx, w, plotWidthOf(chart, containerRef.current))
+            // A member's own right gap moves the expected spot left of 0.85 (30 bars of a 65-bar day = 0.54):
+            // judge drift against where THEIR gap puts the newest candle, or this guard re-pins their choice away.
+            const _lowPos = (memberGapBars != null && w > 0) ? Math.min(0.85, (w - memberGapBars) / w - 0.1) : 0.85
+            if (w > 0 && (pos < _lowPos || pos > 1.02)) {
+              const { from: from2, to: to2 } = pinNewestRange(lastIdx, w, plotWidthOf(chart, containerRef.current), 0, memberGapBars)
               try { _setFrame({ from: from2, to: to2 }) } catch { /* out of range mid-load */ }
             }
           }
@@ -15563,7 +15593,7 @@ function StockChartBody({
         const visibleReal = Math.min(fr.to, lastIdx2) - Math.max(fr.from, 0)
         if (visibleReal < 0.5) {
           const w = Math.max(1, fr.to - fr.from)
-          const { from: from2, to: to2 } = pinNewestRange(lastIdx2, w, plotWidthOf(chart, containerRef.current))
+          const { from: from2, to: to2 } = pinNewestRange(lastIdx2, w, plotWidthOf(chart, containerRef.current), 0, memberGapBars)
           try { _setFrame({ from: from2, to: to2 }) } catch { /* mid-load */ }
         }
       }
@@ -15818,6 +15848,23 @@ function StockChartBody({
     if (prev === rightPadBars || exactDateRange || !chartReady) return
     try { chartRef.current?.timeScale().applyOptions({ rightOffset: rightPadBars }) } catch { /* chart mid-teardown */ }
   }, [rightPadBars, exactDateRange, chartReady])
+
+  // Top / bottom margins (TC2000 parity, owner 12-01), live: a CHANGE of the member's saved margins (handle release,
+  // the settings dialog) lands on the candles at once, unless a live axis pin or a stored view-lock band owns them
+  // (the same rule `updateChart` follows). A first mount applies nothing: creation and `updateChart` already did.
+  const _vertPrevRef = useRef(`${_memberTopM}|${_memberBotM}`)
+  useEffect(() => {
+    const key = `${_memberTopM}|${_memberBotM}`
+    if (_vertPrevRef.current === key || !chartReady) { _vertPrevRef.current = key; return }
+    _vertPrevRef.current = key
+    if (vertMarginsRef.current || priceManualRef.current) return
+    try {
+      mainPriceScale()?.applyOptions({
+        autoScale: true,
+        scaleMargins: _mainMargins(paneLayoutRef.current, priceScaleTopMargin, _priceBottomOverride),
+      })
+    } catch { /* chart mid-teardown */ }
+  }, [_memberTopM, _memberBotM, chartReady])  // eslint-disable-line react-hooks/exhaustive-deps -- the margins are derived from these two
 
   // ⛔⛔ ON A SYMBOL SWITCH, APPLY BEFORE THE BROWSER PAINTS. The effect above is
   // PASSIVE, so it runs AFTER the frame is composited. On a symbol change that
@@ -16378,7 +16425,7 @@ function StockChartBody({
       focusPriceRangeRef.current = null
       const _ov = fitPriceToCandles ? null : overlayData
       const _tv = keepBarsAfterExit ? Math.min(endIdx + padRight, __heavy.filteredBars.length - 1) : endIdx
-      const _mmI = _mainMargins(paneLayoutRef.current, priceScaleTopMargin, volumePaneExists ? priceScaleBottomMargin : null)
+      const _mmI = _mainMargins(paneLayoutRef.current, priceScaleTopMargin, _priceBottomOverride)
       const _mt = Math.max(0, Math.min(0.45, _mmI?.top ?? 0))
       const _mb = Math.max(0, Math.min(0.45, _mmI?.bottom ?? 0))
       const _raw = _windowPriceRange(__heavy.filteredBars, fromIdx, _tv, _ov)
@@ -16436,7 +16483,7 @@ function StockChartBody({
       // against the top/bottom of the pane (the tallest candle clipping off the top
       // in the Result view). Bake the same top/bottom headroom the default autoscale
       // would apply into the pinned range so the glide lands with proper margins.
-      const _mm = _mainMargins(paneLayoutRef.current, priceScaleTopMargin, volumePaneExists ? priceScaleBottomMargin : null)
+      const _mm = _mainMargins(paneLayoutRef.current, priceScaleTopMargin, _priceBottomOverride)
       const _padVert = (r) => {
         if (!r) return r
         const mt = Math.max(0, Math.min(0.45, _mm?.top ?? 0))
@@ -19476,14 +19523,14 @@ function StockChartBody({
               try {
                 mainPriceScale()?.applyOptions({
                   autoScale: true,
-                  scaleMargins: _mainMargins(paneLayoutRef.current, priceScaleTopMargin, volumePaneExists ? priceScaleBottomMargin : null),
+                  scaleMargins: _mainMargins(paneLayoutRef.current, priceScaleTopMargin, _priceBottomOverride),
                 })
               } catch { /* noop */ }
               // HORIZONTAL: reframe to the timeframe default.
               const ts = chartRef.current?.timeScale(); if (!ts) return
               const len = lastBarCountRef.current || 0
               if (len > 1) {
-                const { from, to } = computeDefaultLogicalRange(len, resolvedTf, { dailyDefaultBars, leftBarPad, rightPadBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current) })
+                const { from, to } = computeDefaultLogicalRange(len, resolvedTf, { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current) })
                 ts.setVisibleLogicalRange({ from, to })
               } else {
                 ts.resetTimeScale()
@@ -20625,7 +20672,9 @@ function StockChartBody({
       const from = lastIdx - windowBars
       const hist = lastIdx - from
       const plotWidthPx = plotWidthOf(chartRef.current, containerRef.current)
-      const to = hist > 0 ? from + hist / lastCandlePos(plotWidthPx) : lastIdx + (rightPadBars || 3)
+      // ⭐ …unless the member set their OWN right gap (TC2000 parity, owner 12-01): then it is that many bars, on every range.
+      const to = memberGapBars != null ? lastIdx + memberGapBars
+        : hist > 0 ? from + hist / lastCandlePos(plotWidthPx) : lastIdx + (rightPadBars || 3)
       // ⛔ A RANGE BUTTON IS THE MEMBER MOVING THE VIEW (the Go-to-date rule, as Origin above): without
       // this the switch's settling guard put the outgoing zoom width back on the next commit.
       userViewMovedRef.current = true
@@ -20805,7 +20854,7 @@ function StockChartBody({
         if (applied && near(applied)) activeRange = applied.val
         const len = lastBarCountRef.current || 0
         atDefaultView = len > 1 && !priceManualRef.current && !userViewLockedRef.current
-          && near(computeDefaultLogicalRange(len, resolvedTf, { dailyDefaultBars, leftBarPad, rightPadBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current) }))
+          && near(computeDefaultLogicalRange(len, resolvedTf, { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current) }))
         // What a range button replaces, for restoreView: the window counted from the newest bar (a range that loads deep
         // history prepends bars, so plain logical indexes would point elsewhere) and the view lock it overwrites.
         const lastIdx = bars.length - 1
@@ -21980,6 +22029,39 @@ function StockChartBody({
           alt="Uncharted Territory"
           className={styles.brandLogo}
           draggable={false}
+        />
+      )}
+      {/* ⭐ TC2000-style margin handles (owner 12-01): top / bottom on the price axis, right gap on the time axis.
+          Drag to set, release to SAVE (chart settings, so every symbol / timeframe / layout switch keeps it),
+          double-click for Auto. Not on fixed-frame surfaces (Model Book's exact range) or compact thumbnails. */}
+      {!showFatalError && chartReady && !hideScaleToggle && !exactDateRange && !compactAxes && (
+        <ChartMarginHandles
+          styles={styles}
+          chartRef={chartRef}
+          containerRef={containerRef}
+          candleSeriesRef={candleSeriesRef}
+          mainPriceScale={mainPriceScale}
+          ready={chartReady}
+          topPct={topMarginOf(cs)}
+          bottomPct={bottomMarginOf(cs)}
+          gapBars={memberGapBars}
+          onVerticalStart={() => {
+            // The handle is now the ONE author of the vertical view: release a live axis pin and the stored
+            // view-lock band, exactly as a double-click on the price axis does (`onDbl`), keeping the time view.
+            priceManualRef.current = false
+            priceManualRangeRef.current = null
+            const lockAfter = axisDoubleClickLock(userViewLockedRef.current ? userLockedViewRef.current : null)
+            if (lockAfter.changed) {
+              userLockedViewRef.current = lockAfter.lock
+              userViewLockedRef.current = !!lockAfter.lock
+              persistViewLock()
+            }
+            vertMarginsRef.current = null
+          }}
+          onCommit={(field, value) => {
+            const cur = csRef.current || cs
+            updateSettingsRef.current?.({ ...cur, ...scaleTimePatch(cur, field, value) })
+          }}
         />
       )}
       {/* Price-scale mode toggle — sits on the right price axis, just above the
@@ -23526,6 +23608,8 @@ function StockChartBody({
                its Library door (Chart Settings → Indicators → Add to Chart). The
                PRIMARY toolbar only: it is the one handed this chart's symbol. */
             onStudioPreview={handleStudioPreview}
+            /* ⭐ (2026-12-02) the Ctrl/Cmd+K palette's Edit: the legend chip's own settings door */
+            onOpenInstanceSettings={handleChipSettings}
             anchorRef={containerRef}
             studioDockHost={studioDockHost}
             onStudioDockChange={onStudioDockChange}

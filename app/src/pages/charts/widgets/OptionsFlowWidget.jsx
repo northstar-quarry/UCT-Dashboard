@@ -29,8 +29,9 @@ import UIcon from '../../../components/ui/UIcon'
 import { parseCSV } from '../../optionsFlow/flowCompute'
 import NewsSettingsPanel from './NewsSettingsPanel'
 import {
-  mergeOptionsFlowWidgetSettings, optionsFlowWidgetStyleVars, optionsFlowDefaultsForTheme,
+  mergeOptionsFlowWidgetSettings, optionsFlowWidgetStyleVars, optionsFlowDefaultsForTheme, OPTIONS_FLOW_TEXT_SIZES,
 } from './optionsFlowWidgetSettings'
+import { useUctHeaderScale, headerScaleFor } from '../uctHeaderSlot'
 import styles from './OptionsFlowWidget.module.css'
 import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
@@ -50,12 +51,16 @@ function fmtStrike(s) {
   return Number.isInteger(v) ? String(v) : v.toFixed(2)
 }
 // Display a print time from either an epoch (alerts) or an ET clock string (CSV).
+// ⚡ (2026-12-01, scoreboard 46714318726: this line was ~70 ms of a re-render of the tape) ONE formatter, made once:
+// `toLocaleTimeString` builds an Intl formatter on every call (60 rows a render). Same output (the same locale and options).
+let _timeFmt = null
 function fmtTime(t) {
   if (t == null || t === '') return ''
   if (typeof t === 'number') {
     const d = new Date(t < 1e12 ? t * 1000 : t)
     if (Number.isNaN(d.getTime())) return ''
-    return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    if (!_timeFmt) _timeFmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+    return _timeFmt.format(d)
   }
   const m = String(t).match(/^(\d{1,2}:\d{2})(?::\d{2})?\s*([AaPp][Mm])?/)
   return m ? `${m[1]}${m[2] ? ' ' + m[2].toUpperCase() : ''}` : String(t)
@@ -182,6 +187,8 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
     [opts, onOptsChange],
   )
   const rootStyle = useMemo(() => optionsFlowWidgetStyleVars(settings), [settings])
+  // The board header follows the Text size too (owner 12-01).
+  useUctHeaderScale(headerScaleFor(OPTIONS_FLOW_TEXT_SIZES[settings.textSize] || OPTIONS_FLOW_TEXT_SIZES.m, OPTIONS_FLOW_TEXT_SIZES.m))
   const menuVars = useMemo(() => {
     const canvas = settings.bgMode === 'gradient' ? (settings.bgGradient?.top || settings.bg) : settings.bg
     return menuThemeVars(canvas) || {}

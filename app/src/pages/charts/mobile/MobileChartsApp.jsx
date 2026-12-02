@@ -313,6 +313,8 @@ export default function MobileChartsApp({
   // ⭐ 2026-11-17 — the sheet's first row. The chart's own Create Indicator door (the dock, as a bottom
   // sheet here); where that door does not open (a chart that cannot be edited), the library, which
   // says why.
+  // ⭐ 2026-12-02 — the search palette, the phone's door to it (a keyboard's is Ctrl/Cmd+K)
+  const openSearch = useCallback(() => { try { toolbarApiRef.current?.openIndicatorPalette?.() } catch { /* read-only chart */ } }, [])
   const createIndicator = useCallback(() => {
     let opened = false
     try { opened = toolbarApiRef.current?.openCreateIndicator?.() === true } catch { opened = false }
@@ -654,6 +656,7 @@ export default function MobileChartsApp({
         historyUserId={historyUserId}
         onBrowseLibrary={browseLibrary}
         onCreateIndicator={createIndicator}
+        onOpenSearch={openSearch}
         onOpenSettings={openSettings}
         className={sheetTheme}
         initialEditing={sheetEditing}

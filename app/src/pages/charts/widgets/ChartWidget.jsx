@@ -71,6 +71,7 @@ import { WORKSPACE_PICKER_TYPES, labelMap, catalogMeta } from '../../../widgets/
 import { nextGroup, isSuspendedGroup } from '../colorGroups'
 import { resolveThemeColor } from '../../../lib/theme'
 import useExtraGroupsEnabled from '../useExtraGroupsEnabled'
+import { useUctHeaderScale, headerScaleFor } from '../uctHeaderSlot'
 
 // Same widget roster + labels the workspace "Widgets ▾ → Add" menu uses, so the
 // chart's right-click "Add widget" submenu never drifts from it.
@@ -523,6 +524,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // StockChart's own rule (utils/viewSession.resolveShowExtended — the one derivation) on the settings the
   // canvas itself draws with (`canvasCs`: the widget's blob over the ACCOUNT's settings, not the defaults).
   paneExtRef.current = resolveShowExtended(canvasCs)
+  // The board header follows Chart Settings → Canvas → Scale text size (owner 12-01): 11 = the default header.
+  useUctHeaderScale(headerScaleFor(canvasCs?.textSize ?? 11, 11))
   const paneExt = paneExtRef.current
   // ⭐ (P2, the tf-press tail: 23 of 45 slow presses waited on the FIRST visit's lake join + decode, 87-125 ms, the pieces
   // already cached) THE TWO HABITUAL TIMEFRAMES' LAKE DEPTH IS JOINED BEFORE THE PRESS: after the same dwell as the warm
