@@ -30625,6 +30625,41 @@
     "BIIB",
     "PHIN"
    ]
+  },
+  {
+   "id": "cloud/46803658181-1/ACT-score-owner-ab",
+   "at": "2026-12-02T03:42:39+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ],
+   "reused": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ]
   }
  ]
 }
