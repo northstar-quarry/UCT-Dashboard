@@ -370,6 +370,18 @@ def dropped_numbers(t: Mapping[str, Any], built_trees: Any, tf: Any = "D") -> Li
                   if not any(kind in kinds and accept(v) for kind, v in have))
 
 
+def resembles(t: Mapping[str, Any], built_trees: Any, tf: Any = "D") -> bool:
+    """⭐⭐ (re-review of 2026-12-02, N5) Is a change's indicator BUILT LIKE a ``published`` term's rule: at least two of
+    the rule's own numbers in it, and at least half of them? An RSI under "the trend template" is not."""
+    if (t.get("source") or {}).get("kind") != PUBLISHED:
+        return False
+    rules = _rule_constants(str(t.get("id")), str(tf or "D"))
+    if not rules:
+        return False
+    found = len(rules) - len(dropped_numbers(t, built_trees, tf))
+    return found >= 2 and 2 * found >= len(rules)
+
+
 def _said_as(v: float) -> set:
     """The ways a change may write one of the rule's numbers: itself, and a fraction's other spellings (1.3 times the low
     is the low plus 0.3 of it, or 30 percent; within 0.75 of the high is within 0.25 of it, or 25 percent)."""

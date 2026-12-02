@@ -6,8 +6,8 @@
       "id": "RV-1",
       "mutant": "a price close through the stop is read as the member's event",
       "file": "api/services/definition_conversation.py",
-      "from": "        if not _STOP_SELF_CROSS.search(message[m.start(\"event\"):m.end(\"event\") + 30]):",
-      "to": "        if True:",
+      "from": "        if _STOP_SELF_CROSS.search(message[m.start(\"event\"):m.end(\"event\") + 30]):\n            continue\n",
+      "to": "",
       "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_H1_the_standard_stop_in_the_members_words",
       "expectRed": "test_H1_the_standard_stop_in_the_members_words"
     },
@@ -33,7 +33,7 @@
       "id": "RV-4",
       "mutant": "a change to the member's own template is held to its numbers",
       "file": "api/services/definition_conversation.py",
-      "from": "        trees = _term_trees(envelope, hit, message)\n",
+      "from": "        trees = _term_trees(envelope, hit, message, tf)\n",
       "to": "        trees = [tree for _where, tree in _trees_of(envelope)]\n",
       "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_H2_a_change_to_the_members_own_template",
       "expectRed": "test_H2_a_change_to_the_members_own_template"
@@ -42,8 +42,8 @@
       "id": "RV-5",
       "mutant": "a new indicator on 'my' template is never held, even one named for the term",
       "file": "api/services/definition_conversation.py",
-      "from": "    chosen = named or ([] if own else creates)",
-      "to": "    chosen = [] if own else creates",
+      "from": "    chosen = named or ([] if own else alike)",
+      "to": "    chosen = [] if own else alike",
       "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_H2_CONTROL_a_new_template_named",
       "expectRed": "test_H2_CONTROL_a_new_template_named"
     },
@@ -51,10 +51,10 @@
       "id": "RV-6",
       "mutant": "another new indicator of a change that says 'my template' is held",
       "file": "api/services/definition_conversation.py",
-      "from": "    chosen = named or ([] if own else creates)",
-      "to": "    chosen = named or creates",
-      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_H2_a_change_to_the_members_own_template",
-      "expectRed": "test_H2_a_change_to_the_members_own_template"
+      "from": "    chosen = named or ([] if own else alike)",
+      "to": "    chosen = named or alike",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N5_on_my_template",
+      "expectRed": "test_N5_on_my_template"
     },
     {
       "id": "RV-7",
@@ -150,8 +150,8 @@
       "id": "RV-17",
       "mutant": "any 'I will' sentence is an offer",
       "file": "api/services/definition_conversation.py",
-      "from": "r\"\\bI\\s+could\\b|\\bI'd\\b|\\bshould",
-      "to": "r\"\\bI\\s+(?:can|could|will)\\b|\\bI'(?:ll|d)\\b|\\bshould",
+      "from": "    r\"\\b(?:I|we)\\s+can\\b|\\bcould\\b|\\bI'd\\b",
+      "to": "    r\"\\b(?:I|we)\\s+(?:can|will)\\b|\\bI'll\\b|\\bcould\\b|\\bI'd\\b",
       "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_L1_a_plain_statement",
       "expectRed": "test_L1_a_plain_statement"
     },
@@ -159,8 +159,8 @@
       "id": "RV-18",
       "mutant": "the claim said before an offer is dropped with it",
       "file": "api/services/definition_conversation.py",
-      "from": "        clause = clause[:offer.start()] if offer else clause",
-      "to": "        clause = \"\" if offer else clause",
+      "from": "            clause = re.sub(r\"[\\s,;]*(?:\\b(?:and|but|or|so)\\b)?[\\s,]*(?:\\b(?:I|we)\\b)?\\s*$\", \"\", clause[:offer.start()])\n",
+      "to": "            clause = \"\"\n",
       "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_L1_a_plain_statement",
       "expectRed": "test_L1_a_plain_statement"
     },
@@ -168,8 +168,8 @@
       "id": "RV-19",
       "mutant": "one line under two plain names is refused",
       "file": "api/services/definition_conversation.py",
-      "from": "            if len(names) > 1 and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))):",
-      "to": "            if len(names) > 1:",
+      "from": "            if len(names) > 1 and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))\n",
+      "to": "            if len(names) > 1 and (True or (len(ordinals) > 1 and any(ordinals))\n",
       "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_L2_one_line_under_two_plain_names",
       "expectRed": "test_L2_one_line_under_two_plain_names"
     },
@@ -177,8 +177,8 @@
       "id": "RV-20",
       "mutant": "two names claiming different anchors on one line pass",
       "file": "api/services/definition_conversation.py",
-      "from": "            if len(names) > 1 and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))):",
-      "to": "            if len(names) > 1 and len(before) >= 3:",
+      "from": "            if len(names) > 1 and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))\n",
+      "to": "            if len(names) > 1 and (len(before) >= 3 or (False and any(ordinals))\n",
       "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_L2_CONTROL",
       "expectRed": "test_L2_CONTROL"
     },

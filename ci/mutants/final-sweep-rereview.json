@@ -1,0 +1,240 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Re-review of 2026-12-02 on #3701: the wording gates fail soft on the last attempt (a first-bar claim or a disowning sentence taken out, the stop's event and the house rule's number said), the gates over the tree stay hard; a stop's own reset is a break through it (N1), a named line is the member's event (N2), their own trades are their journal's and an unheld bar is the standard stop with a note (N3); a count of release days is repaired as a count of releases (N4); an RSI beside a term is not held to it (N5); offers (N6); opposite labels (N7); an alternative after what was built (N8); L3. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "RR-1",
+      "mutant": "a wording gate dead-ends on the last attempt",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if not final or refused.gate not in SOFT_GATES or refused.soft is None:\n                raise\n",
+      "to": "            raise\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_a_first_claim",
+      "expectRed": "test_FAIL_SOFT_a_first_claim"
+    },
+    {
+      "id": "RR-2",
+      "mutant": "the last attempt is never the last",
+      "file": "api/services/definition_conversation.py",
+      "from": "final=attempts >= MAX_MODEL_CALLS",
+      "to": "final=False",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_AT_THE_DOOR_a_first_claim_on_both",
+      "expectRed": "test_AT_THE_DOOR_a_first_claim_on_both"
+    },
+    {
+      "id": "RR-3",
+      "mutant": "every attempt is the last: a gate that could be repaired is softened",
+      "file": "api/services/definition_conversation.py",
+      "from": "final=attempts >= MAX_MODEL_CALLS",
+      "to": "final=True",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_AT_THE_DOOR_CONTROL",
+      "expectRed": "test_AT_THE_DOOR_CONTROL"
+    },
+    {
+      "id": "RR-4",
+      "mutant": "a hard gate fails soft too",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if not final or refused.gate not in SOFT_GATES or refused.soft is None:\n",
+      "to": "            if not final:\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_CONTROL_a_hard_gate",
+      "expectRed": "test_FAIL_SOFT_CONTROL_a_hard_gate"
+    },
+    {
+      "id": "RR-5",
+      "mutant": "the claim is left in the reply",
+      "file": "api/services/definition_conversation.py",
+      "from": "        out[\"reply\"] = _cut_said(out[\"reply\"], cut)\n",
+      "to": "        pass\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_a_first_claim_on_the_last",
+      "expectRed": "test_FAIL_SOFT_a_first_claim_on_the_last"
+    },
+    {
+      "id": "RR-6",
+      "mutant": "an assumption left empty stays",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if not _said_label(a[\"text\"]).strip(\" .,;\"):\n                continue\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_a_claim_in_an_assumption",
+      "expectRed": "test_FAIL_SOFT_a_claim_in_an_assumption"
+    },
+    {
+      "id": "RR-7",
+      "mutant": "the honest line is never said",
+      "file": "api/services/definition_conversation.py",
+      "from": "    out[\"reply\"] = (reply + \" \" + tail).strip()",
+      "to": "    out[\"reply\"] = reply.strip()",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_the_standard_stop",
+      "expectRed": "test_FAIL_SOFT_the_standard_stop"
+    },
+    {
+      "id": "RR-8",
+      "mutant": "the response never says what was softened",
+      "file": "api/services/definition_conversation.py",
+      "from": "            **({\"softened\": trace[\"softened\"].split(\",\")} if trace.get(\"softened\") else {}),\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_AT_THE_DOOR_a_first_claim_on_both",
+      "expectRed": "test_AT_THE_DOOR_a_first_claim_on_both"
+    },
+    {
+      "id": "RR-9",
+      "mutant": "the stop's house-rule gate has no soft form",
+      "file": "api/services/definition_conversation.py",
+      "from": "                soft={\"note\": f\"This differs from {t['source']['by']}'s published rule",
+      "to": "                soft=None and {\"note\": f\"This differs from {t['source']['by']}'s published rule",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_a_house_rule",
+      "expectRed": "test_FAIL_SOFT_a_house_rule"
+    },
+    {
+      "id": "RR-10",
+      "mutant": "the stop-variant gate has no soft form",
+      "file": "api/services/definition_conversation.py",
+      "from": "_variant_stop_repair(where, event, own), soft={\n",
+      "to": "_variant_stop_repair(where, event, own), soft=None and {\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_the_standard_stop",
+      "expectRed": "test_FAIL_SOFT_the_standard_stop"
+    },
+    {
+      "id": "RR-11",
+      "mutant": "a disowning reply has no soft form",
+      "file": "api/services/definition_conversation.py",
+      "from": "            soft={\"cut\": [s.group(0).strip() for s in sentences]",
+      "to": "            soft=None and {\"cut\": [s.group(0).strip() for s in sentences]",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_a_disowning",
+      "expectRed": "test_FAIL_SOFT_a_disowning"
+    },
+    {
+      "id": "RR-12",
+      "mutant": "the formula build stands in place of the member's stop the script lane can write",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if result.get(\"ok\") and STOP_VARIANT_GATE in (result.get(\"softened\") or []) and js_open:",
+      "to": "    if False:",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_THE_SCRIPT_LANE",
+      "expectRed": "test_THE_SCRIPT_LANE"
+    },
+    {
+      "id": "RR-13",
+      "mutant": "a break through 'it' is the member's event",
+      "file": "api/services/definition_conversation.py",
+      "from": "r\"\\b(?:below|above|through|under|over|beneath|across)\\s+(?:it\\b|itself\\b|",
+      "to": "r\"\\b(?:below|above|through|under|over|beneath|across)\\s+(?:itself\\b|",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N1",
+      "expectRed": "test_N1"
+    },
+    {
+      "id": "RR-14",
+      "mutant": "any named line is the stop itself",
+      "file": "api/services/definition_conversation.py",
+      "from": "r\"the\\s+(?:stop\\s+)?line\\b(?!\\s+(?:of|at|from)\\b))\", re.I)",
+      "to": "r\"the\\s+(?:\\w+\\s+){0,3}?(?:line|level)\\b)\", re.I)",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N2",
+      "expectRed": "test_N2"
+    },
+    {
+      "id": "RR-15",
+      "mutant": "a bar no chart condition says is read as the member's event",
+      "file": "api/services/definition_conversation.py",
+      "from": "            return (\"own\", event) if trades and _STOP_OWN_TRADE.search(whole) else (\"unheld\", event)",
+      "to": "            return \"variant\", event",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N3",
+      "expectRed": "test_N3"
+    },
+    {
+      "id": "RR-16",
+      "mutant": "the member's sells are read as their entries",
+      "file": "api/services/definition_conversation.py",
+      "from": "    series = \"MY:OWN_EXITS\" if _STOP_OWN_SELL.search(event) else \"MY:OWN_ENTRIES\"",
+      "to": "    series = \"MY:OWN_ENTRIES\"",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N3_the_members_own_trades",
+      "expectRed": "test_N3_the_members_own_trades"
+    },
+    {
+      "id": "RR-17",
+      "mutant": "a stop on an unheld bar carries no note",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if kind != \"unheld\" or envelope.get(\"disposition\") != \"change\" or not any(",
+      "to": "    if True or not any(",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N3_a_bar_no_chart_condition",
+      "expectRed": "test_N3_a_bar_no_chart_condition"
+    },
+    {
+      "id": "RR-18",
+      "mutant": "a count of release days is repaired as an average",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if _is_a_bar_count(source):\n                # ⭐⭐ (re-review of 2026-12-02, N4)",
+      "to": "            if False:\n                # ⭐⭐ (re-review of 2026-12-02, N4)",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N4",
+      "expectRed": "test_N4"
+    },
+    {
+      "id": "RR-19",
+      "mutant": "an RSI beside the term is held to its rule",
+      "file": "api/services/definition_conversation.py",
+      "from": "    alike = [c for c in creates if c not in named and trader_terms.resembles(hit[\"term\"], trees(c), tf)]",
+      "to": "    alike = [c for c in creates if c not in named]",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N5_an_unrelated",
+      "expectRed": "test_N5_an_unrelated"
+    },
+    {
+      "id": "RR-20",
+      "mutant": "any indicator resembles the term",
+      "file": "api/services/trader_terms.py",
+      "from": "    return found >= 2 and 2 * found >= len(rules)",
+      "to": "    return True",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N5",
+      "expectRed": "test_N5"
+    },
+    {
+      "id": "RR-21",
+      "mutant": "a question is read as a claim",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if clause.rstrip().endswith(\"?\"):\n            continue",
+      "to": "        if False:\n            continue",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N6_an_offer_is_no_claim",
+      "expectRed": "test_N6_an_offer_is_no_claim"
+    },
+    {
+      "id": "RR-22",
+      "mutant": "a conditional is cut at, not read as an offer of the whole clause",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if conditional and not _CLAIM_ASKS_BACK.search(clause[conditional.end():]):\n            continue",
+      "to": "        if False:\n            continue",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N6_an_offer_is_no_claim",
+      "expectRed": "test_N6_an_offer_is_no_claim"
+    },
+    {
+      "id": "RR-23",
+      "mutant": "'I can' and 'we can' are no offer",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"\\b(?:I|we)\\s+can\\b|\\bcould\\b|",
+      "to": "    r\"\\bcould\\b|",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N6_an_offer_is_no_claim",
+      "expectRed": "test_N6_an_offer_is_no_claim"
+    },
+    {
+      "id": "RR-24",
+      "mutant": "opposite labels on one line pass",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                   or _opposite_labels(",
+      "to": "                                   or False and _opposite_labels(",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N7_opposite",
+      "expectRed": "test_N7_opposite"
+    },
+    {
+      "id": "RR-25",
+      "mutant": "an alternative offered after what was built is a disowning",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if ask and _BUILT_SAID.search(reply[:ask.start()]):",
+      "to": "    if False:",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_N8",
+      "expectRed": "test_N8"
+    },
+    {
+      "id": "RR-26",
+      "mutant": "every part is said to be listed whatever the assumptions",
+      "file": "api/services/definition_conversation.py",
+      "from": "\" What each part reads is listed with it.\" if shown and shown <= noted else \"\"",
+      "to": "\" What each part reads is listed with it.\"",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_L3",
+      "expectRed": "test_L3"
+    }
+  ]
+}

@@ -96,7 +96,7 @@ def test_H1_the_standard_stop_in_the_members_words_is_the_standard_stop(message)
 @pytest.mark.parametrize("message, event", [
     ("atr trailing stop that only starts after a 20 day breakout and resets each new breakout", "a 20 day breakout"),
     ("chandelier exit that restarts on each macd cross", "each macd cross"),
-    ("trailing stop that starts at each new entry signal", "each new entry signal"),
+    ("trailing stop that starts at each new rsi buy signal", "each new rsi buy signal"),
 ])
 def test_H1_CONTROL_a_stop_that_starts_or_restarts_on_a_named_event_is_the_members(message, event):
     assert dc.stop_variant_event(message) == event
@@ -196,7 +196,7 @@ def test_L4_rising_volume_is_said_to_be_ucts_reading():
 
 def test_M2_CONTROL_a_reply_asking_to_build_something_instead_is_still_refused():
     got = refused_by(dc.check_reply_disowns, patch(create([{"key": "v", "tree": call("sma", S("close"), N(20))}]),
-                                                   reply="Built it. Would you rather have just one line instead?"))
+                                                   reply="I can draw only one anchor. Would you rather have just one line instead?"))
     assert got is not None and got.gate == "envelope:reply-disowns"
 
 
@@ -219,7 +219,7 @@ def test_L1_a_plain_statement_with_I_will_is_a_claim_and_a_conditional_offer_is_
     assert dc.first_claim_clauses("I'll mark only the first bar of each run.") == [
         "I'll mark only the first bar of each run."]
     assert dc.first_claim_clauses("It marks only the first bar, and if you'd rather every bar, say so.") == [
-        "It marks only the first bar, and "]
+        "It marks only the first bar"]
     assert dc.first_claim_clauses("If you'd rather mark only the first such bar, just say so.") == []
     assert dc.first_claim_clauses("I could mark only the first bar of each run.") == []
 
@@ -247,7 +247,7 @@ def test_L3_the_empty_reply_says_only_what_is_drawn_and_a_create_as_a_create():
                            {"key": "h", "label": "Helper", "tree": line, "hidden": True}]),
                    {"op": "set_marker", "output": "a", "shape": "arrowUp"}, reply="")
     reply = dc.mend_empty_reply(answer)[0]["reply"]
-    assert reply == "Built “X” on the price chart, drawing Line. What each part reads is listed with it."
+    assert reply == "Built “X” on the price chart, drawing Line."
     # CONTROL: a change to an output already on the bench is a change
     restyle = patch({"op": "set_style", "output": "old", "color": "#fff"}, reply="")
     assert dc.mend_empty_reply(restyle)[0]["reply"].startswith("Changed 1 part of the indicator.")
