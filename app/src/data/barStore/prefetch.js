@@ -1420,13 +1420,16 @@ export function createPrefetch(o = {}) {
    * holds no device rows, a server answer, a D/W/M key (the chart's daily rule decides those, as it always has).
    * A 'stale' copy is re-read first, asking the device for a newer one than it holds (URGENT_NEWER): the frame of the minute
    * that just ended may be in.
+   * `peekOnly` (2026-12-02, the double buffer's flip): the refusal as the entry stands, and NOTHING else: no re-read, no
+   * dispatch, no promise. A flip decides while rendering a key press; refused, the press takes the switch, which asks
+   * here again without it (and re-reads the device then).
    */
-  function deviceHold(sym, tf, { showExtended, viewWindow = null } = {}) {
+  function deviceHold(sym, tf, { showExtended, viewWindow = null, peekOnly = false } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     const p = key ? parseKey(key) : null
     if (!p || p.window || !isIntradayTf(p.tf)) return null
     const r = _deviceRefusal(S().peek(key), showExtended)
-    if (r !== 'stale') return r
+    if (r !== 'stale' || peekOnly) return r
     try { S().persist?.refreshDevice?.(key, URGENT_NEWER) } catch { /* optional */ }
     return _deviceRefusal(S().peek(key), showExtended)
   }
