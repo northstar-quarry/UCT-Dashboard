@@ -141,8 +141,8 @@
    "id": "SW16",
    "mutant": "VIX spot by its formula spelling is not the VIX chart's bars (item 7)",
    "file": "api/index_bars.py",
-   "from": "INDEX_ALIASES = {\"CBOE:VIX\": \"VIX\", \"^VIX\": \"VIX\"}",
-   "to": "INDEX_ALIASES = {}",
+   "from": "INDEX_ALIASES = {\"CBOE:VIX\": \"VIX\", \"^VIX\": \"VIX\",",
+   "to": "INDEX_ALIASES = {\"_\": \"_\",",
    "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
    "expectRed": "VIX_the_formula_read"
   },
@@ -159,8 +159,8 @@
    "id": "SW18",
    "mutant": "a bare VIX in a request is the ambiguous ticker again (item 7)",
    "file": "api/services/conversation_preflight.py",
-   "from": "    return read if read in formula_data_reads() else None",
-   "to": "    return None",
+   "from": "        if read and read in formula_data_reads():",
+   "to": "        if False:",
    "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
    "expectRed": "VIX_a_bare"
   },

@@ -27,9 +27,12 @@ const AMBIGUOUS = new Set(CROSS.ambiguousBare)
 /** ⭐⭐ (2026-12-02, owner ruling) a bare spelling the formula vocabulary serves as Cboe's own read (`VIX` is
  *  `CBOE:VIX`, spot, the VIX chart's own bars; `VVIX`, `VXN`) is a READ the request names, not an ambiguous ticker: it
  *  goes to the assistant. The server's preflight holds the same rule (`conversation_preflight.served_index_read`). */
-const SERVED_INDEX_READS = new Set((DATA_READS_UCT.reads || [])
+// ⭐⭐ (2026-12-01, lane D1) and the cash indexes (`INDEX:SPX` ...), and DXY (FRED's broad dollar index), as the server's
+// `conversation_preflight.served_index_read` reads them
+const SERVED_INDEX_READS = new Set([...(DATA_READS_UCT.reads || [])
   .map((r) => String((r && r.ticker) || '').toUpperCase())
-  .filter((t) => t.startsWith('CBOE:')).map((t) => t.slice('CBOE:'.length)))
+  .filter((t) => t.startsWith('CBOE:') || t.startsWith('INDEX:')).map((t) => t.slice(t.indexOf(':') + 1)),
+  ...((DATA_READS_UCT.reads || []).some((r) => r && r.ticker === 'FRED:DTWEXBGS') ? ['DXY'] : [])])
 // ⭐ PHASE 5 — the calculation ladder, ranked (D/W/M above every intraday code).
 const RANK = { D: 10000, W: 50000, M: 210000 }
 const rankOf = (code) => (code in RANK ? RANK[code] : Number(code.slice(0, -1)))

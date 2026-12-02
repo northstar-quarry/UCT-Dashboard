@@ -68,9 +68,9 @@
       "words": "Cboe Volatility Index (VIX) spot, the members' VIX or ^VIX (the same bars as UCT's VIX chart, Cboe's index level)",
       "charts": [
         "D",
-        "W",
         "M"
-      ]
+      ],
+      "placement": "session-date"
     },
     {
       "ticker": "CBOE:VIX3M",
@@ -2216,6 +2216,19 @@
       ]
     },
     {
+      "ticker": "CRYPTO:BTCUSD",
+      "family": "crypto",
+      "field": "CRYPTO:BTCUSD",
+      "period": null,
+      "venue": "bars",
+      "pair": "BTCUSD",
+      "words": "Bitcoin in US dollars (BTCUSD, the same daily bars as UCT's BTCUSD chart, from FMP; a day is a UTC day, so on a stock chart each session reads the newest day that closed before it)",
+      "charts": [
+        "D"
+      ],
+      "placement": "next-session"
+    },
+    {
       "ticker": "FRED:BAMLC0A0CM",
       "family": "fred",
       "field": "FRED:BAMLC0A0CM",
@@ -2429,6 +2442,58 @@
         "D",
         "W"
       ]
+    },
+    {
+      "ticker": "INDEX:DJX",
+      "family": "index",
+      "field": "INDEX:DJX",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe's Dow Jones index (DJX, the Dow Jones Industrial Average divided by 100), the same daily bars as UCT's DJX chart, each session's close on that session's bar",
+      "charts": [
+        "D",
+        "M"
+      ],
+      "placement": "session-date"
+    },
+    {
+      "ticker": "INDEX:NDX",
+      "family": "index",
+      "field": "INDEX:NDX",
+      "period": null,
+      "venue": "bars",
+      "words": "the Nasdaq-100 index (NDX), the same daily bars as UCT's NDX chart, each session's close on that session's bar",
+      "charts": [
+        "D",
+        "M"
+      ],
+      "placement": "session-date"
+    },
+    {
+      "ticker": "INDEX:RUT",
+      "family": "index",
+      "field": "INDEX:RUT",
+      "period": null,
+      "venue": "bars",
+      "words": "the Russell 2000 index (RUT), the same daily bars as UCT's RUT chart, each session's close on that session's bar",
+      "charts": [
+        "D",
+        "M"
+      ],
+      "placement": "session-date"
+    },
+    {
+      "ticker": "INDEX:SPX",
+      "family": "index",
+      "field": "INDEX:SPX",
+      "period": null,
+      "venue": "bars",
+      "words": "the S&P 500 index (SPX), the same daily bars as UCT's SPX chart, each session's close on that session's bar",
+      "charts": [
+        "D",
+        "M"
+      ],
+      "placement": "session-date"
     },
     {
       "ticker": "INDUSTRY:A20",

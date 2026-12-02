@@ -384,21 +384,35 @@ def served_index_read(symbol: Any) -> Optional[str]:
     if not isinstance(symbol, str) or not symbol.strip():
         return None
     from api.services.definition_conversation import formula_data_reads   # noqa: PLC0415 -- the vocabulary is the authority
-    read = SERVED_INDEX_PREFIX + symbol.strip().upper()
-    return read if read in formula_data_reads() else None
+    s = symbol.strip().upper()
+    # ⭐⭐ (2026-12-01, lane D1) and the cash indexes (`INDEX:SPX` ...) and the dollar index (DXY is FRED's broad dollar)
+    for read in (SERVED_INDEX_PREFIX + s, CASH_INDEX_PREFIX + s, SERVED_WORD_READS.get(s)):
+        if read and read in formula_data_reads():
+            return read
+    return None
+
+
+#: ⭐⭐ (2026-12-01, lane D1) the read prefix of the cash indexes (`formula_data_reads_uct.CASH_INDEX_PREFIX`), and the
+#: bare spellings that name another read outright (DXY: the broad dollar index UCT reads from FRED)
+CASH_INDEX_PREFIX = "INDEX:"
+SERVED_WORD_READS = {"DXY": "FRED:DTWEXBGS"}
 
 
 def served_index_reads_in(message: Any) -> List[str]:
     """Every Cboe index read the request names by its bare letters, in any capitals ("the vix", "^VIX"), once each, in
-    the order written. "VIX9D" is its own read's letters, never VIX's."""
+    the order written. "VIX9D" is its own read's letters, never VIX's. ⭐⭐ (lane D1) a cash index (SPX, NDX, RUT, DJX)
+    and DXY only as written in capitals ("in a rut" is no index)."""
     if not isinstance(message, str):
         return []
     from api.services.definition_conversation import formula_data_reads   # noqa: PLC0415
     found: List[str] = []
     for m in re.finditer(r"(?<![A-Za-z0-9:])\^?([A-Za-z][A-Za-z0-9]{1,6})(?![A-Za-z0-9])", message):
-        read = SERVED_INDEX_PREFIX + m.group(1).upper()
-        if read in formula_data_reads() and read not in found:
-            found.append(read)
+        word = m.group(1)
+        for read in (SERVED_INDEX_PREFIX + word.upper(),
+                     *((CASH_INDEX_PREFIX + word, SERVED_WORD_READS.get(word)) if word.isupper() else ())):
+            if read and read in formula_data_reads() and read not in found:
+                found.append(read)
+                break
     return found
 
 

@@ -2597,6 +2597,13 @@ _DATA_PHRASE_READS: Tuple[Tuple["re.Pattern[str]", Tuple[str, ...]], ...] = tupl
         (r"\bnew\s+(?:52[\s-]*w(?:ee)?k\s+)?highs?\b", ("UCTNH", "UCTATH")),
         (r"\bnew\s+(?:52[\s-]*w(?:ee)?k\s+)?lows?\b", ("UCTNL",)),
         (r"\bbalance\s+sheet\b|\bwalcl\b", ("FRED:WALCL",)),
+        # (part 2) the indexes and Bitcoin: each its chart's own bars (`formula_data_reads_uct`)
+        (r"(?<![A-Za-z0-9:])\^?vix\b", ("CBOE:VIX",)),
+        (r"\bs\s*&\s*p(?:[\s-]*500)?\b|\bspx\b|\bsp[\s-]?500\b", ("INDEX:SPX",)),
+        (r"\bnasdaq[\s-]*100\b|\bndx\b", ("INDEX:NDX",)),
+        (r"\brussell[\s-]*2000\b|\brut\b", ("INDEX:RUT",)),
+        (r"\bdow\s+jones\b|\bthe\s+dow\b|\bdjx\b|\bdjia\b", ("INDEX:DJX",)),
+        (r"\bbitcoin\b|\bbtc(?:usd)?\b", ("CRYPTO:BTCUSD",)),
     ))
 
 
@@ -2847,11 +2854,14 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     # a read served on this chart, or an ordinary fund symbol with its own words; anything else is never named
     served = {r["ticker"]: r for r in every}
     pinned = []
+    named_not_now: List[Dict[str, str]] = []
     for t in phrase_reads(message):
         if t in served:
             pinned.append({"ticker": t, "means": served[t]["means"]})
         elif t in _PLAIN_SYMBOL_WORDS and t not in data:
             pinned.append({"ticker": t, "means": _PLAIN_SYMBOL_WORDS[t]})
+        elif t in data and (unserved_now(t) or stale_feed(t)):
+            named_not_now.append({"ticker": t, "why": unserved_now(t) or stale_feed(t)})   # said by name, never built
     if pinned:
         first = {p["ticker"] for p in pinned}
         here = (pinned + [h for h in here if h["ticker"] not in first])[:DATA_READS_PER_TURN]
@@ -2874,7 +2884,7 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     from api.services import formula_data_recipes
     recipes = formula_data_recipes.recipes_for(message, formula_data_reads(), code)
     # ⭐⭐ (2026-12-01, lane D1) a recipe over a read not served right now is not handed; the read is said by name instead
-    not_now: List[Dict[str, str]] = []
+    not_now: List[Dict[str, str]] = list(named_not_now)
     for rec in list(recipes):
         for t in formula_data_recipes.tickers_of(rec):
             why = unserved_now(t) or stale_feed(t)
