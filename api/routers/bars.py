@@ -355,7 +355,8 @@ def warm_bars_endpoint(payload: dict = Body(...), user: dict = Depends(require_b
     tf = str(payload.get("tf") or "D")
     if not ticker:
         raise HTTPException(status_code=400, detail="ticker required")
-    if is_econ_symbol(ticker) or is_fred_symbol(ticker) or is_universe_symbol(ticker):   # no store bars exist
+    if (is_econ_symbol(ticker) or is_fred_symbol(ticker) or is_universe_symbol(ticker)
+            or is_screener_symbol(ticker)):   # no store bars exist
         return {"ok": True, "kicked": False}
     if tf not in _SNAPWARM_TFS:
         raise HTTPException(status_code=400, detail="unsupported tf")
@@ -496,6 +497,22 @@ def is_universe_symbol(ticker) -> bool:
 def _universe_response(ticker, tf, bars):
     from api.services import universe_pit as _up
     resp = JSONResponse(content=_up.build_bars(ticker, tf if isinstance(tf, str) else "D",
+                                               bars if isinstance(bars, int) else 5000))
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+def is_screener_symbol(ticker) -> bool:
+    """⭐ (2026-12-01, D3-A) A screener column read on the chart's symbol (`SCR:IV_RANK@AAPL`): served by THIS pod from
+    the screener history archive's per-ticker index (`api/services/screener_series.py`), each session's value on its
+    own bar; never the tier, never a provider, never bars.db under that name."""
+    from api.services import screener_series as _ss
+    return _ss.is_ticker(ticker)
+
+
+def _screener_response(ticker, tf, bars):
+    from api.services import screener_series as _ss
+    resp = JSONResponse(content=_ss.build_bars(ticker, tf if isinstance(tf, str) else "D",
                                                bars if isinstance(bars, int) else 5000))
     resp.headers["Cache-Control"] = "no-cache"
     return resp
@@ -875,6 +892,9 @@ async def get_bars(
         return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
     if is_universe_symbol(ticker):      # ⭐ (2026-11-30) sector / industry / theme / volume breadth, from this pod's record
         _resp, _ms = await _bars_thread(False, _universe_response, ticker, tf, bars)
+        return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
+    if is_screener_symbol(ticker):      # ⭐ (2026-12-01, D3-A) a screener column on the chart's symbol, from the archive
+        _resp, _ms = await _bars_thread(False, _screener_response, ticker, tf, bars)
         return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
     if not isinstance(session, str):    # called in-process: the Query() default object
         session = ""
