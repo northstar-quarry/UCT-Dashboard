@@ -30730,6 +30730,76 @@
     "LNZA",
     "BOOT"
    ]
+  },
+  {
+   "id": "cloud/46825470534-1/ACT-trace-m1",
+   "at": "2026-12-02T06:38:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EFSC",
+    "NRP",
+    "ALKS",
+    "KVUE",
+    "CRM",
+    "HMN",
+    "RELX",
+    "NVGS",
+    "SCSC",
+    "CCEC",
+    "PLYX",
+    "PSNY",
+    "AZO"
+   ],
+   "reused": [
+    "EFSC",
+    "NRP",
+    "ALKS",
+    "KVUE",
+    "CRM",
+    "HMN",
+    "RELX",
+    "NVGS",
+    "SCSC",
+    "CCEC",
+    "PLYX",
+    "PSNY",
+    "AZO"
+   ]
+  },
+  {
+   "id": "cloud/46825470534-1/ACT-trace-owner",
+   "at": "2026-12-02T06:38:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CCEP",
+    "PNRG",
+    "STRT",
+    "EGO",
+    "CC",
+    "HBM",
+    "SWK",
+    "EQNR",
+    "CUBI",
+    "KOD",
+    "SGP",
+    "PXED",
+    "TMO"
+   ],
+   "reused": [
+    "CCEP",
+    "PNRG",
+    "STRT",
+    "EGO",
+    "CC",
+    "HBM",
+    "SWK",
+    "EQNR",
+    "CUBI",
+    "KOD",
+    "SGP",
+    "PXED",
+    "TMO"
+   ]
   }
  ]
 }
