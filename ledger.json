@@ -32605,6 +32605,41 @@
     "BOH",
     "PMT"
    ]
+  },
+  {
+   "id": "cloud/46992171196-1/ACT-score-owner-ab",
+   "at": "2026-12-02T23:15:35+00:00",
+   "source": "cloud",
+   "tickers": [
+    "KVUE",
+    "RMD",
+    "SNDX",
+    "BRBS",
+    "BGSI",
+    "ABNB",
+    "ARLO",
+    "NJR",
+    "ESNT",
+    "BBT",
+    "PRTH",
+    "PNRG",
+    "PGR"
+   ],
+   "reused": [
+    "KVUE",
+    "RMD",
+    "SNDX",
+    "BRBS",
+    "BGSI",
+    "ABNB",
+    "ARLO",
+    "NJR",
+    "ESNT",
+    "BBT",
+    "PRTH",
+    "PNRG",
+    "PGR"
+   ]
   }
  ]
 }
