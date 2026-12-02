@@ -5,7 +5,7 @@
 // here over every plain op pair × every sentence break, plus the exact old-bug shape with the grounding forced to the click.
 // Pure: checkSteps with a fixture board (writtenOf = the op's target).
 import { describe, it, expect } from 'vitest'
-import { checkSteps, segmentSpans } from './stepTargets'
+import { checkSteps, segmentSpans, groundSpan } from './stepTargets'
 
 const LIVE = [{ ref: 'cS', label: 'Chart (SPY)', symbol: 'SPY', position: 'left' }, { ref: 'cN', label: 'Chart (NVDA)', symbol: 'NVDA', position: 'right' }]
 // plain chart ops only (a chart-scoped op is carded by S4 already)
@@ -71,5 +71,52 @@ describe('T1 apply choice — never a move onto the click alone, off a chart the
     expect(r.hits.T1).toBe("ask")
     expect(r.verdict.ask.choices.find(c => c.ref === "steps:apply")?.label).toBe("Apply as I read it")
     expect(applyOps(r.verdict).map(o => o.target)).toEqual(["cS", "cN"])
+  })
+})
+
+// (AUDIT-1 G4, 12-02) "by the click ALONE" is decided per step as EVERY grounding method === 'click'. That is the same as SOME,
+// today, because a step never carries MIXED methods: checkSteps' grounding of a step is one groundSpan(...) result (or one
+// 'created' ref), and every return of groundSpan is a single method — each branch returns refs of one method, and the elided-
+// clause branch maps a single-method result uniformly. This pin holds that invariant over a generated corpus (every op form ×
+// every chart-reference kind × joins and breaks × click / no click × one- and two-chart boards × an earlier pick), so a future
+// branch that mixes methods in one step fails HERE, before "every" and "some" could diverge in the click-only rule.
+describe('invariant: one step\'s grounding never mixes methods (makes "click ALONE" exact)', () => {
+  const REFS = ['SPY', 'NVDA', 'this chart', 'it', 'all charts', 'all charts except NVDA', 'the other chart', 'both charts', 'the left chart']
+  const SEPS = [' and ', ', then ', '; ', '. ', '? ', '.\n']
+  const corpus = []
+  for (const a of NAMES) for (const r of REFS) {
+    corpus.push(OPS[a].at(r))
+    for (const b of NAMES) for (const s of SEPS) { corpus.push(`${OPS[a].at(r)}${s}${OPS[b].bare}`); corpus.push(`${OPS[a].at(r)}${s}${OPS[b].at('it')}`); corpus.push(`${OPS[a].bare}${s}${OPS[b].at(r)}`) }
+  }
+  const CTXS = [{ live: LIVE, sel: 'cN' }, { live: LIVE, sel: null }, { live: [LIVE[1]], sel: 'cN' }, { live: [LIVE[1]], sel: null },
+    { live: LIVE, sel: null, pickedRefs: ['cS'] }, { live: LIVE, sel: 'cN', subject: 'cS' }]
+  it('the corpus is broad', () => { expect(corpus.length).toBeGreaterThan(1000) })
+  const sweep = () => {
+    const mixed = []; const empty = []
+    for (const m of corpus) for (const c of CTXS) {
+      const before = new Map()
+      segmentSpans(m, { live: c.live, sel: c.sel }).forEach((span, i) => {
+        const g = groundSpan(span, { ...c, message: m, before })
+        const methods = new Set(g.map(t => t.method))
+        if (methods.size > 1) mixed.push(`${JSON.stringify(m)} ${JSON.stringify(c)} s${i + 1}: ${[...methods]}`)
+        if (methods.size === 0) empty.push({ m, c, text: m.slice(span.start, span.end) })
+        before.set(`s${i + 1}`, g)
+      })
+    }
+    return { mixed, empty }
+  }
+  it('every step of every message, in every context, grounds to AT MOST ONE method (never mixed)', () => {
+    expect(sweep().mixed).toEqual([])
+  })
+  // KNOWN (reported 12-02, not changed here): a set that excludes EVERY live chart ("all charts except NVDA" on a board of NVDA
+  // alone) grounds to NO ref — groundSpan returns [] although its doc says "never empty". An empty grounding is never "click
+  // alone" (clickOnly needs g.length > 0), so the T1 rule is unaffected; this pins the case so a change to it is seen.
+  it('the only empty groundings are a set that excludes every live chart', () => {
+    const { empty } = sweep()
+    expect(empty.length).toBeGreaterThan(0)
+    for (const e of empty) {
+      expect(e.text).toMatch(/all charts except NVDA/)
+      expect(e.c.live.map(x => x.symbol)).toEqual(['NVDA'])
+    }
   })
 })
