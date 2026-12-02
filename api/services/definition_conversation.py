@@ -4245,7 +4245,8 @@ def mend_empty_reply(candidate: Any) -> Tuple[Any, bool]:
             return candidate, False
         ops = [o for o in candidate.get("ops") or [] if isinstance(o, Mapping)]
         reply = candidate.get("reply")
-        if not ops or (isinstance(reply, str) and reply.strip()):
+        # an EMPTY reply only: an answer with no `reply` at all is told by the door's own words, as before
+        if not ops or not isinstance(reply, str) or reply.strip():
             return candidate, False
         said: List[str] = []
         changed = 0
