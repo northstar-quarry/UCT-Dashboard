@@ -253,6 +253,10 @@ ACT_PASSES = [
     ("score-owner-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1"], 13, 0, True),
     # (2026-12-02) the owner sweep once, with a Chromium trace of its pan step (interactions.mjs --score-trace-pan)
     ("score-owner-pantrace", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--one-run=B", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-trace-pan=1"], 13, 0, True),
+    # (2026-12-02, PR #3758 shell :has A/B) the owner sweep with traces of its timeframe step AND its pan step (stacks +
+    # invalidation tracking), on BOTH sides (ABBA, dispatch ab_reps=1: two runs a side): UpdateLayoutTree element counts and
+    # who forces them. ⛔ Its milliseconds are inflated by the tracking; quote timings from score-owner-ab
+    ("score-owner-traces-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-trace-pan=1", "--score-trace-tf=1"], 13, 0, True),
     # (2026-12-02) the same sweep with the chart overlays' blur off on side B (rig.mjs --noblur-side): dispatch with
     # base_ref = build_ref, so the A/B difference is the blur alone
     ("score-owner-noblur-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--noblur-side=B"], 13, 0, True),
@@ -364,6 +368,8 @@ DATE_EXTRA_X = 2
 #: only when no used name is left; each is recorded and graded 'reused'. Cold passes (every COV- pass, ACT-open*, the
 #: dated ones) keep the never-used-first rule and the reuse window.
 #: the memory probes on boards of 1/4/9 charts measure what the layers HOLD, not a cold load: warm too
+#: (2026-12-02) interaction passes that run only when the select holds "traces" (the default ACT select stays as it was)
+ACT_OPTIN = {"ACT-score-owner-traces-ab"}
 WARM_PASSES = {"COV-MEM50-1", "COV-MEM50-4", "COV-MEM50-9", "COV-MEM50-4-shadows", "COV-MEM50-9-shadows", "COV-MEM50-4-no4l", "COV-MEM50-4-shadows-no4l"}
 
 
@@ -471,7 +477,8 @@ def build(args, led: dict) -> tuple[dict, dict]:
            and (not p["name"].startswith("COV-tf-axis") or "axis" in args.select)
            and (not p["name"].endswith("-net") and not p["name"].startswith("COV-tf-net") or "net" in args.select)
            and (not p["name"].endswith("-shadows") or "shadows" in args.select)
-           and (not p["name"].endswith("-no4l") or "no4l" in args.select)]
+           and (not p["name"].endswith("-no4l") or "no4l" in args.select)
+           and (p["name"] not in ACT_OPTIN or "traces" in args.select)]
     if args.limit:
         sel = sel[:args.limit]
     if not sel:
@@ -614,7 +621,7 @@ def self_check() -> None:
     assert sorted(n for n in names if n.endswith("-net")) == ["COV-MEM50-9-net", "COV-def-m1-arrows-net", "COV-rand-m1m15-net", "COV-rand-m1m5-net", "COV-tf-def-net"]
     optin = set(axis) | {"COV-tf-net-zo", "COV-tf-net-force-zo", "COV-tf-net-stamp-zo", "COV-tf-net-bump-zo", "COV-tf-net-logctl-zo", "COV-MEM50-9-net",
                           "COV-def-m1-arrows-net", "COV-tf-def-net", "COV-rand-m1m5-net", "COV-rand-m1m15-net",
-                          "COV-MEM50-4-shadows", "COV-MEM50-9-shadows", "COV-MEM50-4-no4l", "COV-MEM50-4-shadows-no4l", "COV-trace-m1-no4l"}
+                          "COV-MEM50-4-shadows", "COV-MEM50-9-shadows", "COV-MEM50-4-no4l", "COV-MEM50-4-shadows-no4l", "COV-trace-m1-no4l"} | ACT_OPTIN
     sh = {p["name"]: p for p in allp if p["name"].endswith("-shadows")}
     assert sorted(sh) == ["COV-MEM50-4-shadows", "COV-MEM50-9-shadows"], sorted(sh)
     for n in (4, 9):   # the cap-2 pass plus the measurement key, nothing else: the pair differs in the cap alone
@@ -623,12 +630,13 @@ def self_check() -> None:
         assert not any("maxShadows" in a for a in ctl["args"])
     allp = [p for p in allp if p["name"] not in optin]   # opt-in: the default-sweep counts below are the 49 passes' own
     names = [n for n in names if n not in optin]
-    assert len(names) == 49 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
+    acts_in = [a for a in ACT_PASSES if f"ACT-{a[0]}" not in ACT_OPTIN]
+    assert len(names) == 49 + len(acts_in) and len(set(names)) == len(names), len(names)
     need = sum(p["list"] + p["typed"] for p in allp)
-    assert need == 479 + 3 * 51 + sum(a[2] + a[3] for a in ACT_PASSES), need
+    assert need == 479 + 3 * 51 + sum(a[2] + a[3] for a in acts_in), need
     # the interaction passes: their own names (a ^COV- select never runs them), each a known rig pattern
     acts = [p for p in allp if p["name"].startswith("ACT-")]
-    assert len(acts) == len(ACT_PASSES) and all(any(a.startswith("--pattern=") for a in p["args"]) for p in acts)
+    assert len(acts) == len(acts_in) and all(any(a.startswith("--pattern=") for a in p["args"]) for p in acts)
     assert not any(re.search("^COV-", p["name"]) for p in acts)
     known = {"godate", "pan", "wheel", "hover", "ind", "ext", "range", "search", "wlswitch", "layout", "resize", "bg", "open", "reopen", "popup", "live", "scangrid", "pageswitch", "smooth", "score", "diag"}
     pats = {next(a.split("=", 1)[1] for a in p["args"] if a.startswith("--pattern=")) for p in acts}
@@ -856,7 +864,7 @@ def self_check() -> None:
     assert "--act-trace=0,1" in pat["passes"]["ACT-wheel-D"]["args"], pat["passes"]["ACT-wheel-D"]["args"]
     assert not any(x.startswith(("--cpuprofile", "--typed-profile", "--act-trace")) for x in pat["passes"]["COV-def-dd-typed"]["args"])
     assert not any(x.startswith(("--cpuprofile", "--typed-profile")) for x in pat["passes"]["ACT-wheel-D"]["args"])
-    assert sorted(pac["passes"]) == sorted("ACT-" + a[0] for a in ACT_PASSES), sorted(pac["passes"])
+    assert sorted(pac["passes"]) == sorted("ACT-" + a[0] for a in ACT_PASSES if "ACT-" + a[0] not in ACT_OPTIN), sorted(pac["passes"])
     assert any(x.startswith("--typed=") for x in pac["passes"]["ACT-search-D"]["args"]) and any(x.startswith("--fresh-list=") for x in pac["passes"]["ACT-pan-D"]["args"])
     assert not any(n.startswith("ACT-") for n in plan["passes"]), "the default sweep ran an interaction pass"
     print("plan self-check: ok (45 passes, 475 tickers + 88 dated spares, no ticker shared, exhaustion refused, never-used first, reuse only past the window, at most 2 browsers per account)")

@@ -1426,6 +1426,11 @@ export async function runActs(ctx) {
       // member reaches any timeframe: the bar's 'More timeframes' arrow opens the menu (not timed), then the item is pressed
       // (timed); done = the chart draws a timeframe other than the one before, with its symbol and label agreeing
       const TF_LABELS = ['5m', '15m', '30m', '1h', '4h', '1D', '1W', '1M', '1m']
+      // --score-trace-tf=1 (2026-12-02, the lead: the shell :has restyle A/B, PR #3758): a Chromium trace of the timeframe step
+      // (both rounds), stacks and invalidation tracking, as <out>.acttf.trace.json; `tfTraceAlign` is its '__actAlign' mark.
+      // ⛔ Its milliseconds are inflated by the tracking: element counts and attribution only, timings from a plain pass
+      const TF_TRACE = arg('score-trace-tf', '') === '1'
+      if (TF_TRACE) out.acts.tfTraceAlign = await traceStart([...TRACE_CATS, 'disabled-by-default-devtools.timeline.stack', 'disabled-by-default-devtools.timeline.invalidationTracking'])
       for (let r = 0; r < 2; r++) {
         for (const lab of TF_LABELS) {
           const from = await run(`window.__sc.drawn('flip-chart').tf`)
@@ -1443,6 +1448,7 @@ export async function runActs(ctx) {
           await one(`tf: ${lab}`, { kind: 'tf', from }, () => clickAt(item.x, item.y), 5000); await sleep(400)
         }
       }
+      if (TF_TRACE) await traceStop('tf')
       // (2026-11-30, the tf prepare lane) the double buffer's decisions so far (symbol flips and timeframe presses), read
       // HERE: the pass ends on reloads, which take window.__uctDoubleBuffer with them
       scDb = await run(`(()=>{const s=window.__uctDoubleBuffer;return s?JSON.parse(JSON.stringify({flips:s.flips,switches:s.switches,why:s.why,retargets:s.retargets,freshened:s.freshened,freshenMissed:s.freshenMissed,log:s.log})):null})()`)
