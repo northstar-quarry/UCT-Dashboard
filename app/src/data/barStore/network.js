@@ -354,6 +354,8 @@ export function createNetwork({
   const lakeSeeds = new Map()      // key -> the lake load in flight (lakeSeed), shared by its callers
   // keys whose lake load a display is WAITING on to paint (lakeSeed `awaited`): their pieces never yield (below)
   const lakeAwaited = new Set()
+  /** key -> the wake of its running load's input-quiet wait (`lakeSeed`): a caller that WAITS on the load ends the wait */
+  const lakeWake = new Map()
   // (review of #3254) key -> the typed load's state while it runs: `strong` once a caller that must not lose it joined
   // (an awaited caller, or one without a signal), so the typed signal's abort no longer cancels the shared load
   const lakeTyped = new Map()
@@ -1997,10 +1999,12 @@ export function createNetwork({
         const t = lakeTyped.get(key)
         if (t && (awaited || !signal)) t.strong = true
         if (t && awaited) { try { t.wake?.() } catch { /* the gate's own timer still runs */ } }   // no quiet wait for a press
+        else if (awaited) { try { lakeWake.get(key)?.() } catch { /* the gate's own timer still runs */ } }
         return running
       }
       // the typed warm's load: its own controller, aborted by the typed signal only while no strong caller joined
       let typedLoad = null
+      lakeWake.delete(key)   // (review of #3710) a new load: the wake of one it replaces (an aborted typed load) is not this one's
       if (signal) {
         typedLoad = { strong: false, ctl: new AbortController(), wake: null }
         lakeTyped.set(key, typedLoad)
@@ -2009,7 +2013,15 @@ export function createNetwork({
       const loadSignal = typedLoad ? typedLoad.ctl.signal : null
       const aborted = () => !!loadSignal?.aborted
       // the input-quiet gate (above): resolves once quiet, at once on an awaited joiner or an abort
-      const quiet = () => new Promise((resolve) => {
+      // ⛔⛔ (2026-12-02, key-task census: the lake decoder's reply task ran 324 ms inside a timeframe press; 91 such tasks
+      // over 50 ms in 4 sweeps, 3.1 s) A BACKGROUND JOIN IS A TASK OF ITS OWN, IN INPUT-QUIET TIME. The last piece's
+      // decode reply resolved straight into the join: the columns joined, 40,000 rows built, the reducer run and every
+      // subscribed chart re-rendered, all inside the worker's message task, wherever it landed (between a key and its
+      // frame included). A load NOTHING WAITS ON (`since`: the page's last press or text input) now leaves that task
+      // first (`nextTask`) and dispatches only once input has been quiet TYPED_JOIN_QUIET_MS (TYPED_JOIN_HOLD_MAX_MS at
+      // most), still ONE dispatch: never a half-joined series. An awaited load never waits, and a caller that starts
+      // waiting on a running one ends the wait at once (`lakeWake`).
+      const quiet = (since = lastInput) => new Promise((resolve) => {
         const t0 = now()
         let timer = null
         let done = false
@@ -2017,14 +2029,16 @@ export function createNetwork({
           if (done) return
           if (timer != null) { clearTimer(timer); timer = null }
           if (aborted() || lakeAwaited.has(key)) { done = true; return resolve() }
-          const left = lastInput() + TYPED_JOIN_QUIET_MS - now()
+          const left = since() + TYPED_JOIN_QUIET_MS - now()
           if (left > 0 && now() - t0 < TYPED_JOIN_HOLD_MAX_MS) { timer = setTimer(check, Math.min(left, TYPED_JOIN_QUIET_MS)); return }
           done = true
           resolve()
         }
-        typedLoad.wake = check
+        if (typedLoad) typedLoad.wake = check
+        lakeWake.set(key, check)
         check()
       })
+      const pressOrInput = () => Math.max(lastPress(), lastInput())
       const yieldTask = () => (lakeAwaited.has(key) ? null : nextTask())
       // (a piece already waiting in the lake decoder's queue when the load becomes awaited goes to the worker first)
       yieldTask.urgentNow = () => lakeAwaited.has(key)
@@ -2033,7 +2047,8 @@ export function createNetwork({
       let joined = false
       const p = Promise.resolve()
         .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask, ...(loadSignal ? { signal: loadSignal } : {}) }))
-        .then((got) => (typedLoad ? quiet().then(() => got) : got))
+        .then((got) => (typedLoad ? quiet().then(() => got)
+          : lakeAwaited.has(key) ? got : nextTask().then(() => quiet(pressOrInput)).then(() => got)))
         .then((got) => { if (aborted()) throw new Error('aborted'); return got })
         .then((got) => {
           complete = got?.complete === true
@@ -2060,7 +2075,7 @@ export function createNetwork({
         })
         .catch(() => { failed = true; return false })
         .finally(() => {
-          if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key) }
+          if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key); lakeWake.delete(key) }
           if (typedLoad && lakeTyped.get(key) === typedLoad) lakeTyped.delete(key)
           // ⛔ (F2, 2026-11-28) A LOAD THAT FAILED SETTLED NOTHING: recorded as settled at what is held, it read "nothing more
           // is coming" (lakePending false) and woke the hold to paint the shallow rows. Still due; a later load asks again.

@@ -2085,8 +2085,12 @@ export function createPrefetch(o = {}) {
         await _joinDeepDate(k, { priority: 'grid' })
       }
     }
-    async function deepen(keys, gen) {
+    // (review of #3710, F2) `waited`: the rows a hidden layer prepares (the first row ahead, the first row behind). Their
+    // lake load is asked `awaited`: a background lake join waits for input-quiet (network.lakeSeed, up to 2 s), and this
+    // loop is one row at a time, so under arrowing each row's depth came that much later, in turn. Farther rows wait.
+    async function deepen(keys, gen, waited = null) {
       for (const k of keys) {
+        const lakeOpts = waited?.has(k) ? { awaited: true } : undefined
         // ⭐ (2026-11-28, the zoomed-out tc flip profile: the rows ahead held 1,635-4,201 rows under an 8,799-bar view, and the
         // flip refused 'view-short') AS DEEP AS THE PAGE'S WIDEST VIEW: the chart's own prefetch target, or the rows that
         // view draws (paintLog pageViewNeed) when it is wider, in at most NEIGHBOR_DEEP_MAX_WINDOWS server windows
@@ -2111,7 +2115,7 @@ export function createPrefetch(o = {}) {
           // IDXX, HONA, every piece from the network). The lake joins a local copy only where its rows
           // prove the held basis (reducer applyLocal), exactly as on the typed and hovered paths.
           if (!s?.restSeen && lakeCarries && s?.bars?.length) {
-            await Promise.resolve().then(() => S().lakeSeed?.(k)).catch(() => false)
+            await Promise.resolve().then(() => (lakeOpts ? S().lakeSeed?.(k, lakeOpts) : S().lakeSeed?.(k))).catch(() => false)
             break
           }
           if (!s?.restSeen || !s.bars?.length || s.status === STATUS.UNAVAILABLE || s.depth >= Math.max(prefetchTargetBars(lakeCarries, parseKey(k)?.tf), need)) break
@@ -2119,7 +2123,7 @@ export function createPrefetch(o = {}) {
           // the row as deep as the chart will ever hold it (2026-11-17: two windows left it at ~13,000 of
           // 20,000, and the chart's own deepening then showed in view). Server windows otherwise.
           if (lakeCarries) {
-            const joined = await Promise.resolve().then(() => S().lakeSeed?.(k)).catch(() => false)
+            const joined = await Promise.resolve().then(() => (lakeOpts ? S().lakeSeed?.(k, lakeOpts) : S().lakeSeed?.(k))).catch(() => false)
             if (joined) break
           }
           const res = await Promise.resolve().then(() => S().scrollBack(k, { priority: 'grid' })).catch(deepWindowFailed)
@@ -2133,7 +2137,7 @@ export function createPrefetch(o = {}) {
       // `viewWindow` (zero-network PR 1.3): the window the group's charts read at the member's date ({to}: chart/viewWindow);
       // every key below is then THAT window's, the one a chart at the date subscribes (chartKeyFor). The tail, live and
       // deepening rows are plain-key work (they skip a window key by their own rules).
-      set(syms, tf, { showExtended, deep = null, tail: tailSyms = null, selected = undefined, keep: keepSyms = null, live: liveSyms = null, viewWindow = null } = {}) {
+      set(syms, tf, { showExtended, deep = null, deepAwaited = null, tail: tailSyms = null, selected = undefined, keep: keepSyms = null, live: liveSyms = null, viewWindow = null } = {}) {
         const kOpts = viewWindow && Number.isFinite(viewWindow.to) ? { showExtended, window: { to: viewWindow.to } } : { showExtended }
         const st = S()
         const want = new Map()
@@ -2212,7 +2216,8 @@ export function createPrefetch(o = {}) {
         const gen = deepGen
         if (dates.length) dateTimer = setTimer(() => { dateTimer = null; deepenDates(dates, gen).catch(() => {}) }, DATE_NEIGHBOR_DEEP_MS)
         if (!next.length) return
-        deepTimer = setTimer(() => { deepTimer = null; deepen(next, gen).catch(() => {}) }, NEIGHBOR_DEEP_MS)
+        const waited = new Set((deepAwaited || []).map((sym) => keyFor(sym, tf, kOpts)).filter(Boolean))
+        deepTimer = setTimer(() => { deepTimer = null; deepen(next, gen, waited.size ? waited : null).catch(() => {}) }, NEIGHBOR_DEEP_MS)
       },
       clear() {
         stopDeep()
