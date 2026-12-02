@@ -1476,7 +1476,7 @@ export async function runActs(ctx) {
     }
     const { profile } = await c.send('Profiler.stop')
     writeFileSync(OUT.replace(/\.json$/, '') + '.score.cpuprofile', JSON.stringify(profile))
-    const got = await run(`(()=>{const S=window.__sc;return {rec:S.rec,ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames,inp:S.inp,rm:S.rm}})()`)
+    const got = await run(`(()=>{const S=window.__sc;return {rec:S.rec,ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames,inp:S.inp,rm:S.rm,anim:(()=>{try{const m={};for(const x of document.getAnimations()){if(x.playState!=='running')continue;const t=x.effect&&x.effect.target;const it=x.effect&&x.effect.getComputedTiming?x.effect.getComputedTiming().iterations:1;const k=[x.animationName||x.transitionProperty||x.constructor.name,it===Infinity?'forever':'finite',t?String(t.className&&t.className.baseVal!=null?t.className.baseVal:t.className||t.tagName).slice(0,80):'?',t&&t.closest&&t.closest('[data-widget-type]')?t.closest('[data-widget-type]').getAttribute('data-widget-type'):'-'].join('|');m[k]=(m[k]||0)+1}return m}catch(e){return {error:String(e).slice(0,80)}}})()}})()`)
     acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], profMark, why: scWhy, db: scDb, dbDom: scDbDom, nf: scNf, mem: scMem, res: scRes, ...got })
     flush()
     // 11) CHARTS OPEN: warm reload x3, then cold x3 (IndexedDB, Cache Storage, service workers and the HTTP cache cleared;
