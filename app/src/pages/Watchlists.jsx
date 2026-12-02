@@ -29,7 +29,7 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createPortal, flushSync } from 'react-dom'
-import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub } from './charts/uctHeaderSlot'
+import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
 import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
@@ -1274,6 +1274,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const scale = px > 0 ? px / WATCHLIST_BASE_FONT_PX : 1
     return Math.round(16 * scale)
   }, [wlSettings.fontSize])
+  // The board header follows the watchlist's Text size too (owner 12-01).
+  useUctHeaderScale(headerScaleFor(wlSettings.fontSize, WATCHLIST_BASE_FONT_PX))
 
   const [activeTab, setActiveTab] = useState('mine')
   const [selectedSym, setSelectedSym] = useState(null)

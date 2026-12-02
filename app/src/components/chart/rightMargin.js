@@ -31,7 +31,13 @@ export function rightMarginBars(width, plotWidthPx) {
 /** The one "newest candle pinned right" logical range (W-R's signature): the newest REAL
  *  bar at logical `lastIdx`, `width` bars visible, `reserve` seeded future slots (D/W/M
  *  developing-period slot; 0 intraday) kept between it and the margin. */
-export function pinNewestRange(lastIdx, width, plotWidthPx, reserve = 0) {
-  const to = lastIdx + (reserve > 0 ? reserve : 0) + rightMarginBars(width, plotWidthPx)
+//
+// ⭐ `memberGapBars` (owner 12-01, TC2000 parity): the member's OWN right gap in bars (Chart Settings → Right margin,
+// or the drag handle on the time axis). When set it REPLACES the width-fraction policy on every reframe, so a
+// symbol / timeframe switch lands the newest candle exactly that many bars from the price axis instead of snapping
+// back to LAST_CANDLE_POS. null/undefined = the policy above, byte-identical to before.
+export function pinNewestRange(lastIdx, width, plotWidthPx, reserve = 0, memberGapBars = null) {
+  const gap = (typeof memberGapBars === 'number' && memberGapBars >= 0) ? memberGapBars : rightMarginBars(width, plotWidthPx)
+  const to = lastIdx + (reserve > 0 ? reserve : 0) + gap
   return { from: to - width, to }
 }

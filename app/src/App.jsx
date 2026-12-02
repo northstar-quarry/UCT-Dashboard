@@ -220,6 +220,7 @@ const ChartHealth = lazy(() => import('./pages/admin/ChartHealth'))
 const PatternAdmin = lazy(() => import('./pages/admin/PatternAdmin'))
 const LandingAnalytics = lazy(() => import('./pages/admin/LandingAnalytics'))
 const AiSpend = lazy(() => import('./pages/admin/AiSpend'))
+const IndicatorDemand = lazy(() => import('./pages/admin/IndicatorDemand'))
 const PatternReview = lazy(() => import('./pages/admin/PatternReview'))
 const RarePreview = lazy(() => import('./pages/admin/RarePreview'))
 const WisdomAdmin = lazy(() => import('./pages/admin/wisdom/WisdomAdmin'))
@@ -804,6 +805,7 @@ export default function App() {
                 <Route path="/admin/rare-preview" element={<RarePreview />} />
                 <Route path="/admin/landing-analytics" element={<LandingAnalytics />} />
                 <Route path="/admin/ai-spend" element={<AiSpend />} />
+                <Route path="/admin/indicator-demand" element={<IndicatorDemand />} />
                 <Route path="/admin/wisdom" element={<WisdomAdmin />} />
               </Route>
             </Route>

@@ -41,6 +41,18 @@ def _qg(k: int) -> str:
     return _g(cur, f"EV-FED-QB{k + 4}")
 
 
+#: The quarterly revenue growth of the quarter k back versus the same quarter a year before it (k = 0 is the latest).
+def _rg(k: int) -> str:
+    cur = "EV-FRV-Q0" if k == 0 else f"EV-FRV-QB{k}"
+    return _g(cur, f"EV-FRV-QB{k + 4}")
+
+
+#: The net margin of the quarter k back: its net income over its revenue (k = 0 is the latest).
+def _nm(k: int) -> str:
+    q = "Q0" if k == 0 else f"QB{k}"
+    return f'(sym("EV-FNI-{q}", close) / sym("EV-FRV-{q}", close))'
+
+
 RECIPES: tuple = (
     {"id": "canslim_c", "name": "CANSLIM C (current quarterly earnings)",
      "asked": ("canslim", "can slim", "current quarterly earnings", "quarterly earnings growth", "quarterly eps growth"),
@@ -62,6 +74,22 @@ RECIPES: tuple = (
      "means": "each of the last three quarters' year-over-year diluted EPS growth higher than the quarter before it "
               "(four growth rates, each a quarter versus the same quarter a year earlier, reading eight quarters back; "
               "every year-ago EPS above zero)"},
+    # ⭐⭐ (2026-12-02 sweep, T205, lane L1) Minervini's Code 33: EPS growth, sales growth AND the profit margin each
+    # accelerating three quarters in a row (screener.in "Code 33 - Mark Minervini"; a TradingView community script states
+    # the same three legs). The margin is each quarter's net income over its revenue (a one-quarter NET margin is a
+    # ratio of two quarterly reads; UCT's margin reads are trailing twelve months only).
+    {"id": "minervini_code_33", "name": "Minervini Code 33",
+     "asked": ("code 33", "code33", "minervini code 33", "code 33 setup"),
+     "formula": (f'{_qg(0)} > {_qg(1)} && {_qg(1)} > {_qg(2)} && {_qg(2)} > {_qg(3)} && '
+                 f'{_pos("EV-FED-QB4")} && {_pos("EV-FED-QB5")} && {_pos("EV-FED-QB6")} && {_pos("EV-FED-QB7")} && '
+                 f'{_rg(0)} > {_rg(1)} && {_rg(1)} > {_rg(2)} && {_rg(2)} > {_rg(3)} && '
+                 f'{_pos("EV-FRV-QB4")} && {_pos("EV-FRV-QB5")} && {_pos("EV-FRV-QB6")} && {_pos("EV-FRV-QB7")} && '
+                 f'{_nm(0)} > {_nm(1)} && {_nm(1)} > {_nm(2)} && {_nm(2)} > {_nm(3)} && '
+                 f'{_pos("EV-FRV-Q0")} && {_pos("EV-FRV-QB1")} && {_pos("EV-FRV-QB2")} && {_pos("EV-FRV-QB3")}'),
+     "means": "Minervini's Code 33: each of the last three quarters higher than the one before in year-over-year diluted "
+              "EPS growth, in year-over-year revenue growth, and in net margin (the quarter's net income over its "
+              "revenue), each as UCT knew it on that bar from the company's filings; every base it divides by above "
+              "zero"},
     {"id": "gross_margin_expansion", "name": "gross margin expansion",
      "asked": ("margin expansion", "margins expanding", "expanding margin", "expanding margins", "margin expanding"),
      "formula": 'sym("EV-FGM-T0", close) > sym("EV-FGM-TB1", close) && sym("EV-FGM-T0", close) > sym("EV-FGM-TB4", close)',
@@ -122,6 +150,19 @@ RECIPES: tuple = (
                "institutions own", "percent held by institutions"),
      "formula": _when(_pos("EV-FSO-Q0"), '100 * sym("EV-FHS-D0", close) / sym("EV-FSO-Q0", close)'),
      "means": "the shares institutions hold from 13F filings over the latest shares outstanding, in percent"},
+    # ⭐⭐ (2026-12-02 final sweep, T208, lane L1) "dividend yield using the last 4 dividends" detected a new dividend only
+    # when the AMOUNT changed (valuewhen on a change), so a steady payer (AAPL: the same amount four quarters running)
+    # never collected four and the line never drew. UCT holds the LATEST cash dividend per share (EV-DG-00, held from its
+    # ex-date), not each payment's date, so equal dividends in a row cannot be told apart: the yield is the latest
+    # dividend at a quarterly payer's rate (times four) over the close, and the reply says that.
+    {"id": "dividend_yield", "name": "dividend yield",
+     "asked": ("dividend yield", "div yield", "dividend yield percent", "yield on dividends", "trailing dividend yield",
+               "forward dividend yield", "annual dividend yield"),
+     "formula": _when(_pos("EV-DG-00"), '100 * 4 * sym("EV-DG-00", close) / close'),
+     "means": "the latest cash dividend per share times four (a quarterly payer's year) over the close, in percent. UCT "
+              "holds the latest dividend, not each payment's date, so a run of equal dividends cannot be counted one by "
+              "one: never detect payments by a change in the amount, and say in the reply that this assumes quarterly "
+              "payments; blank where no dividend is held"},
     {"id": "put_call_stock", "name": "the stock's put/call ratio",
      "asked": ("put call ratio", "put/call ratio", "put call", "put/call", "pcr"),
      "formula": 'sym("EV-FOR-D0", close)',

@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Lane L1 (2026-12-02 final sweep, T019 \"demarkr\"): a misspelt library name is read as the name only when it is one entry's alone (one edit, two from eight letters, a two-edit margin over the next entry), never where the corrected words make another term with a neighbour, and the door says what it read. tests/test_typo_names.py. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "TY-1",
+   "mutant": "a misspelling equally near two entries is read as one of them (no margin)",
+   "file": "api/services/named_indicators.py",
+   "from": "            if 1 <= d <= _allowed_edits(spell_of[entry_id]) and runner_up - d >= TYPO_MARGIN:",
+   "to": "            if 1 <= d <= _allowed_edits(spell_of[entry_id]):",
+   "rail": "python -m pytest tests/test_typo_names.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_two_entries_equally_near_is_no_reading"
+  },
+  {
+   "id": "TY-2",
+   "mutant": "a correction that makes another term with its neighbour is made anyway",
+   "file": "api/services/named_indicators.py",
+   "from": "                    if any(term_of(p) not in (None, entry_id) for p in wider):",
+   "to": "                    if False:",
+   "rail": "python -m pytest tests/test_typo_names.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_anything_less_certain_is_left_exactly_as_written"
+  },
+  {
+   "id": "TY-3",
+   "mutant": "the door never reads a misspelt name",
+   "file": "api/services/definition_conversation.py",
+   "from": "    plain, typos = named_indicators.typo_reading(plain, dc._lexicon_vocabulary(CHART_LEXICON), _lexicon_term_of)",
+   "to": "    typos = []",
+   "rail": "python -m pytest tests/test_typo_names.py -q -p no:cacheprovider",
+   "expectRed": "test_the_door_reads_the_name_and_says_what_it_read"
+  },
+  {
+   "id": "TY-4",
+   "mutant": "a swap of two neighbouring letters counts as two edits",
+   "file": "api/services/named_indicators.py",
+   "from": "                cur[j] = min(cur[j], prev2[j - 2] + 1)",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_typo_names.py -q -p no:cacheprovider",
+   "expectRed": "test_the_distance_counts_a_swap_as_one_edit_and_stops_at_its_cap"
+  },
+  {
+   "id": "TY-5",
+   "mutant": "a name eight letters or longer may be two edits away no longer (one only)",
+   "file": "api/services/named_indicators.py",
+   "from": "    return 1 if len(spelling) < TYPO_LONG_CHARS else 2",
+   "to": "    return 1",
+   "rail": "python -m pytest tests/test_typo_names.py -q -p no:cacheprovider",
+   "expectRed": "test_a_misspelt_name_is_read_as_the_name_and_the_rest_is_kept"
+  }
+ ]
+}

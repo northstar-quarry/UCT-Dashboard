@@ -100,6 +100,11 @@ const CARRIED_SHAPE = {
   // bar-by-bar RUNTIME has no entry for it yet. One cell, `total`, held across an
   // `na` — the cheapest carried member there is when it gets built.
   cum: 'cumCol — ONE running total, na-in/na-out, total HELD across the hole',
+  // ⭐⭐ E1 (2026-12-02) — the running extremes (ONE carried cell, the extreme, held across an `na`) and the anchored
+  // running total (ONE cell, reset where the condition fires): `cumExtremeCol` / `cumSinceCol`
+  cummax: 'cumExtremeCol — ONE running max, na-in/na-out, the extreme HELD across the hole',
+  cummin: 'cumExtremeCol — ONE running min, na-in/na-out, the extreme HELD across the hole',
+  cumSince: 'cumSinceCol — ONE running total, reset where the condition fires',
   cumFrom: 'barCumFrom — running sum from an anchor',
   vwap: 'computeVWAP — running Σpv / Σv',
   vwapOf: 'computeVWAP — the same running Σpv / Σv, weighting a bar price (H3)',

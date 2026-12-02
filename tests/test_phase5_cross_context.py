@@ -301,7 +301,8 @@ def test_P5_SPY_to_QQQ_is_an_authored_change(conv, model):
 
 @pytest.mark.parametrize("message,chart,gate", [
     ("Only when SPY's RSI is above 50", {"sym": "AAPL", "tf": "D"}, None),
-    ("use VIX", {"sym": "AAPL", "tf": "D"}, "unsupported:symbol-ambiguous"),
+    ("use XSP", {"sym": "AAPL", "tf": "D"}, "unsupported:symbol-ambiguous"),
+    ("use VIX", {"sym": "AAPL", "tf": "D"}, None),          # (2026-12-02: the CBOE:VIX read)
     ("use weekly RSI", {"sym": "AAPL", "tf": "D"}, None),
     ("Show the daily EMA 20 on this chart", {"sym": "AAPL", "tf": "5m"}, None),
     ("use the 1 minute bars", {"sym": "AAPL", "tf": "5m"}, "unsupported:other-timeframe"),

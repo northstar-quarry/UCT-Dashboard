@@ -1,0 +1,141 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The Create Indicator door after the 2026-12-01 targeted re-sweep: one timeframe source for the prior-day gate and the daily-read mend (S257), a first-bar start every gate accepts taught by the lookback and rolling-base repairs (S097), over-long assumptions shortened (S020), a named formula matched as written and as its house name (S029), the high tight flag as one checked tree (S129), a trade signal as a transition (S010), the standard benchmark for a request that is a question only by its mark (S101), the detector's untested part said (S109/S129), no unreadable index offered as a choice (S150), a current-only read said (S184), no lookback note on the breadth NH-NL read (S212). tests/test_door_rerun_gates_dec1.py. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "RG1",
+   "mutant": "the prior-day repair reads the member's words over the chart's stated timeframe again (S257)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    below = not _states_days(chart) and below_a_day(message, chart)",
+   "to": "    below = below_a_day(message, chart)",
+   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S257"
+  },
+  {
+   "id": "RG2",
+   "mutant": "a prior-day daily read on a daily chart is unwrapped to the current bar again (S257)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                return {\"type\": \"offset\", \"value\": 1, \"args\": [unwrap(node[\"args\"][0])]}",
+   "to": "                return unwrap(node[\"args\"][0])",
+   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S257"
+  },
+  {
+   "id": "RG3",
+   "mutant": "the 'built for this daily chart' note is never said (S257)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return [{\"text\": DAYS_CHART_NOTE}] if below_a_day(message, None) else []",
+   "to": "    return []",
+   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S257"
+  },
+  {
+   "id": "RG4",
+   "mutant": "the lookback refusal no longer teaches the first-bar start (S097)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            detail += \" \" + lookback_repair(tree)",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S097"
+  },
+  {
+   "id": "RG5",
+   "mutant": "the rolling-base repair no longer teaches the first-bar start (S097)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                    \"EACH bar: every bar is measured from a different start (a rolling n-bar change), not from one. \"\n                    + FIRST_BAR_START_RULE)",
+   "to": "                    \"EACH bar: every bar is measured from a different start (a rolling n-bar change), not from one. \")",
+   "rail": "python -m pytest tests/test_door_formula_shapes_dec1.py -q -p no:cacheprovider",
+   "expectRed": "rebasing_on_a_running_value"
+  },
+  {
+   "id": "RG6",
+   "mutant": "an over-long assumption is no longer shortened (S020)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if isinstance(a, Mapping) and isinstance(a.get(\"text\"), str) and len(a[\"text\"]) > ASSUMPTION_MAX_CHARS:",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S020"
+  },
+  {
+   "id": "RG7",
+   "mutant": "a named formula is matched only as its house name again (S029)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return [tree] if house == tree else [tree, house]",
+   "to": "    return [house]",
+   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S029"
+  },
+  {
+   "id": "RG8",
+   "mutant": "the high tight flag's pole no longer has to be an UP move (S129)",
+   "file": "api/services/trader_terms.py",
+   "from": "        _op(\">\", lb, hb),",
+   "to": "        _op(\">=\", lb, _n(0)),",
+   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S129"
+  },
+  {
+   "id": "RG9",
+   "mutant": "the high tight flag no longer needs 3 bars without a new high (S129)",
+   "file": "api/services/trader_terms.py",
+   "from": "        _op(\">=\", hb, _n(f_min)),",
+   "to": "        _op(\">=\", hb, _n(0)),",
+   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S129"
+  },
+  {
+   "id": "RG10",
+   "mutant": "a trade signal on every bar its condition holds is accepted again (S010)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not _SIGNAL_ASK.search(words) or _EVERY_BAR_ASK.search(words):",
+   "to": "    if True:",
+   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S010"
+  },
+  {
+   "id": "RG11",
+   "mutant": "a request that is a question only by its mark gets no standard benchmark (S101)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if understood.get(\"advisory\") and not (terse_ok and understood.get(\"terse_question\")):",
+   "to": "    if understood.get(\"advisory\"):",
+   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S101"
+  },
+  {
+   "id": "RG12",
+   "mutant": "what the house detector tests and the formula does not is dropped silently (S109)",
+   "file": "api/services/trader_terms.py",
+   "from": "            notes.append({\"text\": f\"Not tested here: {t['not_built']}.\"[:300]})",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S109"
+  },
+  {
+   "id": "RG13",
+   "mutant": "a choice offering an index no formula reads is kept (S150)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                markets = ((data_catalogue.unheld_markets(c) + data_catalogue.unreadable_indexes(c))   # (S150 re-sweep)",
+   "to": "                markets = ((data_catalogue.unheld_markets(c))   # (S150 re-sweep)",
+   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S150"
+  },
+  {
+   "id": "RG15",
+   "mutant": "a current-only read no longer says it shades no past bar (S184)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if node.get(\"type\") == \"sym\" and isinstance(v, str) and (data.get(v) or {}).get(\"current\") and v not in seen:",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S184"
+  },
+  {
+   "id": "RG16",
+   "mutant": "'new highs minus new lows' gets the breakout lookback note again (S212)",
+   "file": "api/services/definition_conversation.py",
+   "from": " or numbers or _BREADTH_HIGHS_LOWS.search(words):",
+   "to": " or numbers:",
+   "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S212"
+  }
+ ]
+}

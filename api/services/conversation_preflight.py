@@ -181,6 +181,19 @@ def is_question(message: Any) -> bool:
     return shape(message) == "question"
 
 
+def is_terse_question(message: Any) -> bool:
+    """⭐⭐ (2026-12-01 re-sweep, S101) A question ONLY by its trailing '?': no interrogative or advisory opener in any
+    clause and no "compare" ("rs line slope up 20 days?"). Such words name an indicator to build; a setting with a
+    standard is filled for them as for any request (`definition_conversation.standard_defaults`)."""
+    if not isinstance(message, str) or shape(message) != "question":
+        return False
+    q = _q()
+    if not q["trailingQuestion"].search(message.strip()):
+        return False
+    return not any(q["interrogativeLead"].match(c) or q["advisoryLead"].match(c) or q["compareLead"].match(c)
+                   for c in _clauses(message))
+
+
 def is_advisory(message: Any) -> bool:
     """A question OR a bare "compare ..." -- the server routes these to the model
     even when they name things UCT cannot build (the model may DISCUSS them)."""
@@ -359,6 +372,53 @@ def _wanted_timeframe(message: str) -> Optional[str]:
     return None
 
 
+#: ⭐⭐ (2026-12-02, owner ruling) the read prefix of Cboe's own indices in the formula data vocabulary
+SERVED_INDEX_PREFIX = "CBOE:"
+#: ⭐⭐ (2026-12-02, final sweep T300) other names of a Cboe index UCT reads: FRED's VIXCLS IS Cboe's VIX close, which
+#: UCT reads as CBOE:VIX (VIXCLS itself is not on UCT's FRED list)
+INDEX_WORDS = {"VIXCLS": "VIX"}
+
+
+def served_index_read(symbol: Any) -> Optional[str]:
+    """The formula data read a bare index spelling names, or None: `VIX` is `CBOE:VIX` (spot, the VIX chart's own bars,
+    `index_bars.index_alias`), `VVIX` is `CBOE:VVIX`. Such a spelling is a READ the request names, never an ambiguous
+    ticker; one the vocabulary does not serve ("SPX", "GOLD") stays ambiguous. The browser holds the same rule
+    (`preflight.js::SERVED_INDEX_READS`)."""
+    if not isinstance(symbol, str) or not symbol.strip():
+        return None
+    from api.services.definition_conversation import formula_data_reads   # noqa: PLC0415 -- the vocabulary is the authority
+    s = symbol.strip().upper()
+    # ⭐⭐ (2026-12-01, lane D1) and the cash indexes (`INDEX:SPX` ...) and the dollar index (DXY is FRED's broad dollar)
+    for read in (SERVED_INDEX_PREFIX + s, CASH_INDEX_PREFIX + s, SERVED_WORD_READS.get(s)):
+        if read and read in formula_data_reads():
+            return read
+    return None
+
+
+#: ⭐⭐ (2026-12-01, lane D1) the read prefix of the cash indexes (`formula_data_reads_uct.CASH_INDEX_PREFIX`), and the
+#: bare spellings that name another read outright (DXY: the broad dollar index UCT reads from FRED)
+CASH_INDEX_PREFIX = "INDEX:"
+SERVED_WORD_READS = {"DXY": "FRED:DTWEXBGS"}
+
+
+def served_index_reads_in(message: Any) -> List[str]:
+    """Every Cboe index read the request names by its bare letters, in any capitals ("the vix", "^VIX"), once each, in
+    the order written. "VIX9D" is its own read's letters, never VIX's. ⭐⭐ (lane D1) a cash index (SPX, NDX, RUT, DJX)
+    and DXY only as written in capitals ("in a rut" is no index)."""
+    if not isinstance(message, str):
+        return []
+    from api.services.definition_conversation import formula_data_reads   # noqa: PLC0415
+    found: List[str] = []
+    for m in re.finditer(r"(?<![A-Za-z0-9:])\^?([A-Za-z][A-Za-z0-9]{1,6})(?![A-Za-z0-9])", message):
+        word = m.group(1)
+        for read in (SERVED_INDEX_PREFIX + INDEX_WORDS.get(word.upper(), word.upper()),
+                     *((CASH_INDEX_PREFIX + word, SERVED_WORD_READS.get(word)) if word.isupper() else ())):
+            if read and read in formula_data_reads() and read not in found:
+                found.append(read)
+                break
+    return found
+
+
 def check(message: Any, chart: Any = None) -> Optional[Dict[str, Any]]:
     """None = not intercepted (send it to the model). Otherwise the member-safe
     refusal: ``{gate, reason, detail}`` -- never AST names, ids or codes in ``reason``."""
@@ -379,7 +439,7 @@ def check(message: Any, chart: Any = None) -> Optional[Dict[str, Any]]:
     # ⭐ PHASE 5: another symbol is AUTHORABLE (``sym``) and goes to the model --
     # unless its spelling also names an index / commodity, which nothing can settle.
     other = _other_symbol(message, chart_sym)
-    if other and other in set(cross_context()["ambiguousBare"]):
+    if other and other in set(cross_context()["ambiguousBare"]) and served_index_read(other) is None:
         return {"gate": GATE_SYMBOL_AMBIGUOUS, "detail": other,
                 "reason": copy[GATE_SYMBOL_AMBIGUOUS].format(symbol=other)}
 

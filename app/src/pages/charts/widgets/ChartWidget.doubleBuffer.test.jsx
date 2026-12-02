@@ -154,7 +154,7 @@ import * as dbm from '../../../components/chart/doubleBuffer'
 import { __setDoubleBufferBarsSourceForTests, __setDoubleBufferStoreForTests } from '../../../components/chart/useDoubleBuffer'
 import { chartKeyFor } from '../../../components/chart/useBarSnapshotBars'
 import { BoardVisibilityContext, createBoardVisibility, __resetKeptCatchUpForTests, noteBoardInput, HIDDEN_QUIET_MS } from '../../../components/chart/boardVisibility'
-import { HIDDEN_LAYER_SELECTOR } from '../../../components/chart/boardLayer'
+import { HIDDEN_LAYER_SELECTOR, LAYER_REST_ATTR, LAYER_REST_MS, layerRestStats, __resetLayerRestForTests } from '../../../components/chart/boardLayer'
 
 const NOW = new Date('2026-09-16T15:55:00-04:00').getTime()
 
@@ -249,6 +249,26 @@ test('W1 the slot: a front layer and, after idle time, a shadow on the row ahead
 // layer carries every class of the shown one (so the same `display`) plus the hidden-layer class. A hidden layer that
 // dropped the shown layer's class was `display: block` against the front's `display: flex`, and every flip rebuilt
 // the layout tree of both panes.
+// (review of #3671, F3) THE REAL WIDGET RESTS ITS HIDDEN LAYER. boardLayer.flipOnly.test.jsx proves the hook on a test
+// slot; this proves ChartWidget calls it (its one call site): without it a hidden chart's text stays in find-in-page
+// and its controls stay focusable for good.
+test('W1a the real widget puts its hidden layer to rest once the member has stopped, never the front; a flip un-rests the layer it shows', async () => {
+  __resetLayerRestForTests()
+  render(<Wrap />)
+  await settle()
+  await settle(LAYER_REST_MS + 400)
+  const sh = layer('shadow'), fr = layer('front')
+  expect(symIn(sh)).toBe('BBB')
+  expect(sh.hasAttribute(LAYER_REST_ATTR)).toBe(true)
+  expect(fr.hasAttribute(LAYER_REST_ATTR)).toBe(false)
+  expect(layerRestStats().rested).toBeGreaterThan(0)
+  await act(async () => { setGroup('BBB') })
+  if (layer('front') === sh) expect(sh.hasAttribute(LAYER_REST_ATTR)).toBe(false)
+  await settle(LAYER_REST_MS + 2600)
+  expect(layer('front').hasAttribute(LAYER_REST_ATTR)).toBe(false)
+  for (const el of document.querySelectorAll('[data-db-layer="shadow"]')) expect(el.hasAttribute(LAYER_REST_ATTR)).toBe(true)
+})
+
 const classesOf = (el) => new Set(String(el.className).split(/\s+/).filter(Boolean))
 test('W1b the hidden layer keeps the layout class of the shown one, before and after a flip', async () => {
   render(<Wrap />)

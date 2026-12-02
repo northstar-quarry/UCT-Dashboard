@@ -545,13 +545,31 @@
       "p5": "authorable since Phase 5 -- reaches the model"
     },
     {
-      "message": "use VIX",
+      "message": "use XSP",
       "chart": {
         "sym": "AAPL",
         "tf": "D"
       },
       "gate": "unsupported:symbol-ambiguous",
-      "p5": "an index/commodity spelling -- refused by name"
+      "p5": "an index/commodity spelling -- refused by name (lane D1: SPX is a read, INDEX:SPX; XSP is SPX over 10, no read)"
+    },
+    {
+      "message": "use SPX",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
+      "gate": null,
+      "p5": "lane D1 (2026-12-01): SPX is the cash index read INDEX:SPX, the SPX chart's own bars -- reaches the model"
+    },
+    {
+      "message": "mark when VIX closes above 30",
+      "chart": {
+        "sym": "AAPL",
+        "tf": "D"
+      },
+      "gate": null,
+      "p5": "VIX is the formula read CBOE:VIX, spot, the VIX chart's own bars (owner ruling 2026-12-02) -- reaches the model"
     },
     {
       "message": "Only when TRIN's close is below 1",

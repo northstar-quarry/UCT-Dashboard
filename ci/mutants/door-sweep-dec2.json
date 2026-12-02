@@ -1,0 +1,177 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The Create Indicator door after the 2026-12-02 capability sweep (first 20 items, prod bbd5335929) and the owner's VIX ruling: a built-in's value used in a rule is its formula read (T052/T078), an earnings event goes to the formula lane first (T148), `self` and the opening range get working repairs (T114), the benchmark rides only where a formula compares and the read-back never says the member named what they did not (T072/T237/T062), an assumption's timeframe is one its formula reads (T198), a modifier makes another indicator (T014), and VIX spot is read from the VIX chart's own bars (item 7). tests/test_door_sweep_dec2.py. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "SW1",
+   "mutant": "a built-in's formula read is never found (T052/T078 refused by name again)",
+   "file": "api/services/named_indicators.py",
+   "from": "    return ticker if ticker in formula_data_reads() else None",
+   "to": "    return None",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T052"
+  },
+  {
+   "id": "SW2",
+   "mutant": "a cross or an alert on a built-in no longer counts as using its value (T052)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return bool(_VALUE_USE_WORDS.search(str(message or \"\")))",
+   "to": "    return False",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T052"
+  },
+  {
+   "id": "SW3",
+   "mutant": "a stand-in for the RS Rating is accepted (no read of EV-FRR-D0)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if ticker and ticker not in read:",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "stand_in"
+  },
+  {
+   "id": "SW4",
+   "mutant": "an earnings label goes to the Pine lane first again (T148)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                and not formula_lane_holds_recipe(words, chart) and not asks_an_event_read(words, chart)):",
+   "to": "                and not formula_lane_holds_recipe(words, chart)):",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T148"
+  },
+  {
+   "id": "SW5",
+   "mutant": "a `self` outside an accum's update gets only the vocabulary's list (T114)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        said = SELF_REPAIR if exc.gate == \"schema:name\" and f\"{_SELF!r} is not one of\" in str(exc.reason) else exc.reason",
+   "to": "        said = exc.reason",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T114"
+  },
+  {
+   "id": "SW6",
+   "mutant": "an opening range over budget is not handed the once-a-session shape (T114)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                detail += \" \" + OPENING_RANGE_ONCE_RULE          # ⭐⭐ T114: the budget-safe once-a-session shape",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T114"
+  },
+  {
+   "id": "SW7",
+   "mutant": "\"rs rating\" opens the benchmark question again (T072/T237)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"\\b(?:relative strength|rs line|rs new highs?|relative performance|out-?perform\\w*|under-?perform\\w*|\"",
+   "to": "    r\"\\b(?:relative strength|rs line|rs rating|rs new highs?|relative performance|out-?perform\\w*|under-?perform\\w*|\"",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T072"
+  },
+  {
+   "id": "SW8",
+   "mutant": "\"RS new high\" no longer fills the standard benchmark (T062)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"\\b(?:relative strength|rs line|rs new highs?|relative performance|out-?perform\\w*|under-?perform\\w*|\"",
+   "to": "    r\"\\b(?:relative strength|rs line|relative performance|out-?perform\\w*|under-?perform\\w*|\"",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T062"
+  },
+  {
+   "id": "SW9",
+   "mutant": "the benchmark note and flips ride on a formula that compares with nothing (T072)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return [u for u in used if u[0] not in BENCHMARK_QUESTIONS]",
+   "to": "    return used",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "ride_only"
+  },
+  {
+   "id": "SW10",
+   "mutant": "a read-back that says the member named SPY is accepted (T072)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if sym.upper() not in words:",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T072"
+  },
+  {
+   "id": "SW11",
+   "mutant": "the turn is not told which choice the door filled in (T062)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        notes = {**notes, \"door_filled\": filled}",
+   "to": "        pass",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T062"
+  },
+  {
+   "id": "SW12",
+   "mutant": "an assumption claiming the weekly timeframe is accepted with no weekly read (T198)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if not any(n.get(\"type\") in (\"tf\", \"tf_live\") and n.get(\"value\") == code for t in trees for n in _walk(t)):",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T198"
+  },
+  {
+   "id": "SW13",
+   "mutant": "the RS-line column's own meaning is not handed to the turn (T062)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            out[\"house_meaning\"], out[\"rule\"] = meaning, RS_LINE_MEANING_RULE",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T062"
+  },
+  {
+   "id": "SW14",
+   "mutant": "\"inverse fisher transform\" matches the Fisher Transform again (T014)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                hit = re.search(rf\"\\b({'|'.join(_MODIFIER_WORDS)})\\s+(?:the\\s+)?{said}\\b\", text, re.I)",
+   "to": "                hit = None",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T014"
+  },
+  {
+   "id": "SW15",
+   "mutant": "the release-average rule leaves the instructions (T198)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    + RELEASE_AVERAGE_RULE +",
+   "to": "    +",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T198"
+  },
+  {
+   "id": "SW16",
+   "mutant": "VIX spot by its formula spelling is not the VIX chart's bars (item 7)",
+   "file": "api/index_bars.py",
+   "from": "INDEX_ALIASES = {\"CBOE:VIX\": \"VIX\", \"^VIX\": \"VIX\",",
+   "to": "INDEX_ALIASES = {\"_\": \"_\",",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "VIX_the_formula_read"
+  },
+  {
+   "id": "SW17",
+   "mutant": "VIX spot leaves the generated vocabulary (item 7)",
+   "file": "api/services/formula_data_reads_uct.py",
+   "from": "        reads.append(dict(VIX_SPOT_READ))",
+   "to": "        pass",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "VIX_is_in"
+  },
+  {
+   "id": "SW18",
+   "mutant": "a bare VIX in a request is the ambiguous ticker again (item 7)",
+   "file": "api/services/conversation_preflight.py",
+   "from": "        if read and read in formula_data_reads():",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "VIX_a_bare"
+  },
+  {
+   "id": "SW19",
+   "mutant": "VIX futures (VX1, VX2) read as held (item 7: only spot is)",
+   "file": "api/services/data_catalogue.py",
+   "from": "    r\"|\\bVX[1-9]\\b\"",
+   "to": "    r\"\"",
+   "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "VIX_a_bare"
+  }
+ ]
+}

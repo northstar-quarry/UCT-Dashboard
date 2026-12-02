@@ -363,3 +363,34 @@ def test_the_canslim_recipes_say_25_percent_and_three_years():
                                          'sym("EV-FED-QB4", close) > 0')
     assert fr.tickers_of(by["canslim_a"]) == ["EV-FED-Y0", "EV-FED-YB1", "EV-FED-YB2", "EV-FED-YB3"]
     assert by["canslim_a"]["formula"].count(">= 0.25") == 3
+
+
+# ⭐⭐ (2026-12-02 final sweep, T208, lane L1) a steady payer's dividend yield draws: four times the latest dividend, never
+# four dividends found by a change in the amount (which equal dividends never make)
+
+def test_dividend_yield_is_the_latest_dividend_at_a_quarterly_rate_never_a_change_detector():
+    from api.services import definition_conversation as conv_mod
+    from api.services import formula_data_recipes as recipes
+    reads = conv_mod.formula_data_reads()
+    (got,) = [r for r in recipes.recipes_for("dividend yield using the last 4 dividends", reads, "D")
+              if r["name"] == "dividend yield"]
+    assert '100 * 4 * sym("EV-DG-00", close) / close' in got["formula"]
+    assert "valuewhen" not in got["formula"] and "!=" not in got["formula"]
+    assert "quarterly" in got["means"] and "equal dividends" in got["means"]
+
+
+# ⭐⭐ (2026-12-02 sweep, T205, lane L1) "minervini code 33" was asked about ("no rule"): it is a recipe now, all three legs
+
+def test_minervini_code_33_is_handed_with_all_three_legs():
+    from api.services import definition_conversation as conv_mod
+    from api.services import formula_data_recipes as recipes
+    reads = conv_mod.formula_data_reads()
+    (got,) = [r for r in recipes.recipes_for("minervini code 33", reads, "D") if r["name"] == "Minervini Code 33"]
+    f = got["formula"]
+    # EPS growth, revenue growth and the quarterly net margin, each higher three quarters in a row
+    assert f.count(' > ') >= 9
+    assert 'sym("EV-FED-Q0", close)' in f and 'sym("EV-FRV-QB7", close)' in f
+    assert '(sym("EV-FNI-QB3", close) / sym("EV-FRV-QB3", close))' in f
+    assert "net margin" in got["means"] and "revenue growth" in got["means"]
+    # every read it names is served on a daily chart, and a word that only holds the number is not the name
+    assert recipes.recipes_for("code 33", reads, "D") and not recipes.recipes_for("a 33 bar average", reads, "D")

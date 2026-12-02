@@ -8,7 +8,7 @@ import { useUserDefinitions, deleteUserDefinition } from '../../hooks/useUserDef
 import { scannableScreens, SCAN_TF, defaultSession } from '../../components/screener/scanSession'
 import ScanResults from '../../components/screener/ScanResults'
 import RunNowButton from '../../components/screener/RunNowButton'
-import { DEFAULT_BUDGET } from '../../components/chart/engine/ast/budget'
+import { LOOKBACK_CAP } from '../../components/chart/engine/ast/budget'
 import usePreferences, { parsePref } from '../../hooks/usePreferences'
 import panelStyles from '../../components/screener/SavedScreensPanel.module.css'
 import styles from './ScannerPro.module.css'
@@ -50,7 +50,7 @@ export const NEW_SCAN_MODE = 'picker'
  *  computes nothing would arrive unrefused. A window makes that gate live here.
  *
  *  ⛔ AND THE SIZE IS THE BUDGET'S OWN CEILING, NOT A NUMBER CHOSEN HERE.
- *  `DEFAULT_BUDGET.maxLookback` is the deepest warmup any tree the budget
+ *  The largest of `LOOKBACK_CAP` is the deepest warmup any tree the budget
  *  PERMITS can ask for, and a tree with lookback L produces its first value at
  *  bar L — so `maxLookback + 1` is the tightest window in which every permitted
  *  tree yields the one non-null value `_validate` looks for. Anything smaller
@@ -69,8 +69,14 @@ export const NEW_SCAN_MODE = 'picker'
  *  ⛔ NO, IT SHOULD NOT TRACK THE SWEEP'S WIDENING, and it cannot: the sweep
  *  widens per TREE, and this window is fetched when the sheet OPENS — before
  *  there is a tree to measure. A fixed window big enough for any permitted tree
- *  is the only shape available, and the budget's ceiling is that number. */
-export const SPY_WINDOW_BARS = DEFAULT_BUDGET.maxLookback + 1
+ *  is the only shape available, and the budget's ceiling is that number.
+ *
+ *  ⭐⭐ E1b (2026-12-02) — THE CEILING IS THE LARGEST CLASS'S. The lookback cap is split by what a
+ *  tree holds (`budget.js::LOOKBACK_CAP`): a tree with no running value reaches 4,600 bars back, one
+ *  with a running value keeps the old cap. This window is fetched before there is a tree, so it holds
+ *  the larger: a window sized to the recurrence class would refuse `compute:empty` on a reach-class
+ *  formula (`highest(high, 2000)`) the chart's door accepts. */
+export const SPY_WINDOW_BARS = Math.max(...Object.values(LOOKBACK_CAP)) + 1
 export const SPY_WINDOW = `/api/bars/SPY?tf=D&bars=${SPY_WINDOW_BARS}`
 
 /** A refused bars read answers `null`, never `[]` — the fetcher's contract is

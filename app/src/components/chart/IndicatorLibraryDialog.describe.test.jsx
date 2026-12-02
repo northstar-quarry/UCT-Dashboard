@@ -71,46 +71,49 @@ describe('wiring and the phone layout (read from source)', () => {
     expect(t).toMatch(/setCreateSeed\(libraryDescribeSeed\(opts\)\)/)
   })
 
-  it('at the touch tier the dock is a bottom sheet, and the docked variant is left alone', () => {
-    const css = code(src('./builder/studio/CreateIndicatorPanel.module.css'))
-    const m = css.match(/@media \(max-width: 1024px\) \{\s*\.panel:not\(\.panelDocked\) \{([^}]*)\}/)
-    expect(m, 'no touch-tier rule for the floating panel').not.toBeNull()
+  it('at the touch tier the floating studio is a bottom sheet', () => {
+    // (2026-12-02) read off the rebuilt studio's stylesheet: the old panel (`CreateIndicatorPanel.module.css`) was
+    // deleted with its component. The docked studio's sheet is the pane's (`.studioDock`, the rail below).
+    const css = code(src('./builder/studio/IndicatorStudio.module.css'))
+    const m = css.match(/@media \(max-width: 1024px\) \{\s*\.columnFloat \{([^}]*)\}/)
+    expect(m, 'no touch-tier rule for the floating studio').not.toBeNull()
     const rule = m[1]
     expect(rule).toMatch(/bottom:\s*0/)
     expect(rule).toMatch(/top:\s*auto\s*!important/)
     expect(rule).toMatch(/width:\s*100%/)
-    expect(rule).toMatch(/height:\s*min\(58dvh, 560px\)\s*!important/)
+    expect(rule).toMatch(/border-radius:\s*16px 16px 0 0/)
   })
 
-  it('on a phone the dock HOST is the sheet: fixed across the bottom, above the joystick tab', () => {
-    // Measured on production at 390px, 2026-11-16: the panel is DOCKED in a host that overlays the
-    // chart's right edge, so the rule above (the floating panel) never applied there. The host is
-    // what has to move. Tried on the live page before it was written here: 354px of chart visible
-    // above the sheet, and nothing over its Send button.
+  it('on a phone the conversation is a sheet BELOW the chart, inside the pane, and the pane gives it the room', () => {
+    // ⭐ (2026-12-01, ruling C; audit problem 10) the sheet used to be FIXED over the bottom of the screen, so the chart
+    // being drawn on was half covered (and its legend and toolbar sat over what was left). Now the host spans the pane,
+    // the conversation is its bottom part, and the pane pads the chart section by the sheet's height (and the rule row's),
+    // so nothing covers the chart. Above the joystick tab, so nothing covers its Send either.
     const css = code(src('../../pages/charts/ChartsWorkspace.module.css'))
-    const m = css.match(/@media \(max-width: 1024px\) \{\s*\.studioDock\[data-studio-dock="overlay"\] \{([^}]*)\}/)
-    expect(m, 'no touch-tier rule for the dock host').not.toBeNull()
-    const rule = m[1]
-    expect(rule).toMatch(/position:\s*fixed/)
-    expect(rule).toMatch(/bottom:\s*0/)
-    expect(rule).toMatch(/width:\s*100%/)
-    expect(rule).toMatch(/height:\s*min\(58dvh, 560px\)/)
-    // The joystick's edge tab is a fixed element; the sheet must sit above it.
-    expect(Number(rule.match(/z-index:\s*(\d+)/)[1])).toBeGreaterThan(HUB_TAB_Z)
-    // Only the overlay case: a pane wide enough to give the dock a column keeps it.
-    expect(css).not.toMatch(/@media \(max-width: 1024px\) \{\s*\.studioDock \{/)
+    const host = css.match(/\.studioDock \{([^}]*)\}/)
+    expect(host, 'no rule for the dock host').not.toBeNull()
+    expect(host[1]).toMatch(/inset:\s*0/)
+    expect(host[1]).toMatch(/pointer-events:\s*none/)
+    const stacked = css.match(/\.studioStacked \{([^}]*)\}/)
+    expect(stacked, 'the pane reserves no room for the sheet').not.toBeNull()
+    expect(stacked[1]).toMatch(/padding-bottom:\s*var\(--studio-sheet-h/)
+    expect(stacked[1]).toMatch(/padding-top:\s*var\(--studio-strip-h/)
+    const sheet = css.match(/\.studioDock\[data-studio-dock="overlay"\] > \[data-studio-part="column"\] \{([^}]*)\}/)
+    expect(sheet, 'no rule for the conversation sheet').not.toBeNull()
+    expect(sheet[1]).toMatch(/bottom:\s*0/)
+    expect(sheet[1]).toMatch(/width:\s*100%/)
+    expect(sheet[1]).toMatch(/height:\s*var\(--studio-sheet-h/)
+    expect(sheet[1]).not.toMatch(/position:\s*fixed/)
+    const touch = css.match(/@media \(max-width: 1024px\) \{\s*\.studioDock\[data-studio-dock="dock"\] \{[^}]*\}\s*\.studioDock\[data-studio-dock="overlay"\] \{([^}]*)\}/)
+    expect(touch, 'no touch-tier rule for the phone host').not.toBeNull()
+    expect(Number(touch[1].match(/z-index:\s*(\d+)/)[1])).toBeGreaterThan(HUB_TAB_Z)
   })
 
   it('on a tablet the docked column sits just above the joystick tab, so its Send is not covered', () => {
     // Measured on production at 820x1180, 2026-11-16: the element under the dock's Send button was
-    // the joystick's edge tab.
+    // the joystick's edge tab. ⭐ (2026-12-01) the column is on the LEFT now; the rule is the same.
     const css = code(src('../../pages/charts/ChartsWorkspace.module.css'))
-    const m = css.match(/\.studioDock\[data-studio-dock="dock"\] \{([^}]*)\}/)
-    expect(m, 'no rule for the docked column').not.toBeNull()
-    expect(Number(m[1].match(/z-index:\s*(\d+)/)[1])).toBeGreaterThan(HUB_TAB_Z)
-    // and it is inside the touch-tier block, so the desktop column keeps its own stacking
-    // The whole touch-tier block, found by matching braces (line endings differ by checkout).
-    const start = css.search(/@media \(max-width: 1024px\) \{\s*\.studioDock\[data-studio-dock="overlay"\]/)
+    const start = css.search(/@media \(max-width: 1024px\) \{\s*\.studioDock\[data-studio-dock="dock"\]/)
     expect(start, 'the touch-tier block was not found').toBeGreaterThan(-1)
     let depth = 0
     let end = -1
@@ -118,9 +121,12 @@ describe('wiring and the phone layout (read from source)', () => {
       if (css[i] === '{') depth += 1
       else if (css[i] === '}') { depth -= 1; if (depth === 0) { end = i; break } }
     }
-    expect(css.slice(start, end)).toContain('.studioDock[data-studio-dock="dock"]')
+    const block = css.slice(start, end)
+    const m = block.match(/\.studioDock\[data-studio-dock="dock"\] \{([^}]*)\}/)
+    expect(m, 'no touch-tier rule for the docked column').not.toBeNull()
+    expect(Number(m[1].match(/z-index:\s*(\d+)/)[1])).toBeGreaterThan(HUB_TAB_Z)
     // control: a rule that is NOT in that block is not found in it
-    expect(css.slice(start, end)).not.toContain('.studioDock:empty')
+    expect(block).not.toContain('.studioDock:empty')
   })
 
   it("the number these rails compare against is the joystick tab's own place in the stack", () => {
@@ -137,13 +143,8 @@ describe('wiring and the phone layout (read from source)', () => {
     expect(parseInt(tokens.slice(at + token[1].length + 1), 10)).toBe(HUB_TAB_Z)
   })
 
-  it("in that sheet the docked panel takes the sheet's top edge, not a side border", () => {
-    const css = code(src('./builder/studio/CreateIndicatorPanel.module.css'))
-    expect(css).toMatch(/\[data-studio-dock="overlay"\] > \.panelDocked \{[^}]*border-left:\s*none;[^}]*border-radius:\s*16px 16px 0 0/)
-  })
-
   it('⛔ CONTROL: the rule check can tell a missing rule from a present one', () => {
-    const without = '.panel { position: fixed; width: 360px; }'
-    expect(without.match(/@media \(max-width: 1024px\) \{\s*\.panel:not\(\.panelDocked\) \{([^}]*)\}/)).toBeNull()
+    const without = '.columnFloat { position: fixed; width: 360px; }'
+    expect(without.match(/@media \(max-width: 1024px\) \{\s*\.columnFloat \{([^}]*)\}/)).toBeNull()
   })
 })

@@ -4,7 +4,7 @@ import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
 import { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback, useContext, lazy, Suspense, memo } from 'react'
 import { createPortal } from 'react-dom'
-import { useUctHeaderSlotAlways, useUctControlsSlot } from './charts/uctHeaderSlot'
+import { useUctHeaderSlotAlways, useUctControlsSlot, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import useMobileSWR from '../hooks/useMobileSWR'
 import { SkeletonTileContent } from '../components/Skeleton'
 import styles from './ThemeTrackerPage.module.css'
@@ -660,6 +660,8 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
     const scale = px > 0 ? px / THEME_TRACKER_BASE_FONT_PX : 1
     return Math.round(16 * scale)
   }, [ttSettings.fontSize])
+  // The board header follows the tracker's Text size too (owner 12-01).
+  useUctHeaderScale(headerScaleFor(ttSettings.fontSize, THEME_TRACKER_BASE_FONT_PX))
 
   // always open on Today, high → low (not persisted → resets every load)
   const [tabSort, setTabSort] = useState({ key: 'Today', dir: DESC })
@@ -1506,7 +1508,9 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect()
                 // 1M is folded too only on a very narrow widget (the same 420px line as the CSS).
-                const w = e.currentTarget.closest('.uct-frame')?.clientWidth ?? 999
+                // Measured on the HEADER when the row sits in it: its clientWidth is in header units (the header is zoomed by
+                // the Text size — owner 12-01), the same width the CSS container query folds by.
+                const w = e.currentTarget.closest('[data-uct-header], [data-uct-subrow], .uct-frame')?.clientWidth ?? 999
                 // …and at ~360px 1W and Close / Open fold too (the same lines as the CSS).
                 setPeriodMenu(periodMenu ? null : { left: r.left, top: r.bottom + 4, narrow: w <= 420, tiny: w <= 360 })
               }}

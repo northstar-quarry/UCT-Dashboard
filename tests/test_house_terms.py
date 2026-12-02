@@ -131,7 +131,8 @@ def test_a_phrase_never_replaces_what_the_shared_lexicon_already_reads():
         converted += 1
     assert converted >= len(chart_twins.CHART_ONLY)
     # which buckets the library took is pinned, so the next one is a decision someone reads
-    assert taken_by_the_library == [("pocket", "pivot")], taken_by_the_library
+    # (2026-12-02) "hikkake" was a candle value of a Screener text column too; #3652 made it a checked library entry
+    assert taken_by_the_library == [("hikkak",), ("pocket", "pivot")], taken_by_the_library
     assert taken_by_a_pattern == [("insid", "day")], taken_by_a_pattern
 
 

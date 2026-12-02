@@ -345,7 +345,9 @@ def test_ast_table_SPELLS_NO_TABLE_NAME_so_it_cannot_be_a_hand_copy():
     # (2026-11-19, U-BUILTIN B3) 148 -> 149: `asin`, Pine's `math.asin`, pointwise, acos's twin.
     # (2026-11-22, e95 unit 2) 149 -> 151: `vwapAnchor` and `vwapAnchorDev`, Pine's anchored `ta.vwap`.
     # (2026-11-22, e95 unit 2b) 151 -> 152: `refusedArm`, the leaf a refused knob arm stands as.
-    assert len(ast_table.bar_names()) == 152, len(ast_table.bar_names())
+    # (2026-12-02, E1) 152 -> 155: `cummax`, `cummin` and `cumSince`, the window-free running extremes and the
+    # anchored running total.
+    assert len(ast_table.bar_names()) == 155, len(ast_table.bar_names())
     # +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     # +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     # ⭐ 111 -> 137 (2026-09-02): the TWENTY-SIX Wave-1 screener columns promoted
@@ -416,7 +418,8 @@ def test_ast_table_SPELLS_NO_TABLE_NAME_so_it_cannot_be_a_hand_copy():
     # (2026-11-19, U-BUILTIN B3) 297 -> 298: `asin`.
     # (2026-11-22, e95 unit 2) 298 -> 300: `vwapAnchor`, `vwapAnchorDev`.
     # (2026-11-22, e95 unit 2b) 300 -> 301: `refusedArm`.
-    assert len(declared) == 301, f"the table declares {len(declared)} names, not 301"
+    # (2026-12-02, E1) 301 -> 304: `cummax`, `cummin`, `cumSince`.
+    assert len(declared) == 304, f"the table declares {len(declared)} names, not 304"
     # +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     # +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     leaked = sorted(_string_constants(pathlib.Path(ast_table.__file__)) & declared)
@@ -1518,7 +1521,7 @@ def test_the_offset_ceiling_IS_the_existing_lookback_budget():
     DOWNWARD ONLY, so a stored blob cannot raise it.
     """
     from api.services import ast_budget as _ab
-    _cap = _ab.DEFAULT_BUDGET["maxLookback"]
+    _cap = _ab.LOOKBACK_CAP[_ab.LOOKBACK_REACH]   # E1b: an offset and an sma are the REACH class
     assert ast_interpret.max_lookback(OFF(100000, SER("close"))) == 100000
     with pytest.raises(ast_interpret.TableRefusal) as exc:
         run(OFF(100000, SER("close")))
@@ -1540,7 +1543,7 @@ def test_the_offset_ceiling_IS_the_existing_lookback_budget():
     # the ceiling the moment the ceiling moves, which is the same second-
     # authority-over-one-value defect this whole file exists to refuse.
     from api.services import ast_budget
-    cap = ast_budget.DEFAULT_BUDGET["maxLookback"]
+    cap = ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_REACH]   # E1b: the class of these trees
     run(OFF(cap - 1, SER("close")))                   # one under the cap draws
     with pytest.raises(ast_interpret.TableRefusal) as over:
         run(OFF(cap + 1, SER("close")))               # one over refuses

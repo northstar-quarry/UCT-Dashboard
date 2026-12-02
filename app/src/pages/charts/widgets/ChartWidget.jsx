@@ -50,7 +50,7 @@ import { scanNeighborsFor } from '../../../components/chart/neighborFrames'
 import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart/useDoubleBuffer'
 import { thirdLayerOn } from '../../../components/chart/doubleBuffer'
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
-import { boardLayerProps, useLayerFocusFixup } from '../../../components/chart/boardLayer'
+import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/chart/layerPaint'
 import { SWRConfig } from 'swr'
 import { primeTypedIntent } from './typedIntentPrime'
@@ -70,6 +70,7 @@ import { WORKSPACE_PICKER_TYPES, labelMap, catalogMeta } from '../../../widgets/
 import { nextGroup, isSuspendedGroup } from '../colorGroups'
 import { resolveThemeColor } from '../../../lib/theme'
 import useExtraGroupsEnabled from '../useExtraGroupsEnabled'
+import { useUctHeaderScale, headerScaleFor } from '../uctHeaderSlot'
 
 // Same widget roster + labels the workspace "Widgets ▾ → Add" menu uses, so the
 // chart's right-click "Add widget" submenu never drifts from it.
@@ -440,6 +441,13 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   })()
   const tfBarCodes = useMemo(() => tfBarKey.split(','), [tfBarKey])
   const dated = !!anchorKey
+  // the intraday tails' warm, per symbol (below): aborted when the symbol changes or the widget unmounts, never by a press
+  const tailCtlRef = useRef({ sym: null, ctl: null })
+  useEffect(() => () => {
+    const tc = tailCtlRef.current
+    try { tc.ctl?.abort() } catch { /* gone */ }
+    tc.sym = null; tc.ctl = null
+  }, [sym])
   useEffect(() => {
     if (!sym || replayCutoff) return undefined
     let alive = true
@@ -469,7 +477,14 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           idleH = null
           if (!alive || ctl?.signal?.aborted || _tailWarmed.has(sym) || _tailWarmed.size >= TAIL_WARM_SYMS_MAX) return
           _tailWarmed.add(sym)
-          try { prefetchAllTimeframes(sym, { tfs: intra, showExtended: !!paneExtRef.current, edge: 'tail', signal: ctl?.signal }) } catch { /* a warm only */ }
+          // ⚡ (2026-12-01, the owner board's scoreboard 46714318726: the FIRST 1m press of every walk 385-556 ms, the second
+          // 74-91) THE TAILS' WARM OUTLIVES A TIMEFRAME PRESS. It ran on this effect's signal, which every timeframe press
+          // aborts: the walk presses ~1.5 s apart, the warm's queued pages (1m last) were dropped at the next press, and the
+          // symbol stayed marked warmed. It runs on the SYMBOL's signal now (tailCtlRef), aborted only when the symbol
+          // changes or the widget goes.
+          const tc = tailCtlRef.current
+          if (tc.sym !== sym || !tc.ctl) { try { tc.ctl?.abort() } catch { /* gone */ } tc.sym = sym; tc.ctl = typeof AbortController === 'function' ? new AbortController() : null }
+          try { prefetchAllTimeframes(sym, { tfs: intra, showExtended: !!paneExtRef.current, edge: 'tail', signal: tc.ctl?.signal }) } catch { /* a warm only */ }
         }
         idleH = typeof requestIdleCallback === 'function' ? { i: requestIdleCallback(go, { timeout: 3000 }) } : { t: setTimeout(go, 500) }
       })
@@ -507,6 +522,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // StockChart's own rule (utils/viewSession.resolveShowExtended — the one derivation) on the settings the
   // canvas itself draws with (`canvasCs`: the widget's blob over the ACCOUNT's settings, not the defaults).
   paneExtRef.current = resolveShowExtended(canvasCs)
+  // The board header follows Chart Settings → Canvas → Scale text size (owner 12-01): 11 = the default header.
+  useUctHeaderScale(headerScaleFor(canvasCs?.textSize ?? 11, 11))
   const paneExt = paneExtRef.current
   // ⭐ (P2, the tf-press tail: 23 of 45 slow presses waited on the FIRST visit's lake join + decode, 87-125 ms, the pieces
   // already cached) THE TWO HABITUAL TIMEFRAMES' LAKE DEPTH IS JOINED BEFORE THE PRESS: after the same dwell as the warm
@@ -1028,6 +1045,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // the slot's layers carry no `inert` (boardLayer.js): focus in the layer a flip hid moves to the one shown
   const [layerElsNow] = useState(() => () => layerElRef.current)
   useLayerFocusFixup(db.on ? db.front : -1, layerElsNow, db.focusFront)
+  // ...and a hidden layer is only CLIPPED in a flip; it takes `visibility: hidden` (out of find-in-page) once the member rests
+  useLayerRest(db.on ? db.front : -1, layerElsNow)
   // each layer's time range: the front's moves the shadow's zoom (useDoubleBuffer, F1)
   // (owner, 2026-11-27) ...and, while a date is set, the member's own move of the FRONT chart moves the date (dateNav
   // fromView), once the gesture rests (a drag or a wheel fires a range per frame)

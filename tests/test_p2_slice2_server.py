@@ -119,10 +119,10 @@ def test_PREFLIGHT_other_symbol_ZERO_calls_ZERO_cost_through_the_endpoint(conv, 
     never called, the member's spend ledger unchanged (REFUSAL, EXACT)."""
     from api.services import definition_concierge as dc
     # ⭐ PHASE 5: another symbol is AUTHORABLE now; the symbol refusal the pre-flight
-    # keeps is an AMBIGUOUS spelling ("use VIX").
+    # keeps is an AMBIGUOUS spelling ("use XSP"; VIX is the CBOE:VIX read since 2026-12-02, SPX the INDEX:SPX read since lane D1).
     client = model([])                                   # an unarmed call would FAIL
     before = dc.spend_for("u1", dc._market_date())
-    r = http.post(ENDPOINT, json={"message": "use VIX", "view": ema_view(1),
+    r = http.post(ENDPOINT, json={"message": "use XSP", "view": ema_view(1),
                                   "chart": {"sym": "XRPN", "tf": "D"}})
     body = r.json()
     assert r.status_code == 200 and body["ok"] is False, body
@@ -132,7 +132,7 @@ def test_PREFLIGHT_other_symbol_ZERO_calls_ZERO_cost_through_the_endpoint(conv, 
     assert client.calls == []
     assert dc.spend_for("u1", dc._market_date()) == before
     # member-safe: no AST node names, no gate codes, no ids in the sentence
-    assert "VIX" in body["reason"] and "index or commodity" in body["reason"]
+    assert "XSP" in body["reason"] and "index or commodity" in body["reason"]
     for leak in ("sym", "node", "unsupported:", "tree", "{"):
         assert leak not in body["reason"].replace("symbol", "")
 
@@ -165,7 +165,7 @@ def test_PREFLIGHT_without_a_chart_never_guesses_a_lone_ticker(conv, model, http
 def test_the_router_bounds_the_chart_field(conv, model, http):
     """Only {sym, tf} strings ride along, each cut to 24 characters."""
     model([])
-    body = http.post(ENDPOINT, json={"message": "use VIX", "view": ema_view(1),
+    body = http.post(ENDPOINT, json={"message": "use XSP", "view": ema_view(1),
                                      "chart": {"sym": "AAPL", "tf": "D", "secret": {"x": 1}}}).json()
     assert body["gate"] == "unsupported:symbol-ambiguous"
 

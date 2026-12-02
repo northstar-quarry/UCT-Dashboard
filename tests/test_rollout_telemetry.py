@@ -76,7 +76,7 @@ def test_an_unsupported_turn_records_its_DEMAND_CATEGORY_not_its_words(store, co
 # ⭐ PHASE 5: another symbol and a HIGHER timeframe are authorable now, so the
 # pre-flight's remaining refusals are an AMBIGUOUS spelling and a LOWER timeframe.
 @pytest.mark.parametrize("message,category", [
-    ("Plot VIX's RSI 14", "other_symbol"),
+    ("Plot SPX's RSI 14", "other_symbol"),
     ("show the 5 minute RSI on this daily chart", "other_timeframe"),
 ])
 def test_a_PREFLIGHT_refusal_is_its_own_class_and_names_its_category(store, conv, message, category):
@@ -185,7 +185,7 @@ def test_every_turn_is_stamped_with_what_produced_it(store, conv, model):
 
 
 def test_a_refusal_before_the_model_is_stamped_too(store, conv):
-    conv.converse("Plot VIX's RSI 14", user_id="u1", view=empty_view(0),
+    conv.converse("Plot SPX's RSI 14", user_id="u1", view=empty_view(0),
                   chart={"sym": "XRPN", "tf": "1D"})
     (_, p), = rows("converse_turn")
     assert p["failure_class"] == "preflight_refused" and p["prompt_sha"] == conv.prompt_sha()

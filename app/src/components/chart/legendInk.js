@@ -212,7 +212,7 @@ function _ownKey(el) {
 // style its GEOMETRY properties only; every class, every other attribute (data-theme ...) and every other inline
 // declaration (a widget's tokens, a background) still key the answer.
 const _NO_COLOUR_ATTRS = new Set(['data-board-slot', 'data-board-current', 'data-widget-id', 'data-widget-type',
-  'data-slot-widget-id', 'data-slot-widget-type', 'data-db-layer', 'inert', 'aria-hidden', 'tabindex', 'id', 'role'])
+  'data-slot-widget-id', 'data-slot-widget-type', 'data-db-layer', 'data-layer-rest', 'inert', 'aria-hidden', 'tabindex', 'id', 'role'])
 const _GEOMETRY_PROPS = /^(top|left|right|bottom|width|height|min-width|min-height|max-width|max-height|transform|position|z-index|inset)$/
 function _styleKey(n) {
   const st = n.style

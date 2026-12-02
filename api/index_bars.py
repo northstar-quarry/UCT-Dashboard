@@ -73,6 +73,21 @@ INDEX_MAP = {
 }
 INDEX_TICKERS = frozenset(INDEX_MAP.keys())
 
+#: ⭐⭐ (2026-12-02, owner ruling) THE SPELLINGS A FORMULA READS VIX SPOT BY. `sym('CBOE:VIX', close)` (the formula data
+#: vocabulary's spelling, `formula_data_reads_uct`) and Yahoo's `^VIX` are served EXACTLY the bars `/api/bars/VIX` serves
+#: the chart, from this module: a formula can never disagree with the VIX chart the member sees. ⛔ The Market Indicators
+#: registry's own CBOE:VIX producer stays DORMANT (two producers behind one symbol): the alias is resolved before it is
+#: ever asked (`api/routers/bars.py`).
+INDEX_ALIASES = {"CBOE:VIX": "VIX", "^VIX": "VIX",
+                 # ⭐⭐ (2026-12-01, lane D1) the cash index reads (`formula_data_reads_uct.CASH_INDEX_READS`): each is
+                 # its chart's own bars. XSP / XND are not reads (SPX / NDX scaled) and have no spelling here.
+                 "INDEX:SPX": "SPX", "INDEX:NDX": "NDX", "INDEX:RUT": "RUT", "INDEX:DJX": "DJX"}
+
+
+def index_alias(ticker: str) -> str:
+    """The index a spelling names (`CBOE:VIX` and `^VIX` are `VIX`), or the spelling unchanged."""
+    return INDEX_ALIASES.get((ticker or "").upper().strip(), ticker)
+
 # ETF proxy — used when the index symbol returns sparse intraday.
 #   ratio = latest_daily_close(target_yahoo) / latest_daily_close(etf)
 ETF_PROXY = {

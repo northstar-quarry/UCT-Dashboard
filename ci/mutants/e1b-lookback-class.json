@@ -1,0 +1,204 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "E1b (2026-12-02): the formula engine's lookback cap split by what a tree holds: a tree with no running value and no superlinear reducer reaches 4,600 bars, any other keeps the compute-cap ruling's 960, and a document holding recurrence work keeps 960 on every tree. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "E1B-1",
+   "mutant": "the class ignores a superlinear reducer (median, rci, the percentiles get the reach cap)",
+   "file": "app/src/components/chart/engine/ast/budget.js",
+   "from": "        || SUPERLINEAR_WINDOWS.has(node.name))) found.add(node.name)",
+   "to": "        )) found.add(node.name)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/budget.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-2",
+   "mutant": "the class ignores a multi-state running value (accum2..4 get the reach cap)",
+   "file": "app/src/components/chart/engine/ast/budget.js",
+   "from": "        || Object.prototype.hasOwnProperty.call(MULTI_STATES, node.name)\n",
+   "to": "        || false\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/budget.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-3",
+   "mutant": "the reach class gets no more than the recurrence class",
+   "file": "app/src/components/chart/engine/ast/budget.js",
+   "from": "  [LOOKBACK_CLASS.REACH]: SERVER_WINDOW_BARS - WINDOW_PREFIX_BARS,",
+   "to": "  [LOOKBACK_CLASS.REACH]: DEFAULT_BUDGET.maxLookback,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/budget.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-4",
+   "mutant": "the recurrence class is raised to the reach cap (the ruling's 960 moves)",
+   "file": "app/src/components/chart/engine/ast/budget.js",
+   "from": "  [LOOKBACK_CLASS.RECURRENCE]: DEFAULT_BUDGET.maxLookback,",
+   "to": "  [LOOKBACK_CLASS.RECURRENCE]: SERVER_WINDOW_BARS - WINDOW_PREFIX_BARS,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/budget.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-5",
+   "mutant": "the check ignores the tree's class (everything on the recurrence cap)",
+   "file": "app/src/components/chart/engine/ast/budget.js",
+   "from": "  const caps = effectiveBudget(budget, budgetCeiling(ast))",
+   "to": "  const caps = effectiveBudget(budget)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/budget.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-6",
+   "mutant": "a caller that names no tree is handed the reach ceiling",
+   "file": "app/src/components/chart/engine/ast/budget.js",
+   "from": "  const top = ceiling === REACH_BUDGET ? REACH_BUDGET : DEFAULT_BUDGET",
+   "to": "  const top = REACH_BUDGET",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/budget.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-7",
+   "mutant": "a document holding a running value no longer clamps its other trees",
+   "file": "app/src/components/chart/engine/ast/budget.js",
+   "from": "  if (!holdsWork(compute)) return stored",
+   "to": "  return stored",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/budget.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-8",
+   "mutant": "the document walk reads only call arguments (a sibling plot's running value is missed)",
+   "file": "app/src/components/chart/engine/ast/budget.js",
+   "from": "    for (const child of Array.isArray(node) ? node : Object.values(node)) {",
+   "to": "    for (const child of Array.isArray(node) ? node : (node.args || [])) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/budget.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-9",
+   "mutant": "the refusal no longer says which call keeps a tree on the smaller cap",
+   "file": "app/src/components/chart/engine/ast/budget.js",
+   "from": "  if (value <= LOOKBACK_CAP[LOOKBACK_CLASS.REACH]) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/budget.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-10",
+   "mutant": "the manifest's superlinear declaration is never read",
+   "file": "app/src/components/chart/engine/ast/parse.js",
+   "from": "    .filter(([, spec]) => spec && spec[WINDOW_WORK] === SUPERLINEAR_WINDOW_WORK)",
+   "to": "    .filter(() => false)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/budget.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-11",
+   "mutant": "the install door measures each tree alone (a long window beside a running value installs)",
+   "file": "app/src/components/chart/engine/nativeRegistry.js",
+   "from": "      budget = checkBudget(budgetTreeOf(key), documentBudget(def.compute))",
+   "to": "      budget = checkBudget(budgetTreeOf(key), def.compute.budget)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/documentBudget.lanes.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-12",
+   "mutant": "the compute door measures each tree alone",
+   "file": "app/src/components/chart/engine/astColumns.js",
+   "from": "        out[key] = interpret(bound(trees[key]), bars, inputs, docBudget,",
+   "to": "        out[key] = interpret(bound(trees[key]), bars, inputs, def.compute.budget,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/documentBudget.lanes.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-13",
+   "mutant": "the screener door's window holds only the recurrence class (a reach-class proposal computes nothing)",
+   "file": "app/src/pages/screener/ScreensManager.jsx",
+   "from": "export const SPY_WINDOW_BARS = Math.max(...Object.values(LOOKBACK_CAP)) + 1",
+   "to": "export const SPY_WINDOW_BARS = LOOKBACK_CAP.recurrence + 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/pages/screener/ScreensManager.door.test.jsx",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-14",
+   "mutant": "the server's class ignores a superlinear reducer",
+   "file": "api/services/ast_budget.py",
+   "from": " or name in _SUPERLINEAR):\n            found.add(name)",
+   "to": "):\n            found.add(name)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_budget.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-15",
+   "mutant": "the server check ignores the tree's class",
+   "file": "api/services/ast_budget.py",
+   "from": "    caps = effective_budget(budget, budget_ceiling(ast))",
+   "to": "    caps = effective_budget(budget)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_budget.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-16",
+   "mutant": "the server's reach class gets no more than the recurrence class",
+   "file": "api/services/ast_budget.py",
+   "from": "    LOOKBACK_REACH: HISTORY_WINDOW_BARS - WINDOW_PREFIX_BARS,",
+   "to": "    LOOKBACK_REACH: DEFAULT_BUDGET[\"maxLookback\"],",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_budget.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-17",
+   "mutant": "the server's document budget never clamps",
+   "file": "api/services/ast_budget.py",
+   "from": "    if not _holds_work(compute):\n        return stored",
+   "to": "    if True:\n        return stored",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_budget.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-18",
+   "mutant": "the manifest's superlinear declaration is never read on the server",
+   "file": "api/services/ast_table.py",
+   "from": "    return frozenset(name for name, spec in (m.get(FUNCTIONS_SECTION) or {}).items()",
+   "to": "    return frozenset(name for name, spec in {}.items()",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_budget.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-19",
+   "mutant": "the server save gate measures each plot alone",
+   "file": "api/services/user_definitions.py",
+   "from": "ast_budget.budget_result(prune_knob_arms(tree, knobs), ast_budget.document_budget(compute))",
+   "to": "ast_budget.budget_result(prune_knob_arms(tree, knobs), compute.get(\"budget\"))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_lookback_class_door.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-20",
+   "mutant": "the repair note ignores the formula's class",
+   "file": "api/services/definition_conversation.py",
+   "from": "    work = ast_budget.work_calls_in(tree) if tree is not None else None",
+   "to": "    work = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_lookback_class_door.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-21",
+   "mutant": "the door's instructions lose the HOW FAR BACK rule",
+   "file": "api/services/definition_conversation.py",
+   "from": "    + str(LOOKBACK_CAP[LOOKBACK_RECURRENCE]) + \": use 300 unless the member asks. \" + HOW_FAR_BACK_RULE",
+   "to": "    + str(LOOKBACK_CAP[LOOKBACK_RECURRENCE]) + \": use 300 unless the member asks. \"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_lookback_class_door.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "E1B-22",
+   "mutant": "ZLEMA's largest length is past what its budget allows",
+   "file": "api/data/named_indicators.json",
+   "from": "     \"max\": 2300,",
+   "to": "     \"max\": 2301,",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators.py -k validity_range",
+   "expectRed": "failed"
+  }
+ ]
+}

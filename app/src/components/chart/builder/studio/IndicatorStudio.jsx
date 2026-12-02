@@ -1,0 +1,1219 @@
+// app/src/components/chart/builder/studio/IndicatorStudio.jsx
+//
+// ─── ⭐⭐ CREATE INDICATOR, REBUILT (design round 2026-12-01; ruling: C as the base, B's start, A's counts) ──
+//
+// A trader who does not know indicator names SEES the result on their own chart while they talk, and changes
+// its choices by tapping plain words.
+//
+//   LAYOUT (C)  the conversation is a column on the LEFT of the live chart; above the chart the rule is written
+//               as plain-English chips. Gold-dot chips are choices the tool made for you: tap one for the other
+//               readings the door offered (its flips) with how often each fires here, and pick one. On a phone
+//               the chart sits on top with a compact chips row and the conversation below; nothing overlaps
+//               the chart (ChartPane reserves the room: `ChartsWorkspace.module.css`, `.studioDocked` /
+//               `.studioStacked`).
+//   START (B)   goal tiles in trader words, each a guided first step; plain example ideas; the Formula /
+//               Import / Library / Screenshot doors behind one small "More ways" menu. The same box takes a
+//               pasted TradingView script, which opens in the script importer.
+//   RESULT (A)  one card: the name, a one-line plain meaning, "fired N times in the last year" computed on THIS
+//               chart (`fireCount.js`), what it does not do as a short list, and clear actions: Add to chart,
+//               Save to My Indicators, View code, Copy.
+//
+// EVERYTHING THE ENGINE DID STAYS: questions with choices, flips, read-backs, refusals by name, stand-ins,
+// settings, refine, ask about it, save, undo, history and saved versions, the edit flow, the draft kept while
+// closed. The pipeline is `useIndicatorConversation` (unchanged contract, plus `flipTo`); this file is how it
+// is shown. Every word passes through `plainWords.js` first: no engine code reaches a member.
+//
+// ⛔ THE PREVIEW IS NEVER CHART STATE (as before): it is reported up through `onPreview`; the only write is
+// Save's, through `onChange`.
+// ⚰️ The old panel (`CreateIndicatorPanel.jsx`) was deleted with its tests on 2026-12-02 (recover from git history).
+
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
+import * as engineRegistry from '../../engine/nativeRegistry'
+import { withoutGuardIds } from '../../engine/ast/guardIdText'
+import { offerableBuiltIns, applyOffer } from '../authoring/builtInOffer'
+import { converseTurn } from '../authoring/converseClient'
+import { isDefinitionOffered, subscribeServerDefinitions, serverDefinitionsVersion } from '../../engine/serverCompute'
+import { conversationEditability, CARRIED_NOTE } from '../authoring/memberWords'
+import { ackCheckboxText } from '../authoring/repaintWarning'
+import { restoreNote } from '../authoring/restoreVersion'
+import { emptyOnThisChart, emptyOnChartWords, watchEmptyOnChart } from '../authoring/emptyOnChart'
+import { settingsTurn } from '../authoring/authoringSession'
+import { useMarkCompute } from '../inspect/markCompute'
+import MessageLength from '../authoring/MessageLength'
+import { LazyVariants } from '../../proof/variantsDoor'
+import { tryAskOf } from '../../proof/variants'
+import useReportsConfig from '../../supportLoop/useReportsConfig'
+import useIndicatorConversation from './useIndicatorConversation'
+import { claimPreview, releasePreview, installPreview, removePreview } from './previewChannel'
+import { withPendingInputs } from './editPreview'
+import { hasSomethingToSend } from './sendConversation'
+import ReportIssueButton from './ReportIssueButton'
+import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
+import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
+import { attachConversation, storeScriptDefinition } from '../conversationSave'
+import { plainText, plainLines, plainSetting, flipWords, numberSwap, friendlyRefusal, consolidatedNotes, splitDoesNot, looksLikeScript } from './plainWords'
+import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
+import { ruleChips, formulaLines } from './ruleChips'
+import { GOALS, EXAMPLE_IDEAS, THINKING_STEPS, THINKING_AT_MS } from './goals'
+import MicButton from './MicButton'
+import CodeView, { codeLines } from './CodeView'
+import { readSplitWidth, writeSplitWidth, clampSplit, SPLIT_STEP, SPLIT_MIN, SPLIT_MAX, sheetHeight, sheetRoom, nextSnap, snapNear, SNAP_WORDS } from './studioLayout'
+import useHistoryUserId from '../../useHistoryUserId'
+import StudioSettingsWindow, { looksOf } from './StudioSettingsWindow'
+import { setInstanceVisibility } from '../../engine/instanceControls'
+import styles from './IndicatorStudio.module.css'
+
+const SendConversationDialog = lazy(() => import('./SendConversationDialog'))
+
+export const STUDIO_HINT = Object.freeze({
+  fresh: 'Describe what to mark, or paste a script',
+  working: 'Change it, e.g. "only on big volume"',
+  edit: 'Describe a change, e.g. "make it 21"',
+})
+const COLUMN_W = 360
+const INSET = 8
+/** The phone sheet's share of the pane (the chart keeps the rest, above it). */
+export const SHEET_SHARE = 0.46
+const isEditable = (el) => !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+const keepKeysInPanel = (e) => e.stopPropagation()
+const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase()
+
+/** Floating geometry, for a chart with no pane to dock in (left edge of the chart, full height). */
+function measureFloat(anchorRef) {
+  if (typeof window === 'undefined') return { top: INSET, left: INSET, height: 600 }
+  const el = anchorRef && anchorRef.current
+  const vh = window.innerHeight
+  if (!el) return { top: INSET, left: INSET, height: vh - 2 * INSET }
+  const r = el.getBoundingClientRect()
+  const top = Math.max(INSET, r.top + INSET)
+  const bottom = Math.min(vh - INSET, r.bottom - INSET)
+  return { top, left: Math.max(INSET, Math.min(r.left + INSET, window.innerWidth - COLUMN_W - INSET)), height: Math.max(360, bottom - top) }
+}
+function useFloatRect(anchorRef, active) {
+  const [rect, setRect] = useState(() => measureFloat(null))
+  useLayoutEffect(() => {
+    if (!active) return undefined
+    const measure = () => setRect(measureFloat(anchorRef))
+    measure()
+    window.addEventListener('resize', measure)
+    window.addEventListener('scroll', measure, true)
+    return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true) }
+  }, [anchorRef, active])
+  return rect
+}
+
+/** ⭐ THE WAIT (audit: "a seconds counter and nothing else"): the steps it is doing, one after another. */
+export function ThinkingSteps({ onStop }) {
+  const [at, setAt] = useState(0)
+  useEffect(() => {
+    const timers = THINKING_AT_MS.slice(1).map((ms, i) => setTimeout(() => setAt(i + 1), ms))
+    return () => timers.forEach(clearTimeout)
+  }, [])
+  return (
+    <div className={styles.thinking} data-testid="create-indicator-working" role="status" aria-live="polite">
+      <ol className={styles.steps}>
+        {THINKING_STEPS.map((s, i) => (
+          <li key={s} className={i < at ? styles.stepDone : i === at ? styles.stepNow : styles.stepNext}
+            data-testid="create-indicator-step" data-state={i < at ? 'done' : i === at ? 'now' : 'next'}>
+            <span className={styles.stepDot} aria-hidden="true" />{s}
+          </li>
+        ))}
+      </ol>
+      <button type="button" className={styles.linkBtn} data-testid="create-indicator-stop" onClick={() => onStop && onStop()}>Stop</button>
+    </div>
+  )
+}
+
+/** What the assistant said it built, split: the first sentence is the card's one-line meaning, the rest stays in the
+ *  conversation (said once, never twice). */
+function saidParts(said) {
+  const { lead, doesNot } = splitDoesNot(said)
+  const first = (lead.match(/^.*?[.!?](?=\s|$)/) || [lead])[0]
+  const meaning = first.replace(/^(?:I\s+)?Built (?:it|this)?\s*(?:on the price chart|in its own pane)?\s*:\s*/i, '').replace(/^./, (c) => c.toUpperCase())
+  return { meaning, rest: lead.slice(first.length).trim(), doesNot }
+}
+const meaningOf = (said) => saidParts(said).meaning
+
+/** A chip popover: alternatives of a flip, or a number to change. */
+function ChipPopover({ chip, rows, onPick, onSet, onClose, memberWords, busy }) {
+  const ref = useRef(null)
+  const [draft, setDraft] = useState(chip && chip.kind === 'setting' ? String(chip.value) : '')
+  const [problem, setProblem] = useState(null)
+  useEffect(() => {
+    const away = (e) => { if (ref.current && !ref.current.contains(e.target) && !(e.target.closest && e.target.closest('[data-chip-id]'))) onClose() }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [onClose])
+  if (!chip) return null
+  if (chip.kind === 'setting') {
+    const apply = () => {
+      const v = Number(draft)
+      if (!Number.isFinite(v)) { setProblem('Type a number.'); return }
+      if (v === chip.value) { onClose(); return }
+      const out = onSet(chip.setting, v) || { ok: false }
+      if (out.ok || out.stale) onClose()
+      else setProblem(plainText(out.message || 'That number could not be used.'))
+    }
+    return (
+      <div ref={ref} className={styles.popover} role="dialog" aria-label={chip.name} data-testid="create-indicator-chip-edit"
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
+        <label className={styles.popLabel} htmlFor="studio-chip-number">{chip.name}</label>
+        <div className={styles.popRow}>
+          <input id="studio-chip-number" className={styles.popInput} inputMode="decimal" value={draft} autoFocus
+            onChange={(e) => { setDraft(e.target.value); setProblem(null) }}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); apply() } }} />
+          {chip.unit && chip.unit !== 'x' && <span className={styles.popUnit}>{chip.unit}</span>}
+          <button type="button" className={styles.gold} disabled={busy} onClick={apply} data-testid="create-indicator-chip-apply">Use it</button>
+        </div>
+        {problem && <p className={styles.popProblem} role="alert">{problem}</p>}
+      </div>
+    )
+  }
+  return (
+    <div ref={ref} className={styles.popover} role="dialog" aria-label={`Change: ${chip.text}`} data-testid="create-indicator-flip-pop"
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
+      <p className={styles.popLabel}>
+        {memberWords ? <>You said “{memberWords}”. </> : null}{chip.topic ? `${chip.topic} reads:` : 'It reads:'}
+      </p>
+      <ul className={styles.popList}>
+        {rows.map((r) => (
+          <li key={r.label}>
+            <button type="button" className={r.current ? `${styles.option} ${styles.optionOn}` : styles.option}
+              data-testid="create-indicator-flip-option" data-current={r.current ? 'true' : 'false'}
+              disabled={busy || r.current} aria-pressed={r.current}
+              onClick={() => !r.current && onPick(r.choice)}>
+              <span className={styles.optionText}>{r.label}{r.current ? <span className={styles.optionNow}> (now)</span> : null}</span>
+              <span className={styles.optionCount} data-testid="create-indicator-flip-count">
+                {Number.isInteger(r.count) ? r.count.toLocaleString('en-US') : (r.current ? '' : 'tap to try')}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className={styles.popNote}>Counts are arrows in the last year on this chart. Your pick redraws it; Undo takes it back.</p>
+    </div>
+  )
+}
+
+/** The rule as chips (above the chart, or at the top of the column where there is no pane). */
+function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, primary, busy, compact, standInName = null }) {
+  // the popover hangs from the ROW (never inside the chips, which scroll sideways on a phone), under the chip pressed
+  const stripRef = useRef(null)
+  const [popLeft, setPopLeft] = useState(14)
+  const press = (e, id) => {
+    const row = stripRef.current
+    if (row && e && e.currentTarget) {
+      const left = e.currentTarget.getBoundingClientRect().left - row.getBoundingClientRect().left
+      setPopLeft(Math.max(8, Math.min(left, row.clientWidth - 308)))
+    }
+    onChip(openChipId === id ? null : id)
+  }
+  return (
+    <section ref={stripRef} className={compact ? `${styles.strip} ${styles.stripCompact}` : styles.strip} data-studio-part="strip"
+      data-testid="create-indicator-rule" data-built={built || standInName ? "true" : "false"} aria-label="Your rule" onKeyDown={keepKeysInPanel}>
+      <div className={styles.chips}>
+        {!built && standInName ? (
+          <>
+            <span className={styles.lead}>Showing</span>
+            <span className={styles.chip} data-testid="create-indicator-chip" data-kind="standin">{standInName}</span>
+            <span className={`${styles.chip} ${styles.chipGhost}`}>a stand-in: add it from the conversation</span>
+          </>
+        ) : !built ? (
+          <>
+            <span className={`${styles.chip} ${styles.chipGhost}`}>Your rule shows up here in plain words</span>
+            {!compact && <span className={`${styles.chip} ${styles.chipGhost}`}>tap a gold-dot piece to change it</span>}
+          </>
+        ) : (
+          <>
+            {rule.lead && <span className={styles.lead}>{rule.lead}</span>}
+            {rule.chips.map((c) => (
+              <span key={c.id} className={styles.chipWrap}>
+                {c.kind === 'plain' ? (
+                  <span className={styles.chip} data-testid="create-indicator-chip" data-kind="plain">{c.text}</span>
+                ) : (
+                  <button type="button" data-chip-id={c.id} disabled={busy}
+                    className={`${styles.chip} ${styles.chipTap} ${c.kind === 'flip' ? styles.chipFlip : ''} ${openChipId === c.id ? styles.chipOpen : ''}`}
+                    data-testid="create-indicator-chip" data-kind={c.kind} aria-expanded={openChipId === c.id}
+                    title={c.kind === 'flip' ? 'A choice I made for you: tap to see the other readings' : `Change ${c.name || c.text}`}
+                    onClick={(e) => press(e, c.id)}>
+                    {c.kind === 'flip' && <span className={styles.goldDot} aria-label="Chosen for you" />}
+                    {c.text}
+                  </button>
+                )}
+              </span>
+            ))}
+          </>
+        )}
+      </div>
+      {popover && <div className={styles.popHost} style={{ left: popLeft }}>{popover}</div>}
+      <div className={styles.stripActions} data-studio-part="strip-actions">
+        {built && <button type="button" className={styles.ghost} disabled={!canUndo} onClick={onUndo} data-testid="create-indicator-strip-undo">Undo</button>}
+        {built ? primary : <span hidden>{primary}</span>}
+      </div>
+    </section>
+  )
+}
+
+export default function IndicatorStudio({
+  onClose, settings = null, onChange = null, sym = null, tf = null, anchorRef = null, onOpenScript = null,
+  onPreview, onOpenBuilder = null, onOpenLibrary = null, converse = converseTurn,
+  dockHost = null, onDocked = null, sessionKey = null, editRow = null, onEditFormula = null,
+  seed = null, sendSeed = false, previewChartRef = null, readHistory = undefined, engineChart = null,
+  onOpenDraftInEditor = null,
+}) {
+  const chartRef = useRef(engineChart)
+  useEffect(() => { chartRef.current = engineChart }, [engineChart])
+  const chartOf = useCallback(() => {
+    const c = chartRef.current
+    return c && c.ctx && Array.isArray(c.bars) ? c : null
+  }, [])
+  const [open] = useState(() => (editRow && editRow.definition && editRow.def_id
+    ? { def: editRow.definition, defId: editRow.def_id, version: Number(editRow.version) || 1 } : null))
+  const editMode = !!open
+  const editability = useMemo(() => (open ? conversationEditability(open.def) : null), [open])
+  const blocked = !!(editability && !editability.editable)
+  const serverVersion = useSyncExternalStore(subscribeServerDefinitions, serverDefinitionsVersion, () => 0)
+  const builtIns = useMemo(
+    () => offerableBuiltIns({ registry: engineRegistry, isOffered: isDefinitionOffered, canWrite: !!onChange }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- serverVersion is the re-read signal
+    [serverVersion, onChange])
+  const conv = useIndicatorConversation({ sym, tf, converse, sessionKey, open, builtIns, chartOf, ...(readHistory ? { readHistory } : {}) })
+  const { state, transcript, rb, busy, saving, previewDefinition } = conv
+  const [message, setMessage] = useState(() => (!conv.restored && typeof seed === 'string' ? seed : ''))
+  const floating = !dockHost
+  const rect = useFloatRect(anchorRef, floating)
+
+  // ─── THE ROOM: the pane reserves the column (left) and the rule row (above the chart) in the same paint ───
+  // ⭐ (2026-12-02) `dock` (a column beside the chart) or `overlay` (a phone or a narrow pane: a sheet under it), as the
+  // pane decided it (`data-studio-dock` on the host)
+  const [dockMode, setDockMode] = useState(() => (dockHost && dockHost.getAttribute ? dockHost.getAttribute('data-studio-dock') : null))
+  useLayoutEffect(() => {
+    if (!dockHost || typeof MutationObserver === 'undefined') { setDockMode(dockHost && dockHost.getAttribute ? dockHost.getAttribute('data-studio-dock') : null); return undefined }
+    const read = () => setDockMode(dockHost.getAttribute('data-studio-dock'))
+    read()
+    const mo = new MutationObserver(read)
+    mo.observe(dockHost, { attributes: true, attributeFilter: ['data-studio-dock'] })
+    return () => mo.disconnect()
+  }, [dockHost])
+  const stacked = !!dockHost && dockMode === 'overlay'
+  const docked = !!dockHost && dockMode === 'dock'
+  // ⭐ THE SPLIT, remembered per member in this browser (`studioLayout.js`); null = the pane's own 40% rule
+  const userId = useHistoryUserId()
+  const [splitW, setSplitW] = useState(() => readSplitWidth(userId))
+  useEffect(() => { setSplitW(readSplitWidth(userId)) }, [userId])
+  // ⭐ THE PHONE SHEET's snap point
+  const [snap, setSnap] = useState('half')
+  const [dragH, setDragH] = useState(null)
+  const roomRef = useRef({ splitW, snap })
+  roomRef.current = { splitW, snap }
+  const reportRef = useRef(null)
+  const stripRef = useRef(null)
+  const onDockedRef = useRef(onDocked)
+  useLayoutEffect(() => { onDockedRef.current = onDocked })
+  useLayoutEffect(() => {
+    if (!dockHost) return undefined
+    onDockedRef.current?.(true)
+    return () => onDockedRef.current?.(false)
+  }, [dockHost])
+  useLayoutEffect(() => {
+    if (!dockHost) return undefined
+    const report = () => {
+      const strip = stripRef.current ? Math.ceil(stripRef.current.getBoundingClientRect().height) : 0
+      const h = dockHost.clientHeight || 0
+      const overlay = dockHost.getAttribute && dockHost.getAttribute('data-studio-dock') === 'overlay'
+      const room = roomRef.current
+      onDockedRef.current?.(true, { strip, sheet: overlay ? sheetRoom(room.snap, h) : Math.round(h * SHEET_SHARE),
+        ...(room.splitW ? { column: room.splitW } : {}) })
+    }
+    reportRef.current = report
+    report()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(report)
+    if (stripRef.current) ro.observe(stripRef.current)
+    ro.observe(dockHost)
+    return () => ro.disconnect()
+  }, [dockHost])
+  useLayoutEffect(() => { reportRef.current?.() }, [splitW, snap, dockMode])
+  const [hostSize, setHostSize] = useState(0)
+  useLayoutEffect(() => {
+    if (!dockHost) return undefined
+    const read = () => setHostSize(dockHost.clientHeight || 0)
+    read()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(read)
+    ro.observe(dockHost)
+    return () => ro.disconnect()
+  }, [dockHost])
+
+  // ─── THE PHONE SHEET: drag the grabber between its snap points; a press or the arrow keys move one step ───
+  const grabRef = useRef(null)
+  const grabMoved = useRef(false)
+  const onGrabDown = useCallback((e) => {
+    grabRef.current = { y: e.clientY, h: sheetHeight(roomRef.current.snap, hostSize) }
+    grabMoved.current = false
+    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* not capturable */ }
+  }, [hostSize])
+  const onGrabMove = useCallback((e) => {
+    const d = grabRef.current
+    if (!d) return
+    const dy = d.y - e.clientY
+    if (Math.abs(dy) > 6) grabMoved.current = true
+    if (grabMoved.current) setDragH(Math.max(sheetHeight('peek', hostSize), Math.min(sheetHeight('full', hostSize), d.h + dy)))
+  }, [hostSize])
+  const onGrabUp = useCallback((e) => {
+    const d = grabRef.current
+    grabRef.current = null
+    if (d && grabMoved.current) setSnap(snapNear(d.h + (d.y - e.clientY), hostSize))
+    setDragH(null)
+  }, [hostSize])
+  const onGrabClick = useCallback(() => {
+    if (grabMoved.current) { grabMoved.current = false; return }
+    setSnap((s) => (s === 'full' ? 'peek' : nextSnap(s, 1)))
+  }, [])
+  const onGrabKey = useCallback((e) => {
+    const to = e.key === 'ArrowUp' ? nextSnap(roomRef.current.snap, 1) : e.key === 'ArrowDown' ? nextSnap(roomRef.current.snap, -1)
+      : e.key === 'Home' ? 'peek' : e.key === 'End' ? 'full' : null
+    if (!to) return
+    e.preventDefault()
+    setSnap(to)
+  }, [])
+
+  // ─── THE SPLIT (desktop): drag the column's edge; the width is remembered for this member ───
+  const splitDrag = useRef(null)
+  const onSplitDown = useCallback((e) => {
+    const col = e.currentTarget.parentElement
+    splitDrag.current = { x: e.clientX, w: col ? col.getBoundingClientRect().width : (roomRef.current.splitW || 360) }
+    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* not capturable */ }
+    e.preventDefault()
+  }, [])
+  const onSplitMove = useCallback((e) => {
+    const d = splitDrag.current
+    if (d) setSplitW(clampSplit(d.w + e.clientX - d.x))
+  }, [])
+  const onSplitUp = useCallback(() => {
+    if (!splitDrag.current) return
+    splitDrag.current = null
+    writeSplitWidth(userId, roomRef.current.splitW)
+  }, [userId])
+  const onSplitKey = useCallback((e) => {
+    if (e.key === 'Home') { e.preventDefault(); setSplitW(null); writeSplitWidth(userId, null); return }
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    const col = e.currentTarget.parentElement
+    const now = roomRef.current.splitW || (col ? Math.round(col.getBoundingClientRect().width) : 360) || 360
+    const next = clampSplit(now + (e.key === 'ArrowRight' ? SPLIT_STEP : -SPLIT_STEP))
+    setSplitW(next)
+    writeSplitWidth(userId, next)
+  }, [userId])
+
+  const logEndRef = useRef(null)
+  const inputRef = useRef(null)
+  const settingsRef = useRef(settings)
+  const onPreviewRef = useRef(onPreview)
+  useLayoutEffect(() => { settingsRef.current = settings; onPreviewRef.current = onPreview })
+
+  // ─── A STAND-IN DRAWS (audit T12): the newest runnable script answer is shown on the chart while nothing is built ───
+  const standInEntry = useMemo(() => [...transcript].reverse().find((t) => t && t.kind === 'script-js') || null, [transcript])
+  const standIn = !state.working && standInEntry && standInEntry.jsScript && standInEntry.jsScript.runs && standInEntry.jsScript.definition
+    ? standInEntry.jsScript.definition : null
+  const standInPreview = useMemo(() => (standIn ? { ...standIn, id: STUDIO_PREVIEW_DEF_ID } : null), [standIn])
+  const shownPreview = previewDefinition || standInPreview
+
+  // ─── THE PREVIEW (unchanged): one id, re-installed per working revision ───
+  const [previewToken] = useState(() => ({ surface: 'dock' }))
+  const previewCalcTf = (state && state.requests && state.requests.calculationTimeframe) || null
+  const previewBase = (state && state.base) || null
+  useEffect(() => {
+    if (!shownPreview) {
+      removePreview(engineRegistry, onPreviewRef.current)
+      releasePreview(previewToken)
+      return
+    }
+    claimPreview(previewToken, previewChartRef, () => removePreview(engineRegistry, onPreviewRef.current), 'dock')
+    const isStandIn = shownPreview === standInPreview
+    installPreview({ definition: shownPreview, edit: open && !isStandIn ? { defId: open.defId } : null, base: isStandIn ? null : previewBase,
+      calcTf: isStandIn ? null : previewCalcTf, settings: settingsRef.current, registry: engineRegistry, onPreview: onPreviewRef.current, shapeEdit: withPendingInputs })
+  }, [shownPreview, standInPreview, previewBase, open, previewCalcTf, previewChartRef, previewToken])
+  const clearPreview = useCallback(() => { removePreview(engineRegistry, onPreviewRef.current); releasePreview(previewToken) }, [previewToken])
+  useEffect(() => clearPreview, [clearPreview])
+
+  // What the preview does not show on this chart (read from what the chart drew)
+  const [emptyOnChart, setEmptyOnChart] = useState(null)
+  useEffect(() => {
+    if (!previewDefinition) return undefined
+    return watchEmptyOnChart({
+      read: () => {
+        const c = chartRef.current
+        if (!c || typeof c.bindings !== 'function' || !Array.isArray(c.bars)) return null
+        return emptyOnThisChart({ bindings: c.bindings(), definition: previewDefinition, barCount: c.bars.length })
+      },
+      onResult: (items) => setEmptyOnChart({ of: previewDefinition, items }),
+    })
+  }, [previewDefinition])
+  const emptyLines = useMemo(() => {
+    if (!emptyOnChart || emptyOnChart.of !== previewDefinition || !emptyOnChart.items.length) return []
+    const outputs = (rb && rb.outputs) || []
+    const nameOf = (key) => { if (outputs.length < 2) return null; const o = outputs.find((x) => x && x.key === key); return (o && (o.name || o.label)) || null }
+    return plainLines(emptyOnChart.items.map((it) => emptyOnChartWords(it, { name: nameOf(it.key) })))
+  }, [emptyOnChart, previewDefinition, rb])
+
+  // ─── FIRE COUNTS (A): computed here, on this chart's bars, from the indicator's own columns ───
+  const compute = useMarkCompute(!!state.working)
+  const bars = engineChart && Array.isArray(engineChart.bars) ? engineChart.bars : null
+  const sigKeys = useMemo(() => signalKeys(state.working, rb.outputs), [state.working, rb])
+  const fire = useMemo(() => (compute && state.working && bars && sigKeys.length
+    ? countFires(compute, state.working, bars, { keys: sigKeys, tf, symbol: sym }) : null), [compute, state.working, bars, sigKeys, tf, sym])
+  // counts of readings already seen on this chart, by their words (a flip's previous reading keeps its count)
+  const knownCounts = useRef(new Map())
+
+  // ─── THE CURRENT BUILD AND ITS CHOICES (flips) ───
+  // ⭐ (2026-12-02) …and after an Undo back to a build, that build again (by its very definition object): its gold-dot
+  // choices come back with it, so Undo after a chip pick lands on the previous reading WITH its choices
+  const buildByWorking = useRef(new WeakMap())
+  const buildEntry = useMemo(() => {
+    const exact = [...transcript].reverse().find((t) => t && t.role === 'uct'
+      && (t.kind === 'created' || t.kind === 'patched') && t.revision === state.revision && !t.bySetting) || null
+    if (exact && state.working) buildByWorking.current.set(state.working, exact)
+    return exact || (state.working ? buildByWorking.current.get(state.working) || null : null)
+  }, [transcript, state.revision, state.working])
+  const flips = useMemo(() => ((buildEntry && Array.isArray(buildEntry.flips) && state.working) ? buildEntry.flips : []), [buildEntry, state.working])
+  const settingsList = conv.settings
+  const rule = useMemo(() => ruleChips({ def: state.working, outputs: rb.outputs, settings: settingsList, flips, tf }),
+    [state.working, rb, settingsList, flips, tf])
+  useEffect(() => {
+    if (!fire || !Number.isInteger(fire.count)) return
+    for (const f of flips) { const w = flipWords(f); if (w.current) knownCounts.current.set(norm(w.current), fire.count) }
+  }, [fire, flips])
+  const memberWordsOf = useCallback((entry) => {
+    if (!entry) return ''
+    const i = transcript.indexOf(entry)
+    for (let j = i - 1; j >= 0; j -= 1) if (transcript[j] && transcript[j].role === 'member') return transcript[j].text
+    return ''
+  }, [transcript])
+
+  // ⭐ (2026-12-02) ON A PHONE, A NEW BUILD LOWERS THE SHEET TO ITS PEEK: the member sees the result on the chart, and
+  // the chips row and one line say what it is (dragging or pressing the grabber brings the conversation back)
+  const lastBuildRef = useRef(null)
+  // the looks it was built with (the settings window's "Reset to how it was built")
+  const builtLooksRef = useRef(null)
+  useEffect(() => {
+    if (!buildEntry || buildEntry === lastBuildRef.current) return
+    lastBuildRef.current = buildEntry
+    if (state.working) builtLooksRef.current = looksOf(state.working)
+    if (stacked) setSnap('peek')
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read at the build only
+  }, [buildEntry, stacked])
+
+  const [openChip, setOpenChip] = useState(null)
+  useEffect(() => { setOpenChip(null) }, [state.revision])
+  const chipNow = rule.chips.find((c) => c.id === openChip) || null
+  const flipRows = useMemo(() => {
+    if (!chipNow || chipNow.kind !== 'flip') return []
+    const w = flipWords(chipNow.flip)
+    const rows = [{ label: w.current.charAt(0).toUpperCase() + w.current.slice(1), current: true, count: fire ? fire.count : null }]
+    for (const c of chipNow.flip.choices || []) {
+      let count = knownCounts.current.get(norm(c.label))
+      if (!Number.isInteger(count) && compute && bars) {
+        // a reading that differs only in one number: the same rule with that number, counted here (no request)
+        const swap = numberSwap(w.current, c.label)
+        const hit = swap ? settingsList.filter((s) => s.value === swap.from) : []
+        if (hit.length) {
+          const out = settingsTurn(state, hit.map((s) => ({ setting: s, value: swap.to })), { gateCtx: { tf, symbol: sym } })
+          const f = out && out.ok ? countFires(compute, out.state.working, bars, { keys: sigKeys, tf, symbol: sym }) : null
+          if (f) { count = f.count; knownCounts.current.set(norm(c.label), count) }
+        }
+      }
+      rows.push({ label: c.label, choice: c, current: false, count: Number.isInteger(count) ? count : null })
+    }
+    return rows
+  }, [chipNow, fire, compute, bars, settingsList, state, sigKeys, tf, sym])
+
+  // "Done. 5 arrows this year instead of 159." after a pick
+  const [flipNote, setFlipNote] = useState(null)   // {from: count|null, revision}
+  const pickFlip = useCallback(async (choice) => {
+    if (!chipNow || !buildEntry) return
+    setOpenChip(null)
+    setFlipNote({ from: fire ? fire.count : null, revision: state.revision })
+    await conv.flipTo(buildEntry, chipNow.flip, choice, { working: state.working })
+  }, [chipNow, buildEntry, conv, fire, state.revision, state.working])
+
+  // ─── FOCUS (the 2026-10-06 contract): the box takes focus on open and after a turn ───
+  const panelRef = useRef(null)
+  const focusComposer = useCallback((allowFrom) => {
+    const input = inputRef.current
+    if (!input || input.disabled || typeof document === 'undefined') return
+    const active = document.activeElement
+    if (active === input) return
+    const inPanel = !!(active && panelRef.current && panelRef.current.contains(active))
+    if (!active || active === document.body || inPanel || (allowFrom && allowFrom(active))) input.focus({ preventScroll: true })
+  }, [])
+  useEffect(() => {
+    const fromAnythingButAField = (el) => !isEditable(el) || !el.isConnected
+    focusComposer(fromAnythingButAField)
+    const t = setTimeout(() => focusComposer(fromAnythingButAField), 0)
+    return () => clearTimeout(t)
+  }, [focusComposer])
+  const hasChoices = conv.questions.some((q) => Array.isArray(q.choices) && q.choices.length)
+  useEffect(() => {
+    if (busy) return
+    if (!hasChoices) { focusComposer(null); return }
+    const active = typeof document !== 'undefined' ? document.activeElement : null
+    const lost = !active || active === document.body || (panelRef.current && panelRef.current.contains(active) && !isEditable(active))
+    if (lost) panelRef.current?.querySelector('[data-testid="create-indicator-choices"] button:not(:disabled)')?.focus({ preventScroll: true })
+  }, [busy, hasChoices, focusComposer])
+  useEffect(() => {
+    const body = logEndRef.current && logEndRef.current.parentElement
+    if (body) body.scrollTop = body.scrollHeight
+  }, [transcript.length, busy])
+
+  // ⭐ THE BOX GROWS WITH A LONG IDEA (audit: "one row tall, long ideas scroll out of view")
+  useLayoutEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`
+  }, [message])
+
+  // ─── TURNS ───
+  const [variantAsk, setVariantAsk] = useState(null)
+  const [goal, setGoal] = useState(null)
+  const openScript = useCallback((pine) => { if (onOpenScript) { clearPreview(); onOpenScript({ pine }) } }, [onOpenScript, clearPreview])
+  const submit = useCallback(async (text) => {
+    const words = String(text ?? message).trim()
+    if (!words || busy || saving) return
+    // a pasted TradingView script opens in the script importer, where it is checked, previewed and saved
+    if (!editMode && looksLikeScript(words) && onOpenScript) { setMessage(''); openScript(words); return }
+    const ask = state.working ? tryAskOf(words, conv.settings) : null
+    if (ask) { setMessage(''); setVariantAsk((prev) => ({ ...ask, text: words, seq: ((prev && prev.seq) || 0) + 1 })); return }
+    setMessage('')
+    setGoal(null)
+    await conv.send(words)
+  }, [message, busy, saving, conv, state.working, editMode, onOpenScript, openScript])
+  const seedSentRef = useRef(false)
+  useEffect(() => {
+    if (!sendSeed || seedSentRef.current) return
+    if (conv.restored || blocked || typeof seed !== 'string' || !seed.trim()) return
+    seedSentRef.current = true
+    submit(seed)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, at the opening that carried it
+  }, [])
+  const takeOffer = useCallback((entry) => {
+    if (!entry || !entry.offer || busy || saving) return
+    const out = applyOffer(entry.offer, { settings: settingsRef.current, registry: engineRegistry, isOffered: isDefinitionOffered, tf })
+    if (out.ok && onChange) onChange(out.next)
+    conv.settleOffer(entry.id, out.ok && !onChange ? 'This chart cannot be changed from here, so nothing was added.' : out.line)
+  }, [busy, saving, conv, onChange, tf])
+  const openDoor = useCallback((fn) => { clearPreview(); fn() }, [clearPreview])
+  /** A next step's press: send its words, or open the door it names. */
+  const takeStep = useCallback((step) => {
+    if (!step) return
+    if (step.message) { submit(step.message); return }
+    if (step.action === 'library' && onOpenLibrary) { openDoor(onOpenLibrary); return }
+    if (step.action === 'formula' && onOpenBuilder) { openDoor(() => onOpenBuilder('formula')); return }
+    setMessage(step.action === 'describe' ? 'Show me when ' : '')
+    inputRef.current?.focus()
+  }, [submit, onOpenLibrary, onOpenBuilder, openDoor])
+
+  // ─── LEAVING, SAVING ───
+  const close = useCallback(() => { clearPreview(); onClose?.() }, [clearPreview, onClose])
+  const cancel = useCallback(() => { conv.discard(); clearPreview(); onClose?.() }, [conv, clearPreview, onClose])
+  const [confirmLeave, setConfirmLeave] = useState(null)
+  const askOrClose = useCallback(() => { if (editMode && conv.dirty) setConfirmLeave('close'); else close() }, [editMode, conv.dirty, close])
+  const askOrCancel = useCallback(() => { if (editMode && conv.dirty) setConfirmLeave('discard'); else cancel() }, [editMode, conv.dirty, cancel])
+  // ⭐ (2026-12-02) THE SETTINGS WINDOW (Inputs / Style / Visibility / Defaults) and the timeframes it is shown on,
+  // kept here until the indicator is added (then stored on the chart's copy, `setInstanceVisibility`)
+  const [settingsWin, setSettingsWin] = useState(false)
+  const [visibility, setVisibility] = useState(null)
+  // ⭐ (2026-12-02) the timeframes chosen in the settings window ride on the chart's copy: the instance this save adds
+  // (or, editing, every copy of the indicator on this chart) gets them through the chart's own writer
+  const visibilityRef = useRef(visibility)
+  visibilityRef.current = visibility
+  const withVisibility = useCallback((write, defId = null) => (typeof write !== 'function' ? write : (next) => {
+    const vis = visibilityRef.current
+    if (!vis || !next || !Array.isArray(next.indicatorInstances)) { write(next); return }
+    const had = new Set(((settingsRef.current && settingsRef.current.indicatorInstances) || []).map((i) => i && i.instanceId))
+    let out = next
+    for (const inst of next.indicatorInstances) {
+      if (inst && inst.instanceId && (!had.has(inst.instanceId) || (defId && inst.defId === defId))) out = setInstanceVisibility(out, inst.instanceId, vis, engineRegistry)
+    }
+    write(out)
+  }), [])
+  const save = useCallback(async () => {
+    const res = await conv.save({ settings: settingsRef.current, onChange: withVisibility(onChange, editMode ? open.defId : null), beforeAttach: clearPreview })
+    if (res.ok) onClose?.({ saved: res, receipt: res.receipt })
+  }, [conv, onChange, clearPreview, onClose, withVisibility, editMode, open])
+  /** Save to My Indicators WITHOUT adding it to this chart (the preview goes, nothing is added). */
+  const saveOnly = useCallback(async () => {
+    const res = await conv.save({ settings: null, onChange: null, beforeAttach: clearPreview })
+    if (!res.ok) return
+    const items = (res.receipt && res.receipt.items ? res.receipt.items : []).map((it) => (it.kind === 'chart'
+      ? { ...it, ok: true, text: 'Not added to this chart. Add it from Indicators whenever you want it.' } : it))
+    const receipt = res.receipt ? { ...res.receipt, items, status: items.every((i) => i.ok) ? 'complete' : 'partial',
+      title: items.every((i) => i.ok) ? 'Saved to My Indicators' : res.receipt.title } : null
+    onClose?.({ saved: res, receipt })
+  }, [conv, clearPreview, onClose])
+
+  /** ⭐ (2026-12-02) SAVE AS NEW (editing a saved indicator): the one being edited stays as it is; this is stored as a
+   *  new indicator and added to the chart beside it. */
+  const saveAsNew = useCallback(async () => {
+    const res = await conv.save({ settings: settingsRef.current, onChange: withVisibility(onChange), beforeAttach: clearPreview, asNew: true })
+    if (res.ok) onClose?.({ saved: res, receipt: res.receipt })
+  }, [conv, onChange, clearPreview, onClose, withVisibility])
+  /** ⭐ (2026-12-02) OPEN IN EDITOR, FOR A DRAFT TOO: the formula of its main line opens in the formula editor. The
+   *  conversation is kept (closing keeps the draft), so coming back finds it as it was. */
+  const draftSource = useMemo(() => {
+    if (editMode || !state.working) return null
+    const lines = codeLines(state.working)
+    return lines.length ? lines[0].text : null
+  }, [editMode, state.working])
+  const openDraftInEditor = useCallback(() => {
+    if (!draftSource || !onOpenDraftInEditor) return
+    clearPreview()
+    onOpenDraftInEditor({ source: draftSource, name: (state.working && state.working.meta && state.working.meta.name) || null })
+  }, [draftSource, onOpenDraftInEditor, clearPreview, state.working])
+  const canOpenEditor = (editMode && !!onEditFormula) || (!!draftSource && !!onOpenDraftInEditor)
+  const openEditor = useCallback(() => {
+    if (editMode && onEditFormula) openDoor(onEditFormula)
+    else openDraftInEditor()
+  }, [editMode, onEditFormula, openDraftInEditor, openDoor])
+
+  /** Add a stand-in (a script answer that runs here) to the chart: saved to My Indicators and added, as one press. */
+  const [standInProblem, setStandInProblem] = useState(null)
+  const addStandIn = useCallback(async (definition) => {
+    if (!definition || saving) return
+    setStandInProblem(null)
+    // the one definition writer, through the conversation save door (never a write of its own here)
+    const res = await storeScriptDefinition(definition)
+    if (!res || !res.ok) { setStandInProblem('It could not be saved just now, so nothing was added. Try again in a moment.'); return }
+    const storedDoc = res.storedDoc
+    clearPreview()
+    let attached
+    try {
+      attached = attachConversation({ storedDoc, created: true, requests: null, settings: settingsRef.current })
+      if (onChange && settingsRef.current && attached.settings !== settingsRef.current) onChange(attached.settings)
+    } catch {
+      attached = { outcomes: [{ kind: 'chart', ok: false, text: 'Saved, but it could not be added to the chart. Add it from Indicators.' }] }
+    }
+    conv.discard()
+    onClose?.({ receipt: receiptOf({ storedDoc, created: true, outcomes: attached.outcomes || [] }) })
+  }, [saving, clearPreview, onChange, conv, onClose])
+
+  const [moreOpen, setMoreOpen] = useState(false)
+  // ⭐ (2026-12-02) CHAT and CODE: two views of the one working indicator
+  const [view, setView] = useState('chat')
+  useEffect(() => { if (!state.working) setView('chat') }, [state.working])
+  const [codeOpen, setCodeOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const code = useMemo(() => (codeOpen || copied ? formulaLines(state.working) : []), [codeOpen, copied, state.working])
+  const copy = useCallback(async () => {
+    const lines = formulaLines(state.working)
+    const text = [rb.name || 'Indicator', ...lines].join('\n')
+    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1800) } catch { setCodeOpen(true) }
+  }, [state.working, rb.name])
+  const reportsCfg = useReportsConfig(hasSomethingToSend(transcript))
+  const [sendOpen, setSendOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const stepCount = conv.steps.length
+  const hasSavedVersions = editMode && open.version > 1
+  const historyAvailable = stepCount >= 2 || hasSavedVersions
+  useEffect(() => { if (!historyAvailable) setHistoryOpen(false) }, [historyAvailable])
+  const loadVersions = conv.loadVersions
+  useEffect(() => { if (historyOpen && hasSavedVersions) loadVersions() }, [historyOpen, hasSavedVersions, loadVersions])
+
+  const started = transcript.length > 0 || !!state.working
+  const title = editMode ? 'Modify indicator' : 'Create indicator'
+  const editName = (open && open.def && open.def.meta && open.def.meta.name) || 'this indicator'
+  const plainSettings = useMemo(() => settingsList.map((s) => {
+    const p = plainSetting(s, { tf })
+    return { ...s, caption: p.name, captionFull: p.name, role: p.unit === 'x' ? 'times' : (p.unit || 'number') }
+  }), [settingsList, tf])
+  const primaryLabel = editMode ? (saving ? 'Saving…' : 'Save changes') : (saving ? 'Adding…' : 'Add to chart')
+  const canPrimary = conv.canSave && (!!onChange || editMode)
+  const primary = (
+    <button type="button" className={styles.gold} data-testid="create-indicator-save" disabled={!canPrimary} onClick={save}>{primaryLabel}</button>
+  )
+
+  // ─── ONE REPLY ───
+  const renderUct = (t) => {
+    const words = memberWordsOf(t)
+    const isBuild = t.kind === 'created' || t.kind === 'patched'
+    if (t.kind === 'refusal' || t.kind === 'unsupported' || t.kind === 'stopped') {
+      const r = friendlyRefusal({ gate: t.gate, reason: t.reason || '', lines: t.lines, words: t.kind === 'stopped' ? words : words, kind: t.kind })
+      const extra = t.kind === 'unsupported' ? consolidatedNotes(t.lines && t.lines[0], (t.lines || []).slice(1), { gate: t.gate }) : []
+      return (
+        <div className={styles.reply} data-tone={r.tone} data-testid="create-indicator-refusal">
+          <p className={styles.replyText}>{r.text}</p>
+          {extra.map((n, i) => <p key={i} className={styles.replyNote}>{n}</p>)}
+          {r.steps.length > 0 && (
+            <div className={styles.nextSteps} data-testid="create-indicator-next-steps">
+              {t.kind !== 'stopped' && <span className={styles.nextLabel}>{r.tone === 'retry' ? 'Try one of these:' : 'What I can do instead:'}</span>}
+              {r.steps.map((s) => (
+                <button key={s.label} type="button" className={styles.stepBtn} disabled={busy || saving}
+                  data-testid="create-indicator-next-step" onClick={() => takeStep(s)}>{s.label}</button>
+              ))}
+            </div>
+          )}
+          {t.kind !== 'stopped' && (
+            <ReportIssueButton className={styles.sendLink} request={words} gate={t.gate || null} outcome={t.kind} />
+          )}
+          {Array.isArray(t.details) && t.details.length > 0 && (
+            <details className={styles.support} data-testid="create-indicator-error-detail">
+              <summary>Details for support</summary>
+              {t.details.map((d, i) => <div key={i}>{d}</div>)}
+            </details>
+          )}
+        </div>
+      )
+    }
+    if (t.kind === 'question') {
+      return (
+        <div className={styles.reply}>
+          {plainLines([t.reply || '', ...((t.questions || []).map((q) => q.text))]).map((l, i) => <p key={i} className={styles.replyText}>{l}</p>)}
+        </div>
+      )
+    }
+    if (t.kind === 'script') {
+      const { lead, doesNot } = splitDoesNot(t.said || '')
+      return (
+        <div className={styles.reply} data-testid="create-indicator-script" data-runs={t.script && t.script.runs ? 'true' : 'false'}>
+          {lead && <p className={styles.replyText}>{lead}</p>}
+          {doesNot.length > 0 && <DoesNot items={doesNot} />}
+          <p className={styles.replyNote}>{plainText((t.lines || [])[0] || '')}</p>
+          {t.script && typeof t.script.pine === 'string' && onOpenScript && (
+            <div className={styles.cardActions}>
+              <button type="button" className={styles.gold} data-testid="create-indicator-open-script" disabled={busy || saving}
+                onClick={() => openScript(t.script.pine)}>{t.script.runs ? 'Draw it on my chart' : 'Open it to fix it'}</button>
+            </div>
+          )}
+          {t.script && typeof t.script.pine === 'string' && (
+            <details className={styles.support} data-testid="create-indicator-script-text"><summary>View code</summary><pre className={styles.code}>{t.script.pine}</pre></details>
+          )}
+        </div>
+      )
+    }
+    if (t.kind === 'script-js') {
+      const { lead, doesNot } = splitDoesNot(t.said || '')
+      const js = t.jsScript || {}
+      const live = js.runs && js.definition && t === standInEntry && !state.working
+      return (
+        <div className={styles.reply} data-testid="create-indicator-standin" data-runs={js.runs ? 'true' : 'false'}>
+          {lead && <p className={styles.replyText}>{lead}</p>}
+          {doesNot.length > 0 && <DoesNot items={doesNot} />}
+          <p className={styles.replyNote}>{js.runs ? (live ? 'It is drawn on your chart now. Nothing is added until you say so.' : 'It ran on your chart.') : plainText((t.lines || [])[0] || '')}</p>
+          {live && (
+            <div className={styles.cardActions}>
+              <button type="button" className={styles.gold} data-testid="create-indicator-standin-add" disabled={busy || saving || !onChange}
+                onClick={() => addStandIn(js.definition)}>Add to chart</button>
+            </div>
+          )}
+          {standInProblem && live && <p className={styles.popProblem} role="alert">{standInProblem}</p>}
+          {typeof js.source === 'string' && (
+            <details className={styles.support}><summary>View code</summary><pre className={styles.code}>{js.source}</pre></details>
+          )}
+        </div>
+      )
+    }
+    if (t.kind === 'answer') {
+      const { lead, doesNot } = splitDoesNot((t.lines || []).join(' '))
+      return (
+        <div className={styles.reply} data-testid="create-indicator-answer">
+          {lead && <p className={styles.replyText}>{lead}</p>}
+          {doesNot.length > 0 && <DoesNot items={doesNot} />}
+          {t.offer && (
+            <div className={styles.cardActions}>
+              <button type="button" className={styles.gold} data-testid="create-indicator-offer" disabled={busy || saving}
+                onClick={() => takeOffer(t)}>{plainText(t.offer.label)}</button>
+            </div>
+          )}
+        </div>
+      )
+    }
+    if (isBuild) {
+      const current = t === buildEntry
+      const said = typeof t.said === 'string' ? t.said : ''
+      const { lead, doesNot } = splitDoesNot(said)
+      const parts = saidParts(said)
+      // the newest build: its first sentence is the card's meaning, so the conversation keeps only the rest
+      const shown = current ? parts.rest : lead
+      return (
+        <div className={styles.reply}>
+          {shown ? <p className={styles.replyText} data-testid="create-indicator-said">{shown}</p>
+            : (!current || !said) && <p className={styles.replyText}>{lead || plainText((t.lines || [])[0] || 'Updated your indicator.')}</p>}
+          {flipNote && current && t.revision > flipNote.revision && fire && Number.isInteger(flipNote.from) && (
+            <p className={styles.replyNote} data-testid="create-indicator-flip-done">
+              Done. {fire.count.toLocaleString('en-US')} {fire.count === 1 ? 'arrow' : 'arrows'} in the last year instead of {flipNote.from.toLocaleString('en-US')}.
+            </p>
+          )}
+          {current && flips.length > 0 && (
+            <p className={styles.replyNote}>
+              {flips.length === 1 ? 'One thing I decided for you is' : `${flips.length} things I decided for you are`} marked with a gold dot in the rule. Tap one to see the other reading.
+            </p>
+          )}
+          {current && doesNot.length > 0 && <DoesNot items={doesNot} />}
+        </div>
+      )
+    }
+    // undo, offer settled, saved, flip, opened, …: the pipeline's own short lines, plain
+    return <div className={styles.reply}>{plainLines(t.lines).slice(0, 3).map((l, i) => <p key={i} className={styles.replyQuiet}>{l}</p>)}</div>
+  }
+
+  const card = state.working ? (
+    <section className={styles.card} data-testid="create-indicator-readback" data-status={rb.status} aria-label="Your indicator">
+      <div className={styles.cardEyebrow}>Your indicator</div>
+      <div className={styles.cardName} data-testid="create-indicator-name" title={rb.name || undefined}>{plainText(rb.name) || 'Untitled indicator'}</div>
+      {buildEntry && buildEntry.said && <p className={styles.cardMeaning} data-testid="create-indicator-meaning">{meaningOf(buildEntry.said)}</p>}
+      <div className={styles.cardStats}>
+        {fire && <span data-testid="create-indicator-fire-count" data-count={fire.count}><b>{firedWords(fire)}</b></span>}
+        {fire && lastWords(fire) && <span>{lastWords(fire)}</span>}
+        <span>{state.working.placement && state.working.placement.target === 'price' ? 'On the price chart' : 'In its own pane'}</span>
+      </div>
+      {emptyLines.length > 0 && (
+        <div className={styles.cardWarn} data-testid="create-indicator-empty-on-chart" role="note">
+          {emptyLines.map((n, i) => <span key={i}>{n}</span>)}
+        </div>
+      )}
+      {rb.outputs.some((o) => o.status === 'refused' && !o.pending) && (
+        <div className={styles.cardWarn} role="note">
+          {rb.outputs.filter((o) => o.status === 'refused' && !o.pending).map((o) => <span key={o.key}>{plainText(`${o.name || o.label}: ${withoutGuardIds(o.reason)}`)}</span>)}
+        </div>
+      )}
+      {conv.needsAck.length > 0 && (
+        <label className={styles.ack}>
+          <input type="checkbox" checked={conv.acked} onChange={(e) => conv.setAcked(e.target.checked)} data-testid="create-indicator-ack" />
+          <span>{ackCheckboxText(rb.ack)}</span>
+        </label>
+      )}
+      <div className={styles.cardActions}>
+        <button type="button" className={styles.gold} data-testid="create-indicator-card-save" disabled={!canPrimary} onClick={save}>{primaryLabel}</button>
+        {!editMode && <button type="button" className={styles.ghost} data-testid="create-indicator-save-only" disabled={!conv.canSave} onClick={saveOnly}>Save to My Indicators</button>}
+        {editMode && <button type="button" className={styles.ghost} data-testid="create-indicator-save-as-new" disabled={!conv.canSaveAsNew}
+          title="Keep the saved one as it is and save this as a new indicator" onClick={saveAsNew}>Save as new</button>}
+        {canOpenEditor && <button type="button" className={styles.ghost} data-testid="create-indicator-edit-formula" onClick={openEditor}
+          title={editMode ? 'Open it in the formula editor' : 'Open this draft in the formula editor. Your conversation is kept.'}>Open in editor</button>}
+      </div>
+      {!onChange && !editMode && <p className={styles.replyNote} data-testid="create-indicator-no-chart">No chart can be changed from here, so it can be saved to My Indicators but not added.</p>}
+      <div className={styles.cardLinks}>
+        <button type="button" className={styles.linkBtn} aria-haspopup="dialog" data-testid="create-indicator-settings-toggle"
+          onClick={() => setSettingsWin(true)}>{plainSettings.length ? `Settings (${plainSettings.length})` : 'Settings'}</button>
+        <button type="button" className={styles.linkBtn} aria-expanded={codeOpen} data-testid="create-indicator-view-code" onClick={() => setCodeOpen((v) => !v)}>View code</button>
+        <button type="button" className={styles.linkBtn} data-testid="create-indicator-copy" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+        {historyAvailable && (
+          <button type="button" className={styles.linkBtn} data-testid="create-indicator-card-versions" aria-expanded={historyOpen}
+            disabled={busy || saving || (!conv.canUndo && !hasSavedVersions)} onClick={() => setHistoryOpen((v) => !v)}>
+            {hasSavedVersions ? `Versions (${open.version})` : `Earlier steps (${stepCount})`}
+          </button>
+        )}
+        <ReportIssueButton className={styles.linkBtn} request={memberWordsOf(buildEntry) || lastMemberWords(transcript)} outcome="built" />
+      </div>
+      {codeOpen && (
+        <div className={styles.codeBox} data-testid="create-indicator-code">
+          <pre className={styles.code}>{code.join('\n') || 'No formula to show.'}</pre>
+          <ul className={styles.exact}>{rb.outputs.map((o) => <li key={o.key}>{plainText(o.phrase || o.sentence || o.label)}</li>)}</ul>
+        </div>
+      )}
+    </section>
+  ) : null
+
+  const visibleGoal = GOALS.find((g) => g.id === goal) || null
+  const start = !started && !blocked ? (
+    <div className={styles.start} data-testid="create-indicator-intro">
+      <div className={styles.eyebrow}>UCT Agent</div>
+      <h2 className={styles.headline}>What do you want to catch?</h2>
+      <p className={styles.lede}>Pick a goal or say it in your own words. It draws on this chart as we go, and no indicator names are needed.</p>
+      {visibleGoal ? (
+        <div className={styles.guided} data-testid="create-indicator-goal" data-goal={visibleGoal.id}>
+          <div className={styles.guidedHead}>
+            <span className={styles.guidedTitle}>{visibleGoal.title}</span>
+            <button type="button" className={styles.linkBtn} onClick={() => setGoal(null)}>All goals</button>
+          </div>
+          <p className={styles.lede}>Which one is closest?</p>
+          {visibleGoal.ideas.map((idea) => (
+            <button key={idea} type="button" className={styles.idea} disabled={busy} data-testid="create-indicator-goal-idea" onClick={() => submit(idea)}>{idea}</button>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className={styles.goals} data-testid="create-indicator-goals">
+            {GOALS.map((g) => (
+              <button key={g.id} type="button" className={styles.goal} disabled={busy} data-testid="create-indicator-goal-tile" data-goal={g.id} onClick={() => setGoal(g.id)}>
+                <span className={styles.goalTitle}>{g.title}</span>
+                <span className={styles.goalLine}>{g.line}</span>
+              </button>
+            ))}
+          </div>
+          <div className={styles.ideasLabel}>Or try an idea</div>
+          <div className={styles.ideas}>
+            {EXAMPLE_IDEAS.map((ex) => (
+              <button key={ex} type="button" className={styles.idea} disabled={busy} data-testid="create-indicator-example" onClick={() => submit(ex)}>{ex}</button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  ) : null
+
+  const moreWays = (onOpenBuilder || onOpenLibrary) && !editMode ? (
+    <div className={styles.more}>
+      <button type="button" className={styles.linkBtn} aria-expanded={moreOpen} data-testid="create-indicator-more" onClick={() => setMoreOpen((v) => !v)}>More ways</button>
+      {moreOpen && (
+        <div className={styles.moreMenu} role="menu" data-testid="create-indicator-doors">
+          {onOpenBuilder && <button type="button" role="menuitem" className={styles.moreItem} onClick={() => openDoor(() => onOpenBuilder('formula'))}>Write a formula</button>}
+          {onOpenBuilder && <button type="button" role="menuitem" className={styles.moreItem} onClick={() => openDoor(() => onOpenBuilder('pine'))}>Import a TradingView script</button>}
+          {onOpenLibrary && <button type="button" role="menuitem" className={styles.moreItem} onClick={() => openDoor(onOpenLibrary)}>Browse the library</button>}
+          {onOpenBuilder && <button type="button" role="menuitem" className={styles.moreItem} onClick={() => openDoor(() => onOpenBuilder('image'))}>From a screenshot</button>}
+        </div>
+      )}
+    </div>
+  ) : null
+
+  const strip = (
+    <div ref={stripRef} className={styles.stripHost} data-studio-part="strip-host">
+      <RuleStrip rule={rule} built={!!state.working} onChip={setOpenChip} openChipId={openChip} busy={busy || saving}
+        compact={floating} standInName={standIn ? plainText((standIn.meta && standIn.meta.name) || 'Stand-in') : null}
+        popover={chipNow ? <ChipPopover chip={chipNow} rows={flipRows} onPick={pickFlip} busy={busy || saving}
+          onSet={(s, v) => conv.setNumber(s, v)} onClose={() => setOpenChip(null)} memberWords={memberWordsOf(buildEntry)} /> : null}
+        canUndo={conv.canUndo} onUndo={conv.undo} primary={primary} />
+    </div>
+  )
+
+  const sheetPx = stacked ? (dragH ?? sheetHeight(snap, hostSize)) : null
+  const columnStyle = floating ? { top: rect.top, left: rect.left, height: rect.height } : (stacked ? { height: sheetPx } : undefined)
+  const peekLine = busy ? 'Working on it…'
+    : state.working ? `${plainText(rb.name) || 'Your indicator'}${fire ? ` · ${firedWords(fire)}` : ''}`
+      : (started ? 'Your conversation' : 'Describe what to mark')
+  const column = (
+    <aside
+      className={floating ? `${styles.column} ${styles.columnFloat}` : (stacked ? `${styles.column} ${styles.columnSheet}` : styles.column)}
+      ref={panelRef}
+      style={columnStyle}
+      onKeyDown={keepKeysInPanel} onKeyUp={keepKeysInPanel} onKeyPress={keepKeysInPanel}
+      role="dialog" aria-modal="false" aria-label={title}
+      data-testid="create-indicator" data-studio-part="column"
+      data-mode={editMode ? 'edit' : 'create'} data-def-id={state.defId || ''} data-dirty={conv.dirty ? 'true' : 'false'}
+      data-lineage={state.lineage} data-revision={state.revision}
+      data-snap={stacked ? (dragH !== null ? 'drag' : snap) : undefined} data-view={view}
+    >
+      {stacked && (
+        <button type="button" className={styles.grabber} data-testid="create-indicator-sheet-grabber" data-snap={snap}
+          aria-label={`Conversation size: ${SNAP_WORDS[snap]}. Press to change it, or use the up and down arrow keys.`}
+          onPointerDown={onGrabDown} onPointerMove={onGrabMove} onPointerUp={onGrabUp} onPointerCancel={onGrabUp}
+          onClick={onGrabClick} onKeyDown={onGrabKey}>
+          <span className={styles.grabberBar} aria-hidden="true" />
+        </button>
+      )}
+      {stacked && snap === 'peek' && dragH === null && (
+        <button type="button" className={styles.peekLine} data-testid="create-indicator-peek" onClick={() => setSnap('half')}>
+          <span className={styles.peekText}>{peekLine}</span><span className={styles.peekMore}>Show</span>
+        </button>
+      )}
+      {docked && (
+        <div className={styles.splitter} role="separator" aria-orientation="vertical" tabIndex={0}
+          aria-label="Resize the conversation. Left and right arrow keys change its width; Home resets it."
+          aria-valuemin={SPLIT_MIN} aria-valuemax={SPLIT_MAX} aria-valuenow={splitW || 360}
+          data-testid="create-indicator-splitter"
+          onPointerDown={onSplitDown} onPointerMove={onSplitMove} onPointerUp={onSplitUp} onPointerCancel={onSplitUp}
+          onKeyDown={onSplitKey} onDoubleClick={() => { setSplitW(null); writeSplitWidth(userId, null) }} />
+      )}
+      <header className={styles.head}>
+        <div className={styles.headText}>
+          <span className={styles.title}>{title}</span>
+          <span className={styles.sub}>{editMode ? `Changing “${plainText(editName)}”. Nothing is saved until you save.` : 'Talk here. Your chart shows the result as you go.'}</span>
+        </div>
+        {moreWays}
+        <button type="button" className={styles.close} onClick={askOrClose} aria-label={`Close ${title} (your draft is kept)`}
+          title="Close. Your draft is kept" data-testid="create-indicator-close">✕</button>
+      </header>
+      {state.working && (
+        <div className={styles.viewTabs} role="tablist" aria-label="Show the conversation or the code" data-testid="create-indicator-view-tabs"
+          onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const next = view === 'chat' ? 'code' : 'chat'; setView(next); panelRef.current?.querySelector(`[data-view-tab="${next}"]`)?.focus() } }}>
+          {[['chat', 'Chat'], ['code', 'Code']].map(([key, label]) => (
+            <button key={key} type="button" role="tab" id={`studio-tab-${key}`} aria-selected={view === key} aria-controls="studio-view-panel"
+              tabIndex={view === key ? 0 : -1} data-view-tab={key} data-testid={`create-indicator-tab-${key}`}
+              className={view === key ? `${styles.viewTab} ${styles.viewTabOn}` : styles.viewTab} onClick={() => setView(key)}>{label}</button>
+          ))}
+        </div>
+      )}
+      {floating && strip}
+
+      {confirmLeave && (
+        <div className={styles.notice} role="alertdialog" aria-label="Unsaved changes" data-testid="create-indicator-confirm-leave">
+          <span>{confirmLeave === 'discard' ? `Discard your unsaved changes to “${plainText(editName)}”? The saved version stays as it is.` : 'You have unsaved changes. Keep them as a draft for later, or discard them?'}</span>
+          <div className={styles.cardActions}>
+            {confirmLeave === 'close' && <button type="button" className={styles.ghost} data-testid="create-indicator-keep-draft" onClick={() => { setConfirmLeave(null); close() }}>Keep draft</button>}
+            <button type="button" className={styles.ghost} data-testid="create-indicator-discard-confirm" onClick={() => { setConfirmLeave(null); cancel() }}>Discard changes</button>
+            <button type="button" className={styles.ghost} data-testid="create-indicator-keep-editing" onClick={() => setConfirmLeave(null)}>Keep editing</button>
+          </div>
+        </div>
+      )}
+
+      {view === 'code' && state.working ? (
+        <div className={styles.body} role="tabpanel" id="studio-view-panel" aria-labelledby="studio-tab-code">
+          <CodeView def={state.working} revision={state.revision} checkCode={conv.checkCode} applyCode={conv.applyCode}
+            busy={busy || saving} onOpenEditor={canOpenEditor ? openEditor : null} />
+        </div>
+      ) : (
+      <div className={styles.body} {...(state.working ? { role: 'tabpanel', id: 'studio-view-panel', 'aria-labelledby': 'studio-tab-chat' } : {})}>
+        {start}
+        {editMode && blocked && (
+          <div className={styles.notice} role="note" data-testid="create-indicator-not-editable" data-code={editability.code}>
+            {plainText(editability.text)}
+            {onEditFormula && <div className={styles.cardActions}><button type="button" className={styles.ghost} data-testid="create-indicator-edit-formula" onClick={() => openDoor(onEditFormula)}>Edit the formula instead</button></div>}
+          </div>
+        )}
+        {editMode && !blocked && editability && editability.carried > 0 && <div className={styles.notice} role="note" data-testid="create-indicator-carried">{CARRIED_NOTE}</div>}
+        {conv.restored && (
+          <div className={styles.notice} data-testid="create-indicator-restored" data-recovered={conv.recovered ? 'true' : undefined}>
+            {conv.recovered ? 'Recovered your unsaved draft from before the page reloaded. Nothing is saved until you add it; Discard throws it away.' : 'Your draft is back. Discard throws it away.'}
+          </div>
+        )}
+        {conv.dropped && (
+          <div className={styles.notice} role="note" data-testid="create-indicator-draft-dropped" data-reason={withoutGuardIds(conv.dropped.reason)}>
+            {conv.dropped.reason === 'stale'
+              ? `Your unsaved changes were made to version ${conv.dropped.from ?? 'an earlier version'}, and this indicator has been saved since (now version ${conv.dropped.now}). They were not restored, so nothing newer is overwritten.`
+              : 'An unsaved draft from before the page reloaded could not be restored.'}
+          </div>
+        )}
+
+        {transcript.length > 0 && (
+          <ol className={styles.log} data-testid="create-indicator-log" aria-live="polite">
+            {transcript.map((t) => (t.role === 'member'
+              ? <li key={t.id} className={styles.member} data-role="member">{t.text}</li>
+              : (
+                <li key={t.id} className={styles.uct} data-role="uct" data-kind={t.kind}>
+                  {renderUct(t)}
+                  {t === buildEntry && card}
+                </li>
+              )))}
+          </ol>
+        )}
+        {state.working && !buildEntry && card}
+
+        {hasChoices && (
+          <div className={styles.choices} data-testid="create-indicator-choices">
+            {conv.questions.flatMap((q) => (q.choices || []).map((c) => (
+              <button key={`${q.id}:${c}`} type="button" className={styles.choice} disabled={busy} onClick={() => submit(c)}>{plainText(c)}</button>
+            )))}
+          </div>
+        )}
+        {busy && <ThinkingSteps onStop={conv.stop} />}
+        {!busy && reportsCfg && reportsCfg.reportsEnabled && hasSomethingToSend(transcript) && (
+          <button type="button" className={styles.sendLink} data-testid="create-indicator-send-to-uct" onClick={() => setSendOpen(true)}>Something not right? Send this conversation to UCT</button>
+        )}
+        <div ref={logEndRef} />
+      </div>
+      )}
+
+      {historyOpen && historyAvailable && (
+        <div className={styles.history} role="region" data-testid="create-indicator-history"
+          aria-label={hasSavedVersions ? 'Earlier steps and saved versions' : 'Earlier steps'}
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setHistoryOpen(false) } }}>
+          <div className={styles.historyHead}>
+            <span>{stepCount >= 2 ? 'Earlier steps' : 'Saved versions'}</span>
+            <button type="button" className={styles.linkBtn} data-testid="create-indicator-history-close" onClick={() => setHistoryOpen(false)}>Close</button>
+          </div>
+          {stepCount >= 2 && (
+            <ol className={styles.historyList} reversed>
+              {[...conv.steps].reverse().map((st) => (
+                <li key={st.index} className={styles.historyRow} data-testid="create-indicator-history-step" data-step={st.step}>
+                  <span className={styles.historyWhat}>Step {st.step}: {st.empty ? 'before anything was built' : plainText(st.name || (st.lines[0] || 'Indicator'))}</span>
+                  <button type="button" className={styles.ghost} disabled={!conv.canUndo} data-testid="create-indicator-history-go"
+                    onClick={() => { if (conv.goBackTo(st.index)) setHistoryOpen(false) }}>Go back</button>
+                </li>
+              ))}
+            </ol>
+          )}
+          {hasSavedVersions && (
+            <div data-testid="create-indicator-versions">
+              {conv.savedVersionsError ? <p className={styles.replyNote} role="alert" data-testid="create-indicator-versions-error">{conv.savedVersionsError}</p>
+                : !conv.savedVersions ? <p className={styles.replyNote} data-testid="create-indicator-versions-loading">Reading the saved versions…</p>
+                  : (
+                    <ul className={styles.historyList}>
+                      {conv.savedVersions.map((v, i) => (
+                        <li key={v.version} className={styles.historyRow} data-testid="create-indicator-version" data-version={v.version} data-usable={v.usable ? 'yes' : 'no'}>
+                          <span className={styles.historyWhat}>
+                            Version {v.version} of {conv.savedVersions.length}{i === 0 ? ' (current)' : ''}{Number.isFinite(v.at) && v.at > 0 ? `, ${new Date(v.at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}
+                            {(v.usable ? restoreNote(v.lines) : v.text) ? <span className={styles.replyNote} data-testid="create-indicator-version-note"> {v.usable ? restoreNote(v.lines) : v.text}</span> : null}
+                          </span>
+                          {v.usable && <button type="button" className={styles.ghost} disabled={busy || saving} data-testid="create-indicator-version-use"
+                            onClick={() => { if (conv.restoreVersion(v.version).ok) setHistoryOpen(false) }}>Use this</button>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {conv.allowanceLeft !== null && conv.allowanceLeft < 0.5 && !(transcript.length && transcript[transcript.length - 1].gate === 'cost:user') && (
+        <p className={styles.allowance} data-testid="create-indicator-allowance" role="status">
+          {conv.allowanceLeft <= 0 ? "Today's assistant allowance is used up. It renews each day." : `About ${Math.max(5, Math.round(conv.allowanceLeft * 100))}% of today's assistant allowance is left.`}
+        </p>
+      )}
+      {!(view === 'code' && state.working) && <div className={styles.composer}>
+        <textarea ref={inputRef} className={styles.input} rows={1} value={message} disabled={saving || blocked}
+          placeholder={editMode ? STUDIO_HINT.edit : (state.working ? STUDIO_HINT.working : STUDIO_HINT.fresh)}
+          aria-label="Message the UCT Agent" data-testid="create-indicator-input"
+          onFocus={() => { if (stacked && snap === 'peek') setSnap('half') }}
+          onChange={(e) => setMessage(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }} />
+        <MicButton value={message} onChange={setMessage} disabled={busy || saving || blocked} />
+        <button type="button" className={styles.send} data-testid="create-indicator-send"
+          disabled={busy || saving || blocked || !message.trim()} onClick={() => submit()}>Send</button>
+      </div>}
+      {view !== 'code' && <MessageLength message={message} testId="create-indicator-length" style={{ padding: '0 14px' }} />}
+      <div className={styles.foot}>
+        <span className={styles.footHint}>{!started && !editMode && onOpenScript ? 'You can also paste a TradingView script.' : ''}</span>
+        <button type="button" className={styles.linkBtn} data-testid="create-indicator-undo" disabled={!conv.canUndo} onClick={conv.undo}>Undo</button>
+        {historyAvailable && (
+          <button type="button" className={styles.linkBtn} data-testid="create-indicator-history-toggle" aria-expanded={historyOpen}
+            disabled={busy || saving || (!conv.canUndo && !hasSavedVersions)} onClick={() => setHistoryOpen((v) => !v)}>History</button>
+        )}
+        <button type="button" className={styles.linkBtn} data-testid="create-indicator-cancel" onClick={editMode ? askOrCancel : cancel}
+          title={started ? 'Throw this draft away and close' : 'Close'}>{editMode ? (conv.dirty ? 'Discard' : 'Cancel') : (started ? 'Discard' : 'Cancel')}</button>
+      </div>
+    </aside>
+  )
+
+  const tree = (
+    <>
+      {column}
+      {!floating && strip}
+      {settingsWin && state.working && (
+        <StudioSettingsWindow open onClose={() => setSettingsWin(false)} def={state.working} settings={plainSettings}
+          onSetNumber={(s, v) => conv.setNumber(settingsList.find((x) => x.id === s.id) || s, v)}
+          onSetStyle={conv.setStyle} onSetLooks={conv.setLooks} builtLooks={builtLooksRef.current}
+          visibility={visibility} onVisibility={setVisibility} userId={userId} busy={busy || saving}
+          extra={!blocked && settingsList.length > 0 ? (
+            <LazyVariants state={state} getBars={() => (chartOf() ? chartOf().bars : [])} tf={tf} sym={sym}
+              onKeep={conv.keepVariant} ask={variantAsk} busy={busy || saving} />
+          ) : null} />
+      )}
+      {sendOpen && (
+        <Suspense fallback={null}>
+          <SendConversationDialog open onClose={() => setSendOpen(false)} transcript={transcript}
+            working={state.working} readbackLines={rb.lines} sym={sym} tf={tf}
+            maxSourceBytes={reportsCfg ? reportsCfg.maxSourceBytes : undefined}
+            maxNoteChars={reportsCfg ? reportsCfg.maxNoteChars : undefined} />
+        </Suspense>
+      )}
+    </>
+  )
+  if (typeof document === 'undefined') return tree
+  return createPortal(tree, dockHost || document.body)
+}
+
+function lastMemberWords(transcript) {
+  for (let j = transcript.length - 1; j >= 0; j -= 1) if (transcript[j] && transcript[j].role === 'member') return transcript[j].text
+  return ''
+}
+
+function DoesNot({ items }) {
+  return (
+    <div className={styles.doesNot} data-testid="create-indicator-does-not">
+      <span className={styles.doesNotLabel}>This does not:</span>
+      <ul>{items.map((x) => <li key={x}>{x}</li>)}</ul>
+    </div>
+  )
+}

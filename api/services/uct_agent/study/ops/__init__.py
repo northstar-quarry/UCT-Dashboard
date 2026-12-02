@@ -22,6 +22,12 @@ UNKNOWN_LINEAGE = ("unknown", "lineage")
 IDENTITY_KEYS = ("symbol", "date")
 
 
+def reads_nothing(a: dict) -> tuple:
+    """`OpSpec.reads` for an op whose ARGS name no dataset (it reads only its inputs; an inline series reference is
+    read by the plan validator itself, plan.datasets_of)."""
+    return ()
+
+
 def read_source(t: "Table", key: str) -> Optional[tuple]:
     """LINEAGE: the source a READ of `t`'s column `key` brings: its stated source, else UNKNOWN_LINEAGE (unsourced, or
     no such column at this step: fail closed). An identity key brings nothing (None)."""
@@ -94,6 +100,10 @@ class OpSpec:
     precharge: Optional[Callable[[dict, dict, dict], None]] = None
     #: when set, the output handle type is that INPUT's type (metric: a table, events or series in, the same out)
     same_type_as: Optional[str] = None
+    #: ACCESS (UCT_AGENT_STUDY_DATASETS): the dataset ids this node's ARGS read (pure; tolerant of malformed args).
+    #: plan.validate passes each, and every inline series reference, through catalog.dataset_refusal. Every builtin op
+    #: MUST declare it (`reads_nothing` when its args name no dataset): None is UNCLASSIFIED and the rail test fails.
+    reads: Optional[Callable[[dict], tuple]] = None
 
 
 OPS: dict = {}
