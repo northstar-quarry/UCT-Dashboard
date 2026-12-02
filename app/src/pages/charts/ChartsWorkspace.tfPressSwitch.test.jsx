@@ -21,6 +21,9 @@ import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
 const hosts = vi.hoisted(() => ({ ws: {}, renders: [] }))
+const namedSaves = vi.hoisted(() => [])
+// a popped-out board renders in place (jsdom opens no window)
+vi.mock('./popout/PopoutWindow', () => ({ default: ({ children }) => <div data-testid="popped">{children}</div> }))
 vi.mock('./WidgetHost', async () => {
   const { useBoardHidden } = await import('../../components/chart/boardVisibility')
   const { useWorkspace } = await import('./WorkspaceContext')
@@ -32,7 +35,7 @@ vi.mock('./WidgetHost', async () => {
       if (!hidden) hosts.ws[widget.id] = ws
       hosts.wsAll = hosts.wsAll || []
       hosts.wsAll.push({ id: widget.id, hidden, ws })
-      hosts.renders.push({ id: widget.id, hidden, tf: widget.opts?.tf ?? null, name: widget.opts?.name ?? null })
+      hosts.renders.push({ id: widget.id, hidden, tf: widget.opts?.tf ?? null, name: widget.opts?.name ?? null, queue: ws.pressChartTf })
       return <div data-testid={`host-${widget.id}`}>{widget.id}</div>
     },
   }
@@ -90,13 +93,14 @@ vi.mock('../../data/barStore/prefetch', async (importOriginal) => {
 vi.mock('../../hooks/useChartLayouts', async () => {
   const NONE = []
   const mine = [ONE, SAME]
-  return { default: () => ({ global: NONE, mine, isLoading: false, saveLayout: async () => ({}), deleteLayout: async () => {}, refresh: () => {} }) }
+  return { default: () => ({ global: NONE, mine, isLoading: false, saveLayout: async (row) => { namedSaves.push(JSON.parse(JSON.stringify(row))); return {} }, deleteLayout: async () => {}, refresh: () => {} }) }
 })
 
 import ChartsWorkspace from './ChartsWorkspace'
 
 beforeEach(() => {
   Object.assign(hosts, { ws: {}, renders: [], wsAll: [] })
+  namedSaves.length = 0
   try { localStorage.clear() } catch { /* */ }
   setPref.mockReset()
   setPref.mockImplementation((k, v) => { prefStore.write(k, v); return Promise.resolve(true) })
@@ -126,7 +130,7 @@ const go = async (name) => { await act(async () => { dockButton(name).click() })
 const shown = (name) => [...hosts.renders].reverse().find((r) => r.id === 'chart-1' && !r.hidden && r.name === name) || null
 const savedLayouts = () => setPref.mock.calls.filter(([k]) => k === 'charts_workspace_layout').map(([, v]) => JSON.parse(v).widgets[0].opts)
 
-describe.each([['2', 'the layer keep-alive'], ['0', 'keep-alive off']])('a press, then a board switch inside its frame (uct.boardKeepAlive=%s: %s)', (mode) => {
+describe.each([['2', 'the layer keep-alive'], ['1', 'the activity keep-alive'], ['0', 'keep-alive off']])('a press, then a board switch inside its frame (uct.boardKeepAlive=%s: %s)', (mode) => {
   test('S1 the arriving board\'s chart of the same id keeps its own timeframe', async () => {
     mount(mode)
     await settle()
@@ -181,5 +185,73 @@ describe.each([['2', 'the layer keep-alive'], ['0', 'keep-alive off']])('a press
     expect(shown('one').tf).toBe('W')
     await act(async () => { await new Promise((r) => setTimeout(r, 700)) })
     expect(savedLayouts().at(-1)).toMatchObject({ name: 'one', tf: 'W' })
+  })
+  // (review of #3669, N2) the press is the LEAVING layout's, and the switch arms no save of the board being left
+  test('S5 (N2) the layout that was left is saved WITH the press, and the last board save is the arriving board', async () => {
+    mount(mode)
+    await settle()
+    await frames()
+    setPref.mockClear()
+    namedSaves.length = 0
+    await act(async () => {
+      hosts.ws['chart-1'].pressChartTf('chart-1', 'main', 'D', 'W')
+      dockButton('Board Same').click()
+    })
+    await frames()
+    await act(async () => { await new Promise((r) => setTimeout(r, 1300)) })
+    const one = namedSaves.filter((r) => r.name === 'Board One')
+    expect(one.length, 'SCENE: the layout being left was never saved').toBeGreaterThan(0)
+    expect(one.at(-1).layout.widgets[0].opts, 'the layout that was left was saved without the press made on it').toMatchObject({ name: 'one', tf: 'W' })
+    expect(namedSaves.filter((r) => r.name === 'Board Same' && r.layout.widgets[0].opts.name !== 'same'), 'the board that was left was written into the arriving layout').toEqual([])
+    expect(savedLayouts().length, 'SCENE: no board save at all').toBeGreaterThan(0)
+    expect(savedLayouts().at(-1).name, 'the LAST board save is the board that was left: a reload shows it under the arriving tab').toBe('same')
+  })
+
+  test('S6 (N2 control) a press whose frame passed, then a switch: the same two facts', async () => {
+    mount(mode)
+    await settle()
+    await frames()
+    setPref.mockClear()
+    namedSaves.length = 0
+    await act(async () => { hosts.ws['chart-1'].pressChartTf('chart-1', 'main', 'D', 'W') })
+    await frames()
+    await go('Board Same')
+    await act(async () => { await new Promise((r) => setTimeout(r, 1300)) })
+    expect(namedSaves.filter((r) => r.name === 'Board One').at(-1)?.layout.widgets[0].opts).toMatchObject({ name: 'one', tf: 'W' })
+    expect(savedLayouts().at(-1).name).toBe('same')
+  })
+
+  // (review of #3669, N1) a popped-out board owns its widgets: the main board's queue is not theirs
+  const popOut = async () => {
+    await act(async () => { document.querySelector('[data-guide="workspace.layoutsMenuBtn"]').click() })
+    await act(async () => { document.querySelector('[data-guide="workspace.popOutLayout"]').click() })
+    await settle()
+  }
+  test('S7 (N1) a popped-out board\'s chart gets no board queue, and the board refuses a chart it does not hold', async () => {
+    mount(mode)
+    await settle()
+    const mainWs = hosts.ws['chart-1']
+    expect(typeof hosts.renders.at(-1).queue, 'SCENE: the main board\'s chart has the queue').toBe('function')
+    await popOut()
+    const popped = document.querySelector('[data-testid="popped"] [data-testid="host-chart-1"]')
+    expect(popped, 'SCENE: the board was not popped out').toBeTruthy()
+    expect(hosts.renders.at(-1).queue, 'a popped-out board\'s chart was handed the main board\'s queue').toBe(null)
+    // belt and braces: the main board no longer holds chart-1, so its queue takes no press for it
+    setPref.mockClear()
+    let took = null
+    await act(async () => { took = mainWs.pressChartTf('chart-1', 'main', 'D', 'W') })
+    await frames()
+    expect(took, 'the board queued a press for a chart that is not in its layout').toBe(false)
+  })
+
+  test('S8 a press, then a pop-out inside its frame: the press goes with its chart', async () => {
+    mount(mode)
+    await settle()
+    await act(async () => { hosts.ws['chart-1'].pressChartTf('chart-1', 'main', 'D', 'W') })
+    await popOut()
+    await frames()
+    const last = [...hosts.renders].reverse().find((r) => r.id === 'chart-1')
+    expect(document.querySelector('[data-testid="popped"] [data-testid="host-chart-1"]'), 'SCENE: not popped').toBeTruthy()
+    expect(last.tf, 'the popped-out chart lost the press made just before the pop-out').toBe('W')
   })
 })

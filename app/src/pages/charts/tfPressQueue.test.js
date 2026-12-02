@@ -152,4 +152,15 @@ describe('createTfPressQueue', () => {
     expect(r.writes.length, 'the second press on a hidden page waited for a frame that had already run').toBe(2)
     expect(r.writes[1].presses).toEqual([press('c1', 'main', 'W', 'M')])
   })
+  it('Q5 flush answers whether the board wrote: the caller owns the save', () => {
+    let frame = null
+    const answers = [true, false]
+    const q = createTfPressQueue({ defer: (fn) => { frame = fn; return () => { frame = null } }, write: () => answers.shift() })
+    expect(q.flush({ now: true }), 'nothing waiting').toBe(false)
+    q.press('c1', 'main', 'D', 'W')
+    expect(q.flush({ now: true })).toBe(true)
+    q.press('c1', 'main', 'W', 'M')
+    expect(q.flush({ now: true }), 'the board changed nothing').toBe(false)
+    expect(frame).toBe(null)
+  })
 })

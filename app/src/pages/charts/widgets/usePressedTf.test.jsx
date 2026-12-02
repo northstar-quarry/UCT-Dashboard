@@ -17,6 +17,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { usePressedTf } from './usePressedTf'
+import { applyTfPresses, createTfPressQueue } from '../tfPressQueue'
 
 function rig(initial = { tf: 'D' }, { emit = true, tfKey = 'main', queue = true, chartId = 'c1' } = {}) {
   const writes = []
@@ -73,17 +74,81 @@ describe('usePressedTf', () => {
     r.press('W')
     expect(r.press('D')).toBe(true)
     expect(r.tf()).toBe('D')
-    expect(r.pressChartTf).toHaveBeenLastCalledWith('c1', 'main', 'D', 'D')
+    expect(r.pressChartTf).toHaveBeenLastCalledWith('c1', 'main', 'W', 'D')
     r.layout({ tf: 'D', dock: 'x' })
     expect(r.pressChartTf, 'a forgotten press was handed over again').toHaveBeenCalledTimes(2)
   })
 
-  it('P6 two presses before the write: the base stays the stored timeframe', () => {
+  it('P6 two presses before the write: the second is handed over from the timeframe shown', () => {
     const r = rig()
     r.press('W')
     r.press('M')
     expect(r.tf()).toBe('M')
-    expect(r.pressChartTf).toHaveBeenLastCalledWith('c1', 'main', 'D', 'M')
+    // (the board's queue keeps the FIRST press's base while that press still waits: tfPressQueue Q2)
+    expect(r.pressChartTf).toHaveBeenLastCalledWith('c1', 'main', 'W', 'M')
+  })
+
+  // (review of #3669, N3) the hook on the REAL queue, with a layout that the board has written and not yet rendered
+  function board(initial = { tf: 'D' }) {
+    let layout = { widgets: [{ id: 'c1', type: 'chart', opts: initial }] }
+    let frame = null
+    const q = createTfPressQueue({
+      defer: (fn) => { frame = fn; return () => { frame = null } },
+      write: (presses) => { const next = applyTfPresses(layout, presses); const ch = next !== layout; layout = next; return ch },
+    })
+    let props = { opts: initial, tfKey: 'main', chartId: 'c1', onOptsChange: () => {}, pressChartTf: (...a) => q.press(...a) }
+    const h = renderHook((p) => usePressedTf(p), { initialProps: props })
+    const seen = []
+    return {
+      tf: () => h.result.current.tf,
+      press: (to) => { act(() => { h.result.current.setTf(to) }); seen.push(h.result.current.tf) },
+      frame: () => { const f = frame; frame = null; f?.() },          // the board writes; the chart has NOT re-rendered
+      stored: () => layout.widgets[0].opts.tf,
+      render: () => { props = { ...props, opts: layout.widgets[0].opts }; h.rerender(props); seen.push(h.result.current.tf) },
+      renderWith: (opts) => { props = { ...props, opts }; h.rerender(props); seen.push(h.result.current.tf) },
+      seen,
+    }
+  }
+
+  it('P12 (N3) a second press between the board\'s write and its render is not dropped, and never shows the first again', () => {
+    const b = board()
+    b.press('W')
+    b.frame()
+    expect(b.stored(), 'SCENE: the first press is in the layout').toBe('W')
+    b.press('M')                       // the chart still renders the layout at D
+    expect(b.tf()).toBe('M')
+    b.renderWith({ tf: 'W' })          // the first write renders
+    expect(b.tf(), 'the chart fell back to the first press while the second was on its way').toBe('M')
+    b.frame()
+    expect(b.stored(), 'the second press was dropped').toBe('M')
+    b.render()
+    expect(b.tf()).toBe('M')
+    expect(b.seen, 'the chart showed something other than the presses, in order').toEqual(['W', 'M', 'M', 'M'])
+    b.renderWith({ tf: '5' })          // and it holds nothing after: another writer's timeframe is the answer
+    expect(b.tf()).toBe('5')
+  })
+
+  it('P13 (N3) pressed back to the stored timeframe while the first write is on its way', () => {
+    const b = board()
+    b.press('W')
+    b.frame()
+    b.press('D')
+    expect(b.tf()).toBe('D')
+    b.renderWith({ tf: 'W' })
+    expect(b.tf(), 'the chart showed the first press again').toBe('D')
+    b.frame()
+    expect(b.stored()).toBe('D')
+    b.render()
+    expect(b.tf()).toBe('D')
+  })
+
+  it('P14 (N3 control) another writer\'s timeframe between the two presses wins over both', () => {
+    const b = board()
+    b.press('W')
+    b.frame()
+    b.press('M')
+    b.renderWith({ tf: '5' })
+    expect(b.tf()).toBe('5')
   })
 
   it('P7 no queue, or one that refuses: the options are written at once', () => {

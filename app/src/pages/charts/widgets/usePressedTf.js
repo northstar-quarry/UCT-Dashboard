@@ -30,28 +30,39 @@ import { storedTfOf } from '../tfPressQueue'
  * @returns {{tf: string, setTf: (next: string) => boolean}} `setTf` answers whether the timeframe changed
  */
 export function usePressedTf({ opts, tfKey, chartId = null, onOptsChange, pressChartTf = null }) {
-  const [pressed, setPressed] = useState(null)   // { key, base, tf }
+  const [pressed, setPressed] = useState(null)   // { key, base, via, tf }
   const stored = (tfKey != null && storedTfOf(opts, tfKey)) || 'D'
   // the layout moved off the timeframe the press was made from: the layout is the answer (a render-phase reset)
-  if (pressed && storedTfOf(opts, pressed.key) !== pressed.base) setPressed(null)
+  // ...unless it moved to the timeframe this chart's OWN earlier press asked for (`via`: a second press made while the
+  // first one's write was still on its way, review of #3669 N3): the later press now stands on that one
+  if (pressed) {
+    const now = storedTfOf(opts, pressed.key)
+    if (now !== pressed.base) {
+      setPressed(pressed.via != null && now === pressed.via && pressed.tf !== now ? { key: pressed.key, base: now, via: null, tf: pressed.tf } : null)
+    }
+  }
   const live = pressed && pressed.key === tfKey && pressed.base === stored ? pressed : null
   const tf = live ? live.tf : stored
 
   const setTf = useCallback((next) => {
     // (a host that takes no option writes never changed timeframe from a press: still so)
     if (!next || next === tf || tfKey == null || typeof onOptsChange !== 'function') return false
-    if (chartId != null && typeof pressChartTf === 'function' && pressChartTf(chartId, tfKey, stored, next) !== false) {
-      setPressed(next === stored ? null : { key: tfKey, base: stored, tf: next })
+    // ⛔ (N3) the base handed to the board is the timeframe SHOWN, not the stored one this render closed over: with an
+    // earlier press still waiting the board keeps that press's base, and with its write already applied (and not yet
+    // rendered here) the layout holds the timeframe shown. The stored one would make the board drop this press.
+    if (chartId != null && typeof pressChartTf === 'function' && pressChartTf(chartId, tfKey, tf, next) !== false) {
+      const via = live ? live.tf : null
+      setPressed(via == null && next === stored ? null : { key: tfKey, base: stored, via, tf: next })
       return true
     }
     onOptsChange(tfKey === 'main' ? { ...(opts || {}), tf: next } : patchChartTab(opts, tfKey, { tf: next }))
     return true
-  }, [tf, tfKey, stored, chartId, pressChartTf, onOptsChange, opts])
+  }, [tf, live, tfKey, stored, chartId, pressChartTf, onOptsChange, opts])
 
   // a write of this widget's options landed while the press still shows (the layout is at `base`): the board is told
   // again (the same press twice is one entry in its queue)
   useEffect(() => {
-    if (pressed && chartId != null && typeof pressChartTf === 'function' && storedTfOf(opts, pressed.key) === pressed.base) {
+    if (pressed && pressed.tf !== pressed.base && chartId != null && typeof pressChartTf === 'function' && storedTfOf(opts, pressed.key) === pressed.base) {
       pressChartTf(chartId, pressed.key, pressed.base, pressed.tf)
     }
   }, [opts])   // eslint-disable-line react-hooks/exhaustive-deps

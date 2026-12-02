@@ -66,7 +66,7 @@ export function applyTfPresses(layout, presses) {
 /**
  * The queue. `defer(fn)` runs `fn` after the next paint and returns its cancel (utils/afterPaint); `write(presses,
  * { now })` is the board's: it applies them to its layout (`now`: synchronously, the layout is about to be swapped, saved
- * or left).
+ * or left, and the CALLER owns the save: `write` answers whether the layout changed and `flush` hands that back).
  */
 export function createTfPressQueue({ defer, write }) {
   let waiting = new Map()   // `${chartId}\u0000${key}` -> press (the FIRST base of a run of presses, the LAST tf)
@@ -75,10 +75,10 @@ export function createTfPressQueue({ defer, write }) {
   const flush = ({ now = false } = {}) => {
     scheduled = false
     if (cancel) { try { cancel() } catch { /* already ran */ } cancel = null }
-    if (!waiting.size) return
+    if (!waiting.size) return false
     const presses = [...waiting.values()]
     waiting = new Map()
-    write(presses, { now })
+    return write(presses, { now }) === true
   }
   return {
     /** A chart was pressed from `base` to `tf`. */

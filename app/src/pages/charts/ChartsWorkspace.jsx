@@ -23,6 +23,7 @@ import { useAuth } from '../../context/AuthContext'
 import UIcon from '../../components/ui/UIcon'
 import useIndicatorDoors from '../../components/indicatorKit/useIndicatorDoors'
 import { WorkspaceContext } from './WorkspaceContext'
+import { flushSync } from 'react-dom'
 import { GROUP_SAVE_MS, GROUP_SCAN_GAP_MS, GROUP_SCAN_SAVE_MS } from './groupSymSavePace'
 // UCT Agent (admin-dark): lazy, so nothing of the Agent reaches the board's chunk
 // for anyone who never opens it. The host only READS the chart registry below.
@@ -1242,7 +1243,26 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // what a layer hide resets that lives further down this component (set there: the active chart / watchlist refs)
   const onLayerHideRef = useRef(null)
   const tfPressQueueRef = useRef(null)   // tfPressQueue.js, made below (it needs scheduleSave)
-  const pressChartTf = useCallback((chartId, key, base, tf) => tfPressQueueRef.current?.press(chartId, key, base, tf) ?? false, [])
+  // ⛔ (review of #3669, N1) only a chart that is IN this board's layout: the queue patches this layout by chart id, so
+  // a press from anywhere else (a popped-out board owns its own widgets) is refused and written by its own host
+  const pressChartTf = useCallback((chartId, key, base, tf) => {
+    const id = String(chartId)
+    const onBoard = !!layoutRef.current?.widgets?.some((w) => { const wid = String(w?.id); return wid === id || id.startsWith(`${wid}:`) })
+    return onBoard ? (tfPressQueueRef.current?.press(chartId, key, base, tf) ?? false) : false
+  }, [])
+  // ⛔ (review of #3669, N2) BEFORE the board is saved, swapped or split: a press still waiting is written into the
+  // layout AND rendered, synchronously, so everything after reads the board exactly as a press that wrote at once left
+  // it (the named save of the leaving layout, its dirty check, a pop-out's widget list). It schedules NO save of its
+  // own: the caller is about to save or replace the board, and a timer armed here would write the board being left
+  // over the one arriving.
+  const settleTfPresses = useCallback(() => {
+    const q = tfPressQueueRef.current
+    if (!q?.pending()) return false
+    let wrote = false
+    let ran = false
+    try { flushSync(() => { ran = true; wrote = q.flush({ now: true }) }) } catch { if (!ran) wrote = q.flush({ now: true }) }
+    return wrote
+  }, [])
   const boardSlotSeqRef = useRef(0)
   const currentBoardRef = useRef(null)   // { slot, key, vis } of the board in front
   // (Lane G) a LAYER board's handle is CURRENT: kept, its base bars stay forwarded and its opted-in feeds are caught up
@@ -1980,18 +2000,19 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   }
   tfPressWriteRef.current = (presses, now) => {
     if (now) {
+      // (the caller owns the save: a switch saves the leaving layout itself and must arm no timer, N2)
       const next = applyTfPresses(layoutRef.current, presses)
-      if (next === layoutRef.current) return
+      if (next === layoutRef.current) return false
       layoutRef.current = next
       setLayout(prev => applyTfPresses(prev, presses))
-      if (hydratedRef.current) scheduleSave(next)
-      return
+      return true
     }
     setLayout(prev => {
       const next = applyTfPresses(prev, presses)
       if (next !== prev && hydratedRef.current) scheduleSave(next)
       return next
     })
+    return true
   }
 
   // Flush any pending debounced save when leaving the page (SPA nav / unmount) so
@@ -1999,11 +2020,13 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // 500ms window having elapsed before the user navigates away.
   const flushLayoutSaveRef = useRef(null)
   flushLayoutSaveRef.current = () => {
-    tfPressQueueRef.current?.flush({ now: true })   // (a press made in the last frame is part of the arrangement)
-    if (saveTimerRef.current && hydratedRef.current) {
-      clearTimeout(saveTimerRef.current)
+    // (a press made in the last frame is part of the arrangement: it is written, and saved here with or without a timer)
+    const pressed = tfPressQueueRef.current?.flush({ now: true }) === true
+    const timed = !!saveTimerRef.current
+    if ((timed || pressed) && hydratedRef.current) {
+      if (timed) clearTimeout(saveTimerRef.current)
       saveTimerRef.current = null
-      autosaveLayout(layoutRef.current, saveOpRef.current)
+      autosaveLayout(layoutRef.current, timed ? saveOpRef.current : beginPrefsOp())
     }
   }
   useEffect(() => () => { flushLayoutSaveRef.current() }, [])
@@ -3101,6 +3124,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // COV-06: a version-history restore of the OPEN layout must not flush the
     // board on screen into it first — that would save the replaced board over
     // the restore it is about to show.
+    settleTfPresses()   // (N2) before the leaving layout is saved
     if (!skipFlush) flushNamedSaveRef.current?.()
     userRemovedRef.current = false
     suppressAutoSave()
@@ -3264,6 +3288,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // legacy ?ensure= door just seeded, which a blank replace would wipe (the clobber the ensure
   // effect's ⛔ note describes; UCT_DEFAULT_LAYOUT only hid it by containing those types).
   const applyUctDefault = useCallback(({ quiet = false, keepBoard = false, fromTab = false } = {}) => {
+    settleTfPresses()   // (N2) before the leaving layout is saved
     flushNamedSaveRef.current?.()
     userRemovedRef.current = false
     suppressAutoSave()
@@ -3377,6 +3402,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // onClick with a MouseEvent) it opens nothing, as before.
   const handleNewLayout = useCallback((opts) => {
     const activeTemplate = opts && typeof opts === 'object' && opts.activeTemplate ? opts.activeTemplate : null
+    settleTfPresses()   // (N2) before the leaving layout is saved
     flushNamedSaveRef.current?.()
     suppressAutoSave()
     const blank = { widgets: [], cols: GRID_COLS }
@@ -3660,6 +3686,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // twice under StrictMode, which would queue a second popped board and open a
   // duplicate window.
   const handlePopOutLayout = useCallback(() => {
+    // (review of #3669) a press still waiting goes with its chart: written first, and the board read as it then stands
+    settleTfPresses()
+    const layout = layoutRef.current
     const live = layout.widgets.filter(w => !poppedWidgetIds.includes(w.id))
     if (!live.length) return
     const id = `pl-${Date.now()}`
@@ -3672,7 +3701,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     const next = { ...layout, widgets: layout.widgets.filter(w => poppedWidgetIds.includes(w.id)) }
     setLayout(next)
     scheduleSave(next)
-  }, [layout, poppedWidgetIds, scheduleSave, saveBoardRecord])
+  }, [poppedWidgetIds, scheduleSave, saveBoardRecord, settleTfPresses])
 
   const handleDockLayout = useCallback((popId, returning) => {
     setPoppedLayouts(ls => ls.filter(l => l.id !== popId))
@@ -3761,6 +3790,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // after a 200 it RE-READS the preferences and re-seeds from what came back.
   const handleVersionRestored = useCallback(async (res) => {
     setHistoryOpen(false)
+    settleTfPresses()   // (N2) a waiting press is the replaced board's: written now, so no late write arms a save of it
     // A pending autosave belongs to the board being replaced; firing it now
     // would write the old arrangement over the one just restored.
     if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
@@ -4262,6 +4292,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         offerDeskRestoreRef.current?.()
         return
       }
+      settleTfPresses()
       const current = layoutRef.current
       const taken = new Set([
         ...current.widgets.map(w => w.id),
