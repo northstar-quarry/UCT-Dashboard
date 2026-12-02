@@ -58,12 +58,9 @@ export function boardScaleHas(css) {
   return hasSubjects(css).filter((s) => BOARD_SCALE.test(s))
 }
 
-// Board-scale subjects kept on purpose, each with its reason. (Empty: add one only with a measurement.)
-const BOARD_SCALE_ALLOWED = {
-  // the app shell's nav scrim: the argument is a :hover on the sidebar nav (an element feature, not a subtree
-  // mutation inside the board); not on a chart switch's path. Not measured: listed so it is a known exception.
-  'components/Layout.module.css': 1,
-}
+// Board-scale subjects kept on purpose, each with its reason. None: Layout's nav scrim (`.shell:has(nav:hover)`) was
+// the last, now `data-nav-open`. Add one only with a measurement.
+const BOARD_SCALE_ALLOWED = {}
 
 test('the detector finds a board-scale subject and passes a small one (control)', () => {
   expect(boardScaleHas(':global(.react-grid-item):has(.widgetUct) .rzCorner::after { x: 1 }')).toHaveLength(1)
@@ -72,6 +69,7 @@ test('the detector finds a board-scale subject and passes a small one (control)'
   expect(boardScaleHas('.insRow:has(.insRowPrimary:focus-visible) { x: 1 }')).toHaveLength(0)
   expect(boardScaleHas('.uctHeader:has(> .uctSlot:not(:empty)) .uctTitle { x: 1 }')).toHaveLength(0)
   expect(boardScaleHas('/* .widget:has(.x) */ .a { x: 1 }')).toHaveLength(0)
+  expect(boardScaleHas('  .shell:has(nav[data-testid="nav-sidebar"]:hover) .navScrim { x: 1 }')).toHaveLength(1)
 })
 
 test('no `:has()` in app CSS is attached to a board-scale container (beyond the listed exceptions)', () => {

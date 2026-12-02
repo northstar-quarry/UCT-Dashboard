@@ -18,8 +18,9 @@
 /* Backdrop dim behind the expanded nav. Full-viewport, non-interactive, sits
    BELOW the nav (z-index 100) but above page content, and fades in only while the
    sidebar is hovered-open — so the overlay reads as a drawer over a dimmed page
-   rather than a panel clipping the title. `:has()` keys it off the real hover
-   state (no JS); the 0.12s delay matches the rail's expand enter-delay so the dim
+   rather than a panel clipping the title. Layout marks it `data-nav-open` while the pointer is over the sidebar nav
+   (pointerover/pointerout on the shell). ⛔ Never `.shell:has(nav:hover)`: a `:has()` over the whole app shell
+   (rail: styles/hasOverBoardSubtree.test.js). The 0.12s delay matches the rail's expand enter-delay so the dim
    and the slide start together and a transient brush-past doesn't flash it. */
 .navScrim {
   position: fixed;
@@ -31,7 +32,7 @@
   transition: opacity 0.18s ease;
 }
 @media (min-width: 1025px) {
-  .shell:has(nav[data-testid="nav-sidebar"]:hover) .navScrim {
+  .navScrim[data-nav-open] {
     opacity: 1;
   }
 }
