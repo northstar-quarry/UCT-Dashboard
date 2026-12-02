@@ -112,7 +112,7 @@ export function shadowTargetFor(frontSym, frontTf, habitTf) {
  * every one 'shadow-other-row') INTERLEAVED, not every row first: with the rows first, the row ahead and the row behind
  * took both hidden panes of the third layer and a timeframe press never found its frame held.
  */
-export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherExt = null) {
+export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherExt = null, hover = null) {
   if (!frontSym || !(n > 0)) return []
   const rows = scanNeighborsFor(frontSym).filter((x) => x && x !== frontSym).map((x) => ({ sym: x, tf: frontTf }))
   const tfs = (Array.isArray(habitTfs) ? habitTfs : [habitTfs]).filter((h) => h && frontTf && String(h) !== String(frontTf))
@@ -126,8 +126,12 @@ export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherE
   // timeframe follow as before (P1 still holds: a timeframe pane is never crowded out by a THIRD row). With fewer hidden
   // layers the order is unchanged.
   const lead = n >= 3 ? rows.slice(0, 2) : rows.slice(0, 1)
+  // (2026-12-02) `hover`: the row the pointer rests on (neighborFrames.hoverNextFor), with three hidden layers only: it
+  // takes the THIRD (the session layer's or the habitual timeframe's, which returns when the name is withdrawn), never
+  // the row ahead's or the row behind's
+  const hov = n >= 3 && hover && hover !== frontSym ? [{ sym: hover, tf: frontTf }] : []
   const out = []
-  for (const tg of [...lead, ...sess, ...tfs.slice(0, 1), ...rows.slice(lead.length), ...tfs.slice(1)]) {
+  for (const tg of [...lead, ...hov, ...sess, ...tfs.slice(0, 1), ...rows.slice(lead.length), ...tfs.slice(1)]) {
     if (out.length >= n) break
     if (!out.some((o) => sameTarget(o, tg))) out.push(tg)
   }

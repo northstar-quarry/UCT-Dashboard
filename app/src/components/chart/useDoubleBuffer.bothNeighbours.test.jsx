@@ -5,11 +5,17 @@
 //   N3 after a forward flip the layer that was the front IS the row behind: it is not re-targeted (no ask, its report
 //      kept), one layer takes the new row ahead, and a press BACK flips at once
 //   N4 a walk down then up: every press after the first flips
-//   N5 THE REPORT RULE: while a re-target waits (its layer has not rendered), the layer is still drawn on the row it
-//      holds and a press to THAT row flips
+//   N5 ⛔ THE REPORT RULE (review of #3704, F1): a layer whose re-target was ISSUED is flippable to nothing until its
+//      chart reports again. React renders the layer's chart with the NEW symbol before the transition commits, and a
+//      chart writes refs while rendering; a press to the layer's OLD row in that window must not flip (its refs already
+//      name the new row)
 //   N6 ...and once the re-target committed, the layer is never flipped to as the NEW row before its chart reports the new
-//      row (its old report is gone: 'shadow-unreported'), nor as the old row ('shadow-other-row')
-//   N7 a report that already names the new row when the re-target commits is kept
+//      row ('shadow-unreported'), nor as the old row ('shadow-other-row'), nor on a late pass of the old row ('sym')
+//   N7b a report of the new row made in the commit that set it is kept
+//   F3 planRetarget takes the layer that was the front LAST among equal free layers: a re-target that runs before the
+//      list published the new centre's rows does not evict the row behind
+//   H1-H4 the hovered row (neighborFrames.publishHoverNext): soft (nothing moves in the publishing task), the THIRD
+//      hidden layer only, only with its bars held, given back when withdrawn; two hidden layers: never
 //   N8 doubleBuffer.layerCount / shadowTargetsFor: 4 on 8 GB+, 3 with the switch, 2 below; the row behind second only
 //      with three hidden layers (two hidden layers: the order as before)
 import React, { Suspense } from 'react'
@@ -22,7 +28,7 @@ vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { frames.push(fn)
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: () => {} }))
 vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: () => 0, deepPending: () => true, lakePending: () => true }))
 
-const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests, reportNames } = await import('./useDoubleBuffer')
+const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests, planRetarget } = await import('./useDoubleBuffer')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
@@ -41,7 +47,12 @@ const slow = new Set()
 // `eager`: the layer's chart reports its pass in the commit that set it (a chart whose bars are held does), which is BEFORE
 // the hook's own layout effect of that commit
 const eager = new Set()
+// ⛔ as StockChart / ChartPane do: a ref written WHILE RENDERING from the symbol prop (it survives a render React discards)
+const renderSym = []
 function Layer({ sym, i }) {
+  const liveSymRef = React.useRef(null)
+  liveSymRef.current = sym
+  renderSym[i] = liveSymRef
   if (sym && slow.has(sym)) throw never
   React.useLayoutEffect(() => { if (sym && eager.has(sym) && last) last.reporters[i]({ sym, tf: last.tfs[i] ?? 'D', ext: false, bars: bars.get(keyOf(sym, 'D')), cutoff: null }) }, [sym, i])
   return null
@@ -65,7 +76,7 @@ const held = () => last.syms.map((s, i) => (i === last.front ? null : s ? `${s}@
 const stats = () => db.doubleBufferStats()
 
 beforeEach(() => {
-  frames.length = 0; last = null; slow.clear(); eager.clear()
+  frames.length = 0; last = null; slow.clear(); eager.clear(); renderSym.length = 0
   __setDoubleBufferBarsSourceForTests((k) => bars.get(k) ?? null)
   panes = [0, 1, 2, 3].map(() => { const p = { m: meta(), focus: () => {} }; p.getDateMeta = () => p.m; p.viewDo = () => {}; return p })
   nf.__setNeighborFramesForTests(true); nf.__resetScanForTests()
@@ -153,18 +164,32 @@ describe('useDoubleBuffer: both neighbours', () => {
     expect(stats().switches).toBe(1)
   })
 
-  it('N5 while a re-target waits, its layer is still drawn on the row it holds: a press to that row flips', () => {
-    const h = start(2)                                       // one hidden layer: it holds the row ahead
+  it('N5 a re-target issued and still pending: a press to the layer OLD row does NOT flip (its chart already rendered the new row)', () => {
+    function Probe({ sym, i }) {
+      const ref = React.useRef(null)
+      ref.current = sym                                      // render-phase state
+      renderSym[i] = ref
+      return <Suspense fallback={null}><Layer sym={sym} i={i} /></Suspense>
+    }
+    function W(props) {
+      const v = useDoubleBuffer({ eligible: true, tf: 'D', tfBar: ['60', 'D', 'W'], layers: 2, settings, cutoff: null, scope: SCOPE, member: MEMBER, parentVis: null, panes: () => panes, layerEls: () => [], ...props })
+      React.useLayoutEffect(() => { last = v })
+      return <>{v.syms.map((s, i) => <Probe key={i} i={i} sym={s} />)}</>
+    }
+    centre('BBB')
+    const h = render(<W sym="BBB" />)
     settle()
     expect(held()).toEqual(['CCC@D'])
     const hid = last.syms.indexOf('CCC')
-    slow.add('SLOW')
-    act(() => { nf.publishScanNeighbors('BBB', ['SLOW'], []) })   // the list re-sorted: the row ahead is another now
+    slow.add('SLOW')                                         // its chart suspends: the transition stays pending
+    act(() => { nf.publishScanNeighbors('BBB', ['SLOW'], []) })
     flush()
-    expect(last.syms[hid]).toBe('CCC')                       // the re-target is waiting (its layer has not rendered)
-    h.rerender(<Widget sym="CCC" layers={2} />)              // the member clicks the row the layer still shows
-    expect(stats().why).toEqual({ flip: 1 })
-    expect(last.front).toBe(hid)
+    expect(last.syms[hid]).toBe('CCC')                       // NOT committed...
+    expect(renderSym[hid].current, 'NON-VACUITY: the layer already RENDERED the new row (a discarded render keeps its refs)').toBe('SLOW')
+    h.rerender(<W sym="CCC" />)                              // the member clicks the row the layer still shows
+    expect(stats().flips).toBe(0)
+    expect(stats().why).toEqual({ 'shadow-unreported': 1 })
+    expect(last.front).not.toBe(hid)
   })
 
   it('N6 once the re-target committed, the layer is never flipped to as the new row before it reports it, nor as the old row', () => {
@@ -215,14 +240,81 @@ describe('useDoubleBuffer: both neighbours', () => {
     expect(stats().why).toEqual({ flip: 1 })
   })
 
-  it('N7 reportNames: the row a report is of', () => {
-    const r = { sym: 'ccc', tf: 'D', ext: false }
-    expect(reportNames(r, 'CCC', 'D', null)).toBe(true)
-    expect(reportNames(r, 'CCC', 'D', false)).toBe(true)
-    expect(reportNames(r, 'CCC', 'D', true)).toBe(false)
-    expect(reportNames(r, 'CCC', 'W', null)).toBe(false)
-    expect(reportNames(r, 'DDD', 'D', null)).toBe(false)
-    expect(reportNames(null, 'CCC', 'D', null)).toBe(false)
+  it('F3 planRetarget: among equal free layers the one that was the front is taken LAST', () => {
+    const b = { syms: ['AAA', 'XXX', 'YYY', 'ZZZ'], tfs: ['D', 'D', 'D', 'D'], exts: [null, null, null, null], front: 0 }
+    const tg = [{ sym: 'NEW', tf: 'D' }]
+    expect(planRetarget(b, tg, null, tg).map(([i]) => i)).toEqual([1])            // as before: the first
+    expect(planRetarget(b, tg, null, tg, 1).map(([i]) => i)).toEqual([2])         // layer 1 was the front: kept
+    expect(planRetarget(b, tg, null, tg, 3).map(([i]) => i)).toEqual([1])
+    // CONTROL: rank still comes first: an EMPTY layer that was the front is taken before one holding a row
+    const e = { ...b, syms: ['AAA', null, 'YYY', 'ZZZ'] }
+    expect(planRetarget(e, tg, null, tg, 1).map(([i]) => i)).toEqual([1])
+    // three to place: the old front takes the last target
+    const three = [{ sym: 'N1', tf: 'D' }, { sym: 'N2', tf: 'D' }, { sym: 'N3', tf: 'D' }]
+    expect(planRetarget(b, three, null, three, 1)).toEqual([[2, three[0]], [3, three[1]], [1, three[2]]])
+  })
+
+  it('F3b a re-target that runs BEFORE the list publishes the new centre keeps the old front (the row behind)', () => {
+    const h = start()
+    settle()
+    const wasFront = last.front
+    h.rerender(<Widget sym="CCC" />)                         // the flip; the list has not published CCC's rows yet
+    expect(stats().flips).toBe(1)
+    settle()                                                 // re-targets run with no rows for CCC: the habitual timeframe
+    expect(last.syms[wasFront]).toBe('BBB')
+    expect(last.tfs[wasFront]).toBe('D')
+    centre('CCC'); settle()
+    expect(last.syms[wasFront]).toBe('BBB')                  // still the row behind, never re-rendered
+    h.rerender(<Widget sym="BBB" />)
+    expect(stats().flips).toBe(2)
+    expect(last.front).toBe(wasFront)
+  })
+
+  it('H1 a hovered row is SOFT: nothing moves in the publishing task; then the third hidden layer takes it, the rows ahead and behind stay', () => {
+    start()
+    settle()
+    expect(held()).toEqual(['AAA@D', 'BBB@W', 'CCC@D'])
+    const before = stats().retargets
+    act(() => { nf.publishHoverNext('BBB', 'EEE') })
+    expect(held()).toEqual(['AAA@D', 'BBB@W', 'CCC@D'])      // not urgent: after the frame, through the lane
+    expect(stats().retargets).toBe(before)
+    flush()
+    expect(held()).toEqual(['AAA@D', 'CCC@D', 'EEE@D'])      // the habitual timeframe gave its layer; ahead and behind kept
+    expect(stats().retargets).toBe(before + 1)
+  })
+
+  it('H2 a hovered row whose bars are not held takes no layer', () => {
+    start()
+    settle()
+    const before = stats().retargets
+    act(() => { nf.publishHoverNext('BBB', 'COLD') })
+    flush(); settle()
+    expect(held()).toEqual(['AAA@D', 'BBB@W', 'CCC@D'])
+    expect(stats().retargets).toBe(before)
+  })
+
+  it('H3 withdrawn: the layer goes back to the habitual timeframe; a click on the named row flips while it is held', () => {
+    const h = start()
+    settle()
+    act(() => { nf.publishHoverNext('BBB', 'EEE') })
+    settle()
+    expect(held()).toEqual(['AAA@D', 'CCC@D', 'EEE@D'])
+    act(() => { nf.publishHoverNext('BBB', null) })
+    settle()
+    expect(held()).toEqual(['AAA@D', 'BBB@W', 'CCC@D'])
+    act(() => { nf.publishHoverNext('BBB', 'EEE') })
+    settle()
+    h.rerender(<Widget sym="EEE" />)
+    expect(stats().why).toEqual({ flip: 1 })
+  })
+
+  it('H4 two hidden layers (three-layer widget): a hovered row takes none', () => {
+    start(3)
+    settle()
+    expect(held()).toEqual(['BBB@W', 'CCC@D'])
+    act(() => { nf.publishHoverNext('BBB', 'EEE') })
+    settle()
+    expect(held()).toEqual(['BBB@W', 'CCC@D'])
   })
 })
 
@@ -264,5 +356,10 @@ describe('doubleBuffer: the layer count and what the hidden layers hold', () => 
     expect(names(2, true)).toEqual(['CCC@D', 'BBB@D+ext'])
     expect(names(1)).toEqual(['CCC@D'])
     expect(names(4)).toEqual(['CCC@D', 'AAA@D', 'BBB@W', 'DDD@D'])
+    // the hovered row: after the rows ahead and behind, in the third layer's place; never with fewer hidden layers
+    const hov = (n) => db.shadowTargetsFor('BBB', 'D', ['W', '60'], n, null, 'EEE').map((t) => `${t.sym}@${t.tf}`)
+    expect(hov(3)).toEqual(['CCC@D', 'AAA@D', 'EEE@D'])
+    expect(hov(2)).toEqual(['CCC@D', 'BBB@W'])
+    expect(db.shadowTargetsFor('BBB', 'D', ['W'], 3, null, 'BBB').map((t) => `${t.sym}@${t.tf}`)).toEqual(['CCC@D', 'AAA@D', 'BBB@W'])   // the front itself: no target
   })
 })
