@@ -61,12 +61,12 @@ const stored = (key) => fake._rows().get(key)
 
 describe('a long D / W / M record is stored chunked', () => {
   it('DC1 a long D series is a manifest plus chunks; adding a day reads no stored row', async () => {
-    const s = days('2015-01-02', 2600)
+    const s = days('2012-01-03', 3400)             // (longer than the intraday tail's cap: a D series has none)
     await IDB.idbPutMonotonic('AAA', 'D', s, { returnRows: false })
     const m = stored('AAA_D')
     expect(m.layout, 'the D record is stored chunked').toBe(2)
     expect(Array.isArray(m.bars)).toBe(false)
-    expect(m.n).toBe(2600)
+    expect(m.n, 'every row is kept').toBe(3400)
     expect(m.chunks.every((c) => c.n <= CHUNK_ROWS)).toBe(true)
     expect(m.chunks.length).toBeGreaterThan(4)
     expect(m.firstT).toBe(s[0].t)
