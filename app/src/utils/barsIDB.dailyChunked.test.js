@@ -322,6 +322,7 @@ describe('the pack delta and a chunked D record', () => {
   it('DC12 a long whole D record a chunk cannot place: a chart delta writes nothing, a full answer replaces it', async () => {
     const s = days('2015-01-02', 900)
     const bad = s.map((b, i) => (i === 450 ? { ...b, t: '2016-02-30' } : b))
+    await IDB.idbGet('OPEN', 'D')                                   // (the store is open before a record is planted)
     fake._rows().set('BAD_D', { key: 'BAD_D', bars: bad, lastT: bad[bad.length - 1].t, savedAt: nowMs, v: IDB._CACHE_LOGIC_VERSION })
     expect((await IDB.idbGet('BAD', 'D')).bars, 'the reader serves it').toEqual(bad)
     const before = JSON.stringify(stored('BAD_D'))

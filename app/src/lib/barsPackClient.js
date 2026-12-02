@@ -268,9 +268,10 @@ export async function _run(cfg) {
   // code from before chunked D records applies a delta that SKIPS them, then stamps `versionKey` for every tab: this
   // tab would read "already current" and those records would miss the day's bar (and age out, never re-stamped). So
   // code that does apply the delta to chunked records keeps a stamp of its own (LAYOUT_STAMP_KEY, per pack), and THAT
-  // is the version this tab is at: behind it, the delta is applied again (it is idempotent: the same merge).
+  // is the version this tab is at when it is the OLDER of the two: behind it, the delta is applied again (it is
+  // idempotent: the same merge). A stamp of ours that is ahead of the shared one vouches for nothing.
   const layoutV = _readLayoutStamps()[cfg.versionKey]
-  if (localV && typeof layoutV === 'string' && layoutV) localV = layoutV
+  if (localV && typeof layoutV === 'string' && layoutV && layoutV < localV) localV = layoutV
 
   // Verify the pre-seed is ACTUALLY in IDB (not merely stamped). Computed once and reused
   // for the delta gate below, since a delta can't reconstruct a missing/evicted universe.

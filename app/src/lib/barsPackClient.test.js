@@ -226,6 +226,7 @@ describe('a delta left halfway resumes where it stopped (2026-11-14)', () => {
     localStorage.setItem(D_CFG.versionKey, '2026-11-13')
     localStorage.removeItem(D_CFG.seedKey)
     localStorage.removeItem(DELTA_PROGRESS_KEY)
+    localStorage.removeItem(LAYOUT_STAMP_KEY)
     idbApplyDelta.mockReset()
     idbImportPack.mockReset()
     applyCalls = []
@@ -350,6 +351,7 @@ describe('an older tab stamped the version after a delta that skipped chunked re
     // today an older tab applied the delta (skipping chunked records) and stamped the shared key
     version = '2026-12-02'
     localStorage.setItem(S_CFG.versionKey, '2026-12-02')
+    globalThis.fetch.mockClear()
     await _run(S_CFG)
     expect(idbImportPack, 'a delta, not a full ingest').not.toHaveBeenCalled()
     expect(idbApplyDelta, 'the delta is applied by this code too').toHaveBeenCalledTimes(1)
@@ -359,6 +361,10 @@ describe('an older tab stamped the version after a delta that skipped chunked re
     idbApplyDelta.mockClear()
     await _run(S_CFG)
     expect(idbApplyDelta).not.toHaveBeenCalled()
+    // a stamp of ours AHEAD of the shared one (the shared one was set back) vouches for nothing: the shared one is used
+    localStorage.setItem(S_CFG.versionKey, '2026-12-01')
+    await _run(S_CFG)
+    expect(idbApplyDelta).toHaveBeenCalledTimes(1)
   })
 
   it('the first run of this code on a browser already current starts its marker there, and applies nothing', async () => {
