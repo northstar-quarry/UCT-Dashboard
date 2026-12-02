@@ -1,0 +1,159 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Lane D1 part 2 (2026-12-01): the cash indexes (INDEX:SPX / NDX / RUT / DJX) and Bitcoin (CRYPTO:BTCUSD) as formula reads, each its chart's own bars through every bars door; an index row placed by its session date and a Bitcoin day on the session after it closes (never the session it closed after); XSP / XND decided (no read, the read to use named); Bitcoin served only while CRYPTO_BARS_ENABLED serves it; the plain words reach each read. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "D1B-1",
+   "mutant": "an index row keeps its UTC-midnight key on a stock chart (every value blank)",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "    return rows.map((b) => (b && typeof b.t === 'number' && Number.isFinite(b.t) ? { ...b, t: _utcIsoDay(b.t) } : b))",
+   "to": "    return rows",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/placeDataReadRows.test.js",
+   "expectRed": "each UTC-midnight row is its session date"
+  },
+  {
+   "id": "D1B-2",
+   "mutant": "the bind does not place a read by its placement",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "    const placed = read && read.placement ? placeDataReadRows(bars, read.placement, ctx, read) : bars",
+   "to": "    const placed = bars",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/placeDataReadRows.test.js",
+   "expectRed": "end to end through the bind"
+  },
+  {
+   "id": "D1B-3",
+   "mutant": "a Bitcoin hole is filled with an older day carried forward",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "      if (j >= 0 && days[j][0] === _utcIsoDay(",
+   "to": "      if (j >= 0 && days[j][0] <= _utcIsoDay(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/placeDataReadRows.test.js",
+   "expectRed": "a hole stays a hole"
+  },
+  {
+   "id": "D1B-4",
+   "mutant": "a Bitcoin day is read on the session of its own date (four hours before it closed)",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "      while (j + 1 < days.length && days[j + 1][0] < d) j++",
+   "to": "      while (j + 1 < days.length && days[j + 1][0] <= d) j++",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/placeDataReadRows.test.js",
+   "expectRed": "never its own date"
+  },
+  {
+   "id": "D1B-5",
+   "mutant": "the pair's own chart is shifted a day too",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "    if (own) return rows",
+   "to": "    if (false) return rows",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/placeDataReadRows.test.js",
+   "expectRed": "on the pair's own chart"
+  },
+  {
+   "id": "D1B-17",
+   "mutant": "a read inside a daily read below a day keeps its own keys (an index never matches the daily bars)",
+   "file": "app/src/components/chart/engine/dailyReadSupply.js",
+   "from": "  const rows = read && read.placement",
+   "to": "  const rows = false && read.placement",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/placeDataReadRows.test.js",
+   "expectRed": "handed on the stock's own daily keys"
+  },
+  {
+   "id": "D1B-6",
+   "mutant": "the cash index and crypto reads leave the generated vocabulary",
+   "file": "api/services/formula_data_reads_uct.py",
+   "from": "    reads.extend(r for r in _cash_index_reads() + _crypto_reads() if r[\"ticker\"] not in have)   # (lane D1)",
+   "to": "    pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_formula_data_reads_uct.py -k committed_file",
+   "expectRed": "committed_file"
+  },
+  {
+   "id": "D1B-7",
+   "mutant": "INDEX:SPX is not the SPX chart's bars",
+   "file": "api/index_bars.py",
+   "from": "                 \"INDEX:SPX\": \"SPX\", ",
+   "to": "                 ",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1_part2.py -k \"charts_own_bars or serves_an_index_read\"",
+   "expectRed": "serves_an_index_read"
+  },
+  {
+   "id": "D1B-8",
+   "mutant": "Bitcoin is served whatever its switch says",
+   "file": "api/services/formula_data_reads_uct.py",
+   "from": "        if crypto_bars.is_pair(t[len(CRYPTO_PREFIX):]) and crypto_bars.mode() == \"off\":",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1_part2.py -k \"switch_is_on or bitcoin_reaches\"",
+   "expectRed": "switch_is_on"
+  },
+  {
+   "id": "D1B-9",
+   "mutant": "CRYPTO:BTCUSD is not the BTCUSD chart's bars in the bars doors",
+   "file": "api/routers/bars.py",
+   "from": "        return _cb.pair_alias(ticker)",
+   "to": "        return ticker",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1_part2.py -k switch_is_on",
+   "expectRed": "switch_is_on"
+  },
+  {
+   "id": "D1B-10",
+   "mutant": "a bare SPX / DJX / DXY is the ambiguous ticker again",
+   "file": "api/services/conversation_preflight.py",
+   "from": "    for read in (SERVED_INDEX_PREFIX + s, CASH_INDEX_PREFIX + s, SERVED_WORD_READS.get(s)):",
+   "to": "    for read in (SERVED_INDEX_PREFIX + s,):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1_part2.py -k xsp_and_xnd",
+   "expectRed": "xsp_and_xnd"
+  },
+  {
+   "id": "D1B-11",
+   "mutant": "'in a rut' names the Russell 2000",
+   "file": "api/services/conversation_preflight.py",
+   "from": "                     *((CASH_INDEX_PREFIX + word, SERVED_WORD_READS.get(word)) if word.isupper() else ())):",
+   "to": "                     *((CASH_INDEX_PREFIX + word.upper(), SERVED_WORD_READS.get(word.upper())))):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1_part2.py -k only_as_written",
+   "expectRed": "only_as_written"
+  },
+  {
+   "id": "D1B-12",
+   "mutant": "XSP / XND are refused with no read to use",
+   "file": "api/services/data_catalogue.py",
+   "from": "                                   if sym in CASH_INDEX_SCALED else \"an index no formula here reads\")}",
+   "to": "                                   if False else \"an index no formula here reads\")}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1_part2.py -k xsp_and_xnd",
+   "expectRed": "xsp_and_xnd"
+  },
+  {
+   "id": "D1B-13",
+   "mutant": "a futures refusal never says Bitcoin's own price is read",
+   "file": "api/services/data_catalogue.py",
+   "from": "    crypto = [t for t, r in vocabulary.items() if r.get(\"family\") == \"crypto\" and unserved_now(t) is None]",
+   "to": "    crypto = []",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1_part2.py -k futures_refusal",
+   "expectRed": "futures_refusal"
+  },
+  {
+   "id": "D1B-14",
+   "mutant": "a crypto read is listed while switched off (the switch is not asked)",
+   "file": "api/services/data_catalogue.py",
+   "from": "if r.get(\"family\") == \"crypto\" and unserved_now(t) is None]",
+   "to": "if r.get(\"family\") == \"crypto\"]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1_part2.py -k futures_refusal",
+   "expectRed": "futures_refusal"
+  },
+  {
+   "id": "D1B-15",
+   "mutant": "a phrase read not served right now is not said by name",
+   "file": "api/services/definition_conversation.py",
+   "from": "            named_not_now.append({\"ticker\": t, \"why\": unserved_now(t) or stale_feed(t)})   # said by name, never built",
+   "to": "            pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1_part2.py -k bitcoin_reaches",
+   "expectRed": "bitcoin_reaches"
+  },
+  {
+   "id": "D1B-16",
+   "mutant": "S&P 500 / SPX words no longer reach INDEX:SPX first",
+   "file": "api/services/definition_conversation.py",
+   "from": "        (r\"\\bs\\s*&\\s*p(?:[\\s-]*500)?\\b|\\bspx\\b|\\bsp[\\s-]?500\\b\", (\"INDEX:SPX\",)),",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1_part2.py -k index_word",
+   "expectRed": "index_word"
+  }
+ ]
+}
