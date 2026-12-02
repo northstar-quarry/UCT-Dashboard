@@ -33,8 +33,8 @@
       "id": "RR-4",
       "mutant": "a hard gate fails soft too",
       "file": "api/services/definition_conversation.py",
-      "from": "            check(current, *args)                  # a hard rule raises here, as on any attempt\n",
-      "to": "            try:\n                check(current, *args)\n            except _Refused:\n                pass\n",
+      "from": "            check(answer, *args)                   # a hard rule raises here, as on any attempt\n",
+      "to": "            try:\n                check(answer, *args)\n            except _Refused:\n                pass\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_CONTROL_a_hard_gate",
       "expectRed": "test_FAIL_SOFT_CONTROL_a_hard_gate"
     },
@@ -418,10 +418,10 @@
     },
     {
       "id": "RR-47",
-      "mutant": "a cut that takes nothing out ships the words it refused (H1)",
+      "mutant": "a round that cut nothing ships the words it refused (H1, round 5)",
       "file": "api/services/definition_conversation.py",
-      "from": "                raise refused                      # (round 4, H1) it would ship the very words it refused: fail closed\n",
-      "to": "                pass\n",
+      "from": "        if not changed:\n            if unsaid:\n                raise unsaid[0]\n            break",
+      "to": "        if not changed:\n            break",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_H1_a_cut_that_takes_nothing",
       "expectRed": "test_H1_a_cut_that_takes_nothing"
     },
@@ -433,6 +433,42 @@
       "to": "                        for before in _walk(args[i]) for now in _walk(args[1 - i])):\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_H1_LOW_a_bar_before",
       "expectRed": "test_H1_LOW_a_bar_before"
+    },
+    {
+      "id": "RR-49",
+      "mutant": "fail closed per refusal: a second refusal of a sentence already cut dead-ends (round 5)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            current, cut = _degrade(current, refused.soft)\n            changed = changed or cut\n",
+      "to": "            current, cut = _degrade(current, refused.soft)\n            if not cut and not isinstance(note, str):\n                raise refused\n            changed = changed or cut\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_R5_two_refusals",
+      "expectRed": "test_R5_two_refusals"
+    },
+    {
+      "id": "RR-50",
+      "mutant": "rounds that run out while a claim stands ship it (round 5)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if unsaid:\n            raise unsaid[0]\n    return _with_soft_notes(current, notes) if degraded else current\n",
+      "to": "        pass\n    return _with_soft_notes(current, notes) if degraded else current\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_R5_rounds_that_run_out",
+      "expectRed": "test_R5_rounds_that_run_out"
+    },
+    {
+      "id": "RR-51",
+      "mutant": "a note-only refusal is held as one with nothing to say (round 5)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        unsaid = [r for r in sink if not isinstance(r.soft.get(\"note\"), str)]\n",
+      "to": "        unsaid = list(sink)\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_FAIL_SOFT_the_standard_stop",
+      "expectRed": "test_FAIL_SOFT_the_standard_stop"
+    },
+    {
+      "id": "RR-52",
+      "mutant": "rounds that run out with only a note standing are refused (round 5)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        unsaid = [r for r in collect(current) if not isinstance(r.soft.get(\"note\"), str)]\n",
+      "to": "        unsaid = collect(current)\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_R5_CONTROL",
+      "expectRed": "test_R5_CONTROL"
     }
   ]
 }
