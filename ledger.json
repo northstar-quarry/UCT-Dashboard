@@ -31300,6 +31300,76 @@
     "DSC",
     "PMTR"
    ]
+  },
+  {
+   "id": "cloud/46916792641-1/ACT-trace-m1-plain",
+   "at": "2026-12-02T15:43:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HALO",
+    "UFPT",
+    "ATR",
+    "JMIA",
+    "RYTM",
+    "BNL",
+    "ALLE",
+    "CFFN",
+    "YOU",
+    "RYAM",
+    "DMLP",
+    "ZIM",
+    "GSBC"
+   ],
+   "reused": [
+    "HALO",
+    "UFPT",
+    "ATR",
+    "JMIA",
+    "RYTM",
+    "BNL",
+    "ALLE",
+    "CFFN",
+    "YOU",
+    "RYAM",
+    "DMLP",
+    "ZIM",
+    "GSBC"
+   ]
+  },
+  {
+   "id": "cloud/46916792641-1/ACT-trace-owner-plain",
+   "at": "2026-12-02T15:43:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NWN",
+    "PBF",
+    "BATRA",
+    "WYNN",
+    "SRPT",
+    "CHEF",
+    "FIS",
+    "NVO",
+    "CBIO",
+    "SBAC",
+    "ADT",
+    "CNH",
+    "A"
+   ],
+   "reused": [
+    "NWN",
+    "PBF",
+    "BATRA",
+    "WYNN",
+    "SRPT",
+    "CHEF",
+    "FIS",
+    "NVO",
+    "CBIO",
+    "SBAC",
+    "ADT",
+    "CNH",
+    "A"
+   ]
   }
  ]
 }
