@@ -1,9 +1,6 @@
-/* The keep-alive's LAYER primitive (boardLayer.js), in two classes.
-   `.boardSlotLayer` is what a hidden layer IS: never painted, never hit. It is the only class a double-buffered chart
-   slot's flip toggles, so it holds the two inherited "not shown" properties and NOTHING ELSE (railed:
-   boardLayer.flipOnly.test.jsx). It used to carry the box and `contain: strict` too, so every arrow press turned both
-   chart layers into (and back out of) a containing block, a stacking context and a paint clip in the frame that showed
-   the press (the 4x-throttled invalidation trace, cloud rig run 46749700741). */
+/* The keep-alive's LAYER primitive (boardLayer.js).
+   A KEPT BOARD's hidden slot is `.boardSlotLayer` + `.boardSlotBox`: never painted, never hit, laid out where the shown
+   one is, contained. */
 .boardSlotLayer {
   visibility: hidden;
   pointer-events: none;
@@ -19,4 +16,19 @@
   padding: inherit;
   box-sizing: border-box;
   contain: strict;
+}
+
+/* A DOUBLE-BUFFERED CHART SLOT's hidden layer (boardLayerProps keepLayout): the one class a flip toggles, on both
+   layers, in the frame that shows every arrow press. NON-INHERITED properties only: a clip restyles the layer element,
+   an inherited property (visibility, pointer-events) restyles its whole subtree, 1,504-2,834 elements a press (cloud
+   rig run 46749700741). Clipped to nothing, the layer paints nothing and is hit by nothing; it keeps its box.
+   ⛔ Never add an inherited property here (railed: boardLayer.flipOnly.test.jsx). */
+.slotLayerHidden {
+  clip-path: inset(50%);
+}
+/* ...and THE REST (boardLayer.js useLayerRest): in idle time, never in a flip, the hidden layer also leaves find-in-page.
+   ⛔ Only ever compounded with the hidden class: a layer shown again must be visible whatever the attribute says. */
+.slotLayerHidden[data-layer-rest] {
+  visibility: hidden;
+  pointer-events: none;
 }
