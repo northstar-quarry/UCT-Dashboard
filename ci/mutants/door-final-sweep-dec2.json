@@ -1,0 +1,132 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The Create Indicator door after the final 2026-12-02 sweep (cf308e63e9): UCT's standard length is never filled into a request with no average of its own nor said as the member's (T047/T224/T013), FRED's VIXCLS is VIX spot and a neighbouring Cboe index is never called VIX (T300), the Pine lane is told no lane reads an unlisted FRED id (T298), quarterly revenue said unserved is corrected (T211), an ES overnight session is a futures contract (T270), a data read inside tf is repaired toward its releases (T221), and a rank over the history there is has a shape (T176). tests/test_door_final_sweep_dec2.py. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "FS1",
+   "mutant": "a kind word with no average named fills UCT's standard length again (T224/T047)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not kinds and bare and _KIND_WORD.search(words):",
+   "to": "    if not kinds and _KIND_WORD.search(words):",
+   "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "no_standard_length"
+  },
+  {
+   "id": "FS2",
+   "mutant": "\"ema clouds\" read as ONE average again (T013)",
+   "file": "api/services/definition_conversation.py",
+   "from": "_SEVERAL_AVERAGES = re.compile(r\"\\b(?:averages|emas|smas|wmas|hmas|mas|ribbon|ribbons|clouds?)\\b\", re.I)",
+   "to": "_SEVERAL_AVERAGES = re.compile(r\"\\b(?:averages|emas|smas|wmas|hmas|mas|ribbon|ribbons)\\b\", re.I)",
+   "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "no_standard_length"
+  },
+  {
+   "id": "FS3",
+   "mutant": "\"the 50 you gave\" of a number the member never wrote is accepted (T047)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if float(n) not in numbers:",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "wrote_a_number"
+  },
+  {
+   "id": "FS4",
+   "mutant": "a question that says the member mentioned a number is accepted (T013)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if envelope.get(\"disposition\") not in (\"change\", \"clarify\"):",
+   "to": "    if envelope.get(\"disposition\") != \"change\":",
+   "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "question_that_says"
+  },
+  {
+   "id": "FS5",
+   "mutant": "an output reading VIX9D labelled VIX is accepted (T300)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if (read in mine and",
+   "to": "            if (False and read in mine and",
+   "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "never_called_vix"
+  },
+  {
+   "id": "FS6",
+   "mutant": "a reply calling VIX9D 'VIX' is accepted (T300)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if re.search(r\"\\bvix\\b\", bare, re.I):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "never_called_vix"
+  },
+  {
+   "id": "FS7",
+   "mutant": "FRED's VIXCLS no longer names VIX spot (T300)",
+   "file": "api/services/conversation_preflight.py",
+   "from": "INDEX_WORDS = {\"VIXCLS\": \"VIX\"}",
+   "to": "INDEX_WORDS = {}",
+   "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "vixcls"
+  },
+  {
+   "id": "FS8",
+   "mutant": "the Pine lane is not told that no lane reads an unlisted FRED id (T298)",
+   "file": "api/services/script_conversation.py",
+   "from": "\"day ALFRED shows it published; ⛔ ONLY these FRED ids: any other FRED id, CPIAUCSL or VIXCLS among them, is \"",
+   "to": "\"day ALFRED shows it published; any other FRED id, CPIAUCSL or VIXCLS among them, is \"",
+   "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T298"
+  },
+  {
+   "id": "FS9",
+   "mutant": "quarterly revenue said unserved is no false claim (T211)",
+   "file": "api/services/data_catalogue.py",
+   "from": "     \"EV-FRV-Q0\"),",
+   "to": "     \"EV-NOT-SERVED\"),",
+   "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T211"
+  },
+  {
+   "id": "FS10",
+   "mutant": "\"does not serve\" is not read as an absence (T211)",
+   "file": "api/services/data_catalogue.py",
+   "from": "                           r\"(?:does|do)\\s+not\\s+serve|(?:doesn|don)['’]t\\s+serve)\\b\", re.I)",
+   "to": "                           r\"(?!x)x)\\b\", re.I)",
+   "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T211"
+  },
+  {
+   "id": "FS11",
+   "mutant": "an ES overnight session is not a futures contract (T270)",
+   "file": "api/services/data_catalogue.py",
+   "from": "    r\"|\\b\" + _FUTURES_ROOTS + r\"\\s+(?:overnight|globex|night|electronic|eth)(?:\\s+session)?\\b\", re.I)",
+   "to": "    r\"\", re.I)",
+   "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T270"
+  },
+  {
+   "id": "FS12",
+   "mutant": "a data read inside tf gets the engine's dead-end hint only (T221)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            detail += \" \" + DATA_READ_RELEASES_REPAIR.format(read=reads_in_tf[0])",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T221"
+  },
+  {
+   "id": "FS13",
+   "mutant": "sym(<read>, tf(...)) is refused with no way forward (T221)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                               + DATA_READ_RELEASES_REPAIR.format(read=value),",
+   "to": "                               + \"\",",
+   "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T221"
+  },
+  {
+   "id": "FS14",
+   "mutant": "the over-the-history-there-is rule leaves the instructions (T176)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    + RELEASE_AVERAGE_RULE + AVAILABLE_HISTORY_RULE +",
+   "to": "    + RELEASE_AVERAGE_RULE +",
+   "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
+   "expectRed": "T176"
+  }
+ ]
+}
