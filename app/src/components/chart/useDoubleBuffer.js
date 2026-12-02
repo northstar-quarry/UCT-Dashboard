@@ -39,7 +39,7 @@ import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
 import { subscribeScanNeighbors, typedNextFor, hoverNextFor, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
 import { setFlipProbe, setFlipFreshener } from './flipReady'
-import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete } from '../../data/barStore/prefetch'
+import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, deviceHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
   noteFreshen, doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
@@ -429,6 +429,20 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // dailyHoldNeeded): a young listing's whole history is shorter than any view, and refusing it sent every press to
       // the normal switch for no gain
       if (rows && rows < need && !shadowWhole(report)) d = { flip: false, why: 'shadow-short' }
+    }
+    // ⛔⛔ (2026-12-02) THE DEVICE RULE THE SWITCH ASKS RIGHT BEFORE IT SHOWS A CHART (hooks/useSymbolHandoff `refusedNow`,
+    // prefetch.deviceHold). The bars proof above says the hidden chart drew the store's bars of NOW; it does not say
+    // those bars may still be shown. A hidden intraday chart that painted this browser's DEVICE copy, and whose own
+    // request has not answered, keeps that copy; once the copy is behind (2 minutes in the session, or its bucket
+    // rolled) the chart's own rule exempts it (it has shown the key: useBarSnapshotBars `_devicePaintedRef`), the
+    // store's bars have not moved, and a press would flip to a copy the switch holds back. So the flip asks the same
+    // rule, on the key the hidden chart read, and a held copy is the normal switch (which holds A, asks, and waits).
+    // null for a key with no device rows, a server answer, a window key (a date, a replay) and D/W/M.
+    // `peekOnly`: a read of the entry as it stands (this runs while rendering the press): no re-read, no dispatch.
+    if (d.flip && BARSTORE && report) {
+      let hold = null
+      try { hold = deviceHold(report.sym, report.tf, { showExtended: !!report.ext, viewWindow: reportWindow(report), peekOnly: true }) } catch { hold = null }
+      if (hold) d = { flip: false, why: 'device-hold' }
     }
     // (2026-11-27, the live dry run) WHICH 'no-shadow': no budget, no hidden pane, the hidden pane on ANOTHER row (the
     // list's next row moved, the member reversed), or on this row with no committed pass yet (its chart still loading)
