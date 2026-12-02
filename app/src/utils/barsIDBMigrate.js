@@ -3,8 +3,8 @@
  * barsIDB.js's own (`_migrateInternals`); this module only decides what one migration step is. ⛔ It is loaded lazily
  * (lib/barsLayoutMigrate.js and its worker): nothing on the page's first load imports it.
  */
-import { CHUNK_ROWS, chunkable, rowsChunkable, chunkMeta, groupByChunk, RECORD_LAYOUT_CHUNKED } from './barsIDBChunks'
-import { _migrateInternals as I, _entryReadable, _CACHE_LOGIC_VERSION as CACHE_LOGIC_VERSION } from './barsIDB'
+import { CHUNK_ROWS, chunkable, rowsChunkable, hashRows } from './barsIDBChunks'
+import { _migrateInternals as I, _entryReadable } from './barsIDB'
 
 // ── LAYOUT 1 -> LAYOUT 2, ONE KEY AT A TIME (2026-12-02, no record read whole) ──────────────────────
 // A record written before its layout was chunked (an intraday tail or `@hist` segment from before 2026-11-30, a D / W / M
@@ -16,10 +16,20 @@ import { _migrateInternals as I, _entryReadable, _CACHE_LOGIC_VERSION as CACHE_L
 //   - change a row: the chunks hold the record's own rows, capped exactly as its writer caps them;
 //   - renew the record: `savedAt` (the D / W / M age bound), `createdAt` (the `@hist` age bound), `meta`, `sha` and every
 //     other field are carried as they are, so nothing that was about to expire is kept alive;
-//   - be seen half done: the chunks are staged under keys nothing lists, and ONE transaction then checks the record is
-//     still the one read (`savedAt`) and puts the manifest. Until it commits every reader reads the old record; a page
-//     closed, a quota error or another writer in between leaves the old record as it was (the staged chunks are dropped,
-//     and the next commit of the key sweeps any that were not);
+//   - be seen half done: the chunks are staged under keys nothing lists, and ONE readwrite transaction then commits
+//     the key. Until it commits every reader reads the old record; a page closed, a quota error or another writer in
+//     between leaves the old record as it was (the staged chunks are dropped, and the next commit of the key sweeps
+//     any that were not);
+//   - ⛔ RACE THE MAIN WRITER (the lead's condition for this second importer of the store, 2026-12-02): the commit's
+//     transaction READS THE RECORD AGAIN and puts a manifest only if that record's rows are, row for row and value for
+//     value (count and content hash), the rows the staged chunks were cut from; every other field of the manifest
+//     (`savedAt`, `createdAt`, `meta`, `sha`, ...) is taken from the record that transaction read, never from the
+//     earlier read. So a save or a delta that lands in between is never reverted and never lost: if it changed a row
+//     the migration writes nothing ('conflict'), and if it changed only a stamp the stamp it wrote is the one kept;
+//   - touch the store itself or write a record shape of its own: every read, list, stage and commit is barsIDB's own
+//     helper (`_migrateInternals`), and the manifest is built there;
+//   - hold the store against the page: `shouldStop` is asked before every staged chunk and before the commit (a press
+//     on the page, a schema upgrade elsewhere); a stop drops what was staged and changes nothing ('yield');
 //   - strand an older tab: layout 2 is what every tab since 2026-11-30 reads; a whole-record write by any tab over the
 //     manifest removes its chunks (`_putWhole`, `idbPut`, `_importBatch`), and this walk meets the key again.
 
@@ -40,7 +50,8 @@ export function _parseRecordKey(key) {
  * refuses: its next write replaces it), 'conflict' (another writer changed the record meanwhile: nothing written) or
  * 'error' (the store refused: nothing changed).
  */
-export async function idbMigrateKey(key) {
+export async function idbMigrateKey(key, { shouldStop = null } = {}) {
+  const stop = () => { try { return !!(shouldStop && shouldStop()) } catch { return true } }
   const p = _parseRecordKey(key)
   if (!p) return 'skip'
   const { tf, history } = p
@@ -52,19 +63,22 @@ export async function idbMigrateKey(key) {
   if (!_entryReadable(e, tf, Date.now(), { history })) return 'skip'
   const rows = history ? I.capHistoryForWrite(e.bars) : I.capForWrite(tf, e.bars)
   if (!rowsChunkable(rows, tf)) return 'skip'
-  const gen = I.nextGen()
-  const groups = groupByChunk(rows, tf)
-  const chunks = groups.map(([id, r]) => ({ ...chunkMeta(id, r, tf), g: gen }))
-  const puts = groups.map(([id, r]) => ({ id, g: gen, rows: r }))
-  const { key: _k, bars: _b, ...carry } = e
-  const manifest = {
-    ...carry, layout: RECORD_LAYOUT_CHUNKED, v: CACHE_LOGIC_VERSION, chunks, n: rows.length,
-    firstT: rows[0].t, lastT: rows[rows.length - 1].t,
+  const { puts, shape } = I.wholeAsChunks(rows, tf, I.nextGen())
+  const readN = e.bars.length
+  const readHash = hashRows(e.bars)
+  // the manifest, from the record the COMMIT's transaction reads: its rows must be the rows read here (the staged chunks
+  // are theirs), and every other field is that record's own
+  const recheck = (cur) => {
+    if (!cur || I.isManifest(cur) || !Array.isArray(cur.bars) || cur.bars.length !== readN || hashRows(cur.bars) !== readHash) return null
+    const { key: _k, bars: _b, ...carry } = cur
+    return { ...carry, ...shape }
   }
-  const step = { manifest, puts, dels: [], staged: false, keepSavedAt: true }
+  const step = { manifest: shape, recheck, puts, dels: [], staged: false, keepSavedAt: true }
   for (const put of puts) {
+    if (stop()) { await I.dropStaged(db, key, puts); return 'yield' }
     if (!(await I.stageChunk(db, key, put))) { await I.dropStaged(db, key, puts); return 'error' }
   }
+  if (stop()) { await I.dropStaged(db, key, puts); return 'yield' }
   step.staged = true
   const res = await I.commitChunked(db, key, e, step)
   if (res === true) return 'migrated'
@@ -78,29 +92,37 @@ export const MIGRATE_KEY_PIECE = 200
  * One slice of the walk over the store's keys, from the key after `after`: looks at up to `maxKeys` records and stops
  * after the first one it migrates. Returns { after, examined, migrated, done } (`after`: where the next slice goes on;
  * `done`: the walk reached the end of the store) or { error: true } when the store could not be read.
+ * `shouldStop()` (the page pressed): the slice ends where it is, `yielded: true`, and a migration under way writes
+ * nothing. `stop: true`: the walk must END for this page (another connection is upgrading the store, or the open was
+ * blocked): this connection has been closed, and nothing was written after that was seen.
  */
-export async function idbMigrateStep({ after = '', maxKeys = 8 } = {}) {
+export async function idbMigrateStep({ after = '', maxKeys = 8, shouldStop = null } = {}) {
+  const fail = (extra) => ({ after, examined: 0, migrated: 0, done: false, error: true, ...extra })
+  const v0 = I.versionChanges()
+  const upgraded = () => I.versionChanges() !== v0
+  const stop = () => upgraded() || !!(shouldStop && shouldStop())
   let db
-  try { db = await I.open() } catch { return { after, examined: 0, migrated: 0, done: false, error: true } }
+  try { db = await I.open() } catch (err) { return fail(/blocked/i.test(String(err?.message)) ? { stop: true } : {}) }
   let piece
-  try {
-    piece = await new Promise((resolve, reject) => {
-      const req = db.transaction(I.STORE, 'readonly').objectStore(I.STORE).getAllKeys(IDBKeyRange.lowerBound(after, true), MIGRATE_KEY_PIECE)
-      req.onsuccess = () => resolve(req.result || [])
-      req.onerror = () => reject(req.error)
-    })
-  } catch { return { after, examined: 0, migrated: 0, done: false, error: true } }
-  let examined = 0, migrated = 0, cursor = after, walked = 0
+  try { piece = await I.keysAfter(db, after, MIGRATE_KEY_PIECE) } catch { return fail(upgraded() ? { stop: true } : {}) }
+  let examined = 0, migrated = 0, cursor = after, walked = 0, yielded = false
   for (const k of piece) {
     const key = String(k)
+    if (stop()) { yielded = true; break }
     if (_parseRecordKey(key)) {
       if (examined >= maxKeys) break
       examined++
-      if ((await idbMigrateKey(key)) === 'migrated') migrated++
+      const res = await idbMigrateKey(key, { shouldStop: stop })
+      if (res === 'yield') { yielded = true; break }          // (the next slice meets this key again)
+      if (res === 'migrated') migrated++
     }
     cursor = key
     walked++
     if (migrated) break
   }
-  return { after: cursor, examined, migrated, done: walked === piece.length && piece.length < MIGRATE_KEY_PIECE }
+  return {
+    after: cursor, examined, migrated,
+    done: !yielded && walked === piece.length && piece.length < MIGRATE_KEY_PIECE,
+    ...(yielded ? { yielded: true } : {}), ...(upgraded() ? { stop: true } : {}),
+  }
 }

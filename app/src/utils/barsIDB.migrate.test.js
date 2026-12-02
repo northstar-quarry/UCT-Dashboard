@@ -20,7 +20,20 @@
 //   MG11 the walk: one migration per slice, chunk keys skipped, `after` resumes it, `done` at the end, and a second walk
 //        migrates nothing
 //   MG12 an older tab's whole write after the migration: the walk meets the key again and migrates it again
+// ⛔ THE MIGRATION NEVER RACES THE MAIN WRITER (the lead's conditions for a second importer of the store, 2026-12-02):
+//   MG13 the commit's transaction reads the record again: a write that landed in between IN THE SAME MILLISECOND (the
+//        same `savedAt`) with other rows is not reverted ('conflict'); one that changed only a stamp (`meta`) keeps the
+//        stamp IT wrote; a pack delta in between is not reverted
+//   MG14 `shouldStop` (the page was pressed): asked before every staged chunk and before the commit; the migration
+//        drops what it staged and changes nothing ('yield'), and the slice does not move past the key
+//   MG15 a schema upgrade elsewhere (versionchange) during a slice: `stop: true`, nothing written afterwards; a blocked
+//        open: `stop: true`
+//   MG16 barsIDBMigrate.js touches the store only through barsIDB's own helpers and writes no record shape of its own
+//        (comments stripped; CONTROL: the same search finds them in barsIDB.js)
 // All prices are synthetic.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from '../data/barStore/testing/fakeIndexedDB'
 import { CHUNK_ROWS } from './barsIDBChunks'
@@ -301,5 +314,145 @@ describe('the walk over the store', () => {
     expect((await MIG.idbMigrateStep({ after: '' })).migrated).toBe(1)
     expect(rows().get('AAA_D').layout).toBe(2)
     expect((await IDB.idbGet('AAA', 'D')).bars).toEqual(theirs)
+  })
+})
+
+describe('the migration never races the main writer', () => {
+  it('MG13 the commit reads the record again: a write in between is never reverted, even in the same millisecond', async () => {
+    const s = days('2015-01-02', 2600)
+    // (a) other rows, the SAME savedAt (two writes in one millisecond): a stamp comparison alone would pass
+    seed('AAA_D', s)
+    const theirs = s.map((b, i) => (i === 2599 ? { ...b, c: b.c + 3, h: b.h + 3 } : b))
+    let did = false
+    fake._onPut((key) => {
+      if (!did && String(key).includes('#')) { did = true; rows().set('AAA_D', { ...rows().get('AAA_D'), bars: theirs }) }
+    })
+    expect(await MIG.idbMigrateKey('AAA_D')).toBe('conflict')
+    fake._onPut(null)
+    expect(rows().get('AAA_D').savedAt, 'the same stamp as the record read').toBe(nowMs)
+    expect(rows().get('AAA_D').bars, 'their rows stand').toEqual(theirs)
+    expect(chunkKeysOf('AAA_D')).toEqual([])
+    expect((await IDB.idbGet('AAA', 'D')).bars[2599].c).toBe(theirs[2599].c)
+    // one row fewer, the same stamp
+    seed('BBB_D', s)
+    did = false
+    fake._onPut((key) => {
+      if (!did && String(key).includes('#')) { did = true; rows().set('BBB_D', { ...rows().get('BBB_D'), bars: s.slice(1) }) }
+    })
+    expect(await MIG.idbMigrateKey('BBB_D')).toBe('conflict')
+    fake._onPut(null)
+    expect(rows().get('BBB_D').bars.length).toBe(2599)
+    // (b) the same rows, a newer stamp written in between (barsIDB's "same rows, newer provenance" put keeps savedAt):
+    // the manifest carries the stamp THAT write left, not the one read before it
+    seed('CCC_D', s, { meta: { cacheKey: 'old', historyRev: 1 }, sha: 'old' })
+    did = false
+    fake._onPut((key) => {
+      if (!did && String(key).includes('#')) { did = true; rows().set('CCC_D', { ...rows().get('CCC_D'), meta: { cacheKey: 'new', historyRev: 2 }, sha: 'new' }) }
+    })
+    expect(await MIG.idbMigrateKey('CCC_D')).toBe('migrated')
+    fake._onPut(null)
+    expect(rows().get('CCC_D').meta, 'the stamp written in between is the one kept').toEqual({ cacheKey: 'new', historyRev: 2 })
+    expect(rows().get('CCC_D').sha).toBe('new')
+    expect((await IDB.idbGet('CCC', 'D')).bars).toEqual(s)
+    // (c) the pack's daily delta lands in between (a real writer, its own transaction): not reverted
+    seed('DDD_D', s)
+    const d = { t: '2030-01-02', o: 1, h: 2, l: 0.5, c: 1.5, v: 9 }
+    did = false
+    let delta = null
+    fake._onPut((key) => {
+      if (!did && String(key).includes('#')) { did = true; delta = IDB.idbApplyDelta([{ sym: 'DDD', tf: 'D', bars: [d] }]) }
+    })
+    const res = await MIG.idbMigrateKey('DDD_D')
+    fake._onPut(null)
+    expect((await delta).updated).toBe(1)
+    expect(res, 'the delta changed the record: the migration wrote nothing').toBe('conflict')
+    const got = await IDB.idbGet('DDD', 'D')
+    expect(got.bars.length).toBe(2601)
+    expect(got.bars[2600]).toEqual(d)
+  })
+
+  it('MG14 shouldStop: the migration drops what it staged and changes nothing; the slice stays on the key', async () => {
+    const s = days('2015-01-02', 2600)
+    seed('AAA_D', s)
+    const old = snapshot('AAA_D')
+    // asked before every staged chunk and before the commit: stop after N asks, for every N up to the commit
+    let total = 0
+    expect(await MIG.idbMigrateKey('AAA_D', { shouldStop: () => { total++; return false } })).toBe('migrated')
+    expect(total, 'asked before each chunk and before the commit').toBe(rows().get('AAA_D').chunks.length + 1)
+    for (let stopAt = 1; stopAt <= total; stopAt++) {
+      for (const k of chunkKeysOf('AAA_D')) rows().delete(k)
+      seed('AAA_D', s)
+      let asks = 0
+      const putsBefore = fake._puts()
+      expect(await MIG.idbMigrateKey('AAA_D', { shouldStop: () => ++asks >= stopAt }), `stop at ask ${stopAt}`).toBe('yield')
+      expect(fake._puts() - putsBefore, `stop at ask ${stopAt}: the chunks staged before it`).toBe(stopAt - 1)
+      expect(snapshot('AAA_D'), `stop at ask ${stopAt}: the record is untouched`).toBe(old)
+      expect(chunkKeysOf('AAA_D'), `stop at ask ${stopAt}: nothing staged is left`).toEqual([])
+    }
+    // the slice: yielded, not done, and it has not moved past the key
+    let asks = 0
+    const r = await MIG.idbMigrateStep({ after: '', maxKeys: 8, shouldStop: () => ++asks >= 3 })
+    expect(r).toMatchObject({ yielded: true, migrated: 0, done: false, after: '' })
+    expect(r.stop).toBeUndefined()
+    // a slice asked to stop before it looks at anything reads no record
+    const getsBefore = fake._gets()
+    expect(await MIG.idbMigrateStep({ after: '', shouldStop: () => true })).toMatchObject({ yielded: true, examined: 0, after: '' })
+    expect(fake._gets() - getsBefore).toBe(0)
+    // CONTROL: not stopped, the same slice migrates it
+    expect((await MIG.idbMigrateStep({ after: '', maxKeys: 8 })).migrated).toBe(1)
+  })
+
+  it('MG15 a schema upgrade elsewhere ends the walk: stop, and nothing written after it', async () => {
+    const s = days('2015-01-02', 2600)
+    seed('AAA_D', s)
+    const old = snapshot('AAA_D')
+    let did = false
+    fake._onPut((key) => {
+      // while the first chunk is staged another connection asks for an upgrade
+      if (!did && String(key).includes('#')) { did = true; fake._fireVersionChange() }
+    })
+    const r = await MIG.idbMigrateStep({ after: '', maxKeys: 8 })
+    fake._onPut(null)
+    expect(did).toBe(true)
+    expect(r.stop, 'the walk must end').toBe(true)
+    expect(r.migrated).toBe(0)
+    expect(r.after, 'it did not move past the key').toBe('')
+    expect(fake._connections().every((c) => c._closed), 'this connection was closed for the upgrade').toBe(true)
+    expect(snapshot('AAA_D'), 'the record is untouched').toBe(old)
+    expect(chunkKeysOf('AAA_D').length, 'at most the one chunk whose put was already under way').toBeLessThanOrEqual(1)
+    expect((await IDB.idbGet('AAA', 'D')).bars, 'and it is still served, whole').toEqual(s)
+    // a blocked open: stop
+    vi.resetModules()
+    globalThis.indexedDB = { open: () => { const req = {}; Promise.resolve().then(() => req.onblocked?.()); return req } }
+    const M2 = await import('./barsIDBMigrate')
+    expect(await M2.idbMigrateStep({ after: '' })).toMatchObject({ error: true, stop: true })
+    // CONTROL: an open that merely fails is an error the walk may retry, not a stop
+    vi.resetModules()
+    globalThis.indexedDB = { open: () => { const req = {}; Promise.resolve().then(() => req.onerror?.({ target: { error: new Error('nope') } })); return req } }
+    const M3 = await import('./barsIDBMigrate')
+    const r3 = await M3.idbMigrateStep({ after: '' })
+    expect(r3.error).toBe(true)
+    expect(r3.stop).toBeUndefined()
+  })
+
+  it('MG16 the migration touches the store only through barsIDB, and writes no record shape of its own', () => {
+    const here = path.dirname(fileURLToPath(import.meta.url))
+    const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
+    const read = (f) => strip(fs.readFileSync(path.resolve(here, f), 'utf8'))
+    const RAW = [/\.transaction\s*\(/, /\.objectStore\s*\(/, /\bindexedDB\b/, /\bIDBKeyRange\b/, /\.put\s*\(/, /\.delete\s*\(/, /\.getAllKeys\s*\(/]
+    const SHAPE = [/\blayout\s*:/, /\bwseq\b/, /\bchunks\s*:/, /\bsavedAt\s*:/]
+    const mig = read('barsIDBMigrate.js')
+    expect(mig.length).toBeGreaterThan(1500)
+    for (const re of [...RAW, ...SHAPE]) expect(re.test(mig), `barsIDBMigrate.js: ${re}`).toBe(false)
+    // its only way to the store: the internals barsIDB hands it
+    const imports = [...mig.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((m) => m[1]).sort()
+    expect(imports).toEqual(['./barsIDB', './barsIDBChunks'])
+    expect(/_migrateInternals as I\b/.test(mig)).toBe(true)
+    // CONTROL: the same search finds every one of them in the store's own module
+    const idb = read('barsIDB.js')
+    for (const re of [...RAW, ...SHAPE]) expect(re.test(idb), `control, barsIDB.js: ${re}`).toBe(true)
+    // and the stripper leaves code alone: a comment-only mention is not found, a real one is
+    expect(strip('// x.transaction(\nconst a = 1 /* .put( */\n')).not.toMatch(/transaction|put/)
+    expect(strip("const u = 'http://x'; db.transaction(S)\n")).toMatch(/\.transaction\(/)
   })
 })

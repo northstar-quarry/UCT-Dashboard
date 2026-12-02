@@ -14,10 +14,18 @@
 //   - resumable and bounded: where the walk got to is kept in localStorage (MIGRATE_STORE_KEY), a walk that reached the
 //     end is not started again for MIGRATE_REWALK_MS (a pack import or an older tab can write layout 1 again), and
 //     MIGRATE_MAX_ERRORS failed slices end it for the page.
+//   - it YIELDS: a press while a slice is under way tells the worker to stop (`{ stop: true }`; on the page, the slice
+//     asks `shouldStop`), and the migration under way drops what it staged and writes nothing: the store is never held
+//     against the page's own read for longer than one of the migration's small transactions;
+//   - ONE WALKER ACROSS WINDOWS: `startBarsLayoutMigration` walks only while it holds the Web Lock
+//     MIGRATE_LOCK_NAME, asked for with `ifAvailable` (a second window does not walk; a browser with no Web Locks does
+//     not walk at all: the records stay as they are, read whole, until a write of the key chunks them);
+//   - it ENDS on a schema upgrade or a blocked open (`stop: true` from the slice): the store's connection is closed
+//     for the upgrade and this page asks for nothing more.
 // Nothing here can lose a row: every safety rule is `idbMigrateKey`'s (one transaction commits a key, the old record
 // stays until it does). This module only decides when to ask.
 import { idbMigrateStep } from '../utils/barsIDBMigrate'
-import { lastPress, ensurePressClock, PRESS, PRESS_OR_TYPE } from './pressClock'
+import { lastPress, ensurePressClock, onPress, PRESS, PRESS_OR_TYPE } from './pressClock'
 
 /** No press, wheel or typed character for this long before a slice is asked for. */
 export const MIGRATE_QUIET_MS = 1000
@@ -33,6 +41,8 @@ export const MIGRATE_KEYS_PER_STEP = 8
 export const MIGRATE_STORE_KEY = 'uct.barsLayoutMigrate'
 /** `localStorage[MIGRATE_OFF_KEY] = '1'` turns the walk off for a browser (support). */
 export const MIGRATE_OFF_KEY = 'uct.barsLayoutMigrate.off'
+/** The Web Lock one walking window holds. */
+export const MIGRATE_LOCK_NAME = 'uct-bars-layout-migrate'
 
 const _lastInput = () => Math.max(lastPress(PRESS), lastPress(PRESS_OR_TYPE))
 const _idle = (fn) => {
@@ -49,6 +59,7 @@ const _storage = () => { try { return globalThis.localStorage || null } catch { 
 export function createLayoutMigration({
   makeWorker = typeof Worker === 'function' ? () => new Worker(new URL('./barsLayoutMigrate.worker.js', import.meta.url), { type: 'module' }) : null,
   runOnPage = (job) => idbMigrateStep(job),
+  onInput = (cb) => onPress(cb, [...new Set([...PRESS, ...PRESS_OR_TYPE])]),
   now = () => Date.now(), setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),
   idle = _idle, lastInput = _lastInput, storage = _storage(),
   quietMs = MIGRATE_QUIET_MS, stepGapMs = MIGRATE_STEP_GAP_MS, retryMs = MIGRATE_RETRY_MS, rewalkMs = MIGRATE_REWALK_MS,
@@ -63,7 +74,8 @@ export function createLayoutMigration({
   let inFlight = false
   let errors = 0
   let finish = null
-  const stats = { steps: 0, examined: 0, migrated: 0, onPage: 0 }
+  let offInput = null
+  const stats = { steps: 0, examined: 0, migrated: 0, onPage: 0, yielded: 0 }
 
   const _load = () => {
     try { const v = JSON.parse(storage?.getItem(MIGRATE_STORE_KEY) || 'null'); return v && typeof v === 'object' ? v : {} } catch { return {} }
@@ -104,7 +116,7 @@ export function createLayoutMigration({
       })
     }
     stats.onPage++
-    return Promise.resolve().then(() => runOnPage({ after, maxKeys: 1 })).catch(() => ({ error: true }))
+    return Promise.resolve().then(() => runOnPage({ after, maxKeys: 1, shouldStop: () => !running || !_quiet() })).catch(() => ({ error: true }))
   }
 
   const _quiet = () => { let t; try { t = lastInput() } catch { t = -Infinity } return !(now() - t < quietMs) }
@@ -113,8 +125,14 @@ export function createLayoutMigration({
     if (timer != null) clearTimer(timer)
     timer = setTimer(() => { timer = null; _tick() }, ms)
   }
+  // a press while a slice is under way: the worker is told to stop it (the page's own slice asks `shouldStop`)
+  function _onInput() {
+    if (!running || !worker || !pending.size) return      // (no slice asked of the worker and not yet answered)
+    try { worker.postMessage({ stop: true }) } catch { /* the slice ends by itself */ }
+  }
   function _end(done) {
     running = false
+    if (offInput) { try { offInput() } catch { /* gone */ } offInput = null }
     if (timer != null) { clearTimer(timer); timer = null }
     _killWorker()
     const f = finish; finish = null
@@ -138,6 +156,7 @@ export function createLayoutMigration({
     inFlight = false
     if (!running) return
     stats.steps++
+    if (res && res.error && res.stop) { _end(false); return }
     if (!res || res.error) {
       // a worker that died: the same slice again, on the page (not counted against the walk)
       if (!res?.workerFailed) errors++
@@ -147,9 +166,12 @@ export function createLayoutMigration({
     }
     stats.examined += res.examined || 0
     stats.migrated += res.migrated || 0
+    if (res.yielded) stats.yielded++
+    // another connection is upgrading the store (or the open was blocked): this page asks for nothing more
+    if (res.stop) { if (typeof res.after === 'string') _save({ after: res.after }); _end(false); return }
     if (res.done) { _save({ after: '', doneAt: now() }); _end(true); return }
     _save({ after: typeof res.after === 'string' ? res.after : after })
-    _schedule(stepGapMs)
+    _schedule(res.yielded ? retryMs : stepGapMs)
   }
 
   return {
@@ -161,6 +183,7 @@ export function createLayoutMigration({
       const st = _load()
       if (Number.isFinite(st.doneAt) && now() - st.doneAt < rewalkMs && now() >= st.doneAt) return Promise.resolve(false)
       try { ensurePressClock() } catch { /* no window */ }
+      try { offInput = onInput(_onInput) } catch { offInput = null }
       running = true
       errors = 0
       return new Promise((resolve) => { finish = resolve; _schedule(0) })
@@ -172,19 +195,27 @@ export function createLayoutMigration({
 }
 
 let _page = null
-/** The page's one walk, started once (barsPackClient, after the first chart has drawn). One window at a time (a Web
- *  Lock, not waited for: a second window simply does not walk). */
-export function startBarsLayoutMigration() {
-  if (_page) return
-  // no test pays for the walk by accident (a page test that boots the packs); the walk's own tests build it directly
-  try { if (import.meta.env?.MODE === 'test') return } catch { /* no env */ }
-  _page = createLayoutMigration()
-  const run = () => _page.start()
+const _pageLocks = () => { try { return (typeof navigator !== 'undefined' && navigator.locks) || null } catch { return null } }
+/**
+ * The page's one walk, started once (barsPackClient, after the first chart has drawn). ⛔ ONE WALKER ACROSS WINDOWS:
+ * the walk runs only inside the Web Lock MIGRATE_LOCK_NAME, asked for with `ifAvailable` and held until the walk ends
+ * (a second window is not given it and does not walk). No Web Locks: no walk. Resolves true when a walk reached the
+ * end of the store. (`make`, `locks`: the tests' own.)
+ */
+export function startBarsLayoutMigration({ make = null, locks = _pageLocks() } = {}) {
+  if (_page) return Promise.resolve(false)
+  // no test pays for the walk by accident (a page test that boots the packs); the walk's own tests pass `make`
+  if (!make) { try { if (import.meta.env?.MODE === 'test') return Promise.resolve(false) } catch { /* no env */ } }
+  if (!locks || typeof locks.request !== 'function') return Promise.resolve(false)
+  let asked
   try {
-    if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
-      Promise.resolve(navigator.locks.request('uct-bars-layout-migrate', { ifAvailable: true }, (lock) => (lock ? run() : false))).catch(() => {})
-      return
-    }
-  } catch { /* run unlocked */ }
-  Promise.resolve(run()).catch(() => {})
+    asked = locks.request(MIGRATE_LOCK_NAME, { ifAvailable: true }, (lock) => {
+      if (!lock) return false
+      _page = (make || createLayoutMigration)()
+      return _page.start()                          // the lock is held until the walk ends
+    })
+  } catch { return Promise.resolve(false) }
+  return Promise.resolve(asked).then((d) => d === true, () => false)
 }
+/** Tests: forget the page's walk. */
+export function __resetLayoutMigrationForTests() { try { _page?.stop() } catch { /* not running */ } _page = null }

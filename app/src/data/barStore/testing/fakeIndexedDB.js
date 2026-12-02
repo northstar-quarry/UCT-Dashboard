@@ -16,6 +16,7 @@ const clone = (v) => (typeof structuredClone === 'function' ? structuredClone(v)
 const later = (fn) => Promise.resolve().then(fn)
 
 export function createFakeIndexedDB() {
+  const conns = []        // every connection opened
   const dbs = new Map()   // name → { version, stores: Map<name, {keyPath, rows: Map}> }
   let puts = 0
   let gets = 0
@@ -29,12 +30,14 @@ export function createFakeIndexedDB() {
 
   function makeDb(rec) {
     const db = {
+      _closed: false,
       objectStoreNames: { contains: (n) => rec.stores.has(n) },
       createObjectStore(n, { keyPath }) { rec.stores.set(n, { keyPath, rows: new Map() }) },
       deleteObjectStore(n) { rec.stores.delete(n) },
-      close() {},
+      close() { db._closed = true },
       onversionchange: null,
       transaction(name, mode = 'readonly') {
+        if (db._closed) throw new Error('InvalidStateError: the connection is closed')
         const st = rec.stores.get(name)
         if (!st) throw new Error(`no store ${name}`)
         let pending = 0
@@ -112,6 +115,7 @@ export function createFakeIndexedDB() {
         const upgrade = !rec || rec.version < version
         if (!rec) { rec = { version, stores: new Map() }; dbs.set(name, rec) }
         const db = makeDb(rec)
+        conns.push(db)
         req.result = db
         if (upgrade) { rec.version = version; req.onupgradeneeded?.({ target: req }) }
         req.onsuccess?.({ target: req })
@@ -138,6 +142,9 @@ export function createFakeIndexedDB() {
     _puts() { return puts },
     /** `fn(key, value)` before every put lands (null: none). A throw fails the put and aborts its transaction. */
     _onPut(fn) { onPut = fn },
+    /** Another connection asks for a schema upgrade: every open connection's `onversionchange` fires. */
+    _fireVersionChange() { for (const c of conns) { if (!c._closed) c.onversionchange?.({ target: c }) } },
+    _connections() { return conns },
     /** Every readwrite transaction so far, with the keys each put (in order). */
     _txLog() { return txLog },
     /** Records put so far, not counting layout 2 chunk records (`<key>#<id>`): one per write of a series. */
