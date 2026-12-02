@@ -37,7 +37,7 @@ function actLib(armed = false, armHover = false) {
       // (2026-11-29, ARMED SAMPLING) an action's own input starts the per-frame sampler (a hover move with no button does not)
       // (hover: its own move arms it; every other kind: a press, click, key, wheel or a PRESSED move, never the hover move a
       // driver makes before its input, e.g. the wheel's)
-      if (A.armed && ty !== 'visibilitychange' && ty !== 'resume' && (ty !== 'pointermove' || e.buttons || A.armHover)) A.arm()
+      if (A.armed && ty !== 'visibilitychange' && ty !== 'resume' && (ty !== 'pointermove' || e.buttons || A.armHover) && A.arm) A.arm()   // A.arm exists from A.start on: an input before it (the driver settling the page) threw "A.arm is not a function" into pageErrors, 300 a pass
       // the first frame after a return (bg): when the page is on screen again, even if nothing on it changes
       if ((ty === 'visibilitychange' && document.visibilityState === 'visible') || ty === 'resume') requestAnimationFrame(() => { const n = performance.now(); A.ev.push({ ty: 'raf-after-' + ty, ts: Math.round(n * 10) / 10, h: Math.round(n * 10) / 10 }) })
     }, { capture: true, passive: true })
