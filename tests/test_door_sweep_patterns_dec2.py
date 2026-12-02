@@ -108,6 +108,8 @@ def test_a_company_an_exchange_or_the_us_after_the_data_word_is_still_a_false_cl
     "UCT has no 13F data for Renaissance Technologies LLC.",
     "UCT has no 13F institutional ownership data for Renaissance Technologies LLC.",
     "UCT has no 13F holdings for Apollo Global Management.",
+    "UCT has no 13F holdings for the Magellan Fund's portfolio.",   # a fund's own possessive is still the fund
+    "UCT has no 13F holdings for Third Point Partners' book.",
     "UCT has no economic data from Japan.",
     "UCT does not hold Treasury yields from Europe.",
 ])

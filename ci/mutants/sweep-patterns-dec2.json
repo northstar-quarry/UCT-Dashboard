@@ -69,8 +69,8 @@
    "id": "SP-2i",
    "mutant": "a firm noun the name goes on past exempts again (final re-review of #3715: Capital One)",
    "file": "api/services/data_catalogue.py",
-   "from": "r\"(?!\\s+[A-Z])(?!['’])\"",
-   "to": "r\"(?!['’])\"",
+   "from": "r\"(?!\\s+[A-Z])(?!['’]s?",
+   "to": "r\"(?!['’]s?",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "company_an_exchange_or_the_us"
   },
@@ -78,10 +78,19 @@
    "id": "SP-2j",
    "mutant": "a possessive firm noun exempts again (final re-review of #3715: Ares Management's shares)",
    "file": "api/services/data_catalogue.py",
-   "from": "r\"(?!\\s+[A-Z])(?!['’])\"",
+   "from": "r\"(?!\\s+[A-Z])(?!['’]s?\\s+(?i:stock|shares?|options|common)\\b)\"",
    "to": "r\"(?!\\s+[A-Z])\"",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-2k",
+   "mutant": "ANY possessive after the firm noun reads as a stock again (review of #3715's merge: the Magellan Fund's portfolio, Third Point Partners' book)",
+   "file": "api/services/data_catalogue.py",
+   "from": "r\"(?!\\s+[A-Z])(?!['’]s?\\s+(?i:stock|shares?|options|common)\\b)\"",
+   "to": "r\"(?!\\s+[A-Z])(?!['’])\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "named_fund_or_a_place"
   },
   {
    "id": "SP-2h",
