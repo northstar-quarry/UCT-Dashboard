@@ -30990,6 +30990,76 @@
     "GECCG",
     "TGB"
    ]
+  },
+  {
+   "id": "cloud/46835619898-1/ACT-trace-m1-plain",
+   "at": "2026-12-02T07:52:45+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BAK",
+    "BETA",
+    "DEC",
+    "GPRK",
+    "FRPH",
+    "EGO",
+    "ERO",
+    "OPFI",
+    "RRC",
+    "GNK",
+    "IHRT",
+    "EQR",
+    "ZTO"
+   ],
+   "reused": [
+    "BAK",
+    "BETA",
+    "DEC",
+    "GPRK",
+    "FRPH",
+    "EGO",
+    "ERO",
+    "OPFI",
+    "RRC",
+    "GNK",
+    "IHRT",
+    "EQR",
+    "ZTO"
+   ]
+  },
+  {
+   "id": "cloud/46835619898-1/ACT-trace-owner-plain",
+   "at": "2026-12-02T07:52:45+00:00",
+   "source": "cloud",
+   "tickers": [
+    "UP",
+    "SYNA",
+    "BTSG",
+    "LWLG",
+    "SFNC",
+    "LXP",
+    "HXL",
+    "EQX",
+    "HIVE",
+    "FSCO",
+    "ZYME",
+    "CTMX",
+    "ADT"
+   ],
+   "reused": [
+    "UP",
+    "SYNA",
+    "BTSG",
+    "LWLG",
+    "SFNC",
+    "LXP",
+    "HXL",
+    "EQX",
+    "HIVE",
+    "FSCO",
+    "ZYME",
+    "CTMX",
+    "ADT"
+   ]
   }
  ]
 }
