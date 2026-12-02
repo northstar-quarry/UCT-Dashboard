@@ -574,6 +574,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
         "the assistant read UCT data that is not served on this chart's timeframe, so nothing was offered to apply"),
     "envelope:data-field": (
         "the assistant read a UCT data series as something other than its value, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-01, lane D1) a read UCT does not serve right now (`formula_data_reads_uct.unserved_now`)
+    "envelope:data-read-unserved": (
+        "the assistant read UCT data that is not served right now, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-01, lane D2) an economic series a formula never reads (PIT class L or X: `formula_bars.refusal`)
     "envelope:data-read-econ": (
         "the assistant read an economic series UCT does not serve to a formula, so nothing was offered to apply"),
@@ -2915,7 +2918,69 @@ _DATA_SYNONYMS = {
     "accelerating": frozenset({"earnings", "per", "share", "quarters"}),
     "acceleration": frozenset({"earnings", "per", "share", "quarters"}),
     "debt": frozenset({"liabilities"}), "assets": frozenset({"assets"}), "liabilities": frozenset({"liabilities"}),
+    # ⭐⭐ (2026-12-01, lane D1) the stems traders write for the breadth reads' own words
+    **{w: frozenset({"advancing", "declining"}) for w in ("advance", "advances", "advancers", "decline", "declines",
+                                                         "decliners", "advance/decline", "a/d", "adv/dec")},
+    # ("percent above the 50dma" is read by `_DATA_PHRASE_READS`; "percent" / "sma" alone say nothing about breadth)
+    "dma": frozenset({"above", "ma"}),
 }
+
+#: ⭐⭐ (2026-12-01, lane D1) PLAIN TRADER WORDS -> THE READ THEY MEAN. A word the members use for a market series ("gold",
+#: "the dollar", "the 10 year yield", "% above the 50dma", "the Fed's balance sheet") shares no word with that read's own
+#: description, so the ranking above handed it last or not at all. Each row: (a pattern over the request's words, the
+#: reads it names in the order they are handed, first is meant). A row's read that this chart does not serve (or that is
+#: not served right now) is skipped, never named. A ticker the vocabulary does not hold is an ORDINARY SYMBOL (a fund:
+#: GLD, USO, UUP), read as sym('<T>', close), and is handed with its own words here. `{n}` is the number the pattern
+#: caught (UCTA{n}: % of stocks above the {n}-day average).
+_PLAIN_SYMBOL_WORDS = {
+    "GLD": "SPDR Gold Shares, the gold fund: an ordinary symbol, read as sym('GLD', close) (gold's price as the fund tracks it)",
+    "USO": ("United States Oil Fund, the crude oil fund: an ordinary symbol, read as sym('USO', close) (WTI crude's price "
+            "as the fund tracks it)"),
+    "UUP": ("Invesco DB US Dollar Index Bullish fund: an ordinary symbol, read as sym('UUP', close) (the dollar against "
+            "major currencies, as the fund tracks it, daily)"),
+}
+_DATA_PHRASE_READS: Tuple[Tuple["re.Pattern[str]", Tuple[str, ...]], ...] = tuple(
+    (re.compile(rx, re.I), tickers) for rx, tickers in (
+        (r"\bgold\b", ("GLD",)),
+        (r"\bcrude\b|\boil\b|\bwti\b", ("USO",)),
+        (r"\bdxy\b|\bdollar\b|\busd\s+index\b", ("FRED:DTWEXBGS", "UUP")),
+        # the nominal 10-year yield first: the 10y-2y spread and the real yield are other series
+        (r"\b(?:10|ten)[\s-]*(?:year|yr|y)\b(?:[\s-]+(?:treasury|us|t))?(?:[\s-]+(?:note|bond))?[\s-]+(?:yield|rate)s?\b|"
+         r"\b(?:10y|us10y|tnx)\b|\b10[\s-]*year\s+treasury\b", ("EV-FTY-D0", "FRED:DGS10")),
+        (r"\badvance[\s/-]*decline\b|\badv\s*/\s*dec\b|\ba/d\b|\badvanc(?:ers|ing|es)\b|\bdeclin(?:ers|ing\s+issues)\b|"
+         r"\bnet\s+advances\b", ("ADD", "ADVN.NY")),
+        (r"(?:%|\bpercent(?:age)?\b|\bpct\b)\s*(?:of\s+)?(?:stocks\s+|names\s+)?above\s+(?:the\s+|their\s+)?(\d+)\s*"
+         r"(?:-?\s*day\s*)?(?:dma|ma|sma|ema|moving\s+average)\b|\babove\s+(?:the\s+|their\s+)?(\d+)\s*dma\b",
+         ("UCTA{n}",)),
+        (r"\bnew\s+(?:52[\s-]*w(?:ee)?k\s+)?highs?\b", ("UCTNH", "UCTATH")),
+        (r"\bnew\s+(?:52[\s-]*w(?:ee)?k\s+)?lows?\b", ("UCTNL",)),
+        (r"\bbalance\s+sheet\b|\bwalcl\b", ("FRED:WALCL",)),
+    ))
+
+
+def phrase_reads(message: Any) -> List[str]:
+    """⭐⭐ (2026-12-01, lane D1) The reads the request's plain words name (``_DATA_PHRASE_READS``), in order, each once."""
+    text = str(message or "")
+    out: List[str] = []
+    # the conventional tickers of UCT's exchange breadth (NYMO, NYSI, NYAD, NAMO, NASI, NAAD), derived from the registry
+    from api.services.market_indicators import registry as _mi
+    for sid in sorted(_mi.EXCHANGE_SERIES_IDS):
+        shown = getattr(_mi.SERIES.get(sid), "display_symbol", None)
+        if shown and re.search(rf"(?<![A-Za-z0-9$]){re.escape(shown)}\b|\${re.escape(shown)}\b", text, re.I):
+            out.append(sid)
+    for rx, tickers in _DATA_PHRASE_READS:
+        m = rx.search(text)
+        if not m:
+            continue
+        n = next((g for g in m.groups() if g), None) if m.groups() else None
+        for t in tickers:
+            if "{n}" in t:
+                if n is None:
+                    continue
+                t = t.format(n=n)
+            if t not in out:
+                out.append(t)
+    return out
 
 
 def _data_tokens(text: Any) -> frozenset:
@@ -2979,9 +3044,14 @@ DATA_GAPS: Tuple[Dict[str, Any], ...] = (
      "asked": ("headlines", "tweets", "twitter", "social media", "reddit", "stocktwits")},
     # ⭐⭐ (2026-11-30, gaps #5 + #8) what the sector / industry / theme reads do NOT hold (`universe_pit.READS` serves
     # a stock's own sector fund, its group's rank and its group's breadth, point in time)
-    {"id": "group_index", "label": ("an industry or theme price index, or a stock's list of peers (UCT reads a stock's "
-                                    "own sector fund, its industry group's rank and its sector's, industry's or "
-                                    "theme's breadth)"), "econ": False,
+    # ⭐⭐ (2026-12-01, lane D1) the label was false: UCT DOES build a theme price index (`/api/theme-index/<theme>`,
+    # `api/services/theme_index.py`, the Theme Tracker's chart), equal-weighted over the theme's holdings as they are
+    # TODAY, so its past is today's members' past (survivors only): never a point-in-time read, and no formula reads it
+    {"id": "group_index", "label": ("an industry or theme price index read point in time, or a stock's list of peers "
+                                    "(UCT's theme price index is built from each theme's holdings as they are today, so "
+                                    "its history is not what the theme held on each date; UCT reads a stock's own sector "
+                                    "fund, its industry group's rank and its sector's, industry's or theme's breadth)"),
+     "econ": False,
      "asked": ("industry index", "theme index", "group index", "peer group", "peer list", "peers", "peer stocks")},
     {"id": "exchange_volume_breadth", "label": ("an exchange's own up and down volume, TICK or TRIN (NYSE's or "
                                                 "Nasdaq's official figures; UCT reads its own over its breadth "
@@ -3099,9 +3169,14 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
                     "splits, breadth) are served on daily, weekly and monthly charts, not on this one"}
         else:
             return {}
+    # ⭐⭐ (2026-12-01, lane D1) a read not served right now (an exchange breadth series whose universe is not verified:
+    # `formula_data_reads_uct.unserved_now`, asked of the runtime registry row) is never handed to a turn
+    # ⭐⭐ and a recorded feed that is not being updated (UCTPC: `stale_feed`) the same
+    from api.services.formula_data_reads_uct import stale_feed, unserved_now
     every = [{"ticker": t, "means": r["words"], "family": r.get("family")}
              for t, r in sorted(formula_data_reads().items()) if code in r["charts"]
-             and (where is None or not r.get("current"))]
+             and (where is None or not r.get("current")) and unserved_now(t) is None
+             and stale_feed(t) is None]
     if not every:
         return {"data_reads_inside": [], "data_reads_where": where} if where else {}
     asked = _data_tokens(message)
@@ -3127,9 +3202,18 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
              **({"for_another_symbol": f"{r['ticker']}@<SYMBOL> reads that symbol's (e.g. {r['ticker']}@NVDA)"}
                 if (data.get(r["ticker"]) or {}).get("otherSymbol") is True else {})}
             for _, _, r in scored[:DATA_READS_PER_TURN]]
-    # ⭐⭐ (lane D2, 2026-12-01) the economic reads the member's plain words name (`econ_phrase_reads`) come FIRST
+    # ⭐⭐ (2026-12-01, lane D1) the reads the member's plain words name (`phrase_reads`) come FIRST, in the table's order:
+    # a read served on this chart, or an ordinary fund symbol with its own words; anything else is never named
     served = {r["ticker"]: r for r in every}
-    pinned = [{"ticker": t, "means": served[t]["means"]} for t in econ_phrase_reads(message) if t in served]
+    pinned = []
+    for t in phrase_reads(message):
+        if t in served:
+            pinned.append({"ticker": t, "means": served[t]["means"]})
+        elif t in _PLAIN_SYMBOL_WORDS and t not in data:
+            pinned.append({"ticker": t, "means": _PLAIN_SYMBOL_WORDS[t]})
+    # ⭐⭐ (lane D2, 2026-12-01) and the economic reads the member's plain words name (`econ_phrase_reads`)
+    pinned += [{"ticker": t, "means": served[t]["means"]} for t in econ_phrase_reads(message)
+               if t in served and t not in {p["ticker"] for p in pinned}]
     if pinned:
         first = {p["ticker"] for p in pinned}
         here = (pinned + [h for h in here if h["ticker"] not in first])[:DATA_READS_PER_TURN]
@@ -3151,8 +3235,20 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     # expansion, ROE), as its formula over these reads; derived, handed only when every read it names is served here
     from api.services import formula_data_recipes
     recipes = formula_data_recipes.recipes_for(message, formula_data_reads(), code)
+    # ⭐⭐ (2026-12-01, lane D1) a recipe over a read not served right now is not handed; the read is said by name instead
+    not_now: List[Dict[str, str]] = []
+    for rec in list(recipes):
+        for t in formula_data_recipes.tickers_of(rec):
+            why = unserved_now(t) or stale_feed(t)
+            if why:
+                recipes.remove(rec)
+                if all(n["ticker"] != t for n in not_now):
+                    not_now.append({"ticker": t, "why": why})
+                break
     if recipes:
         out["data_recipes"] = recipes
+    if not_now:
+        out["data_reads_not_served_now"] = not_now
     return out
 
 
@@ -3182,6 +3278,12 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 entry = {"words": f"your own series {node['value']}", "charts": ["D"]}
             elif node.get("value") in data:
                 entry = data[node["value"]]
+                # ⭐⭐ (2026-12-01, lane D1) a read not served right now is refused by name, never built on an old value
+                from api.services.formula_data_reads_uct import stale_feed, unserved_now
+                why = unserved_now(node.get("value")) or stale_feed(node.get("value"))
+                if why:
+                    raise _Refused("envelope:data-read-unserved", f"{where}: sym {node['value']}: {why}. Build it "
+                                   "without that read, or say it is not served right now.", member=why)
             else:
                 # ⭐⭐ (lane D2, 2026-12-01) an economic series that is NOT a read (PIT class L or X, not shown to members,
                 # unknown) is refused BY NAME, never built and left to draw nothing
