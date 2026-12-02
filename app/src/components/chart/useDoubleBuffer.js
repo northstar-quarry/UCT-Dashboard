@@ -775,6 +775,12 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       }
       issuedRef.current[i] = null
     }
+    // ⛔ (2026-12-02, 4 of 72 timeframe presses refused with the layer set to the pressed row 1.5-2.7 s earlier and
+    // carrying a report of the OLD row, no hold in force) A PASS OF THE ROW THE LAYER LEFT IS NOT THIS LAYER'S REPORT. The
+    // old chart's split pass can straddle the re-target's commit and report afterwards: stored, it replaced the new
+    // row's own report (the layer then refuses until its chart happens to pass again) or stood in for it (the lane took
+    // the layer for reported). Hidden layers only; a layer set back to that row takes its report again.
+    if (i !== bufRef.current.front && reportOfLeftRow(r, leftRowRef.current[i], bufRef.current, i)) return
     reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: st ? st[i] : settingsRef.current }
     timesRef.current.report[i] = _now()
     // (lane C) its first pass of the row is drawn: later updates go back to idle time
@@ -987,6 +993,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
 
   // (review of #2930, LOW-4) a layer's `set` time is when its new row COMMITS (the retarget's transition), not when the
   // retarget asked for it
+  const leftRowRef = useRef([])   // per hidden layer: the row its last committed re-target left
   const prevSymsRef = useRef(buf.syms)
   const prevTfsRef = useRef(buf.tfs)
   const prevExtsRef = useRef(buf.exts)
@@ -1003,6 +1010,22 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // the re-target COMMITTED (or the layer is the front): from here the flip rule's own row checks refuse a late pass
       // of the old row ('sym' / 'tf' / 'session'), and the layer's chart reports the row it is set to
       if (moved || i === buf.front) issuedRef.current[i] = null
+      // ⛔ (2026-12-02) ...AND A REPORT THAT IS NOT OF THE ROW IT IS NOW SET TO GOES WITH THE COMMIT. The issue cleared the
+      // layer's report, but a hold that ended in between (the nonce heal, on a re-target that looked abandoned) gives the
+      // layer its old row's report back, and this commit of the same re-target skipped the clear. The row it left is
+      // remembered (the reporter drops that row's late passes), and the layer's prompt window starts again HERE: the
+      // commit can come seconds after the issue, and the new row's first pass is drawn after the commit.
+      if (moved && i !== buf.front) {
+        leftRowRef.current[i] = was[i] != null ? { sym: was[i], tf: wasTfs[i], ext: wasExts[i] ?? null } : null
+        if (buf.syms[i] != null) {
+          const rep = reportsRef.current[i]
+          // (Edge A, as the hold's own test) when the SYMBOL moved, a report of the new symbol is the new chart's whatever
+          // timeframe it resolved (an economic series): the flip rule answers for the timeframe
+          const symMoved = String(was[i] || '').toUpperCase() !== String(buf.syms[i]).toUpperCase()
+          if (rep && !reportNamesRow(rep, buf, i, symMoved)) { reportsRef.current[i] = null; timesRef.current.report[i] = null }
+          if (!reportsRef.current[i]) handles[i].promptUntil = _now() + RETARGET_PROMPT_MS
+        }
+      }
     }
   }, [buf])   // eslint-disable-line react-hooks/exhaustive-deps -- IDX is fixed for the widget's life
 
@@ -1092,10 +1115,16 @@ export function takeHold(holds, j, tg, make) {
   return true
 }
 
+/** Is `r` a pass of the row layer `i` LEFT at its last committed re-target (`left`), and not of the row it is set to now? */
+export function reportOfLeftRow(r, left, b, i) {
+  if (!r || !left || left.sym == null) return false
+  const ofLeft = String(r.sym || '').toUpperCase() === String(left.sym).toUpperCase() && String(r.tf) === String(left.tf) && (left.ext == null || !!r.ext === left.ext)
+  return ofLeft && !reportNamesRow(r, b, i)
+}
 /** Does the report `r` name the row layer `i` is set to in `b` (its symbol, its timeframe, its forced session if any)? */
-export function reportNamesRow(r, b, i) {
+export function reportNamesRow(r, b, i, anyTf = false) {
   if (!r || !b || b.syms[i] == null) return false
-  return String(r.sym || '').toUpperCase() === String(b.syms[i]).toUpperCase() && String(r.tf) === String(b.tfs[i])
+  return String(r.sym || '').toUpperCase() === String(b.syms[i]).toUpperCase() && (anyTf || String(r.tf) === String(b.tfs[i]))
     && (b.exts?.[i] == null || !!r.ext === b.exts[i])
 }
 

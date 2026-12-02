@@ -10,6 +10,8 @@
 //   Y4 the typed name cleared (a prefix that is no ticker): the hidden pane goes back to the list's row ahead
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
+import fs from 'node:fs'
+import path from 'node:path'
 
 vi.mock('./barStoreSwitch', () => ({ BARSTORE: true }))
 const frames = vi.hoisted(() => [])
@@ -17,7 +19,7 @@ vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { frames.push(fn)
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: () => {} }))
 vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: () => 0, deepPending: () => true, lakePending: () => true }))
 
-const { useDoubleBuffer, RETARGET_PROMPT_MS, reportNamesRow, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
+const { useDoubleBuffer, RETARGET_PROMPT_MS, reportNamesRow, reportOfLeftRow, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
@@ -97,6 +99,52 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
     expect(reportNamesRow({ sym: 'NVDA', tf: '5', ext: false }, { syms: ['AAA', 'NVDA'], tfs: ['D', 'D'], exts: [null, null] }, 1), 'another timeframe').toBe(false)
     expect(reportNamesRow({ sym: 'NVDA', tf: 'D', ext: false }, { syms: ['AAA', 'NVDA'], tfs: ['D', 'D'], exts: [null, true] }, 1), 'another session than the forced one').toBe(false)
     expect(reportNamesRow({ sym: 'NVDA', tf: 'D', ext: false }, { syms: ['AAA', null], tfs: ['D', 'D'], exts: [null, null] }, 1), 'an empty layer').toBe(false)
+  })
+
+  it('Y5b a pass of the row the layer LEFT, reporting after the re-target committed, never replaces the report of the row it is set to', async () => {
+    const h = await ready()
+    act(() => { nf.publishTypedNext('AAA', 'NVDA') })
+    expect(h.result.current.syms[1]).toBe('NVDA')
+    report(h, 1, 'NVDA')
+    // the old chart's split pass straddled the commit and reports BBB now: no hold is in force any more
+    report(h, 1, 'BBB')
+    h.rerender({ ...base(), sym: 'NVDA' })
+    expect(db.doubleBufferStats().why, 'the layer still carries its own row and flips').toEqual({ flip: 1 })
+    expect(h.result.current.front).toBe(1)
+  })
+
+  it('Y5c ...and arriving BEFORE the new row reported, it is not taken for a report either: the layer stays unreported, then its own report flips', async () => {
+    const h = await ready()
+    act(() => { nf.publishTypedNext('AAA', 'NVDA') })
+    report(h, 1, 'BBB')
+    const hid = h.result.current.handles[1]
+    expect(hid.promptUntil, 'still waiting for its row, out of idle time').toBeGreaterThan(performance.now())
+    report(h, 1, 'NVDA')
+    h.rerender({ ...base(), sym: 'NVDA' })
+    expect(db.doubleBufferStats().why).toEqual({ flip: 1 })
+  })
+
+  it('Y5d the pure halves: a report of the row a layer left; what the commit clears', () => {
+    const left = { sym: 'BBB', tf: 'D', ext: null }
+    const now = { syms: ['AAA', 'NVDA'], tfs: ['D', 'D'], exts: [null, null] }
+    expect(reportOfLeftRow({ sym: 'bbb', tf: 'D', ext: false }, left, now, 1)).toBe(true)
+    expect(reportOfLeftRow({ sym: 'NVDA', tf: 'D', ext: false }, left, now, 1), 'its own row').toBe(false)
+    expect(reportOfLeftRow({ sym: 'BBB', tf: 'D', ext: false }, null, now, 1), 'CONTROL: nothing left').toBe(false)
+    // the same symbol at the timeframe it left (a timeframe layer)
+    expect(reportOfLeftRow({ sym: 'AAA', tf: '5', ext: false }, { sym: 'AAA', tf: '5', ext: null }, { syms: ['AAA', 'AAA'], tfs: ['D', '60'], exts: [null, null] }, 1)).toBe(true)
+    // set BACK to the row it left: that row's report is its own again
+    expect(reportOfLeftRow({ sym: 'BBB', tf: 'D', ext: false }, left, { syms: ['AAA', 'BBB'], tfs: ['D', 'D'], exts: [null, null] }, 1)).toBe(false)
+    // a chart that reports another timeframe than the code it was set to is NOT a report of the left row
+    expect(reportOfLeftRow({ sym: 'NVDA', tf: 'M', ext: false }, left, now, 1)).toBe(false)
+    expect(reportNamesRow({ sym: 'NVDA', tf: 'M', ext: false }, now, 1, true), '(Edge A) the symbol moved: any timeframe names it').toBe(true)
+    expect(reportNamesRow({ sym: 'NVDA', tf: 'M', ext: false }, now, 1), 'CONTROL').toBe(false)
+    // the commit (source, comments stripped, with a control): a report that does not name the new row goes, and the
+    // window is stamped again
+    const js = fs.readFileSync(path.resolve(import.meta.dirname, 'useDoubleBuffer.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+    expect(js.match(/if \(rep && !reportNamesRow\(rep, buf, i, symMoved\)\) \{ reportsRef\.current\[i\] = null; timesRef\.current\.report\[i\] = null \}/g)).toHaveLength(1)
+    expect(js.match(/if \(!reportsRef\.current\[i\]\) handles\[i\]\.promptUntil = _now\(\) \+ RETARGET_PROMPT_MS/g)).toHaveLength(1)
+    expect(js.match(/if \(i !== bufRef\.current\.front && reportOfLeftRow\(r, leftRowRef\.current\[i\], bufRef\.current, i\)\) return/g)).toHaveLength(1)
+    expect(js.match(/export function reportOfLeftRow\(/g), 'CONTROL').toHaveLength(1)
   })
 
   it('Y6 the same candidate published again does not restart the hidden chart', async () => {

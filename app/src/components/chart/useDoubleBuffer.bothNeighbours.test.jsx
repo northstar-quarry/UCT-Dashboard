@@ -261,7 +261,8 @@ describe('useDoubleBuffer: both neighbours', () => {
     act(() => { last.reporters[hid]({ sym: 'CCC', tf: 'D', ext: false, bars: bars.get(keyOf('CCC', 'D')), cutoff: null }) })
     h.rerender(<Widget sym="DDD" layers={2} />)
     expect(stats().flips).toBe(0)
-    expect(stats().why).toEqual({ sym: 1 })
+    // (2026-12-02) the late pass of the row it left is not stored at all: the layer is unreported, never 'reported the old row'
+    expect(stats().why).toEqual({ 'shadow-unreported': 1 })
   })
 
   it('N7b a report that already names the new row when the re-target commits is kept: the press flips', () => {
