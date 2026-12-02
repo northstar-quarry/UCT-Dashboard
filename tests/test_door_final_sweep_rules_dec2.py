@@ -213,6 +213,9 @@ def test_THE_MEND_a_change_with_an_empty_reply_is_given_one_from_its_ops():
     assert mended["reply"].startswith("Built “Minervini Trend Template” on the price chart, drawing Trend Template Pass.")
     kept, did = dc.mend_empty_reply(built(template(), reply="I built Minervini's template."))
     assert did is False and kept["reply"] == "I built Minervini's template."
+    # CONTROL: an answer with no `reply` at all is told by the door's own words, as before (test_p2_truth_server)
+    unsaid = {k: v for k, v in built(template()).items() if k != "reply"}
+    assert dc.mend_empty_reply(unsaid) == (unsaid, False)
     question = {"contract": "uct.authoring.patch/1", "baseRevision": 0, "disposition": "clarify", "ops": [],
                 "questions": [{"id": "q", "text": "Which?"}]}
     assert dc.mend_empty_reply(question) == (question, False)
