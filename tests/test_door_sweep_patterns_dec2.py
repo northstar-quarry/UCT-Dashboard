@@ -236,3 +236,41 @@ def test_the_holy_grail_fires_and_its_reference_tells_it_apart():
     swept = [1.0 if v in (True, 1, 1.0) else 0.0
              for v in ast_interpret.interpret(call_expansions.expand_calls(SWEEP_BUILDS["holy_grail_setup"]), bars)]
     assert swept != buy
+
+
+# ── T110: an FVG request is handed the checked Fair Value Gaps recipe ──────────────────────────────────────────────────
+# (the assistant's own script closed every gap on the bar that made it; the recipe tests the open gaps BEFORE this
+# bar's gap is added: app/src/components/chart/supportLoop/assistantRecipes.values.test.js::fair-value-gaps)
+
+from api.services import pine_authoring as pa  # noqa: E402
+
+
+@pytest.mark.parametrize("words", [
+    "bullish fair value gaps ICT style, box until filled",                                     # T110, as asked
+    # CONTROLS: other phrasings of the same ask
+    "mark FVGs on the chart",
+    "draw every fair value gap and extend it until price fills it",
+    "bearish fvg boxes",
+    "show the price imbalance gaps from three-bar moves",
+])
+def test_an_fvg_request_is_handed_the_fair_value_gap_recipe(words):
+    found = pa.recipes_for(words)
+    assert found and found[0]["id"] == "fair-value-gaps", [r["id"] for r in found]
+
+
+@pytest.mark.parametrize("words, first", [
+    ("unfilled gaps", "gap-zones"),                     # CONTROL: a plain opening gap is still the gap-zones recipe
+    ("gap fill", "gap-zones"),
+    ("mark supply and demand zones", "supply-demand-zones"),
+])
+def test_the_other_gap_and_zone_recipes_still_come_first_for_their_words(words, first):
+    assert pa.recipes_for(words)[0]["id"] == first
+
+
+def test_the_recipe_never_tests_a_gap_on_the_bar_that_made_it():
+    """The fill loop comes BEFORE the new gap is pushed, and the recipe says why to the script turn."""
+    r = next(x for x in pa.recipes() if x["id"] == "fair-value-gaps")
+    src = r["source"]
+    assert src.index("for i = array.size(bulls) - 1 to 0") < src.index("array.push(bulls, box.new(")
+    assert "low <= box.get_bottom(b)" in src                         # the full fill: a later low reaches high[2]
+    assert "NEVER ITS OWN FILL" in r["shows"]
