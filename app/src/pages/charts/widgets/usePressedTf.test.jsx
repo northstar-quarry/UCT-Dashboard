@@ -126,11 +126,12 @@ describe('usePressedTf', () => {
   })
 
   it('P10 a tab switch never shows the other tab\'s press', () => {
-    const opts = { tf: 'D', chartTabs: [{ id: 't1', tf: '5' }] }
+    // both tabs are stored on the SAME timeframe: only the key tells the main tab's press from the extra tab's
+    const opts = { tf: 'D', chartTabs: [{ id: 't1', tf: 'D' }] }
     const r = rig(opts)
     r.press('W')
     r.layout(opts, { tfKey: 't1' })
-    expect(r.tf(), 'the main tab\'s press showed on the extra tab').toBe('5')
+    expect(r.tf(), 'the main tab\'s press showed on the extra tab').toBe('D')
     r.layout(opts, { tfKey: 'main' })
     expect(r.tf()).toBe('W')
   })
