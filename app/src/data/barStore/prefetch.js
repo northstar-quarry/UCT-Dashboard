@@ -140,6 +140,10 @@ const VIEW_WINDOW_WARM_MAX = 3
 const COOLDOWN_MAX_KEYS = 400
 /** The lane of the member's own ask (see `_hydrate`). */
 const URGENT = Object.freeze({ urgent: true })
+/** ⚡ (2026-12-02) Nothing waits on this hydrate (persist.hydrate `warm`): its IndexedDB reads are held until input is
+ *  quiet. Passed ONLY by a warm no display waits on: the list's background warm (`_warmOne` at 'background'),
+ *  the list's warm from the edge, the IDB -> memory promotion. Every other hydrate passes nothing and is never held. */
+const WARM = Object.freeze({ warm: true })
 /** ⭐ (review of #2558, P4-L2) A re-read of a device copy the rule REFUSED: urgent, and asking the device for a copy newer
  *  than the one held (persist.refreshDevice `newer`), so the client's recently-read cache (20 s) cannot answer it with the
  *  very copy just refused. Only where the rule says 'stale'; every other read keeps the cache. */
@@ -536,6 +540,10 @@ export function createPrefetch(o = {}) {
     try { S().persist?.refreshDevice?.(key, URGENT) } catch { /* a device copy is optional */ }
   }
 
+  /** A synchronous look at a key whose entry already exists starts no read: a warm read of it held for input quiet
+   *  (persist.hydrate `warm`) goes now. */
+  function _looking(key) { try { S().persist?.wakeRead?.(key) } catch { /* nothing held */ } }
+
   /** Hydrate a key nothing has loaded yet (mem part synchronous, IDB part async).
    *  ⭐ `URGENT` (2026-11-22): the member's own ask, whose device read goes ahead of every warm's (deviceStore/
    *  client.js, TWO LANES). Passed only by the switch itself (deviceWarm at the key press, the two prepares, the
@@ -667,7 +675,7 @@ export function createPrefetch(o = {}) {
     }))
   }
   async function _warmOne(key, { priority, depth, signal, warm, front, _trace = 0, session: sessOpt = undefined }) {
-    const s0 = await _hydrate(key)
+    const s0 = await _hydrate(key, priority === 'background' ? WARM : undefined)
     const full = _shortWant(key, s0)            // a short series is not warm (see SHORT_FULL_TTL_MS)
     const flip = _flipPaints(key, s0)
     // (the opt-in scan-warm trace: what the warm read, hydrated, and what it decided; see utils/prefetchBars scanTrace)
@@ -1110,7 +1118,7 @@ export function createPrefetch(o = {}) {
   function peekBars(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key) return null
-    if (!S().peek(key)) _hydrate(key)
+    if (!S().peek(key)) _hydrate(key); else _looking(key)
     const s = S().peek(key)
     const rows = s ? legacyBars(s) : null
     return rows?.length ? rows : null
@@ -1123,7 +1131,7 @@ export function createPrefetch(o = {}) {
   function holdsBars(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key) return false
-    if (!S().peek(key)) _hydrate(key)
+    if (!S().peek(key)) _hydrate(key); else _looking(key)
     const s = S().peek(key)
     return !!s && (s.bars.length > 0 || !!s.developing)
   }
@@ -1785,7 +1793,7 @@ export function createPrefetch(o = {}) {
       n++
       Promise.resolve().then(async () => {
         if (signal?.aborted) return
-        await _hydrate(k)                                                    // the device
+        await _hydrate(k, WARM)                                              // the device
         if (signal?.aborted) return                                          // (lane C) the member left meanwhile
         // ('tail': a visible row's page in the chart's own URL, shared by the edge's tail cache; never `&warm=1`)
         if (tail) { if (!(S().peek(k)?.restSeen && HANDOFF_PAINTS.includes(S().peek(k).status))) await prefetch([k], { priority: 'grid', ...(signal ? { signal } : {}) }); return }
@@ -2240,7 +2248,7 @@ export function createPrefetch(o = {}) {
     if (!tickers?.length) return
     for (const sym of tickers) {
       if (!sym) continue
-      for (const tf of tfs) { const k = keyFor(sym, tf); if (k) _hydrate(k) }
+      for (const tf of tfs) { const k = keyFor(sym, tf); if (k) _hydrate(k, WARM) }
     }
   }
 
