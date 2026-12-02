@@ -13,6 +13,8 @@
 //   C1 CONTROL: the scanner ignores comments and finds calls in code (it can miss nothing by being blind)
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { stripComments } from '../../components/chart/engine/__tests__/sourceScan'
 import { createPrefetch } from './prefetch'
 
@@ -57,7 +59,7 @@ const TABLE = [
   ['warmTypedCandidates', 'plain'],       // the typed candidates: the pane Enter flips to
 ]
 
-const SOURCE = readFileSync(new URL('./prefetch.js', import.meta.url), 'utf8')
+const SOURCE = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'prefetch.js'), 'utf8')
 
 describe('which hydrates may wait for input quiet', () => {
   it('L1 every _hydrate call site is classified', () => {
