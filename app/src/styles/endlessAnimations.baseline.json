@@ -19,7 +19,7 @@
   "components/StockChart.module.css::.spinner",
   "components/brand/UTMark.module.css::.ring",
   "components/chart/ChartSkeleton.module.css::.shimmer",
-  "components/chart/builder/studio/CreateIndicatorPanel.module.css::.working::after",
+  "components/chart/builder/studio/IndicatorStudio.module.css::.micOn",
   "components/fundamentals/AnalystPanel.module.css::.skelLine, .skelBar, .skelTrack, .skelRow",
   "components/intro/IntroAnimation.module.css::.playing .journeyPath .anchor",
   "components/intro/IntroAnimation.module.css::.welcomeName",

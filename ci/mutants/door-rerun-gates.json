@@ -33,7 +33,7 @@
    "id": "RG4",
    "mutant": "the lookback refusal no longer teaches the first-bar start (S097)",
    "file": "api/services/definition_conversation.py",
-   "from": "            detail += \" \" + lookback_repair()",
+   "from": "            detail += \" \" + lookback_repair(tree)",
    "to": "            pass",
    "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
    "expectRed": "S097"

@@ -93,6 +93,17 @@ PERSONAL_DOOR_DOCS: dict[tuple[str, str], dict] = {
         "response": '{"note": {"id": "<note id>", "title": "<title>", "url": "<note url>"}, '
                     '"created": true, "day": "YYYY-MM-DD"}',
     },
+    # H2 (#3363, 78d4dd070b): a personal token with `uct:series:write` writes into the member's own data series.
+    ("POST", "/api/j2/personal/series/{name}/points"): {
+        "summary": "Write dated values into one of the member's own data series (`MY:<name>`, made on first push), "
+                   "read by their indicators as `sym('MY:<name>', close)`. Needs a token with the "
+                   "`uct:series:write` scope; tokens minted before it are refused (403).",
+        "body": [
+            ("points", "list of {date, value}, required", "`date` is `YYYY-MM-DD`; a point with no date is "
+             "recorded and placed today. A body of just `{\"value\": 1.5}` records today's value"),
+        ],
+        "response": '{"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}',
+    },
 }
 
 

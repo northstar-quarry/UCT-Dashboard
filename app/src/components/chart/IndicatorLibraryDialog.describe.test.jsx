@@ -71,15 +71,17 @@ describe('wiring and the phone layout (read from source)', () => {
     expect(t).toMatch(/setCreateSeed\(libraryDescribeSeed\(opts\)\)/)
   })
 
-  it('at the touch tier the dock is a bottom sheet, and the docked variant is left alone', () => {
-    const css = code(src('./builder/studio/CreateIndicatorPanel.module.css'))
-    const m = css.match(/@media \(max-width: 1024px\) \{\s*\.panel:not\(\.panelDocked\) \{([^}]*)\}/)
-    expect(m, 'no touch-tier rule for the floating panel').not.toBeNull()
+  it('at the touch tier the floating studio is a bottom sheet', () => {
+    // (2026-12-02) read off the rebuilt studio's stylesheet: the old panel (`CreateIndicatorPanel.module.css`) was
+    // deleted with its component. The docked studio's sheet is the pane's (`.studioDock`, the rail below).
+    const css = code(src('./builder/studio/IndicatorStudio.module.css'))
+    const m = css.match(/@media \(max-width: 1024px\) \{\s*\.columnFloat \{([^}]*)\}/)
+    expect(m, 'no touch-tier rule for the floating studio').not.toBeNull()
     const rule = m[1]
     expect(rule).toMatch(/bottom:\s*0/)
     expect(rule).toMatch(/top:\s*auto\s*!important/)
     expect(rule).toMatch(/width:\s*100%/)
-    expect(rule).toMatch(/height:\s*min\(58dvh, 560px\)\s*!important/)
+    expect(rule).toMatch(/border-radius:\s*16px 16px 0 0/)
   })
 
   it('on a phone the conversation is a sheet BELOW the chart, inside the pane, and the pane gives it the room', () => {
@@ -141,13 +143,8 @@ describe('wiring and the phone layout (read from source)', () => {
     expect(parseInt(tokens.slice(at + token[1].length + 1), 10)).toBe(HUB_TAB_Z)
   })
 
-  it("in that sheet the docked panel takes the sheet's top edge, not a side border", () => {
-    const css = code(src('./builder/studio/CreateIndicatorPanel.module.css'))
-    expect(css).toMatch(/\[data-studio-dock="overlay"\] > \.panelDocked \{[^}]*border-left:\s*none;[^}]*border-radius:\s*16px 16px 0 0/)
-  })
-
   it('⛔ CONTROL: the rule check can tell a missing rule from a present one', () => {
-    const without = '.panel { position: fixed; width: 360px; }'
-    expect(without.match(/@media \(max-width: 1024px\) \{\s*\.panel:not\(\.panelDocked\) \{([^}]*)\}/)).toBeNull()
+    const without = '.columnFloat { position: fixed; width: 360px; }'
+    expect(without.match(/@media \(max-width: 1024px\) \{\s*\.columnFloat \{([^}]*)\}/)).toBeNull()
   })
 })

@@ -668,8 +668,11 @@ def test_a_parameters_range_is_its_validity_range_and_nothing_tighter():
     for e in ni.entries():
         for p in e["params"]:
             if (e["id"], p["key"]) == ("zero_lag_exponential_moving_average", "length"):
-                # (lane L1) its lag, (n - 1) / 2 bars, is read with barsAgo, whose reach the lookback budget bounds: 400
-                assert (p["min"], p["max"]) == (1, 400)
+                # (lane L1) its lag, (n - 1) / 2 bars, is read with barsAgo below the length (E1b, v2), so the formula
+                # reaches 2 x length bars: the largest length is half the REACH class's lookback cap (it holds no
+                # running value), read from the budget, never typed
+                from api.services import ast_budget
+                assert (p["min"], p["max"]) == (1, ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_REACH] // 2)
             elif p["integer"] and p["key"] != "divisor":
                 assert p["max"] == HISTORY_WINDOW_BARS and 1 <= p["min"] <= 3, (e["id"], p["key"])
             elif p["integer"]:

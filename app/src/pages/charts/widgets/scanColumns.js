@@ -122,19 +122,22 @@ export function specKey(spec) {
 // ── a past day (owner 11-28: "what did this scan show on Nov 28, 2024?") ──
 // Every value in the table must be THAT day's, so no criterion borrows a live watchlist column (those
 // show today's numbers): each one is a scan column read from the rebuilt row. Around them: the day's
-// close and change, then what happened next — the week / month / quarter / half-year after, and the
-// move since that day to the newest close.
+// close and change, then what happened next. ⛔ Measured from the ENTRY, the next session's close (the day's
+// rows are published the next morning, asof_scan.entry_session), never from the screened close: the move
+// from the screened close to the entry, then the week / month / quarter / half-year after the entry, and
+// the move since the entry to the newest close.
 const signedPct = (v) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${Number(v).toFixed(1)}%`)
 const HISTORY_LEAD = [
   { key: 'h:close', column: 'close_then', scan: { label: 'Close that day', short: 'Close', width: 76, fmt: (v) => (v == null ? '—' : Number(v).toFixed(2)) } },
   { key: 'h:chg', column: 'chg_pct_1d', scan: { label: '% Chg that day', short: 'Day %', width: 70, signed: true, fmt: signedPct } },
 ]
 const HISTORY_TAIL = [
-  { key: 'h:fwd1w', column: 'fwd_1w', scan: { label: '1 week later', short: '+1W', width: 66, signed: true, fmt: signedPct } },
-  { key: 'h:fwd1m', column: 'fwd_1m', scan: { label: '1 month later', short: '+1M', width: 66, signed: true, fmt: signedPct } },
-  { key: 'h:fwd3m', column: 'fwd_3m', scan: { label: '3 months later', short: '+3M', width: 70, signed: true, fmt: signedPct } },
-  { key: 'h:fwd6m', column: 'fwd_6m', scan: { label: '6 months later', short: '+6M', width: 70, signed: true, fmt: signedPct } },
-  { key: 'h:since', column: 'since_pct', scan: { label: 'Since then', short: 'Since', width: 74, signed: true, fmt: signedPct } },
+  { key: 'h:entry', column: 'entry_move_pct', scan: { label: 'Screened close to entry (next session close)', short: 'To entry', width: 74, signed: true, fmt: signedPct } },
+  { key: 'h:fwd1w', column: 'fwd_1w', scan: { label: '1 week after entry', short: '+1W', width: 66, signed: true, fmt: signedPct } },
+  { key: 'h:fwd1m', column: 'fwd_1m', scan: { label: '1 month after entry', short: '+1M', width: 66, signed: true, fmt: signedPct } },
+  { key: 'h:fwd3m', column: 'fwd_3m', scan: { label: '3 months after entry', short: '+3M', width: 70, signed: true, fmt: signedPct } },
+  { key: 'h:fwd6m', column: 'fwd_6m', scan: { label: '6 months after entry', short: '+6M', width: 70, signed: true, fmt: signedPct } },
+  { key: 'h:since', column: 'since_pct', scan: { label: 'Since entry', short: 'Since', width: 74, signed: true, fmt: signedPct } },
 ]
 
 /** The columns of a scan shown on a past day: lead · every criterion (that day's value) · what came next. */

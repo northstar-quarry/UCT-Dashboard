@@ -167,7 +167,7 @@ describe('the double-buffered row handle API', () => {
   it('L2 (red first) keepLayout: the hidden layer keeps the shown class (a flip never changes display); without a shown class, the bare layer', () => {
     const hidden = boardLayerProps(true, 'front', { keepLayout: true })
     expect(hidden.className.split(' ')).toContain('front')
-    expect(hidden.className).toMatch(/boardSlotLayer/)
+    expect(hidden.className).toMatch(/slotLayerHidden/)
     // (2026-11-29) the chart slot carries no inert: a flip must not restyle both layers' subtrees (boardLayer.noInert.test)
     expect(hidden.inert).toBe(false)
     expect(hidden['aria-hidden']).toBe(true)
