@@ -96,8 +96,8 @@
       "id": "FU-11",
       "mutant": "the unit rule is never called with the shapes",
       "file": "api/services/definition_conversation.py",
-      "from": "    run(check_unit_scales)\n",
-      "to": "",
+      "from": "              (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),\n",
+      "to": "              (check_house_rules, message, chart), (check_rolling_base,),\n",
       "rail": "python -m pytest tests/test_door_final_sweep_reads_dec2.py -q -p no:cacheprovider -k test_AT_THE_SHAPES_the_unit_rule",
       "expectRed": "test_AT_THE_SHAPES_the_unit_rule"
     },

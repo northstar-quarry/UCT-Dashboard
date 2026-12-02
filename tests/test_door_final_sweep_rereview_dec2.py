@@ -116,7 +116,7 @@ def test_FAIL_SOFT_a_first_claim_on_the_last_attempt_ships_with_the_claim_taken_
     out = dc.check_formula_shapes(CLAIMED, "", DAILY, final=True, softened=softened)
     assert softened == ["envelope:first-claim"] and out["ops"] == CLAIMED["ops"]
     assert "marks only the first bar above" not in out["reply"]
-    assert out["reply"] == ("Built the cross marker. This marks every bar its condition holds, not only the first.")
+    assert out["reply"] == "Built the cross marker."            # the claim's sentence out, nothing said in its place (B1)
 
 
 def test_FAIL_SOFT_a_claim_in_an_assumption_is_taken_out_and_an_empty_assumption_dropped():
@@ -132,7 +132,7 @@ def test_FAIL_SOFT_the_standard_stop_in_place_of_the_members_ships_saying_which_
     softened = []
     out = dc.check_formula_shapes(STOP, T242, DAILY, final=True, softened=softened)
     assert softened == ["envelope:stop-variant-dropped"] and out["ops"] == STOP["ops"]
-    assert out["reply"] == ("Built it. This does not: start or restart on 'a 20 day breakout'. It is the standard "
+    assert out["reply"] == ("Built it. This does not start or restart on 'a 20 day breakout'. It is the standard "
                             "trailing stop, which restarts when price closes through it.")
 
 
@@ -177,15 +177,14 @@ def test_THE_SCRIPT_LANE_builds_the_members_stop_the_formula_lane_shipped_as_the
     assert _route(monkeypatch, order, plain, theirs) == plain and order == ["formula"]      # CONTROL
 
 
-def test_AT_THE_DOOR_a_first_claim_on_both_attempts_is_built_with_the_honest_line(conv, clean_env, model):
+def test_AT_THE_DOOR_a_first_claim_on_both_attempts_is_built_with_the_claim_taken_out(conv, clean_env, model):
     answer = env(0, [create([{"key": "x", "label": "Cross", "tree": EVERY}])],
                  reply="Built the cross marker. The arrow marks only the first bar above the 50-day average.")
     client = model([emits(answer), emits(answer)])
     r = conv.converse("mark when the close is above the 50 sma", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and len(client.calls) == 2, r
     assert r["usage"]["repair_gate"] == "envelope:first-claim" and r["softened"] == ["envelope:first-claim"]
-    assert "This marks every bar its condition holds, not only the first." in r["reply"]
-    assert "only the first bar above" not in r["reply"]
+    assert r["reply"] == "Built the cross marker." and "not only the first" not in r["reply"]
 
 
 def test_AT_THE_DOOR_CONTROL_a_first_claim_repaired_on_the_second_attempt_is_not_softened(conv, clean_env, model):
@@ -358,3 +357,160 @@ def test_L3_what_each_part_reads_is_said_only_when_each_part_has_its_note():
     noted = patch(create([{"key": "a", "label": "Line", "tree": line}]), reply="",
                   assumptions=[{"output": "a", "text": "A 20-bar simple average of the close."}])
     assert dc.mend_empty_reply(noted)[0]["reply"].endswith("drawing Line. What each part reads is listed with it.")
+
+
+# ── round 3: the fail-soft paths ─────────────────────────────────────────────
+# B1 a first-claim that ships says nothing in place of the claim, and a first written another way is no false claim.
+# B2 soft cuts take out WHOLE sentences. B3 every hard rule runs on the last attempt. B4 the member's own stop below a
+# day reads the journal inside the last finished day. L1 an aside in brackets is no offer. L2 a conditional caveat is
+# no disowning. L3 "on my entries" is the stop's only when it is said of the stop.
+
+CLAIM = "Built the cross marker. The arrow marks only the first bar above the 50-day average."
+COND20 = op(">", S("close"), call("sma", S("close"), N(20)))
+NORESET = call("accum", DIST, call("max", S("self"), DIST), N(300))
+BREAKOUT = "atr trailing stop that starts on a 20 day breakout"
+
+
+@pytest.mark.parametrize("tree", [
+    op("&&", EVERY, op("<=", back(1, S("close")), back(1, call("sma", S("close"), N(50))))),
+    op("&&", EVERY, op("<", back(1, S("close")), call("sma", back(1, S("close")), N(50)))),
+    op(">", EVERY, back(1, EVERY)),
+    op("&&", EVERY, op("==", back(1, EVERY), N(0))),
+    op(">", call("change", EVERY), N(0)),
+], ids=["X && close[1] <= sma[1]", "X && close[1] < sma(close[1])", "X > X[1]", "X && X[1] == 0", "change(X) > 0"])
+def test_B1_a_first_written_another_way_is_no_false_claim(tree):
+    claimed = patch(create([{"key": "x", "label": "Cross", "tree": tree}]), reply=CLAIM)
+    assert refused_by(dc.check_first_claims, claimed) is None
+
+
+@pytest.mark.parametrize("tree", [
+    EVERY,
+    op("&&", EVERY, op(">", back(1, S("close")), N(0))),
+    op("&&", EVERY, op(">", back(1, S("close")), back(1, call("sma", S("close"), N(50))))),
+], ids=["every bar", "X && close[1] > 0", "X && the same on the bar before"])
+def test_B1_CONTROL_a_condition_that_holds_on_every_bar_is_still_refused(tree):
+    claimed = patch(create([{"key": "x", "label": "Cross", "tree": tree}]), reply=CLAIM)
+    assert refused_by(dc.check_first_claims, claimed).gate == "envelope:first-claim"
+
+
+@pytest.mark.parametrize("reply, kept", [
+    ("Built arrows on the 20 SMA. Arrows mark only the first close above it.", "Built arrows on the 20 SMA."),
+    ("Built arrows. Only the first bar of each run is marked.", "Built arrows."),
+])
+def test_B2_a_first_claim_comes_out_as_its_whole_sentence_and_nothing_is_said_in_its_place(reply, kept):
+    answer = patch(create([{"key": "above", "label": "Above", "tree": COND20}]), reply=reply)
+    softened = []
+    out = dc.fail_soft(answer, dc.check_first_claims, final=True, softened=softened)
+    assert softened == ["envelope:first-claim"] and out["reply"] == kept
+    assert refused_by(dc.check_first_claims, out) is None
+
+
+@pytest.mark.parametrize("reply, gone", [
+    ("Arrows mark only the first close above the SMA, but I can also mark every close.",
+     "but I can also mark every close"),
+    ("Built it — it marks only the first bar — and colours it green.", "— —"),
+    ("Marks only the first bar. Note: only the first bar is marked, the rest are skipped.", "the rest are skipped"),
+])
+def test_B2_a_reply_that_is_all_claim_is_mended_never_garbled(reply, gone):
+    answer = patch(create([{"key": "above", "label": "Above", "tree": COND20}]), reply=reply)
+    out = dc.fail_soft(answer, dc.check_first_claims, final=True, softened=[])
+    assert gone not in out["reply"] and "only the first" not in out["reply"]
+    assert out["reply"].startswith("Built") and "not only the first" not in out["reply"]
+
+
+def test_B2_an_untrusted_assumption_that_is_all_claim_is_dropped_whole():
+    answer = patch(create([{"key": "above", "label": "Above", "tree": COND20}]), reply="Built arrows.",
+                   assumptions=[{"output": "above", "text": {
+                       "untrusted_text": "It marks only the first close above the SMA; later closes are skipped."}}])
+    out = dc.fail_soft(answer, dc.check_first_claims, final=True, softened=[])
+    assert out["assumptions"] == [] and out["reply"] == "Built arrows."
+
+
+def test_B3_a_stop_that_never_resets_is_refused_on_the_last_attempt_beside_a_softened_one():
+    two = patch(create([{"key": "stop", "label": "Stop", "tree": STANDARD},
+                        {"key": "stop2", "label": "Stop 2", "tree": NORESET}]))
+    assert refused_by(dc.check_formula_shapes, two, BREAKOUT, DAILY).gate == "envelope:stop-variant-dropped"
+    got = refused_by(dc.check_formula_shapes, two, BREAKOUT, DAILY, final=True, softened=[])
+    assert got is not None and got.gate == "envelope:stop-no-reset"
+    got = refused_by(dc.fail_soft, two, dc.check_stop_resets, BREAKOUT, final=True, softened=[])
+    assert got is not None and got.gate == "envelope:stop-no-reset"
+
+
+def test_B3_CONTROL_the_standard_stop_alone_ships_once_with_its_note():
+    softened = []
+    out = dc.check_formula_shapes(STOP, BREAKOUT, DAILY, final=True, softened=softened)
+    assert softened == ["envelope:stop-variant-dropped"]
+    assert out["reply"].count("This does not start or restart on 'a 20 day breakout'.") == 1
+
+
+def test_B3_every_house_rule_held_is_said_not_only_the_first(monkeypatch):
+    real = trader_terms.found
+
+    def twice(message):
+        hits = real(message)
+        return hits + [{**h, "wrote": h["wrote"].upper()} for h in hits]
+    monkeypatch.setattr(trader_terms, "found", twice)
+    built = patch(create([{"key": "p", "label": "Trend Template", "tree": template(low=1.25)}],
+                         name="Minervini Trend Template"))
+    out = dc.check_formula_shapes(built, T237, DAILY, final=True, softened=[])
+    assert out["reply"] == ("Built it. This differs from Mark Minervini's published rule for 'minervini trend "
+                            "template': it does not use 1.3. This differs from Mark Minervini's published rule for "
+                            "'MINERVINI TREND TEMPLATE': it does not use 1.3.")
+
+
+OWN_ENTRY = "atr stop for my entry"
+HOURLY = {"sym": "AAPL", "tf": "60"}
+
+
+def own_stop(read):
+    return call("accum", op("/", N(0), N(0)), op("?:", op(">", read, N(0)), DIST, call("max", S("self"), DIST)),
+                N(300))
+
+
+def test_B4_the_members_own_stop_below_a_day_is_repaired_inside_the_last_finished_day():
+    got = refused_by(dc.check_stop_resets, STOP, OWN_ENTRY, HOURLY)
+    assert got.gate == "envelope:stop-variant-dropped"
+    assert "tf(sym('MY:OWN_ENTRIES', close), 'D') > 0" in got.detail
+    built = patch(create([{"key": "s", "label": "Stop", "tree": own_stop(
+        {"type": "tf", "value": "D", "args": [sym("MY:OWN_ENTRIES")]})}]))
+    assert refused_by(dc.check_data_reads, built, HOURLY) is None
+    assert refused_by(dc.check_stop_resets, built, OWN_ENTRY, HOURLY) is None
+    assert dc.stop_event_notes(built, OWN_ENTRY, HOURLY) == [{"text": (
+        "It draws from your first journal entry in this symbol: before one it draws nothing. Your journal is read on "
+        "daily bars, so below a day the stop starts on the first bar of the session after the entry.")}]
+
+
+def test_B4_CONTROL_on_a_daily_chart_the_journal_is_read_as_it_is():
+    got = refused_by(dc.check_stop_resets, STOP, OWN_ENTRY, DAILY)
+    assert "sym('MY:OWN_ENTRIES', close) > 0 on a session with one)" in got.detail and "tf(sym(" not in got.detail
+    built = patch(create([{"key": "s", "label": "Stop", "tree": own_stop(sym("MY:OWN_ENTRIES"))}]))
+    assert refused_by(dc.check_data_reads, built, HOURLY).gate == "envelope:data-read-placement"   # bare, below a day
+    assert dc.stop_event_notes(built, OWN_ENTRY, DAILY) == [{"text": (
+        "It draws from your first journal entry in this symbol: before one it draws nothing.")}]
+    assert dc.stop_event_notes(STOP, OWN_ENTRY, DAILY) == []         # the standard stop reads no journal
+
+
+def test_L1_an_aside_in_brackets_never_makes_the_claim_an_offer():
+    assert dc.first_claim_clauses(
+        "Marks only the first bar where RSI crosses 30 (if you prefer 20, change the setting).") == [
+        "Marks only the first bar where RSI crosses 30."]
+
+
+def test_L2_a_conditional_caveat_is_no_disowning():
+    said = "Three VWAPs from the swing lows. The lines would be identical if the lows coincide, so check them."
+    vwaps = patch(create([{"key": "v", "label": "SMA", "tree": call("vwap", S("close"))}]), reply=said)
+    assert refused_by(dc.check_reply_disowns, vwaps) is None
+    assert dc.check_formula_shapes(vwaps, "", DAILY, final=True, softened=[])["reply"] == said
+    same = patch(create([{"key": "v", "label": "SMA", "tree": call("vwap", S("close"))}]),
+                 reply="All three lines would be the same VWAP.")
+    assert refused_by(dc.check_reply_disowns, same).gate == "envelope:reply-disowns"     # CONTROL
+
+
+@pytest.mark.parametrize("message, kind", [
+    ("rsi on my entries plus a 3 atr trailing stop", None),
+    ("atr trailing stop, and mark my entries on the chart", None),
+    ("atr stop for my entry", "own"),
+    ("3 atr trailing stop that starts at my entry", "own"),
+])
+def test_L3_my_entries_are_the_stops_only_when_said_of_the_stop(message, kind):
+    assert dc.stop_event_reading(message)[0] == kind
