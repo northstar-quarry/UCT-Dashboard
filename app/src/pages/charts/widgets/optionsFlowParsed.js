@@ -15,8 +15,10 @@
 
 const _rows = new WeakMap()        // answer object -> normalised rows
 const _texts = new Map()           // url -> { text, out }
-/** URLs whose last text is kept (least recently used out first). */
-export const TEXT_KEEP = 4
+/** URLs whose last text is kept (least recently used out first). ⛔ TWO, AND ONLY WHILE A WIDGET SHOWS THE URL (review
+ *  of #3734, N1): a head name's text is about 20 MB, and four of them kept for the page's life was 80 MB held for a
+ *  saving that only matters on the symbol being polled. The widget calls `forgetText` when it leaves a URL. */
+export const TEXT_KEEP = 2
 
 /** The normalised rows of `data` (an answer object), computed by `normalise(data)` the first time only. */
 export function rowsOf(data, normalise) {
@@ -50,11 +52,23 @@ export const SYMBOL_COLS = Object.freeze(['CreatedDate', 'CreatedTime', 'Symbol'
 export const SYMBOL_COLS_QUERY = `&cols=${SYMBOL_COLS.join(',')}`
 const _withoutCols = (url) => String(url).replace(/([?&])cols=[^&]*&?/, '$1').replace(/[?&]$/, '')
 
-/** `fetch(url)`; a 400 to a URL that asked for columns is asked again WITHOUT them (the full read, as before). */
+// ⛔ THE REFUSAL IS REMEMBERED (review of #3734, N2): a server that answered 400 to the column list will answer it
+// again on every 12 s poll, and each poll was then two requests. After the first 400 the page asks the full read
+// directly (one request), until it is reloaded.
+let _colsRefused = false
+
+/** `fetch(url)`; a 400 to a URL that asked for columns is asked again WITHOUT them (the full read, as before), and
+ *  from then on such a URL is asked without them at once. */
 export async function fetchFlow(url, doFetch = (u) => fetch(u)) {
+  const projected = /[?&]cols=/.test(url)
+  if (projected && _colsRefused) return doFetch(_withoutCols(url))
   const r = await doFetch(url)
-  if (r.status !== 400 || !/[?&]cols=/.test(url)) return r
+  if (r.status !== 400 || !projected) return r
+  _colsRefused = true
   return doFetch(_withoutCols(url))
 }
 
-export function __resetOptionsFlowParsedForTests() { _texts.clear() }
+/** Drop the text kept for `url` (the widget left that symbol, or unmounted). Its next read parses once more. */
+export function forgetText(url) { if (url) _texts.delete(url) }
+
+export function __resetOptionsFlowParsedForTests() { _texts.clear(); _colsRefused = false }

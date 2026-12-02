@@ -1,6 +1,6 @@
 // The Options Flow widget parses and normalises an answer once (2026-12-02, zero-network item 6): optionsFlowParsed.js
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { rowsOf, parsedOnce, TEXT_KEEP, SYMBOL_COLS, SYMBOL_COLS_QUERY, fetchFlow, __resetOptionsFlowParsedForTests } from './optionsFlowParsed'
+import { rowsOf, parsedOnce, forgetText, TEXT_KEEP, SYMBOL_COLS, SYMBOL_COLS_QUERY, fetchFlow, __resetOptionsFlowParsedForTests } from './optionsFlowParsed'
 import { parseCSV } from '../../optionsFlow/flowCompute'
 
 beforeEach(() => { __resetOptionsFlowParsedForTests() })
@@ -115,7 +115,8 @@ describe('OP4 the symbol-scope read asks only the columns its rows read', () => 
     const refuse = async (u) => { seen.push(u); return u.includes('cols=') ? { status: 400, ok: false } : { status: 200, ok: true, full: true } }
     expect(await fetchFlow(U, refuse)).toMatchObject({ status: 200, full: true })
     expect(seen).toEqual([U, '/api/flow/ticker/NVDA?source=stocks&days=1'])
-    // CONTROL: a 200 is one request; a 500 is not retried; a 400 to a URL without cols is not retried
+    // CONTROL (a page that was never refused): a 200 is one request; a 500 is not retried; a 400 to a URL without cols is not retried
+    __resetOptionsFlowParsedForTests()
     const calls = []
     const ok = async (u) => { calls.push(u); return { status: 200, ok: true } }
     await fetchFlow(U, ok)
@@ -126,5 +127,42 @@ describe('OP4 the symbol-scope read asks only the columns its rows read', () => 
     const bad = vi.fn(async () => ({ status: 400, ok: false }))
     expect((await fetchFlow('/api/live/massive/recent?limit=120', bad)).status).toBe(400)
     expect(bad).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('OP6 review of #3734', () => {
+  const U = (s) => `/api/flow/ticker/${s}?source=stocks&days=1`
+  it('N1 at most two texts are kept, and a URL the widget left keeps none', async () => {
+    expect(TEXT_KEEP).toBe(2)
+    const parse = vi.fn((t) => ({ t }))
+    const first = parsedOnce(U('NVDA'), 'x', parse)
+    forgetText(U('AMD'))                                          // another URL: NVDA's text stays
+    expect(parsedOnce(U('NVDA'), 'x', parse)).toBe(first)
+    expect(parse).toHaveBeenCalledTimes(1)
+    forgetText(U('NVDA'))                                         // the widget left NVDA
+    expect(parsedOnce(U('NVDA'), 'x', parse)).not.toBe(first)
+    expect(parse).toHaveBeenCalledTimes(2)
+    forgetText(null)
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const src = fs.readFileSync(path.resolve(__dirname, 'OptionsFlowWidget.jsx'), 'utf8')
+    expect(src.includes('useEffect(() => () => { forgetText(swrKey) }, [swrKey])')).toBe(true)
+  })
+  it('N2 after one 400 to the column list, every later read is ONE request, without it', async () => {
+    const P = U('NVDA') + SYMBOL_COLS_QUERY
+    const seen = []
+    const refuse = async (u) => { seen.push(u); return u.includes('cols=') ? { status: 400, ok: false } : { status: 200, ok: true } }
+    await fetchFlow(P, refuse)
+    expect(seen).toEqual([P, U('NVDA')])                          // the first poll: asked, refused, asked in full
+    seen.length = 0
+    await fetchFlow(P, refuse)
+    await fetchFlow(U('AMD') + SYMBOL_COLS_QUERY, refuse)
+    expect(seen).toEqual([U('NVDA'), U('AMD')])                   // later polls: one request each
+    // CONTROL: a page that was never refused keeps asking for the columns
+    __resetOptionsFlowParsedForTests()
+    const calls = []
+    await fetchFlow(P, async (u) => { calls.push(u); return { status: 200, ok: true } })
+    await fetchFlow(P, async (u) => { calls.push(u); return { status: 200, ok: true } })
+    expect(calls).toEqual([P, P])
   })
 })
