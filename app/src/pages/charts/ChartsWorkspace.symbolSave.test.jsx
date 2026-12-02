@@ -268,4 +268,17 @@ describe('a board save never starts inside a press', () => {
     vi.advanceTimersByTime(10_000)
     expect(fn2).not.toHaveBeenCalled()
   })
+
+  test('Q6 (red first) the input clock is read when the save is ARMED (the press clock starts on its first read)', () => {
+    const lastInput = vi.fn(() => -Infinity)
+    armQuietSave({ current: null }, () => {}, 400, lastInput)
+    expect(lastInput).toHaveBeenCalledTimes(1)
+  })
+
+  test('Q7 an input stamped in the future (a clock set back) holds nothing', () => {
+    const fn = vi.fn()
+    armQuietSave({ current: null }, fn, 400, () => Date.now() + 60_000)
+    vi.advanceTimersByTime(400)
+    expect(fn).toHaveBeenCalledTimes(1)
+  })
 })

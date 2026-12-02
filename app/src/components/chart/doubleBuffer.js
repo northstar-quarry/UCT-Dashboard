@@ -158,6 +158,44 @@ export function thirdLayerOn() {
   try { mem = typeof navigator !== 'undefined' ? navigator.deviceMemory : null } catch { mem = null }
   return (_third = Number.isFinite(mem) && mem >= 8)
 }
+/** The most rows `barsContentEqual` compares. A full walk of a MATCHING pair was measured (review of #3707, node, warm) at
+ *  0.13-0.27 ms for 30,000 rows and 1.7-3.9 ms for 150,000; a longer pair is not compared and stays 'stale'. */
+export const BARS_EQUAL_MAX = 60_000
+// ⭐ (review of #3707, F1) A PAIR IS WALKED ONCE. A press decides three or four times per chart in its own task; each pair
+// of arrays proved equal, or proved different, is remembered by the arrays' identity, and every later ask reads no bar.
+// Sound for the reason `now === report.bars` already is: a bar array is one revision and is never written again (the
+// rows are frozen, data/barStore/reducer.js freezeBar; a changed bar is a new array). Weak both ways: nothing is kept.
+const _eqMemo = new WeakMap()   // array -> WeakMap(array -> boolean)
+const _eqGet = (a, b) => { const m = _eqMemo.get(a); return m ? m.get(b) : undefined }
+const _eqSet = (a, b, v) => {
+  let m = _eqMemo.get(a)
+  if (!m) { m = new WeakMap(); _eqMemo.set(a, m) }
+  m.set(b, v)
+}
+const _eqStats = { walks: 0, memo: 0 }
+/** { walks, memo }: pairs walked and asks answered from memory (a live object; tests and the rig read it). */
+export function barsEqualStats() { return _eqStats }
+/** Two bar arrays hold the SAME bars: the same length, and every bar the same object or equal in t, o, h, l, c and v
+ *  (the whole of a bar: data/barStore/adapter.js). Newest first: a tick differs at the end. Never a sample. */
+export function barsContentEqual(a, b) {
+  if (a === b) return Array.isArray(a)
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || a.length === 0 || a.length > BARS_EQUAL_MAX) return false
+  const known = _eqGet(a, b)
+  if (known !== undefined) { _eqStats.memo += 1; return known }
+  _eqStats.walks += 1
+  let eq = true
+  for (let i = a.length - 1; i >= 0; i--) {
+    const x = a[i]
+    const y = b[i]
+    // (only BARS are compared: an element that is no bar object proves nothing about a chart)
+    if (!x || !y || typeof x !== 'object' || typeof y !== 'object') { eq = false; break }
+    if (x === y) continue
+    if (x.t !== y.t || x.c !== y.c || x.h !== y.h || x.l !== y.l || x.o !== y.o || x.v !== y.v) { eq = false; break }
+  }
+  _eqSet(a, b, eq); _eqSet(b, a, eq)
+  return eq
+}
+
 /** Tests: force it (null re-reads). */
 export function __setThirdLayerForTests(v) { _third = v === null || v === undefined ? null : !!v }
 
@@ -385,11 +423,16 @@ export function flipDecision(want, report, barsNow, view) {
   if (typeof want.sameSettings === 'function' ? !want.sameSettings(report.settings, want.settings) : report.settings !== want.settings) return { flip: false, why: 'settings' }
   let now = null
   try { now = barsNow ? barsNow(report) : null } catch { now = null }
-  if (!report.bars || now !== report.bars) return { flip: false, why: 'stale' }
+  // ⭐ (2026-12-02, PR 4: 'stale' was 22 of 101 refusals on the rig with NO hidden re-render waiting) CURRENT BY CONTENT.
+  // The rule protects one thing: a flip never shows bars other than the ones the normal switch would draw now. The same
+  // ARRAY proves that; so do the same BARS in another array (a derived timeframe made again, a snapshot's legacy array
+  // rebuilt): every bar compared, t/o/h/l/c/v, nothing sampled (barsContentEqual). Any bar that differs is still 'stale'.
+  if (!report.bars || (now !== report.bars && !barsContentEqual(now, report.bars))) return { flip: false, why: 'stale' }
   let v = 'view-unknown'
   try { v = view ? view() : 'ok' } catch { v = 'view-unknown' }
   if (v !== 'ok') return { flip: false, why: v }
-  return { flip: true, why: 'flip' }
+  // `byContent`: current by its bars, not by the array (counted per press: doubleBufferStats().contentFlips)
+  return now !== report.bars ? { flip: true, why: 'flip', byContent: true } : { flip: true, why: 'flip' }
 }
 
 // ─── the view (review of #2922, F1; the typed-Enter dry run, 2026-11-27; the view mode, 2026-11-27) ─────────────
@@ -601,7 +644,7 @@ export function mirrorStillFits(frame, front) {
 // ─── what happened (diagnostics: window.__uctDoubleBuffer, the flip proof's peek) ────────────────────────────────
 // (E1) `extFlips` / `extFallbacks`: session presses that flipped / took today's path (their reasons are in `why` and in
 // the log, `press: 'ext'`); the rig reads them off window.__uctDoubleBuffer
-const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, freshened: 0, freshenMissed: 0, freshenRefused: 0, extFlips: 0, extFallbacks: 0, last: [], log: [] }
+const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, freshened: 0, freshenMissed: 0, freshenRefused: 0, contentFlips: 0, extFlips: 0, extFallbacks: 0, last: [], log: [] }
 /** lib/interactionSpeed.js `INTERACTION_GLOBAL` (pinned equal by interactionSpeed.test): the page's interaction counts. */
 const INTERACTION_GLOBAL = '__uctInteractionSpeed'
 export function doubleBufferStats() { return _stats }
@@ -612,6 +655,7 @@ export function extFlipStats() { return { flips: _stats.extFlips, fallbacks: _st
 export function noteDecision(d, sym, extra = {}) {
   if (d.flip) _stats.flips += 1
   else _stats.switches += 1
+  if (d.flip && d.byContent) _stats.contentFlips += 1
   if (extra.press === 'ext') { if (d.flip) _stats.extFlips += 1; else _stats.extFallbacks += 1 }
   _stats.why[d.why] = (_stats.why[d.why] || 0) + 1
   _stats.last.push(`${sym}:${d.why}`)
@@ -627,7 +671,7 @@ export function noteDecision(d, sym, extra = {}) {
 }
 export function noteRetarget() { _stats.retargets += 1 }
 export function __resetDoubleBufferStatsForTests() {
-  _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.extFlips = 0; _stats.extFallbacks = 0; _stats.last.length = 0; _stats.log.length = 0
+  _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.contentFlips = 0; _stats.extFlips = 0; _stats.extFallbacks = 0; _stats.last.length = 0; _stats.log.length = 0
 }
 /** (2026-11-28) a press brought a 'stale' shadow current in its own task (useDoubleBuffer's freshener); `ran`: a waiting
  *  re-render ran (false: none was waiting, the press keeps the normal switch). */

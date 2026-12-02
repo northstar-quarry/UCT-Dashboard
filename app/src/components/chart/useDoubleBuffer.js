@@ -42,7 +42,7 @@ import { setFlipProbe, setFlipFreshener } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  noteFreshen, doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  noteFreshen, doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget,
   extFlipOn, sessionTf, settingsEqual, extViewParity, extMirrorFrameFor, sessionWanted, subscribeSessionUse,
 } from './doubleBuffer'
@@ -381,7 +381,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       if (v !== 'ok') { try { detail = viewDetail(fm, sm, { tf: vtf }) } catch { detail = null } }
       return v
     }
-    let d = flipDecision(want, report, asIfCurrent ? (r) => r?.bars ?? null : barsNowFor, view)
+    let nowSeen = null   // the bars the decision read as current (byContent on the view-short path below)
+    let d = flipDecision(want, report, asIfCurrent ? (r) => r?.bars ?? null : (r) => (nowSeen = barsNowFor(r)), view)
     if (why && !d.flip && d.why === 'stale' && !asIfCurrent) detail = { stale: refusedBarsDetail(report, hasPendingCurrent(handles[s])) }
     // ⭐ (2026-11-28, zoomed-out boards: 52 of 330 arrow presses refused 'view-short', p50 ~110 ms vs a flip's ~50) A
     // SHADOW SHORT OF ITS FRAME BECAUSE ITS SYMBOL HAS NO MORE HISTORY FLIPS. FVAV holds 828 1m rows under a 4,019-bar
@@ -397,7 +398,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     // (E1) nor a session press: its frame is the front's own, never re-framed by a switch
     if (!d.flip && d.why === 'view-short' && report && !tfPress && !extPress && !anch && !cut && BARSTORE) {
       try {
-        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext })) d = { flip: true, why: 'flip', short: true }
+        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext })) d = nowSeen && report.bars && nowSeen !== report.bars ? { flip: true, why: 'flip', short: true, byContent: true } : { flip: true, why: 'flip', short: true }
       } catch { /* the refusal stands */ }
     }
     // ⭐⭐ (2026-11-27, review of #2934: a typed cold ticker flipped to a shadow painted from a short page, and the deep
@@ -659,21 +660,15 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   }, [eligible, buf, handles, member])   // eslint-disable-line react-hooks/exhaustive-deps -- panes / layerEls / IDX are read when it runs
 
   // ── (F1) the shadow mirrors the front's zoom, in idle time, debounced ──
-  const scheduleMirror = () => {
-    const m = mirrorRef.current
-    if (m.timer) clearTimeout(m.timer)
-    m.timer = setTimeout(() => {
-      m.timer = 0
-      if (m.idle) return
-      m.idle = _ric(() => {
-        m.idle = 0
+  // `only`: one hidden layer (mirrorSoon), else every one
+  const mirrorNow = (only = null) => {
         const b = bufRef.current
         const p = panes ? panes() : []
         const front = p[b.front]
         if (!front) return
         for (const i of IDX) {   // (plan 2.4) every hidden pane
           const shadow = p[i]
-          if (i === b.front || !shadow || !b.syms[i]) continue
+          if (i === b.front || !shadow || !b.syms[i] || (only != null && i !== only)) continue
           let frame = null
           // (review of #3008, F5) a hidden chart at ANOTHER timeframe never takes a replay view lock (its bars are the front
           // timeframe's, and a timeframe switch clears it)
@@ -701,13 +696,43 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
           try { fits = mirrorStillFits(frame, front.getDateMeta?.()) } catch { fits = false }
           if (frame && fits) { try { shadow.viewDo?.('restoreView', frame) } catch { /* a mirror is best effort */ } }
         }
-      })
+  }
+  const scheduleMirror = () => {
+    const m = mirrorRef.current
+    if (m.timer) clearTimeout(m.timer)
+    m.timer = setTimeout(() => {
+      m.timer = 0
+      if (m.idle) return
+      m.idle = _ric(() => { m.idle = 0; mirrorNow() })
     }, MIRROR_DEBOUNCE_MS)
+  }
+  // ⭐ (2026-12-02, PR 4: 'view-short' with the hidden chart's view left at the OLDEST end of its rows, the press 580 and
+  // 741 ms after the layer's report) A HIDDEN LAYER THAT REPORTED IS FRAMED IN THE NEXT TASK, not after the 120 ms debounce
+  // and an idle callback (up to 1 s more): a pass can move its view (a history page joined in front of its rows), and a
+  // press can arrive first. One layer, one `restoreView`; the front's own zooms and pans keep the debounced path, which
+  // also runs after this one (a frame it finds in place is written again, as before).
+  const mirrorSoon = (i) => {
+    const m = mirrorRef.current
+    if (!m.soon) m.soon = new Map()
+    if (m.soon.has(i)) return
+    m.soon.set(i, setTimeout(() => {
+      m.soon.delete(i)
+      // (review of #3707) between the report and this task the layer can have become the front (a flip: mirrorNow never
+      // frames the front) or been re-targeted (its report cleared at the issue: it is framed after its next report)
+      const r = reportsRef.current[i]
+      if (!r || i === bufRef.current.front) return
+      mirrorNow(i)
+      // ⭐ (review of #3707, F1) ...and the pair a press would compare is proved HERE, off the press: when the store's
+      // array of now is already another array than the one this pass drew, the walk (at most BARS_EQUAL_MAX rows, well
+      // under a millisecond) runs in this task and the press reads the memo
+      try { const now = r.bars ? barsNowFor(r) : null; if (now && now !== r.bars) barsContentEqual(now, r.bars) } catch { /* the press walks it */ }
+    }, 0))
   }
   useEffect(() => () => {
     const m = mirrorRef.current
     if (m.timer) clearTimeout(m.timer)
     if (m.idle) _cic(m.idle)
+    if (m.soon) { for (const t of m.soon.values()) clearTimeout(t); m.soon.clear() }
   }, [])
 
   // each layer's chart reports its passes here (LayerPaintContext), with the widget's settings at that commit
@@ -742,7 +767,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     // (review of #2930, LOW-2) the mount's retarget waits for the FRONT's first pass: the shadow does not compete with
     // the board's first paint, and is still set long before the first press
     if (i === bufRef.current.front && waitFrontRef.current) { const w = waitFrontRef.current; waitFrontRef.current = null; w() }
-    if (i !== bufRef.current.front) { scheduleMirror(); if (N > 2) retargetKickRef.current?.() }
+    if (i !== bufRef.current.front) { mirrorSoon(i); scheduleMirror(); if (N > 2) retargetKickRef.current?.() }
   }))
   // each layer's view changed (its time range moved: a zoom, a pan, a range): the front's moves the shadow's
   const [viewChanged] = useState(() => (i) => { if (i === bufRef.current.front) { scheduleMirror(); if (N > 2) retargetKickRef.current?.() } })

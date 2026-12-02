@@ -44,9 +44,11 @@ export const SAVE_INPUT_HOLD_MAX_MS = 3000
  */
 export function armQuietSave(ref, fn, ms, lastInput, { now = Date.now, setT = setTimeout } = {}) {
   const due = now() + ms
+  try { lastInput() } catch { /* read below */ }   // (the press clock starts on its first read: before the wait, never after it)
   const fire = () => {
     let last = -Infinity
     try { last = lastInput() } catch { last = -Infinity }
+    if (last > now()) last = -Infinity   // (a clock set back: an input "in the future" holds nothing)
     const left = last + SAVE_INPUT_QUIET_MS - now()
     if (left > 0 && now() - due < SAVE_INPUT_HOLD_MAX_MS) { ref.current = setT(fire, Math.min(left, SAVE_INPUT_QUIET_MS)); return }
     fn()

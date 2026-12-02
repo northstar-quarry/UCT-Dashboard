@@ -711,6 +711,24 @@ test('renders MobileChartsApp (chart-first phone shell) when useMediaQuery indic
   expect(screen.queryByTestId('rgl-responsive')).not.toBeInTheDocument()
 })
 
+// ⛔ (2026-12-02, key-task census: the layout save's timer started a 57 ms task inside a press) the layout save waits
+// until SAVE_INPUT_QUIET_MS after the last input (groupSymSavePace.js armQuietSave)
+test('(red first) the layout save never starts inside a press: a key before it is due holds it 300 ms', () => {
+  const layoutSaves = () => setPref.mock.calls.filter(([k]) => k === 'charts_workspace_layout').length
+  renderWS()
+  act(() => { vi.advanceTimersByTime(1000) })
+  const before = layoutSaves()
+  act(() => { screen.getByTestId('rgl-fire-change').click() })
+  act(() => { vi.advanceTimersByTime(450) })
+  act(() => { window.dispatchEvent(new Event('keydown')) })
+  act(() => { vi.advanceTimersByTime(100) })                 // 550 ms: past its 500, the key 100 ms old
+  expect(layoutSaves(), 'saved 100 ms after a key').toBe(before)
+  act(() => { vi.advanceTimersByTime(199) })
+  expect(layoutSaves()).toBe(before)
+  act(() => { vi.advanceTimersByTime(2) })
+  expect(layoutSaves(), 'NON-VACUITY: the save lands once the key is 300 ms old').toBe(before + 1)
+})
+
 test('debounced save fires setPref after layout change', () => {
   renderWS()
   act(() => { screen.getByTestId('rgl-fire-change').click() })
