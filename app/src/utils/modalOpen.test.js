@@ -93,6 +93,39 @@ describe('🔴 every chart key handler actually CONSULTS it', () => {
     })
   }
 
+  // ⚡ (2026-12-02) THE ONLY THING ALLOWED IN FRONT OF THE QUESTION is a key the handler does nothing with. The question is
+  // a query over the whole page; a list walk's arrow asked it once per chart per press (~4 ms of a ~30 ms key task at 4x).
+  // Each early exit below is the handler's own no-op for that key, and nothing else may come between it and the guard.
+  const ARROWS = "e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight'"
+  const EARLY_EXITS = {
+    'components/StockChart.jsx': 'if (chartNeverBindsKey(e)) return',
+    'components/chart/ChartDrawingOverlay.jsx': `if (!selectedId && (${ARROWS})) return`,
+  }
+  const squash = (t) => t.replace(/\s+/g, ' ')
+  for (const [rel, exit] of Object.entries(EARLY_EXITS)) {
+    it(`${rel}: the no-op key leaves immediately before the modal question, and the question is still asked once`, () => {
+      const src = squash(stripComments(read(rel)))
+      expect(src.includes(`${exit} if (isModalOpen(e.target)) return`), `${rel}: the early exit is gone, moved, or something now sits between it and the guard`).toBe(true)
+      expect(src.split('isModalOpen(').length - 1, `${rel}: the guard is called more or fewer times than once`).toBe(1)
+    })
+  }
+  it("the overlay's early exit is the arrow branch's own no-op: with nothing selected that branch only returns", () => {
+    const src = squash(stripComments(read('components/chart/ChartDrawingOverlay.jsx')))
+    const open = `if (${ARROWS}) {`
+    const at = src.indexOf(open)
+    expect(at).toBeGreaterThan(0)
+    const end = src.indexOf('const tool = matchOverlayTool(e)', at)
+    const branch = src.slice(at + open.length, end).trim()
+    // everything the branch does sits under `if (selectedId && ...)`, and it ends in a bare return
+    expect(branch.startsWith("if (selectedId && (activeTool === 'cursor' || !activeTool)) {")).toBe(true)
+    expect(branch.endsWith('} return }')).toBe(true)
+    // and no other branch of the handler, from the guard down to it, names an arrow key
+    const guard = src.indexOf('if (isModalOpen(e.target)) return')
+    expect(guard).toBeGreaterThan(0)
+    expect(guard).toBeLessThan(at)
+    expect(/Arrow(Up|Down|Left|Right)/.test(src.slice(guard, at)), 'another branch reads an arrow key: the early exit would skip it').toBe(false)
+  })
+
   it('⛔ THE CONTROL — the probe can tell a file that does NOT call it', () => {
     // Without this, the assertions above would pass on a regex that matched
     // anything at all.

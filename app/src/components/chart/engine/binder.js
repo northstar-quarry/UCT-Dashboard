@@ -1255,6 +1255,11 @@ export function sameRows(a, b) {
   return true
 }
 const _rowReuse = { reused: 0 }
+// (tests) the row-identity route on/off. StockChart.nextRowRows' CONTROL arm runs with every route to a prepared row off
+// (rows not filed as rows, nothing held, and this): with this one left on, the control prepares every press too and the
+// rail cannot tell the fix from its absence (master red since #3506). Never read anywhere but `canonicalBars`.
+let _rowReuseOn = true
+export function __setRowReuseForTests(on) { _rowReuseOn = on !== false }
 /** How many syncs took a known array for a new array of its very rows (a live object: read it, never write it). */
 export function rowReuseStats() { return _rowReuse }
 
@@ -2349,7 +2354,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
 
   /** `bars`, or the known array holding its very rows (`sameRows`): the last pass's, else a prepared row's. */
   function canonicalBars(bars) {
-    if (!bars.length) return bars
+    if (!_rowReuseOn || !bars.length) return bars
     if (lastSyncBars && lastSyncBars !== bars && sameRows(lastSyncBars, bars)) { _rowReuse.reused += 1; return lastSyncBars }
     for (const known of preparedCols.keys()) {
       if (known !== bars && sameRows(known, bars)) { _rowReuse.reused += 1; return known }

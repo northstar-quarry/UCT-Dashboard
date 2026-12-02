@@ -309,6 +309,7 @@ import { resolveShowExtended } from '../utils/viewSession'
 import * as realtimeCandle from '../lib/realtimeCandle'
 import { newestSeriesBar, newestRealLogicalIndex } from './chart/newestSeriesBar'
 import { captureFollow, applyFollow } from './chart/followNewest'
+import { conflationTimeScaleOptions } from './chart/conflationSwitch'
 import { barsHistorySplitEnabled } from '../utils/barsHistorySplit'
 import { LIVE_PERIOD_SECONDS } from '../lib/liveBarMerge'
 import { publishChartReadout } from '../lib/chartReadoutStore'
@@ -1953,7 +1954,7 @@ import { normalizeToPctChange } from './chart/comparisonUtils'
 import CompanyLogo from './CompanyLogo'
 import { composeScreenshot, downloadBlob, copyBlobToClipboard, chartStateToUrl, urlToChartState } from './chart/chartScreenshot'
 import ScreenshotPopover from './chart/ScreenshotPopover'
-import { INDICATOR_CHORDS, matchShortcut, resolveTfCycle } from './chart/keyboardShortcuts'
+import { INDICATOR_CHORDS, matchShortcut, resolveTfCycle, chartNeverBindsKey } from './chart/keyboardShortcuts'
 import { RANGE_OPTS } from './chart/rangeOptions'
 import useWatermarkAnchorMigration from './chart/useWatermarkAnchorMigration'
 import { anyAverageOn, withAveragesShown } from './chart/averageVisibility'
@@ -9722,6 +9723,9 @@ function StockChartBody({
     _setIntradayDeepArmed, axisWidthRatchetRef, _sinceBaseRef, _loadSeqRef, barsMutateRef,
     _timingIdRef, activeTfRef, _onScreenSrcRef, _shownTfRef, _chartRef: chartRef, _switchSrcRef, lastBarRef, lastBarSymRef,
     tfSwitchHoldRef, provisionalStaleRef,
+    // (2026-12-02) the listing read this render holds (`_meta`, no subscription): a D / W / M series that starts at the
+    // listing is whole however short, so a press onto it never waits for the deep history (useBarSnapshotBars)
+    _listingInfo: ipoInfo || null,
     _IDB_TAIL_WAIT_MS, _barsHistorySplitEnabled, _correctFirstPaintEnabled, _developingBarISO,
     _effLivePrice, _etPeriodStartISO, _firstPaintEdgeEnabled, _historyLoader,
     _intradayDeepBackfillEnabled, _intradaySmoothSwitchEnabled, _persistHistorySoon,
@@ -10614,6 +10618,9 @@ function StockChartBody({
       // member's formula keystrokes drove chart shortcuts and opened the ticker
       // search — a screenshot caught `SMA(CLOSE,` in the symbol box with the
       // builder still rendered over it.
+      // ⚡ a key this handler never binds (a list walk's bare ArrowUp / ArrowDown) leaves before the modal question:
+      // that is a query over the whole page, per chart, per press (keyboardShortcuts.chartNeverBindsKey)
+      if (chartNeverBindsKey(e)) return
       if (isModalOpen(e.target)) return
       // Ignore when typing in inputs/textareas/contentEditable
       const target = e.target
@@ -12915,6 +12922,8 @@ function StockChartBody({
         // ⭐ (2026-11-28, cold-arch 3.3 item 7) zoomed all the way out, a daily chart holds 2014 to today: the library's
         // 0.5 px floor held 787 bars on a 394 px plot (chart/zoomOutLimit.js)
         minBarSpacing: MIN_BAR_SPACING,
+        // (2026-11-30) zoomed out, bars narrower than a CSS pixel are merged at draw (chart/conflationSwitch.js, switched)
+        ...conflationTimeScaleOptions(),
       },
     }
 

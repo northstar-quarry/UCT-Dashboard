@@ -12,6 +12,10 @@
 //   2. non-vacuous: with the fix every switch of both charts took prepared values (`switchPrepared`); without it some
 //      switches computed everything again (`switchUnprepared`): the next row of the chart prepared first was gone.
 // Each step waits until both charts draw the step's name, then until nothing more reaches the library (no fixed sleeps).
+// ⛔ (2026-12-02, red since #3506) THE CONTROL TURNS OFF EVERY ROUTE TO A PREPARED ROW. #3506 added a second one: the
+// binder takes a new array of a prepared array's very rows AS that array (`canonicalBars` / `sameRows`). Left on in the
+// control, it prepared every press there too and check 2 could no longer tell the fix from its absence; the control now
+// also runs with it off (`binder.__setRowReuseForTests(false)`), the measured arm with everything on, as shipped.
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { render, act, cleanup } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -107,10 +111,12 @@ async function run(rows) {
   const M = await loadWithBarStore(true, async () => ({
     StockChart: (await import('./StockChart')).default,
     nf: await import('./chart/neighborFrames'),
+    binder: await import('./chart/engine/binder'),
     store: (await import('../data/barStore/index')).getBarStore(),
     chartKeyFor: (await import('./chart/useBarSnapshotBars')).chartKeyFor,
   }))
   M.nf.__setNeighborFramesForTests(true)
+  M.binder.__setRowReuseForTests(rows)   // the control (rows=false): the row-identity route off too
   M.nf.__resetNeighborFramesStatsForTests()
   M.nf.__resetDerivedForTests()
   const rec = installRecordingCanvas()
@@ -191,6 +197,7 @@ async function run(rows) {
   cleanup()
   for (const key of held) M.store.registry.release(key)
   M.nf.__setNeighborFramesForTests(null)
+  M.binder.__setRowReuseForTests(true)
   vi.unstubAllGlobals()
   return { steps, stats, charts: S.charts.length }
 }

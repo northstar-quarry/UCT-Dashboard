@@ -32,6 +32,23 @@ export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 export const TOUCH_TIER_QUERY = '(max-width: 1024px), (pointer: coarse)'
 /** The most shadows a board holds (each one a second chart's canvases, ~25-40 MB at DPR 2). */
 export const MAX_SHADOWS = 2
+// ⛔ MEASUREMENT ONLY (lead ruling, 2026-12-02): localStorage `uct.maxShadows.measure` = 3..16 raises the cap for THIS
+// browser so the speed rig can read heap and canvases with more buffered widgets. No product code writes the key; without
+// it (or with anything else in it) the cap is MAX_SHADOWS. Read once per page load.
+export const MAX_SHADOWS_MEASURE_KEY = 'uct.maxShadows.measure'
+let _cap = null
+export function shadowCap() {
+  if (_cap === null) {
+    _cap = MAX_SHADOWS
+    try {
+      const v = typeof localStorage !== 'undefined' ? Number(localStorage.getItem(MAX_SHADOWS_MEASURE_KEY)) : NaN
+      if (Number.isInteger(v) && v > MAX_SHADOWS && v <= 16) _cap = v
+    } catch { /* storage refused: the cap */ }
+  }
+  return _cap
+}
+/** Tests: re-read the cap. */
+export function __resetShadowCapForTests() { _cap = null }
 
 let _flag = null
 /** Is the double buffer on for this page load? Off on the touch tier, under the server's chart-speed kill, or with
@@ -59,7 +76,7 @@ export function acquireShadow(scope, owner) {
   const s = scope && typeof scope === 'object' ? scope : _NO_SCOPE
   let set = _held.get(s)
   if (!set) { set = new Set(); _held.set(s, set) }
-  if (!set.has(owner) && set.size >= MAX_SHADOWS) return null
+  if (!set.has(owner) && set.size >= shadowCap()) return null
   set.add(owner)
   return () => { set.delete(owner) }
 }
@@ -95,7 +112,7 @@ export function shadowTargetFor(frontSym, frontTf, habitTf) {
  * every one 'shadow-other-row') INTERLEAVED, not every row first: with the rows first, the row ahead and the row behind
  * took both hidden panes of the third layer and a timeframe press never found its frame held.
  */
-export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherExt = null) {
+export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherExt = null, hover = null) {
   if (!frontSym || !(n > 0)) return []
   const rows = scanNeighborsFor(frontSym).filter((x) => x && x !== frontSym).map((x) => ({ sym: x, tf: frontTf }))
   const tfs = (Array.isArray(habitTfs) ? habitTfs : [habitTfs]).filter((h) => h && frontTf && String(h) !== String(frontTf))
@@ -103,8 +120,18 @@ export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherE
   // (E1) the front's own symbol and timeframe in the OTHER session (`otherExt`: that session; null: none), second: after
   // the row ahead, before the habitual timeframes (with three layers: the row ahead and the session flip)
   const sess = otherExt == null || !frontTf ? [] : [{ sym: frontSym, tf: frontTf, ext: !!otherExt }]
+  // ⭐ (2026-12-02, owner ruling: a list walk flips in BOTH directions) WITH THREE HIDDEN LAYERS (the fourth layer,
+  // `layerCount`) the row behind is held too, second: after a forward flip the layer that was the front already IS the
+  // row behind, fully drawn, so holding it costs no prepare, and a press back flips. The session layer and the habitual
+  // timeframe follow as before (P1 still holds: a timeframe pane is never crowded out by a THIRD row). With fewer hidden
+  // layers the order is unchanged.
+  const lead = n >= 3 ? rows.slice(0, 2) : rows.slice(0, 1)
+  // (2026-12-02) `hover`: the row the pointer rests on (neighborFrames.hoverNextFor), with three hidden layers only: it
+  // takes the THIRD (the session layer's or the habitual timeframe's, which returns when the name is withdrawn), never
+  // the row ahead's or the row behind's
+  const hov = n >= 3 && hover && hover !== frontSym ? [{ sym: hover, tf: frontTf }] : []
   const out = []
-  for (const tg of [...rows.slice(0, 1), ...sess, ...tfs.slice(0, 1), ...rows.slice(1), ...tfs.slice(1)]) {
+  for (const tg of [...lead, ...hov, ...sess, ...tfs.slice(0, 1), ...rows.slice(lead.length), ...tfs.slice(1)]) {
     if (out.length >= n) break
     if (!out.some((o) => sameTarget(o, tg))) out.push(tg)
   }
@@ -131,8 +158,63 @@ export function thirdLayerOn() {
   try { mem = typeof navigator !== 'undefined' ? navigator.deviceMemory : null } catch { mem = null }
   return (_third = Number.isFinite(mem) && mem >= 8)
 }
+/** The most rows `barsContentEqual` compares. A full walk of a MATCHING pair was measured (review of #3707, node, warm) at
+ *  0.13-0.27 ms for 30,000 rows and 1.7-3.9 ms for 150,000; a longer pair is not compared and stays 'stale'. */
+export const BARS_EQUAL_MAX = 60_000
+// ⭐ (review of #3707, F1) A PAIR IS WALKED ONCE. A press decides three or four times per chart in its own task; each pair
+// of arrays proved equal, or proved different, is remembered by the arrays' identity, and every later ask reads no bar.
+// Sound for the reason `now === report.bars` already is: a bar array is one revision and is never written again (the
+// rows are frozen, data/barStore/reducer.js freezeBar; a changed bar is a new array). Weak both ways: nothing is kept.
+const _eqMemo = new WeakMap()   // array -> WeakMap(array -> boolean)
+const _eqGet = (a, b) => { const m = _eqMemo.get(a); return m ? m.get(b) : undefined }
+const _eqSet = (a, b, v) => {
+  let m = _eqMemo.get(a)
+  if (!m) { m = new WeakMap(); _eqMemo.set(a, m) }
+  m.set(b, v)
+}
+const _eqStats = { walks: 0, memo: 0 }
+/** { walks, memo }: pairs walked and asks answered from memory (a live object; tests and the rig read it). */
+export function barsEqualStats() { return _eqStats }
+/** Two bar arrays hold the SAME bars: the same length, and every bar the same object or equal in t, o, h, l, c and v
+ *  (the whole of a bar: data/barStore/adapter.js). Newest first: a tick differs at the end. Never a sample. */
+export function barsContentEqual(a, b) {
+  if (a === b) return Array.isArray(a)
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || a.length === 0 || a.length > BARS_EQUAL_MAX) return false
+  const known = _eqGet(a, b)
+  if (known !== undefined) { _eqStats.memo += 1; return known }
+  _eqStats.walks += 1
+  let eq = true
+  for (let i = a.length - 1; i >= 0; i--) {
+    const x = a[i]
+    const y = b[i]
+    // (only BARS are compared: an element that is no bar object proves nothing about a chart)
+    if (!x || !y || typeof x !== 'object' || typeof y !== 'object') { eq = false; break }
+    if (x === y) continue
+    if (x.t !== y.t || x.c !== y.c || x.h !== y.h || x.l !== y.l || x.o !== y.o || x.v !== y.v) { eq = false; break }
+  }
+  _eqSet(a, b, eq); _eqSet(b, a, eq)
+  return eq
+}
+
 /** Tests: force it (null re-reads). */
 export function __setThirdLayerForTests(v) { _third = v === null || v === undefined ? null : !!v }
+
+/** ⭐ (2026-12-02, owner ruling) THE WIDGET'S LAYER COUNT, decided once per widget: 2 (one hidden pane: the row ahead, or
+ *  the habitual timeframe without a list), or on a desktop of 8 GB or more (`thirdLayerOn`) 4: three hidden panes, the row
+ *  ahead, the row behind (the old front after a flip: free) and the habitual timeframe or the other session. localStorage
+ *  `uct.fourthLayer` = '0' keeps three (the layout before: the row ahead and one more). Read once per page load. */
+export const FOURTH_LAYER_KEY = 'uct.fourthLayer'
+let _fourth = null
+export function layerCount() {
+  if (!thirdLayerOn()) return 2
+  if (_fourth === null) {
+    _fourth = true
+    try { if (typeof localStorage !== 'undefined' && localStorage.getItem(FOURTH_LAYER_KEY) === '0') _fourth = false } catch { /* storage refused: the default */ }
+  }
+  return _fourth ? 4 : 3
+}
+/** Tests: force the fourth layer (null re-reads). */
+export function __setFourthLayerForTests(v) { _fourth = v === null || v === undefined ? null : !!v }
 
 // ─── (E1, 2026-11-29) the SESSION FLIP: the other session of the front, prepared on the spare layer ─────────────
 /** ⭐ (E1, run 46296465677: the intraday EXT toggle took 48-62 ms warm, all of it React's sync click render rebuilding
@@ -341,11 +423,16 @@ export function flipDecision(want, report, barsNow, view) {
   if (typeof want.sameSettings === 'function' ? !want.sameSettings(report.settings, want.settings) : report.settings !== want.settings) return { flip: false, why: 'settings' }
   let now = null
   try { now = barsNow ? barsNow(report) : null } catch { now = null }
-  if (!report.bars || now !== report.bars) return { flip: false, why: 'stale' }
+  // ⭐ (2026-12-02, PR 4: 'stale' was 22 of 101 refusals on the rig with NO hidden re-render waiting) CURRENT BY CONTENT.
+  // The rule protects one thing: a flip never shows bars other than the ones the normal switch would draw now. The same
+  // ARRAY proves that; so do the same BARS in another array (a derived timeframe made again, a snapshot's legacy array
+  // rebuilt): every bar compared, t/o/h/l/c/v, nothing sampled (barsContentEqual). Any bar that differs is still 'stale'.
+  if (!report.bars || (now !== report.bars && !barsContentEqual(now, report.bars))) return { flip: false, why: 'stale' }
   let v = 'view-unknown'
   try { v = view ? view() : 'ok' } catch { v = 'view-unknown' }
   if (v !== 'ok') return { flip: false, why: v }
-  return { flip: true, why: 'flip' }
+  // `byContent`: current by its bars, not by the array (counted per press: doubleBufferStats().contentFlips)
+  return now !== report.bars ? { flip: true, why: 'flip', byContent: true } : { flip: true, why: 'flip' }
 }
 
 // ─── the view (review of #2922, F1; the typed-Enter dry run, 2026-11-27; the view mode, 2026-11-27) ─────────────
@@ -557,7 +644,9 @@ export function mirrorStillFits(frame, front) {
 // ─── what happened (diagnostics: window.__uctDoubleBuffer, the flip proof's peek) ────────────────────────────────
 // (E1) `extFlips` / `extFallbacks`: session presses that flipped / took today's path (their reasons are in `why` and in
 // the log, `press: 'ext'`); the rig reads them off window.__uctDoubleBuffer
-const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, freshened: 0, freshenMissed: 0, freshenRefused: 0, extFlips: 0, extFallbacks: 0, last: [], log: [] }
+const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, freshened: 0, freshenMissed: 0, freshenRefused: 0, contentFlips: 0, extFlips: 0, extFallbacks: 0, last: [], log: [] }
+/** lib/interactionSpeed.js `INTERACTION_GLOBAL` (pinned equal by interactionSpeed.test): the page's interaction counts. */
+const INTERACTION_GLOBAL = '__uctInteractionSpeed'
 export function doubleBufferStats() { return _stats }
 /** (E1) The session presses' counters (the fallback count): `{flips, fallbacks}`. */
 export function extFlipStats() { return { flips: _stats.extFlips, fallbacks: _stats.extFallbacks } }
@@ -566,17 +655,23 @@ export function extFlipStats() { return { flips: _stats.extFlips, fallbacks: _st
 export function noteDecision(d, sym, extra = {}) {
   if (d.flip) _stats.flips += 1
   else _stats.switches += 1
+  if (d.flip && d.byContent) _stats.contentFlips += 1
   if (extra.press === 'ext') { if (d.flip) _stats.extFlips += 1; else _stats.extFallbacks += 1 }
   _stats.why[d.why] = (_stats.why[d.why] || 0) + 1
   _stats.last.push(`${sym}:${d.why}`)
   if (_stats.last.length > 32) _stats.last.splice(0, _stats.last.length - 32)
-  _stats.log.push({ sym, why: d.why, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, press: extra.press ?? 'sym', ...(extra.view ? { view: extra.view } : {}) })
+  // (2026-12-02) the stage clocks: `sinceSched` the widget's re-target scheduled, `sinceAsk` issued for that layer, `sinceSet`
+  // committed, `sinceReport` its chart reported, `sincePress` the press before; `view`: what a refusal compared
+  _stats.log.push({ sym, why: d.why, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, sinceAsk: extra.sinceAsk ?? null, sinceSched: extra.sinceSched ?? null, sincePress: extra.sincePress ?? null, press: extra.press ?? 'sym', ...(extra.view ? { view: extra.view } : {}) })
   if (_stats.log.length > 64) _stats.log.splice(0, _stats.log.length - 64)
   try { if (typeof window !== 'undefined') window.__uctDoubleBuffer = _stats } catch { /* no window */ }
+  // (2026-12-02) ...and counted for every member (lib/interactionSpeed.js `buf`: flip or the refusal's reason, per press
+  // type; a reason and a count, never the symbol)
+  try { if (typeof window !== 'undefined') window[INTERACTION_GLOBAL]?.buffer?.(extra.press ?? 'sym', d.why) } catch { /* a measurement only */ }
 }
 export function noteRetarget() { _stats.retargets += 1 }
 export function __resetDoubleBufferStatsForTests() {
-  _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.extFlips = 0; _stats.extFallbacks = 0; _stats.last.length = 0; _stats.log.length = 0
+  _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.contentFlips = 0; _stats.extFlips = 0; _stats.extFallbacks = 0; _stats.last.length = 0; _stats.log.length = 0
 }
 /** (2026-11-28) a press brought a 'stale' shadow current in its own task (useDoubleBuffer's freshener); `ran`: a waiting
  *  re-render ran (false: none was waiting, the press keeps the normal switch). */
@@ -595,9 +690,11 @@ export function noteFreshen(ran, flips = true) {
 // key+100 and key+170 ms. A press in that window waited for them.
 // The lane starts one widget's re-target, then holds every other until that layer's chart has REPORTED the row (its
 // whole pass committed: chart/layerPaint.js) or RETARGET_SETTLE_MAX_MS passed, and starts the next in a later task.
-// ⛔⛔ NO FLIP EVER LANDS ON A HALF-RETARGETED LAYER, lane or not: a retarget clears the layer's report first, and
-// flipDecision flips only to a layer whose chart reported the pressed row after its pass (useDoubleBuffer `decide`).
-// A layer still waiting in the lane holds its old row (`shadow-other-row`): the press takes the normal path.
+// ⛔⛔ NO FLIP EVER LANDS ON A HALF-RETARGETED LAYER, lane or not: the layer's report of the row it held is cleared when
+// the re-target is ISSUED (React renders its chart with the new row before the transition commits, and a chart writes
+// refs while rendering), a late pass of the old row cannot write it back while the re-target is pending (useDoubleBuffer
+// `issuedRef`), and flipDecision flips only to a layer whose chart reported the pressed row after its pass
+// (useDoubleBuffer `decide`). A press for either row of such a layer is refused: the press takes the normal path.
 /** The most a re-target holds the lane while its chart has not reported (no bars yet for the row, a failed pass). */
 export const RETARGET_SETTLE_MAX_MS = 400
 const _lane = { busy: null, q: [], armed: false }
