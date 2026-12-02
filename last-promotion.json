@@ -1,9 +1,8 @@
 {
-  "promoted_sha": "1471b794640a42408fe40f72b55e18730e88c2c1",
-  "master_sha": "1471b794640a42408fe40f72b55e18730e88c2c1",
-  "gate_run_id": null,
-  "range_scan_state": null,
-  "range_scan_verdict": null,
-  "ts": "2026-12-02T14:58:11.241338Z",
-  "range_scan_note": "the gate log could not be read or carried no range-scan line; recorded as unknown, never as clean"
+  "promoted_sha": "21b1a6df05acb26d6076770af7aed78b2a1eaa4a",
+  "master_sha": "21b1a6df05acb26d6076770af7aed78b2a1eaa4a",
+  "gate_run_id": "46903112510",
+  "range_scan_state": "EXECUTED",
+  "range_scan_verdict": "CLEAN",
+  "ts": "2026-12-02T15:03:04.498077Z"
 }
