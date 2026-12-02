@@ -1469,6 +1469,22 @@ export async function runActs(ctx) {
       try { scRes = await run(`(()=>{const t0=window.__sc.res0||0;const by={};for(const e of performance.getEntriesByType('resource')){if(e.startTime<t0)continue;let u;try{u=new URL(e.name)}catch(x){continue}if(u.origin!==location.origin)continue;const k=u.pathname.split('/').map((g)=>/^[A-Z][A-Z0-9.-]{0,9}$/.test(g)?':s':g).join('/');const o=by[k]||(by[k]={n:0,c:0,urls:new Set()});o.n++;if(e.transferSize===0&&e.decodedBodySize>0)o.c++;o.urls.add(u.pathname+u.search)}const out={};for(const [k,o] of Object.entries(by))out[k]={n:o.n,c:o.c,u:o.urls.size};return {ms:Math.round(performance.now()-t0),by:out}})()`) } catch (e) { scRes = { error: String(e).slice(0, 80) } }
       // (2026-12-01) and how many widgets are double-buffered at all (a board where none is never flips a layer)
       try { scDbDom = await run(`(()=>({slots:document.querySelectorAll('[data-double-buffer]').length,layers:document.querySelectorAll('[data-db-layer]').length,shadows:document.querySelectorAll('[data-db-layer="shadow"]').length,charts:document.querySelectorAll('[data-widget-id]').length,keep:localStorage.getItem('uct.boardKeepAlive'),dm:navigator.deviceMemory,w:innerWidth}))()`) } catch (e) { scDbDom = { error: String(e).slice(0, 80) } }
+      // --score-trace-rest=ms[,inv] (2026-12-02, the board AT REST: 362-401 ms of every second is browser work with no
+      // script on the stack, unsplit by the cpuprofile): a Chromium trace of that many ms with NO input, with stacks (style,
+      // layout, paint, commit, raster split; which script scheduled each), beside the record as <out>.actrest.trace.json;
+      // ',inv' adds invalidation tracking (which element was restyled and why: COUNTS only, its ms are inflated); ',invB'
+      // adds it on side B of an A/B only (lane.py --ab-side), so one A/A run of one build gives the plain trace (A) and the
+      // tracked one (B) under the same conditions
+      const REST_TRACE = String(arg('score-trace-rest', '')).split(',')
+      if (Number(REST_TRACE[0]) > 0) {
+        const restInv = REST_TRACE.includes('inv') || (REST_TRACE.includes('invB') && String(arg('ab-side', '')).toUpperCase() === 'B')
+        out.acts.restTraceInv = restInv
+        await sleep(3000)
+        out.acts.restTraceAlign = await traceStart([...TRACE_CATS, 'disabled-by-default-devtools.timeline.stack',
+          ...(restInv ? ['disabled-by-default-devtools.timeline.invalidationTracking'] : [])])
+        await sleep(Number(REST_TRACE[0]))
+        await traceStop('rest')
+      }
       // 5) CROSSHAIR hover (every pointermove: input -> next paint), both charts
       const sweep = async (p, ms) => { if (!p) return; const steps = Math.round(ms / 16); for (let q = 0; q <= steps; q++) { await mouse('mouseMoved', p.x + 10 + (p.w - 20) * (q / steps), p.y + p.h * (0.35 + 0.3 * Math.sin(q / 9))); await sleep(16) } }
       await one('crosshair hover', null, async () => { await sweep(p1, 3000); await sweep(p2, 3000) }, 0, true)

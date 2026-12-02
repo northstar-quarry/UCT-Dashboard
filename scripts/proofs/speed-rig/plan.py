@@ -257,6 +257,10 @@ ACT_PASSES = [
     # invalidation tracking), on BOTH sides (ABBA, dispatch ab_reps=1: two runs a side): UpdateLayoutTree element counts and
     # who forces them. ⛔ Its milliseconds are inflated by the tracking; quote timings from score-owner-ab
     ("score-owner-traces-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-trace-pan=1", "--score-trace-tf=1"], 13, 0, True),
+    # (2026-12-02, the at-rest split) the owner sweep with an 8 s trace of the board at rest before its crosshair step
+    # (interactions.mjs --score-trace-rest): dispatch A/A (base_ref = build_ref); side B adds invalidation tracking (counts),
+    # side A is the plain trace (ms). Opt-in: the select must hold "rest"
+    ("score-owner-rest-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-trace-rest=8000,invB"], 13, 0, True),
     # (2026-12-02) the same sweep with the chart overlays' blur off on side B (rig.mjs --noblur-side): dispatch with
     # base_ref = build_ref, so the A/B difference is the blur alone
     ("score-owner-noblur-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--noblur-side=B"], 13, 0, True),
@@ -368,8 +372,8 @@ DATE_EXTRA_X = 2
 #: only when no used name is left; each is recorded and graded 'reused'. Cold passes (every COV- pass, ACT-open*, the
 #: dated ones) keep the never-used-first rule and the reuse window.
 #: the memory probes on boards of 1/4/9 charts measure what the layers HOLD, not a cold load: warm too
-#: (2026-12-02) interaction passes that run only when the select holds "traces" (the default ACT select stays as it was)
-ACT_OPTIN = {"ACT-score-owner-traces-ab"}
+#: (2026-12-02) interaction passes that run only when the select holds their keyword (the default ACT select stays as it was)
+ACT_OPTIN = {"ACT-score-owner-traces-ab": "traces", "ACT-score-owner-rest-ab": "rest"}
 WARM_PASSES = {"COV-MEM50-1", "COV-MEM50-4", "COV-MEM50-9", "COV-MEM50-4-shadows", "COV-MEM50-9-shadows", "COV-MEM50-4-no4l", "COV-MEM50-4-shadows-no4l"}
 
 
@@ -478,7 +482,7 @@ def build(args, led: dict) -> tuple[dict, dict]:
            and (not p["name"].endswith("-net") and not p["name"].startswith("COV-tf-net") or "net" in args.select)
            and (not p["name"].endswith("-shadows") or "shadows" in args.select)
            and (not p["name"].endswith("-no4l") or "no4l" in args.select)
-           and (p["name"] not in ACT_OPTIN or "traces" in args.select)]
+           and (p["name"] not in ACT_OPTIN or ACT_OPTIN[p["name"]] in args.select)]
     if args.limit:
         sel = sel[:args.limit]
     if not sel:
@@ -621,7 +625,7 @@ def self_check() -> None:
     assert sorted(n for n in names if n.endswith("-net")) == ["COV-MEM50-9-net", "COV-def-m1-arrows-net", "COV-rand-m1m15-net", "COV-rand-m1m5-net", "COV-tf-def-net"]
     optin = set(axis) | {"COV-tf-net-zo", "COV-tf-net-force-zo", "COV-tf-net-stamp-zo", "COV-tf-net-bump-zo", "COV-tf-net-logctl-zo", "COV-MEM50-9-net",
                           "COV-def-m1-arrows-net", "COV-tf-def-net", "COV-rand-m1m5-net", "COV-rand-m1m15-net",
-                          "COV-MEM50-4-shadows", "COV-MEM50-9-shadows", "COV-MEM50-4-no4l", "COV-MEM50-4-shadows-no4l", "COV-trace-m1-no4l"} | ACT_OPTIN
+                          "COV-MEM50-4-shadows", "COV-MEM50-9-shadows", "COV-MEM50-4-no4l", "COV-MEM50-4-shadows-no4l", "COV-trace-m1-no4l"} | set(ACT_OPTIN)
     sh = {p["name"]: p for p in allp if p["name"].endswith("-shadows")}
     assert sorted(sh) == ["COV-MEM50-4-shadows", "COV-MEM50-9-shadows"], sorted(sh)
     for n in (4, 9):   # the cap-2 pass plus the measurement key, nothing else: the pair differs in the cap alone
