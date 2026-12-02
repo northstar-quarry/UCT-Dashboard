@@ -203,8 +203,10 @@ describe('the news tape at rest: a scroll nobody made', () => {
     await settle()
     reset()
     for (let i = 0; i < 5; i++) fireEvent.scroll(list)                // what a press's relayout fires on the list
+    // counted as the events return (fireEvent flushes what they caused): a late timer of the mount is not theirs
+    const renders = count.widget
     await settle()
     expect(reads.n + LAYOUT.n, 'layout reads for 5 scroll events nobody made').toBe(0)
-    expect(count.widget, 'widget renders for 5 scroll events nobody made').toBe(0)
+    expect(renders, 'widget renders for 5 scroll events nobody made').toBe(0)
   })
 })
