@@ -30,7 +30,7 @@ import { dateCoverOf, viewCovers, viewBeforeListing, viewAtEarliest, viewMoved, 
 import { readFileSync, writeFileSync as writeFileSyncRaw, openSync, writeSync, closeSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import { startApp, sleep, BASE, browserVersion } from './launch.mjs'
-import { ACT_KINDS, runActs, OPEN_PROBE_JS, LIVE_HOOK_JS, PAINT_ALL_JS, PAGE_PROBE_JS } from './interactions.mjs'
+import { ACT_KINDS, runActs, OPEN_PROBE_JS, LIVE_HOOK_JS, PAINT_ALL_JS, PAGE_PROBE_JS, bucketTicksJs } from './interactions.mjs'
 
 // ── THE SCRUB: every line printed and every file written passes through it ─────────────────────────────────────────
 const SECRETS = [process.env.BENCH_PASSWORD, process.env.PROOF_PASSWORD, process.env.BENCH_EMAIL, process.env.PROOF_EMAIL]
@@ -110,6 +110,7 @@ const MEM_PROBE = arg('mem-probe', '') === '1'
 // --db-stats=1: window.__uctDoubleBuffer (the double-buffered row's flips / switches / refusal reasons) before and
 // after the flips; the delta is this pass's
 const DB_STATS = arg('db-stats', '') === '1'
+const BUCKET_TICKS = Number(arg('bucket-ticks', '0')) || 0
 // --live-accuracy=1: the forming bars against the 1m API aggregation (after the live probe)
 const LIVE_ACC = arg('live-accuracy', '') === '1'
 // --rth-close=<minutes after ET midnight>: the session's close for the aggregation (960 = 16:00; 780 on a half day)
@@ -1254,7 +1255,10 @@ try {
   // (any pattern: an arrows pass records its flips' ladder decisions too; the reopen documents keep theirs per document)
   if (arg('ladder-trace', '') === '1') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__uctLadderTrace = []; window.__uctGroupSymLog = []' })
   if (UPDOWN === 'open' || UPDOWN === 'reopen') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: OPEN_PROBE_JS })
-  if (UPDOWN === 'live') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: LIVE_HOOK_JS })
+  if (UPDOWN === 'live' || BUCKET_TICKS > 0) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: LIVE_HOOK_JS })
+  // --bucket-ticks=<ms> (2026-12-02): a next-bucket synthetic tick every <ms> on the shown and recently shown symbols
+  // (interactions.mjs bucketTicks): base changes of live keys, as in the session, at any hour. Any pattern.
+  if (BUCKET_TICKS > 0) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: bucketTicksJs(BUCKET_TICKS) })
   // THE PRESENTATION STAMP: every chart paint (lightweight-charts' rAF draw) and when its frame was presented
   if (PIXELS) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(new URL('./paint-probe.js', import.meta.url), 'utf8') })
   await c.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(new URL('./phase-hooks.js', import.meta.url), 'utf8') })   // (cold-arch) per-request phases
@@ -2080,6 +2084,11 @@ try {
     console.log(`stale check: ${JSON.stringify(out.staleCheck)}`)
     save()
   }
+  // (2026-12-02, #3744) the hidden layers' feed and the per-press-kind counters, whatever the pattern; and what the
+  // bucket ticks sent
+  try { out.hiddenFeed = await run(`(()=>{const s=window.__uctHiddenFeed;return s?{...s}:null})()`) } catch (e) { out.hiddenFeed = null }
+  try { out.dbPress = await run(`(()=>{const s=window.__uctDoubleBuffer;return s?JSON.parse(JSON.stringify({presses:s.presses||null,pendingAtPress:s.pendingAtPress||null,freshenBy:s.freshenBy||null,freshened:s.freshened,freshenMissed:s.freshenMissed,freshenRefused:s.freshenRefused,stale:(s.why||{}).stale||0})):null})()`) } catch (e) { out.dbPress = null }
+  if (BUCKET_TICKS > 0) { try { out.bucketTicks = await run(`(()=>{const b=window.__rigBucket;return b?JSON.parse(JSON.stringify({every:b.every,sent:b.sent,emitted:b.emitted,bySym:b.bySym,noHook:b.noHook,noChart:b.noChart,err:b.err||null})):null})()`) } catch (e) { out.bucketTicks = null } }
   if (DB_STATS) {
     out.dbEnd = await run(`(()=>{const s=window.__uctDoubleBuffer;return s?JSON.parse(JSON.stringify({flips:s.flips,switches:s.switches,why:s.why,retargets:s.retargets,freshened:s.freshened,freshenRefused:s.freshenRefused,freshenMissed:s.freshenMissed,extFlips:s.extFlips,extFallbacks:s.extFallbacks,log:Array.isArray(s.log)?s.log.slice(-300):undefined,last:Array.isArray(s.last)?s.last.slice(-32):undefined})):null})()`)
     const s0 = out.dbStart || { flips: 0, switches: 0, why: {} }

@@ -258,6 +258,12 @@ ACT_PASSES = [
     # below (the same walk, the same traces, no invalidation tracking) or from the scoreboard.
     ("trace-m1-plain", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9"], 13, 0, False),
     ("trace-owner-plain", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--pattern=down", "--flips=12", "--dwell=1500", "--trace=3,6,9"], 13, 0, False),
+    # (2026-12-02, #3744) the same two walks with NEXT-BUCKET synthetic ticks every 3 s (base changes of live keys, as in
+    # the session, at any hour): the hidden feed counters (out.hiddenFeed), freshens, pending-at-press and stale
+    # refusals per press kind (out.dbPress), what was sent (out.bucketTicks). No traces: the timings are the plain ones.
+    ("ticks-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=24", "--dwell=1500", "--bucket-ticks=3000"], 13, 0, False),
+    ("ticks-owner", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--pattern=down", "--flips=24", "--dwell=1500", "--bucket-ticks=3000"], 13, 0, False),
+    ("ticks-tf", ["--tf=D", "--pattern=tf", "--tf-syms=2", "--dwell=2500", "--bucket-ticks=3000"], 4, 0, False),
     # (2026-12-01) one symbol's toolbar timeframes with V8's sampling heap profile of the 4h press (flip 7: 1,5,15,30,45,60,120,240 from D) and the next
     ("tf4h-heap", ["--tf=D", "--pattern=tf", "--tf-syms=1", "--dwell=2500", "--heap-sample=7,8"], 4, 0, False),
     # the same with every press's bars / hist answers captured (the lead: which answer lands when a card's rows fall or it blanks)

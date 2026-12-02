@@ -431,6 +431,47 @@ function liveHook() {
   }
 }
 export const LIVE_HOOK_JS = `(${liveHook.toString()})()`
+
+// (2026-12-02, #3744: market-hours behaviour measured after hours) --bucket-ticks=<ms>: every <ms>, a SYNTHETIC trade
+// tick stamped in a LATER 5-minute bucket, on the symbol each chart widget shows and on the symbols they showed before
+// (the rows around it on a list walk: their last close is known from when they were shown). A tick in a new bucket is
+// a BASE change of the symbol's intraday keys (a tick inside the bucket is not), which is what a hidden chart layer's
+// feed sees a few times a minute in the session. Sent as the prices stream's own 'tick' event on this page only
+// (window.__rigEmit, the live hook); nothing leaves the page. At most 60 buckets ahead per symbol (the bars stay inside
+// the day); after that the ticks stay in the last bucket (no base change). Needs no ACT probe: any pattern.
+function bucketTicks(every) {
+  if (window.__rigBucket) return
+  const B = window.__rigBucket = { every, sent: 0, emitted: 0, bySym: {}, px: {}, step: {}, seen: [], noHook: 0, noChart: 0 }
+  const MAX = 60
+  const send = (sym, px) => {
+    const k = B.step[sym] = Math.min(MAX, (B.step[sym] || 0) + 1)
+    const price = Math.round(px * (1 + ((k % 2) ? 1 : -1) * 0.0005 * (1 + (k % 4))) * 100) / 100
+    const n = window.__rigEmit('/api/stream/prices', 'tick', { sym, price, vol: 100, ts: Math.floor(Date.now() / 1000) + 300 * k })
+    B.sent += 1
+    if (n > 0) { B.emitted += 1; B.bySym[sym] = (B.bySym[sym] || 0) + 1 }
+  }
+  setInterval(() => {
+    try {
+      if (typeof window.__rigEmit !== 'function') { B.noHook += 1; return }
+      const D = window.__uctChartDebug || {}
+      const front = []
+      for (const id of Object.keys(D)) {
+        let close = null
+        try { const nb = D[id].newestBar(); close = nb ? Number(nb.close) : null } catch (e) { close = null }
+        const lab = [...document.querySelectorAll('[data-widget-id="' + CSS.escape(id) + '"] [data-testid="sym-label"]')].find((e) => !e.closest('[aria-hidden="true"]'))
+        const sym = lab ? lab.textContent.trim().split(/\s+/)[0].slice(0, 16).toUpperCase() : null
+        if (!sym || !isFinite(close) || !(close > 0)) continue
+        if (B.px[sym] == null) B.px[sym] = close
+        if (front.indexOf(sym) < 0) front.push(sym)
+      }
+      if (!front.length) { B.noChart += 1; return }
+      // the shown symbols, then the six seen most recently before them (the rows around the walk)
+      for (const s of front) { const i = B.seen.indexOf(s); if (i >= 0) B.seen.splice(i, 1); B.seen.unshift(s) }
+      for (const s of B.seen.slice(0, front.length + 6)) send(s, B.px[s])
+    } catch (e) { B.err = String(e).slice(0, 120) }
+  }, every)
+}
+export const bucketTicksJs = (every) => `(${bucketTicks.toString()})(${Number(every) || 3000})`
 // (layout / popup) the paint probe stamps every chart widget, not only the flip charts
 export const PAINT_ALL_JS = 'window.__paintProbeAllWidgets = true'
 
