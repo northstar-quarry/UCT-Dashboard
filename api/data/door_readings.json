@@ -1,0 +1,86 @@
+{
+  "_": "STATED READINGS (2026-12-02 capability sweep, theme C). Short words a member writes that have ONE common reading UCT builds and says, with the other reading offered in the reply: the door never asks which. Read by api/services/door_readings.py. A trader term with a FIRM definition (a house indicator, the checked library, a house detector) is in trader_terms.json instead; these are market conventions no firm artifact holds. `match` is a case-insensitive pattern for the member's words; `build` is what is built (formula words the model writes); `said` is the member's sentence for what it was read as; `offer` the other reading, offered in one sentence; `unless` words that name another reading (the request is then left to the model); `reads` the reads a change built to this reading draws; `asks` the alternatives a QUESTION about it offers (with a question asking what the word means, the only questions refused: one that merely repeats the word is the model's); `holds` the calls a change built to this reading uses (a change without them was built from other words and is never said to be this reading). Two more kinds are DERIVED, never listed: a bare ratio of two tickers (\"mstr/ibit\") and a level UCT holds both as a CURRENT read and as a RECORDED daily line (`current` lists the member's words for each; the reads themselves come from formulaDataReads.json).",
+  "contract": "uct.door-readings/1",
+  "readings": [
+    {
+      "id": "wide_range_7",
+      "match": "\\bwr\\s?7s?\\b|\\bwide[\\s-]+range[\\s-]*7\\b",
+      "build": "the bar's range is the widest of the last 7 bars, this bar included: high - low >= highest(high - low, 7)",
+      "said": "Toby Crabel's wide-range bar: its range (high minus low) is the widest of the last 7 bars, this one included",
+      "offer": "a range wider than each of the 7 bars BEFORE it (high - low > highest(high - low, 7)[1])",
+      "holds": [
+        "highest"
+      ],
+      "asks": "\\bwidest\\b|\\bwider\\s+than\\b"
+    },
+    {
+      "id": "highest_volume",
+      "match": "\\bhv[eyq]s?\\b|\\bhighest[\\s-]+volume[\\s-]+(?:ever|in\\s+(?:a|the)\\s+(?:year|quarter)|of\\s+the\\s+(?:year|quarter))\\b",
+      "build": "each against PRIOR bars only: HVE (highest volume ever) is volume > cummax(volume)[1]; HVY (in a year) is volume > highest(volume, 252)[1]; HVQ (in a quarter) is volume > highest(volume, 63)[1]. Build the ones the member names, a marker each",
+      "said": "the highest volume ever, in a year (252 bars) or in a quarter (63 bars), each above every EARLIER bar's volume; \"ever\" counts from the first bar loaded on the chart",
+      "offer": "another number of bars for a year or a quarter",
+      "holds": [
+        "highest",
+        "cummax"
+      ],
+      "asks": "\\b(?:252|63)\\b|\\bhow\\s+many\\s+bars\\b[^?]{0,40}\\b(?:year|quarter)\\b|\\bwhat\\s+(?:should|does|do|would)\\b[^?]{0,40}\\bmark\\b"
+    },
+    {
+      "id": "double_bottom_undercut",
+      "match": "\\bdouble[\\s-]+bottoms?\\b(?=[^.]{0,80}\\bundercut)|\\bundercut[^.]{0,80}\\bdouble[\\s-]+bottoms?\\b",
+      "build": "two pivot lows found with pivotlow(low, 5, 5); the second within 60 bars of the first and below it by no more than 3% (second < first and second >= first * 0.97), with a higher high between them; marked on the bar the second pivot is confirmed, 5 bars after its low",
+      "said": "two pivot lows of 5 bars either side, the second within 60 bars of the first and undercutting it by at most 3%, marked when the second low is confirmed 5 bars later",
+      "offer": "other pivot sizes, a deeper or shallower undercut, or a wider spacing between the lows",
+      "holds": [
+        "pivotlow"
+      ],
+      "asks": "\\bpivot(?:\\s+lows?)?\\b|\\bswing\\s+lows?\\b|\\bbars?\\s+(?:on\\s+)?(?:each|either)\\s+side\\b|\\bhow\\s+(?:far|deep|much)\\b|\\bwithin\\s+how\\s+many\\b|\\bhow\\s+many\\s+bars\\b|\\bapart\\b|\\b\\d+(?:\\.\\d+)?\\s*%\\s+below\\b"
+    },
+    {
+      "id": "mcclellan_summation",
+      "match": "\\bmcclell[ae]n\\s+summation\\b|\\bsummation\\s+index\\b",
+      "unless": "\\bnyse\\b|\\bnysi\\b|\\bnasdaq\\b|\\bnasi\\b|\\bnyse:mcs\\b|\\bnasdaq:mcs\\b",
+      "build": "sym('US:MCS', close) in its own pane: UCT's own McClellan Summation Index for all US-listed stocks",
+      "said": "UCT's McClellan Summation Index for all US-listed stocks (US:MCS)",
+      "offer": "the NYSE one (NYSE:MCS, the NYSI) or the Nasdaq one (NASDAQ:MCS, the NASI)",
+      "reads": [
+        "US:MCS"
+      ],
+      "asks": "\\bnyse\\b|\\bnysi\\b|\\bnasdaq\\b|\\bnasi\\b|\\buniverse\\b|\\ball\\s+(?:us[\\s-]+)?listed\\b|\\bwhich\\s+(?:mcclellan|summation|index|one|market|exchange)\\b"
+    }
+  ],
+  "current": [
+    {
+      "words": "\\bmax(?:imum)?[\\s-]*pain\\b",
+      "reads": [
+        "EV-FMX-D0"
+      ]
+    },
+    {
+      "words": "\\bdark[\\s-]*pools?\\b|\\bdp\\s+(?:level|zone)s?\\b",
+      "reads": [
+        "EV-FDK-D0",
+        "EV-FDH-D0",
+        "EV-FDZ-D0"
+      ]
+    },
+    {
+      "words": "\\bcall[\\s-]+walls?\\b",
+      "reads": [
+        "EV-FGC-D0"
+      ]
+    },
+    {
+      "words": "\\bput[\\s-]+walls?\\b",
+      "reads": [
+        "EV-FGP-D0"
+      ]
+    },
+    {
+      "words": "\\bzero[\\s-]+gamma\\b|\\bgamma[\\s-]+flip\\b",
+      "reads": [
+        "EV-FGZ-D0"
+      ]
+    }
+  ]
+}

@@ -245,7 +245,12 @@ def test_what_the_library_claims_about_tradingview_is_what_was_graded():
     # each claims nothing about TradingView (graded against a capture, one may join the lists above)
     for none in L1_UNGRADED:
         assert grade[none] is None and "TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none])), none
-    assert sum(1 for g in grade.values() if g is None) == 12 + len(L1_UNGRADED) and len(grade) == 43 + len(BUILTIN4) + len(L1_UNGRADED)
+    # (2026-12-02 sweep, T028) the Cyber Cycle: TradingView has no built-in of it, no capture; it claims nothing about it
+    SWEEP_UNGRADED = ("ehlers_cyber_cycle",)
+    for none in SWEEP_UNGRADED:
+        assert grade[none] is None and "TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none])), none
+    assert sum(1 for g in grade.values() if g is None) == 12 + len(L1_UNGRADED) + len(SWEEP_UNGRADED)
+    assert len(grade) == 43 + len(BUILTIN4) + len(L1_UNGRADED) + len(SWEEP_UNGRADED)
     assert not ni.tiers(ENTRIES["mcginley_dynamic"])[2] and "TradingView" not in ni.member_sentence(ENTRIES["mcginley_dynamic"], {})
     assert ni.tiers(ENTRIES["connors_rsi"])[2] and ni.tiers(ENTRIES["vortex_indicator"])[2]
 
