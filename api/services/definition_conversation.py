@@ -3445,16 +3445,30 @@ def check_first_claims(envelope: Mapping[str, Any]) -> None:
         raise refused
 
 
+#: (fail-soft LOWs, L3) a sentence saying the build does NOT mark every bar: beside a refused first-claim it is the
+#: same false claim the other way round ("It does not mark every bar. It marks only the first bar.")
+_EVERY_DENIED = re.compile(
+    r"\b(?:not|never|n't)\s+(?:\w+\s+){0,3}?(?:on\s+)?every\s+(?:single\s+)?(?:bar|close|candle|cross|day|signal|time)s?\b",
+    re.I)
+
+
 def _sentences_saying(text: Any, part: str) -> List[str]:
-    """The whole sentences of ``text`` that hold ``part`` (a clause of it); [part] when it cannot be found."""
+    """The whole sentences of ``text`` that hold ``part`` (a clause of it); [part] when it cannot be found. A sentence
+    right before or after them that denies every bar is marked goes with them (L3)."""
     raw = text if isinstance(text, str) else ""
     sentences = [m for m in re.finditer(r"[^.!?]*[.!?]+|[^.!?]+$", raw) if m.group(0).strip()]
     at = raw.find(part.strip()) if part and part.strip() else -1
     if at < 0:
         # (round 4, H1) never a cut of nothing: every sentence that says only the first goes
-        return [m.group(0).strip() for m in sentences if _FIRST_ONLY.search(m.group(0))] or [part]
-    end = at + len(part.strip())
-    return [m.group(0).strip() for m in sentences if m.start() < end and m.end() > at]
+        hit = [i for i, m in enumerate(sentences) if _FIRST_ONLY.search(m.group(0))]
+        if not hit:
+            return [part]
+    else:
+        end = at + len(part.strip())
+        hit = [i for i, m in enumerate(sentences) if m.start() < end and m.end() > at]
+    near = {j for i in hit for j in (i - 1, i + 1)
+            if 0 <= j < len(sentences) and j not in hit and _EVERY_DENIED.search(sentences[j].group(0))}
+    return [sentences[i].group(0).strip() for i in sorted(set(hit) | near)]
 
 
 def _keyed_outputs(envelope: Mapping[str, Any]) -> List[Tuple[str, Any, Any]]:
@@ -3880,6 +3894,8 @@ def _degrade(envelope: Mapping[str, Any], soft: Mapping[str, Any]) -> Tuple[Dict
     out = dict(envelope)
     if isinstance(out.get("reply"), str):
         out["reply"] = _cut_said(out["reply"], cut)
+        if not out["reply"].strip() and str(envelope.get("reply") or "").strip():
+            out, _m = mend_empty_reply(out)        # (fail-soft LOWs, L1) re-checked by the next round, not after it
     kept = []
     for a in out.get("assumptions") or []:
         if isinstance(a, Mapping) and "text" in a:
@@ -3977,9 +3993,18 @@ def fail_soft(envelope: Mapping[str, Any], check: Any, *args: Any, final: bool =
             break                                  # nothing more to take out: it ships with its notes
     else:
         # the rounds ran out while still cutting: the soft gates, run once more, are the proof
-        unsaid = [r for r in collect(current) if not isinstance(r.soft.get("note"), str)]
+        rest = collect(current)
+        unsaid = [r for r in rest if not isinstance(r.soft.get("note"), str)]
         if unsaid:
             raise unsaid[0]
+        said = current.get("reply") if isinstance(current.get("reply"), str) else ""
+        for refused in rest:                       # (fail-soft LOWs, L2) a note standing is said, and named
+            if softened is not None and refused.gate not in softened:
+                softened.append(refused.gate)
+            note = refused.soft["note"]
+            if note not in notes and note not in said:
+                notes.append(note)
+            degraded = True
     return _with_soft_notes(current, notes) if degraded else current
 
 
@@ -5191,9 +5216,13 @@ def mend_empty_reply(candidate: Any) -> Tuple[Any, bool]:
                     changed += 1
                 continue
             name = _said_label(o.get("name")) or "the indicator"
+            # (fail-soft LOWs, L1) a name or label that says only the first ("Only first cross") is not said again
+            # in the reply the door writes: over a tree that marks every bar it is the claim a cut just took out
+            if _FIRST_ONLY.search(name):
+                name = "the indicator"
             lines = [x for x in (_said_label(r.get("label")) or str(r.get("key") or "")
                                  for r in o.get("outputs") or [] if isinstance(r, Mapping) and not r.get("hidden"))
-                     if x]
+                     if x and not _FIRST_ONLY.search(x)]
             where = _PLACED.get(str(o.get("placement")), "")
             said.append(f"Built “{name}”{' ' + where if where else ''}"
                         + (f", drawing {', '.join(lines[:-1]) + ' and ' + lines[-1] if len(lines) > 1 else lines[0]}"

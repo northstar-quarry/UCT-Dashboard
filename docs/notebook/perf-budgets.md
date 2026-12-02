@@ -1359,3 +1359,14 @@ route keep in `ChartsDeskHost`, and `awayNow` in `components/chart/boardVisibili
 about 1.1 KB (CI read 2,306,620 B on its merge commit). Raised by the owner's standing approval of budget raises, given
 2026-11-27 ("just raise the budget and get it done", then "always"), confirmed for this PR by the coordinator: max
 2,294,785 -> 2,311,169 B (+16,384 B, about 4.5 KB of headroom), listed in `owner_raises`.
+
+## 2026-12-02: +16,384 B for the bar store's record layouts 2 and 3 (#3730, #3740), owner standing approval
+
+#3730 stores a D/W/M record over 512 rows as a manifest plus 512-row chunk records (with a lazy per-key migration) and
+left 1,323 B of headroom; #3740 (layout 3: a chunk holds columns, the reader takes layouts 1/2/3, the writer writes 3)
+put the Notebook first open over. `utils/barsIDB.js` and its chunk helpers are imported by the shared bar-store hooks,
+so they are in the main chunk. CI read 2,313,534 B at ff7d8fed14 against the 2,311,169 B line (+2,365 B). Raised by
+the lead's ruling of 2026-12-02 under the owner's standing approval of budget raises, given 2026-11-27 ("just raise
+the budget and get it done", then "always"): max 2,311,169 -> 2,327,553 B (+16,384 B as ONE raise, about 13 KB of
+headroom), listed in `owner_raises`. Moving the columnar codec and the migration behind a dynamic import could give
+most of these bytes back.
