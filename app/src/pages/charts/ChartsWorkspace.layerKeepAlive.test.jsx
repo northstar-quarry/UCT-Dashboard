@@ -361,6 +361,8 @@ test('LK9 (red first, M4) a group timeframe change waits for the kept board\'s s
   await go('Two Charts')
   const tfBefore = lastRender('watchlist-1').tf
   await act(async () => { hosts.ws['chart-1'].setGroupTf('A', '5') })
+  // (2026-12-02) the groups' timeframes are a store whose readers are told after the paint (groupTfStore.js)
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
   await settle()
   expect(lastRender('chart-1').tf, 'NON-VACUITY: the board in front took the timeframe').toBe('5')
   expect(hosts.renders.filter((r) => r.id === 'watchlist-1' && r.tf === '5').length,

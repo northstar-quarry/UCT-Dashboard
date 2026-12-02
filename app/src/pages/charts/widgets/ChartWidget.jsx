@@ -27,6 +27,7 @@ import ChartTabStrip from './ChartTabStrip'
 import { prefetchReplayTimeframes, prefetchAllTimeframes } from '../../../utils/barsWarm'
 import { whenFirstChartPainted } from '../../../lib/firstChartPaint'
 import { noteTfPress, habitualTfs } from '../../../components/chart/tfHabit'
+import { usePressedTf } from './usePressedTf'
 import { TF_ORDER } from '../../../components/chart/keyboardShortcuts'
 import { viewCacheTf, resolveShowExtended } from '../../../utils/viewSession'
 import { makeLayerSink } from './layerSinks'
@@ -159,7 +160,9 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
       : (activeExtra?.color || color))
   // Declared HERE, beside the other tab-derived values, because the symbol
   // handoff below needs it and `sym` is read only a few lines further down.
-  const tf = isMainTab ? (opts?.tf || 'D') : (activeExtra?.tf || 'D')
+  // ⭐ (2026-12-02) `opts.tf` (an extra tab: its `tf`) stays the one stored timeframe; a PRESS is this chart's own state
+  // until its layout write lands a frame later, so the press re-renders this chart and not the board (usePressedTf.js).
+  const { tf, setTf: pressTf } = usePressedTf({ opts, extraTabs, tfKey: isMainTab ? 'main' : (activeExtra?.id ?? null), onOptsChange })
 
   // ⭐ PHASE C TASK 12 — THE CHART ID THIS SURFACE PUBLISHES.
   //
@@ -414,9 +417,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const setTf = useCallback((nextTf) => {
     if (nextTf === tf) return
     noteTfPress(tf, nextTf)   // (lane C, PR 1.5) the member's habits: what the dwell below and the hidden layer prepare
-    if (isMainTab) onOptsChange?.({ ...(opts || {}), tf: nextTf })
-    else if (activeExtra) onOptsChange?.(patchChartTab(opts, activeExtra.id, { tf: nextTf }))
-  }, [opts, tf, onOptsChange, isMainTab, activeExtra])
+    pressTf(nextTf)
+  }, [tf, pressTf])
 
   // EVERY chart surface in the workspace owns its OWN settings, so editing one
   // widget (or tab) never touches another or the dashboard. The global blob is

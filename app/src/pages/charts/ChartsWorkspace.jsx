@@ -110,6 +110,7 @@ import useExtraGroupsEnabled from './useExtraGroupsEnabled'
 import { planLayoutUndo, layoutUndoDecision } from './layoutUndo'
 import { commitResizeBoxes } from './resizeCommit'
 import { createBoardGroupSymsView, createGroupSymsStore } from './groupSymsStore'
+import { createGroupTfStore } from './groupTfStore'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
@@ -827,11 +828,27 @@ const HIDDEN_GRID_HANDLERS = {
 // The layer keep-alive's per-board workspace (boardKeepAlive.js '2'): the workspace's value with the groups' symbols
 // read through the board's own view (groupSymsStore.js `createBoardGroupSymsView`), which holds them while the board
 // is hidden. The view is the slot's for life, so a hide or a show changes nothing a reader keys on.
-function withGroupSymsView(base, view) {
+// ⭐ (2026-12-02) ONE `onOptsChange` PER WIDGET ID, FOR AS LONG AS THE BOARD'S HANDLER IS THE SAME FUNCTION. An inline
+// `(opts) => handler(w.id, opts)` was a new function every board render, so no widget host could ever be skipped.
+const OPTS_CHANGE_BY_HANDLER = new WeakMap()   // handler -> Map(widget id -> (opts) => handler(id, opts))
+function optsChangeFor(handler, id) {
+  if (typeof handler !== 'function') return undefined
+  let byId = OPTS_CHANGE_BY_HANDLER.get(handler)
+  if (!byId) OPTS_CHANGE_BY_HANDLER.set(handler, (byId = new Map()))
+  let cb = byId.get(id)
+  if (!cb) byId.set(id, (cb = (opts) => handler(id, opts)))
+  return cb
+}
+// (2026-12-02) ...and the groups' timeframes through `tfView`, the board's own view of groupTfStore.js, the same way.
+const SLOT_STORE_FIELDS = new Set(['groupSyms', 'groupSymsStore', 'groupTfs', 'groupTfSets', 'groupTfStore'])
+function withGroupSymsView(base, view, tfView) {
   const out = {}
-  for (const k of Object.keys(base)) if (k !== 'groupSyms' && k !== 'groupSymsStore') out[k] = base[k]
+  for (const k of Object.keys(base)) if (!SLOT_STORE_FIELDS.has(k)) out[k] = base[k]
   Object.defineProperty(out, 'groupSyms', { enumerable: true, configurable: true, get: () => view.get() })
   out.groupSymsStore = view
+  Object.defineProperty(out, 'groupTfs', { enumerable: true, configurable: true, get: () => tfView.get().tfs })
+  Object.defineProperty(out, 'groupTfSets', { enumerable: true, configurable: true, get: () => tfView.get().sets })
+  out.groupTfStore = tfView
   return out
 }
 // Two slot values carry the same content: every field the same, or (plain data, e.g. `widgetCanvasById` recomputed
@@ -844,10 +861,10 @@ function plainData(v) {
 // (review of #2901, D8) only these fields are compared by value: each is arrays / objects of primitives. Every other
 // field must be the same object, so a future field holding functions or a Map can never compare equal while it differs.
 // (Lane G) `matchChart` too: { on, chartId }, remade whenever the board in front changes, the same content for a slot's own board
-const SLOT_VALUE_DATA_FIELDS = new Set(['groupTfs', 'groupTfSets', 'widgetCanvasById', 'widgetCanvasByType', 'matchChart'])
+const SLOT_VALUE_DATA_FIELDS = new Set(['widgetCanvasById', 'widgetCanvasByType', 'matchChart'])
 function sameSlotValue(a, b) {
   for (const k of Object.keys(b)) {
-    if (k === 'groupSyms') continue   // read through the slot's view, the same object in both
+    if (k === 'groupSyms' || k === 'groupTfs' || k === 'groupTfSets') continue   // read through the slot's views, the same objects in both
     const x = a[k], y = b[k]
     if (x === y) continue
     if (!SLOT_VALUE_DATA_FIELDS.has(k) || !plainData(x) || !plainData(y)) return false
@@ -859,8 +876,8 @@ function sameSlotValue(a, b) {
 // timeframe, the theme or anything else that changes on the board in front reaches the hidden board's widgets only at
 // its show (as the group symbols do, through the view). A shown slot keeps its value object whenever the content is
 // the same, so a switch between two boards re-renders neither board's workspace readers.
-function BoardSlotWorkspace({ base, view, vis, children }) {
-  const live = useMemo(() => withGroupSymsView(base, view), [base, view])
+function BoardSlotWorkspace({ base, view, tfView, vis, children }) {
+  const live = useMemo(() => withGroupSymsView(base, view, tfView), [base, view, tfView])
   const lastRef = useRef(null)
   let value
   if (boardHiddenNow(vis) && lastRef.current) value = lastRef.current
@@ -1555,18 +1572,15 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // ⚠️ EPHEMERAL ONLY — deliberately NOT written to prefs. `opts.tf` on the
   // chart widget already persists the timeframe; a second stored copy would be
   // a competing authority on layout restore.
-  const [groupTfs, setGroupTfsState] = useState({ A: 'D', B: 'D', C: 'D', D: 'D' })
-  const setGroupTf = useCallback((color, tf) => {
-    if (!color || !tf) return
-    // Bail when unchanged: ChartWidget publishes from an effect, so returning a
-    // new object every time would re-render every workspace consumer per paint.
-    setGroupTfsState(prev => (prev[color] === tf ? prev : { ...prev, [color]: tf }))
-  }, [])
+  // ⭐ (the timeframe press, 2026-12-02) in a STORE the board owns, not board state (groupTfStore.js): a chart
+  // publishes from an effect of the press's own render, and as state that re-rendered the whole board and every
+  // workspace reader inside the key's task. Neither name is in this scope: a reader takes `groupTfStore.get()`.
+  const [groupTfStore] = useState(() => createGroupTfStore())
+  const setGroupTf = groupTfStore.setTf
   // ⭐ EVERY CHART'S TIMEFRAME, PER COLOUR GROUP (2026-11-19): a linked list warms each chart's
   // timeframe, not only the last one published (groupTfRegistry.js). Ephemeral, like groupTfs.
-  const [groupTfSets, setGroupTfSets] = useState({})
   const tfRegistryRef = useRef(null)
-  if (!tfRegistryRef.current) tfRegistryRef.current = createGroupTfRegistry(setGroupTfSets)
+  if (!tfRegistryRef.current) tfRegistryRef.current = createGroupTfRegistry(groupTfStore.setSets)
   const registerGroupTf = useCallback((color, id, tf) => tfRegistryRef.current.register(color, id, tf), [])
 
   // If prefs arrive AFTER initial render (the SWR fetch usually resolves a beat after
@@ -1854,8 +1868,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     setMatchChart: (on, chartId) => setMatchChartRef.current?.(on, chartId),
   }), [])   // eslint-disable-line react-hooks/exhaustive-deps
   const workspaceValue = useMemo(
-    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfs, setGroupTf, groupTfSets, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState }),
-    [matchChartState, groupSymsStore, setGroupSym, groupTfs, setGroupTf, groupTfSets, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, periodSortMode, handlePeriodSelected, handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, handleReplayCutoffPicked, cancelReplayPick, isMobile],
+    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfStore, get groupTfs() { return groupTfStore.get().tfs }, setGroupTf, get groupTfSets() { return groupTfStore.get().sets }, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState }),
+    [matchChartState, groupSymsStore, setGroupSym, groupTfStore, setGroupTf, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, periodSortMode, handlePeriodSelected, handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, handleReplayCutoffPicked, cancelReplayPick, isMobile],
   )
 
   // ── TERM-021 read-new: the Watchlist column layout rides the board document ──
@@ -5042,7 +5056,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               onPanelReady={h.onPopOut ? (slot ? slot.onPanelReady : releaseMainBoardSlot) : undefined}
               onRemove={() => h.onRemove(w.id)}
               onColorChange={(c) => h.onColorChange(w.id, c)}
-              onOptsChange={(opts) => h.onOptsChange(w.id, opts)}
+              onOptsChange={optsChangeFor(h.onOptsChange, w.id)}
               onReplaceWidget={h.onReplaceWidget}
               onPopOut={h.onPopOut ? () => h.onPopOut(w.id) : undefined}
               onFloat={FLOAT_BUTTON_ON && h.onFloat ? () => h.onFloat(w.id) : undefined}
@@ -5113,6 +5127,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         if (isFront) deferredSlotsRef.current?.delete(rec.slot)
         const deferred = !isFront && !!deferredSlotsRef.current?.has(rec.slot)
         if (!rec.groupView) rec.groupView = createBoardGroupSymsView(groupSymsStore, rec.vis)
+        if (!rec.tfView) rec.tfView = createBoardGroupSymsView(groupTfStore, rec.vis)
         if (!rec.gridSlot) {
           const { slot, vis } = rec
           const isSlotFront = () => currentBoardRef.current?.slot === slot && !boardHiddenNow(vis)
@@ -5147,7 +5162,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         return (
           <BoardVisibilityContext.Provider key={`board-slot-${rec.slot}`} value={rec.vis}>
             <Activity mode={deferred ? 'hidden' : 'visible'}>
-              <BoardSlotWorkspace base={workspaceValue} view={rec.groupView} vis={rec.vis}>
+              <BoardSlotWorkspace base={workspaceValue} view={rec.groupView} tfView={rec.tfView} vis={rec.vis}>
                 <SWRConfig value={rec.swr}>
                   <div
                     {...boardLayerProps(!isFront, styles.boardSlotPinned)}
@@ -5627,7 +5642,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
                 uctFrame
                 onRemove={() => handleRemovePoppedWidget(w.id)}
                 onColorChange={(c) => handleColorChange(w.id, c)}
-                onOptsChange={(opts) => handleOptsChange(w.id, opts)}
+                onOptsChange={optsChangeFor(handleOptsChange, w.id)}
                 onReplaceWidget={handleReplaceWidget}
               />
             </PopoutShell>
@@ -5709,7 +5724,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
                 floatTabTargets={visibleWidgets.map(t => ({ id: t.id, label: WIDGET_LABELS[t.type] || t.type }))}
                 onFloatToTab={(targetId) => handleFloatWidgetToTab(w.id, targetId)}
                 onColorChange={(c) => handleColorChange(w.id, c)}
-                onOptsChange={(opts) => handleOptsChange(w.id, opts)}
+                onOptsChange={optsChangeFor(handleOptsChange, w.id)}
                 onReplaceWidget={handleReplaceWidget}
               />
             )}
