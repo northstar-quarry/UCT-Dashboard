@@ -110,7 +110,6 @@
   "app/src/components/chart/builder/pineBoxHandback.test.jsx": 10339,
   "app/src/components/chart/builder/runsHere.test.js": 1420,
   "app/src/components/chart/builder/settingsRecordParity.test.js": 1343,
-  "app/src/components/chart/builder/studio/CreateIndicatorPanel.script.test.jsx": 815,
   "app/src/components/chart/builder/studio/agentOpener.test.jsx": 1050,
   "app/src/components/chart/builder/studio/agentRoute.test.jsx": 1827,
   "app/src/components/chart/builder/studio/createIndicatorAccess.test.js": 4,
