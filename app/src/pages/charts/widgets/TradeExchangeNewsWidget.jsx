@@ -38,6 +38,9 @@ import { forwardWhileShown, useLayerBoard } from '../../../components/chart/boar
 import useSWR from 'swr'
 import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import usePreferences from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['theme']
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import { menuThemeVars } from '../../../utils/dividerColor'
@@ -92,7 +95,7 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
   const feed = useSyncExternalStore(NEED.subscribe, NEED.read)
 
   // ── settings (per-widget, the News & Catalysts pattern) ──
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const placedTheme = usePlacedTheme()
   const settings = useMemo(() => txnSettingsFor(opts?.settings, placedTheme),
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -14,6 +14,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useWorkspace } from '../WorkspaceContext'
 import usePreferences from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['theme']
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import { menuThemeVars } from '../../../utils/dividerColor'
 import useStockBrief from '../../../hooks/useStockBrief'
@@ -42,7 +45,7 @@ export default function ProfileWidget({ color, opts, onOptsChange }) {
   // A widget with NO explicit look uses the DEFAULTS FOR THE CURRENT APP THEME (light
   // → white canvas + dark text), so both the ⚙ swatches AND the rendered widget follow
   // the site theme until the user picks colors. Reset clears back to that.
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const placedTheme = usePlacedTheme()
   const settings = useMemo(
     () => mergeProfileWidgetSettings(opts?.settings ?? profileDefaultsForTheme(placedTheme)),

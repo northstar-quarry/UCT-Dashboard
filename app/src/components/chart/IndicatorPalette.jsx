@@ -21,6 +21,9 @@ import { fetchDefinitionLibrary } from '../../hooks/useUserDefinitions'
 import { loadHouseSet } from './IndicatorHouseTab'
 import { paletteSections, paletteTabs, houseRows, sharedRows } from './indicatorPaletteModel'
 import usePreferences from '../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['indicator_templates']
 import { indicatorTemplatesEnabled, parseIndicatorTemplates, applyIndicatorTemplate, applySummary } from './builder/indicatorTemplates'
 import styles from './IndicatorPalette.module.css'
 
@@ -58,9 +61,9 @@ export default function IndicatorPalette({
   }, [open, loadHouse, fetchShared])
 
   // the member's indicator templates, where that feature is switched on (`IndicatorTemplatesBar`'s own store)
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const templatesOn = indicatorTemplatesEnabled()
-  const rawTemplates = prefs ? prefs.indicator_templates : null
+  const rawTemplates = prefs?.indicator_templates
   const templates = useMemo(() => (templatesOn ? parseIndicatorTemplates(rawTemplates) : null), [templatesOn, rawTemplates])
 
   const generation = catalogGeneration(registry)

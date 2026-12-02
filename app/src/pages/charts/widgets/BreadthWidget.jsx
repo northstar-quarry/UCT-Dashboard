@@ -18,6 +18,9 @@ import { useNavigate } from 'react-router-dom'
 import { mutate as globalMutate } from 'swr'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import usePreferences from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = [BREADTH_WIDGET_SETTINGS_KEY]
 import { tagAppTheme } from '../../../components/chart/chartThemes'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import { useLiveBreadth } from '../../../hooks/useLiveBreadth'
@@ -340,7 +343,7 @@ export default function BreadthWidget({
   const navigate = useNavigate()
 
   // ── Appearance settings (⚙) ──
-  const { prefs, setPref } = usePreferences()
+  const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
   const placedTheme = usePlacedTheme()
   const bwSettings = useMemo(
     () => (frozen?.settings != null ? mergeBreadthWidgetSettings(frozen.settings) : breadthCaptureSettings(prefs, placedTheme)),
@@ -356,7 +359,7 @@ export default function BreadthWidget({
   }, [bwSettings, setPref, placedTheme])
   const resetSettings = useCallback(() => {
     setPref(BREADTH_WIDGET_SETTINGS_KEY, JSON.stringify(breadthDefaultsForTheme(placedTheme)))
-  }, [setPref, prefs])
+  }, [setPref, placedTheme])
   const bwStyle = useMemo(() => breadthWidgetStyleVars(bwSettings), [bwSettings])
   const bwMenuVars = useMemo(() => {
     const canvas = bwSettings.bgMode === 'gradient' ? (bwSettings.bgGradient?.top || bwSettings.bg) : bwSettings.bg

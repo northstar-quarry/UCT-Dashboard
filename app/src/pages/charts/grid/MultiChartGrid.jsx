@@ -17,6 +17,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import usePreferences from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['chart_settings', 'chart_saved_colors', 'charts_vol_pane_pct']
 import { useAuth } from '../../../context/AuthContext'
 import { useWorkspace } from '../WorkspaceContext'
 import { mergeChartSettings } from '../../../components/chart/chartDefaults'
@@ -41,7 +44,7 @@ import styles from './MultiChartGrid.module.css'
 
 export default function MultiChartGrid({ mc }) {
   const { chartsTheme, chartApiById } = useWorkspace()
-  const { prefs, setPref } = usePreferences()
+  const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
   const { user } = useAuth()
   const [searchParams] = useSearchParams()
 
@@ -562,7 +565,7 @@ export default function MultiChartGrid({ mc }) {
         savedColors={savedColors}
         onSaveColor={saveColor}
         /* Cells pass volumeSeparatePane + volumePaneHeightPct (GridChartCell), which
-           win over the saved prefs — so the separate-pane toggle is inert here too. */
+           win over the saved preferences — so the separate-pane toggle is inert here too. */
         volumePaneFixed={VOLUME_PANE_SURFACE_FIXED}
         /* ⚰️⚰️ THE SAME VOLUME TRUTH THE CELLS GET — AND THIS MOUNT WAS MISSING IT.
            `GridChartCell` passes `volumeSeparatePane` unconditionally, so every cell
