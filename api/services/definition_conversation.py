@@ -2525,6 +2525,11 @@ _STOP_HELD_WORD = re.compile(
 _STOP_OWN_TRADE = re.compile(r"\bmy\s+(?:own\s+)?(?:entr(?:y|ies)|buys?|sells?|exits?|trades?)\b|\bI\s+(?:buy|sell|enter|"
                              r"exit|get\s+in|get\s+out|bought|sold|entered)\b", re.I)
 _STOP_OWN_SELL = re.compile(r"\b(?:sells?|sold|exits?|exited|get\s+out)\b", re.I)
+#: (re-review of 2026-12-02, N3) a stop tied to the member's own trade with no start or reset word ("atr stop for my
+#: entry", "trailing stop after my buy signal"): read as if they had said it starts there
+_STOP_BARE_OWN = re.compile(
+    r"\b(?:for|after|from|since|off|on)\s+(?P<event>my\s+(?:own\s+|last\s+|latest\s+|next\s+)?"
+    r"(?:entr(?:y|ies)|buys?|sells?|exits?|trades?)(?:\s+(?:signals?|triggers?|bars?))?)\b", re.I)
 
 
 def stop_event_reading(message: Any) -> Tuple[Optional[str], Optional[str]]:
@@ -2548,6 +2553,11 @@ def stop_event_reading(message: Any) -> Tuple[Optional[str], Optional[str]]:
         # the object of the event, as far as the member wrote it ("crosses above" + "the 50 day line")
         rest = re.match(r"(?:\s+(?!(?:and|then|or|but|so|it|and)\b)[\w%$.'-]+){0,6}", message[m.end("event"):])
         return "variant", (event + (rest.group(0) if rest else "")).strip().rstrip(".")
+    bare = _STOP_BARE_OWN.search(message)
+    if bare and re.search(r"\bstops?\b|\btrail", message, re.I):
+        event = bare.group("event").strip()
+        signal = re.search(r"\b(?:signals?|triggers?)\s*$", event, re.I)
+        return ("unheld" if signal else "own"), event
     return None, None
 
 
