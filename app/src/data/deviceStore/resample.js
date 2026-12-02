@@ -83,6 +83,86 @@ export function periodKnown(cols, nowMs) {
   return !begun && last === prevSessionISO(today)
 }
 
+/** The label time (unix s, 00:00 UTC) of the W / M period holding the day `iso` ('YYYY-MM-DD'): its ISO week's Friday,
+ *  its month's first day (the server's keys: bars_fetch._wm_key_of). */
+export function periodKeyOf(iso, tf) {
+  const t = unixOfLabel(iso)
+  if (tf === 'M') return Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, 1) / 1000
+  const wd = new Date(t * 1000).getUTCDay() || 7          // Mon 1 .. Sun 7 (an ISO week ends on its Sunday)
+  return t + (5 - wd) * 86400
+}
+/** The first day (unix s, 00:00 UTC) of the W / M period labelled `key`: the week's Monday, the month's first. */
+export const periodStartOf = (key, tf) => (tf === 'W' ? key - 4 * 86400 : key)
+
+/** Has a session begun since the session `asof` ('YYYY-MM-DD'), at `nowMs`? (periodKnown's own rule, read for a copy
+ *  whose last day is `asof`: false exactly when such a copy would know the period in progress.) */
+export function sessionBegunSince(asof, nowMs) {
+  const nowSec = Math.floor(nowMs / 1000)
+  const today = etDateLabel(nowSec)
+  if (today <= asof) return false
+  const begun = sessionISO(today) && etMinuteOfDay(nowSec) >= SESSION_BEGUN_MIN
+  return begun || prevSessionISO(today) !== asof
+}
+
+/**
+ * ⭐ THE ONE DOOR FOR A DEVICE W / M FROM ITS OWN PACK (tfs.DEVICE_WM_FROM_PACKS, 2026-12-02): {cols, why}.
+ * `w`: the W / M pack's columns for the symbol (engine: `pack`, `asof` its as-of session, `whole`, `through`).
+ * `d`: the device's D copy of the symbol, or null.
+ *   - no session begun since `w.asof`: the pack's rows, unchanged (what the server answers until the next session);
+ *   - otherwise the pack's rows BEFORE the period holding `w.asof`, then that period onward derived from the D copy's
+ *     days since that period's first day. For every symbol the builder packs, the server's own rows from that period
+ *     on are that derivation (api/services/ffseed.py wm_full_window), so the join is the server's answer. It needs a D
+ *     copy whose period in progress is known (periodKnown) and which holds that period from its first day.
+ * Never from a W / M copy that is not the symbol's whole series (the bar store takes no shallow W / M: persist.js).
+ * `forming` (the tf) when the newest period has not ended by `nowMs`.
+ */
+export function composeServed(w, d, tf, nowMs) {
+  if (tf !== 'W' && tf !== 'M') return { cols: null, why: 'tf' }
+  if (!w || !w.t?.length) return { cols: null, why: 'no-pack' }
+  if (w.pack !== true || typeof w.asof !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(w.asof)) return { cols: null, why: 'wm-not-pack' }
+  if (w.whole !== true) return { cols: null, why: 'wm-shallow' }
+  const n = w.t.length
+  const key = periodKeyOf(w.asof, tf)
+  if (w.t[n - 1] !== key) return { cols: null, why: 'wm-pack-tail' }      // the builder's rule; a file that breaks it serves nothing
+  const nowSec = Math.floor(nowMs / 1000)
+  let out
+  if (!sessionBegunSince(w.asof, nowMs)) {
+    out = { t: w.t, o: w.o, h: w.h, l: w.l, c: w.c, v: w.v, through: w.through }
+  } else {
+    if (!d || !d.t?.length) return { cols: null, why: 'no-daily' }
+    if (!periodKnown(d, nowMs)) return { cols: null, why: 'wm-period' }
+    const start = periodStartOf(key, tf)
+    const m = d.t.length
+    let i = 0
+    while (i < m && d.t[i] < start) i++
+    // the D copy must hold the period from its first day: rows before it (or the whole series: a listing inside it),
+    // the as-of session itself, and something of the period
+    if (i >= m || (i === 0 && d.whole !== true)) return { cols: null, why: 'wm-daily-short' }
+    const asofT = unixOfLabel(w.asof)
+    let hasAsof = false
+    for (let j = i; j < m && d.t[j] <= asofT; j++) if (d.t[j] === asofT) hasAsof = true
+    if (!hasAsof) return { cols: null, why: 'wm-daily-asof' }
+    const part = {}
+    for (const c of COLS) part[c] = d[c].subarray(i)
+    const tail = deriveFromDaily(part, tf, { forming: true, whole: true })
+    if (!tail || tail.t[0] !== key) return { cols: null, why: 'wm-derive' }
+    const k = n - 1                                                        // the pack's rows before the as-of period
+    out = {}
+    for (const c of COLS) {
+      const a = new Float64Array(k + tail[c].length)
+      a.set(w[c].subarray(0, k), 0)
+      a.set(tail[c], k)
+      out[c] = a
+    }
+    out.through = d.through
+  }
+  out.whole = true
+  if (w.build != null) out.build = w.build
+  if (periodEndOf(out.t[out.t.length - 1], tf) > nowSec) out.forming = tf
+  return { cols: out, why: 'ok' }
+}
+const COLS = ['t', 'o', 'h', 'l', 'c', 'v']
+
 /**
  * ⭐ THE ONE DOOR FOR A DEVICE W / M (tfs.DEVICE_WM_FROM_FULL_D): {cols, why}: W ('W') or M ('M') columns from a D copy
  * `d`, or null cols and the rule that refused. Only from a WHOLE copy (engine `whole`) whose period in progress is known

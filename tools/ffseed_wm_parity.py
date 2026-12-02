@@ -14,6 +14,13 @@ server (`/api/bars/{sym}?tf=W` and `tf=M`: the stored W / M rows and the live de
     python tools/ffseed_wm_parity.py                       # 200 symbols (a fixed liquid set + a seeded sample)
     python tools/ffseed_wm_parity.py --n 50 --json out.json
     python tools/ffseed_wm_parity.py --symbols AAPL,MSFT
+    python tools/ffseed_wm_parity.py --packs               # 2026-12-02: the device's answer FROM THE W / M PACKS
+
+`--packs` (tfs.DEVICE_WM_FROM_PACKS): the published W and M packs are downloaded once from the edge
+(`/api/seed/v1/latest.json`, then each pack: tens of MB, the same bytes a device downloads), each symbol's rows are read
+with the reference decoder (api/services/ffseed_format.py), and the device's answer is `composeServed` over them and the
+D copy of step 1. A symbol the pack leaves out (the builder's `underived`) is reported `no-pack`: the device asks the
+network for it, so it is not a difference. Exit codes as below.
 
 Signs in as the synthetic MEMBER account (`bench`, tools/synthetic_session.py: the one sign-in, signed out however
 the run ends). Four GETs a symbol (one of them edge-cached), paced (`--rps`, default 4). Exit 0 when every compared
@@ -117,6 +124,7 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=20261128)
     ap.add_argument("--rps", type=float, default=4.0, help="requests a second at most")
     ap.add_argument("--json", default=None)
+    ap.add_argument("--packs", action="store_true", help="the device's answer from the published W / M packs")
     a = ap.parse_args(argv)
     import requests
     try:
@@ -150,6 +158,32 @@ def _run(a, s, syms) -> int:
     now = datetime.now(timezone.utc)
     d = last_sealed_day(now)
     daily, server = {}, {}
+    packs = None
+    if a.packs:
+        from api.services import ffseed_format as fmt  # noqa: PLC0415 (pure: numpy + stdlib)
+        man = get(f"{BASE}/api/seed/v1/latest.json")
+        held = {}
+        for tf in ("W", "M"):
+            e = (man.get("tfs") or {}).get(tf)
+            if not e:
+                print(f"the published manifest ({man.get('build')}) has no {tf} pack"
+                      f"{': ' + json.dumps((man.get('refused_wm') or {}).get(tf)) if man.get('refused_wm') else ''}")
+                return 2
+            r = s.get(BASE + e["url"], timeout=600)
+            if r.status_code != 200 or len(r.content) != e["bytes"]:
+                print(f"{tf} pack: HTTP {r.status_code}, {len(r.content)} of {e['bytes']} bytes")
+                return 2
+            held[tf] = (r.content, fmt.read_trailer(r.content))
+            print(f"{tf} pack {man.get('build')} as of {man.get('asof')}: {e['symbols']} symbols, {e['bytes']} bytes, "
+                  f"skipped {json.dumps(e.get('skipped'))}")
+        packs = {}
+        for sym in syms:
+            packs[sym] = {}
+            for tf, (blob, tr) in held.items():
+                name = next((x for x in (sym, sym.replace("-", "."), sym.replace(".", "-")) if x in tr["symbols"]), None)
+                rows = fmt.read_served(blob, name, tr) if name else None
+                packs[sym][tf] = None if not rows else {
+                    "asof": man["asof"], **{k: [unix_of(b["t"]) if k == "t" else b[k] for b in rows] for k in ("t",) + FIELDS}}
     for sym in syms:
         hist = get(f"{BASE}/api/bars-history/{sym}?tf=D&bars=60000&d={d}")
         tail = get(f"{BASE}/api/bars/{sym}?tf=D&bars=600")
@@ -162,7 +196,8 @@ def _run(a, s, syms) -> int:
                        "M": (get(f"{BASE}/api/bars/{sym}?tf=M&bars=1200").get("bars") or [])}
     with tempfile.TemporaryDirectory() as tmp:
         inp, outp = Path(tmp) / "in.json", Path(tmp) / "out.json"
-        inp.write_text(json.dumps({"nowMs": int(now.timestamp() * 1000), "symbols": daily}), encoding="ascii")
+        inp.write_text(json.dumps({"nowMs": int(now.timestamp() * 1000), "symbols": daily,
+                                   **({"packs": packs} if packs is not None else {})}), encoding="ascii")
         subprocess.run(["node", str(REPO / "tools" / "ffseed_wm_parity_derive.mjs"), str(inp), str(outp)],
                        check=True, cwd=str(REPO))
         dev = json.loads(outp.read_text(encoding="ascii"))

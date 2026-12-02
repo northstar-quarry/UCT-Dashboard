@@ -69,12 +69,12 @@ import { isoOfYmd, nextSessionISO } from './sessions'
 import { closeMinuteOf } from './fresh'
 import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 
-import { STORED_TFS, DERIVED_TFS } from './tfs'
+import { STORED_TFS, DERIVED_TFS, FILE_TFS, PACK_TFS } from './tfs'
 import { _closeMismatch } from '../../utils/barsMerge'
 
 export { STORED_TFS, DERIVED_TFS, SERVED_TFS } from './tfs'
 
-const NAME_RE = /^(1|5|15|30|60|D)\.(\d+)\.(pack|ok|prog)$/
+const NAME_RE = /^(1|5|15|30|60|D|W|M)\.(\d+)\.(pack|ok|prog)$/
 const packName = (tf, gen) => `${tf}.${gen}.pack`
 const okName = (tf, gen) => `${tf}.${gen}.ok`
 const progName = (tf, gen) => `${tf}.${gen}.prog`
@@ -151,7 +151,7 @@ function _stateOf(j, nowMs) {
   const n = j?.noRoom
   if (n && Number.isFinite(n.until) && Number.isFinite(n.at)) out.noRoom = { ...n, until: Math.min(n.until, nowMs + NO_ROOM_RETRY_MS) }
   for (const [tf, b] of Object.entries(j?.bad || {})) {
-    if (STORED_TFS.includes(tf) && b && typeof b.build === 'string' && typeof b.sha256 === 'string' && Number.isSafeInteger(b.tries)
+    if (FILE_TFS.includes(tf) && b && typeof b.build === 'string' && typeof b.sha256 === 'string' && Number.isSafeInteger(b.tries)
         && b.tries > 0 && (b.until === null || Number.isFinite(b.until))) {
       const wait = BAD_PACK_RETRY_MS[Math.min(b.tries, BAD_PACK_RETRY_MS.length) - 1]
       out.bad[tf] = { ...b, until: b.until === null ? null : Math.min(b.until, nowMs + wait) }
@@ -345,7 +345,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   }
   /** The ONE decision behind read() and why(): the columns, and the rule that decided them. */
   function _lookup(sym, tf) {
-    const from = DERIVED_TFS[tf]
+    // ⭐ W / M: THEIR OWN PACK when one is held (tfs.PACK_TFS, 2026-12-02): the rows as the file holds them, marked
+    // `pack` with the row's as-of session; the PAGE joins today's periods from its D copy (source.js). No pack held:
+    // the derivation below, which no door serves to a page any more (workerCore answers a W / M only when `pack`).
+    const from = PACK_TFS.includes(String(tf)) && live.has(String(tf)) ? null : DERIVED_TFS[tf]
     if (from) {
       const r = _lookup(sym, from)
       // the period in progress only when today's FORMING D bar is in the copy (forming.js): without it the
@@ -391,6 +394,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       return { out: seed, why: 'seed-short' }
     }
     if (whole) seed.whole = true
+    if (PACK_TFS.includes(String(tf))) {
+      seed.pack = true
+      seed.asof = asof
+      return { out: seed, why: 'seed-only:pack' }
+    }
     if (!overlay) return { out: seed, why: 'seed-only:no-overlay' }
     // TODAY, to the last COMPLETE minute (live.js): appended only where the overlay vouches for every
     // bar and continues this symbol's window across exactly one night.
@@ -455,7 +463,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         }
         return _scan(all)
       })()
-      for (const tf of STORED_TFS) tfOpening.set(tf, listing.then((by) => _openTf(tf, by.get(tf)), () => {}))
+      for (const tf of FILE_TFS) tfOpening.set(tf, listing.then((by) => _openTf(tf, by.get(tf)), () => {}))
       opening = Promise.all([listing, ...tfOpening.values()]).then(() => api.info())
       return opening
     },
@@ -463,7 +471,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     /** Resolves once the timeframe `tf` serves from (a derived W/M: its D) is open; opens the store if needed. */
     openTf(tf) {
       const o = api.open()
-      return tfOpening.get(DERIVED_TFS[tf] ?? String(tf)) || o
+      const own = tfOpening.get(String(tf))
+      const from = DERIVED_TFS[tf] ? tfOpening.get(DERIVED_TFS[tf]) : null
+      if (own && from) return Promise.all([own, from])
+      return own || from || o
     },
 
     /**
@@ -537,7 +548,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      *  workerCore jitters the start of those (DOWNLOAD_JITTER_MS). A malformed entry counts as due (ingest refuses it). */
     due(manifest) {
       const out = []
-      for (const tf of STORED_TFS) {
+      for (const tf of FILE_TFS) {
         const e = manifest?.tfs?.[tf]
         if (!e) continue
         if (!_isCurrent(live.get(tf), { ...e, build: manifest.build })) out.push(tf)
@@ -546,10 +557,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     },
 
     has(sym, tf) {
-      const L = live.get(DERIVED_TFS[tf] ?? String(tf))
+      const L = live.get(String(tf)) || live.get(DERIVED_TFS[tf])
       return !!L && typeof sym === 'string' && L.index.row.has(sym.toUpperCase())
     },
-    buildOf(tf) { return live.get(DERIVED_TFS[tf] ?? String(tf))?.build ?? null },
+    buildOf(tf) { return (live.get(String(tf)) || live.get(DERIVED_TFS[tf]))?.build ?? null },
     info() {
       const tfs = {}
       for (const [tf, L] of live) tfs[tf] = { build: L.build, asof: L.index.asof, gen: L.gen, count: L.index.count, bytes: L.bytes, comp: L.index.comp, bad: L.bad, via: L.via ?? 'full', whole: L.index.whole === true, partial: L.index.partial?.size ?? 0 }
@@ -584,7 +595,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       if (blocked) return [blocked]                       // M5: nothing at all until the marker expires
       await api.setSplits(manifest)
       const out = []
-      for (const tf of STORED_TFS) {
+      for (const tf of FILE_TFS) {
         const e = manifest?.tfs?.[tf]
         if (!e) continue
         if (signal?.aborted) break
@@ -614,7 +625,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
 
   function _checkEntry(entry) {
     const tf = String(entry?.tf)
-    if (!STORED_TFS.includes(tf) || typeof entry.url !== 'string' || !entry.url || !entry.build
+    if (!FILE_TFS.includes(tf) || typeof entry.url !== 'string' || !entry.url || !entry.build
         || !Number.isSafeInteger(entry.bytes) || entry.bytes <= PACK_TAIL_BYTES || !SHA_RE.test(entry.sha256 || '')) {
       throw new IngestError(`ingest: bad manifest entry for ${tf}`)
     }

@@ -28,12 +28,29 @@ export const DERIVED_TFS = Object.freeze({ W: 'D', M: 'D' })
  * tool then holds to the server's answer; until then this stays false and nothing of W / M changes for a member.
  */
 export const DEVICE_WM_FROM_FULL_D = false
-/** The timeframes the WORKER and its page client answer for: the STORED ones only. A W / M read never reaches the
- *  worker (review of #2549, P2-L2): the page's source derives them from the D copy it reads (source.js). */
-export const WORKER_SERVED_TFS = STORED_TFS
-/** Every store cache-tf the PAGE asks the device store for (persist.js, prefetch.js, source.js): the stored ones, plus
- *  W and M under DEVICE_WM_FROM_FULL_D. */
-export const SERVED_TFS = Object.freeze(DEVICE_WM_FROM_FULL_D ? [...STORED_TFS, 'W', 'M'] : [...STORED_TFS])
+/**
+ * ⭐ W AND M AS THEIR OWN PACKS (2026-12-02): the fix the block above names. The nightly build seeds the SERVED weekly /
+ * monthly rows (api/services/ffseed.py `wm_full_window`: the stored rows, the periods from the one holding the as-of
+ * session onward being the stored daily's derivation; a symbol whose tail is not is left out of the pack). The device
+ * holds those two files like any other pack and answers a W / M with:
+ *   the pack's rows as they are, while no session has begun since the pack's as-of session;
+ *   after that, the pack's rows BEFORE the period holding its as-of session, and that period onward derived from the
+ *   device's D copy (the same daily rows the server derives them from), only when that copy's period in progress is
+ *   known (resample.composeServed; any doubt answers null and the chart reads the network as before).
+ * No live rollup feeds these files (they are not STORED_TFS: live.js, liveFeed.js); today reaches them through D.
+ * A browser that holds no W / M pack (an older build, a manifest without them) answers null exactly as before.
+ * false: no W / M is asked of the device and neither file is downloaded.
+ */
+export const DEVICE_WM_FROM_PACKS = true
+/** The timeframes held as a pack with no live rollup. */
+export const PACK_TFS = Object.freeze(DEVICE_WM_FROM_PACKS ? ['W', 'M'] : [])
+/** Every timeframe the engine keeps a FILE for, in ingest order (D first, then the two small ones, 1m last). */
+export const FILE_TFS = Object.freeze([STORED_TFS[0], ...PACK_TFS, ...STORED_TFS.slice(1)])
+/** The timeframes the WORKER and its page client answer for: the ones it holds a file for. A W / M read is answered
+ *  only from its own pack (workerCore: never the engine's D derivation; review of #2549, P2-L2). */
+export const WORKER_SERVED_TFS = FILE_TFS
+/** Every store cache-tf the PAGE asks the device store for (persist.js, prefetch.js, source.js). */
+export const SERVED_TFS = Object.freeze([...STORED_TFS, ...PACK_TFS])
 const _SERVED = new Set(SERVED_TFS)
 const _WORKER = new Set(WORKER_SERVED_TFS)
 
