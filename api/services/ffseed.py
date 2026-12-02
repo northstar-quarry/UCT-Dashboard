@@ -16,7 +16,9 @@ WHAT IS IN A PACK (defaults; `FFSEED_DEPTH_<TF>` overrides):
     30   1000            RTH only
     60   1000            RTH only, the stored 'session' grid (09:30, 10:30 ... 15:30 half bar):
                          the chart's '60' key, NOT the clock-hour '60e' grid
-    D    FULL (60000)    every daily bar of the WHOLE served series (W and M are derived on the device from D)
+    D    FULL (60000)    every daily bar of the WHOLE served series
+    W    FULL (60000)    every weekly bar of the WHOLE served series, the week holding the as-of session included
+    M    FULL (60000)    every monthly bar, likewise (W and M: `wm_full_window`, built by the nightly path only)
 
 and only bars of sessions up to the build's AS-OF session (the last closed session), so a build
 that runs during a session never freezes a forming bar.
@@ -88,7 +90,26 @@ def _int_env(name: str, default: int) -> int:
 
 
 PREFIX = "ffseed"                      # R2 key prefix
-SEED_TFS = fmt.TFS                     # 1 5 15 30 60 D
+#: W AND M ARE THEIR OWN PACKS (2026-12-02, the local daily store: "D/W/M any stock any date" with no network). The
+#: device derived W / M from its full-depth D copy (PR 3.3) and that was switched OFF on evidence: the server's W / M
+#: history is the STORED weekly / monthly rows (the vendor's own aggregates), not its D resampled (200 symbols: W equal
+#: on every bar for 18, M for 2). So the stored rows are seeded as served, and only the periods from the one holding
+#: the as-of session onward are the daily's derivation, on the server (`_wm_overlay`) and so in the pack: a device
+#: re-derives exactly those from its D copy once a later session has begun (app/src/data/deviceStore).
+WM_TFS = ("W", "M")
+SEED_TFS = tuple(tf for tf in fmt.TFS if tf not in WM_TFS)   # 1 5 15 30 60 D: what `build` builds by default
+
+
+def wm_enabled() -> bool:
+    """Does the nightly path build the W and M packs too? `FFSEED_WM=0` on the worker turns them off (read per build)."""
+    return os.environ.get("FFSEED_WM", "1") != "0"
+
+
+def publish_tfs() -> Tuple[str, ...]:
+    """The timeframes the nightly path builds and publishes: the six first-frame packs, then W and M."""
+    return SEED_TFS + (WM_TFS if wm_enabled() else ())
+
+
 #: ⭐ 1 / 5 / 15 / 30 at 1000 (2026-11-28, owner decision, zero-network switch PR 1.6). A device copy draws a view whole
 #: only from COVER_ROWS (app/src/data/barStore/coverRows.js, 600) rows on: a 300-row copy never covered, so every
 #: present-day intraday switch on a never-viewed ticker still waited for the network (60-90 ms). 1000 covers the default
@@ -100,11 +121,14 @@ SEED_TFS = fmt.TFS                     # 1 5 15 30 60 D
 #: needs no network at all: no deep history join (/api/bars-history), no 2,000-row tail. 60000 is the deep history
 #: route's own ceiling (`/api/bars-history` `bars` le=60000); the deepest cap-universe series holds ~12,600 rows.
 #: `FFSEED_DEPTH_D=350` (any value <= FIRST_PAINT_READ["D"]) restores the shallow first-paint window.
-DEFAULT_DEPTH = {"1": 1000, "5": 1000, "15": 1000, "30": 1000, "60": 1000, "D": 60000}
+DEFAULT_DEPTH = {"1": 1000, "5": 1000, "15": 1000, "30": 1000, "60": 1000, "D": 60000, "W": 60000, "M": 60000}
 #: The chart's first-paint ask per timeframe (app/src/utils/barsBackfill.js): intraday
 #: `firstPaintBarsFor(tf, false)` = min(1199, max(600, ceil(target / (390/960)))), D = 600.
 #: Pinned by tests/test_ffseed.py against the JS source.
 FIRST_PAINT_READ = {"1": 960, "5": 1152, "15": 1152, "30": 1120, "60": 1138, "D": 600}
+#: The W / M tail a chart's first answer is built from (barsBackfill.js FIRST_PAINT_BARS, as D): the window the serve
+#: path's sanitizer and its daily overlay see. Kept apart from FIRST_PAINT_READ, which tests pin key for key.
+WM_TAIL_READ = 600
 READ_MAX = _int_env("FFSEED_READ_MAX", 20000)
 RTH_OPEN_MIN = 9 * 60 + 30
 RTH_CLOSE_MIN = 16 * 60
@@ -126,7 +150,7 @@ def floor_for(tf: str) -> int:
 
 #: The timeframes packed only on proof that the as-of session is complete, and refused one at a time (see
 #: the module doc): every intraday timeframe but 1m, which has its own pass and plan (`ffseed_onemin`).
-GATED_TFS = tuple(tf for tf in SEED_TFS if tf not in ("1", "D"))
+GATED_TFS = tuple(tf for tf in SEED_TFS if tf not in ("1", "D"))   # (W / M are not SEED_TFS: never gated)
 #: Percent of a gated pack's symbols whose last bar must be the session's last regular bucket.
 MIN_TAIL_PCT = _int_env("FFSEED_MIN_TAIL_PCT", 90)
 
@@ -313,9 +337,37 @@ def next_session_splits(asof: date, symbols: Iterable[str], *,
 
 def session_ymd_of(bar: dict, tf: str) -> int:
     t = bar.get("t")
-    if tf == "D":
+    if tf in fmt.DATE_TFS:
         return int(str(t)[:10].replace("-", ""))
     return int(_et(int(t)).strftime("%Y%m%d"))
+
+
+def period_start_ymd(bar: dict, tf: str) -> int:
+    """The first calendar day of the period a D / W / M bar stands for: the day itself, the Monday of a weekly bar
+    (its `t` is the week's Friday), the first of the month (a monthly bar's own `t`)."""
+    ymd = session_ymd_of(bar, tf)
+    if tf != "W":
+        return ymd
+    d = date(ymd // 10000, ymd // 100 % 100, ymd % 100) - timedelta(days=4)
+    return int(d.strftime("%Y%m%d"))
+
+
+def wm_key_of(tf: str, ymd: int) -> int:
+    """The `t` (YYYYMMDD) of the W / M bar holding the day `ymd`: the Friday of its ISO week, the first of its month
+    (the server's own keys: bars_fetch `_wm_key_of`, pinned equal by tests/test_ffseed_wm.py)."""
+    d = date(int(ymd) // 10000, int(ymd) // 100 % 100, int(ymd) % 100)
+    if tf == "W":
+        y, w, _ = d.isocalendar()
+        return int(date.fromisocalendar(y, w, 5).strftime("%Y%m%d"))
+    return int(d.strftime("%Y%m") + "01")
+
+
+def reaches_asof(bar: dict, tf: str, asof_ymd: int) -> bool:
+    """Is `bar` the newest one a pack as of `asof_ymd` may end with? D and intraday: a bar of that session. W / M: the
+    bar of the period HOLDING that session."""
+    if tf in WM_TFS:
+        return session_ymd_of(bar, tf) == wm_key_of(tf, asof_ymd)
+    return session_ymd_of(bar, tf) >= asof_ymd
 
 
 # --------------------------------------------------------------------------------------------
@@ -328,8 +380,9 @@ def select_window(served: List[dict], tf: str, n: int, asof_ymd: int) -> List[di
     out = []
     for b in served:
         t = b.get("t")
-        if tf == "D":
-            if not isinstance(t, str) or session_ymd_of(b, tf) > asof_ymd:
+        if tf in fmt.DATE_TFS:
+            # (W / M: a period that BEGAN by the as-of day; its `t`, the week's Friday, may lie after it)
+            if not isinstance(t, str) or period_start_ymd(b, tf) > asof_ymd:
                 continue
         else:
             if isinstance(t, bool) or not isinstance(t, (int, float)):
@@ -433,6 +486,60 @@ def daily_is_full(n: int) -> bool:
 
 
 # --------------------------------------------------------------------------------------------
+# the weekly / monthly window (2026-12-02)
+# --------------------------------------------------------------------------------------------
+#
+# WHAT A W / M CHART HOLDS once its history has joined: the tail (`/api/bars?tf=W|M`: the stored W / M rows with the
+# periods from the one holding the stored tail onward REBUILT from the stored daily, plus the last few completed periods
+# where the daily holds every session: bars_fetch `_wm_overlay`) and, older than the tail's first bar, the sealed
+# history (`/api/bars-history`: the stored rows through the same formatter), spliced by the same seam rule as D
+# (`join_daily`). This builds exactly that on the worker's store, with two differences from a request:
+#   * the worker runs no live daily poll, so "is the stored daily current?" is answered HERE: the stored daily's newest
+#     row must be the as-of session's (the D pack's own `stale` rule), and the overlay is asked with `daily_current`;
+#   * READ ONLY (`write=False`): the build never writes the store.
+# A SYMBOL WHOSE TAIL IS NOT THE DAILY'S DERIVATION IS LEFT OUT (`underived`): the overlay refused (the stored W / M
+# row holds trading the daily lacks, another price basis, a hole in the daily) or the daily is behind. Its served
+# answer is then the stored row under revalidation, which no device can reproduce; it reads the network as before.
+# So for every symbol IN the pack, the periods from the one holding the as-of session onward are a pure function of
+# the daily rows: what a device re-derives from its D copy when a later session has begun.
+
+
+def wm_store_read(sym: str, tf: str, count: int, asof_ymd: int) -> Tuple[List[dict], int, bool]:
+    """(served bars, raw stored rows read, derived?) of the newest `count` W / M rows as `/api/bars` answers them with
+    the stored daily current through `asof_ymd`. `derived` False: the tail is not the daily's derivation (see above);
+    the bars are then the stored rows as they are."""
+    from api.services import bars_fetch, bars_sanitize, bars_sqlite
+    rows = bars_fetch.read_newest(sym, tf, count)
+    if not rows:
+        return [], 0, False
+    raw = len(rows)
+    d_last = bars_sqlite.get_last_ts(str(sym).upper(), "D")
+    derived = False
+    with bars_sanitize.suppress_meta_warm():           # (the overlay too: no metadata warm, no listing proof)
+        if d_last and int(d_last) == int(asof_ymd):
+            ov = bars_fetch._wm_overlay(str(sym).upper(), tf, rows, count, d_last, daily_current=True, write=False)
+            if ov is not None:
+                rows, derived = ov[0], True
+        return bars_fetch._fmt_sqlite_bars(rows, tf, sym), raw, derived
+
+
+def wm_full_window(sym: str, tf: str, n: int, asof_ymd: int,
+                   read: Callable[[str, str, int], Tuple[List[dict], int]] = store_read,
+                   wm_read: Callable[[str, str, int, int], Tuple[List[dict], int, bool]] = wm_store_read,
+                   ) -> Tuple[List[dict], bool, bool]:
+    """(the whole W / M window of `sym`, whole?, derived?). Not `derived`: no bars, the symbol is left out."""
+    tail, raw_tail, derived = wm_read(sym, tf, WM_TAIL_READ, asof_ymd)
+    if not derived or not tail:
+        return [], False, False
+    if raw_tail < WM_TAIL_READ:
+        deep, raw = tail, raw_tail                 # one read already holds every stored row
+    else:
+        deep, raw = read(sym, tf, n)
+    sel = select_window(join_daily(deep, tail), tf, n, asof_ymd)
+    return sel, raw < n, True
+
+
+# --------------------------------------------------------------------------------------------
 # build
 # --------------------------------------------------------------------------------------------
 
@@ -501,7 +608,7 @@ def _proven_complete(asof: date) -> Callable[[str, str], bool]:
 
 def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: str = "gzip",
              depth: Optional[int] = None, read=store_read,
-             complete: Optional[Callable[[str, str], bool]] = None) -> Tuple[bytes, dict]:
+             complete: Optional[Callable[[str, str], bool]] = None, wm_read=wm_store_read) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal.
 
     A gated timeframe (`GATED_TFS`) packs a symbol only when `complete(symbol, tf)` says its as-of
@@ -510,14 +617,17 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     packed symbols whose last bar is the session's last regular bucket (`tail_share` of the pack)."""
     n = depth if depth is not None else depth_for(tf)
     asof_ymd = int(asof.strftime("%Y%m%d"))
-    full = tf == "D" and daily_is_full(n)
+    wm = tf in WM_TFS
+    full = wm or (tf == "D" and daily_is_full(n))
     pb = fmt.PackBuilder(tf, asof=asof.isoformat(), build=build, depth=n, comp=comp, whole=full)
     stats = {"no_bars": 0, "stale": 0, "old_grid": 0, "inexact": 0, "error": 0, "short": 0, "bars": 0,
              "incomplete": 0, "reach_last": 0}
     if full:
         stats["partial"] = 0
+    if wm:
+        stats["underived"] = 0
     gate = (complete if complete is not None else _proven_complete(asof)) if tf in GATED_TFS else None
-    last_bucket = last_rth_bucket_ts(tf, asof) if tf != "D" else None
+    last_bucket = last_rth_bucket_ts(tf, asof) if tf not in fmt.DATE_TFS else None
     for sym in symbols:
         if gate is not None:
             try:
@@ -529,7 +639,12 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                 continue
         whole = False
         try:
-            if full:
+            if wm:
+                bars, whole, derived = wm_full_window(sym, tf, n, asof_ymd, read=read, wm_read=wm_read)
+                if not derived:
+                    stats["underived"] += 1
+                    continue
+            elif full:
                 bars, whole = daily_full_window(sym, n, asof_ymd, read=read)
             else:
                 bars = seed_window(sym, tf, n, asof_ymd, read=read)
@@ -543,7 +658,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         if not bars:
             stats["no_bars"] += 1
             continue
-        if session_ymd_of(bars[-1], tf) < asof_ymd:
+        if not reaches_asof(bars[-1], tf, asof_ymd):
             stats["stale"] += 1
             continue
         try:
@@ -581,6 +696,8 @@ def completeness_of(tf: str, stats: dict) -> Optional[dict]:
 def unfit(tf: str, stats: dict, floor: int) -> Optional[str]:
     """Why this timeframe's pack must not be published, or None: under its symbol floor, or (gated
     timeframes) under its completeness floor."""
+    if tf in WM_TFS and not stats["symbols"]:
+        return "no symbol's tail is the daily's derivation"     # (whatever the floor: an empty W / M pack is none)
     if stats["symbols"] < floor:
         return f"{stats['symbols']} symbols, floor {floor}"
     if tf in GATED_TFS and stats["tail_share"] < complete_floor(tf):
@@ -601,6 +718,11 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
     if "partial" in stats:
         # the full-depth daily pack: every symbol's whole series but `partial` of them (devices read the trailer)
         entry["whole"] = {"partial": stats["partial"]}
+    if "underived" in stats:
+        # a W / M pack: every packed symbol's periods from the one holding `asof` onward are the daily's derivation
+        # (`wm_full_window`); `underived` symbols were left out. A device serves W / M from a pack only on this field.
+        entry["tail"] = "daily"
+        entry["skipped"]["underived"] = stats["underived"]
     done = completeness_of(tf, stats)
     if done is not None:
         entry["complete"] = done
@@ -650,6 +772,13 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
                      100.0 * stats["tail_share"],
                      "none" if done["floor"] is None else f"{done['floor']:.0%}", stats["incomplete"])
         why = unfit(tf, stats, floor)
+        if why is not None and tf in WM_TFS:
+            # W / M are refused ALONE and quietly: never a reason to hold back the first-frame packs, never a gated
+            # retry (`refused` drives those). Devices keep the W / M generation they hold, or read the network.
+            manifest.setdefault("refused_wm", {})[tf] = {"reason": why, "symbols": stats["symbols"],
+                                                         "underived": stats.get("underived", 0)}
+            log.warning("[ffseed] tf=%s REFUSED, not published (%s)", tf, why)
+            continue
         if why is not None:
             if tf not in GATED_TFS:
                 # What left the symbols out, so a stale store reads differently from an empty or an
@@ -673,7 +802,9 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         # the ext pack: only beside a main pack that was fit to publish, the same gates per symbol (a gated
         # timeframe packs only proven-complete symbols), no symbol floor (an empty ext pack is simply not written)
         if ext_syms:
-            xdata, xstats = build_tf(tf, ext_syms, asof, bid, comp=comp, read=read, complete=complete)
+            # (W / M have no ext pack: the edge's one-symbol route serves the first-frame timeframes)
+            xdata, xstats = (build_tf(tf, ext_syms, asof, bid, comp=comp, read=read, complete=complete)
+                             if tf not in WM_TFS else (b"", {"symbols": 0}))
             if xstats["symbols"] > 0:
                 xe = manifest.setdefault("ext", {})[tf] = ext_entry(tf, bid, xdata, xstats)
                 log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes", tf, xstats["symbols"], xstats["bars"], len(xdata))
@@ -881,6 +1012,7 @@ def build_and_publish(**kw) -> dict:
     if not data_sync.credentials_ok():
         raise SeedBuildError("R2 not configured")
     published = _read_published_manifest()
+    kw.setdefault("tfs", publish_tfs())                # the nightly path: W and M beside the six first-frame packs
     asof = kw.pop("asof", None) or last_closed_session()
     rebuild = published is not None and published.get("asof") == asof.isoformat()
     first_base = _read_delta_base(asof) if rebuild else None
@@ -1354,7 +1486,7 @@ def start_ffseed_builder() -> bool:
     if os.environ.get("FFSEED_ENABLED", "0") != "1":
         return False
     threading.Thread(target=_loop, daemon=True, name="ffseed-builder").start()
-    log.info("[ffseed] builder started (tfs=%s)", ",".join(SEED_TFS))
+    log.info("[ffseed] builder started (tfs=%s)", ",".join(publish_tfs()))
     return True
 
 
@@ -1363,7 +1495,7 @@ def status() -> dict:
             "published_session": _read_marker(), "should_build_now": should_build(),
             "forced_session": _read_forced() or None,
             "gated_retry": _read_retry() or None,
-            "depth": {tf: depth_for(tf) for tf in SEED_TFS}}
+            "depth": {tf: depth_for(tf) for tf in publish_tfs()}}
 
 
 def _main(argv=None) -> int:

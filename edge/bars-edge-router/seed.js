@@ -47,7 +47,8 @@ const SHORT = "private, max-age=60";
 const BUILD_RE = /^\d{8}T\d{4}Z$/;
 /** Above this a whole-pack GET is never teed (see the header): 16 MiB, far under the isolate's 128 MB. */
 export const TEE_MAX_BYTES = 16 * 1024 * 1024;
-const TFS = new Set(["1", "5", "15", "30", "60", "D"]);
+// (2026-12-02) W and M: the served weekly / monthly rows as their own packs (api/services/ffseed.py `WM_TFS`)
+const TFS = new Set(["1", "5", "15", "30", "60", "D", "W", "M"]);
 
 /** What a seed path names, or null when it is not exactly one of the two forms. */
 export function parseSeedPath(pathname) {
