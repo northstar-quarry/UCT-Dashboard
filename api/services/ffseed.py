@@ -289,10 +289,45 @@ def next_session(asof: date) -> date:
 #: packs were uploaded and before `latest.json` was written. Both of the build's split reads pass this.
 SPLIT_READ_TIMEOUT_S = 20.0
 
+#: Seconds one WHOLE split-list read may take, every page together. The per-page limit alone still allowed
+#: 20 pages x 20 s on the one seed-builder thread (follow-up to the review of #3716): a vendor answering each page
+#: just inside its limit held the build for minutes. Past this the read is a failure like any other: the next-session
+#: list is omitted (devices keep their split guard closed) and W / M leave out the symbols with cold metadata.
+SPLIT_READ_TOTAL_S = 60.0
+
+
+class SplitReadTimeout(RuntimeError):
+    """The split-list read did not finish inside `SPLIT_READ_TOTAL_S`."""
+
+
+def _split_read(from_iso: str, to_iso: str, total: Optional[float] = None) -> List[dict]:
+    """The vendor's confirmed splits in [from_iso, to_iso], every page under `SPLIT_READ_TIMEOUT_S` and the whole
+    read under `SPLIT_READ_TOTAL_S` (wall clock). The read runs on a helper thread the build waits on for no longer
+    than that; an answer arriving later is dropped (the helper is a daemon and ends at its own page limits: it
+    writes nothing). The reader is resolved on the calling thread, so a test's stub is the one that runs."""
+    from api.services import reference_corp_actions as rca
+    fetch = rca.fetch_confirmed_splits_strict
+    limit = SPLIT_READ_TOTAL_S if total is None else float(total)
+    box: dict = {}
+
+    def run() -> None:
+        try:
+            box["rows"] = fetch(from_iso, to_iso, timeout=SPLIT_READ_TIMEOUT_S)
+        except BaseException as e:  # noqa: BLE001 - handed to the waiting thread, which raises it
+            box["error"] = e
+
+    t = threading.Thread(target=run, name="ffseed-split-read", daemon=True)
+    t.start()
+    t.join(limit)
+    if t.is_alive():
+        raise SplitReadTimeout(f"split list {from_iso}..{to_iso}: no complete answer in {limit:g} s")
+    if "error" in box:
+        raise box["error"]
+    return box["rows"]
+
 
 def _massive_split_rows(session_iso: str) -> List[dict]:
-    from api.services import reference_corp_actions as rca
-    return rca.fetch_confirmed_splits_strict(session_iso, session_iso, timeout=SPLIT_READ_TIMEOUT_S)
+    return _split_read(session_iso, session_iso)
 
 
 def _fmp_cached_splits(sym: str) -> List[Tuple[str, float]]:
@@ -516,8 +551,7 @@ WM_SPLIT_SPAN_DAYS = 130
 
 
 def _massive_split_range(from_iso: str, to_iso: str) -> List[dict]:
-    from api.services import reference_corp_actions as rca
-    return rca.fetch_confirmed_splits_strict(from_iso, to_iso, timeout=SPLIT_READ_TIMEOUT_S)
+    return _split_read(from_iso, to_iso)
 
 
 def meta_is_cold(meta: Optional[dict]) -> bool:
@@ -531,7 +565,7 @@ def meta_is_cold(meta: Optional[dict]) -> bool:
 def wm_recent_splits(asof: date, rows: Optional[Callable[[str, str], List[dict]]] = None) -> Optional[frozenset]:
     """The vendor tickers with a split executing in the overlay's span (`WM_SPLIT_SPAN_DAYS` before `asof` through the
     week after it), or None when the vendor could not answer completely. ONE reference read per build (`build` reads
-    it before any pack is built or uploaded, shared by W and M), each page under `SPLIT_READ_TIMEOUT_S`.
+    it before any pack is built or uploaded, shared by W and M), each page under `SPLIT_READ_TIMEOUT_S` and the whole read under `SPLIT_READ_TOTAL_S`.
     WHY (review of #3716): the overlay refuses a period whose daily and stored W / M row sit on different price bases,
     and for a split-sized step it can tell only from the DECLARED splits (bars_fetch `_wm_same_basis`: the cached
     corporate-action metadata). The build runs with that metadata's warm suppressed, so on the worker a cold symbol

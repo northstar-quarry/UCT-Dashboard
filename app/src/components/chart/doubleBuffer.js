@@ -26,6 +26,8 @@ import { scanNeighborsFor } from './neighborFrames'
 import { lastCandlePos } from './rightMargin'
 import { MIN_BAR_SPACING } from './zoomOutLimit'
 import { isIntradayTf } from '../../data/barStore/types'
+import { afterPaint } from '../../utils/afterPaint'
+import { whenInputQuiet } from './boardVisibility'
 
 export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 /** The touch tier: one chart, a phone's memory. No shadow there (owner ruling, 2026-11-27). */
@@ -757,7 +759,7 @@ export function noteFreshen(ran, flips = true) {
 // (useDoubleBuffer `decide`). A press for either row of such a layer is refused: the press takes the normal path.
 /** The most a re-target holds the lane while its chart has not reported (no bars yet for the row, a failed pass). */
 export const RETARGET_SETTLE_MAX_MS = 400
-const _lane = { busy: null, q: [], armed: false }
+const _lane = { busy: null, q: [], armed: null }   // `armed`: the cancel of the next start, waiting for the paint
 /** Ask the lane to run `start` for `owner` (a widget). `start()` returns true when it issued a re-target; it then
  *  holds the lane until `retargetSettled(owner)`. A newer request from the same owner replaces a queued one. */
 export function requestRetarget(owner, start) {
@@ -780,9 +782,27 @@ function _releaseLane() {
   clearTimeout(_lane.busy.timer)
   _lane.busy = null
   if (_lane.q.length && !_lane.armed) {
-    _lane.armed = true
     // the next widget's re-target in a LATER task: never in the commit that reported the last one
-    setTimeout(() => { _lane.armed = false; if (!_lane.busy) _pumpLane() }, 0)
+    // ⛔ (2026-12-02, the flipped press's key-to-content) ...AND NEVER BETWEEN A PRESS AND ITS PAINT. The request was
+    // input-quiet when it was queued, but it can wait here up to RETARGET_SETTLE_MAX_MS, and a press meanwhile (a widget
+    // of another group: its own symbol did not move, so nothing cancelled it) found its transition, its hidden chart's
+    // commit and setData started in the task right after the key. It starts after the next paint, once input is quiet.
+    // ⛔ (#3753 review, 4) ...and never inside the call that released it: on a hidden document afterPaint runs at once,
+    // and input may be quiet already; the start (another widget's run()) would run inside retargetSettled /
+    // cancelRetarget, in that widget's report or cleanup. It always takes a task of its own.
+    let live = true
+    let quiet = null
+    let off = null
+    let timer = 0
+    const cancel = () => { live = false; if (off) off(); if (quiet) quiet(); clearTimeout(timer) }
+    _lane.armed = cancel
+    off = afterPaint(() => {
+      if (!live) return
+      quiet = whenInputQuiet(() => {
+        if (!live) return
+        timer = setTimeout(() => { if (!live) return; live = false; if (_lane.armed === cancel) _lane.armed = null; if (!_lane.busy) _pumpLane() }, 0)
+      }, { sync: true })
+    })
   }
 }
 function _pumpLane() {
@@ -798,5 +818,6 @@ function _pumpLane() {
 }
 export function __resetRetargetLaneForTests() {
   if (_lane.busy) clearTimeout(_lane.busy.timer)
-  _lane.busy = null; _lane.q = []; _lane.armed = false
+  if (typeof _lane.armed === 'function') _lane.armed()
+  _lane.busy = null; _lane.q = []; _lane.armed = null
 }
