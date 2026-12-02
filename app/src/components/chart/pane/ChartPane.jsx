@@ -1186,7 +1186,15 @@ function ChartPane({
   }, [settingsOpen])
   const definitionDoors = useMemo(() => ({
     canModify: () => { try { return !!paneToolbarApi.current?.canModifyWithIntelligence?.() } catch { return false } },
-    modify: (defId) => { setSettingsOpen(false); try { return paneToolbarApi.current?.openCreateIndicator?.({ defId }) ?? false } catch { return false } },
+    // ⭐⭐ (2026-12-02) `seed`: the inspector's plain-words bar — the studio opens on this definition and SENDS the words
+    modify: (defId, opts = null) => {
+      setSettingsOpen(false)
+      const seed = opts && typeof opts.seed === 'string' ? opts.seed.trim() : ''
+      try {
+        if (seed) return !!(paneToolbarApi.current?.openCreateIndicatorFor?.({ defId, seed, send: true }) || {}).ok
+        return paneToolbarApi.current?.openCreateIndicator?.({ defId }) ?? false
+      } catch { return false }
+    },
     editFormula: (defId) => { setSettingsOpen(false); try { return paneToolbarApi.current?.openFormulaEditor?.({ defId }) ?? false } catch { return false } },
     customCopy: async (def, inputs) => {
       setSettingsOpen(false)

@@ -1595,6 +1595,18 @@ function ChartToolbar({
       // translation as the member's own; its door is the script (`openUpgradeDoor`), the
       // same one the legend's "Updated accuracy available" row opens.
       if (scriptUpgradeHeld(row)) return openUpgradeDoor(row)
+      // ⭐⭐ (2026-12-02) A JAVASCRIPT INDICATOR HAS NO FORMULA TO EDIT: it opens where it is changed, by asking (the
+      // studio, as the working script), when the member has that door; else the builder says so, as before
+      if (row.definition && row.definition.compute && row.definition.compute.kind === 'script'
+          && canModifyWithIntelligence && typeof onStudioPreview === 'function') {
+        setLibraryOpen(false)
+        setBuilderOpen(false)
+        setCreateSeed(null)
+        setCreateSendSeed(false)
+        setCreateEditRow(row)
+        setCreateOpen(true)
+        return true
+      }
       setLibraryOpen(false)
       setCreateOpen(false)
       setBuilderEditRow(row)
@@ -2257,7 +2269,16 @@ function ChartToolbar({
               sendSeed={!!createSeed && createSendSeed}
               /* ⭐ a script answer is RUN on this chart before the dock says it runs (`builder/runsHere.js`) */
               engineChart={engineChart}
-              onOpenScript={({ pine }) => { setCreateOpen(false); setCreateEditRow(null); setCreateSeed(null); setCreateSendSeed(false); setBuilderEditRow(null); openBuilder('pine', { pine }) }}
+              onOpenScript={({ pine, editRow: scriptRow = null }) => {
+                setCreateOpen(false); setCreateEditRow(null); setCreateSeed(null); setCreateSendSeed(false)
+                // ⭐⭐ (2026-12-02) a saved Pine script changed by asking opens on the Pine tab as THAT indicator's next
+                // version (`BuilderSheet.openForEdit`, `editedScript`: the changed script in the box, saved as a revision)
+                if (scriptRow && scriptRow.def_id) {
+                  setBuilderEditRow({ ...scriptRow, editedScript: pine }); setBuilderMode(null); setBuilderEverOpened(true); setBuilderOpen(true)
+                  return
+                }
+                setBuilderEditRow(null); openBuilder('pine', { pine })
+              }}
               settings={cs}
               onChange={onUpdateSettings}
               sym={currentSym}

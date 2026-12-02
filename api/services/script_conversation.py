@@ -202,6 +202,13 @@ def with_not_built(said: Any, answer: Any) -> str:
 _PINE_TITLE = re.compile(r"""(?m)^\s*(?:indicator|study|strategy)\s*\(\s*(?:title\s*=\s*)?["']([^"'\n]{1,80})["']""")
 
 
+#: a script that declares a strategy (the browser's own test, `scriptAnswer.STRATEGY_SOURCE`)
+_DECLARES_STRATEGY = re.compile(r"(?m)^[ \t]*strategy[ \t]*\(")
+#: what a member who pasted a strategy is told besides the paste line: its orders are a backtest, checked as one
+PASTED_STRATEGY_NOTE = ("It is a strategy: the check runs its orders through UCT's backtest on this chart as well as "
+                        "its plots, and says so by name if the backtest cannot run here.")
+
+
 def pasted_pine_turn(message: str, *, revision: int, contract: str,
                      trace: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """⭐ C (2026-11-25): a member who pasted a PINE script is answered with THEIR script, as written, and NO model
@@ -223,6 +230,11 @@ def pasted_pine_turn(message: str, *, revision: int, contract: str,
     if admission is not None:
         script_out["admission"] = admission
     said = code_paste.PINE_PASTE_REPLY
+    if _DECLARES_STRATEGY.search(pine):
+        # ⭐ (2026-12-02, dev V141) a pasted STRATEGY passed through with the indicator's words: it says what it is, and
+        # what the chart does with its orders (`strategyGate.js`: run through the backtest, refused by name if not)
+        said = f"{said} {PASTED_STRATEGY_NOTE}"
+        trace["script"]["strategy"] = True
     return {"ok": True, "disposition": "answer", "turn": "script", "reply": said, "script": script_out,
             "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",
                          "reply": said},
@@ -297,6 +309,101 @@ def _request_text(message: str, chart: Any, strategy: bool = False) -> str:
             "Write the script with the emit_script tool." + (f"\n\n{found}" if found else "") + brief)
 
 
+# --------------------------------------------------------------------------- #
+# ⭐⭐ (2026-12-02) A FOLLOW-UP CHANGES THE WORKING SCRIPT, IT DOES NOT START AGAIN
+# --------------------------------------------------------------------------- #
+#
+# THE GAP (audit at 36ca97db57): after a script answer the next turn reached the writer as its own words only ("change
+# it to 8%"), with no script and no conversation, so it wrote a new indicator from those words. The browser now sends the
+# script the conversation is about (`definition_conversation.carried_script`, `{lane, source, name}`) and the recent
+# turns, and the lane EDITS that script. Both lanes (Pine here, JavaScript in `script_js_conversation`) read these.
+
+#: The most recent turns a script turn is told (the door's own bound on snippets, `MAX_SNIPPETS`).
+RECENT_TURNS_MAX = 6
+#: What the writer is told when it changes a script (the script itself rides beside it as DATA).
+EDIT_TASK = ("The member is CHANGING the script in <current_script> above: it is the indicator this conversation is "
+             "about. Make exactly the change their request asks for and keep everything else as it is: the same "
+             "structure, names, inputs, defaults, colours and logic, line for line where nothing was asked. Return the "
+             "WHOLE changed script. If the request does not say what to change (\"make it better\", \"hmm\"), return "
+             "the script exactly as it is and ask in `reply` what they want changed.")
+#: Said, in UCT's words, when an edit came back with every line as it was: nothing is offered as a new script.
+UNCHANGED_LINE = "Nothing in the script changed."
+UNCHANGED_ASK = "Say what to change in it (a setting, a colour, a rule) and only that is changed."
+#: Said, in UCT's words, of every changed script: how much of the member's script is still as it was.
+KEPT_LINE = "Kept {kept} of the script's {total} lines as they were."
+#: An edit that keeps less than this share of a script of at least `REWRITE_MIN_LINES` lines gets ONE repair.
+REWRITE_MIN_LINES = 6
+REWRITE_KEPT_SHARE = 1 / 3
+
+
+def script_lines(source: Any) -> List[str]:
+    """A script's lines as compared: stripped, blank lines dropped."""
+    return [ln.strip() for ln in str(source or "").splitlines() if ln.strip()]
+
+
+def kept_lines(prior: Any, new: Any) -> "tuple[int, int]":
+    """(lines of `prior` still in `new`, lines of `prior`), counted as multisets of `script_lines`."""
+    from collections import Counter
+    before, after = Counter(script_lines(prior)), Counter(script_lines(new))
+    return sum(min(n, after[line]) for line, n in before.items()), sum(before.values())
+
+
+def unchanged(prior: Any, new: Any) -> bool:
+    """Is `new` the same script as `prior` (whitespace and blank lines aside)?"""
+    return script_lines(prior) == script_lines(new)
+
+
+def rewrite_note(prior: Any, new: Any, label: str) -> Optional[str]:
+    """The repair note for an edit that rewrote most of the member's script, or None."""
+    kept, total = kept_lines(prior, new)
+    if total < REWRITE_MIN_LINES or kept >= total * REWRITE_KEPT_SHARE:
+        return None
+    return (f"[{label}:edit] This rewrote {total - kept} of the {total} lines of the member's script. Keep every line "
+            "the member did not ask to change and return the whole script with only the asked change made. If the "
+            "change truly needs a rewrite, return it again and say so in `reply`.")
+
+
+def recent_turns_text(turns: Any) -> str:
+    """The conversation's recent turns as DATA beside the request ('' when there are none)."""
+    rows = [t for t in (turns or []) if isinstance(t, Mapping) and t.get("role") in ("member", "assistant")
+            and isinstance(t.get("text"), str) and t["text"].strip()][-RECENT_TURNS_MAX:]
+    if not rows:
+        return ""
+    return ("\n\n<recent_turns>" + dc.escape_json([{"role": t["role"], "text": t["text"]} for t in rows])
+            + "</recent_turns> The conversation so far, oldest first: read the request in its light.")
+
+
+def edit_text(prior: Optional[Mapping[str, Any]], lane: str) -> str:
+    """The working script and the edit task ('' for a new indicator). `lane` is "pine" or "js"."""
+    if not prior:
+        return ""
+    data = {"name": str(prior.get("name") or ""), "source": str(prior.get("source") or "")}
+    tail = (" Keep it `//@version=5` (an older script is converted as part of the change)." if lane == "pine" else "")
+    problem = prior.get("problem")
+    fix = (f" The script as it stands has this problem, which the changed script must not keep: {problem}."
+           if isinstance(problem, str) and problem else "")
+    return f"\n\n<current_script>{dc.escape_json(data)}</current_script> {EDIT_TASK}{tail}{fix}"
+
+
+def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping[str, Any]) -> Dict[str, Any]:
+    """⭐ AN EDIT THAT CHANGED NOTHING IS AN ANSWER, never a new script: the member reads the assistant's words (its
+    question, when the request was vague) and UCT's line that nothing changed; the working script stays the same."""
+    said = str(reply or "").strip()
+    said = said_with_line(said, UNCHANGED_LINE) if said else f"{UNCHANGED_LINE} {UNCHANGED_ASK}"
+    return {"ok": True, "disposition": "answer", "turn": "noop", "reply": said, "unchanged": True,
+            "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",
+                         "reply": said},
+            "answered_by": "assistant", "not_understood": [], "unavailable": [], **dict(extra)}
+
+
+def with_kept_line(said: Any, prior: Optional[Mapping[str, Any]], new: Any) -> str:
+    """The reply of a changed script with UCT's count of what was kept (unchanged for a new indicator)."""
+    if not prior:
+        return str(said or "")
+    kept, total = kept_lines(prior.get("source"), new)
+    return said_with_line(said, KEPT_LINE.format(kept=kept, total=total)) if total else str(said or "")
+
+
 def formula_only_data_line() -> str:
     """⭐⭐ (2026-11-30) The data a FORMULA reads and a Pine script here does not, by name, DERIVED from their sources
     (`definition_conversation.macro_data_reads`: the catalog's economic fields; `member_own_data.door_reads`: the
@@ -347,8 +454,10 @@ def _recipe_line(message: str, refused: Mapping[str, Any]) -> str:
     return RECIPE_BACK_LINE.replace("{recipes}", " / ".join(f"`{r['title']}`" for r in handed))
 
 
-def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], strategy: bool = False) -> List[dict]:
-    out: List[dict] = [{"role": "user", "content": _request_text(message, chart, strategy)}]
+def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], strategy: bool = False,
+              turns: Any = None, prior: Optional[Mapping[str, Any]] = None) -> List[dict]:
+    out: List[dict] = [{"role": "user", "content": (_request_text(message, chart, strategy) + recent_turns_text(turns)
+                                                    + edit_text(prior, "pine"))}]
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused["errors"]))
         out += [
@@ -391,11 +500,17 @@ def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str,
 def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: List[Dict[str, Any]],
                 revision: int, contract: str, trace: Optional[Dict[str, Any]] = None,
                 refused: Optional[Mapping[str, Any]] = None, cancelled: Any = None,
-                strategy: bool = False) -> Dict[str, Any]:
+                strategy: bool = False, turns: Any = None,
+                prior: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """One script turn. NEVER raises. Returns the door's result dict: on success
     ``{ok, disposition: "answer", turn: "script", reply, script: {name, pine, round}, envelope, ...}``;
     the envelope is an answer that changes nothing (the script is not a patch: the browser's engine
-    decides what becomes of it)."""
+    decides what becomes of it).
+
+    ⭐⭐ (2026-12-02) ``turns`` are the conversation's recent turns and ``prior`` the working script
+    (``{lane, source, name}``, `definition_conversation.carried_script`): with one, the turn EDITS it. An edit that
+    comes back unchanged is an answer (`unchanged_answer`); one that rewrote most of it gets one repair
+    (`rewrite_note`); a changed one says how much was kept (`with_kept_line`)."""
     trace = trace if trace is not None else {}
     rnd = int(refused["round"]) if refused else 0
     trace["script"] = {"round": rnd}
@@ -407,10 +522,13 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     if walled is not None:
         return _refused(STRATEGY_WALL_GATE, wall_reason(walled, refused.get("errors")))
     market_date = dc._market_date()
-    messages = _messages(message, chart, refused, strategy)
+    messages = _messages(message, chart, refused, strategy, turns, prior)
     tokens = {"input": 0, "output": 0}
     cost_usd, attempts = 0.0, 0
     other_read_repaired = False
+    rewrite_repaired = False
+    if prior:
+        trace["script"]["edit"] = True
     extra = lambda: {"tokens": dict(tokens), "cost_usd": round(cost_usd, 6), "attempts": attempts, "model": dc.MODEL}  # noqa: E731
     if dc.forced_tool_choice_unsupported():
         # refused BY NAME, before any call and any charge: the configured model rejects the forced call below
@@ -461,6 +579,23 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
         pine = answer.get("pine") if isinstance(answer, dict) and answer.get("disposition") == "script" else None
         problem = pine_authoring.script_problem(pine, strategy=strategy)
+        # ⭐⭐ (2026-12-02) AN EDIT: the same script back is an answer (nothing changed), never a "new" script; one that
+        # rewrote most of the member's script is sent back ONCE to keep what was not asked about
+        if problem is None and prior and unchanged(prior.get("source"), pine):
+            trace["script"]["unchanged"] = True
+            return unchanged_answer(reply, contract=contract, revision=revision, extra=extra())
+        if problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:
+            note = rewrite_note(prior.get("source"), pine, "script")
+            if note:
+                rewrite_repaired = True
+                trace["script"]["rewrite_repaired"] = True
+                messages = messages + [
+                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                                       "input": answer or {}}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                                  "content": note}]},
+                ]
+                continue
         # ⭐ A READ OF ANOTHER SYMBOL OR TIMEFRAME NOBODY ASKED FOR GETS ONE REPAIR (2026-11-22, the rule and its
         # reasons at `pine_authoring.other_read_asked`). Decided by reading THIS script's own requests against the
         # member's words and the chart. ONE repair, inside this turn's own call limit; a second answer that still
@@ -536,6 +671,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 if not admission.get("admitted") and unserved:
                     said = said_with_line(said, DATA_NOT_SERVED_LINE.format(what=" and ".join(unserved)))
             said = with_not_built(said, answer)
+            said = with_kept_line(said, prior, pine)
             return {"ok": True, "disposition": "answer", "turn": "script", "reply": said,
                     "script": script_out,
                     "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",

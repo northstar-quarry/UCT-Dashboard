@@ -10130,8 +10130,12 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
              conversation_id: Any = None, examples: Any = False,
              browser_refusal: Any = None, memory: Any = None, accepts: Any = None,
              saved: Any = None, addable: Any = None, script_refusal: Any = None,
-             image: Any = None, readings: Any = None) -> Dict[str, Any]:
+             image: Any = None, readings: Any = None, script: Any = None) -> Dict[str, Any]:
     """One conversational turn. NEVER raises.
+
+    ⭐⭐ (2026-12-02) ``script`` is the WORKING SCRIPT a follow-up changes (``{lane: "pine"|"js", source, name}``,
+    untrusted): the script answer this conversation last gave, or a saved script indicator opened to be changed. It is
+    read by `carried_script` and routes the turn to that script's lane as an EDIT (`_with_script_lane`).
 
     ⭐⭐ G5/G6: ``readings`` (``{term id: "house"}``, untrusted) asks for UCT's own definition of a term the member has
     made their own (a flip the member pressed); anything else in it is ignored (``house_terms.clean_readings``).
@@ -10206,7 +10210,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                  lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
                                            snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
                                            admin=admin, accepts=accepts, script_refusal=script_refusal,
-                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable))),
+                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
+                                           carried=script)),
                 cancelled)
             if result is None:
                 # ⭐ THE CEILING PASSED. The member is answered now and their slot is freed as this
@@ -10714,10 +10719,90 @@ def door_answers_by_name(message: Any, chart: Any, can_add: Any = frozenset()) -
         return False
 
 
+# --------------------------------------------------------------------------- #
+# ⭐⭐ (2026-12-02) THE WORKING SCRIPT A FOLLOW-UP CHANGES
+# --------------------------------------------------------------------------- #
+#
+# THE GAP (audit at 36ca97db57): the script lanes were entered only on an empty view and were given the new words only,
+# so "change it to 8%" after a zigzag script reached the writer as those four words, and a saved script indicator could
+# not be changed by asking at all. The browser now sends the script the conversation is about (`script`), and the turn
+# goes to that script's lane as an EDIT of it (`script_conversation.edit_text`), with the recent turns.
+
+CARRIED_PINE = "pine"
+CARRIED_JS = "js"
+#: Refused by name, with no call: the carried script is over its lane's own size cap.
+CARRIED_TOO_LARGE_GATE = "script:carried-too-large"
+#: Refused by name, with no call: a follow-up about a script where the script lane is not open to this request.
+CARRIED_CLOSED_GATE = "script:carried-closed"
+CARRIED_CLOSED_REASON = ("Changing a script by asking is not available here yet, so nothing changed. Open the script in "
+                         "its editor to change it by hand.")
+CARRIED_NAME_MAX = 60
+#: A follow-up that only asks to go back ("undo", "undo that", "go back", "revert it", "put it back"): short, whole.
+_UNDO_ASK = re.compile(
+    r"^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back|put\s+(?:it|that)\s+back|change\s+(?:it|that)\s+back)"
+    r"(?:\s+(?:it|that|this|the\s+(?:last|previous)\s+(?:change|edit|one)|to\s+(?:the\s+)?(?:previous|last|earlier|old|"
+    r"original)(?:\s+(?:one|version|script))?))?\s*(?:please)?\s*[.!]?\s*$", re.I)
+UNDO_REPLY = ("Nothing changed. The assistant does not rewrite a script from memory to undo a change: the version "
+              "before it is the one above in this conversation, and going back is done in this window, not by asking.")
+
+
+def carried_script(raw: Any) -> "Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]":
+    """``(script, refusal)``. ``script`` is ``{lane, source, name, strategy?, problem?}`` for a well-formed carried
+    script, else None (anything malformed is IGNORED: the turn is the ordinary one, as for `script_refusal`). ``refusal``
+    is the door's answer to one over its lane's size cap (a HARD bound, by name, no call). The lane's first look (Pine:
+    `pine_authoring.script_problem`, JavaScript: `script_js_conversation.shape_problem`) is told to the writer as the
+    problem the changed script must not keep; the changed script passes the same gates as any script answer."""
+    if not isinstance(raw, Mapping):
+        return None, None
+    lane, source = raw.get("lane"), raw.get("source")
+    if lane not in (CARRIED_PINE, CARRIED_JS) or not isinstance(source, str) or not source.strip():
+        return None, None
+    from api.services import pine_authoring
+    from api.services import script_js_conversation as sjs
+    cap = pine_authoring.SCRIPT_MAX_CHARS if lane == CARRIED_PINE else sjs.MAX_SOURCE_CHARS
+    if len(source) > cap:
+        return None, {"ok": False, "gate": CARRIED_TOO_LARGE_GATE,
+                      "reason": (f"This script is {len(source):,} characters; the assistant changes scripts of at most "
+                                 f"{cap:,}. Nothing changed: open it in its editor to change it by hand.")}
+    name = raw.get("name")
+    name = re.sub(r"\s+", " ", name).strip()[:CARRIED_NAME_MAX] if isinstance(name, str) else ""
+    out: Dict[str, Any] = {"lane": lane, "source": source, "name": name}
+    if lane == CARRIED_PINE:
+        problem = pine_authoring.script_problem(source, strategy=True)
+        out["strategy"] = bool(re.search(r"(?m)^[ \t]*strategy[ \t]*\(", source))
+    else:
+        problem = sjs.shape_problem(source)
+    if problem:
+        out["problem"] = problem
+    return out, None
+
+
+def undo_ask(message: Any) -> bool:
+    """Does this follow-up only ask to go back a change?"""
+    return isinstance(message, str) and len(message) <= 80 and bool(_UNDO_ASK.match(message))
+
+
+def undo_answer(revision: int) -> Dict[str, Any]:
+    """The door's own answer to "undo that" about a script, with no model call: nothing changes."""
+    return {"ok": True, "disposition": "answer", "turn": "noop", "reply": UNDO_REPLY,
+            "envelope": {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "answer",
+                         "reply": UNDO_REPLY},
+            "answered_by": "door", "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
+def _view_is_empty(view: Any) -> bool:
+    return isinstance(view, Mapping) and view.get("empty") is True
+
+
+def _script_lane_closed() -> Dict[str, Any]:
+    return {"ok": False, "gate": CARRIED_CLOSED_GATE, "reason": CARRIED_CLOSED_REASON}
+
+
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
-                      can_add: Any = frozenset()) -> Dict[str, Any]:
+                      can_add: Any = frozenset(), carried: Any = None) -> Dict[str, Any]:
     """⭐ THE ASSISTANT WRITES PINE (`script_conversation`): where a script turn stands beside the
     formula turn. With the lane closed (the default: the switch is off, or the account is not an
     admin, or the browser does not accept a script) this IS the formula turn, untouched.
@@ -10731,22 +10816,33 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         script turn DECLINES TOO, in its own words, the member is told ITS reason (`said_why`); a script that
         failed for any other reason leaves the formula turn's own answer standing."""
     from api.services import script_conversation as sc
+    # ⭐⭐ (2026-12-02) THE WORKING SCRIPT, read first: one over its lane's size cap is refused by name, and a follow-up
+    # about a script is never answered by a formula built from its words alone (the lane closed included)
+    prior, prior_refusal = carried_script(carried)
+    if prior_refusal is not None:
+        return prior_refusal
     if not sc.lane_open(accepts, admin):
-        return formula_turn()
+        return _script_lane_closed() if prior is not None and _view_is_empty(view) else formula_turn()
     try:
-        words, bounded_view, _state, _turns = _bounded_inputs(message, view, authoring, snippets, code_cap=True)
+        words, bounded_view, _state, turns = _bounded_inputs(message, view, authoring, snippets, code_cap=True)
     except _Refused as too_long:
         if too_long.gate == "converse:too-large" and code_paste.kind_of(message if isinstance(message, str) else ""):
             return {"ok": False, "gate": too_long.gate, "reason": too_long.reason}   # pasted code over ITS cap
         return formula_turn()                      # the formula turn says why, in its own words
     if not bounded_view.get("empty"):
-        return formula_turn()
+        return formula_turn()                      # a formula on the bench: the carried script is not the artifact
     revision = bounded_view["revision"]
+    pine_prior = prior if prior is not None and prior["lane"] == CARRIED_PINE else None
+    js_prior = prior if prior is not None and prior["lane"] == CARRIED_JS else None
+    if prior is not None:
+        trace["carried"] = {"lane": prior["lane"], "chars": len(prior["source"])}
 
     def script(refused=None):
+        # (a carried strategy is edited as a strategy: the server's first look admits `strategy(...)` for it)
         return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                               contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
-                              strategy=asks_for_strategy(words))
+                              strategy=asks_for_strategy(words) or bool(pine_prior and pine_prior.get("strategy")),
+                              turns=turns, prior=pine_prior)
 
     # ⭐⭐ THE SCRIPT LANE (2026-11-29): a JavaScript indicator, for a browser that runs one (`accepts` holds "js")
     from api.services import script_js_conversation as sjs
@@ -10754,7 +10850,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
 
     def js(refused_js=None):
         return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
-                           contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled)
+                           contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
+                           turns=turns, prior=js_prior)
 
     # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
     if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
@@ -10771,6 +10868,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         if answer is not None:
             return answer
     if pasted is not None:
+        return script()
+    # ⭐⭐ (2026-12-02) A FOLLOW-UP ABOUT THE WORKING SCRIPT GOES TO ITS OWN LANE, AS AN EDIT. "undo that" is answered
+    # here with no call (the writer would rewrite from memory); anything else edits the script it was about.
+    if prior is not None:
+        if undo_ask(words):
+            trace["carried"]["undo"] = True
+            return undo_answer(revision)
+        if js_prior is not None:
+            return js() if js_open else _script_lane_closed()
         return script()
     # ⛔ A DRAWING WORD DOES NOT TAKE A BUILT-IN'S NAME AWAY FROM THE DOOR (review 2026-11-19). "draw" is a script
     # word, and it is also how members ask for anything: "draw vwap bands" went to a paid script while "show vwap

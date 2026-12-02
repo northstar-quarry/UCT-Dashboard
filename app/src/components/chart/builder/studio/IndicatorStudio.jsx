@@ -52,6 +52,7 @@ import ReportIssueButton from './ReportIssueButton'
 import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
 import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
+import { asVersionOf } from '../authoring/workingScript'
 import { plainText, plainLines, plainSetting, flipWords, numberSwap, friendlyRefusal, consolidatedNotes, splitDoesNot, looksLikeScript } from './plainWords'
 import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
 import { ruleChips, formulaLines } from './ruleChips'
@@ -273,6 +274,8 @@ export default function IndicatorStudio({
   const editMode = !!open
   const editability = useMemo(() => (open ? conversationEditability(open.def) : null), [open])
   const blocked = !!(editability && !editability.editable)
+  /** ⭐⭐ (2026-12-02) this studio is changing a saved SCRIPT indicator (Pine or JavaScript) by asking */
+  const scriptEdit = !!(editMode && editability && editability.script)
   const serverVersion = useSyncExternalStore(subscribeServerDefinitions, serverDefinitionsVersion, () => 0)
   const builtIns = useMemo(
     () => offerableBuiltIns({ registry: engineRegistry, isOffered: isDefinitionOffered, canWrite: !!onChange }),
@@ -578,7 +581,13 @@ export default function IndicatorStudio({
   // ─── TURNS ───
   const [variantAsk, setVariantAsk] = useState(null)
   const [goal, setGoal] = useState(null)
-  const openScript = useCallback((pine) => { if (onOpenScript) { clearPreview(); onOpenScript({ pine }) } }, [onOpenScript, clearPreview])
+  // ⭐⭐ (2026-12-02) a script changed while EDITING a saved Pine script opens in the editor as that indicator's next
+  // version (its store row rides along: the editor saves a revision of the same id), never as a new indicator
+  const openScript = useCallback((pine) => {
+    if (!onOpenScript) return
+    clearPreview()
+    onOpenScript({ pine, ...(editMode && editability && editability.script && editRow ? { editRow } : {}) })
+  }, [onOpenScript, clearPreview, editMode, editability, editRow])
   const submit = useCallback(async (text) => {
     const words = String(text ?? message).trim()
     if (!words || busy || saving) return
@@ -699,6 +708,32 @@ export default function IndicatorStudio({
     onClose?.({ receipt: receiptOf({ storedDoc, created: true, outcomes: attached.outcomes || [] }) })
   }, [saving, clearPreview, onChange, conv, onClose])
 
+  /** ⭐⭐ (2026-12-02) SAVE THE CHANGED SCRIPT AS THE NEXT VERSION of the saved JavaScript indicator this studio opened:
+   *  the same id, a revision the store refuses if it moved on since it was opened; every copy on the chart redraws it. */
+  const saveScriptVersion = useCallback(async (definition) => {
+    if (!definition || saving || !open) return
+    setStandInProblem(null)
+    const res = await storeScriptDefinition(asVersionOf(definition, { defId: open.defId, version: open.version }),
+      { defId: open.defId, baseVersion: open.version })
+    if (!res || !res.ok) {
+      setStandInProblem(res && res.stage === 'conflict'
+        ? 'This indicator was changed somewhere else after you opened it, so nothing was saved. Close this and open it again.'
+        : 'It could not be saved just now, so nothing changed. Try again in a moment.')
+      return
+    }
+    const storedDoc = res.storedDoc
+    clearPreview()
+    let attached
+    try {
+      attached = attachConversation({ storedDoc, created: false, requests: null, settings: settingsRef.current, base: open.def })
+      if (onChange && settingsRef.current && attached.settings !== settingsRef.current) onChange(attached.settings)
+    } catch {
+      attached = { outcomes: [{ kind: 'chart', ok: false, text: 'Saved, but the chart could not redraw it. Reload the chart to see it.' }] }
+    }
+    conv.discard()
+    onClose?.({ receipt: receiptOf({ storedDoc, created: false, outcomes: attached.outcomes || [] }) })
+  }, [saving, open, clearPreview, onChange, conv, onClose])
+
   const [moreOpen, setMoreOpen] = useState(false)
   // ⭐ (2026-12-02) CHAT and CODE: two views of the one working indicator
   const [view, setView] = useState('chat')
@@ -783,7 +818,9 @@ export default function IndicatorStudio({
           {t.script && typeof t.script.pine === 'string' && onOpenScript && (
             <div className={styles.cardActions}>
               <button type="button" className={styles.gold} data-testid="create-indicator-open-script" disabled={busy || saving}
-                onClick={() => openScript(t.script.pine)}>{t.script.runs ? 'Draw it on my chart' : 'Open it to fix it'}</button>
+                onClick={() => openScript(t.script.pine)}>{t.script.runs
+                  ? (editMode && editability && editability.script ? `Open it to save as version ${open.version + 1}` : 'Draw it on my chart')
+                  : 'Open it to fix it'}</button>
             </div>
           )}
           {t.script && typeof t.script.pine === 'string' && (
@@ -800,11 +837,18 @@ export default function IndicatorStudio({
         <div className={styles.reply} data-testid="create-indicator-standin" data-runs={js.runs ? 'true' : 'false'}>
           {lead && <p className={styles.replyText}>{lead}</p>}
           {doesNot.length > 0 && <DoesNot items={doesNot} />}
-          <p className={styles.replyNote}>{js.runs ? (live ? 'It is drawn on your chart now. Nothing is added until you say so.' : 'It ran on your chart.') : plainText((t.lines || [])[0] || '')}</p>
+          <p className={styles.replyNote}>{js.runs ? (live ? (scriptEdit
+            ? 'It is drawn on your chart now. Nothing is saved until you save it.'
+            : 'It is drawn on your chart now. Nothing is added until you say so.') : 'It ran on your chart.') : plainText((t.lines || [])[0] || '')}</p>
           {live && (
             <div className={styles.cardActions}>
-              <button type="button" className={styles.gold} data-testid="create-indicator-standin-add" disabled={busy || saving || !onChange}
-                onClick={() => addStandIn(js.definition)}>Add to chart</button>
+              {scriptEdit ? (
+                <button type="button" className={styles.gold} data-testid="create-indicator-standin-save-version" disabled={busy || saving}
+                  onClick={() => saveScriptVersion(js.definition)}>{`Save as version ${open.version + 1}`}</button>
+              ) : (
+                <button type="button" className={styles.gold} data-testid="create-indicator-standin-add" disabled={busy || saving || !onChange}
+                  onClick={() => addStandIn(js.definition)}>Add to chart</button>
+              )}
             </div>
           )}
           {standInProblem && live && <p className={styles.popProblem} role="alert">{standInProblem}</p>}

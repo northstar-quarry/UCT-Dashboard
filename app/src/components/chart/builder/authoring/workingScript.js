@@ -1,0 +1,108 @@
+// app/src/components/chart/builder/authoring/workingScript.js
+//
+// ─── ⭐⭐ THE WORKING SCRIPT: WHAT A FOLLOW-UP CHANGES WHEN THE INDICATOR IS A SCRIPT (2026-12-02) ───
+//
+// THE GAP (audit at 36ca97db57). A script answer (Pine, `scriptAnswer.scriptEntry`; JavaScript,
+// `jsScriptAnswer.settleJs`) leaves the working FORMULA as it was, so the next turn's view was empty and the request
+// went out as its own words: "change it to 8%" after a zigzag script reached the writer as those four words. And a
+// SAVED script indicator (a Pine script drawn bar by bar, `compute.kind: 'runtime'`, or a JavaScript one,
+// `compute.kind: 'script'`) could not be opened in the conversation at all.
+//
+// THE CARRIER. The script a conversation is about is read off its own transcript (`currentScriptOf`): the newest
+// entry that holds a script (a script answer, or the opened entry of a saved script indicator), unless a formula was
+// built or undone after it. It goes to the door with every turn (`converseClient.converseBody`, `script`), and the door
+// sends the turn to that script's lane as an EDIT. Kept in the transcript, it is restored and kept with the conversation
+// like every entry, with no second store.
+
+/** The transcript kinds that end a script's turn as the working artifact: a formula was built, changed or undone. */
+export const ENDS_THE_SCRIPT = Object.freeze(['created', 'patched', 'undo'])
+/** The two lanes a script is written in (`definition_conversation.CARRIED_PINE` / `CARRIED_JS`). */
+export const SCRIPT_LANES = Object.freeze({ PINE: 'pine', JS: 'js' })
+const NAME_MAX = 60
+
+const clean = (lane, source, name) => (typeof source === 'string' && source.trim()
+  ? { lane, source, name: typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '' }
+  : null)
+
+/** The script a SAVED definition is, or null: a Pine script drawn bar by bar, or a JavaScript indicator. */
+export function scriptOfDefinition(def) {
+  const compute = def && def.compute
+  if (!compute || typeof compute !== 'object') return null
+  const name = (def.meta && def.meta.name) || ''
+  if (compute.kind === 'runtime') return clean(SCRIPT_LANES.PINE, compute.source, name)
+  if (compute.kind === 'script') return clean(SCRIPT_LANES.JS, compute.source, name)
+  return null
+}
+
+/** The script one transcript entry holds, or null. */
+export function scriptOfEntry(entry) {
+  if (!entry || typeof entry !== 'object' || entry.role !== 'uct') return null
+  if (entry.kind === 'script' && entry.script) return clean(SCRIPT_LANES.PINE, entry.script.pine, entry.script.name)
+  if (entry.kind === 'script-js' && entry.jsScript) return clean(SCRIPT_LANES.JS, entry.jsScript.source, entry.jsScript.name)
+  if (entry.kind === 'opened' && entry.carried) return clean(entry.carried.lane, entry.carried.source, entry.carried.name)
+  return null
+}
+
+/** The index of the entry holding the working script, or -1. */
+function carrierIndex(list) {
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const e = list[i]
+    if (scriptOfEntry(e)) return i
+    if (e && e.role === 'uct' && ENDS_THE_SCRIPT.includes(e.kind)) return -1
+  }
+  return -1
+}
+
+/** ⭐ THE WORKING SCRIPT of a conversation: `{lane, source, name}` or null (see the note above). */
+export function currentScriptOf(transcript) {
+  const list = Array.isArray(transcript) ? transcript : []
+  const i = carrierIndex(list)
+  return i < 0 ? null : scriptOfEntry(list[i])
+}
+
+/** The working script as it goes on the wire (`body.script`), or null. Never shortened: the server's caps refuse a
+ *  script over them by name (`definition_conversation.carried_script`). */
+export function scriptCarrierBlock(script) {
+  if (!script || typeof script !== 'object') return null
+  if (script.lane !== SCRIPT_LANES.PINE && script.lane !== SCRIPT_LANES.JS) return null
+  return clean(script.lane, script.source, script.name)
+}
+
+/** A message that only asks to go back a change (`definition_conversation._UNDO_ASK`, the same words). */
+const UNDO_ASK = /^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back|put\s+(?:it|that)\s+back|change\s+(?:it|that)\s+back)(?:\s+(?:it|that|this|the\s+(?:last|previous)\s+(?:change|edit|one)|to\s+(?:the\s+)?(?:previous|last|earlier|old|original)(?:\s+(?:one|version|script))?))?\s*(?:please)?\s*[.!]?\s*$/i
+export const isUndoAsk = (words) => typeof words === 'string' && words.length <= 80 && UNDO_ASK.test(words)
+
+export const WENT_BACK_LINE = 'Went back to the script before the last change.'
+export const NO_EARLIER_SCRIPT_LINE = 'There is no earlier version of this script in this conversation, so nothing changed.'
+
+/**
+ * ⭐ "UNDO" ABOUT A SCRIPT, ANSWERED HERE WITH NO CALL. The version before the working script is the newest earlier
+ * script entry of the same lane with a different text; it is said again as the newest entry, so it is the working
+ * script from now on (the verdict it was given on this chart comes with it). With none, nothing changes and that is
+ * said. null when there is no working script (an ordinary turn).
+ * @returns {object|null} the entry to append
+ */
+export function scriptUndoEntry(transcript) {
+  const list = Array.isArray(transcript) ? transcript : []
+  const i = carrierIndex(list)
+  if (i < 0) return null
+  const now = scriptOfEntry(list[i])
+  for (let j = i - 1; j >= 0; j -= 1) {
+    const e = list[j]
+    if (e && e.role === 'uct' && ENDS_THE_SCRIPT.includes(e.kind)) break
+    const s = scriptOfEntry(e)
+    if (!s || s.lane !== now.lane || s.source === now.source) continue
+    const { id, offer, ...rest } = e        // eslint-disable-line no-unused-vars -- a new entry: the caller numbers it
+    if (e.kind === 'opened') return { role: 'uct', kind: 'opened', carried: e.carried, wentBack: true, lines: [WENT_BACK_LINE] }
+    return { ...rest, said: WENT_BACK_LINE, wentBack: true }
+  }
+  return { role: 'uct', kind: 'answer', reply: NO_EARLIER_SCRIPT_LINE, lines: [NO_EARLIER_SCRIPT_LINE] }
+}
+
+/** ⭐⭐ The program a member changed by asking, as the NEXT VERSION of the saved indicator it was opened
+ *  from (`{defId, version}`): its id, the version after it, and the compute key of that id. */
+export function asVersionOf(definition, { defId, version }) {
+  if (!definition || typeof defId !== 'string' || !defId) return definition
+  return { ...definition, id: defId, version: (Number.isInteger(version) ? version : 1) + 1,
+    compute: { ...definition.compute, fn: `script:${defId}` } }
+}

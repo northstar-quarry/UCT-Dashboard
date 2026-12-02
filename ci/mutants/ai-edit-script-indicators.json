@@ -1,0 +1,249 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "AI edits ANY indicator (2026-12-02): gap 1 (a follow-up after a script answer carries the working script and the lanes EDIT it), gap 2 (a saved Pine-runtime or JavaScript indicator opens as the working script and saves as its next version), gap 3 (the inspector's plain-words bar goes through the Modify door), and the dev-set extras (a pasted strategy says it is one; a program in its own pane never claims its drawings are over the candles). Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "AE-1",
+   "mutant": "the Pine writer is not given the working script or the edit task",
+   "file": "api/services/script_conversation.py",
+   "from": "+ edit_text(prior, \"pine\"))}]",
+   "to": ")}]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "keeps_the_unchanged_parts"
+  },
+  {
+   "id": "AE-2",
+   "mutant": "the recent turns never reach the Pine writer",
+   "file": "api/services/script_conversation.py",
+   "from": "(_request_text(message, chart, strategy) + recent_turns_text(turns)",
+   "to": "(_request_text(message, chart, strategy) + \"\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "recent_turns_reach_a_new_script"
+  },
+  {
+   "id": "AE-3",
+   "mutant": "an unchanged Pine edit is offered as a new script",
+   "file": "api/services/script_conversation.py",
+   "from": "if problem is None and prior and unchanged(prior.get(\"source\"), pine):",
+   "to": "if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "changed_nothing_is_an_answer"
+  },
+  {
+   "id": "AE-4",
+   "mutant": "a Pine edit that rewrote most of the script is never sent back",
+   "file": "api/services/script_conversation.py",
+   "from": "note = rewrite_note(prior.get(\"source\"), pine, \"script\")",
+   "to": "note = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "rewrote_most_of_the_script"
+  },
+  {
+   "id": "AE-5",
+   "mutant": "the reply no longer says how much of the script was kept",
+   "file": "api/services/script_conversation.py",
+   "from": "said = with_kept_line(said, prior, pine)",
+   "to": "said = said",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "keeps_the_unchanged_parts"
+  },
+  {
+   "id": "AE-6",
+   "mutant": "\"undo\" about a script is sent to the writer",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if undo_ask(words):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "undo_about_a_script"
+  },
+  {
+   "id": "AE-7",
+   "mutant": "a carried script over its cap is not refused",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if len(source) > cap:\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "over_its_lanes_cap"
+  },
+  {
+   "id": "AE-8",
+   "mutant": "where the script lane is closed, a follow-up about a script is rebuilt by the formula turn",
+   "file": "api/services/definition_conversation.py",
+   "from": "return _script_lane_closed() if prior is not None and _view_is_empty(view) else formula_turn()",
+   "to": "return formula_turn()",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "lane_is_closed"
+  },
+  {
+   "id": "AE-9",
+   "mutant": "a Pine carrier goes to the JavaScript lane where the browser runs one (dev case: the zigzag follow-up)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if js_prior is not None:\n            return js() if js_open else _script_lane_closed()\n",
+   "to": "        if js_open:\n            return js()\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "zigzag_a_percent_follow_up"
+  },
+  {
+   "id": "AE-10",
+   "mutant": "the JavaScript lane is not given the working program (dev case: the band follow-up)",
+   "file": "api/services/definition_conversation.py",
+   "from": "turns=turns, prior=js_prior)",
+   "to": "turns=turns, prior=None)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "band_follow_up_edits_that_program"
+  },
+  {
+   "id": "AE-11",
+   "mutant": "the JavaScript writer is not given the edit task",
+   "file": "api/services/script_js_conversation.py",
+   "from": "+ _sc.edit_text(prior, \"js\"))}]",
+   "to": ")}]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "javascript_follow_up_edits"
+  },
+  {
+   "id": "AE-12",
+   "mutant": "an unchanged JavaScript edit is offered as a new program",
+   "file": "api/services/script_js_conversation.py",
+   "from": "if problem is None and prior and _edit.unchanged(prior.get(\"source\"), source):",
+   "to": "if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "unchanged_javascript_edit"
+  },
+  {
+   "id": "AE-13",
+   "mutant": "a formula on the bench loses to a carried script",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return formula_turn()                      # a formula on the bench: the carried script is not the artifact",
+   "to": "        pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "formula_on_the_bench_wins"
+  },
+  {
+   "id": "AE-14",
+   "mutant": "a pasted strategy gets the indicator's words alone (dev V141)",
+   "file": "api/services/script_conversation.py",
+   "from": "        said = f\"{said} {PASTED_STRATEGY_NOTE}\"",
+   "to": "        said = said",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "pasted_strategy_says_it_is_one"
+  },
+  {
+   "id": "AE-15",
+   "mutant": "a program in its own pane may say its drawings are over the candles (dev V144)",
+   "file": "api/services/script_js_conversation.py",
+   "from": "said = with_pane_note(said, source)",
+   "to": "said = said",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "own_pane_never_says"
+  },
+  {
+   "id": "AE-16",
+   "mutant": "the turn body never carries the working script",
+   "file": "app/src/components/chart/builder/authoring/converseClient.js",
+   "from": "  if (carried) body.script = carried\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.test.js",
+   "expectRed": "goes with a turn from a window"
+  },
+  {
+   "id": "AE-17",
+   "mutant": "a script answer's own words are not its snippet",
+   "file": "app/src/components/chart/builder/authoring/converseClient.js",
+   "from": ": (scripted && typeof entry.said === 'string' ? entry.said.trim() : '')",
+   "to": ": ''",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.test.js",
+   "expectRed": "own words"
+  },
+  {
+   "id": "AE-18",
+   "mutant": "a Pine repair resend drops the working script",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "      (refusal) => converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, scriptRefusal: refusal }),\n      { ...(onChart",
+   "to": "      (refusal) => converse({ message: words, state: before, gateCtx, snippets, signal, scriptRefusal: refusal }),\n      { ...(onChart",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.test.js",
+   "expectRed": "Pine repair both carry it"
+  },
+  {
+   "id": "AE-19",
+   "mutant": "the studio never hands the working script to the turn",
+   "file": "app/src/components/chart/builder/studio/useIndicatorConversation.js",
+   "from": "          ...(script ? { script } : {}),\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+   "expectRed": "follow-up goes to the door with the saved script"
+  },
+  {
+   "id": "AE-20",
+   "mutant": "\"undo\" about a script is not answered in the window",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "  if (!before.working && transcript && isUndoAsk(words)) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.test.js",
+   "expectRed": "goes back to the version before"
+  },
+  {
+   "id": "AE-21",
+   "mutant": "a JavaScript sandbox refusal is dropped from the repair",
+   "file": "app/src/components/chart/builder/authoring/converseClient.js",
+   "from": "  if (refusal && typeof refusal === 'object' && refusal.lane === 'js') {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.test.js",
+   "expectRed": "JavaScript sandbox refusal"
+  },
+  {
+   "id": "AE-22",
+   "mutant": "a saved script indicator is not editable by asking",
+   "file": "app/src/components/chart/builder/authoring/memberWords.js",
+   "from": "  if (scriptOfDefinition(def)) return Object.freeze({ editable: true, carried: 0, script: true })\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+   "expectRed": "composer is enabled"
+  },
+  {
+   "id": "AE-23",
+   "mutant": "a saved script indicator opens with no working script",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "    return { id: 0, role: 'uct', kind: 'opened', carried,",
+   "to": "    return { id: 0, role: 'uct', kind: 'opened',",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+   "expectRed": "follow-up goes to the door with the saved script"
+  },
+  {
+   "id": "AE-24",
+   "mutant": "the changed script is stored as a NEW indicator, not a version of the saved one",
+   "file": "app/src/components/chart/builder/conversationSave.js",
+   "from": "const res = await save(definition, editing ? defId : null, null,",
+   "to": "const res = await save(definition, null, null,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+   "expectRed": "saves as version 2 of the SAME indicator"
+  },
+  {
+   "id": "AE-25",
+   "mutant": "the next version keeps the answer's own id",
+   "file": "app/src/components/chart/builder/authoring/workingScript.js",
+   "from": "  return { ...definition, id: defId,",
+   "to": "  return { ...definition,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.test.js",
+   "expectRed": "NEXT VERSION"
+  },
+  {
+   "id": "AE-26",
+   "mutant": "the plain-words bar stays Soon where the Modify door is open",
+   "file": "app/src/components/chart/ChartSettingsIndicators.jsx",
+   "from": "onSend={canModify ? (words) => definitionDoors.modify(def.id, { seed: words }) : null}",
+   "to": "onSend={null}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/ChartSettingsIndicators.plainWords.test.jsx",
+   "expectRed": "hands it the Modify door"
+  },
+  {
+   "id": "AE-27",
+   "mutant": "the bar's words are never sent",
+   "file": "app/src/components/chart/ChartSettingsIndicators.jsx",
+   "from": "  const send = () => { if (words) onSend(words) }",
+   "to": "  const send = () => {}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/ChartSettingsIndicators.plainWords.test.jsx",
+   "expectRed": "typed words are sent"
+  }
+ ]
+}

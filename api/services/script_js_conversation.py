@@ -125,6 +125,30 @@ def declared_timeframes(source: str) -> List[str]:
     return list(dict.fromkeys(s.strip().upper() for s in _declared(_TIMEFRAMES_LIST_RX, source) if s.strip()))
 
 
+_PANE_RX = re.compile(r"\bpane\s*:\s*['\"](price|own)['\"]")
+#: a reply that places what it draws over the candles
+_PRICE_PANE_CLAIM = re.compile(
+    r"\b(?:on|over|onto|in|across)\s+(?:the\s+|your\s+)?(?:price\s+(?:pane|chart|panel|scale)|candles?|candlesticks?"
+    r"|main\s+chart)\b", re.I)
+#: ⭐ (2026-12-02, dev V144) said when a program draws in its own pane and the reply put its drawings over the candles
+PANE_OWN_NOTE = ("It draws in its own pane below the price chart, so its lines, levels and labels are in that pane, "
+                 "not over the candles.")
+
+
+def declared_pane(source: Any) -> Optional[str]:
+    """``'price'`` or ``'own'`` as the program declares it, or None."""
+    m = _PANE_RX.search(source) if isinstance(source, str) else None
+    return m.group(1) if m else None
+
+
+def with_pane_note(reply: str, source: Any) -> str:
+    """The reply, with `PANE_OWN_NOTE` added when the program draws in its own pane and the reply says it draws on the
+    price chart (the sandbox draws EVERY drawing in the indicator's one pane: `script_lane_contract.md`)."""
+    if declared_pane(source) == "own" and _PRICE_PANE_CLAIM.search(reply or "") and PANE_OWN_NOTE not in (reply or ""):
+        return f"{reply} {PANE_OWN_NOTE}".strip()
+    return reply
+
+
 def reads_problem(source: str) -> Optional[str]:
     """Why the declared other symbols / timeframes cannot be supplied (the lanes' own bounds), or None."""
     from api.services import alert_user_series as aus
@@ -204,8 +228,12 @@ def _request_text(message: str, chart: Any) -> str:
             f"Write the indicator with the {TOOL_NAME} tool.")
 
 
-def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]]) -> List[dict]:
-    out: List[dict] = [{"role": "user", "content": _request_text(message, chart)}]
+def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
+              prior: Optional[Mapping[str, Any]] = None) -> List[dict]:
+    # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
+    from api.services import script_conversation as _sc
+    out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
+                                                    + _sc.edit_text(prior, "js"))}]
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
         out += [
@@ -308,9 +336,13 @@ def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str,
 
 def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: List[Dict[str, Any]], revision: int,
             contract_id: str, trace: Optional[Dict[str, Any]] = None, refused: Optional[Mapping[str, Any]] = None,
-            cancelled: Any = None) -> Dict[str, Any]:
+            cancelled: Any = None, turns: Any = None, prior: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """One JavaScript authoring turn. NEVER raises. On success ``{ok, disposition: "answer", turn: "js", reply,
-    script: {name, source, data, round}, envelope}``; the envelope changes nothing (the browser runs the program)."""
+    script: {name, source, data, round}, envelope}``; the envelope changes nothing (the browser runs the program).
+
+    ⭐⭐ (2026-12-02) ``turns`` (the recent turns) and ``prior`` (the working program, `definition_conversation.
+    carried_script`) make it an EDIT, under the Pine lane's own rules (`script_conversation.unchanged_answer`,
+    `rewrite_note`, `with_kept_line`)."""
     trace = trace if trace is not None else {}
     rnd = int((refused or {}).get("round") or 0)
     trace["js"] = {"round": rnd}
@@ -323,7 +355,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         if dc.forced_tool_choice_unsupported():
             return _refused(dc.FORCED_TOOL_CHOICE_GATE, **extra())
         market_date = dc._market_date()
-        messages = _messages(message, chart, refused)
+        messages = _messages(message, chart, refused, turns, prior)
+        from api.services import script_conversation as _edit
+        rewrite_repaired = False
+        if prior:
+            trace["js"]["edit"] = True
         while extra_state["attempts"] < MAX_CALLS:
             if cancelled is not None and cancelled.is_set():
                 return _refused("internal:timeout", **extra())
@@ -376,12 +412,25 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
             source = answer.get("source") if isinstance(answer, dict) else None
             problem = shape_problem(source)
+            # ⭐⭐ (2026-12-02) AN EDIT: the same program back is an answer; one that rewrote most of it is sent back ONCE
+            if problem is None and prior and _edit.unchanged(prior.get("source"), source):
+                trace["js"]["unchanged"] = True
+                return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra())
+            if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS:
+                note = _edit.rewrite_note(prior.get("source"), source, "js")
+                if note:
+                    rewrite_repaired = True
+                    trace["js"]["rewrite_repaired"] = True
+                    messages = _with_repair(messages, tool_use_id, answer, note)
+                    continue
             if problem is None:
                 name = answer.get("name")
                 name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
                 said = reply or "Here is the indicator. Your chart runs it now."
                 from api.services import script_conversation as _sc
                 said = _sc.with_not_built(said, answer)
+                said = with_pane_note(said, source)
+                said = _sc.with_kept_line(said, prior, source)
                 trace["js"]["chars"] = len(source)
                 return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
                         "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
