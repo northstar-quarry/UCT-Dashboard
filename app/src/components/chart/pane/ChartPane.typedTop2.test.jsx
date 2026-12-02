@@ -183,6 +183,28 @@ test('P8 unmount withdraws the names and nothing pending tells late', async () =
   await flush()
   expect(published.slice(n)).toEqual([])
 })
+test('P10 (re-check of #3723) the close of a SELECTION withdraws nothing and nothing pending tells late; CONTROL a plain close withdraws', async () => {
+  const nf = await import('../neighborFrames')
+  rows.AMZN = 1e6
+  mount()
+  chartSearch().onTypedCandidates(['AMZN', 'AMD'])
+  await flush()
+  const land = landLake.AMD
+  expect(nf.typedNextFor('NVDA'), 'NON-VACUITY: the top name stands').toBe('AMZN')
+  const n = published.length
+  chartSearch().onTypedCandidates(null, { selected: true })
+  expect(published.slice(n), 'nothing withdrawn').toEqual([])
+  expect(nf.typedNextFor('NVDA'), 'the chosen name still leads the hidden layers').toBe('AMZN')
+  rows.AMD = 1e6
+  land(true)
+  await flush()
+  expect(published.slice(n), 'the second candidate is not named after the close').toEqual([])
+  // CONTROL: a close that chose nothing withdraws
+  chartSearch().onTypedCandidates(['AMZN'])
+  await flush()
+  chartSearch().onTypedCandidates(null)
+  expect(nf.typedNextFor('NVDA')).toBe(null)
+})
 test('P9 the symbol changed before the close: the names of the OLD centre are withdrawn', async () => {
   rows.AMZN = 1e6; rows.AMD = 1e6
   const view = mount()

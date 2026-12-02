@@ -1458,11 +1458,19 @@ function ChartPane({
   }, [])
   // ...and when the pane goes away with a search open: nothing pending tells late (the refs are cleared)
   useEffect(() => () => { if (typedNextRef.current || typedSecondRef.current) withdrawTyped() }, [withdrawTyped])
-  const handleTypedCandidates = useCallback((list) => {
+  const handleTypedCandidates = useCallback((list, opts) => {
     // ⭐ (2026-12-02, typed top-2) `null`: THE SEARCH CLOSED (SymbolSearch). The typed names are withdrawn at once, so the
     // hidden layers go back to the list's rows instead of holding two typed names for TYPED_NEXT_MS. Nothing is aborted:
     // a warm in flight (the symbol Enter just chose) lands as before.
-    if (list === null) { withdrawTyped(); return }
+    // ⛔ (re-check of #3723) ...UNLESS THE CLOSE IS A SELECTION (`selected`): Enter chooses X and closes in one handler,
+    // and the hand-off may release X up to COLUMNS_WAIT_MS later. Withdrawn here, the hook would re-plan after the
+    // paint, move X's layer to the row ahead and clear its report: X then lands on no layer, a normal switch where a
+    // name left standing flips. So a selection only ENDS THE LANE: nothing pending names a second candidate late; the
+    // names stand until the new centre's plan replaces them or they expire (TYPED_NEXT_MS), as before this PR.
+    if (list === null) {
+      if (opts?.selected) { typedSecondRef.current = null; lastTopRef.current = null } else withdrawTyped()
+      return
+    }
     const syms = Array.isArray(list) ? list.filter(Boolean) : []
     // (after #2947: charts at any date) at a date, an intraday chart reads the window ending there: the pool warms THAT key
     let viewWindow = null

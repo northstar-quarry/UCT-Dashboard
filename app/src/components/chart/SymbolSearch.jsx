@@ -407,12 +407,15 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // the hidden chart layers). Only after it was open and told something: never on mount, never for a search that named nothing.
   // (declared BEFORE the reset below: it reads what this session told)
   const typedOpenRef = useRef(false)
+  const typedSelectedRef = useRef(false)   // the close in progress chose a symbol
   useEffect(() => {
-    if (open) { typedOpenRef.current = true; return }
+    if (open) { typedOpenRef.current = true; typedSelectedRef.current = false; return }
     if (!typedOpenRef.current) return
     typedOpenRef.current = false
+    const selected = typedSelectedRef.current
+    typedSelectedRef.current = false
     if (!lastCandidatesRef.current && !lastIntentRef.current) return   // nothing was told this session: nothing to withdraw
-    try { onTypedCandidates?.(null) } catch { /* a close never breaks search */ }
+    try { if (selected) onTypedCandidates?.(null, { selected: true }); else onTypedCandidates?.(null) } catch { /* a close never breaks search */ }
   }, [open, onTypedCandidates])
   // (review of #3719, F3) ...and when the search UNMOUNTS while open (its widget closed, the board changed)
   const typedCloseRef = useRef(onTypedCandidates)
@@ -420,7 +423,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   useEffect(() => () => {
     if (!typedOpenRef.current || (!lastCandidatesRef.current && !lastIntentRef.current)) return
     typedOpenRef.current = false
-    try { typedCloseRef.current?.(null) } catch { /* a close never breaks search */ }
+    try { if (typedSelectedRef.current) typedCloseRef.current?.(null, { selected: true }); else typedCloseRef.current?.(null) } catch { /* a close never breaks search */ }
   }, [])
   // A new search session may warm the same text again.
   useEffect(() => { if (!open) { lastIntentRef.current = null; knownRef.current = new Set(); lastCandidatesRef.current = '' } }, [open])
@@ -449,7 +452,10 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
       d.removeAttribute('role')
       d.removeAttribute('aria-modal')
     }
-    if (clean && clean !== sym) onSymbolChange(clean)
+    // ⛔ (re-check of #3723, for #3719) THIS CLOSE IS A SELECTION: the host is told so (`selected`), and keeps the typed
+    // names it gave its hidden layers: the hand-off may show the chosen symbol up to 300 ms later, and the layer
+    // prepared on it must still be there for the flip
+    if (clean && clean !== sym) { typedSelectedRef.current = true; onSymbolChange(clean) }
     const close = () => { if (closingRef.current === token) { closingRef.current = false; setOpen(false); setQuery('') } }
     if (document.hidden) close()
     else requestAnimationFrame(() => setTimeout(close, 0))

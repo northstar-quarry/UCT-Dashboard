@@ -168,6 +168,32 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
     expect(nf.scanNeighborsFor('AAA', 2)).not.toContain('NVDA')
   })
 
+  it('Y11 (re-check of #3723) Enter chose the typed symbol, the hand-off shows it 250 ms later: the name left standing still FLIPS; CONTROL withdrawn at the close, it is a normal switch', async () => {
+    const run = async (withdraw) => {
+      db.__resetDoubleBufferStatsForTests()
+      const h = await ready()
+      act(() => { nf.publishTypedNext('AAA', 'NVDA') })
+      const i = h.result.current.syms.findIndex((s, k) => k !== h.result.current.front && s === 'NVDA')
+      expect(i, 'NON-VACUITY: a hidden layer holds the typed symbol').toBeGreaterThan(0)
+      report(h, i, 'NVDA')
+      // the close: a selection leaves the name; a withdraw clears it. Then the paint, the quiet wait, the re-plan
+      if (withdraw) act(() => { nf.publishTypedNext('AAA', null) })
+      flushFrames()
+      await act(async () => { await new Promise((r) => setTimeout(r, 250)) })
+      flushFrames()
+      h.rerender({ ...base(), sym: 'NVDA' })
+      const out = { front: h.result.current.front, i, flips: db.doubleBufferStats().flips }
+      h.unmount()
+      nf.publishTypedNext('AAA', null)
+      return out
+    }
+    const kept = await run(false)
+    expect(kept.flips, 'the columns landed at 250 ms: still a flip').toBe(1)
+    expect(kept.front).toBe(kept.i)
+    const gone = await run(true)
+    expect(gone.flips, 'CONTROL: withdrawn, the layer was moved away').toBe(0)
+  })
+
   it('Y4 the typed name cleared: back to the list row ahead (after the frame)', async () => {
     const h = await ready()
     act(() => { nf.publishTypedNext('AAA', 'NVAX') })

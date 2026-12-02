@@ -416,6 +416,23 @@ test('candidates: closing the search tells the host null, once; CONTROL a search
   expect(onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toHaveLength(1)
 })
 
+// (re-check of #3723) a close that CHOSE a symbol says so: the host keeps the names (the chosen one must still flip)
+test('candidates: Enter on a result closes with { selected: true }; CONTROL Escape closes with null alone', async () => {
+  const { input, onTypedCandidates } = await openWithCandidates()
+  fireEvent.change(input, { target: { value: 'cr' } }); await wait(DEB)
+  expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD']]])
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await wait(DEB)
+  const nulls = onTypedCandidates.mock.calls.filter((c) => c[0] === null)
+  expect(nulls).toEqual([[null, { selected: true }]])
+  cleanup()
+  const b = await openWithCandidates()
+  fireEvent.change(b.input, { target: { value: 'cr' } }); await wait(DEB)
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await wait(DEB)
+  expect(b.onTypedCandidates.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null]])
+})
+
 // (review of #3719, F3) ...and when the search unmounts while open
 test('candidates: unmounting an open search that told something tells null once; CONTROL one that told nothing does not', async () => {
   const quiet = await openWithCandidates()
