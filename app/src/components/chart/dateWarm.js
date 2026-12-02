@@ -34,21 +34,34 @@ const _touchTier = () => {
  */
 export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch = _touchTier, now = Date.now } = {}) {
   let cur = null   // { sig, ac }
+  /** The front chart's own window, read into the store ahead of Go (see draft). Never throws, never rejects. */
+  const _readAhead = (s, key, ac) => {
+    try {
+      if (!s?.ensure || s.lakeCarriesWindow?.(key) !== true) return
+      const p = s.ensure(key, { priority: 'background', warm: true, ...(ac ? { signal: ac.signal } : {}) })
+      if (p && typeof p.catch === 'function') p.catch(() => {})
+    } catch { /* a warm only */ }
+  }
   const stop = () => { if (cur) { try { cur.ac?.abort() } catch { /* aborted */ } cur = null } }
   return {
     /**
      * The date box's draft parsed (`ms`: UTC midnight of a whole date, null while it is not one).
      * @param {number|null} ms the draft's date (chart/dateText parseDate(text, {whole: true}): the date Enter goes to)
-     * @param {{sym: string, neighbors?: string[], tfs?: Iterable<string>, showExtended?: boolean}} ctx
+     * @param {{sym: string, neighbors?: string[], tfs?: Iterable<string>, showExtended?: boolean, tf?: string}} ctx
+     *   `tf`: the pane's OWN timeframe. ⭐ (2026-12-02, zero-network item 3) For the front symbol on that timeframe the
+     *   window is also READ into the store behind its prime (store.ensure, background, a warm): the pieces primed above
+     *   sit in the HTTP cache only, and Go then still paid their decode and the read's own tasks after the key. Read
+     *   ahead, the rows are in the registry under the key Go reads, so the pane's read at Go is a memory hit. Only where
+     *   the lake answers a window read (store.lakeCarriesWindow), and given up with the draft (the same signal).
      * @returns {string[]} the keys primed (none when nothing was due)
      */
-    draft(ms, { sym, neighbors = [], tfs = [], showExtended = false } = {}) {
+    draft(ms, { sym, neighbors = [], tfs = [], showExtended = false, tf: paneTf = null } = {}) {
       if (!enabled || !sym || touch()) { stop(); return [] }
       const iso = Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : null
       if (!iso || iso >= etDateLabel(Math.floor(now() / 1000))) { stop(); return [] }
       const syms = [...new Set([sym, ...neighbors.slice(0, DATE_WARM_NEIGHBORS)].map((s) => String(s || '').toUpperCase()).filter(Boolean))]
       const frames = [...new Set([...tfs].map(String))].filter((tf) => isIntradayTf(tf))
-      const sig = `${iso}|${syms.join(',')}|${frames.join(',')}|${showExtended ? 1 : 0}`
+      const sig = `${iso}|${syms.join(',')}|${frames.join(',')}|${showExtended ? 1 : 0}|${paneTf ?? ''}`
       if (cur?.sig === sig) return []
       stop()
       if (!frames.length) return []
@@ -64,6 +77,7 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
           if (!key) continue
           keys.push(key)
           try { s?.primeLake?.(key, ac ? { signal: ac.signal } : undefined) } catch { /* a warm only */ }
+          if (sy === syms[0] && paneTf != null && tf === String(paneTf)) _readAhead(s, key, ac)
         }
       }
       return keys

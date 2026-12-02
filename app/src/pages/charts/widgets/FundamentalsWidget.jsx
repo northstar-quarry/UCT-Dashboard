@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useWorkspace } from '../WorkspaceContext'
+import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import SymbolSearch from '../../../components/chart/SymbolSearch'
 import useEarningsTable from '../../../hooks/useEarningsTable'
 import useFundamentalSnapshot from '../../../hooks/useFundamentalSnapshot'
@@ -151,8 +151,12 @@ export default function FundamentalsWidget({
   // an embed must never reach it). journalDoor=false inside embeds.
   frozen = null, readOnly = false, journalDoor = true,
 }) {
-  const { groupSyms, setGroupSym } = useWorkspace()
-  const sym = frozen?.symbol || groupSyms?.[color] || null
+  // (2026-12-02, zero-network item 6) the group's symbol AFTER the charts paint (WorkspaceContext.useLinkedSym), as
+  // News and Options Flow take it: read through useWorkspace's getter, this widget re-rendered and refetched
+  // inside the press's task, in front of the charts' frame. Only the setter comes from useWorkspace now.
+  const { setGroupSym } = useWorkspace()
+  const linkedSym = useLinkedSym(color)
+  const sym = frozen?.symbol || linkedSym || null
   const { data: liveData } = useEarningsTable(frozen ? null : sym)
   const data = frozen?.data ?? liveData
 

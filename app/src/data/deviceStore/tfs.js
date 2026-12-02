@@ -28,12 +28,52 @@ export const DERIVED_TFS = Object.freeze({ W: 'D', M: 'D' })
  * tool then holds to the server's answer; until then this stays false and nothing of W / M changes for a member.
  */
 export const DEVICE_WM_FROM_FULL_D = false
-/** The timeframes the WORKER and its page client answer for: the STORED ones only. A W / M read never reaches the
- *  worker (review of #2549, P2-L2): the page's source derives them from the D copy it reads (source.js). */
-export const WORKER_SERVED_TFS = STORED_TFS
+/**
+ * ⭐ W AND M AS THEIR OWN PACKS (2026-12-02): the fix the block above names. The nightly build seeds the SERVED weekly /
+ * monthly rows (api/services/ffseed.py `wm_full_window`: the stored rows, the periods from the one holding the as-of
+ * session onward being the stored daily's derivation; a symbol whose tail is not is left out of the pack). The device
+ * holds those two files like any other pack and answers a W / M with:
+ *   the pack's rows as they are, while no session has begun since the pack's as-of session;
+ *   after that, the pack's rows BEFORE the period holding its as-of session, and that period onward derived from the
+ *   device's D copy (the same daily rows the server derives them from), only when that copy's period in progress is
+ *   known (resample.composeServed; any doubt answers null and the chart reads the network as before).
+ * No live rollup feeds these files (they are not STORED_TFS: live.js, liveFeed.js); today reaches them through D.
+ * A browser that holds no W / M pack (an older build, a manifest without them) answers null exactly as before.
+ *
+ * ⛔ THE READS ARE OFF BY DEFAULT UNTIL PARITY IS READ (review of #3716, the lead's ruling 2026-12-02): the packs are
+ * built from the WORKER's store, and what a chart receives comes from the web / bars-api stores; an uncorrected W / M
+ * row older than the overlay's back window (8 weeks / 3 months) on the worker would differ. So the FILES are kept and
+ * downloaded when the manifest names them (PACK_TFS, so the flip costs no download), and the page asks W / M of the
+ * device only when DEVICE_WM_READS_DEFAULT is true or this browser's localStorage `uct.deviceWM` is '1' ('0' forces off):
+ * the per-browser key is how the published packs are tried on one machine before the default flips. Flip the default
+ * only after `python tools/ffseed_wm_parity.py --packs` has been read against the first published W / M packs.
+ */
+export const DEVICE_WM_STORAGE_KEY = 'uct.deviceWM'
+export const DEVICE_WM_READS_DEFAULT = false
+/** Does this page ask the device for W / M? `read`: the storage read (tests); '1' on, '0' off, anything else the default. */
+export function resolveDeviceWmReads({ dflt = DEVICE_WM_READS_DEFAULT, read = null } = {}) {
+  let v = null
+  try { v = read ? read(DEVICE_WM_STORAGE_KEY) : (globalThis.localStorage?.getItem(DEVICE_WM_STORAGE_KEY) ?? null) } catch { v = null }
+  if (v === '1') return true
+  if (v === '0') return false
+  return dflt === true
+}
+/** Read once per page load (a worker has no localStorage and never needs it: it reads PACK_TFS / FILE_TFS). */
+export const DEVICE_WM_FROM_PACKS = resolveDeviceWmReads()
+/** The timeframes held as a pack with no live rollup (held whatever the read switch says). */
+export const PACK_TFS = Object.freeze(['W', 'M'])
+/** Every timeframe the engine keeps a FILE for, in ingest order: the stored ones as before, W and M LAST.
+ *  ⛔ LAST, and a W / M pack without room never holds anything else up (review of #3718): while the W / M reads are
+ *  off nobody reads those two files, and placed before the intraday packs a W / M "no room" broke the ingest loop and
+ *  set the marker that blocks every non-D download, so an unread pack could stop 5m / 60m and their nightly deltas
+ *  (engine.js ingestAll, _noRoom). */
+export const FILE_TFS = Object.freeze([...STORED_TFS, ...PACK_TFS])
+/** The timeframes the WORKER and its page client answer for: the ones it holds a file for. A W / M read is answered
+ *  only from its own pack (workerCore: never the engine's D derivation; review of #2549, P2-L2). */
+export const WORKER_SERVED_TFS = FILE_TFS
 /** Every store cache-tf the PAGE asks the device store for (persist.js, prefetch.js, source.js): the stored ones, plus
- *  W and M under DEVICE_WM_FROM_FULL_D. */
-export const SERVED_TFS = Object.freeze(DEVICE_WM_FROM_FULL_D ? [...STORED_TFS, 'W', 'M'] : [...STORED_TFS])
+ *  W and M under DEVICE_WM_FROM_PACKS. */
+export const SERVED_TFS = Object.freeze(DEVICE_WM_FROM_PACKS ? [...STORED_TFS, ...PACK_TFS] : [...STORED_TFS])
 const _SERVED = new Set(SERVED_TFS)
 const _WORKER = new Set(WORKER_SERVED_TFS)
 

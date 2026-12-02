@@ -12,7 +12,7 @@
  * News widget's, applied as CSS variables.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useWorkspace } from '../WorkspaceContext'
+import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import usePreferences from '../../../hooks/usePreferences'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import { menuThemeVars } from '../../../utils/dividerColor'
@@ -34,8 +34,11 @@ import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-r
 const jsonFetcher = (url) => fetch(url).then(r => (r.ok ? r.json() : null))
 
 export default function ProfileWidget({ color, opts, onOptsChange }) {
-  const { groupSyms, setGroupSym } = useWorkspace()
-  const sym = groupSyms?.[color] || null
+  // (2026-12-02, zero-network item 6) the group's symbol AFTER the charts paint (WorkspaceContext.useLinkedSym), as
+  // News and Options Flow take it: read through useWorkspace's getter, this widget re-rendered and refetched
+  // inside the press's task, in front of the charts' frame. Only the setter comes from useWorkspace now.
+  const { setGroupSym } = useWorkspace()
+  const sym = useLinkedSym(color) || null
 
   // ── Appearance settings (⚙) — PER-WIDGET (this widget's own opts.settings) so one
   // Profile widget's look never touches another, or the same widget in another layout.
