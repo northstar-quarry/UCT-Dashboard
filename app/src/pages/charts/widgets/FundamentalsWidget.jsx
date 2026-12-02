@@ -14,6 +14,9 @@ import { useJournalToast, JournalToast } from '../../journal-2-0/lib/useJournalT
 import CaptureMenu from '../../journal-2-0/components/CaptureMenu'
 import UIcon from '../../../components/ui/UIcon'
 import usePreferences, { parsePref } from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = [FUNDAMENTALS_SETTINGS_KEY]
 import { tagAppTheme } from '../../../components/chart/chartThemes'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import { menuThemeVars } from '../../../utils/dividerColor'
@@ -161,7 +164,7 @@ export default function FundamentalsWidget({
   const data = frozen?.data ?? liveData
 
   // ── Fundamentals appearance settings (⚙ panel) — mirrors the watchlist's ──
-  const { prefs, setPref } = usePreferences()
+  const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
   const placedTheme = usePlacedTheme()
   // Uncustomized (no saved pref) → the DEFAULTS FOR THE CURRENT APP THEME (light →
   // white canvas + dark text), so the ⚙ swatches and the surface follow the theme.
@@ -179,7 +182,7 @@ export default function FundamentalsWidget({
   }, [fwSettings, setPref, placedTheme])
   const resetSettings = useCallback(() => {
     setPref(FUNDAMENTALS_SETTINGS_KEY, JSON.stringify(fundamentalsDefaultsForTheme(placedTheme)))
-  }, [setPref, prefs])
+  }, [setPref, placedTheme])
   const fwStyle = useMemo(() => fundamentalsStyleVars(fwSettings), [fwSettings])
   // Canvas-matched palette for the settings panel itself (same mechanism as the
   // chart/watchlist popup menus).
