@@ -195,7 +195,20 @@ def _resolve_first_trade(sym: str, list_date: str):
         fmp = _fmp_earliest(sym, list_date)
     ftd = first_trade_decision(list_date, earliest, served, _DEEP_REQUEST_BARS, fmp)
     return {"symbol": sym, "list_date": list_date,
-            "first_trade_date": ftd, "first_trade_final": True}
+            "first_trade_date": ftd, "first_trade_final": True,
+            "history_from_first_trade": history_from_first_trade(ftd, earliest, served, _DEEP_REQUEST_BARS)}
+
+
+def history_from_first_trade(first_trade_date, earliest, served, requested) -> bool:
+    """Does the deep daily history START on `first_trade_date`, with nothing older to have missed?
+
+    ⛔ `first_trade_final` is NOT this fact (2026-12-02, review of #3665): it is true on EVERY resolved
+    decision, the fallback to the vendor's raw `list_date` included (a reused ticker, a relisting or a SPAC
+    whose deep history is OLDER than `list_date`; a history that starts years after it). True here only when
+    the deep read was exhausted (fewer bars than requested) AND its earliest bar is that very day. A client
+    may then treat a series whose first bar holds that day as the symbol's whole history."""
+    return bool(first_trade_date) and earliest == first_trade_date \
+        and isinstance(served, int) and isinstance(requested, int) and served < requested
 
 
 def _run_resolve(sym: str, list_date: str) -> None:
@@ -252,7 +265,8 @@ def peek(ticker: str):
 
 
 def get_ipo_date(ticker: str) -> dict:
-    """{"symbol", "list_date", "first_trade_date", "first_trade_final"} for a ticker.
+    """{"symbol", "list_date", "first_trade_date", "first_trade_final"} for a ticker, and on a resolved
+    answer `history_from_first_trade` (see the function of that name).
 
     `list_date` is the provider's reference value, unchanged in meaning.
     `first_trade_date` is what the chart's listing statement compares against.
@@ -268,6 +282,10 @@ def get_ipo_date(ticker: str) -> dict:
         if hit is not None:
             _mem.set(ck, hit, ttl=_TTL)
     if hit is not None and hit.get("first_trade_final") is True:
+        # (2026-12-02) a final answer cached before `history_from_first_trade` existed is served as it is and
+        # resolved once more in the background (deduped, off the request path), so it gains the fact
+        if "history_from_first_trade" not in hit and hit.get("list_date"):
+            _kick_resolve(sym, hit["list_date"])
         return hit
 
     list_date = hit.get("list_date") if hit is not None else None

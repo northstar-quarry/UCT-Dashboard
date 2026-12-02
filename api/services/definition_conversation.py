@@ -5476,9 +5476,19 @@ def named_notes(envelope: Mapping[str, Any], view: Any, named: Any) -> List[Dict
 
     ⭐ 2026-11-18, read in the live window: it was one per OUTPUT, so the Directional Movement Index
     said the same sentence three times in a row (+DI, -DI, ADX). Outputs built with different
-    numbers still get a sentence each, because the sentences differ."""
+    numbers still get a sentence each, because the sentences differ.
+    ⭐ (lane L1 part 3) the lines of a ribbon (Guppy's twelve, each with its OWN setting) are one indicator: ONE
+    sentence, on its first line, never twelve. It does NOT carry every line's number: twelve numbers put it past
+    `named_indicators.SENTENCE_MAX`, so `member_sentence` drops them (the numbers are on the chart, as Inputs)."""
     said: Dict[str, str] = {}
+    ribbons: Dict[str, Tuple[str, Dict[str, Any], Dict[str, Any]]] = {}
     for key, e, got in _named_outputs(envelope, view, named):
+        if named_indicators.twin_keys(e):
+            first = ribbons.setdefault(e["id"], (key, e, {}))
+            first[2].update(got)
+            continue
+        said.setdefault(named_indicators.member_sentence(e, got), key)
+    for key, e, got in ribbons.values():
         said.setdefault(named_indicators.member_sentence(e, got), key)
     return [{"output": key, "text": text} for text, key in said.items()]
 
@@ -5490,13 +5500,28 @@ def _named_outputs(envelope: Mapping[str, Any], view: Any, named: Any) -> List[T
     if not named:
         return found
     inputs = sorted(declared_inputs(envelope, view))
-    for key, tree in _patch_outputs(envelope):
-        if not isinstance(key, str):
-            continue
+    outputs = [(key, tree) for key, tree in _patch_outputs(envelope) if isinstance(key, str)]
+    # ⭐ (lane L1 part 3) lines that are several of an entry's outputs at once (Guppy's twelve EMAs share one shape)
+    # count only as the WHOLE ribbon, and each is then bound by its order; never more lines than the entry has, so an
+    # extra EMA beside the twelve stays a plain EMA (`named_indicators.ribbon_lines`). Whole lines only: an EMA inside
+    # another line is never one of them. Each line is read as written, or as its house name.
+    ribbons: Dict[str, Tuple[List[Any], List[Optional[str]]]] = {}
+    for e in filter(named_indicators.twin_keys, named):
+        reads = [next((r for r in named_readings(t) if named_indicators.twins_of(r, e, inputs) > 1), None)
+                 for _k, t in outputs]
+        ribbons[e["id"]] = (reads, named_indicators.ribbon_lines(reads, e, inputs))
+    for i, (key, tree) in enumerate(outputs):
         for e in named:
-            got = next((g for r in named_readings(tree) for g in (named_indicators.output_in(r, e, o, inputs)
-                                                                  for o in e["outputs"])
-                        if g is not None), None)                     # (as written, or a twin read as the house name)
+            lines = named_indicators.twin_keys(e)
+            twin = None
+            if e["id"] in ribbons and ribbons[e["id"]][1][i] is not None:
+                reads, bound = ribbons[e["id"]]
+                twin = named_indicators.output_at(
+                    reads[i], e, next(o for o in e["outputs"] if o["key"] == bound[i]), inputs)
+            got = twin if twin is not None else next(
+                (g for r in named_readings(tree) for g in (named_indicators.output_in(r, e, o, inputs)
+                                                           for o in e["outputs"] if o["key"] not in lines)
+                 if g is not None), None)                     # (as written, or a twin read as the house name)
             if got is not None:
                 found.append((key, e, got))
                 break
