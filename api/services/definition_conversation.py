@@ -3070,10 +3070,11 @@ def data_gap_filed(result: Dict[str, Any], filed: bool) -> None:
 
 #: ⭐⭐ E107 (U-DAILY) -- what a turn on a chart below a day is told about the data reads it may use there.
 DATA_READS_BELOW_A_DAY = (
-    "On this chart below a day, a UCT data read (financials, earnings, dividends, splits, NYSE and Nasdaq breadth) is "
-    "read ONLY inside the last finished day, tf(sym(<ticker>, close), 'D'): each bar shows the value of the last "
-    "finished day, never today's before it is final. A current level (GEX walls, dark-pool zones, max pain, the next "
-    "earnings report), UCT's own breadth series and your own series are not read on this chart")
+    "On this chart below a day, a UCT data read (financials, earnings, dividends, splits, NYSE and Nasdaq breadth, "
+    "VIX and the other market indicators, UCT's own breadth series, FRED, your own series) is read ONLY inside the "
+    "last finished day, tf(sym(<ticker>, close), 'D'): each bar shows the value of the PRIOR finished session, never "
+    "today's before it is final; say so in `reply` (\"the prior session's VIX close\"). A current level (GEX walls, "
+    "dark-pool zones, max pain, the next earnings report) is not read on this chart")
 
 
 def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
@@ -3093,7 +3094,7 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
             return {}
     every = [{"ticker": t, "means": r["words"], "family": r.get("family")}
              for t, r in sorted(formula_data_reads().items()) if code in r["charts"]
-             and (where is None or (r.get("venue") != "bars" and not r.get("current")))
+             and (where is None or not r.get("current"))
              # ⭐⭐ (lane D2) a Breadth Library read not served right now (not published, or not point in time) is never
              # handed to a turn (`breadth_published.library_refusal`)
              and (r.get("family") != "breadth_library" or _breadth_refusal(t) is None)]
@@ -3167,14 +3168,16 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
         for node in _walk(tree):
             if node.get("type") != "sym":
                 continue
-            daily = False
+            # ⭐⭐ E1 (2026-12-02) -- EVERY data read, the `bars` venue (VIX and the Market Indicators, UCT breadth, FRED)
+            # and the member's own series included, is read inside a daily read below a day: fetched as the daily series
+            # it is, its feed's freshness marked (`dailyReadSupply.js::freshDailySeries`), and shown as the last FINISHED
+            # day (the prior session's value), never today's before it is final
+            daily = id(node) in in_daily
             if _own_ticker(node.get("value")):
-                # ⭐⭐ (2026-11-30) the member's own journal series are daily (`member_own_data.LIMITS`); never placed
-                # through a daily read below a day (its door answers a daily chart's own symbol only)
+                # ⭐⭐ (2026-11-30) the member's own journal series are daily (`member_own_data.LIMITS`)
                 entry = {"words": f"your own series {node['value']}", "charts": ["D"]}
             elif node.get("value") in data:
                 entry = data[node["value"]]
-                daily = id(node) in in_daily and entry.get("venue") != "bars"
                 # ⭐⭐ (lane D2, 2026-12-01) a Breadth Library read not served right now (not published, or a universe
                 # whose membership is not point in time) is refused BY NAME, never built and left to draw nothing
                 why = _breadth_refusal(node.get("value")) if entry.get("family") == "breadth_library" else None
@@ -3194,9 +3197,8 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 continue
             said = chart.get("tf") if isinstance(chart, Mapping) and chart.get("tf") else None
             hint = (" Inside the last finished day it is read on daily bars." if daily else
-                    " On a chart below a day, read it inside the last finished day: tf(<the read>, 'D')."
-                    if below and not _own_ticker(node.get("value")) and "D" in entry["charts"]
-                    and entry.get("venue") != "bars" else "")
+                    " On a chart below a day, read it inside the last finished day: tf(<the read>, 'D'); each bar then "
+                    "shows the prior finished session's value." if below and "D" in entry["charts"] else "")
             raise _Refused(
                 "envelope:data-read-placement",
                 f"{where}: sym {node['value']} ({entry['words']}) is served on a "
@@ -5202,6 +5204,110 @@ def check_named(envelope: Mapping[str, Any], view: Any, named: Any) -> None:
             "Add NOTHING the formula above does not hold: no extra `+ 0 * ...` warm-up term, no extra factor or offset "
             "(the engine already leaves the warm-up blank). "
             "If the member wants something this formula cannot be, emit no ops and say so in `note`.",
+            member=e["name"])
+    check_named_lines_exact(envelope, view, named, inputs)
+
+
+#: ⭐⭐ E1 (2026-12-02) THE NAMED LINE IS THE CHECKED FORMULA ITSELF, NOT A LINE THAT HOLDS IT. `check_named` asks
+#: whether the checked formula is held ANYWHERE inside a tree (`named_indicators.output_in`), which is right for a rule
+#: over the named line (a cross, a threshold, an alert) and wrong for the line: a double-smoothed signal wrapped around
+#: a checked SMI held the SMI inside it, and the one line drawn was accepted as "the SMI". Two rules, both by name:
+#:   1. an output NAMED for the indicator (its key or label is the indicator's name, acronym, or one of its checked
+#:      outputs' key or label) must BE that checked output at its root (only declared parameters may differ);
+#:   2. unless the chart already draws it, some output of the patch must be one of the checked outputs at its root,
+#:      or every output that holds it must be a condition (true/false) over it.
+#: Extra outputs (the member's own signal, a histogram, a band) are allowed beside the checked line; an altered named
+#: line is not.
+def _name_words(text: Any) -> str:
+    return re.sub(r"[^a-z0-9+\-]", "", str(text or "").lower())
+
+
+def _patch_output_lines(envelope: Mapping[str, Any], view: Any) -> List[Tuple[Any, Any, Any]]:
+    """Every (key, label, tree) a patch brings a formula in by; a re-written output keeps its label in the view."""
+    labels: Dict[str, Any] = {}
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    for o in (d or {}).get("outputs") or [] if isinstance(d, Mapping) else []:
+        if isinstance(o, Mapping) and isinstance(o.get("key"), str):
+            lab = o.get("label")
+            labels[o["key"]] = lab.get("untrusted_text") if isinstance(lab, Mapping) else lab
+    found: List[Tuple[Any, Any, Any]] = []
+    for op in envelope.get("ops") or []:
+        if not isinstance(op, Mapping):
+            continue
+        if op.get("op") == "create":
+            found.extend((o.get("key"), o.get("label"), o.get("tree"))
+                         for o in op.get("outputs") or [] if isinstance(o, Mapping))
+        elif op.get("op") == "add_output":
+            found.append((op.get("key"), op.get("label"), op.get("tree")))
+        elif op.get("op") == "set_output_tree":
+            found.append((op.get("output"), labels.get(op.get("output")), op.get("tree")))
+    return found
+
+
+def _lines_named_for(e: Mapping[str, Any], key: Any, label: Any) -> List[Mapping[str, Any]]:
+    """The checked outputs a line with this key and label is NAMED for: the one whose key or label it carries, or
+    every one when it carries the indicator's own name or acronym. Empty when it is named for none (an extra line)."""
+    words = {w for w in (_name_words(key), _name_words(label)) if w}
+    if not words:
+        return []
+    own = [o for o in e["outputs"] if words & {_name_words(o.get("key")), _name_words(o.get("label"))}]
+    if own:
+        return own
+    whole = {_name_words(e.get("name")), _name_words(named_indicators.initials(e.get("name")))}
+    whole |= {_name_words(a) for a in (e.get("aliases") or ())} | {_name_words(a) for a in (e.get("acronyms") or ())}
+    whole.discard("")
+    return list(e["outputs"]) if words & whole else []
+
+
+def _is_condition_tree(tree: Any) -> bool:
+    from api.services import ast_table, scan_definition
+    try:
+        return bool(scan_definition.is_boolean_tree(tree, ast_table.TABLE))
+    except Exception:                                 # noqa: BLE001 -- fails closed to "not a condition"
+        return False
+
+
+def check_named_lines_exact(envelope: Mapping[str, Any], view: Any, named: Any, inputs: Any = ()) -> None:
+    """⛔ A LINE NAMED FOR A CHECKED INDICATOR IS THAT CHECKED FORMULA, at its root (see the note above)."""
+    if not named:
+        return
+    lines = _patch_output_lines(envelope, view)
+    if not lines:
+        return
+    inputs = list(inputs)
+
+    def at_root(tree: Any, e: Mapping[str, Any], outs: Sequence[Mapping[str, Any]]) -> bool:
+        return any(named_indicators.output_at(r, e, o, inputs) is not None
+                   for r in named_readings(tree) for o in outs)
+
+    for e in named:
+        at = named_indicators.defaults(e)
+        for key, label, tree in lines:
+            want = _lines_named_for(e, key, label)
+            if want and not at_root(tree, e, want):
+                formulas = "; ".join(f"{o['key']} = {named_indicators.formula_at(o['formula'], at)}" for o in want)
+                raise _Refused(
+                    NAMED_GATE,
+                    f"output {key!r} is named for {e['name']} and is not its checked formula: it holds it inside "
+                    f"something else, or changes it. The line named {e['name']} must be exactly ({formulas}); only "
+                    "the declared numbers may differ. Anything built from it (a smoothing of it, a signal of your own, "
+                    "a histogram) is a separate output with its own name, beside the checked line.",
+                    member=e["name"])
+        if any(at_root(t, e, e["outputs"]) for t in _view_trees(view)):
+            continue
+        if any(at_root(tree, e, e["outputs"]) for _k, _l, tree in lines):
+            continue
+        holding = [tree for _k, _l, tree in lines
+                   if any(named_indicators.output_in(r, e, o, inputs) is not None
+                          for r in named_readings(tree) for o in e["outputs"])]
+        if holding and all(_is_condition_tree(t) for t in holding):
+            continue                                  # a rule over the named line (a cross, a threshold)
+        formulas = "; ".join(f"{o['key']} = {named_indicators.formula_at(o['formula'], at)}" for o in e["outputs"])
+        raise _Refused(
+            NAMED_GATE,
+            f"the member named {e['name']} and no output of this patch IS it: its checked formula sits inside a "
+            f"larger line ({formulas}). Draw the checked formula as its own output, exactly, and put anything built "
+            "around it (a further smoothing, a signal of your own) in a separate output beside it.",
             member=e["name"])
 
 
