@@ -212,7 +212,11 @@ def test_anything_that_is_not_an_id_of_that_fields_own_set_is_dropped(key, value
 
 
 def test_the_sets_are_read_from_the_files_that_own_them(conv):
-    assert tel._clarify_ids() == frozenset(conv.clarify_registry())
+    # (G4: and the door's own trader-term questions, each read off `trader_terms.json`)
+    from api.services import trader_terms
+    assert tel._clarify_ids() == frozenset(conv.clarify_registry()) | frozenset(
+        trader_terms.question_id(t) for t in trader_terms.terms() if t.get("ask"))
+    assert "term-stage-2" in tel._clarify_ids() and "term-vcp" not in tel._clarify_ids()
     assert tel._library_ids() == frozenset(e["id"] for e in ni.entries() + ni.held_names())
     assert tel._catalogue_ids() == names.ids() | {"other"}
     # and they do not overlap in a way that would let one field's id pass as another's
