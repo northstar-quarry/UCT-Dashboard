@@ -112,8 +112,15 @@ export function useLayerFocusFixup(front, layerEls, focusFront) {
 // once when the window loses focus or the tab hides (the find bar takes the focus; nobody is watching a frame).
 // The attribute is this module's alone (React never renders it). The CSS needs BOTH the hidden class and the attribute,
 // so a layer shown again is visible in the very style pass of its flip, whatever the attribute says.
+// (2026-12-02, cloud rig run 46831408511, same base, 4x CPU) WHY 5 s AND NOT 300 ms. With the rest at 300 ms a member
+// walking a list (a press every second or two) found the incoming layer at rest on nearly every press, and un-resting
+// it restyled its whole subtree in the press's frame: 406-789 elements a press on the owner's board, 5-758 on one
+// chart. With no rest between presses the flip restyles 8-10. So the rest waits until the member has really stopped.
+// ⛔ THE PRICE, accepted by the lead: for 5 s after the last press (it was ~0.3 s) a clipped layer's text can still be
+// matched by find-next or taken by select-all. (The accessibility tree never sees it: `aria-hidden` is on at the flip.)
+// Opening the find bar blurs the window, and blur, a hidden tab and focus landing in the layer still rest it AT ONCE.
 /** How long after the page's last press a hidden chart layer takes `visibility: hidden`. */
-export const LAYER_REST_MS = 300
+export const LAYER_REST_MS = 5000
 export const LAYER_REST_ATTR = 'data-layer-rest'
 const _pending = new Set()
 let _armed = false
