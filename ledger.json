@@ -30450,6 +30450,76 @@
     "ZIM",
     "LWLG"
    ]
+  },
+  {
+   "id": "cloud/46794716695-1/ACT-trace-m1",
+   "at": "2026-12-02T02:31:33+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SSTK",
+    "SPG",
+    "NATR",
+    "ANABV",
+    "PRLB",
+    "CLF",
+    "TBBK",
+    "EQR",
+    "APD",
+    "MSI",
+    "MMS",
+    "SG",
+    "CAC"
+   ],
+   "reused": [
+    "SSTK",
+    "SPG",
+    "NATR",
+    "ANABV",
+    "PRLB",
+    "CLF",
+    "TBBK",
+    "EQR",
+    "APD",
+    "MSI",
+    "MMS",
+    "SG",
+    "CAC"
+   ]
+  },
+  {
+   "id": "cloud/46794716695-1/ACT-trace-owner",
+   "at": "2026-12-02T02:31:33+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BTG",
+    "HAL",
+    "YOU",
+    "ARMK",
+    "PSA",
+    "NLY",
+    "HTZ",
+    "PERI",
+    "IQV",
+    "CVNA",
+    "XNDU",
+    "SPFI",
+    "HLLY"
+   ],
+   "reused": [
+    "BTG",
+    "HAL",
+    "YOU",
+    "ARMK",
+    "PSA",
+    "NLY",
+    "HTZ",
+    "PERI",
+    "IQV",
+    "CVNA",
+    "XNDU",
+    "SPFI",
+    "HLLY"
+   ]
   }
  ]
 }
