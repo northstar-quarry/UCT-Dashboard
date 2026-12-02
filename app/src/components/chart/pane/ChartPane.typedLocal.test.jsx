@@ -136,7 +136,8 @@ test('B the search closes ON A CHOICE (Enter): the name stays for the switch und
   await wait(SETTLE)
   expect(published).toEqual([['NVDA', 'AMD']])
   chartSearch().onSymbolChange('AMD')              // Enter: select...
-  chartSearch().onTypedLocal(null)                 // ...and close, in one handler
+  // ...and close, in one handler: the SEARCH says the close chose a symbol (#3719 x #3723: one mechanism, `selected`)
+  chartSearch().onTypedLocal(null, { selected: true })
   expect(published, 'the chosen name was withdrawn').toEqual([['NVDA', 'AMD']])
   // the flag does not outlive that close: the next search, closed without a choice, withdraws its own name
   published.length = 0; standing.v = null

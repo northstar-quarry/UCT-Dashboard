@@ -114,7 +114,10 @@ export function shadowTargetFor(frontSym, frontTf, habitTf) {
  */
 export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherExt = null, hover = null, tfLeft = null) {
   if (!frontSym || !(n > 0)) return []
-  const rows = scanNeighborsFor(frontSym).filter((x) => x && x !== frontSym).map((x) => ({ sym: x, tf: frontTf }))
+  // ⭐ (2026-12-02, typed top-2) with three hidden layers the search's SECOND candidate is a row too (neighborFrames
+  // publishTypedNext([top, second])): the two typed names lead, where the row ahead and the row behind lead on a list
+  // walk. With fewer hidden layers one typed name, as before.
+  const rows = scanNeighborsFor(frontSym, n >= 3 ? 2 : 1).filter((x) => x && x !== frontSym).map((x) => ({ sym: x, tf: frontTf }))
   const tfs = (Array.isArray(habitTfs) ? habitTfs : [habitTfs]).filter((h) => h && frontTf && String(h) !== String(frontTf))
     .map((h) => ({ sym: frontSym, tf: String(h) }))
   // (E1) the front's own symbol and timeframe in the OTHER session (`otherExt`: that session; null: none), second: after

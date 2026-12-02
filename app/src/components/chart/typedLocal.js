@@ -54,7 +54,7 @@ export function typedLocalList(query, { sym = null, breadthAll = null, k = TYPED
  * drops what is pending and withdraws its name: a read still in flight must not name a symbol for a closed search).
  * `openRef`: the search's own "still open" ref (nothing is told after Enter or a close).
  */
-export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onTypedLocal, openRef }) {
+export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onTypedLocal, openRef, selectedRef = null }) {
   const lastRef = useRef('')
   const toldRef = useRef(null)     // the handler that was told a list and has not been told null since
   useEffect(() => {
@@ -74,7 +74,8 @@ export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onType
     const told = toldRef.current
     toldRef.current = null
     lastRef.current = ''
-    if (told) { try { told(null) } catch { /* a warm never breaks search */ } }
+    // (#3719 x #3723) a close that CHOSE a symbol says so (`selectedRef`, the search's own flag): the host keeps the name
+    if (told) { try { if (selectedRef?.current) told(null, { selected: true }); else told(null) } catch { /* a warm never breaks search */ } }
   }
   useEffect(() => { if (!open) end() }, [open])   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => end, [])                        // eslint-disable-line react-hooks/exhaustive-deps
