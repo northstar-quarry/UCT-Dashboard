@@ -73,7 +73,7 @@ RRG = [{"id": "relative_rotation_graph", "name": "Relative Rotation Graph"}]
 def test_the_proprietary_names_and_their_owners_are_the_catalogues():
     assert names.proprietary_of("jurik_moving_average") == "Jurik Research"
     assert names.proprietary_of("relative_rotation_graph").startswith("RRG Research")
-    assert names.proprietary_of("klinger_volume_oscillator") is None          # public, just not checked here
+    assert names.proprietary_of("mesa_adaptive_moving_average") is None          # public, just not checked here
 
 
 @pytest.mark.parametrize("withheld, reply", [
@@ -90,13 +90,13 @@ def test_CONTROL_a_declared_approximation_passes_and_a_public_name_is_not_held_t
     said = patch(call("ema", S("close"), N(7)), reply="An approximation of the JMA, not the original (it is proprietary).")
     assert refused_by(dconv.check_proprietary, said, JMA) is None
     plain = patch(call("ema", S("close"), N(7)), reply="Built a volume oscillator.")
-    assert refused_by(dconv.check_proprietary, plain, [{"id": "klinger_volume_oscillator", "name": "Klinger"}]) is None
+    assert refused_by(dconv.check_proprietary, plain, [{"id": "mesa_adaptive_moving_average", "name": "Mesa"}]) is None
 
 
 def test_the_doors_own_note_says_approximation_and_proprietary():
     (note,) = dconv.withheld_notes(patch(call("ema", S("close"), N(7))), JMA)
     assert "proprietary (Jurik Research)" in note["text"] and "approximation of it, not the original" in note["text"]
-    (plain,) = dconv.withheld_notes(patch(call("ema", S("close"), N(7))), [{"id": "x", "name": "Klinger"}])
+    (plain,) = dconv.withheld_notes(patch(call("ema", S("close"), N(7))), [{"id": "x", "name": "Mesa"}])
     assert "not in UCT's checked library yet" in plain["text"]
 
 
