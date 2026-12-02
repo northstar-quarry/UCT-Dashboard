@@ -82,6 +82,10 @@ import { memberViewDate } from '../viewDate'
 import { viewWindowOfMemberDate } from '../viewWindow'
 import { BARSTORE } from '../barStoreSwitch'
 import { publishTypedNext } from '../neighborFrames'
+import * as neighborFramesApi from '../neighborFrames'
+import { createTypedLocal, publishTypedLocal } from '../typedLocal'
+import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints } from '../../../data/barStore/prefetch'
+import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
 const TYPED_INTENT_SAME_MS = 10_000
@@ -1349,6 +1353,42 @@ function ChartPane({
   const paintMember = useContext(PaintMemberContext)
   const paintMemberRef = useRef(paintMember)
   paintMemberRef.current = paintMember
+  // ⭐ (2026-12-02, zero-network item 1) THE DEVICE LANE OF THE TYPED TEXT (../typedLocal): on every text change, with no
+  // pause, the top three completions are read from the device store (no network), and the top one is named this chart's
+  // typed next symbol as soon as its device copy paints and covers the view: its hidden pane starts a keystroke before
+  // the candidate pool's 70 ms pause and its fetches would have named it. Only where the device store is on; never at a
+  // member date on an intraday chart (that view reads a window key the device does not hold).
+  const typedLocalRef = useRef(null)
+  if (!typedLocalRef.current) {
+    typedLocalRef.current = createTypedLocal({
+      deviceWarm: storeDeviceWarm, devicePaints: storeDevicePaints,
+      publish: (c, typed) => publishTypedLocal(c, typed, { publish: publishTypedNext, topOf: neighborFramesApi.typedNextFor, secondOf: neighborFramesApi.typedSecondFor }),
+      // the array form of publishTypedNext ([top, second]) exists once neighborFrames exports typedSecondFor
+      pair: typeof neighborFramesApi.typedSecondFor === 'function',
+    })
+  }
+  const handleTypedLocal = useCallback((list) => {
+    let dated = null
+    try { dated = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { dated = null }
+    if (dated) return
+    const center = symRef.current
+    const tf = effectiveTf
+    const ext = extOnRef.current
+    const at = Date.now()
+    typedLocalRef.current.report(list, {
+      center, tf, showExtended: ext,
+      covers: (s) => {
+        const need = viewNeed(paintMemberRef.current, tf)
+        return (storeHeldRows(s, tf, { showExtended: ext, upTo: need }) || 0) >= need
+      },
+      // the same chart symbol, and no settled-text intent for ANOTHER symbol made since this text was told
+      live: (top) => {
+        const cur = typedNextRef.current
+        return symRef.current === center && !(cur && cur.at >= at && cur.s !== String(top).toUpperCase())
+      },
+    })
+  }, [effectiveTf])
+  useEffect(() => { typedLocalRef.current?.reset() }, [chartSym, effectiveTf])
   const handleTypedIntent = useCallback((s) => {
     // (2026-11-28, plan 1.4) the same text told twice (the candidate pool's top one, then the search's own exact or unique
     // match) is ONE intent: the second call would replace the first's pending hidden-pane decision with a slower one
@@ -1683,6 +1723,7 @@ function ChartPane({
           onSymbolChange={onSymbolChange ? handleSearchedSymbol : null}
           onTypedIntent={onSymbolChange ? handleTypedIntent : null}
           onTypedCandidates={onSymbolChange && BARSTORE ? handleTypedCandidates : null}
+          onTypedLocal={onSymbolChange && BARSTORE && deviceStoreEnabled() ? handleTypedLocal : null}
           economic={allowEconomic}
           showChange={!rowHideChange && !exhibit && !_themeViewLabel && hdr.showChange && !isDelisted && !isBreadthLike && !isEcon && !(themeIdx.isIndex && !idxGain)}
           dayGain={themeIdx.isIndex ? idxGain : null}
