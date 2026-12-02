@@ -38,7 +38,7 @@ export function usePressedTf({ opts, tfKey, chartId = null, onOptsChange, pressC
   if (pressed) {
     const now = storedTfOf(opts, pressed.key)
     if (now !== pressed.base) {
-      setPressed(pressed.via != null && now === pressed.via && pressed.tf !== now ? { key: pressed.key, base: now, via: null, tf: pressed.tf } : null)
+      setPressed(pressed.via != null && now === pressed.via ? { key: pressed.key, base: now, via: null, tf: pressed.tf } : null)
     }
   }
   const live = pressed && pressed.key === tfKey && pressed.base === stored ? pressed : null

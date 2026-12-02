@@ -113,11 +113,13 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); delete globalThis.fetch })
 
-function mount(mode) {
+function mount(mode, { moved = false } = {}) {
   localStorage.setItem('uct.boardKeepAlive', mode)
   localStorage.setItem('uct.boardPremount', '0')
   prefStore.set({
-    charts_workspace_layout: JSON.stringify(ONE.layout),
+    // `moved`: the board on screen is not the saved layout's ARRANGEMENT (a widget was resized), which is what makes a
+    // switch save the layout being left (a timeframe alone is not part of the arrangement's signature)
+    charts_workspace_layout: JSON.stringify(moved ? { ...ONE.layout, widgets: ONE.layout.widgets.map((w) => ({ ...w, w: 10 })) } : ONE.layout),
     charts_active_template: JSON.stringify({ id: ONE.id, name: ONE.name, scope: ONE.scope }),
     charts_workspace_groups: JSON.stringify({ A: 'AAPL', B: 'MSFT', C: null, D: null }),
   })
@@ -186,11 +188,13 @@ describe.each([['2', 'the layer keep-alive'], ['1', 'the activity keep-alive'], 
     await act(async () => { await new Promise((r) => setTimeout(r, 700)) })
     expect(savedLayouts().at(-1)).toMatchObject({ name: 'one', tf: 'W' })
   })
-  // (review of #3669, N2) the press is the LEAVING layout's, and the switch arms no save of the board being left
+  // (review of #3669, N2) the press is the LEAVING layout's, and the switch arms no save of the board being left.
+  // The switch saves the layout being left when its ARRANGEMENT is unsaved (here: a resized widget); the save must then
+  // carry the press, as it did when a press wrote the layout at once.
   test('S5 (N2) the layout that was left is saved WITH the press, and the last board save is the arriving board', async () => {
-    mount(mode)
+    mount(mode, { moved: true })
     await settle()
-    await frames()
+    await act(async () => { await new Promise((r) => setTimeout(r, 900)) })   // (the resize's own auto-save has gone)
     setPref.mockClear()
     namedSaves.length = 0
     await act(async () => {
@@ -207,10 +211,26 @@ describe.each([['2', 'the layer keep-alive'], ['1', 'the activity keep-alive'], 
     expect(savedLayouts().at(-1).name, 'the LAST board save is the board that was left: a reload shows it under the arriving tab').toBe('same')
   })
 
-  test('S6 (N2 control) a press whose frame passed, then a switch: the same two facts', async () => {
+  test('S9 (N2) a saved board, a press, a switch inside its frame: no save of the board that was left follows the switch', async () => {
     mount(mode)
     await settle()
+    await act(async () => { await new Promise((r) => setTimeout(r, 900)) })
+    setPref.mockClear()
+    await act(async () => {
+      hosts.ws['chart-1'].pressChartTf('chart-1', 'main', 'D', 'W')
+      dockButton('Board Same').click()
+    })
     await frames()
+    await act(async () => { await new Promise((r) => setTimeout(r, 1300)) })
+    expect(shown('same'), 'SCENE: the other board never came to the front').toBeTruthy()
+    expect(savedLayouts().length, 'SCENE: the switch saved no board').toBeGreaterThan(0)
+    expect(savedLayouts().at(-1).name, 'a save of the board that was left landed after the switch').toBe('same')
+  })
+
+  test('S6 (N2 control) a press whose frame passed, then a switch: the same two facts', async () => {
+    mount(mode, { moved: true })
+    await settle()
+    await act(async () => { await new Promise((r) => setTimeout(r, 900)) })   // (the resize's own auto-save has gone)
     setPref.mockClear()
     namedSaves.length = 0
     await act(async () => { hosts.ws['chart-1'].pressChartTf('chart-1', 'main', 'D', 'W') })
