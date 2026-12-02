@@ -189,6 +189,9 @@ describe('OP5 the short answer (the prints route)', () => {
     expect(src.includes('if (viaPrints) return null')).toBe(true)
     expect(src.includes('const { data, error, isLoading } = viaPrints ? short : full')).toBe(true)
     expect(src.includes("if (data?.kind === 'prints' && data.totals) { bull = data.totals.bull; bear = data.totals.bear }")).toBe(true)
+  })
+})
+
 describe('OP6 review of #3734', () => {
   const U = (s) => `/api/flow/ticker/${s}?source=stocks&days=1`
   it('N1 at most two texts are kept, and a URL the widget left keeps none', async () => {
