@@ -42,8 +42,10 @@ from __future__ import annotations
 from typing import Any, Dict, Mapping, Optional
 
 from api.services.ast_interpret import (
-    SESSION_MAX_BARS, TableRefusal, daily_read_key, is_daily_read, max_lookback, node_count, session_anchored_in,
+    MULTI_STATES, RECURRENCES, SESSION_MAX_BARS, TableRefusal, daily_read_key, is_daily_read, max_lookback, node_count,
+    session_anchored_in,
 )
+from api.services.ast_table import superlinear_windows
 
 # --------------------------------------------------------------------------- #
 # the caps
@@ -158,7 +160,106 @@ DEFAULT_BUDGET: Mapping[str, int] = {
     "maxSeriesRefs": 8,
 }
 
+# --------------------------------------------------------------------------- #
+# the lookback cap, by the class of the tree (E1b, 2026-12-02)
+# --------------------------------------------------------------------------- #
+
+#: ⭐⭐ E1b — THE LOOKBACK CAP IS TWO NUMBERS, AND WHICH ONE A TREE GETS IS A PROPERTY OF THE TREE.
+#: The port of ``budget.js``'s block of the same name, which argues it: a running value
+#: (``recurrence`` / ``multiState``) or a superlinear reducer (``windowWork: "superlinear"``) keeps
+#: ``DEFAULT_BUDGET["maxLookback"]`` (the compute-cap ruling's number, unchanged); every other tree
+#: reaches ``HISTORY_WINDOW_BARS - WINDOW_PREFIX_BARS`` (4,600), the deepest lookback the alert and sweep
+#: window (``min(5000, lookback + 400)``) still serves whole. ``tests/test_ast_budget.py`` reads both
+#: numbers out of ``budget.js`` and holds the two window constants to ``bars_window`` /
+#: ``indicator_alert_evaluator`` / ``scan_evaluator``.
+HISTORY_WINDOW_BARS = 5000
+WINDOW_PREFIX_BARS = 400
+
+LOOKBACK_RECURRENCE = "recurrence"
+LOOKBACK_REACH = "reach"
+
+#: class -> its lookback cap. The recurrence class IS ``DEFAULT_BUDGET["maxLookback"]``, read.
+LOOKBACK_CAP: Mapping[str, int] = {
+    LOOKBACK_RECURRENCE: DEFAULT_BUDGET["maxLookback"],
+    LOOKBACK_REACH: HISTORY_WINDOW_BARS - WINDOW_PREFIX_BARS,
+}
+
+_SUPERLINEAR = superlinear_windows()
+
+
+def work_calls_in(ast: Any) -> list:
+    """The calls that put a tree in the recurrence class, by name, sorted and distinct (``budget.js::
+    workCallsIn``). Iterative, and it refuses nothing: a malformed tree is the other guards' to name."""
+    found = set()
+    stack = [ast]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, list):
+            stack.extend(node)
+            continue
+        if not isinstance(node, dict):
+            continue
+        name = node.get("name")
+        if node.get("type") == "call" and isinstance(name, str) and (
+                name in RECURRENCES or name in MULTI_STATES or name in _SUPERLINEAR):
+            found.add(name)
+        args = node.get("args")
+        if isinstance(args, list):
+            stack.extend(args)
+    return sorted(found)
+
+
+def lookback_class(ast: Any) -> str:
+    """``"recurrence"`` when the tree holds a call ``work_calls_in`` names, else ``"reach"``."""
+    return LOOKBACK_RECURRENCE if work_calls_in(ast) else LOOKBACK_REACH
+
+
+REACH_BUDGET: Mapping[str, int] = {**DEFAULT_BUDGET, "maxLookback": LOOKBACK_CAP[LOOKBACK_REACH]}
+
+
+def budget_ceiling(ast: Any) -> Mapping[str, int]:
+    """The ceiling this tree's budget is clamped under (``budget.js::budgetCeiling``)."""
+    return REACH_BUDGET if lookback_class(ast) == LOOKBACK_REACH else DEFAULT_BUDGET
+
+
 #: cap key → the guard that refuses it.
+def _holds_work(value: Any) -> bool:
+    """Does anything in this value (a whole ``compute`` block, every nested value) hold a call that puts a tree
+    in the recurrence class? Iterative."""
+    stack = [value]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, list):
+            stack.extend(node)
+            continue
+        if not isinstance(node, dict):
+            continue
+        name = node.get("name")
+        if node.get("type") == "call" and isinstance(name, str) and (
+                name in RECURRENCES or name in MULTI_STATES or name in _SUPERLINEAR):
+            return True
+        stack.extend(v for v in node.values() if isinstance(v, (dict, list)))
+    return False
+
+
+def document_budget(compute: Any) -> Any:
+    """⭐⭐ E1b — THE BUDGET A WHOLE DOCUMENT'S TREES RUN UNDER (``budget.js::documentBudget``, which argues it):
+    its stored ``compute.budget``, and when ANY part of the document holds a running value or a superlinear
+    reducer, that budget with the lookback clamped to the recurrence class's cap for every tree in it. A document
+    holding recurrence work keeps exactly today's cap everywhere; DOWNWARD ONLY, as every stored budget."""
+    if not isinstance(compute, Mapping):
+        return None
+    stored = compute.get("budget")
+    if not _holds_work(compute):
+        return stored
+    source = dict(stored) if isinstance(stored, Mapping) else {}
+    asked = source.get("maxLookback")
+    cap = LOOKBACK_CAP[LOOKBACK_RECURRENCE]
+    tighter = isinstance(asked, int) and not isinstance(asked, bool) and 1 <= asked < cap
+    source["maxLookback"] = asked if tighter else cap
+    return source
+
+
 CAP_GUARD: Mapping[str, str] = {
     "maxNodes": "budget:nodes",
     "maxLookback": "budget:lookback",
@@ -271,7 +372,8 @@ CAP_ORDER = ("maxNodes", "maxLookback", "maxSeriesRefs")
 # the budget a definition actually runs under
 # --------------------------------------------------------------------------- #
 
-def effective_budget(stored: Optional[Mapping[str, Any]]) -> Dict[str, int]:
+def effective_budget(stored: Optional[Mapping[str, Any]],
+                     ceiling: Optional[Mapping[str, int]] = None) -> Dict[str, int]:
     """A stored ``compute.budget`` resolved against the default. **DOWNWARD ONLY.**
 
     ⛔ DOWNWARD ONLY, AND IT IS NOT BELT-AND-BRACES. ``compute.budget`` arrives
@@ -288,9 +390,12 @@ def effective_budget(stored: Optional[Mapping[str, Any]]) -> Dict[str, int]:
     relative to no budget at all. Whether the stored blob is well-formed is
     ``defSchema``'s question, at a different door.
     """
+    # ⭐ E1b: ``ceiling`` is ``budget_ceiling(tree)`` from ``budget_result``; anything else gets the strictest.
+    top = REACH_BUDGET if ceiling is REACH_BUDGET else DEFAULT_BUDGET
     source = stored if isinstance(stored, Mapping) else {}
     out: Dict[str, int] = {}
-    for key, cap in DEFAULT_BUDGET.items():
+    for key in DEFAULT_BUDGET:
+        cap = top[key]
         asked = source.get(key)
         ok = (isinstance(asked, int) and not isinstance(asked, bool)
               and asked >= 1 and asked < cap)
@@ -302,7 +407,7 @@ def effective_budget(stored: Optional[Mapping[str, Any]]) -> Dict[str, int]:
 # the check
 # --------------------------------------------------------------------------- #
 
-def _why_over_budget(key: str, ast: Any) -> str:
+def _why_over_budget(key: str, ast: Any, value: int = 0) -> str:
     """The half-sentence that turns a number into a reason, for the one case
     where the number alone reads as an arbitrary rejection.
 
@@ -321,14 +426,26 @@ def _why_over_budget(key: str, ast: Any) -> str:
     """
     if key != "maxLookback":
         return ""
-    names = session_anchored_in(ast)
-    if not names:
+    # ⭐ E1b — only the recurrence class spends its whole budget on one session; a reach-class tree
+    # has the chart's history, so the session clause would be false there.
+    work = work_calls_in(ast)
+    if not work:
         return ""
-    listed = " and ".join("`%s()`" % n for n in names)
-    return (". %s reaches back one whole trading session, which is the entire "
-            "lookback budget — so it can be compared and combined, but nothing "
-            "can be wrapped around it (no moving average of it, no bar offset "
-            "on it)" % listed)
+    why = ""
+    names = session_anchored_in(ast)
+    if names:
+        listed = " and ".join("`%s()`" % n for n in names)
+        why += (". %s reaches back one whole trading session, which is the entire "
+                "lookback budget — so it can be compared and combined, but nothing "
+                "can be wrapped around it (no moving average of it, no bar offset "
+                "on it)" % listed)
+    # ⭐ E1b — why this tree has the smaller cap, when the larger one would have held it.
+    if value <= LOOKBACK_CAP[LOOKBACK_REACH]:
+        listed = " and ".join("`%s()`" % n for n in work)
+        why += (f". {listed} {'do' if len(work) > 1 else 'does'} work on every bar that grows with how far back "
+                f"it reaches, so a formula holding one keeps the {LOOKBACK_CAP[LOOKBACK_RECURRENCE]}-bar budget; a formula without "
+                f"one may reach back {LOOKBACK_CAP[LOOKBACK_REACH]} bars")
+    return why
 
 
 def budget_result(ast: Any, budget: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
@@ -340,7 +457,7 @@ def budget_result(ast: Any, budget: Optional[Mapping[str, Any]] = None) -> Dict[
     unchanged, on purpose: the refusal must name the door that decided, not the
     function that happened to be on the stack when it did.
     """
-    caps = effective_budget(budget)
+    caps = effective_budget(budget, budget_ceiling(ast))
     measured: Dict[str, int] = {}
     for key in CAP_ORDER:
         value = _MEASURE[key](ast)  # noqa: E501 - see _why_over_budget below
@@ -352,7 +469,7 @@ def budget_result(ast: Any, budget: Optional[Mapping[str, Any]] = None) -> Dict[
                 "guard": guard,
                 "error": (f"{REFUSALS[guard]} — this formula measures {value} "
                           f"and the cap is {caps[key]}"
-                          + _why_over_budget(key, ast)),
+                          + _why_over_budget(key, ast, value)),
                 "caps": caps,
                 "measured": measured,
             }

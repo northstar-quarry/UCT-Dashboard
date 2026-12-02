@@ -1235,7 +1235,7 @@
 {"entry":"zero_lag_exponential_moving_average","output":"zlema","kind":"inside a larger formula","wrap":true,"expect":null,"expect_inside":{"length":30}},
 {"entry":"zero_lag_exponential_moving_average","output":"zlema","kind":"every parameter at another number","set":{"length":31},"expect":{"length":31}},
 {"entry":"zero_lag_exponential_moving_average","output":"zlema","kind":"length under its minimum","set":{"length":0},"expect":null},
-{"entry":"zero_lag_exponential_moving_average","output":"zlema","kind":"length over its maximum","set":{"length":401},"expect":null},
+{"entry":"zero_lag_exponential_moving_average","output":"zlema","kind":"length over its maximum","set":{"length":2301},"expect":null},
 {"entry":"zero_lag_exponential_moving_average","output":"zlema","kind":"length not a whole number","set":{"length":30.5},"expect":null},
 {"entry":"zero_lag_exponential_moving_average","output":"zlema","kind":"length is one number in one place and another in the next","set_one":["length",0,31],"expect":null},
 {"entry":"zero_lag_exponential_moving_average","output":"zlema","kind":"length driven by the member's own input","series":"length","inputs":["myOwnSetting"],"expect":{"length":null}},

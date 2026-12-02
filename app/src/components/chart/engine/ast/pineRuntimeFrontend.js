@@ -4571,7 +4571,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  (`budget.js::DEFAULT_BUDGET.maxLookback`, its warm-up budget and offset ceiling, kept by the compute-cap
    *  ruling): as a column the read refuses `budget:lookback`; lowered piecewise it is `READ_HIST` over the
    *  column (or a ring read for a variable), which needs no warm-up. Only the offset is routed: its child
-   *  stays a column when it can be one. */
+   *  stays a column when it can be one.
+   *  ⭐ E1b (2026-12-02): the lookback cap is split by class (`budget.js::LOOKBACK_CAP`) and this reads the
+   *  RECURRENCE class's on purpose. The decision is made per offset, before the column it lands in exists, so
+   *  that column's class is unknown here; a Pine column usually holds a `var` (a recurrence), and routing an
+   *  offset past the smaller cap costs nothing (`READ_HIST` needs no warm-up). The strictest class keeps every
+   *  routing decision exactly as it was, so no script changes lane through this line. */
   const constantOffsetPastLookbackCap = (node, scope) => {
     let back = Number(node.n)
     const e = node.n && typeof node.n === 'object' ? node.n.expr : null

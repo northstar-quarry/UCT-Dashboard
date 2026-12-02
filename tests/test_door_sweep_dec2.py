@@ -198,8 +198,11 @@ def test_THE_FINDING_T114_self_outside_an_accum_is_told_what_self_is():
 
 
 def test_THE_FINDING_T114_an_opening_range_over_budget_is_handed_the_once_a_session_shape():
-    wrapped = op("<=", call("barssince", S("sessionfirst"), N(500)),
-                 call("barssince", op(">", offset(1, S("close")), offset(1, ORH)), N(500)))
+    # E1b (2026-12-02): beside a running value (the recurrence class) an opening range spends the whole
+    # lookback budget; without one (the reach class) the same wrap fits, so the case carries one
+    wrapped = op("&&", op("<=", call("barssince", S("sessionfirst"), N(500)),
+                         call("barssince", op(">", offset(1, S("close")), offset(1, ORH)), N(500))),
+                 op(">=", call("accum", S("close"), S("self"), N(1)), N(0)))
     got = refused_by(dc._check_tree, "longBreak", wrapped)
     assert got.gate == "budget:lookback" and dc.OPENING_RANGE_ONCE_RULE in got.detail
     # CONTROL: a lookback refusal with no opening range in it is not handed the shape

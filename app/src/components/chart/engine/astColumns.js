@@ -16,6 +16,7 @@
 // ⛔ ONE ADDITION, INERT ON THE CHART: `ctx.workSink` reaches every `interpret` here as
 // `opts.workSink`, where the evaluator counts its node evaluations (`interpret.js::evalNode`).
 // No chart sets it, so the chart's `interpret` options are the ones they were.
+import { documentBudget } from './ast/budget'   // ⭐⭐ E1b: a document's trees run under its class
 import { interpret, listingSeedIsUnpinned, SERIES_EVENT_RECORD, SERIES_UNKNOWN_BEFORE_FIRST, SERIES_FRESHNESS, isoDay } from './ast/interpret'
 import { ENGINE_ERROR, isRefusal } from './ast/parse'
 import { foldBound, bindConstsFor } from './ast/bind'
@@ -389,7 +390,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
         continue
       }
       try {
-        out[key] = interpret(bound(trees[key]), bars, inputs, def.compute.budget,
+        out[key] = interpret(bound(trees[key]), bars, inputs, documentBudget(def.compute),
           // ⛔ `newestBarIsForming` IS READ THE SAME WAY `tf` IS, and fails closed
           // the same way. `ctx` absent -> `null` -> UNKNOWN -> the four
           // CLOCK_REALTIME columns blank. `false` would assert SETTLED.
@@ -421,7 +422,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
       // whose symbol is not resolved, `symbolThread.test.js`) — the guard is a
       // subtree of that tree, and asked first it failed the same way and the
       // member was told about blocks instead of about the symbol.
-      const runsWhy = blockRunsRefusal(def, key, (tree) => interpret(bound(tree), bars, inputs, def.compute.budget,
+      const runsWhy = blockRunsRefusal(def, key, (tree) => interpret(bound(tree), bars, inputs, documentBudget(def.compute),
         undefined, { tf: ctx && ctx.tf,
           newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null,
           ...listingOptsFor(def, ctx),
@@ -469,7 +470,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
   if (soleSymWhy) return withOtherSymbols(withColumnErrors({}, { [keys[0]]: soleSymWhy }), other, bars)
   const clock = { [keys[0]]: new Map() }
   const soleWithheld = { [keys[0]]: new Map() }
-  const sole = interpret(bound(def.compute.ast), bars, inputs, def.compute.budget,
+  const sole = interpret(bound(def.compute.ast), bars, inputs, documentBudget(def.compute),
     undefined, { tf: ctx && ctx.tf,
       newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null,
       ...listingOptsFor(def, ctx),
@@ -480,7 +481,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
       ...workSinkOf(ctx), chartClockSink: clock[keys[0]], withheldBarsSink: soleWithheld[keys[0]] })
   // ⭐ C48 — the single-tree document's own block-run check (`blockRuns.js`),
   // AFTER its tree computed (a tree that cannot keeps its own reason, above).
-  const soleRunsWhy = blockRunsRefusal(def, keys[0], (tree) => interpret(bound(tree), bars, inputs, def.compute.budget,
+  const soleRunsWhy = blockRunsRefusal(def, keys[0], (tree) => interpret(bound(tree), bars, inputs, documentBudget(def.compute),
     undefined, { tf: ctx && ctx.tf,
       newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null,
       ...listingOptsFor(def, ctx),
