@@ -198,7 +198,13 @@ const _cic = (h) => { try { if (typeof cancelIdleCallback === 'function') cancel
 const MIRROR_DEBOUNCE_MS = 120
 /** (lane C) How long after a retarget the hidden layer's feed re-renders in its own task, not idle time
  *  (boardVisibility.forwardWhileCurrent `promptUntil`), unless its chart reports first. */
-export const RETARGET_PROMPT_MS = 1500
+// (2026-12-02, 'shadow-unreported' 3-6 s after the re-target committed: B owner GNTX 2968 ms, ORGO 5875 ms) UNTIL THE LAYER
+// REPORTS, in practice: the window was 1500 ms from the ISSUE, and a cold row's bars land later than that (the request,
+// the deep join). From then on each of its updates waited for an idle period (500 ms timeout) and then for a transition,
+// on a board whose main thread is never idle; and a layer that has not reported is a layer no press can flip to. The
+// window ends when the layer's chart reports the row (the reporter zeroes it), so a longer bound costs nothing after
+// the first pass; it is a bound only for a row that never draws (no data): its few updates stay in input-quiet tasks.
+export const RETARGET_PROMPT_MS = 8000
 /** (plan 2.4, the #2997 cloud A/B: zoomed-out 4h+2h typed p100 276 -> 1143 ms with three layers) a front HEAVY for the
  *  third layer: more than this many bars across, or a custom timeframe (4h / 2h / 45m: a resample of thousands of base
  *  rows per pane), where a second hidden pane competed with the front's own paint. */
@@ -773,7 +779,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     }
     reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: st ? st[i] : settingsRef.current }
     timesRef.current.report[i] = _now()
-    handles[i].promptUntil = 0   // (lane C) its first pass of the row is drawn: later updates go back to idle time
+    // (lane C) its first pass of the row is drawn: later updates go back to idle time
+    // ⛔ (review of #3727) ...OF THE ROW THE LAYER IS SET TO. A split pass of the OLD row that straddles the re-target's
+    // commit (the new row cold: no newer pass cancelled it) reports the old symbol after the hold ended; ending the
+    // window on it sent the new row's first pass to idle time, the very wait the window exists to remove.
+    if (reportNamesRow(r, bufRef.current, i)) handles[i].promptUntil = 0
     // the re-target that holds the lane is done once ITS layers report ITS rows (a pass of the row a layer held before is
     // not). (P1) one re-target can move more than one hidden layer: the lane is held until every one of them reported.
     const want = retargetWantRef.current
@@ -1089,6 +1099,13 @@ export function takeHold(holds, j, tg, make) {
   if (h && h.sym === tg.sym && String(h.tf) === String(tg.tf) && h.ext === (tg.ext ?? null)) { h.healing = false; return false }
   holds[j] = make()
   return true
+}
+
+/** Does the report `r` name the row layer `i` is set to in `b` (its symbol, its timeframe, its forced session if any)? */
+export function reportNamesRow(r, b, i) {
+  if (!r || !b || b.syms[i] == null) return false
+  return String(r.sym || '').toUpperCase() === String(b.syms[i]).toUpperCase() && String(r.tf) === String(b.tfs[i])
+    && (b.exts?.[i] == null || !!r.ext === b.exts[i])
 }
 
 /** (one hidden layer at a time) how long the next target waits for the issued layer's report before it is issued anyway. */

@@ -1,0 +1,159 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Leftovers of #3743: the stated-reading gate refuses a current level only on an either/or between it and the recorded line, choices that split them, or the level beside a recorded LINE (never 'saved as a template'); one ticker on top of the chart and 'the ratio's colour' are the model's; the McClellan universe is asked only by naming TWO universes or 'which universe' ('which index line' is not); 'the second low's arrow' and 'how many bars ... should the shading cover' are the drawing's. Rail: tests/test_door_readings_leftovers.py.",
+  "mutants": [
+    {
+      "id": "LO1",
+      "mutant": "an either/or between today's level and the recorded line is not read",
+      "file": "api/services/door_readings.py",
+      "from": "        return bool(_WHICH_READ.search(said) or _CURRENT_OR_RECORDED.search(said)",
+      "to": "        return bool(_WHICH_READ.search(said)",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "today-or-history"
+    },
+    {
+      "id": "LO2",
+      "mutant": "the current level beside a recorded LINE is not read",
+      "file": "api/services/door_readings.py",
+      "from": "                    or (_CURRENT_WORD.search(said) and _RECORDED_LINE.search(said)) or _split(choices or []))",
+      "to": "                    or _split(choices or []))",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "current-beside-recorded-line"
+    },
+    {
+      "id": "LO3",
+      "mutant": "choices that split today's level from the recorded line are not read",
+      "file": "api/services/door_readings.py",
+      "from": "                    or (_CURRENT_WORD.search(said) and _RECORDED_LINE.search(said)) or _split(choices or []))",
+      "to": "                    or (_CURRENT_WORD.search(said) and _RECORDED_LINE.search(said)))",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "choices-split"
+    },
+    {
+      "id": "LO4",
+      "mutant": "a current word and a recorded word anywhere are the alternatives again (the leftover)",
+      "file": "api/services/door_readings.py",
+      "from": "        return bool(_WHICH_READ.search(said) or _CURRENT_OR_RECORDED.search(said)",
+      "to": "        return bool((_CURRENT_WORD.search(said) and _RECORDED_WORD.search(said)) or _WHICH_READ.search(said) or _CURRENT_OR_RECORDED.search(said)",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "saved-as-template"
+    },
+    {
+      "id": "LO5",
+      "mutant": "one choice naming both today and a recorded word splits the choices",
+      "file": "api/services/door_readings.py",
+      "from": "    rec = [bool(_RECORDED_WORD.search(c)) and not cur[i] for i, c in enumerate(choices)]",
+      "to": "    rec = [bool(_RECORDED_WORD.search(c)) for i, c in enumerate(choices)]",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "one-choice-both-words"
+    },
+    {
+      "id": "LO6",
+      "mutant": "ONE universe named is the alternatives again",
+      "file": "api/services/door_readings.py",
+      "from": "    if sum(bool(re.search(e, said, re.I)) for e in r.get(\"either\") or ()) >= 2:",
+      "to": "    if sum(bool(re.search(e, said, re.I)) for e in r.get(\"either\") or ()) >= 1:",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "nyse-hours"
+    },
+    {
+      "id": "LO7",
+      "mutant": "two universes named are not the alternatives",
+      "file": "api/services/door_readings.py",
+      "from": "    if sum(bool(re.search(e, said, re.I)) for e in r.get(\"either\") or ()) >= 2:",
+      "to": "    if False and sum(bool(re.search(e, said, re.I)) for e in r.get(\"either\") or ()) >= 2:",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "nyse-or-nasdaq"
+    },
+    {
+      "id": "LO8",
+      "mutant": "'which index' is asking the universe again",
+      "file": "api/data/door_readings.json",
+      "from": "      \"asks\": \"\\\\bwhich\\\\s+(?:universe|market|exchange|mcclellan|summation)\\\\b\",",
+      "to": "      \"asks\": \"\\\\bwhich\\\\s+(?:universe|market|exchange|mcclellan|summation|index)\\\\b\",",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "which-index-line"
+    },
+    {
+      "id": "LO9",
+      "mutant": "a universe named anywhere is asking the universe again",
+      "file": "api/data/door_readings.json",
+      "from": "      \"asks\": \"\\\\bwhich\\\\s+(?:universe|market|exchange|mcclellan|summation)\\\\b\",",
+      "to": "      \"asks\": \"\\\\b(?:nyse|nysi|nasdaq|nasi)\\\\b|\\\\bwhich\\\\s+(?:universe|market|exchange|mcclellan|summation)\\\\b\",",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "nyse-hours"
+    },
+    {
+      "id": "LO10",
+      "mutant": "'flip the ratio's colour' is asking which way round again",
+      "file": "api/services/door_readings.py",
+      "from": "                        r\"\\b(?:invert|flip|reverse)\\s+(?:the\\s+)?ratio\\b(?!['’]s)|\\binverted\\s+ratio\\b|\"",
+      "to": "                        r\"\\b(?:invert|flip|reverse)\\s+(?:the\\s+)?ratio\\b|\\binverted\\s+ratio\\b|\"",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "ratios-colour"
+    },
+    {
+      "id": "LO11",
+      "mutant": "'the top of the ratio's pane' is asking which way round again",
+      "file": "api/services/door_readings.py",
+      "from": "                        r\"\\b(?:top|bottom)\\s+of\\s+the\\s+ratio\\b(?!['’]s)|\\bwhich\\s+(?:symbol|ticker|one)\\s+(?:goes\\s+)?\"",
+      "to": "                        r\"\\b(?:top|bottom)\\s+of\\s+the\\s+ratio\\b|\\bwhich\\s+(?:symbol|ticker|one)\\s+(?:goes\\s+)?\"",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "top-of-ratios-pane"
+    },
+    {
+      "id": "LO12",
+      "mutant": "one ticker on top of the chart is asking which way round again",
+      "file": "api/services/door_readings.py",
+      "from": "    return all(re.search(rf\"\\b{re.escape(t)}\\b\\s+(?:be\\s+|go\\s+|goes\\s+|sit\\s+|sits\\s+)?on\\s+(?:the\\s+)?(?:top|bottom)\\b\",",
+      "to": "    return any(re.search(rf\"\\b{re.escape(t)}\\b\\s+(?:be\\s+|go\\s+|goes\\s+|sit\\s+|sits\\s+)?on\\s+(?:the\\s+)?(?:top|bottom)\\b\",",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "ticker-on-top-of-chart"
+    },
+    {
+      "id": "LO13",
+      "mutant": "'the second low's label' is asking the undercut again",
+      "file": "api/data/door_readings.json",
+      "from": "      \"asks\": \"\\\\bbars?\\\\s+(?:on\\\\s+)?(?:each|either)\\\\s+side\\\\b|\\\\bhow\\\\s+(?:should|do|are|will)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:swing\\\\s+|pivot\\\\s+)?lows\\\\s+(?:be\\\\s+)?(?:found|identified|detected|picked|chosen)\\\\b|\\\\bpivot\\\\s+(?:size|length|strength|width)\\\\b|\\\\bhow\\\\s+(?:far|deep|much)\\\\s+(?:below|under|beneath)\\\\b|\\\\bhow\\\\s+(?:big|deep|large)\\\\s+(?:an?\\\\s+|the\\\\s+)?undercut\\\\b|\\\\bundercut\\\\s+(?:of|by|depth|size)?\\\\s*(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?\\\\d+(?:\\\\.\\\\d+)?\\\\s*%|\\\\b(?:second|2nd)\\\\s+low\\\\b(?!['’]s)[^?]{0,30}\\\\bbelow\\\\s+the\\\\s+(?:first|1st)\\\\b(?!\\\\s+lows?['’]s)|\\\\bwithin\\\\s+how\\\\s+many\\\\s+bars\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:apart\\\\s+|between\\\\s+|separate\\\\s+|from\\\\s+)[^?]{0,30}\\\\b(?:lows?|pivots?)\\\\b(?=\\\\s*(?:[?,.;:]|$|\\\\s+(?:be|can|may|must|are|is|count|at\\\\s+(?:most|least)|apart)\\\\b))|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:should|must|can|may|do|will)\\\\s+(?:separate|be\\\\s+between)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:lows|pivots)\\\\b|\\\\blows?\\\\b[^?]{0,40}\\\\bapart\\\\b|\\\\bapart\\\\b[^?]{0,10}\\\\bthe\\\\s+(?:two\\\\s+)?lows\\\\b\",",
+      "to": "      \"asks\": \"\\\\bbars?\\\\s+(?:on\\\\s+)?(?:each|either)\\\\s+side\\\\b|\\\\bhow\\\\s+(?:should|do|are|will)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:swing\\\\s+|pivot\\\\s+)?lows\\\\s+(?:be\\\\s+)?(?:found|identified|detected|picked|chosen)\\\\b|\\\\bpivot\\\\s+(?:size|length|strength|width)\\\\b|\\\\bhow\\\\s+(?:far|deep|much)\\\\s+(?:below|under|beneath)\\\\b|\\\\bhow\\\\s+(?:big|deep|large)\\\\s+(?:an?\\\\s+|the\\\\s+)?undercut\\\\b|\\\\bundercut\\\\s+(?:of|by|depth|size)?\\\\s*(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?\\\\d+(?:\\\\.\\\\d+)?\\\\s*%|\\\\b(?:second|2nd)\\\\s+low\\\\b[^?]{0,30}\\\\bbelow\\\\s+the\\\\s+(?:first|1st)\\\\b(?!\\\\s+lows?['’]s)|\\\\bwithin\\\\s+how\\\\s+many\\\\s+bars\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:apart\\\\s+|between\\\\s+|separate\\\\s+|from\\\\s+)[^?]{0,30}\\\\b(?:lows?|pivots?)\\\\b(?=\\\\s*(?:[?,.;:]|$|\\\\s+(?:be|can|may|must|are|is|count|at\\\\s+(?:most|least)|apart)\\\\b))|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:should|must|can|may|do|will)\\\\s+(?:separate|be\\\\s+between)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:lows|pivots)\\\\b|\\\\blows?\\\\b[^?]{0,40}\\\\bapart\\\\b|\\\\bapart\\\\b[^?]{0,10}\\\\bthe\\\\s+(?:two\\\\s+)?lows\\\\b\",",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "second-lows-label"
+    },
+    {
+      "id": "LO14",
+      "mutant": "'below the first low's arrow' is asking the undercut again",
+      "file": "api/data/door_readings.json",
+      "from": "      \"asks\": \"\\\\bbars?\\\\s+(?:on\\\\s+)?(?:each|either)\\\\s+side\\\\b|\\\\bhow\\\\s+(?:should|do|are|will)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:swing\\\\s+|pivot\\\\s+)?lows\\\\s+(?:be\\\\s+)?(?:found|identified|detected|picked|chosen)\\\\b|\\\\bpivot\\\\s+(?:size|length|strength|width)\\\\b|\\\\bhow\\\\s+(?:far|deep|much)\\\\s+(?:below|under|beneath)\\\\b|\\\\bhow\\\\s+(?:big|deep|large)\\\\s+(?:an?\\\\s+|the\\\\s+)?undercut\\\\b|\\\\bundercut\\\\s+(?:of|by|depth|size)?\\\\s*(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?\\\\d+(?:\\\\.\\\\d+)?\\\\s*%|\\\\b(?:second|2nd)\\\\s+low\\\\b(?!['’]s)[^?]{0,30}\\\\bbelow\\\\s+the\\\\s+(?:first|1st)\\\\b(?!\\\\s+lows?['’]s)|\\\\bwithin\\\\s+how\\\\s+many\\\\s+bars\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:apart\\\\s+|between\\\\s+|separate\\\\s+|from\\\\s+)[^?]{0,30}\\\\b(?:lows?|pivots?)\\\\b(?=\\\\s*(?:[?,.;:]|$|\\\\s+(?:be|can|may|must|are|is|count|at\\\\s+(?:most|least)|apart)\\\\b))|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:should|must|can|may|do|will)\\\\s+(?:separate|be\\\\s+between)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:lows|pivots)\\\\b|\\\\blows?\\\\b[^?]{0,40}\\\\bapart\\\\b|\\\\bapart\\\\b[^?]{0,10}\\\\bthe\\\\s+(?:two\\\\s+)?lows\\\\b\",",
+      "to": "      \"asks\": \"\\\\bbars?\\\\s+(?:on\\\\s+)?(?:each|either)\\\\s+side\\\\b|\\\\bhow\\\\s+(?:should|do|are|will)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:swing\\\\s+|pivot\\\\s+)?lows\\\\s+(?:be\\\\s+)?(?:found|identified|detected|picked|chosen)\\\\b|\\\\bpivot\\\\s+(?:size|length|strength|width)\\\\b|\\\\bhow\\\\s+(?:far|deep|much)\\\\s+(?:below|under|beneath)\\\\b|\\\\bhow\\\\s+(?:big|deep|large)\\\\s+(?:an?\\\\s+|the\\\\s+)?undercut\\\\b|\\\\bundercut\\\\s+(?:of|by|depth|size)?\\\\s*(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?\\\\d+(?:\\\\.\\\\d+)?\\\\s*%|\\\\b(?:second|2nd)\\\\s+low\\\\b(?!['’]s)[^?]{0,30}\\\\bbelow\\\\s+the\\\\s+(?:first|1st)\\\\b|\\\\bwithin\\\\s+how\\\\s+many\\\\s+bars\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:apart\\\\s+|between\\\\s+|separate\\\\s+|from\\\\s+)[^?]{0,30}\\\\b(?:lows?|pivots?)\\\\b(?=\\\\s*(?:[?,.;:]|$|\\\\s+(?:be|can|may|must|are|is|count|at\\\\s+(?:most|least)|apart)\\\\b))|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:should|must|can|may|do|will)\\\\s+(?:separate|be\\\\s+between)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:lows|pivots)\\\\b|\\\\blows?\\\\b[^?]{0,40}\\\\bapart\\\\b|\\\\bapart\\\\b[^?]{0,10}\\\\bthe\\\\s+(?:two\\\\s+)?lows\\\\b\",",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "first-lows-arrow"
+    },
+    {
+      "id": "LO15",
+      "mutant": "'how many bars between the two lows should the shading cover' is asking the spacing again",
+      "file": "api/data/door_readings.json",
+      "from": "      \"asks\": \"\\\\bbars?\\\\s+(?:on\\\\s+)?(?:each|either)\\\\s+side\\\\b|\\\\bhow\\\\s+(?:should|do|are|will)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:swing\\\\s+|pivot\\\\s+)?lows\\\\s+(?:be\\\\s+)?(?:found|identified|detected|picked|chosen)\\\\b|\\\\bpivot\\\\s+(?:size|length|strength|width)\\\\b|\\\\bhow\\\\s+(?:far|deep|much)\\\\s+(?:below|under|beneath)\\\\b|\\\\bhow\\\\s+(?:big|deep|large)\\\\s+(?:an?\\\\s+|the\\\\s+)?undercut\\\\b|\\\\bundercut\\\\s+(?:of|by|depth|size)?\\\\s*(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?\\\\d+(?:\\\\.\\\\d+)?\\\\s*%|\\\\b(?:second|2nd)\\\\s+low\\\\b(?!['’]s)[^?]{0,30}\\\\bbelow\\\\s+the\\\\s+(?:first|1st)\\\\b(?!\\\\s+lows?['’]s)|\\\\bwithin\\\\s+how\\\\s+many\\\\s+bars\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:apart\\\\s+|between\\\\s+|separate\\\\s+|from\\\\s+)[^?]{0,30}\\\\b(?:lows?|pivots?)\\\\b(?=\\\\s*(?:[?,.;:]|$|\\\\s+(?:be|can|may|must|are|is|count|at\\\\s+(?:most|least)|apart)\\\\b))|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:should|must|can|may|do|will)\\\\s+(?:separate|be\\\\s+between)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:lows|pivots)\\\\b|\\\\blows?\\\\b[^?]{0,40}\\\\bapart\\\\b|\\\\bapart\\\\b[^?]{0,10}\\\\bthe\\\\s+(?:two\\\\s+)?lows\\\\b\",",
+      "to": "      \"asks\": \"\\\\bbars?\\\\s+(?:on\\\\s+)?(?:each|either)\\\\s+side\\\\b|\\\\bhow\\\\s+(?:should|do|are|will)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:swing\\\\s+|pivot\\\\s+)?lows\\\\s+(?:be\\\\s+)?(?:found|identified|detected|picked|chosen)\\\\b|\\\\bpivot\\\\s+(?:size|length|strength|width)\\\\b|\\\\bhow\\\\s+(?:far|deep|much)\\\\s+(?:below|under|beneath)\\\\b|\\\\bhow\\\\s+(?:big|deep|large)\\\\s+(?:an?\\\\s+|the\\\\s+)?undercut\\\\b|\\\\bundercut\\\\s+(?:of|by|depth|size)?\\\\s*(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?\\\\d+(?:\\\\.\\\\d+)?\\\\s*%|\\\\b(?:second|2nd)\\\\s+low\\\\b(?!['’]s)[^?]{0,30}\\\\bbelow\\\\s+the\\\\s+(?:first|1st)\\\\b(?!\\\\s+lows?['’]s)|\\\\bwithin\\\\s+how\\\\s+many\\\\s+bars\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:apart\\\\s+|between\\\\s+|separate\\\\s+|from\\\\s+)[^?]{0,30}\\\\b(?:lows?|pivots?)\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:should|must|can|may|do|will)\\\\s+(?:separate|be\\\\s+between)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:lows|pivots)\\\\b|\\\\blows?\\\\b[^?]{0,40}\\\\bapart\\\\b|\\\\bapart\\\\b[^?]{0,10}\\\\bthe\\\\s+(?:two\\\\s+)?lows\\\\b\",",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "shading-cover"
+    },
+    {
+      "id": "LO16",
+      "mutant": "'how many bars should separate the two lows' is not asking the spacing",
+      "file": "api/data/door_readings.json",
+      "from": "      \"asks\": \"\\\\bbars?\\\\s+(?:on\\\\s+)?(?:each|either)\\\\s+side\\\\b|\\\\bhow\\\\s+(?:should|do|are|will)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:swing\\\\s+|pivot\\\\s+)?lows\\\\s+(?:be\\\\s+)?(?:found|identified|detected|picked|chosen)\\\\b|\\\\bpivot\\\\s+(?:size|length|strength|width)\\\\b|\\\\bhow\\\\s+(?:far|deep|much)\\\\s+(?:below|under|beneath)\\\\b|\\\\bhow\\\\s+(?:big|deep|large)\\\\s+(?:an?\\\\s+|the\\\\s+)?undercut\\\\b|\\\\bundercut\\\\s+(?:of|by|depth|size)?\\\\s*(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?\\\\d+(?:\\\\.\\\\d+)?\\\\s*%|\\\\b(?:second|2nd)\\\\s+low\\\\b(?!['’]s)[^?]{0,30}\\\\bbelow\\\\s+the\\\\s+(?:first|1st)\\\\b(?!\\\\s+lows?['’]s)|\\\\bwithin\\\\s+how\\\\s+many\\\\s+bars\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:apart\\\\s+|between\\\\s+|separate\\\\s+|from\\\\s+)[^?]{0,30}\\\\b(?:lows?|pivots?)\\\\b(?=\\\\s*(?:[?,.;:]|$|\\\\s+(?:be|can|may|must|are|is|count|at\\\\s+(?:most|least)|apart)\\\\b))|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:should|must|can|may|do|will)\\\\s+(?:separate|be\\\\s+between)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:lows|pivots)\\\\b|\\\\blows?\\\\b[^?]{0,40}\\\\bapart\\\\b|\\\\bapart\\\\b[^?]{0,10}\\\\bthe\\\\s+(?:two\\\\s+)?lows\\\\b\",",
+      "to": "      \"asks\": \"\\\\bbars?\\\\s+(?:on\\\\s+)?(?:each|either)\\\\s+side\\\\b|\\\\bhow\\\\s+(?:should|do|are|will)\\\\s+(?:the\\\\s+)?(?:two\\\\s+)?(?:swing\\\\s+|pivot\\\\s+)?lows\\\\s+(?:be\\\\s+)?(?:found|identified|detected|picked|chosen)\\\\b|\\\\bpivot\\\\s+(?:size|length|strength|width)\\\\b|\\\\bhow\\\\s+(?:far|deep|much)\\\\s+(?:below|under|beneath)\\\\b|\\\\bhow\\\\s+(?:big|deep|large)\\\\s+(?:an?\\\\s+|the\\\\s+)?undercut\\\\b|\\\\bundercut\\\\s+(?:of|by|depth|size)?\\\\s*(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?\\\\d+(?:\\\\.\\\\d+)?\\\\s*%|\\\\b(?:second|2nd)\\\\s+low\\\\b(?!['’]s)[^?]{0,30}\\\\bbelow\\\\s+the\\\\s+(?:first|1st)\\\\b(?!\\\\s+lows?['’]s)|\\\\bwithin\\\\s+how\\\\s+many\\\\s+bars\\\\b|\\\\bhow\\\\s+many\\\\s+bars\\\\s+(?:apart\\\\s+|between\\\\s+|separate\\\\s+|from\\\\s+)[^?]{0,30}\\\\b(?:lows?|pivots?)\\\\b(?=\\\\s*(?:[?,.;:]|$|\\\\s+(?:be|can|may|must|are|is|count|at\\\\s+(?:most|least)|apart)\\\\b))|\\\\blows?\\\\b[^?]{0,40}\\\\bapart\\\\b|\\\\bapart\\\\b[^?]{0,10}\\\\bthe\\\\s+(?:two\\\\s+)?lows\\\\b\",",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "bars-separate-lows"
+    },
+    {
+      "id": "LO17",
+      "mutant": "'the line UCT saved' beside the current level is not read",
+      "file": "api/services/door_readings.py",
+      "from": "                            r\"\\b(?:line|level|value|strike|read|one|zone)\\s+(?:that\\s+)?(?:UCT|we|it)\\s+(?:has\\s+|have\\s+)?\"",
+      "to": "                            r\"\\b(?:line|level|value|strike|read|one|zone)\\s+(?:that\\s+)?(?:NOBODY)\\s+(?:has\\s+|have\\s+)?\"",
+      "rail": "python -m pytest tests/test_door_readings_leftovers.py -q -p no:cacheprovider",
+      "expectRed": "current-beside-line-uct-saved"
+    }
+  ]
+}
