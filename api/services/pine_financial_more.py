@@ -45,6 +45,16 @@ is a GAP (never the older value carried), and a field's history begins at its fi
                            report's session is a CURRENT value only (`held_hours`, the read held in memory), as the next
                            report's date is.
 
+  * ``darkpool_daily``     (D3-B, 2026-12-01) a symbol's DARK-POOL BLOCK NOTIONAL and PRINT COUNT per session, from
+                           UCT's own off-exchange prints (``darkpool.db`` ``darkpool_trades``: Massive off-exchange
+                           prints of $4M notional or more, 07:00-19:00 ET, the screener's ``dp_notional_1d`` /
+                           ``dp_prints_1d`` definition, ``screener/darkpool_agg.py``). A session's prints are posted
+                           that night and the all-symbol flat file for it lands the next morning, so a session's total
+                           is known from the session AFTER it (``_after_day``), never on it, and stands for that one
+                           session. A session with no qualifying print found has no value (never 0: no block, blocks
+                           under the floor and a symbol not polled read the same). History begins at the oldest session
+                           the store still keeps (it keeps about 120 sessions); nothing older exists.
+
 LICENCE: every field names its vendor and data class (`pineDataCatalog.json`, ``licence``) and is served only when the
 licensing table clears it for member display (`pine_financial_uct.field_licence_refusal`, before this module is asked).
 """
@@ -60,7 +70,10 @@ from typing import Optional
 
 log = logging.getLogger("pine_financial")
 
-MORE_STORES = ("options_oi_log", "analyst_actions", "analyst_timeline", "institutional_13f", "earnings_timing")
+MORE_STORES = ("options_oi_log", "analyst_actions", "analyst_timeline", "institutional_13f", "earnings_timing",
+               "darkpool_daily")
+#: A session's dark-pool total is the total of ONE session: never carried onto the next.
+DP_STALE_DAYS = 1
 
 #: Calendar days a daily options-log value stays in force with no newer one (the ATM IV's own).
 OI_STALE_DAYS = 5
@@ -393,6 +406,49 @@ def read_timing(sym: str, now: Optional[float] = None, fetch=None) -> Optional[d
     return doc
 
 
+# ── the dark pool, per session (D3-B) ─────────────────────────────────────────────────────────────────────────────
+def dp_points(series: str, doc: Optional[dict]) -> list[dict]:
+    """``{"rows": [[YYYY-MM-DD, notional, prints], ...]}`` (`read_dp`): one point per session with a qualifying print,
+    known from the session AFTER it. ``dp_notional`` the summed notional, ``dp_prints`` the count."""
+    u, pf = _uct(), _uct()._pf()
+    out = []
+    for r in (doc or {}).get("rows") or []:
+        if not isinstance(r, (list, tuple)) or len(r) < 3:
+            continue
+        d = u._day(r[0])
+        if d is None or pf._session_close_utc(d) is None:
+            continue
+        after = u._after_day(d)
+        kf = pf.known_from(after)
+        if kf is None:
+            continue
+        v = u._num(r[1] if series == "dp_notional" else r[2])
+        if v is None or v <= 0:
+            continue
+        out.append(_pt(after, kf, v, d.isoformat(), DP_STALE_DAYS))
+    return out
+
+
+def read_dp(sym: str) -> Optional[dict]:
+    """The symbol's qualifying dark-pool prints summed per session (``darkpool_db``: read-only SELECTs on its own
+    connection, the screener aggregate's predicate). None when the store cannot be read."""
+    from api import darkpool_db
+    from api.services.massive import to_polygon_symbol
+    s = str(sym or "").strip().upper()
+    if not s:
+        return None
+    conn = darkpool_db.get_conn()
+    try:
+        rows = conn.execute("SELECT date, SUM(COALESCE(notional,0)) AS notional, COUNT(*) AS prints "
+                            "FROM darkpool_trades WHERE ticker = ? AND notional IS NOT NULL GROUP BY date",
+                            (to_polygon_symbol(s),)).fetchall()
+    finally:
+        conn.close()
+    out = sorted([darkpool_db.parse_date_to_sortable(r["date"]), r["notional"], r["prints"]]
+                 for r in rows if r["date"])
+    return {"rows": out}
+
+
 def held_hours(sym: str) -> Optional[dict]:
     """The newest calendar read held in memory for ``sym`` (never a vendor call: the request path reads this)."""
     return _HOURS.get(str(sym or "").upper())
@@ -408,6 +464,8 @@ def why(store: str) -> str:
         "earnings_timing": "UCT's earnings calendar gives no past report session for this symbol",
         "institutional_13f": "UCT has taken no 13F snapshot of this symbol yet (one is taken the first time a chart "
                              "asks, at most once a day, and nothing earlier is filled in)",
+        "darkpool_daily": "UCT's dark-pool store holds no qualifying block print ($4M or more, off-exchange) for this "
+                          "symbol in the sessions it keeps",
     }.get(store, "UCT holds no value for this figure yet")
 
 
@@ -425,6 +483,8 @@ def field(block: dict, spec: dict, more: Optional[dict]) -> dict:
         pts = thirteenf_points(s, more.get("13f"))
     elif kind == "earnings_timing":
         pts = session_points(more.get("timing"))
+    elif kind == "darkpool_daily":
+        pts = dp_points(s, more.get("dp"))
     else:
         pts = []
     return _uct().finish(block, pts, why(kind))
@@ -434,7 +494,8 @@ def read_all(sym: str) -> dict:
     """``{"oi", "analyst", "13f", "timing"}``, each read on its own: one that fails is None (its fields say so by name)."""
     out: dict = {}
     for key, fn in (("oi", lambda: read_oi(sym)), ("analyst", lambda: read_analyst(sym)),
-                    ("13f", lambda: read_13f(sym)), ("timing", lambda: read_timing(sym))):
+                    ("13f", lambda: read_13f(sym)), ("timing", lambda: read_timing(sym)),
+                    ("dp", lambda: read_dp(sym))):
         try:
             out[key] = fn()
         except Exception:  # noqa: BLE001 -- the field says so by name
