@@ -1,0 +1,168 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Lane L1 part 3 (2026-12-01): Guppy's Multiple Moving Average is one checked 12-line entry, and lines of ONE shape (every GMMA line is ema(close, n)) are read as the entry only in the whole ribbon and then bound by their order, in the door (named_indicators.ribbon_whole / bind, definition_conversation._named_outputs / named_notes) and in the window (checkedLibrary.js ribbonContext / partAt). These mutants put back the first-found rule, let one EMA count as the ribbon, split the member's sentence, and move the reference off Guppy's published lengths. Review of #3677 (2026-12-02): exactly the entry's lines are bound (named_indicators.ribbon_lines / ribbonContext's plan: the run of twelve on the most default numbers, never a thirteenth line), only WHOLE lines are ribbon lines in the window (partAt's root), and the line labels carry no default number (GM-8 to GM-13). Re-review (2026-12-02): WHICH lines are the ribbon is a dynamic programme (named_indicators.ribbon_choice / checkedLibrary.js ribbonChoice): the entry's lines in order, not necessarily side by side, on the most default numbers, then fewest skipped, then earliest; none bound with more lines than the entry has and none on a default (GM-9, GM-11, GM-14 to GM-17).",
+ "mutants": [
+  {
+   "id": "GM-1",
+   "mutant": "the window binds every line of one shape to the first output again (the 5, 8, 10 ... lines read as line 1)",
+   "file": "app/src/components/chart/builder/authoring/checkedLibrary.js",
+   "from": "  const got = key ? found.find((f) => f.output.key === key) : null",
+   "to": "  const got = found[0]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/checkedLibrary.test.js",
+   "expectRed": "lines of one shape"
+  },
+  {
+   "id": "GM-2",
+   "mutant": "the window reads one EMA of the close as Guppy's indicator (the ribbon need not be whole); the only guard is ribbonChoice's, so the mutant fails the rail by throwing on a lone EMA",
+   "file": "app/src/components/chart/builder/authoring/checkedLibrary.js",
+   "from": "  if (size <= 0 || n < size) return null",
+   "to": "  if (size <= 0 || n < 1) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/checkedLibrary.test.js",
+   "expectRed": "a lone EMA"
+  },
+  {
+   "id": "GM-3",
+   "mutant": "the door binds every line of one shape to the first output again",
+   "file": "api/services/named_indicators.py",
+   "from": "    got = next((f for f in found if not taken or f[0][\"key\"] not in taken), None)",
+   "to": "    got = found[0]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_the_whole_ribbon_is_held_and_each_line_is_bound_by_its_order"
+  },
+  {
+   "id": "GM-4",
+   "mutant": "the door counts one EMA of the close as the whole ribbon",
+   "file": "api/services/named_indicators.py",
+   "from": "    return need == 0 or sum(1 for t in trees if twins_of(t, e, inputs) > 1) >= need",
+   "to": "    return need == 0 or sum(1 for t in trees if twins_of(t, e, inputs) > 1) >= 1",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_a_lone_ema_or_a_few_is_not_guppys_indicator"
+  },
+  {
+   "id": "GM-5",
+   "mutant": "the door's held() keeps a ribbon line outside the whole ribbon (one EMA passes the named gate)",
+   "file": "api/services/named_indicators.py",
+   "from": "            if not whole and o[\"key\"] in lines:",
+   "to": "            if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_a_lone_ema_or_a_few_is_not_guppys_indicator"
+  },
+  {
+   "id": "GM-6",
+   "mutant": "the member is told about the ribbon once per line (twelve sentences)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if named_indicators.twin_keys(e):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_the_door_names_the_entry_and_says_one_sentence_for_the_ribbon"
+  },
+  {
+   "id": "GM-7",
+   "mutant": "the reference's short ribbon ends at 16, not Guppy's 15",
+   "file": "tests/named_indicators_values_l1.py",
+   "from": "GUPPY = tuple([(f\"short{i + 1}\", n) for i, n in enumerate((3, 5, 8, 10, 12, 15))]",
+   "to": "GUPPY = tuple([(f\"short{i + 1}\", n) for i, n in enumerate((3, 5, 8, 10, 12, 16))]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py -k guppy",
+   "expectRed": "guppy_multiple_moving_average"
+  },
+  {
+   "id": "GM-8",
+   "mutant": "the window binds an ema(close, n) INSIDE another line (a cross of two EMAs) as a ribbon line, shifting every line after it (review of #3677)",
+   "file": "app/src/components/chart/builder/authoring/checkedLibrary.js",
+   "from": "  if (!root || !ctx || !ctx.plan || !ctx.plan.has(id)) return null",
+   "to": "  if (!ctx || !ctx.plan || !ctx.plan.has(id)) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/checkedLibrary.test.js",
+   "expectRed": "an EMA inside another line"
+  },
+  {
+   "id": "GM-9",
+   "mutant": "the window ranks fewest lines skipped above lines on a default, so an EMA 20 between the 15 and the 30 is bound as the 30 and the 60 left out (re-review of #3677)",
+   "file": "app/src/components/chart/builder/authoring/checkedLibrary.js",
+   "from": "  const better = (a, b) => a[0] > b[0] || (a[0] === b[0] && a[1] > b[1])",
+   "to": "  const better = (a, b) => a[1] > b[1] || (a[1] === b[1] && a[0] > b[0])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/checkedLibrary.test.js",
+   "expectRed": "which lines are the ribbon"
+  },
+  {
+   "id": "GM-10",
+   "mutant": "the window binds a line past the twelfth to the first output again (an EMA 200 after the twelve read as line 1) (review of #3677)",
+   "file": "app/src/components/chart/builder/authoring/checkedLibrary.js",
+   "from": "  const got = key ? found.find((f) => f.output.key === key) : null",
+   "to": "  const got = key ? found.find((f) => f.output.key === key) : found[0]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/checkedLibrary.test.js",
+   "expectRed": "an extra EMA before or after"
+  },
+  {
+   "id": "GM-11",
+   "mutant": "the door binds a ribbon when there are more lines than the entry has and none on a default (a retuned ribbon behind an EMA 200 binds the 200 as line 1) (re-review of #3677)",
+   "file": "api/services/named_indicators.py",
+   "from": "    if n > size and top[0] == 0:",
+   "to": "    if n > size and top[0] < 0:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_which_lines_are_the_ribbon_is_chosen_in_order_on_the_most_defaults"
+  },
+  {
+   "id": "GM-12",
+   "mutant": "the door's order rule binds a thirteenth line to the first output again (review of #3677)",
+   "file": "api/services/named_indicators.py",
+   "from": "    got = next((f for f in found if not taken or f[0][\"key\"] not in taken), None)",
+   "to": "    got = next((f for f in found if not taken or f[0][\"key\"] not in taken), found[0])",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_an_extra_ema_before_or_after_the_ribbon_stays_a_plain_ema"
+  },
+  {
+   "id": "GM-13",
+   "mutant": "a line's label carries a default number again, stale once a member moves it (review of #3677)",
+   "file": "api/data/named_indicators.json",
+   "from": "\"label\": \"Short-term EMA 1\"",
+   "to": "\"label\": \"EMA 3\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_the_line_labels_carry_no_number_a_member_can_move"
+  },
+  {
+   "id": "GM-14",
+   "mutant": "the door chooses only a RUN of consecutive lines as the ribbon (an EMA 20 inside the twelve shifts the long lines) (re-review of #3677)",
+   "file": "api/services/named_indicators.py",
+   "from": "                             for k in range(i + 1, n - size + j + 2))",
+   "to": "                             for k in range(i + 1, i + 2))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_which_lines_are_the_ribbon_is_chosen_in_order_on_the_most_defaults"
+  },
+  {
+   "id": "GM-15",
+   "mutant": "the window binds a ribbon when there are more lines than the entry has and none on a default (re-review of #3677)",
+   "file": "app/src/components/chart/builder/authoring/checkedLibrary.js",
+   "from": "  if (n > size && top[0] === 0) return null",
+   "to": "  if (n > size && top[0] < 0) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/checkedLibrary.test.js",
+   "expectRed": "which lines are the ribbon"
+  },
+  {
+   "id": "GM-16",
+   "mutant": "the window chooses only a RUN of consecutive lines as the ribbon (re-review of #3677)",
+   "file": "app/src/components/chart/builder/authoring/checkedLibrary.js",
+   "from": "      for (let k = i + 1; k <= n - size + j + 1; k += 1) {",
+   "to": "      for (let k = i + 1; k <= i + 1; k += 1) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/checkedLibrary.test.js",
+   "expectRed": "which lines are the ribbon"
+  },
+  {
+   "id": "GM-17",
+   "mutant": "the door binds the ribbon by plain order again, ignoring which lines were chosen, so the note sits on an extra EMA before the twelve (re-review of #3677: the assertion that replaced the vacuous '200 not in the text')",
+   "file": "api/services/definition_conversation.py",
+   "from": "        ribbons[e[\"id\"]] = (reads, named_indicators.ribbon_lines(reads, e, inputs))",
+   "to": "        ribbons[e[\"id\"]] = (reads, [k for k in named_indicators.ribbon_lines(reads, e, inputs) if k] + [None] * len(reads))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "'output': 'extra'"
+  },
+  {
+   "id": "GM-18",
+   "mutant": "the door's ribbon_choice takes fewer lines than the entry has (its only guard; the mutant fails the rail by raising on too few lines)",
+   "file": "api/services/named_indicators.py",
+   "from": "    if size <= 0 or n < size:",
+   "to": "    if size <= 0 or n < 1:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
+   "expectRed": "test_which_lines_are_the_ribbon_is_chosen_in_order_on_the_most_defaults"
+  }
+ ]
+}

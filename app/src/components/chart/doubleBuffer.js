@@ -558,6 +558,8 @@ export function mirrorStillFits(frame, front) {
 // (E1) `extFlips` / `extFallbacks`: session presses that flipped / took today's path (their reasons are in `why` and in
 // the log, `press: 'ext'`); the rig reads them off window.__uctDoubleBuffer
 const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, freshened: 0, freshenMissed: 0, freshenRefused: 0, extFlips: 0, extFallbacks: 0, last: [], log: [] }
+/** lib/interactionSpeed.js `INTERACTION_GLOBAL` (pinned equal by interactionSpeed.test): the page's interaction counts. */
+const INTERACTION_GLOBAL = '__uctInteractionSpeed'
 export function doubleBufferStats() { return _stats }
 /** (E1) The session presses' counters (the fallback count): `{flips, fallbacks}`. */
 export function extFlipStats() { return { flips: _stats.extFlips, fallbacks: _stats.extFallbacks } }
@@ -570,9 +572,14 @@ export function noteDecision(d, sym, extra = {}) {
   _stats.why[d.why] = (_stats.why[d.why] || 0) + 1
   _stats.last.push(`${sym}:${d.why}`)
   if (_stats.last.length > 32) _stats.last.splice(0, _stats.last.length - 32)
-  _stats.log.push({ sym, why: d.why, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, press: extra.press ?? 'sym', ...(extra.view ? { view: extra.view } : {}) })
+  // (2026-12-02) the stage clocks: `sinceSched` the widget's re-target scheduled, `sinceAsk` issued for that layer, `sinceSet`
+  // committed, `sinceReport` its chart reported, `sincePress` the press before; `view`: what a refusal compared
+  _stats.log.push({ sym, why: d.why, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, sinceAsk: extra.sinceAsk ?? null, sinceSched: extra.sinceSched ?? null, sincePress: extra.sincePress ?? null, press: extra.press ?? 'sym', ...(extra.view ? { view: extra.view } : {}) })
   if (_stats.log.length > 64) _stats.log.splice(0, _stats.log.length - 64)
   try { if (typeof window !== 'undefined') window.__uctDoubleBuffer = _stats } catch { /* no window */ }
+  // (2026-12-02) ...and counted for every member (lib/interactionSpeed.js `buf`: flip or the refusal's reason, per press
+  // type; a reason and a count, never the symbol)
+  try { if (typeof window !== 'undefined') window[INTERACTION_GLOBAL]?.buffer?.(extra.press ?? 'sym', d.why) } catch { /* a measurement only */ }
 }
 export function noteRetarget() { _stats.retargets += 1 }
 export function __resetDoubleBufferStatsForTests() {
