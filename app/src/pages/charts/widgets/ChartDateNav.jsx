@@ -34,8 +34,23 @@ const fmtDate = (ms) => {
 // The Scanner widget's "As of" day (owner 11-28) reuses it too, with three optional extras: `intro` (a line above the
 // date field), `yearNavigates` (a year in the list moves the calendar to that year instead of calling onPickYear),
 // and `footer` (a row under the calendar).
-export function CalendarPopover({ anchor, seedMs, minMs, maxMs, years, loadingYears, onPickDate, onPickYear, onClose, themeVars, intro = null, yearNavigates = false, footer = null }) {
+// ⭐ (2026-12-02, never-seen paths row 7) Two optional hooks for a host that warms a date before it is picked
+// (ChartDateNav below; the Breadth and Scanner calendars pass neither, and nothing changes for them):
+//   `onWarm(text, ms)`: the popover's own date field, each draft (the header field's `onDraft` contract);
+//   `onRest(ms)`: the pointer or the keyboard focus RESTED on a day (that day) or on a year that a click would go to
+//     (its Dec 31, what goToYear sets) for CALENDAR_REST_MS. Sweeping across a month names only the day rested on:
+//     every enter restarts the one timer, every leave clears it.
+/** How long the pointer or focus must stay on a day / year before `onRest` hears of it (ms). */
+export const CALENDAR_REST_MS = 150
+export function CalendarPopover({ anchor, seedMs, minMs, maxMs, years, loadingYears, onPickDate, onPickYear, onClose, themeVars, intro = null, yearNavigates = false, footer = null, onWarm = null, onRest = null }) {
   const ref = useRef(null)
+  const restTimer = useRef(0)
+  const unrest = () => { clearTimeout(restTimer.current); restTimer.current = 0 }
+  const rest = (ms) => {
+    unrest()
+    if (onRest && Number.isFinite(ms)) restTimer.current = setTimeout(() => { restTimer.current = 0; onRest(ms) }, CALENDAR_REST_MS)
+  }
+  useEffect(() => () => clearTimeout(restTimer.current), [])
   const seed = Number.isFinite(seedMs) ? new Date(seedMs) : new Date()
   const [viewY, setViewY] = useState(seed.getUTCFullYear())
   const [viewM, setViewM] = useState(seed.getUTCMonth())
@@ -96,7 +111,7 @@ export function CalendarPopover({ anchor, seedMs, minMs, maxMs, years, loadingYe
           spellCheck={false}
           inputMode="numeric"
           autoFocus
-          onChange={(e) => setTyped(maskMDY(e.target.value))}
+          onChange={(e) => { const t = maskMDY(e.target.value); setTyped(t); onWarm?.(t, parseDate(t, { whole: true })) }}
         />
         <button type="submit" className={styles.goBtn} disabled={typedMs == null}>Go</button>
       </form>
@@ -125,7 +140,11 @@ export function CalendarPopover({ anchor, seedMs, minMs, maxMs, years, loadingYe
                   className={`${styles.calDay} ${isSel ? styles.calDaySel : ''}`}
                   disabled={!ok}
                   aria-current={isSel ? 'date' : undefined}
-                  onClick={() => onPickDate(ms)}
+                  onClick={() => { unrest(); onPickDate(ms) }}
+                  onMouseEnter={onRest && ok ? () => rest(ms) : undefined}
+                  onMouseLeave={onRest ? unrest : undefined}
+                  onFocus={onRest && ok ? () => rest(ms) : undefined}
+                  onBlur={onRest ? unrest : undefined}
                 >{day}</button>
               )
             })}
@@ -141,7 +160,11 @@ export function CalendarPopover({ anchor, seedMs, minMs, maxMs, years, loadingYe
                 type="button"
                 className={`${styles.yearBtn} ${y === selY ? styles.yearBtnSel : ''}${yearNavigates && y === viewY && y !== selY ? ' ' + styles.yearBtnView : ''}`}
                 aria-current={y === selY || undefined}
-                onClick={() => (yearNavigates ? setViewY(y) : onPickYear(y))}
+                onClick={() => { unrest(); if (yearNavigates) setViewY(y); else onPickYear(y) }}
+                onMouseEnter={onRest && !yearNavigates ? () => rest(Date.UTC(y, 11, 31)) : undefined}
+                onMouseLeave={onRest ? unrest : undefined}
+                onFocus={onRest && !yearNavigates ? () => rest(Date.UTC(y, 11, 31)) : undefined}
+                onBlur={onRest ? unrest : undefined}
               >{y}</button>
             ))}
           </div>
@@ -156,7 +179,10 @@ export function CalendarPopover({ anchor, seedMs, minMs, maxMs, years, loadingYe
 // ⭐ (2026-11-28, PR 1.2) `onDraft(text, ms)`: each draft as the member types it (the masked text, '' when the edit ends;
 // `ms`: parseDate(text, {whole: true}), the date Enter will go to, or null while it is not one yet)
 // without a date), so a host can warm the date before Enter (chart/dateWarm.js).
-export default function ChartDateNav({ paneRef, themeVars = null, nav = null, anchored = false, onLatest = null, onDraft = null }) {
+// ⭐ (2026-12-02) `onRest(ms)`: a calendar day or year the member RESTED on in the popover (CalendarPopover above), so a
+// host can warm that date before the click. The popover's own date field speaks through `onDraft`, like the header
+// field; a popover closed without a pick ends the draft (`onDraft('', null)`), as Escape does in the header field.
+export default function ChartDateNav({ paneRef, themeVars = null, nav = null, anchored = false, onLatest = null, onDraft = null, onRest = null }) {
   const jump = () => nav || paneRef?.current
   const [meta, setMeta] = useState(null)
   const [open, setOpen] = useState(false)
@@ -276,8 +302,10 @@ export default function ChartDateNav({ paneRef, themeVars = null, nav = null, an
           loadingYears={meta ? !meta.fullyLoaded : false}
           onPickDate={(ms) => { jump()?.goToDate?.(ms); setOpen(false) }}
           onPickYear={(y) => { jump()?.goToYear?.(y); setOpen(false) }}
-          onClose={() => setOpen(false)}
+          onClose={() => { setOpen(false); onDraft?.('', null) }}
           themeVars={themeVars}
+          onWarm={onDraft}
+          onRest={onRest}
         />
       )}
     </div>
