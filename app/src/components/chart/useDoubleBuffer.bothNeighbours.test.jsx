@@ -192,6 +192,40 @@ describe('useDoubleBuffer: both neighbours', () => {
     expect(last.front).not.toBe(hid)
   })
 
+  it('N5b ...and a LATE PASS of the old chart (a tick) cannot write the old row report back while the re-target is pending', () => {
+    function W(props) {
+      const v = useDoubleBuffer({ eligible: true, tf: 'D', tfBar: ['60', 'D', 'W'], layers: 2, settings, cutoff: null, scope: SCOPE, member: MEMBER, parentVis: null, panes: () => panes, layerEls: () => [], ...props })
+      React.useLayoutEffect(() => { last = v })
+      return <>{v.syms.map((s, i) => <Suspense key={i} fallback={null}><Layer sym={s} i={i} /></Suspense>)}</>
+    }
+    centre('BBB')
+    const h = render(<W sym="BBB" />)
+    settle()
+    const hid = last.syms.indexOf('CCC')
+    slow.add('SLOW')
+    act(() => { nf.publishScanNeighbors('BBB', ['SLOW'], []) })
+    flush()
+    expect(last.syms[hid]).toBe('CCC')                       // still pending
+    expect(renderSym[hid].current).toBe('SLOW')
+    reportOne(hid)                                           // the still-committed OLD chart ticks: a pass of CCC
+    h.rerender(<W sym="CCC" />)
+    expect(stats().flips).toBe(0)
+    expect(stats().why).toEqual({ 'shadow-unreported': 1 })
+  })
+
+  it('N5c CONTROL: the issued row report is taken (the hold ends with it), and a layer not being re-targeted reports as ever', () => {
+    const h = start(2)
+    settle()
+    const hid = last.syms.indexOf('CCC')
+    reportOne(hid); reportOne(hid)                           // nothing issued: a late pass of the row it holds is its report
+    act(() => { nf.publishScanNeighbors('BBB', ['DDD'], []) })
+    flush()
+    expect(last.syms[hid]).toBe('DDD')                       // committed
+    reportOne(hid)
+    h.rerender(<Widget sym="DDD" layers={2} />)
+    expect(stats().why).toEqual({ flip: 1 })
+  })
+
   it('N6 once the re-target committed, the layer is never flipped to as the new row before it reports it, nor as the old row', () => {
     const h = start(2)
     settle()
