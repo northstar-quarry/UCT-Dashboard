@@ -26,7 +26,7 @@
 // ⛔ A WIDGET THE BOARD CANNOT GIVE A SHADOW (MAX_SHADOWS taken), a host with no group scope, the <Activity> keep-alive
 // (its handle is no layer), the store off, the touch tier: never double-buffered (`eligible` false), one pane as before.
 
-import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { createBoardVisibility, flushCurrentNow, hasPendingCurrent, runSyncPass, whenInputQuiet } from './boardVisibility'
 import { flushSync } from 'react-dom'
 import { getBarStore } from '../../data/barStore/index'
@@ -42,7 +42,7 @@ import { setFlipProbe, setFlipFreshener } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  noteFreshen, doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  noteFreshen, doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget,
   extFlipOn, sessionTf, settingsEqual, extViewParity, extMirrorFrameFor, sessionWanted, subscribeSessionUse,
 } from './doubleBuffer'
@@ -278,6 +278,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   const reportsRef = useRef(IDX.map(() => null))   // each layer's chart's last committed pass (F3)
   const lastFrontRef = useRef(null)   // the layer that was the front before the last flip (planRetarget `last`)
   const issuedRef = useRef([])        // per layer: the row of a re-target ISSUED and not yet committed or reported
+  // ⭐ (2026-12-02, the abandoned re-target) A HELD LAYER IS MADE FLIPPABLE AGAIN BY RENDERING IT. `nonces[i]` is handed
+  // to layer i's chart as a prop (ChartWidget `layerRenderNonce`): a new value renders the pane and its chart with the
+  // row the layer is COMMITTED to, and that commit puts every ref written while rendering back on that row.
+  const [nonces, setNonces] = useState(() => IDX.map(() => 0))
+  const [retPending, startRet] = useTransition()   // the re-target transition: pending until it committed or was dropped
   const pendingRef = useRef(null)           // the press's decision, applied in its commit (F8: no side effect in render)
   const mirrorRef = useRef({ timer: 0, idle: 0 })
   const heldRef = useRef(false)             // the widget holds a shadow NOW (set in the board handle's own task)
@@ -381,7 +386,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       if (v !== 'ok') { try { detail = viewDetail(fm, sm, { tf: vtf }) } catch { detail = null } }
       return v
     }
-    let d = flipDecision(want, report, asIfCurrent ? (r) => r?.bars ?? null : barsNowFor, view)
+    let nowSeen = null   // the bars the decision read as current (byContent on the view-short path below)
+    let d = flipDecision(want, report, asIfCurrent ? (r) => r?.bars ?? null : (r) => (nowSeen = barsNowFor(r)), view)
     if (why && !d.flip && d.why === 'stale' && !asIfCurrent) detail = { stale: refusedBarsDetail(report, hasPendingCurrent(handles[s])) }
     // ⭐ (2026-11-28, zoomed-out boards: 52 of 330 arrow presses refused 'view-short', p50 ~110 ms vs a flip's ~50) A
     // SHADOW SHORT OF ITS FRAME BECAUSE ITS SYMBOL HAS NO MORE HISTORY FLIPS. FVAV holds 828 1m rows under a 4,019-bar
@@ -397,7 +403,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     // (E1) nor a session press: its frame is the front's own, never re-framed by a switch
     if (!d.flip && d.why === 'view-short' && report && !tfPress && !extPress && !anch && !cut && BARSTORE) {
       try {
-        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext })) d = { flip: true, why: 'flip', short: true }
+        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext })) d = nowSeen && report.bars && nowSeen !== report.bars ? { flip: true, why: 'flip', short: true, byContent: true } : { flip: true, why: 'flip', short: true }
       } catch { /* the refusal stands */ }
     }
     // ⭐⭐ (2026-11-27, review of #2934: a typed cold ticker flipped to a shadow painted from a short page, and the deep
@@ -659,21 +665,15 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   }, [eligible, buf, handles, member])   // eslint-disable-line react-hooks/exhaustive-deps -- panes / layerEls / IDX are read when it runs
 
   // ── (F1) the shadow mirrors the front's zoom, in idle time, debounced ──
-  const scheduleMirror = () => {
-    const m = mirrorRef.current
-    if (m.timer) clearTimeout(m.timer)
-    m.timer = setTimeout(() => {
-      m.timer = 0
-      if (m.idle) return
-      m.idle = _ric(() => {
-        m.idle = 0
+  // `only`: one hidden layer (mirrorSoon), else every one
+  const mirrorNow = (only = null) => {
         const b = bufRef.current
         const p = panes ? panes() : []
         const front = p[b.front]
         if (!front) return
         for (const i of IDX) {   // (plan 2.4) every hidden pane
           const shadow = p[i]
-          if (i === b.front || !shadow || !b.syms[i]) continue
+          if (i === b.front || !shadow || !b.syms[i] || (only != null && i !== only)) continue
           let frame = null
           // (review of #3008, F5) a hidden chart at ANOTHER timeframe never takes a replay view lock (its bars are the front
           // timeframe's, and a timeframe switch clears it)
@@ -701,17 +701,54 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
           try { fits = mirrorStillFits(frame, front.getDateMeta?.()) } catch { fits = false }
           if (frame && fits) { try { shadow.viewDo?.('restoreView', frame) } catch { /* a mirror is best effort */ } }
         }
-      })
+  }
+  const scheduleMirror = () => {
+    const m = mirrorRef.current
+    if (m.timer) clearTimeout(m.timer)
+    m.timer = setTimeout(() => {
+      m.timer = 0
+      if (m.idle) return
+      m.idle = _ric(() => { m.idle = 0; mirrorNow() })
     }, MIRROR_DEBOUNCE_MS)
+  }
+  // ⭐ (2026-12-02, PR 4: 'view-short' with the hidden chart's view left at the OLDEST end of its rows, the press 580 and
+  // 741 ms after the layer's report) A HIDDEN LAYER THAT REPORTED IS FRAMED IN THE NEXT TASK, not after the 120 ms debounce
+  // and an idle callback (up to 1 s more): a pass can move its view (a history page joined in front of its rows), and a
+  // press can arrive first. One layer, one `restoreView`; the front's own zooms and pans keep the debounced path, which
+  // also runs after this one (a frame it finds in place is written again, as before).
+  const mirrorSoon = (i) => {
+    const m = mirrorRef.current
+    if (!m.soon) m.soon = new Map()
+    if (m.soon.has(i)) return
+    m.soon.set(i, setTimeout(() => {
+      m.soon.delete(i)
+      // (review of #3707) between the report and this task the layer can have become the front (a flip: mirrorNow never
+      // frames the front) or been re-targeted (its report cleared at the issue: it is framed after its next report)
+      const r = reportsRef.current[i]
+      if (!r || i === bufRef.current.front) return
+      mirrorNow(i)
+      // ⭐ (review of #3707, F1) ...and the pair a press would compare is proved HERE, off the press: when the store's
+      // array of now is already another array than the one this pass drew, the walk (at most BARS_EQUAL_MAX rows, well
+      // under a millisecond) runs in this task and the press reads the memo
+      try { const now = r.bars ? barsNowFor(r) : null; if (now && now !== r.bars) barsContentEqual(now, r.bars) } catch { /* the press walks it */ }
+    }, 0))
   }
   useEffect(() => () => {
     const m = mirrorRef.current
     if (m.timer) clearTimeout(m.timer)
     if (m.idle) _cic(m.idle)
+    if (m.soon) { for (const t of m.soon.values()) clearTimeout(t); m.soon.clear() }
   }, [])
 
   // each layer's chart reports its passes here (LayerPaintContext), with the widget's settings at that commit
   const retargetKickRef = useRef(null)   // (plan 2.4) a hidden pane reported: the others take what is left
+  /** The hold for a re-target of layer `i` to `tg`, issued under `b`: the issued row, whether the symbol moves, and the
+   *  layer's report of the row it holds (its own, or the one an earlier hold kept). */
+  const holdFor = (i, tg, b) => {
+    const r = reportsRef.current[i]
+    return { sym: tg.sym, tf: tg.tf, ext: tg.ext ?? null, symMoved: String(b.syms[i] || '').toUpperCase() !== String(tg.sym || '').toUpperCase(),
+      was: r ? { report: r, at: timesRef.current.report[i] } : (issuedRef.current[i]?.was ?? null) }
+  }
   const [reporters] = useState(() => IDX.map((i) => (r) => {
     // (E1) with the session flip on, the settings THIS layer drew with (`stores`), not the widget's
     const st = layerStoresRef.current
@@ -721,8 +758,15 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     // The hold ends when the issued row is reported or the re-target commits; never by time, never by the plan's end.
     const iss = issuedRef.current[i]
     if (iss) {
-      const names = String(r.sym || '').toUpperCase() === String(iss.sym).toUpperCase() && String(r.tf) === String(iss.tf) && (iss.ext == null || !!r.ext === iss.ext)
-      if (!names) return
+      // (reviewer, Edge A) a chart reports its RESOLVED timeframe, which can differ from the code it was set to (an
+      // economic series): when the re-target changed the SYMBOL, a report of the new symbol cannot be the old chart's
+      const symOk = String(r.sym || '').toUpperCase() === String(iss.sym).toUpperCase()
+      const names = symOk && (iss.symMoved || String(r.tf) === String(iss.tf)) && (iss.ext == null || !!r.ext === iss.ext)
+      if (!names) {
+        // the old chart's newest pass is kept: it is the layer's report again once the layer is rendered (below)
+        iss.was = { report: { sym: r.sym, tf: r.tf, ext: !!r.ext, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: st ? st[i] : settingsRef.current }, at: _now() }
+        return
+      }
       issuedRef.current[i] = null
     }
     reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: st ? st[i] : settingsRef.current }
@@ -742,7 +786,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     // (review of #2930, LOW-2) the mount's retarget waits for the FRONT's first pass: the shadow does not compete with
     // the board's first paint, and is still set long before the first press
     if (i === bufRef.current.front && waitFrontRef.current) { const w = waitFrontRef.current; waitFrontRef.current = null; w() }
-    if (i !== bufRef.current.front) { scheduleMirror(); if (N > 2) retargetKickRef.current?.() }
+    if (i !== bufRef.current.front) { mirrorSoon(i); scheduleMirror(); if (N > 2) retargetKickRef.current?.() }
   }))
   // each layer's view changed (its time range moved: a zoom, a pan, a range): the front's moves the shadow's
   const [viewChanged] = useState(() => (i) => { if (i === bufRef.current.front) { scheduleMirror(); if (N > 2) retargetKickRef.current?.() } })
@@ -849,9 +893,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
         // render. A press flipping to this layer as its OLD row would show the old row's candles while ticks, the
         // crosshair and drawings used the new row's refs. From here the layer is flippable to nothing until its chart
         // reports again.
+        issuedRef.current[i] = holdFor(i, tg, b)
         reportsRef.current[i] = null
         timesRef.current.report[i] = null   // (its `set` time is stamped when the retarget COMMITS: LOW-4, below)
-        issuedRef.current[i] = { sym: tg.sym, tf: tg.tf, ext: tg.ext ?? null }
         timesRef.current.ask[i] = _now()
         // (lane C) the layer's FIRST pass of its new row is rendered in its own task, not left for idle time
         handles[i].promptUntil = _now() + RETARGET_PROMPT_MS
@@ -863,7 +907,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
         // the same way. ⛔ A planned layer it no longer moves STAYS held: an earlier pass of this transition may have
         // rendered its chart with the issued row.
         const p2 = x.front !== b.front ? [] : planRetarget(x, targets, avoid, full, last)
-        for (const [j, tg] of p2) if (!plan.some(([i]) => i === j)) { reportsRef.current[j] = null; timesRef.current.report[j] = null; issuedRef.current[j] = { sym: tg.sym, tf: tg.tf, ext: tg.ext ?? null } }
+        // (idempotent: a second run of this updater finds the hold it wrote and leaves it)
+        // ⛔ (review of #3711, L1) ...but a hold found there that is HEALING (its layer's nonce render is on its way) is
+        // this re-target's from here on: the nonce commit must not end it while this transition may render the layer with
+        // the issued row (it ends, as any hold, on the issued row's report or this re-target's commit)
+        for (const [j, tg] of p2) {
+          if (plan.some(([i]) => i === j)) continue
+          if (takeHold(issuedRef.current, j, tg, () => holdFor(j, tg, x))) { reportsRef.current[j] = null; timesRef.current.report[j] = null }
+        }
         if (!p2.length) return x
         const syms = x.syms.slice()
         const tfs = x.tfs.slice()
@@ -875,7 +926,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // retargets URGENTLY: not a transition the next keystroke's render abandons, not after another frame. The same
       // candidate published again holds already (no restart); only a new candidate moves the layer.
       if (urgent) set()
-      else startTransition(set)
+      else startRet(set)
       // ⛔ (2026-12-02) ONE AT A TIME NEVER MEANS NONE: the next target is issued by this layer's report, and a chart that
       // never reports (no bars, a slow first page) would keep the others empty. After RETARGET_NEXT_MS it is issued anyway.
       if (!urgent && N > 2) {
@@ -945,6 +996,50 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     }
   }, [buf])   // eslint-disable-line react-hooks/exhaustive-deps -- IDX is fixed for the widget's life
 
+  // ⭐ (2026-12-02) THE HELD LAYER IS RENDERED AGAIN. No re-target transition is pending, yet a layer is still held on a
+  // row it is not committed to: its re-target was abandoned (a press re-planned) or landed on another layer. Its chart
+  // may have rendered the issued row and will not render again by itself (its props did not change). Its nonce moves,
+  // in a transition; the commit of that render ends the hold (the layout effect below).
+  // ⛔ (review of #3711, L2) NEVER IN FRONT OF A PRESS: the render it asks for is one whole chart body (one fiber, not
+  // interruptible), and the abandoning press is usually followed by another 60-220 ms later. Asked after the paint and
+  // once the page is input-quiet (boardVisibility.whenInputQuiet), exactly as a re-target is (`schedule`); a press
+  // meanwhile changes `buf`, which drops the wait and asks again under the new press.
+  useEffect(() => {
+    if (retPending || !eligible) return undefined
+    const stuckNow = () => { const b = bufRef.current; return IDX.filter((i) => { const h = issuedRef.current[i]; return h && !h.healing && i !== b.front && b.syms[i] != null }) }
+    if (!stuckNow().length) return undefined
+    let quiet = null
+    const painted = afterPaint(() => {
+      quiet = whenInputQuiet(() => {
+        const stuck = stuckNow()
+        if (!stuck.length) return
+        for (const i of stuck) issuedRef.current[i].healing = true
+        startRet(() => setNonces((n) => n.map((v, i) => (stuck.includes(i) ? v + 1 : v))))
+      }, { sync: true })
+    })
+    return () => { painted(); if (quiet) quiet() }
+  }, [retPending, buf, eligible])   // eslint-disable-line react-hooks/exhaustive-deps -- IDX is fixed for the widget's life
+  const prevNoncesRef = useRef(nonces)
+  useLayoutEffect(() => {
+    const was = prevNoncesRef.current
+    prevNoncesRef.current = nonces
+    let freed = false
+    for (const i of IDX) {
+      if (nonces[i] === was[i]) continue
+      const h = issuedRef.current[i]
+      if (!h || !h.healing) continue   // re-targeted since: that re-target's own hold stands
+      // this commit rendered layer i's chart with the row the layer is committed to: its refs name that row again
+      issuedRef.current[i] = null
+      freed = true
+      const w = h.was
+      // its canvas never left that row: the newest pass it reported there is its report again (the flip rule still
+      // checks those bars against the store's of now, and the view)
+      if (w && !reportsRef.current[i] && String(w.report.sym || '').toUpperCase() === String(buf.syms[i] || '').toUpperCase() && String(w.report.tf) === String(buf.tfs[i])
+        && (buf.exts[i] == null || !!w.report.ext === !!buf.exts[i])) { reportsRef.current[i] = w.report; timesRef.current.report[i] = w.at }
+    }
+    if (freed) { scheduleMirror(); retargetKickRef.current?.() }   // (reviewer, d) the passes dropped meanwhile skipped both
+  }, [nonces])   // eslint-disable-line react-hooks/exhaustive-deps -- reads the commit's own buf
+
   // ⭐ (E1) A TICK AFTER THE SESSION LAYER WAS PREPARED: its feed is muted while hidden (a re-render waits in idle time),
   // so its report holds the bars the store gave BEFORE the tick, and the flip is refused ('stale'): never a frame missing
   // the latest tick. The widget calls this in the toggle's click, BEFORE the settings write: when the press would be
@@ -970,8 +1065,21 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     } catch { return false }
   })
 
-  return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, exts: buf.exts, pins: buf.pins, stores, extOn, front: buf.front, layers: N, handles, reporters, viewChanged, focusFront, beforeSession }),
-    [eligible, buf, stores, extOn, N, handles, reporters, viewChanged, focusFront, beforeSession])
+  return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, exts: buf.exts, pins: buf.pins, stores, extOn, front: buf.front, layers: N, renderNonces: nonces, handles, reporters, viewChanged, focusFront, beforeSession }),
+    [eligible, buf, stores, extOn, N, nonces, handles, reporters, viewChanged, focusFront, beforeSession])
+}
+
+/**
+ * (review of #3711, L1) Layer `j` is re-targeted to `tg` by an overlay updater (which React may run twice). A hold it
+ * already has for that very row is KEPT (the same object, its stashed report with it) and returns false; but it is no
+ * longer `healing`: a nonce render on its way must not end a hold a live re-target now owns. Any other state: a new
+ * hold from `make()`, true (the caller clears the layer's report).
+ */
+export function takeHold(holds, j, tg, make) {
+  const h = holds[j]
+  if (h && h.sym === tg.sym && String(h.tf) === String(tg.tf) && h.ext === (tg.ext ?? null)) { h.healing = false; return false }
+  holds[j] = make()
+  return true
 }
 
 /** (one hidden layer at a time) how long the next target waits for the issued layer's report before it is issued anyway. */

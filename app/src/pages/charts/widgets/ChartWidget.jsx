@@ -1160,6 +1160,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             ...((paneSym === sym ? hostPriceLines : (hostOverlay?.priceLinesFor?.(paneSym) || null))?.length
               ? { priceLines: paneSym === sym ? hostPriceLines : hostOverlay.priceLinesFor(paneSym) } : {}),
             onTimeRangeChange: layerIdx != null ? layerTimeRange[layerIdx] : paneTimeRange,
+            // (the abandoned re-target) a new value renders this layer's pane and chart again (useDoubleBuffer `nonces`)
+            ...(layerIdx != null && db.renderNonces?.[layerIdx] ? { layerRenderNonce: db.renderNonces[layerIdx] } : {}),
             onCrosshairMove: reportCrosshair,
             tfBarCodes,   // (lane C, #2996 F2) the habitual timeframes the chart prepares are the bar's (custom codes too)
             subscribeCrosshair: paneSubscribeCrosshair,
