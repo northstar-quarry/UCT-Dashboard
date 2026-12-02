@@ -302,6 +302,7 @@ jobs:
           python scripts/proofs/speed-rig/plan.py --self-check
           python scripts/proofs/speed-rig/whoami.py --self-check
           python scripts/proofs/speed-rig/grade.py --self-check
+          python scripts/proofs/speed-rig/scoreboard.py --self-check
           python scripts/proofs/speed-rig/axis_pick.py --self-check
           python scripts/proofs/speed-rig/lane.py --self-check
           node scripts/proofs/speed-rig/rig_dates.mjs --self-check
@@ -571,6 +572,8 @@ jobs:
           set -uo pipefail
           python scripts/proofs/speed-rig/grade.py "$RUNNER_TEMP/sweep" --md "$RUNNER_TEMP/sweep/summary.md"
           rc=$?
+          # the double buffer's hit rate per pass and side (flips / full switches / reasons): beside the milliseconds
+          python -I scripts/proofs/speed-rig/scoreboard.py "$RUNNER_TEMP/sweep" --buffer >> "$RUNNER_TEMP/sweep/summary.md" || true
           cat "$RUNNER_TEMP/sweep/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
           exit $rc
       - uses: actions/upload-artifact@v4
