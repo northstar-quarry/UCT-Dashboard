@@ -60,8 +60,8 @@
       "id": "VR-7",
       "mutant": "a pane claim is judged without the declared pane",
       "file": "api/services/script_js_conversation.py",
-      "from": "        if own and pane == \"price\" and _claimed(sentence, own.start()):\n",
-      "to": "        if own and _claimed(sentence, own.start()):\n",
+      "from": "        if own and pane == \"price\" and _claimed(sentence, own.start(), also=_PANE_SEEN):\n",
+      "to": "        if own and _claimed(sentence, own.start(), also=_PANE_SEEN):\n",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_fidelity_check_leaves_alone",
       "expectRed": "test_CONTROL_what_the_fidelity_check_leaves_alone"
     },
