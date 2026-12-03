@@ -24,8 +24,8 @@
       "id": "FR-3",
       "mutant": "the variant repair is dropped for the standard one",
       "file": "api/services/definition_conversation.py",
-      "from": "_variant_stop_repair(where, event, own, chart) if variant else\n                               _standard_stop_repair(where))",
-      "to": "_standard_stop_repair(where))",
+      "from": "_variant_stop_repair(where, event, own, chart) if variant else\n                               _standard_stop_repair(where, message))",
+      "to": "_standard_stop_repair(where, message))",
       "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_ratchet_that_neither_restarts",
       "expectRed": "test_THE_FINDING_a_ratchet_that_neither_restarts"
     },
