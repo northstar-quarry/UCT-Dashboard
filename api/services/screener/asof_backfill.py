@@ -263,6 +263,33 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, fund: dict, splits: d
     return rows
 
 
+def _fmp_prefetch(universe) -> None:
+    """The pre-SEC fill's cache (fmp_history) is filled HERE, before any session is built: a rebuild that started
+    without it would write 2006-2011 rows with no fundamentals and count them done. Resumable (a cached ticker is
+    skipped), so only the first run pays (~15k FMP calls, ~20 min); later runs fetch new listings only. Off with
+    SCREENER_HISTORY_FMP=0; no FMP key -> skipped (logged), the rows are then SEC-only as before."""
+    from . import fmp_history
+    if not fmp_history.enabled():
+        return
+    try:
+        from api.services import fmp_client
+        if not fmp_client.is_configured():
+            log.warning("[asof-backfill] FMP not configured; the pre-SEC fill is skipped")
+            return
+        prev = os.environ.get("FMP_RESPONSE_CACHE")
+        os.environ["FMP_RESPONSE_CACHE"] = "0"          # one-off history bodies must not churn the shared cache
+        try:
+            rc = fmp_history.fetch(universe)
+        finally:
+            if prev is None:
+                os.environ.pop("FMP_RESPONSE_CACHE", None)
+            else:
+                os.environ["FMP_RESPONSE_CACHE"] = prev
+        log.info("[asof-backfill] FMP pre-SEC cache: %s", json.dumps(rc, sort_keys=True))
+    except Exception:                                                  # noqa: BLE001
+        log.warning("[asof-backfill] FMP pre-SEC fetch failed; rows use what the cache holds", exc_info=True)
+
+
 def _w_rs_series(tickers: list, end_ymd: int, depth: int) -> dict:
     """{TICKER: (ts_list, closes)} for the RS pass: one indexed read per ticker."""
     from . import rs_history
@@ -384,6 +411,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
     pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"))
     idx = {}
     try:
+        _fmp_prefetch(universe)
         fund = {}
         for part in pool.map(_w_fund_metrics, _chunks(universe, 120)):
             fund.update(part)

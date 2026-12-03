@@ -295,3 +295,23 @@ def test_x1_fetch_is_resumable_trims_and_counts(tmp_path):
     rc2 = F.fetch(["OK"], str(tmp_path), pause_s=0, getters=getters, sleep=lambda s: None)
     assert rc2["skipped_cached"] == 1 and len(calls) == n
     assert json.loads((tmp_path / "_receipt.json").read_text())["skipped_cached"] == 1
+
+
+def test_prefetch_runs_before_any_session_and_respects_the_switch(monkeypatch):
+    """A rebuild must not start building 2006-2011 rows before the FMP cache exists (they would be counted done
+    with no fundamentals): run() fills it first; the switch turns it off; no key skips it."""
+    from api.services.screener import asof_backfill as B, fmp_history
+    from api.services import fmp_client
+    seen = []
+    monkeypatch.setattr(fmp_history, "fetch", lambda tickers, **kw: seen.append(list(tickers)) or {"fetched": 0})
+    monkeypatch.setattr(fmp_client, "is_configured", lambda: True)
+    monkeypatch.delenv("SCREENER_HISTORY_FMP", raising=False)
+    B._fmp_prefetch(["AAA", "BBB"])
+    assert seen == [["AAA", "BBB"]]
+    monkeypatch.setenv("SCREENER_HISTORY_FMP", "0")
+    B._fmp_prefetch(["AAA"])
+    assert len(seen) == 1
+    monkeypatch.delenv("SCREENER_HISTORY_FMP", raising=False)
+    monkeypatch.setattr(fmp_client, "is_configured", lambda: False)
+    B._fmp_prefetch(["AAA"])
+    assert len(seen) == 1
