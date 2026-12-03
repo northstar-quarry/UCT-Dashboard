@@ -33375,6 +33375,76 @@
     "BUSE",
     "AEP"
    ]
+  },
+  {
+   "id": "cloud/47048462885-1/ACT-score-owner-arrowtr-ab",
+   "at": "2026-12-03T06:16:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LPX",
+    "CAR",
+    "ATRO",
+    "ARCI",
+    "KEX",
+    "PCOR",
+    "PSKY",
+    "SDRL",
+    "NRIM",
+    "PARR",
+    "EQPT",
+    "YALA",
+    "GCBC"
+   ],
+   "reused": [
+    "LPX",
+    "CAR",
+    "ATRO",
+    "ARCI",
+    "KEX",
+    "PCOR",
+    "PSKY",
+    "SDRL",
+    "NRIM",
+    "PARR",
+    "EQPT",
+    "YALA",
+    "GCBC"
+   ]
+  },
+  {
+   "id": "cloud/47048462885-1/ACT-score-owner-arrowtr2-ab",
+   "at": "2026-12-03T06:16:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RCKT",
+    "HIG",
+    "GLSI",
+    "LMB",
+    "NVMI",
+    "FWDI",
+    "RDAG",
+    "BOC",
+    "DXC",
+    "MTG",
+    "XFOR",
+    "POWL",
+    "UNFI"
+   ],
+   "reused": [
+    "RCKT",
+    "HIG",
+    "GLSI",
+    "LMB",
+    "NVMI",
+    "FWDI",
+    "RDAG",
+    "BOC",
+    "DXC",
+    "MTG",
+    "XFOR",
+    "POWL",
+    "UNFI"
+   ]
   }
  ]
 }
