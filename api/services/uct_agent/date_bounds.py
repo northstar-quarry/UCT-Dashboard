@@ -111,12 +111,18 @@ _MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|
 _YEAR = r"(?:19[5-9]\d|20\d\d)"
 _DATE = rf"(?:{_YEAR}-\d{{2}}(?:-\d{{2}})?|(?:{_MONTH}\.?\s+(?:\d{{1,2}}(?:st|nd|rd|th)?,?\s+)?)?{_YEAR})"
 _PREP = (r"(?:since|from|after|before|until|till|through|thru|prior\s+to|starting(?:\s+(?:in|from))?|"
-         r"beginning(?:\s+in)?|during|in|back\s+to|up\s+to|ending(?:\s+in)?|as\s+of)")
+         r"beginning(?:\s+in)?|during|in|back\s+to|up\s+to|ending(?:\s+in)?)")
+#: "as of 2020" is NOT a bound: it names a point in time (a snapshot), and either range reading would push a plan to
+#: carry a limit the member may not mean, ending in a misleading STUDY_DATES_NOT_DONE. A missed check is the safer
+#: miss: exec still enforces whatever the plan carries, and the answer states the dates it used.
 _NUM = r"(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty)"
 _NOT_EVENT = r"(?!\s*(?:crash|low|high|peak|bottom|top))"
 #: (kind, pattern). kind says how the phrase's date(s) become required plan edges (`_expect`).
 _PATTERNS = (
     ("between", re.compile(rf"\bbetween\s+(?P<a>{_DATE})\s+and\s+(?P<b>{_DATE})\b{_NOT_EVENT}", re.I)),
+    # two named periods compared ("2008 with 2022", "2008 and in 2022"): a PERIOD each, checked as one outer span
+    ("pair", re.compile(rf"\b(?P<a>{_YEAR})\s+(?:and|with|vs\.?|versus|against)\s+(?:in\s+|during\s+)?(?P<b>{_YEAR})\b",
+                        re.I)),
     ("range", re.compile(rf"\b(?P<a>{_YEAR})\s*(?:-|–|to|through|thru)\s*(?P<b>{_YEAR})\b", re.I)),
     ("decade", re.compile(r"\b(?:in|during|over)\s+the\s+(?P<a>(?:19[5-9]|20\d)0)'?s\b", re.I)),
     ("prefix", re.compile(rf"\b(?P<prep>pre|post)[- ]?(?P<a>{_YEAR})\b", re.I)),
@@ -166,7 +172,7 @@ def _parse(v: str) -> Optional[tuple]:
     return y, mo, d
 
 
-_START = {"since", "from", "starting", "starting in", "starting from", "beginning", "beginning in", "back to", "as of"}
+_START = {"since", "from", "starting", "starting in", "starting from", "beginning", "beginning in", "back to"}
 _END_INCL = {"through", "thru", "ending", "ending in"}
 _END_EITHER = {"until", "till", "up to"}          # inclusive or not: the member's words don't say
 
@@ -176,6 +182,9 @@ def _expect(kind: str, m) -> Optional[list]:
     (any bound will do), or None when its date cannot be read (then nothing is required beyond a bound)."""
     if kind == "relative":
         return []
+    if kind == "pair":
+        a, b = sorted((int(m.group("a")), int(m.group("b"))))
+        return [("lo", {f"{a}-01-01"}), ("hi", {f"{b}-12-31"})]
     if kind == "decade":
         y = int(m.group("a"))
         return [("lo", {f"{y}-01-01"}), ("hi", {f"{y + 9}-12-31"})]
@@ -221,11 +230,26 @@ def plan_problem(plan: Any, text: Any) -> Optional[str]:
     lo, hi = static(dates)
     have = {"lo": lo.isoformat() if lo else None, "hi": hi.isoformat() if hi else None}
     words = {"lo": "start", "hi": "end"}
+    checks, periods = [], []
     for p, kind, m in found:
-        for side, ok in _expect(kind, m) or ():
-            if have[side] not in ok:
-                return (f"The member's request limits the dates (\"{p}\"): the plan's {words[side]} must be "
-                        f"{' or '.join(sorted(ok))}, but it is {have[side] or 'not a stated date'}. {fix}")
+        exp = _expect(kind, m) or []
+        # a PERIOD names both edges (in / during Y, a decade, a compared pair); two or more periods are disjoint
+        # (compared) and checked as ONE outer span: the earliest start to the latest end (AUDIT-2 follow-up)
+        if kind in ("pair", "decade") or (len(exp) == 2 and kind == "prep"):
+            periods.append((p, exp))
+        else:
+            checks += [(p, side, ok) for side, ok in exp]
+    if len(periods) >= 2:
+        los = [next(iter(ok)) for _p, e in periods for side, ok in e if side == "lo"]
+        his = [next(iter(ok)) for _p, e in periods for side, ok in e if side == "hi"]
+        span = ", ".join(p for p, _e in periods)
+        checks += [(span, "lo", {min(los)}), (span, "hi", {max(his)})]
+    else:
+        checks += [(p, side, ok) for p, e in periods for side, ok in e]
+    for p, side, ok in checks:
+        if have[side] not in ok:
+            return (f"The member's request limits the dates (\"{p}\"): the plan's {words[side]} must be "
+                    f"{' or '.join(sorted(ok))}, but it is {have[side] or 'not a stated date'}. {fix}")
     return None
 
 
