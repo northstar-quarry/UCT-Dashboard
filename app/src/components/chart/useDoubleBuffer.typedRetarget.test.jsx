@@ -146,6 +146,12 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
     const leftD = { sym: 'NVDA', tf: 'D', ext: null }
     expect(reportOfLeftRow({ sym: 'NVDA', tf: 'D', ext: false, anchor: '2006-06-01|120' }, leftD, dated, 1, '2006-06-01|120'), 'its pass at the widget date').toBe(false)
     expect(reportOfLeftRow({ sym: 'NVDA', tf: 'D', ext: false, anchor: '2006-01-03|120' }, leftD, dated, 1, '2006-06-01|120'), 'the pass at the date it left').toBe(true)
+    // (dateHold H4) the row left AT THE PRESENT, re-targeted to a date not yet committed (the layer still forced to the
+    // present): the new chart's pass at the typed date is not of the row left; the old chart's pass at the present is
+    const atPresent = { syms: ['AAA', 'NVDA'], tfs: ['D', 'D'], exts: [null, null], anchs: [null, db.ANCHOR_PRESENT] }
+    const leftP = { sym: 'NVDA', tf: 'D', ext: null, anchor: null }
+    expect(reportOfLeftRow({ sym: 'NVDA', tf: 'D', ext: false, anchor: '2007-02-01|60' }, leftP, atPresent, 1), 'the pass at the typed date').toBe(false)
+    expect(reportOfLeftRow({ sym: 'NVDA', tf: 'D', ext: false, anchor: '2007-02-01|60' }, { ...leftP, anchor: '2007-02-01|60' }, atPresent, 1), 'CONTROL: left at that date').toBe(true)
     // the commit (source, comments stripped, with a control): a report that does not name the new row goes, and the
     // window is stamped again
     const js = fs.readFileSync(path.resolve(import.meta.dirname, 'useDoubleBuffer.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')

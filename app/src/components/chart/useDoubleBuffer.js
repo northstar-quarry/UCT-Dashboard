@@ -1155,6 +1155,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   const prevTfsRef = useRef(buf.tfs)
   const prevExtsRef = useRef(buf.exts)
   const prevAnchsRef = useRef(buf.anchs)
+  const prevAnchRef = useRef(buf.anch)
   useLayoutEffect(() => {
     const was = prevSymsRef.current
     prevSymsRef.current = buf.syms
@@ -1164,6 +1165,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     prevExtsRef.current = buf.exts
     const wasAnchs = prevAnchsRef.current
     prevAnchsRef.current = buf.anchs
+    const wasAnch = prevAnchRef.current
+    prevAnchRef.current = buf.anch
     for (const i of IDX) {
       // (review of #3722, F2) a forced date that became null because the widget is AT it now (anchFollowing) moved nothing:
       // the layer's chart props are the same, so it renders nothing, and a hold issued for it must wait on a report
@@ -1179,7 +1182,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // remembered (the reporter drops that row's late passes), and the layer's prompt window starts again HERE: the
       // commit can come seconds after the issue, and the new row's first pass is drawn after the commit.
       if (moved && i !== buf.front) {
-        leftRowRef.current[i] = was[i] != null ? { sym: was[i], tf: wasTfs[i], ext: wasExts[i] ?? null } : null
+        // (merged with the date layer: dateHold H4) and the DATE it was drawn at (its forced one, else the widget's then):
+        // a re-target to the same symbol and timeframe at another date left that row at the old date only
+        leftRowRef.current[i] = was[i] != null ? { sym: was[i], tf: wasTfs[i], ext: wasExts[i] ?? null, anchor: wasAnchs[i] != null ? anchKeyOf(wasAnchs[i]) : (wasAnch ?? null) } : null
         if (buf.syms[i] != null) {
           const rep = reportsRef.current[i]
           // (Edge A, as the hold's own test) when the SYMBOL moved, a report of the new symbol is the new chart's whatever
@@ -1283,11 +1288,13 @@ export function takeHold(holds, j, tg, make) {
   return true
 }
 
-/** Is `r` a pass of the row layer `i` LEFT at its last committed re-target (`left`), and not of the row it is set to now
- *  (at the widget's date `anchorNow`: reportNamesRow)? */
+/** Is `r` a pass of the row layer `i` LEFT at its last committed re-target (`left`, at the date `left.anchor` when it
+ *  names one: null the present; absent, any date), and not of the row it is set to now (at the widget's date `anchorNow`:
+ *  reportNamesRow)? */
 export function reportOfLeftRow(r, left, b, i, anchorNow = null) {
   if (!r || !left || left.sym == null) return false
   const ofLeft = String(r.sym || '').toUpperCase() === String(left.sym).toUpperCase() && String(r.tf) === String(left.tf) && (left.ext == null || !!r.ext === left.ext)
+    && (left.anchor === undefined || (r.anchor || null) === (left.anchor || null))
   return ofLeft && !reportNamesRow(r, b, i, anchorNow)
 }
 /** Does the report `r` name the row layer `i` is set to in `b` (its symbol, its timeframe, its forced session and its
