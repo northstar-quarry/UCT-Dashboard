@@ -453,7 +453,7 @@ function libraryLabelOf(row, model) {
     // (lane L1 part 3) read with the definition's other lines: a line of Guppy's ribbon is one only in the whole ribbon
     const rows = ((model && model.rows) || []).filter((r) => r && r.ast)
     const at = rows.indexOf(row)
-    const part = at >= 0 ? libraryOutputsOf(rows.map((r) => collapseExpansions(r.ast)), inputs)[at]
+    const part = at >= 0 ? libraryOutputsOf(rows.map((r) => collapseExpansions(r.ast)), inputs, rows.map((r) => r.key))[at]
       : libraryOutputsOf([collapseExpansions(row.ast)], inputs)[0]
     const label = part && part.output && part.output.label
     return typeof label === 'string' && label.trim() ? label.trim() : null
@@ -508,7 +508,8 @@ const notPrimary = (model, row) => !!model.scanKey && model.scanKey !== row.key
 function heldLibraryIndicator(model, entry) {
   const inputs = ((model && model.memberInputs) || []).map((x) => x && x.key)
   let ctx = null
-  try { ctx = ribbonContext(((model && model.rows) || []).filter((r) => r && r.ast).map((r) => collapseExpansions(r.ast)), inputs) } catch { ctx = null }
+  const rows = ((model && model.rows) || []).filter((r) => r && r.ast)
+  try { ctx = ribbonContext(rows.map((r) => collapseExpansions(r.ast)), inputs, rows.map((r) => r.key)) } catch { ctx = null }
   return ((model && model.rows) || []).some((r) => {
     try { return !!(r && r.ast) && libraryParts(collapseExpansions(r.ast), inputs, ctx).some((p) => p.entry.id === entry.id) } catch { return false }
   })

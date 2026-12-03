@@ -171,7 +171,10 @@ L1_UNGRADED = ("variable_index_dynamic_average", "chande_kroll_stop", "volume_pr
                # (sweep lane "patterns", 2026-12-02: T104, T106, T107, T109, T257)
                "heikin_ashi_trend", "smash_day_reversal", "holy_grail_setup", "darvas_box", "kalman_filter",
                # (2026-12-03 regression re-check, T046)
-               "twiggs_money_flow")
+               "twiggs_money_flow",
+               # (2026-12-03, checked smoothing recipes: catalogue-only names a model built from memory)
+               "super_smoother", "elder_impulse_system", "williams_alligator", "gator_oscillator",
+               "market_facilitation_index")
 
 
 def test_what_the_library_claims_about_tradingview_is_what_was_graded():
@@ -684,6 +687,14 @@ def test_a_parameters_range_is_its_validity_range_and_nothing_tighter():
                 # running value), read from the budget, never typed
                 from api.services import ast_budget
                 assert (p["min"], p["max"]) == (1, ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_REACH] // 2)
+            elif (e["id"], p["key"]) == ("super_smoother", "length"):
+                # (2026-12-03) Ehlers' two-pole filter is a running value restarted 300 bars back: its critical period
+                # stops at the longest whose start fades within that restart (a1^300 about two millionths at 100), the
+                # Laguerre gammas' rule for a filter's reach
+                assert (p["min"], p["max"]) == (2, 100)
+            elif e["id"] in ("williams_alligator", "gator_oscillator") and p["key"].endswith("_shift"):
+                # (review of #3817, B2) a forward shift of 0 bars is the line on its own bar (the member's "no shift")
+                assert (p["min"], p["max"]) == (0, HISTORY_WINDOW_BARS)
             elif p["integer"] and p["key"] != "divisor":
                 assert p["max"] == HISTORY_WINDOW_BARS and 1 <= p["min"] <= 3, (e["id"], p["key"])
             elif p["integer"]:

@@ -154,22 +154,46 @@ export function ribbonChoice(n, size, fit) {
  * numbers), they are bound by their order, and a line not chosen is no library output (a plain EMA). A moved line
  * still keeps its place: the numbers choose which lines, never a line's place among them.
  */
-export function ribbonContext(trees, inputs = []) {
+const nameKey = (v) => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/**
+ * ⭐⭐ (review of #3817, F3) `[output key]` for the lines of one shape when EVERY one is NAMED for a distinct line of the
+ * entry (its key or label is that output's key or label), else null. The Alligator's jaw, teeth and lips are one shape:
+ * built in the order lips, teeth, jaw they were bound by ORDER, and "Jaw length" moved the lips. A line keyed "jaw" is
+ * the jaw, wherever it sits. The door's `named_indicators.lines_by_name`. `names[i]`: a key, or `{key, label}`.
+ */
+function linesByName(names, entry, keys) {
+  if (!Array.isArray(names) || names.length !== keys.length) return null
+  const words = new Map(entry.outputs.filter((o) => keys.includes(o.key))
+    .map((o) => [o.key, new Set([nameKey(o.key), nameKey(o.label)].filter(Boolean))]))
+  const out = names.map((n) => {
+    const said = (isObj(n) ? [n.key, n.label] : [n]).map(nameKey).filter(Boolean)
+    const hit = keys.filter((k) => said.some((w) => words.get(k).has(w)))
+    return hit.length === 1 ? hit[0] : null
+  })
+  return out.every(Boolean) && new Set(out).size === keys.length ? out : null
+}
+
+export function ribbonContext(trees, inputs = [], names = null) {
   const declared = inputSet(inputs)
   const lines = new Map()                                          // entry id -> [found] of each such line, in order
-  for (const tree of Array.isArray(trees) ? trees : []) {
-    if (!isObj(tree)) continue
+  const named = new Map()                                          // entry id -> the name of each such line, in order
+  ;(Array.isArray(trees) ? trees : []).forEach((tree, i) => {
+    if (!isObj(tree)) return
     const found = matchesAt(tree, declared)
     if (found.length > 1) {
       const id = found[0].entry.id
-      if (!lines.has(id)) lines.set(id, [])
+      if (!lines.has(id)) { lines.set(id, []); named.set(id, []) }
       lines.get(id).push(found)
+      named.get(id).push(Array.isArray(names) ? names[i] : null)
     }
-  }
+  })
   const plan = new Map()
   for (const [id, seen] of lines) {
     const keys = [...TWIN_KEYS.get(id)]                              // fewer lines than this: `ribbonChoice` binds none
     const entry = seen[0][0].entry
+    const byName = Array.isArray(names) ? linesByName(named.get(id), entry, keys) : null
+    if (byName) { plan.set(id, byName); continue }
     const defaults = new Map(entry.params.map((p) => [p.key, p.default]))
     const fits = (i, j) => {
       const f = seen[i].find((x) => x.output.key === keys[j])
@@ -235,9 +259,9 @@ export function libraryParts(tree, inputs = [], ctx = null) {
 
 /** (lane L1 part 3) The library output each WHOLE tree of one formula is (or null), its lines read together in
  *  order (`ribbonContext`): what a line is can depend on the lines beside it. */
-export function libraryOutputsOf(trees, inputs = []) {
+export function libraryOutputsOf(trees, inputs = [], names = null) {
   const list = Array.isArray(trees) ? trees : []
-  const ctx = ribbonContext(list, inputs)
+  const ctx = ribbonContext(list, inputs, names)
   return list.map((tree) => libraryOutputOf(tree, inputs, ctx))
 }
 
