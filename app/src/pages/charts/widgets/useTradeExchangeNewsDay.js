@@ -138,8 +138,9 @@ export default function useTradeExchangeNewsDay({ feed, matches, request, enable
   const endsKey = useRef(null)
   // a failed step's wait ending re-renders the hook, so the list asks again (its check is a function of `step`)
   const [retryTick, setRetryTick] = useState(0)
-  const retryTimer = useRef(null)
-  useEffect(() => () => clearTimeout(retryTimer.current), [])
+  // one timer PER END (review of #3768): a shared one let the other end's failure cancel this end's wake-up
+  const retryTimers = useRef({ older: null, newer: null })
+  useEffect(() => () => { clearTimeout(retryTimers.current.older); clearTimeout(retryTimers.current.newer) }, [])
   const step = useCallback((direction) => {
     const v = view
     if (busy === 'init' || v.key !== keyRef.current) return
@@ -181,8 +182,8 @@ export default function useTradeExchangeNewsDay({ feed, matches, request, enable
         end.fails++
         const wait = stepBackoffMs(end.fails)
         end.until = Date.now() + wait
-        clearTimeout(retryTimer.current)
-        retryTimer.current = setTimeout(() => setRetryTick((n) => n + 1), wait)
+        clearTimeout(retryTimers.current[direction])
+        retryTimers.current[direction] = setTimeout(() => setRetryTick((n) => n + 1), wait)
       })
       .finally(() => {
         end.out = null

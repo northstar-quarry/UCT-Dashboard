@@ -13,12 +13,14 @@
 //      moves nothing: the reader is still at the top and the next arrival is followed
 //   A1 (review of #3766) the board hidden and shown again (<Activity>, the keep-alive): the reader's place is kept (the
 //      new-view reset ran on every reveal and sent them to the top), and where they are is asked afresh
+//   T1 (review of #3768, F1) a headline committed together with its symbol's first pooled quote shows its tone in that
+//      very commit (read from inside a layout effect, nothing flushed in between): no uncoloured frame
 //   S1 (red first) a scroll event nobody made (rig 46967344880: a timeframe press relays the board, the list fires
 //      `scroll`, and the handler read scrollTop / clientHeight / scrollHeight: 64 ms per press at 4x) reads no layout
 //      and renders nothing: where the reader is comes from the browser's IntersectionObserver, not from a read
 // The pool, the day server and the price stream are faked; synthetic headlines only. The stream fake re-renders only its
 // own consumer, as the real hook does (useSyncExternalStore), so the counts are what a real tick costs.
-import { Activity, useState, useSyncExternalStore } from 'react'
+import { Activity, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -266,5 +268,29 @@ describe('the news tape at rest: a board hidden and shown', () => {
     reset()
     arrive(41, 'SYNTHETIC: arrives after the show')
     expect(screen.queryByRole('button', { name: /Jump to live/ }), 'at the top again, yet an arrival was held').toBeNull()
+  })
+})
+
+describe('the news tape: a headline paints with its tone', () => {
+  it('T1 committed with its quote already pooled, a headline has its tone in that commit', async () => {
+    installFakeListEdges()
+    stream.tick({ NVDA: { price: 100, change_pct: 1 }, AMD: { price: 50, change_pct: 1 } })   // pooled before the mount
+    const seen = []
+    // after the widget in the tree, subscribed to the same feed: its layout effect runs in every commit the feed
+    // causes, after the widget's own, before React flushes anything else (no act() between)
+    function Probe() {
+      useSyncExternalStore((fn) => { feed.listeners.add(fn); return () => feed.listeners.delete(fn) }, feed.get)
+      useLayoutEffect(() => {
+        const row = document.querySelector('[data-seq="1"]')
+        const amd = row && [...row.querySelectorAll('button')].find((b) => b.textContent === 'AMD')
+        if (amd) seen.push(amd.className)
+      })
+      return null
+    }
+    feed.set({ status: 'live', items: ITEMS, lastSeq: 40, lastHeadlineAt: NOW })   // the day already pooled
+    render(<><TradeExchangeNewsWidget color="A" opts={{}} onOptsChange={vi.fn()} /><Probe /></>)
+    await settle()
+    expect(seen.length, 'CONTROL: the headline was seen in a commit').toBeGreaterThan(0)
+    expect(seen[0], 'the first commit with the headline painted it with no tone').toMatch(/symUp/)
   })
 })

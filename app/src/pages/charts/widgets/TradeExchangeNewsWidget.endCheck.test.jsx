@@ -10,7 +10,8 @@
 //   E4 (red first) the end edge in reach (the browser says so) loads the next step, and nothing reads geometry
 //   E5 while the end stays in reach, step after step loads to the archive's start (the edge is asked afresh after
 //      each step: an edge still in reach crosses nothing, so the browser would otherwise stay silent)
-//   E6 (review of #3766) an edge with no box (a list squeezed to no width) loads nothing; given a box, it loads
+//   E6 (review of #3766) an edge with no box (a list squeezed to no width) loads nothing; asked afresh with a box
+//      (the next arrival re-observes the edges), it loads
 //   E7 (review of #3766) a board hidden and shown again (<Activity>) asks afresh: the end in reach on the show loads
 // The pool, the day server and the library are faked; synthetic only (the linked test's harness).
 import { Activity, useState } from 'react'
@@ -203,7 +204,11 @@ describe('the news tape end check', () => {
     world.move({ width: 0, end: { near: true } })                   // a list squeezed to no width: its edges still "touch"
     await settle()
     expect(feed.dayCalls.length, 'a step asked for by an edge with no box').toBe(calls)
-    world.move({ width: 100 })
+    world.move({ width: 100 })                                      // widened: no answer changed, so no notice
+    await settle()
+    expect(feed.dayCalls.length, 'CONTROL: a box alone notifies nobody').toBe(calls)
+    // a headline arrives: the list's length moved, its edges are observed afresh, and the answer now has a box
+    act(() => feed.set({ items: [...TODAY, H(3, 'SYNTHETIC: NVDA arrives', ['NVDA'], NOW - 1000)], lastSeq: 3 }))
     await waitFor(() => expect(feed.dayCalls.length).toBeGreaterThan(calls))
     await waitFor(() => expect(container.querySelectorAll('[data-seq]').length).toBeGreaterThan(before))
   }, 20000)

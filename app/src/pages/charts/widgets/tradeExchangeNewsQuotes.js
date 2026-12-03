@@ -23,7 +23,7 @@ export function createQuoteStore() {
   let told = 0
   const subs = new Set()
   return {
-    /** Hold the newest quotes WITHOUT telling anyone (the feed's layout effect, then publish). */
+    /** Hold the newest quotes WITHOUT telling anyone (the feed's render: the rows rendering after it read them). */
     prime(p, s) {
       const np = p || NO_PRICES
       const ns = s || NO_STALE

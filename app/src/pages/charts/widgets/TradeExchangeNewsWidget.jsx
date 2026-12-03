@@ -845,15 +845,17 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
   )
 }
 
-/** The widget's price stream, rendering nothing: once committed it hands the newest quotes to `store` and tells the
- *  headlines; only a headline whose ticker tone moved renders again (before the paint: a layout effect). */
+/** The widget's price stream, rendering nothing: it holds the newest quotes in `store` (read by the rows that render
+ *  after it) and tells the headlines once committed; only a headline whose ticker tone moved renders again. */
 function QuoteFeed({ syms, store }) {
   const { prices, staleSymbols } = useRealtimePrices(syms)
-  // (review of #3766) written in the commit, never in the render: a render React throws away writes nothing
-  useLayoutEffect(() => {
-    store.prime(prices, staleSymbols)
-    store.publish()
-  })
+  // ⛔ PRIMED IN THE RENDER, NOT IN THE COMMIT (review of #3768, F1). A headline reads the store as it renders; one that
+  // renders in the same commit as its symbol's first quote (the mount, a linked-symbol switch, a day step landing) must
+  // find the quote there, or it paints with no tone for a frame (its subscription is a passive effect, so the layout
+  // effect's publish cannot reach it). A render React throws away only holds newer quotes early; the tones a committed
+  // headline shows are told by the publish below.
+  store.prime(prices, staleSymbols)
+  useLayoutEffect(() => { store.publish() })
   return null
 }
 

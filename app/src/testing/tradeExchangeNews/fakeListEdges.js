@@ -9,7 +9,8 @@
 //   world.shown    false = the list is not laid out (its board hidden by CSS): as a browser does, every edge then
 //                  answers "not intersecting" with an empty box (width 0)
 //   world.width    the list's laid-out width (100). 0 with `shown`: a list squeezed to no width, whose zero-area edges
-//                  can still answer "intersecting" (edge-inclusive): the tape must not act on a box it cannot see
+//                  can still answer "intersecting" (edge-inclusive): the tape must not act on a box it cannot see.
+//                  Widening it again changes no answer, so (as in a browser) it notifies nobody by itself
 // Anything else observed (the tape's time blocks) gets no answer: they stay rendered.
 // `{ fromScroll: true }`: for the tests that drive the list by `scroll` events, the answers are worked out from the
 // list's own (mocked) geometry each time it scrolls, with the tape's old rule (at the top: scrollTop < 4; near the
@@ -60,9 +61,10 @@ export function installFakeListEdges({ fromScroll = false } = {}) {
         const shown = world.shown !== false
         const now = shown && this.answer(t)
         const width = shown ? world.width : 0
-        const said = `${now}|${width}`
-        if (said === prev) continue
-        this.last.set(t, said)
+        // as a real IntersectionObserver: a change of the box alone notifies nobody, only a change of the answer (or
+        // observing afresh, which always answers once)
+        if (now === prev) continue
+        this.last.set(t, now)
         entries.push({ target: t, isIntersecting: now, boundingClientRect: { width, height: 0, top: 0, bottom: 0 } })
       }
       if (entries.length) this.cb(entries, this)

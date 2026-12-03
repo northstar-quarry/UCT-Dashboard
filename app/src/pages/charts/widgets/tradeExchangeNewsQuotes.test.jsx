@@ -1,7 +1,7 @@
 // The tape's quote store (review of #3766): a headline that leaves the list stops listening. The list holds thousands of
 // rows over a session (the pool, All history, paging); a headline that left subscribed would be told of every tick for
 // the life of the widget, and its closure would keep the row alive.
-//   U1 (red first) each headline on screen holds one subscription; the ones that leave drop theirs; none after unmount
+//   U1 (holds what #3766 already did) each headline on screen holds one subscription; the ones that leave drop theirs; none after unmount
 //   U2 CONTROL: a tick told to the store reaches the headlines still on screen (the tone changes)
 // Synthetic headlines only.
 import { act, render, within } from '@testing-library/react'
@@ -17,7 +17,7 @@ const List = ({ items, quotes }) => items.map((it) => (
   <Row key={it.seq} item={it} quotes={quotes} colorMode="performance" onSym={() => {}} linkedSym={null} />
 ))
 
-test('U1 (red first) a headline that leaves stops listening; none listen after the list unmounts', () => {
+test('U1 a headline that leaves stops listening; none listen after the list unmounts', () => {
   const quotes = createQuoteStore()
   const r = render(<List items={ITEMS} quotes={quotes} />)
   expect(quotes.size, 'CONTROL: one subscription per headline on screen').toBe(3)

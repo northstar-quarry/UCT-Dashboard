@@ -5,9 +5,11 @@
 //   P2 (red first) a step that keeps failing is not fetched again while the list keeps asking; after the wait it is,
 //      and when it answers the rows land and the error clears
 //   P3 the wait: 1 s, doubling, at most 30 s
+//   P4 (review of #3768) each end wakes on its own wait: the other end failing later never cancels it
+//   P5 (review of #3768) a new view starts its ends afresh: an earlier view's failed step holds back nothing
 // The day server is faked; synthetic rows only.
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 const net = vi.hoisted(() => ({ calls: [], fail: false, hold: false, waiting: [] }))
 vi.mock('../../../lib/tradeExchangeNewsStreamManager', () => {
@@ -40,15 +42,20 @@ const REQ = dayRequest({ linkedSym: 'NVDA' })
 const steps = () => net.calls.filter((b) => b.cursor)
 const release = () => act(async () => { const w = net.waiting; net.waiting = []; net.hold = false; for (const go of w) go() })
 
+const renders = { n: 0 }
 async function mountJumped() {
-  const h = renderHook(() => useTradeExchangeNewsDay({ feed: FEED, matches: NONE, request: REQ, enabled: true, history: false }))
+  const h = renderHook(() => {
+    renders.n++
+    return useTradeExchangeNewsDay({ feed: FEED, matches: NONE, request: REQ, enabled: true, history: false })
+  })
   act(() => h.result.current.select('2026-10-20'))                // a past day: a list with both ends to load
   await waitFor(() => expect(h.result.current.hasOlder && h.result.current.hasNewer).toBe(true))
   expect(h.result.current.rows.length, 'CONTROL: the first slice').toBe(2)
   return h
 }
 
-beforeEach(() => { net.calls = []; net.fail = false; net.hold = false; net.waiting = []; __resetFirstSliceForTests() })
+beforeEach(() => { net.calls = []; net.fail = false; net.hold = false; net.waiting = []; renders.n = 0; __resetFirstSliceForTests() })
+afterEach(() => { vi.useRealTimers() })
 
 test('P1 (red first) both ends asked twice in one tick: one request per end; a stale ask after they land fetches nothing', async () => {
   const h = await mountJumped()
@@ -86,4 +93,42 @@ test('P2 (red first) a step that keeps failing waits before it is fetched again;
 
 test('P3 the wait after the n-th failure in a row: 1 s, doubling, at most 30 s', () => {
   expect([1, 2, 3, 4, 5, 6, 7].map(stepBackoffMs)).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000])
+})
+
+test('P4 each end wakes on its own wait: the other end failing later never cancels it', async () => {
+  const h = await mountJumped()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  const run = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  net.fail = true
+  act(() => h.result.current.loadOlder())
+  await run(0)                                                    // older fails: 1 s
+  await run(1000)
+  act(() => h.result.current.loadOlder())
+  await run(0)                                                    // older fails again: 2 s, until t = 3 s
+  expect(steps().length, 'CONTROL: older asked twice').toBe(2)
+  await run(100)
+  act(() => h.result.current.loadNewer())
+  await run(0)                                                    // newer fails: 1 s, until t = 2.1 s
+  await run(1000)                                                 // t = 2.1 s: newer's wake
+  const woken = renders.n
+  await run(1000)                                                 // t = 3.1 s: older's wait is over
+  expect(renders.n, 'older never woken: its timer was cancelled by newer failing').toBeGreaterThan(woken)
+  act(() => h.result.current.loadOlder())
+  await run(0)
+  expect(steps().filter((b) => b.cursor[0] === 'o').length, 'CONTROL: asked after its wake, older fetches').toBe(3)
+})
+
+test('P5 a new view starts its ends afresh: an earlier view failed step holds back nothing', async () => {
+  const h = await mountJumped()
+  net.fail = true
+  act(() => h.result.current.loadOlder())
+  await waitFor(() => expect(h.result.current.error).toBeTruthy())
+  const n = steps().length
+  net.fail = false
+  act(() => h.result.current.select('2026-10-21'))                // another day: a new view, inside the old wait
+  await waitFor(() => expect(h.result.current.dateKey === '2026-10-21' && h.result.current.hasOlder
+    && h.result.current.rows.length === 2).toBe(true))
+  act(() => h.result.current.loadOlder())
+  expect(steps().length, 'the new view first step held back by the old view wait').toBe(n + 1)
+  expect(steps().at(-1).date).toBe('2026-10-21')
 })
