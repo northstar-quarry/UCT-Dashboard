@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -306,7 +307,58 @@ def test_small_runs_with_its_own_cache_dir_and_no_cache(tmp_path):
     cfg = sh.shard_config(tmp_path, tmp_path / "vite-cache")
     cmd = sh.small_cmd(["src/agent/a.test.jsx"], cfg, tmp_path / "r.json")
     assert f"--config={cfg}" in cmd and "--no-cache" in cmd and f"--maxWorkers={sh.SMALL_FORKS}" in cmd
+    assert "--configLoader=native" in cmd  # the default "bundle" loader writes node_modules/.vite-temp
     assert (tmp_path / "vite-cache").as_posix() in cfg.read_text(encoding="utf-8")
+
+
+# AUDIT-1 item 6: `small` and shard runs write NOTHING under node_modules. Proven on a REAL vitest run of one tiny
+# file: app/node_modules itself, every top-level entry, and every file/dir under its dot-dirs (.vite, .vitest,
+# .vite-temp, ...) keep the same listing and mtimes. Vite's default "bundle" config loader writes the bundled wrapper
+# config to node_modules/.vite-temp (and deletes it, which still moves the dir's mtime); a run without the cacheDir
+# override would write node_modules/.vite. Skipped where app/node_modules is not installed (CI's Linux runner).
+_NM = sh.APP / "node_modules"
+_TINY = "src/utils/readAloudProgress.test.js"
+_real_vitest = pytest.mark.skipif(
+    not (_NM / "vitest" / "vitest.mjs").is_file() or not shutil.which("node") or not (sh.APP / _TINY).is_file(),
+    reason="needs node + app/node_modules/vitest (the local box); CI's Linux runner lacks the app's node_modules")
+
+
+def _nm_snapshot() -> dict:
+    snap = {".": _NM.stat().st_mtime_ns}
+    for e in os.scandir(_NM):
+        snap[e.name] = os.stat(e.path, follow_symlinks=False).st_mtime_ns
+        if e.name.startswith(".") and e.is_dir(follow_symlinks=False):
+            for dp, dns, fns in os.walk(e.path):
+                for n in dns + fns:
+                    p = os.path.join(dp, n)
+                    snap[os.path.relpath(p, _NM)] = os.stat(p).st_mtime_ns
+    return snap
+
+
+def _nm_diff(before: dict, after: dict) -> list:
+    return sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+
+
+@_real_vitest
+def test_a_real_small_run_writes_nothing_under_node_modules(tmp_path):
+    env = dict(os.environ, UCT_AGENT_SUITE_LOCK_DIR=str(tmp_path / "lock"),
+               UCT_AGENT_SHARD_RUNS_DIR=str(tmp_path / "runs"))
+    before = _nm_snapshot()
+    r = subprocess.run([sys.executable, str(LOCK), "small", "--who", "nm-probe", "--", _TINY], env=env,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    after = _nm_snapshot()
+    assert r.returncode == 0, (r.stdout + r.stderr)[-2000:]
+    assert "files=1" in r.stdout
+    assert not _nm_diff(before, after), f"small wrote under node_modules: {_nm_diff(before, after)}"
+
+
+@_real_vitest
+def test_a_real_shard_writes_nothing_under_node_modules(tmp_path):
+    before = _nm_snapshot()
+    res = sh.run_shards([[_TINY]], [1], tmp_path / "work", tmp_path / "caches", log=lambda m: None)
+    after = _nm_snapshot()
+    assert res[0]["rc"] == 0, (tmp_path / "work" / "shard-1" / "vitest.log").read_text(encoding="utf-8")[-2000:]
+    assert not _nm_diff(before, after), f"a shard wrote under node_modules: {_nm_diff(before, after)}"
 
 
 def test_t2_verdict_needs_compare_for_the_first_uses():

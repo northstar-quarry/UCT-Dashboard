@@ -102,8 +102,15 @@ def vitest_cmd() -> list:
     return ["node", str(APP / "node_modules" / "vitest" / "vitest.mjs")]
 
 
+#: AUDIT-1 item 6: vite's default "bundle" config loader writes the bundled config to <nearest node_modules>/.vite-temp
+#: (app/node_modules/.vite-temp for app/vite.config.js) and deletes it again. "native" imports the config file with
+#: Node directly (app/package.json is "type": "module"): the same config object, and no file is written anywhere.
+#: Every small / shard-run vitest call passes it; tests/test_agent_suite_shards.py proves it on a real run.
+NATIVE_CONFIG = "--configLoader=native"
+
+
 def list_files(paths: list) -> list:
-    out = subprocess.run(vitest_cmd() + ["list", *paths, "--filesOnly", "--no-cache"], cwd=APP, capture_output=True,
+    out = subprocess.run(vitest_cmd() + ["list", *paths, "--filesOnly", "--no-cache", NATIVE_CONFIG], cwd=APP, capture_output=True,
                          text=True, encoding="utf-8", errors="replace")
     if out.returncode != 0:
         raise SystemExit("vitest list failed:\n" + out.stdout[-2000:] + out.stderr[-2000:])
@@ -258,7 +265,7 @@ def run_shards(shard_args: list, forks: list, workdir: pathlib.Path, caches: pat
         if js.exists():
             js.unlink()  # a stale report must never be read as this run's
         cfg = shard_config(d, caches / f"{len(shard_args)}x-shard-{i + 1}")
-        cmd = vitest_cmd() + ["run", *args, f"--config={cfg}", f"--maxWorkers={forks[i]}", "--reporter=dot",
+        cmd = vitest_cmd() + ["run", *args, f"--config={cfg}", NATIVE_CONFIG, f"--maxWorkers={forks[i]}", "--reporter=dot",
                               "--reporter=json", f"--outputFile.json={js}"]
         if len(subprocess.list2cmdline(cmd)) > CMDLINE_MAX:
             raise SystemExit(f"shard {i + 1}: command line too long; use more shards")
@@ -582,7 +589,7 @@ def quick(who: str, since: str, paths=None, acquire_slot=None, release=None, acq
 
 
 def small_cmd(selected: list, cfg, js) -> list:
-    return vitest_cmd() + ["run", *selected, f"--config={cfg}", f"--maxWorkers={SMALL_FORKS}", "--no-cache",
+    return vitest_cmd() + ["run", *selected, f"--config={cfg}", NATIVE_CONFIG, f"--maxWorkers={SMALL_FORKS}", "--no-cache",
                            "--reporter=default", "--reporter=json", f"--outputFile.json={js}"]
 
 
@@ -601,7 +608,7 @@ def small(who: str, filters: list, log=None) -> tuple:
         raise SystemExit(f"small: not existing test files (paths are relative to app/): {not_tests}")
     files = sorted(set(files))
     # vitest's positional filter is a substring match: list what these filters really select
-    lst = subprocess.run(vitest_cmd() + ["list", *files, "--filesOnly", "--no-cache"], cwd=APP, capture_output=True, text=True,
+    lst = subprocess.run(vitest_cmd() + ["list", *files, "--filesOnly", "--no-cache", NATIVE_CONFIG], cwd=APP, capture_output=True, text=True,
                          encoding="utf-8", errors="replace")
     if lst.returncode != 0:
         raise SystemExit(f"small: `vitest list` failed, so the real selection is unknown; refusing:\n"
@@ -614,8 +621,9 @@ def small(who: str, filters: list, log=None) -> tuple:
                          f"(the lock) for that: {selected[:8]}")
     wd = new_workdir(None, "small", who)
     js = wd / "report.json"
-    # the shard wrapper config: vite's cacheDir lives in this run's own directory, so nothing is written under
-    # node_modules (and --no-cache keeps vitest's results cache off as well)
+    # the shard wrapper config: vite's cacheDir lives in this run's own directory, --no-cache keeps vitest's results
+    # cache off and NATIVE_CONFIG keeps the config loader's temp file out of node_modules/.vite-temp, so nothing is
+    # written under node_modules
     cfg = shard_config(wd, wd / "vite-cache")
     log(f"[small] {len(selected)} files, --maxWorkers={SMALL_FORKS} --no-cache, own cacheDir, report {js}")
     rc = subprocess.call(small_cmd(selected, cfg, js), cwd=APP, env=_shard_env(wd),
