@@ -12035,6 +12035,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         result = with_data_gap(result, message)                        # ⭐⭐ H3: data a formula cannot read, by name
         result = with_held_data_said(result)                           # ⭐⭐ never "UCT has no <data it holds>"
         result = with_stand_in_said(result, message)                   # ⭐⭐ a stand-in always says what it is not
+        result = with_actions_said(result, message)                    # ⭐⭐ an action UCT cannot take is said, never silent
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
     latency_ms = int((time.monotonic() - started) * 1000)
@@ -13109,6 +13110,34 @@ def with_stand_in_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any
                 out["envelope"] = {**out["envelope"], "reply": said}
     except Exception:                              # noqa: BLE001 -- the reply as the lane wrote it
         logger.exception("[converse] the stand-in line failed")
+        return dict(result)
+    return out
+
+
+def with_actions_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-03, hidden set) A BUILT answer to a request that also asked for an action UCT cannot take from an
+    indicator (a text message or a call, reading the member's profile, a Discord post, an order, a file:
+    ``data_catalogue.IMPOSSIBLE_ACTIONS``) always says that part is not done, whichever lane built it: the build stands,
+    and UCT's "This does not: ..." line is added for each action whose declined phrase the reply does not already hold
+    verbatim (re-review of #3804: what a reply SEEMS to say never suppresses it).
+    Never a refusal and never a cut. Anything else is unchanged. Returns a NEW result."""
+    from api.services import data_catalogue
+    out = dict(result)
+    try:
+        if out.get("ok") is not True or out.get("turn") not in ("patch", "script", "js"):
+            return out
+        if out.get("turn") == "patch" and out.get("disposition") != "change":
+            return out
+        families = data_catalogue.actions_asked(message)
+        if not families:
+            return out
+        said = data_catalogue.with_actions_line(out.get("reply"), families)
+        if said != (out.get("reply") or "").strip():
+            out["reply"] = said
+            if isinstance(out.get("envelope"), Mapping) and "reply" in out["envelope"]:
+                out["envelope"] = {**out["envelope"], "reply": said}
+    except Exception:                              # noqa: BLE001 -- the reply as the lane wrote it
+        logger.exception("[converse] the actions line failed")
         return dict(result)
     return out
 
