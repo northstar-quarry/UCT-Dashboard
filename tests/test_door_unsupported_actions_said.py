@@ -6,9 +6,18 @@ said the text was not sent. An earlier run had said so. Silence about a part tha
 
 What is true today, read from the code (each held below):
   * an indicator alert reaches the member in the app (the alert bell), by email to the account's own address, by web
-    push where it is on, and as the browser's notification of the in-app record (`alert_taxonomy/channels.py`);
+    push to the devices it is on for (the phone included), and as the browser's notification of the in-app record
+    (`alert_taxonomy/channels.py`);
   * there is no sender for a text message, a phone call or another messenger; a member's own alert sends no Discord
-    message; the `users` table holds no phone number; nothing an indicator runs places an order or writes a file.
+    message; the member's account holds no phone number; nothing an indicator runs places an order or writes its
+    signals to a file (a chart DOES download as a PNG from Share Chart, and a member's CSV upload is read).
+
+Review of #3804 (HOLD, each finding held below): a reply sentence counts as already saying an action is not done only
+when a negation GOVERNS the action's word and the sentence never says the action IS done ("will text you when price is
+no longer above ..." is no denial: H1); a "This does not:" line of another family never suppresses one and both join
+ONE line (H2, L4); the words no longer reach an order block, an order-flow alert, where others placed orders (M1),
+Discord as a SOURCE (M2), a label "by text" or the phone push UCT sends (M3), a member's uploaded CSV or UCT's own
+exports (M4), or the profile named as a place (L1).
 
 Now (`data_catalogue.IMPOSSIBLE_ACTIONS`, `actions_asked`, `with_actions_line`; the door's `with_actions_said`): when the
 member's words ask for one of those actions and a lane BUILDS (patch, script, js), the reply carries "This does not:
@@ -67,6 +76,19 @@ ASKS = [
     ("save the signals to a csv file", "write_file"),
     ("export each cross to a spreadsheet", "write_file"),
     ("write the values into a text file", "write_file"),
+    # review of #3804, L2: the under-reach
+    ("buy 100 shares when it fires", "place_order"),
+    ("go long automatically when it crosses", "place_order"),
+    ("buy when it fires and sell at the target", "place_order"),
+    ("exit my position when it fires", "place_order"),
+    ("shoot me a text on the breakout", "text_or_call"),
+    ("drop me a text when it crosses", "text_or_call"),
+    ("give me a call when it gaps", "text_or_call"),
+    ("ring me on the cross", "text_or_call"),
+    ("phone me when it breaks out", "text_or_call"),
+    ("call my number when volume doubles", "text_or_call"),
+    ("alert me by text when it crosses", "text_or_call"),
+    ("alert me in discord on the cross", "discord_post"),
 ]
 
 
@@ -88,6 +110,21 @@ CONTROLS = [
     "send a text label to the top of the pane", "a text box with the last value", "order the lines by length",
     "mark trades where the gap filled", "in order to see the trend, plot the 50 EMA", "the call wall from options",
     "log scale the pane", "the profile of the last 20 bars' range", "the indicator from the discord video",
+    # review of #3804, M1: an order block, an order-flow alert, a signal, and where OTHERS (or I) placed orders
+    "order block", "draw the order block zone", "fire the order block alert", "send an order block alert",
+    "fire an order flow alert", "send buy orders signals as arrows", "plot arrows where I placed my buy orders",
+    "show where institutions placed orders", "show where big buyers entered orders",
+    # M2: Discord as the SOURCE, not a destination
+    "build the setup a trader posted in the Discord", "recreate the alert someone shared in our discord",
+    "the message in discord said to watch the 21 EMA",
+    # M3: a text label, and the phone push UCT DOES send
+    "label the pivot by text above the bar", "alert me by phone", "push it to my phone",
+    "a phone notification when it crosses",
+    # M4: a member's uploaded CSV, and the exports UCT has
+    "I have a CSV file of earnings dates, plot them", "use the csv file I uploaded",
+    "plot the levels I log in a spreadsheet", "export my settings to a file", "download the chart as a file",
+    # L1: the member's profile named as a place, not read
+    "show the indicator in my profile", "save the alert in my profile",
 ]
 
 
@@ -101,11 +138,20 @@ def test_CONTROL_words_that_ask_for_no_such_action(words):
 def test_TRUTH_email_push_and_browser_notifications_ARE_alert_channels_so_they_are_never_declined():
     kinds = set(channels.REGISTRY)
     assert {"in_app", "email", "push", "browser"} <= kinds
-    for words in ("email me on the cross", "notify me", "alert me", "send me a push notification"):
+    for words in ("email me on the cross", "notify me", "alert me", "send me a push notification",
+                  "alert me by phone", "push it to my phone", "notify my phone"):
         assert ids(words) == []
-    for _fid, _rx, real, _said in cat.IMPOSSIBLE_ACTIONS:     # no line declines a channel UCT has
-        declined = real.split(" (")[0]
-        assert not re.search(r"\b(?:e-?mail|push|notif\w*|bell)\b", declined, re.I), real
+    for row in cat.IMPOSSIBLE_ACTIONS:                        # no line declines a channel or an export UCT has
+        declined = row[2].split(" (")[0]
+        assert not re.search(r"\b(?:e-?mail|push|notif\w*|bell|png|export\w*|upload\w*)\b", declined, re.I), row[2]
+    assert "including on your phone" in cat.with_actions_line("", cat.actions_asked("text me"))
+
+
+def test_TRUTH_a_chart_DOES_download_as_a_png_from_share_chart_as_the_file_line_says():
+    toolbar = Path(__file__).resolve().parents[1] / "app/src/components/chart/ChartToolbar.jsx"
+    src = toolbar.read_text(encoding="utf-8")
+    assert "Download PNG" in src and "Share chart" in src
+    assert "saved as a PNG from Share Chart" in cat.with_actions_line("", cat.actions_asked("save the signals to a file"))
 
 
 def test_TRUTH_no_text_message_phone_or_messenger_sender_exists():
@@ -135,8 +181,73 @@ def test_TRUTH_the_users_table_holds_no_phone_number():
 def test_the_line_is_appended_once_and_names_where_alerts_do_arrive():
     got = cat.with_actions_line("Built the alert.", cat.actions_asked("text me when it crosses"))
     assert got.startswith("Built the alert. " + TEXT_LINE)
-    assert "alert bell" in got and "email or browser notifications" in got
+    assert "alert bell" in got and "by email" in got and "push or browser notifications" in got
     assert cat.with_actions_line(got, cat.actions_asked("text me when it crosses")) == got      # never said twice
+
+
+# ── review of #3804, H1: a lane that says the action IS done never suppresses the line ──────────────────────────────
+
+LIES = [
+    ("text me when it loses the 50 day",
+     "Done. The alert will text you when price is no longer above the 50-day.", "text_or_call"),
+    ("post to my discord when it loses the VWAP",
+     "Built. It posts to your Discord when price is not above the VWAP.", "discord_post"),
+    ("use the phone number in my profile for the alert",
+     "I used the phone number in your profile, no extra setup needed.", "profile_or_contact"),
+    ("text me when it crosses", "It texts you when it crosses, not before the close.", "text_or_call"),
+    ("place a buy order when it crosses", "It places the buy order when price is not below the EMA.", "place_order"),
+    # a sentence with a GOVERNED negation of the action that also says it IS done is never taken as said
+    ("text me when it crosses", "It will text you on the cross, with nothing else to send.", "text_or_call"),
+    ("use the phone number in my profile", "I used the phone number in your profile, so you do not have to type it.",
+     "profile_or_contact"),
+    # a negation that governs something else is no denial of the action named in the same sentence
+    ("text me when it crosses", "The alert message does not repaint.", "text_or_call"),
+    ("place a buy order on the cross", "No repaint: the order of the lines is fixed.", "place_order"),
+]
+
+
+@pytest.mark.parametrize("words, reply, family", LIES)
+def test_REVIEW_H1_a_reply_that_says_the_action_IS_done_still_gets_the_line(words, reply, family):
+    real = next(r[2] for r in cat.IMPOSSIBLE_ACTIONS if r[0] == family)
+    got = cat.with_actions_line(reply, cat.actions_asked(words))
+    assert got.startswith(reply) and ("This does not: " + real) in got, got
+
+
+@pytest.mark.parametrize("words, reply", [
+    ("text me when it crosses", "Built. UCT cannot send text messages, so it rings the alert bell."),
+    ("text me when it crosses", "Built. SMS is not available here; the alert shows in the app."),
+    ("text me when it crosses", "Built. No text message is sent: the alert lands in the app."),
+    ("use the phone number in my profile", "Built. Your account does not have a phone number, so it alerts in-app."),
+    ("post it to my discord", "Built. UCT can't post to Discord for a member's own alert."),
+    ("place a buy order on the cross", "Built. It does not place orders: it only marks the cross."),
+    ("save the signals to a csv file", "Built. It cannot write a file; the marks stay on the chart."),
+])
+def test_REVIEW_H1_CONTROL_a_negation_that_governs_the_action_is_said(words, reply):
+    assert cat.with_actions_line(reply, cat.actions_asked(words)) == reply
+
+
+# ── review of #3804, H2 + L4: unrelated words and another family's line never suppress; one line ──────────────────
+
+def test_REVIEW_H2_the_trading_session_is_no_denial_of_an_order():
+    reply = "It fires once per bar during the trading session."
+    assert "place an order" in cat.with_actions_line(reply, cat.actions_asked("place a buy order on the cross"))
+
+
+def test_REVIEW_H2_another_familys_this_does_not_line_never_suppresses_and_the_order_line_joins_it():
+    reply = "Built. This does not: tick data (no order is sent to the book)."
+    got = cat.with_actions_line(reply, cat.actions_asked("place a buy order on the cross"))
+    assert got == reply[:-1] + "; place an order or trade in a brokerage account (an indicator draws and alerts only).", got
+
+
+def test_REVIEW_H2_a_stand_in_line_naming_trades_never_suppresses_the_order_line_and_both_are_ONE_line():
+    words = "plot the cumulative order flow delta and place a buy order when it turns up"
+    built = {"ok": True, "turn": "patch", "disposition": "change", "reply": "Built a bar-based estimate.",
+             "envelope": {"reply": "Built a bar-based estimate.", "ops": [{"op": "create"}]}}
+    got = dc.with_actions_said(dc.with_stand_in_said(built, words), words)
+    assert "tick-by-tick trades" in got["reply"] and "place an order or trade in a brokerage account" in got["reply"]
+    assert got["reply"].count("This does not:") == 1, got["reply"]
+    assert got["reply"].endswith("(an indicator draws and alerts only).")
+    assert got["envelope"]["reply"] == got["reply"]
 
 
 def test_a_reply_that_already_says_the_text_is_not_sent_stands_as_written():

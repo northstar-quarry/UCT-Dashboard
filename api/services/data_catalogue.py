@@ -578,77 +578,133 @@ def with_stand_in_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
 # ── actions UCT cannot take from an indicator (2026-12-03, hidden set: an unsupported part was met with silence) ──────
 #: ⭐⭐ A member asked for an alert AND for something UCT cannot do ("text me", "use the phone number in my profile"). The
 #: door built the alert right and the reply never said the text was not sent: silence about a part that is not done
-#: reads as done. ONE RULE PER ACTION, the same in every lane that builds (patch, script, js): (id, the words that ask
-#: for it, what the reply says is not done, the words of a reply sentence that already says so). The line is APPENDED to
+#: reads as done. ONE RULE PER ACTION, the same in every lane that builds (patch, script, js). The line is APPENDED to
 #: a built answer (`with_actions_line`), never a gate: nothing is cut or rewritten by these words.
 #:
 #: WHAT IS TRUE TODAY (read from the code, 2026-12-03). An indicator alert is delivered by
 #: `watchlist_alert_service.deliver_alert_payload`: the in-app alert bell, email to the account's own address
-#: (`_get_user_email`, `users.email`), web push (`web_push.dispatch`, behind WEB_PUSH_ENABLED) and the browser's own
-#: notification of the in-app record (`alert_taxonomy/channels.py` REGISTRY). Email and notifications ARE channels, so
-#: "email me" / "notify me" / "alert me" are never declined here. There is NO sender for a text message, a phone call or
-#: another messenger anywhere in `api/`; a member's own alert has NO Discord leg (`alerts.add_alert`: a private alert's
-#: Discord message is retired); the `users` table holds no phone number (`auth_db.py`), and nothing a lane builds reads
-#: a member's profile; nothing here places an order with a broker or writes a file.
+#: (`_get_user_email`, `users.email`), web push to every device the member turned it on for, the phone included
+#: (`web_push.dispatch`), and the browser's own notification of the in-app record (`alert_taxonomy/channels.py`
+#: REGISTRY). So "email me", "notify me", "alert me", "alert me by phone" and "push it to my phone" are NEVER declined.
+#: There is NO sender for a text message, a phone call or another messenger anywhere in `api/`; a member's own alert has
+#: NO Discord leg (`alerts.add_alert`: a private alert's Discord message is retired); the member's account (`users`,
+#: `auth_db.py`) holds no phone number, and nothing a lane builds reads a member's profile; nothing an indicator runs
+#: places an order with a broker or writes its signals to a file. UCT DOES export elsewhere (a chart as a PNG from Share
+#: Chart, account data, CSV exports) and DOES take a member's uploaded CSV: no line here denies any of those.
 #:
-#: The words are NARROW and read only the words ABOUT the action: "text label", "show the text 'BUY'", "volume profile",
-#: "call options" and "call volume" ask for none of these (tests/test_door_unsupported_actions_said.py holds them).
-_ALERTS_ARRIVE = "UCT alerts arrive in the app: the alert bell, and email or browser notifications where they are on"
-IMPOSSIBLE_ACTIONS: Tuple[Tuple[str, str, str, str], ...] = (
+#: The words are NARROW and read only the words ABOUT the action, aimed at UCT: "text label", "label it by text",
+#: "volume profile", "call options", "order block", "the setup someone posted in the Discord", "where I placed my
+#: orders", "a CSV file of dates I uploaded" ask for none of these (tests/test_door_unsupported_actions_said.py holds
+#: them, and every finding of the review of #3804).
+_ALERTS_ARRIVE = ("UCT alerts arrive in the alert bell, by email, and as push or browser notifications, including on "
+                  "your phone, where they are on")
+#: (review of #3804, M2) a verb whose object is a thing, not an order to UCT ("the message in discord", "a post on X")
+_NOT_A_THING = r"(?<!\bthe\s)(?<!\ba\s)(?<!\ban\s)(?<!\bthis\s)(?<!\bthat\s)(?<!\bmy\s)(?<!\byour\s)(?<!\bour\s)"
+#: (id, the words that ask for it, what the reply says is not done, the words a negation must GOVERN for a reply
+#: sentence to already say it, the words of a sentence that says the action IS done (never a sentence that says so))
+IMPOSSIBLE_ACTIONS: Tuple[Tuple[str, str, str, str, str], ...] = (
     ("text_or_call",
-     r"\btext(?:s|ed|ing)?\s+me\b|\btext\s+(?:it|this|that|them)\s+to\s+me\b|\bsen(?:d|ds|t|ding)\s+me\s+(?:a\s+|an\s+)?(?:text|sms)\b|"
-     r"\bsen(?:d|ds|t|ding)\s+(?:a|an)\s+(?:text|sms)\b(?!\s+(?:labels?|boxe?s?|on\s+the\s+chart))|\btext\s+messag\w*|\bsms\b|"
-     r"\b(?:via|by|over|through)\s+(?:a\s+)?(?:text|sms|phone(?:\s+call)?)\b(?!\s+(?:labels?|boxe?s?|colou?rs?|sizes?))|"
-     r"\bcall(?:s|ed|ing)?\s+me\b|\b(?:call|text|ring)(?:s|ed|ing)?\s+my\s+(?:phone|cell|mobile)\b|\bphone\s+calls?\b|\bwhatsapp\b|\btelegram\b",
+     r"\btext(?:s|ed|ing)?\s+me\b|\btext\s+(?:it|this|that|them)\s+to\s+me\b|"
+     r"\b(?:sen(?:d|ds|t|ding)|shoot|drop)\s+me\s+(?:a\s+|an\s+)?(?:text|sms)\b|"
+     r"\bsen(?:d|ds|t|ding)\s+(?:a|an)\s+(?:text|sms)\b(?!\s+(?:labels?|boxe?s?|on\s+the\s+chart))|"
+     r"\btext\s+messag\w*|\bsms\b|\bme\s+(?:by|via|over|through)\s+(?:a\s+)?(?:text|sms)\b|"
+     r"\bcall(?:s|ed|ing)?\s+me\b|\bgive\s+me\s+a\s+(?:phone\s+)?call\b|\bring(?:s|ing)?\s+me\b|\bphone(?:s|d)?\s+me\b|"
+     r"\b(?:call|text|ring)(?:s|ed|ing)?\s+my\s+(?:phone|cell|mobile|number)\b|\bphone\s+calls?\b|\bwhatsapp\b|\btelegram\b",
      "send a text message or make a phone call (" + _ALERTS_ARRIVE + ")",
-     r"\bsms\b|\btext\s+messag\w*|\btexts?\s+(?:you|to\s+your)\b|\bphone\s+calls?\b|\bcall\s+you\b"),
+     r"(?:send|text|sms|call|phone|message|make|ring)\w*",
+     r"\b(?:text|call|ring|phone|sms|message)(?:s|ed)?\s+you\b|\bsen(?:d|ds|t)\s+you\s+(?:a\s+|an\s+)?(?:text|sms)\b|"
+     r"\b(?:to|on)\s+your\s+(?:phone\s+)?number\b"),
     ("profile_or_contact",
-     r"\bmy\s+(?:user\s+|account\s+|member\s+|uct\s+)?profile\b|\b(?:phone|cell|mobile)(?:\s+phone)?\s+numbers?\b|"
-     r"\bmy\s+contact\s+(?:details|info\w*)\b",
-     "read your profile or contact details (nothing an indicator runs reads them, and UCT holds no phone number for you)",
-     r"\bprofile\b|\bphone\s+numbers?\b|\bcontact\s+(?:details|info\w*)\b"),
+     r"\b(?:use|read|take|pull|grab|get|look\s+up|fetch|check)\w*\b(?:\s+[\w']+){0,4}?\s+(?:(?:from|in|on|of)\s+)?my\s+"
+     r"(?:user\s+|account\s+|member\s+|uct\s+)?(?:profile|contact\s+(?:details|info\w*))\b|"
+     r"\b(?:use|read|take|pull|grab|get|look\s+up|fetch|at|to)\w*\b(?:\s+[\w']+){0,3}?\s+my\s+(?:phone|cell|mobile)"
+     r"(?:\s+phone)?\s+number\b|"
+     r"\bnumber\s+(?:in|on|from)\s+my\s+(?:\w+\s+)?(?:profile|account|settings)\b",
+     "read your profile or contact details (nothing an indicator runs reads them, and your account holds no phone number)",
+     r"(?:read|use|access|see|pull|look|hold|have|store|keep|know)\w*|profile|phone|contact",
+     r"\b(?:used|read|pulled|took|using|reading)\b(?:\s+[\w']+){0,3}?\s+(?:your|the)\s+(?:\w+\s+)?(?:profile|phone|number|contact)"),
     ("discord_post",
-     r"\b(?:send|post|push|ping|dm|message|alert|notify|forward)\w*\b(?:\s+[\w']+){0,4}?\s+(?:to|in|on|into|via|through|"
-     r"over)\s+(?:my\s+|the\s+|our\s+|a\s+)?discord\b|\bdiscord\s+(?:dms?|messages?|pings?|webhooks?|notifications?)\b",
+     _NOT_A_THING + r"\b(?:send|post|push|ping|dm|message|forward|notify|alert)(?:s|ing)?"
+     r"(?:\s+(?:me|it|this|that|them|the\s+alerts?|an?\s+alerts?|alerts?))?\s+(?:to|in|on|into|via|through|over)\s+"
+     r"(?:my\s+|our\s+|the\s+)?discord\b",
      "post to Discord (a member's own alert sends no Discord message)",
-     r"\bdiscord\b"),
+     r"(?:post|send|message|push|ping|discord)\w*",
+     r"\b(?:posts?|sends?|pings?|messages?|pushes|push)\b(?:\s+[\w']+){0,3}?\s+(?:to|in|on|into)\s+(?:your\s+|the\s+)?discord\b"),
     ("place_order",
-     r"\b(?:place|submit|send|execute|enter|fire)\w*\s+(?:an?\s+|the\s+|my\s+)?(?:real\s+|live\s+)?"
-     r"(?:buy\s+|sell\s+|market\s+|limit\s+|stop\s+)?orders?\b|\b(?:buy|sell|short)\s+(?:it|them|shares|the\s+stock)\s+"
-     r"for\s+me\b|\bauto[\s-]?trad\w*|\bexecute\s+(?:the\s+|a\s+|my\s+)?trades?\b",
+     r"\b(?:place|submit|send|execute)(?:s|ing)?\s+(?:an?\s+|the\s+|my\s+)?(?:real\s+|live\s+)?"
+     r"(?:buy\s+|sell\s+|market\s+|limit\s+|stop\s+)?orders?\b(?!\s*(?:blocks?|flows?|books?|imbalances?|zones?|signals?|arrows?))|"
+     r"\b(?:buy|sell|short)\s+(?:it|them|shares|the\s+stock)\s+for\s+me\b|\bbuy\s+\d[\d,]*\s+shares\b|\bauto[\s-]?trad\w*|"
+     r"\bexecute\s+(?:the\s+|a\s+|my\s+)?trades?\b|\bgo\s+(?:long|short)\s+automatically\b|"
+     r"\bautomatically\s+(?:buy|sell|go\s+long|go\s+short)\b|"
+     r"(?<!\ba\s)(?<!\bthe\s)\b(?:buy|sell)\s+when\s+(?:it|the\s+alert|the\s+signal)\s+(?:fires|triggers)\b|"
+     r"\b(?:exit|close|sell)\s+my\s+(?:position|shares|stock)\b",
      "place an order or trade in a brokerage account (an indicator draws and alerts only)",
-     r"\borders?\b|\btrad(?:e|es|ing)\b|\bbroker\w*"),
+     r"(?:place|submit|send|execute|order)\w*|brokerage",
+     r"\b(?:places?|placed|submits?|submitted|executes?|executed|sends?|sent)\s+(?:an?\s+|the\s+|your\s+)?"
+     r"(?:buy\s+|sell\s+)?orders?\b"),
     ("write_file",
-     r"\b(?:write|save|export|log|dump|download)\w*\b(?:\s+[\w']+){0,4}?\s+(?:to|into|as|in)\s+(?:a\s+|an\s+|the\s+|my\s+)?"
-     r"(?:csv|excel|spreadsheet|text\s+file|json\s+file|txt\s+file|file)s?\b|\bcsv\s+files?\b",
-     "write or save a file (an indicator draws on the chart and writes no file)",
-     r"\bfiles?\b|\bcsv\b|\bspreadsheet\b"),
+     r"\b(?:write|save|log|dump|export)(?:s|ing)?\s+(?:the\s+|its\s+|each\s+|every\s+|all\s+)?(?:signals?|values?|alerts?|"
+     r"readings?|cross(?:es)?|levels|it|them|results?|data\s+points?)\s+(?:to|into|in)\s+(?:a\s+|an\s+|the\s+|my\s+)?"
+     r"(?:csv|excel|spreadsheet|text\s+file|json\s+file|txt\s+file|file)s?\b",
+     "write indicator signals to a file (an indicator draws on the chart; a chart can be saved as a PNG from Share Chart)",
+     r"(?:write|save|export|log|file)\w*",
+     r"\b(?:writes|wrote|saves|saved|logs|logged|exports|exported)\b(?:\s+[\w']+){0,3}?\s+(?:to|into)\s+(?:a\s+|the\s+|your\s+)?"
+     r"(?:csv|file|spreadsheet)"),
 )
-#: a reply sentence that says something is NOT done (so a family it names is already said)
-_NOT_DONE = re.compile(r"\b(?:not|no|cannot|can(?:'|’)?t|never|unable|doesn(?:'|’)?t|won(?:'|’)?t|isn(?:'|’)?t|"
-                       r"aren(?:'|’)?t|nothing)\b", re.I)
+#: ⭐⭐ (review of #3804, H1) A NEGATION THAT GOVERNS THE ACTION: within four words before the action's own word. "The alert
+#: will text you when price is no longer above the 50-day" has a "no" and a "text", and it says the text IS sent.
+_GOVERNING_NEG = (r"\b(?:can(?:'|’)?t|cannot|can\s+not|does\s+not|doesn(?:'|’)?t|do\s+not|don(?:'|’)?t|won(?:'|’)?t|"
+                  r"will\s+not|no\s+way\s+to|not|no|never|unable\s+to|isn(?:'|’)?t|aren(?:'|’)?t|nothing)")
+_UNAVAILABLE = r"\b(?:is|are)(?:n(?:'|’)?t|\s+not)\s+(?:yet\s+|currently\s+)?(?:available|supported|possible|offered|sent)\b"
 _REPLY_SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+_THIS_DOES_NOT_LINE = re.compile(r"^\s*this\s+does\s+not\s*:", re.I)
 
 
 def actions_asked(text: Any) -> List[Dict[str, Any]]:
     """``[{id, real}]``: each action UCT cannot take from an indicator that the member's words ask for."""
     s = str(text or "")
-    return [{"id": fid, "real": real} for fid, rx, real, _said in IMPOSSIBLE_ACTIONS if re.search(rx, s, re.I)]
+    return [{"id": fid, "real": real} for fid, rx, real, _neg, _done in IMPOSSIBLE_ACTIONS if re.search(rx, s, re.I)]
+
+
+def _negated(sentence: str, word: str) -> bool:
+    """Does a negation govern ``word`` in ``sentence`` (four words before it at most), or say it is unavailable?"""
+    return bool(re.search(_GOVERNING_NEG + r"(?:\s+[\w'’,-]+){0,4}?\s+(?:" + word + r")\b", sentence, re.I)
+                or re.search(r"\b(?:" + word + r")\b[^.!?]{0,30}?" + _UNAVAILABLE, sentence, re.I))
 
 
 def _action_said(text: str, family_id: str) -> bool:
-    """Does a sentence of ``text`` already say this action is not done (a negation and the action's own words)?"""
-    said = next((sd for fid, _rx, _real, sd in IMPOSSIBLE_ACTIONS if fid == family_id), None)
-    return bool(said) and any(_NOT_DONE.search(s) and re.search(said, s, re.I) for s in _REPLY_SENTENCE.split(text))
+    """Does a sentence of ``text`` already say this action is NOT done: a negation governs the action's word, and the
+    same sentence never says it IS done ("will text you", "used the phone number in your profile")? A "This does not:"
+    line is UCT's own and says only what it names (`with_actions_line` checks the family's own phrase). Doubt adds the
+    line: a duplicate is better than silence."""
+    row = next((r for r in IMPOSSIBLE_ACTIONS if r[0] == family_id), None)
+    if row is None:
+        return False
+    _fid, _rx, _real, word, done = row
+    for s in _REPLY_SENTENCE.split(text):
+        if _THIS_DOES_NOT_LINE.match(s):
+            continue
+        if not _negated(s, word):
+            continue
+        if any(not re.search(_GOVERNING_NEG + r"(?:\s+[\w'’,-]+){0,4}?\s*$", s[:m.start()], re.I)
+               for m in re.finditer(done, s, re.I)):
+            continue                                    # it also says the action IS done: never taken as said
+        return True
+    return False
 
 
 def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     """The reply of a BUILT answer to a request that also asked for an action UCT cannot take, with UCT's "This does
-    not: ..." line for each such action the reply does not already say is not done. Appended, never cut."""
+    not: ..." line for each such action the reply does not already say is not done. Appended, never cut; when the reply
+    already ENDS with a "This does not: ..." line (a stand-in's, a script's), the actions join it: one line."""
     text = str(reply or "").strip()
     missing = [f["real"] for f in families if f["real"] not in text and not _action_said(text, f["id"])]
     if not missing:
         return text
+    at = text.lower().rfind("this does not:")
+    if at >= 0 and text.endswith(".") and not re.search(r"[.!?]\s", text[at:]) and (
+            at == 0 or re.match(r"[.!?]\s", text[at - 2:at])):
+        return text[:-1] + "; " + "; ".join(missing) + "."
     return (text + " " if text else "") + f"This does not: {'; '.join(missing)}."
 
 
