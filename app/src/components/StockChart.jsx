@@ -12682,9 +12682,6 @@ function StockChartBody({
     // (the split decision, above: kept only for a pass that would be a noop over what the split is applying)
     const _keepSplit = !!splitApplyRef.current && _cfgSame && _plan.mode === 'noop' && !_freshChart
     if (!_keepSplit) _endSplit()
-    // ...and inside a SYNCHRONOUS pass (the press's freshener decides on this pass's report in the same flushSync) the
-    // kept split is applied now and reports in it, as the full pass it replaces would have
-    else if (syncPassRunning()) { const sp = splitApplyRef.current; splitApplyRef.current = null; sp.flush() }
     const _incr = _cfgSame && _plan.mode === 'incremental' && !_freshChart && !_splitCancelled
     // Bars AND config byte-identical to the last paint → the series already hold
     // exactly this data; re-`setData`ing would be a pure wipe/repaint. CRITICAL in
@@ -12788,7 +12785,8 @@ function StockChartBody({
       // addPendingCurrent), so the press's freshener (flushCurrentNow, inside its synchronous pass) applies the rest and
       // reports in the press's own task, and the decision reads this pass's report. Taken away when it is done or cancelled.
       let unpend = () => {}
-      const done = () => { unpend(); _splitQ.closed = true; if (splitApplyRef.current === state) splitApplyRef.current = null; _reportLayer?.() }
+      // (`state.report`: this pass's report, or a newer same-row pass's that kept the split: see below)
+      const done = () => { unpend(); _splitQ.closed = true; if (splitApplyRef.current === state) splitApplyRef.current = null; state.report?.() }
       const step = () => {
         timer = null
         const it = _splitQ.items.shift()
@@ -12805,13 +12803,24 @@ function StockChartBody({
           done()
         },
         pending: () => _splitQ.items.length,
+        report: _reportLayer,
       }
       splitApplyRef.current = state
       // (`done` and `cancel` take it away first: a finished or cancelled split is never flushed, its report would be an
       // older pass's)
       unpend = addPendingCurrent(boardVisibilityRef.current, () => state.flush())
       timer = splitTask(step)
-    } else if (!_keepSplit) _reportLayer?.()   // (a kept split reports itself: when it finishes, or in the flush above)
+    } else if (_keepSplit && splitApplyRef.current) {
+      // ⛔ (review of #3801) A KEPT SPLIT REPORTS THIS PASS'S ROW, never the pass that started it: the raw bars, the
+      // session, the cutoff and the anchor can all move under the same display bars (a tick past a change-date cutoff, a
+      // rebuilt array of the same rows), and an old report would hold the flip 'stale' / 'anchor' until the next data pass.
+      const sp = splitApplyRef.current
+      sp.report = _reportLayer
+      // ...and it is applied now, reporting in this task, inside a SYNCHRONOUS pass (the press's freshener decides on this
+      // pass's report in the same flushSync) and whenever the layer is not hidden (a visible chart never keeps the
+      // previous pass's averages waiting)
+      if (syncPassRunning() || !boardHiddenNow(boardVisibilityRef.current)) { splitApplyRef.current = null; sp.flush() }
+    } else _reportLayer?.()
     // TEMP DIAGNOSTIC — log only when the painted ticker changes (transitions are
     // rare, so this is quiet). A phantom-chart blip = an unexpected extra hop here.
     if (typeof window !== 'undefined' && window.__uctBarsDebug && paintSymRef.current !== `${sym}_${resolvedTf}`) {

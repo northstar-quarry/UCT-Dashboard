@@ -22,7 +22,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, cleanup, act, waitFor } from '@testing-library/react'
 
-const lw = vi.hoisted(() => ({ log: [], tick: 0, created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 }))
+const lw = vi.hoisted(() => ({ log: [], writes: [], ids: 0, tick: 0, created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 }))
 // every adaptive frame loop made under the chart, with the options it was made with
 const loops = vi.hoisted(() => [])
 vi.mock('./chart/adaptiveFrameLoop', async (orig) => {
@@ -41,8 +41,10 @@ const track = vi.hoisted(() => (obj) => {
 
 vi.mock('lightweight-charts', () => {
   const mk = (kind) => ({
-    kind,
-    setData(d) { lw.setData++; lw.log.push({ kind: this.kind, n: Array.isArray(d) ? d.length : 0, tick: lw.tick }) }, update: () => {}, applyOptions: () => {}, priceScale: () => ({ applyOptions: () => {} }),
+    kind, id: ++lw.ids,
+    // (`writes`: every setData AND update, in order, with the point it ends on: what the series holds last)
+    setData(d) { lw.setData++; lw.log.push({ kind: this.kind, n: Array.isArray(d) ? d.length : 0, tick: lw.tick }); lw.writes.push({ op: 'set', id: this.id, kind: this.kind, n: Array.isArray(d) ? d.length : 0, last: Array.isArray(d) ? [...d].reverse().find((x) => x && (x.close !== undefined || x.value !== undefined)) || null : null, tick: lw.tick }) },
+    update(p) { if (p && (p.close !== undefined || p.value !== undefined)) lw.writes.push({ op: 'update', id: this.id, kind: this.kind, last: p, tick: lw.tick }) }, applyOptions: () => {}, priceScale: () => ({ applyOptions: () => {} }),
     createPriceLine: () => ({}), removePriceLine: () => {}, setMarkers: () => {}, attachPrimitive: () => {},
     detachPrimitive: () => {}, priceToCoordinate: () => 0, coordinateToPrice: () => 0, options: () => ({}),
     dataByIndex: () => { lw.reads++; return null }, getPane: () => { lw.reads++; return { getHeight: () => 300, paneIndex: () => 0 } },
@@ -113,7 +115,7 @@ const FIXTURE_BARS = BAR_DATES.map((t, i) => ({ t, o: 10 + i, h: 11 + i, l: 9 + 
 
 beforeEach(() => {
   cleanup()
-  Object.assign(lw, { log: [], tick: 0, throwSetData: false, created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 })
+  Object.assign(lw, { log: [], writes: [], tick: 0, throwSetData: false, created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 })
   loops.length = 0
   try { localStorage.clear() } catch { /* jsdom always has it */ }
   vi.stubGlobal('fetch', vi.fn((url) => Promise.resolve({
@@ -145,6 +147,18 @@ function Pane({ vis, bars = FIXTURE_BARS, sym = 'AAPL', onReport }) {
   )
 }
 const lines = () => lw.log.filter((x) => x.kind === 'line')
+/** What every average ends on after a clean, visible (never split) pass over `bars`: per line series, in creation order. */
+async function referenceLines(bars) {
+  const from = lw.writes.length
+  const vis = createBoardVisibility({ layer: true })
+  const v = render(<Pane vis={vis} sym="BBBB" bars={bars} />)
+  await waitFor(() => expect(lw.writes.length).toBeGreaterThan(from))
+  await act(async () => { await new Promise((r) => setTimeout(r, 200)) })
+  const fin = new Map()
+  for (const w of lw.writes.slice(from)) if (w.kind === 'line') fin.set(w.id, w)
+  v.unmount()
+  return [...fin.values()].map((w) => w.last?.value).sort((a, b) => a - b)
+}
 const idle = () => act(async () => { await new Promise((r) => setTimeout(r, 120)) })
 
 /** Mount a hidden layer, let its first pass (which creates the series) settle, then hand it a NEW row: the split pass. */
@@ -251,6 +265,76 @@ describe('a hidden layer full pass is split across tasks', () => {
     expect(lw.log.filter((x) => x.kind === 'line' && x.tick === 4), 'the re-run applied averages itself').toEqual([])
     expect(lw.log.filter((x) => x.kind === 'line' && x.tick === 5).length, 'the split finished: every average applied').toBeGreaterThanOrEqual(OVERLAYS.length)
     expect(reports.filter((r) => r.sym === 'BBBB').length, 'one report of the row').toBe(1)
+    view.unmount()
+  })
+
+  // H3e (review of #3801) the keep is for a NOOP re-run only: a re-run whose bars moved (the newest close changed, a row
+  // appended) ends the split; the old row's averages never land over the new writes, and the one report names the new bars
+  for (const [name, change] of [
+    ['(i) the newest close changed', (bars) => bars.map((b, i) => (i === bars.length - 1 ? { ...b, c: b.c + 7, h: b.h + 7 } : b))],
+    ['(ii) one row appended', (bars) => [...bars, { ...bars[bars.length - 1], t: '2026-02-21', o: 300, h: 301, l: 299, c: 300.5 }]],
+  ]) {
+    it(`H3e a same-symbol re-run mid-split whose bars moved, ${name}: written, no old average lands after it, one report of the new bars`, async () => {
+      const reports = []
+      const NEXT = change(BARS_B)
+      const ref = await referenceLines(NEXT)   // (first: nothing else mounted writes while it reads)
+      const { vis, view } = await hiddenNewRow(reports)
+      expect(lw.log.filter((x) => x.tick === 1 && x.kind === 'line'), 'NON-VACUITY: the pass was split').toEqual([])
+      lw.tick = 4
+      const from = lw.writes.length
+      act(() => { view.rerender(<Pane vis={vis} sym="BBBB" bars={NEXT} onReport={(r) => reports.push(r)} />) })
+      lw.tick = 5
+      await idle()
+      const after = lw.writes.slice(from)
+      const lastC = NEXT[NEXT.length - 1].c
+      // the candles carry the new newest bar
+      const candleLast = after.filter((w) => w.kind === 'candle').at(-1)
+      expect(candleLast?.last?.close, 'the re-run did not write the new newest candle').toBe(lastC)
+      // per series, what it holds last: never an old-row set landing over a newer write
+      const finalOf = new Map()
+      for (const w of after) finalOf.set(w.id, w)
+      // every average ends on what a clean pass over the NEW bars draws (a reference mount, visible: never split)
+      const mineLines = [...finalOf.values()].filter((w) => w.kind === 'line').sort((a, b) => a.id - b.id).map((w) => w.last?.value).sort((a, b) => a - b)
+      const pool = [...ref]
+      for (const v of mineLines) {
+        const k = pool.indexOf(v)
+        expect(k, `an average ends on ${v}: not a value a clean pass over the new bars draws (${ref.join(', ')}): the OLD row landed`).toBeGreaterThanOrEqual(0)
+        pool.splice(k, 1)
+      }
+      expect(after.filter((x) => x.kind === 'line').length, 'NON-VACUITY: the averages were written for the new bars').toBeGreaterThanOrEqual(OVERLAYS.length)
+      const mine = reports.filter((r) => r.sym === 'BBBB')
+      expect(mine.length, 'one report of the row').toBe(1)
+      expect(mine[0].bars.length, 'the report names the new bars').toBe(NEXT.length)
+      expect(mine[0].bars[mine[0].bars.length - 1].c).toBe(lastC)
+      view.unmount()
+    })
+  }
+
+  it('H3f (review of #3801) a KEPT split reports the newer pass: after a same-content re-run its report holds the latest committed bars', async () => {
+    const reports = []
+    const { vis, view } = await hiddenNewRow(reports)
+    const REBUILT = BARS_B.map((b) => ({ ...b }))   // the same rows, a new array (a rebuilt answer of the same content)
+    lw.tick = 4
+    act(() => { view.rerender(<Pane vis={vis} sym="BBBB" bars={REBUILT} onReport={(r) => reports.push(r)} />) })
+    expect(lw.log.filter((x) => x.tick === 4 && x.kind === 'candle'), 'NON-VACUITY: the split was kept (no second full pass)').toEqual([])
+    lw.tick = 5
+    await idle()
+    const mine = reports.filter((r) => r.sym === 'BBBB')
+    expect(mine.length).toBe(1)
+    expect(mine[0].bars[0], 'the kept split reported the ORIGINAL pass (its bars), not the newer one').toBe(REBUILT[0])
+    view.unmount()
+  })
+
+  it('H3g (review of #3801) a kept split on a layer that is SHOWN is applied in the re-run own task, never left pending', async () => {
+    const reports = []
+    const { vis, view } = await hiddenNewRow(reports)
+    lw.tick = 3
+    // shown without the layer's own show hook running (the hardening: a re-run on a visible chart flushes by itself)
+    vis.state = 'visible'
+    lw.tick = 4
+    act(() => { view.rerender(<Pane vis={vis} sym="BBBB" bars={BARS_B} onReport={(r) => reports.push(r)} />) })
+    expect(lw.log.filter((x) => x.tick === 4 && x.kind === 'line').length, 'a visible chart kept the previous averages waiting').toBeGreaterThanOrEqual(OVERLAYS.length)
+    expect(reports.filter((r) => r.sym === 'BBBB').length).toBe(1)
     view.unmount()
   })
 
