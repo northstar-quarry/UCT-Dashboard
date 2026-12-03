@@ -16,6 +16,7 @@ const NEAREST_LEFT = -1   // lightweight-charts MismatchDirection.NearestLeft
 // times are ET-offset unix seconds, so the ET calendar day is Math.floor(t/86400)
 // (same basis sessionShadingPrimitive uses). Returns null for daily/weekly (string
 // times) or when no prior session is loaded. Pure + exported for tests.
+import { handedMemo } from './optionsCovered'
 export function computePrevDayLevels(bars) {
   if (!Array.isArray(bars) || bars.length < 2) return null
   const timeOf = (b) => (b?.t ?? b?.time)              // raw or lightweight-charts format
@@ -73,6 +74,8 @@ export function createPrevDayLevelsPrimitive() {
   let endTime = null
   let chart = null
   let series = null
+  // ⚡ (2026-12-02) a setter handed what it already holds asks for no frame (chart/optionsCovered.js handedMemo)
+  const memo = handedMemo()
   let requestUpdate = null
 
   const paneView = {
@@ -141,6 +144,7 @@ export function createPrevDayLevelsPrimitive() {
   return {
     primitive,
     setLines(next, end) {
+      if (memo.same('lines', [Array.isArray(next) ? next : [], end ?? null])) return
       lines = Array.isArray(next) ? next : []
       endTime = end ?? null
       if (requestUpdate) requestUpdate()
