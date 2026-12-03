@@ -233,31 +233,42 @@ describe('a bucket roll appends (A1-A4)', () => {
   }, 30_000)
 
   // (2026-11-30, close wave run 46506762396: a zoomed-out SPY 1m tick cost 85-94 ms p50 against 16 ms at the default zoom)
-  // A7: a forming-bar tick is a CONSTANT set of library writes, whatever the view: the same update() calls per tick with the
-  // whole history on screen as at the default zoom, and never a setData.
-  it('A7: the library writes per tick are the same at a full-history view as at the default zoom', async () => {
+  // A7: a forming-bar tick lands in full, whatever the view, and never as a setData: after every tick, at the default zoom
+  // and with the whole history on screen, the library's newest candle IS the store's forming bar (its close the tick's)
+  // and its newest volume bar the tick's volume.
+  // (2026-12-02, review of #3787) a value check, not a count of writes: a write of a value the library already holds is no
+  // longer handed (chart/windowedChart.js rec.upd), so the writes per tick are "what changed". The ticks' volumes only
+  // GROW: the store keeps a forming bucket's volume as its running maximum (lib/liveBarMerge.js mergePushBar), so a lower
+  // volume pushed later is (correctly) not what the bar holds.
+  it('A7: every tick lands in the library at a full-history view as at the default zoom (newest candle and volume)', async () => {
     const { store, key, push } = await mount()
     // (the forming bucket as the store holds it: an earlier test of this file may have rolled the shared store on)
     const formingT = store.getSnapshot(key).developing.t
+    const vol = () => S.series.filter((x) => x.kind === 'histogram').at(-1)?.s
+    let v = Math.max(1000, store.getSnapshot(key).developing.v + 1)
     const perTick = async (label) => {
-      const out = []
       for (let i = 0; i < 6; i++) {
         const from = S.calls.length
-        await push(formingT, 50.5 + i / 100, 1000 + i)
-        const calls = S.calls.slice(from).filter((c) => c.m === 'update' || c.m === 'setData')
-        expect(calls.filter((c) => c.m === 'setData'), `${label} tick ${i}: no setData`).toEqual([])
-        out.push(calls.map((c) => `${c.m}:${c.kind}`).sort().join(','))
+        const c = 50.5 + i / 100
+        await push(formingT, c, ++v)
+        const calls = S.calls.slice(from).filter((x) => x.m === 'update' || x.m === 'setData')
+        expect(calls.filter((x) => x.m === 'setData'), `${label} tick ${i}: no setData`).toEqual([])
+        const dev = store.getSnapshot(key).developing
+        const lc = candle().data().at(-1)
+        expect(lc.time, `${label} tick ${i}: the newest candle is the forming bar`).toBe(toChartTime(formingT))
+        expect(lc, `${label} tick ${i}: the newest candle is the store's forming bar`).toMatchObject({ open: dev.o, high: dev.h, low: dev.l, close: dev.c })
+        expect(lc.close, `${label} tick ${i}: the tick's close`).toBe(c)
+        const lv = vol().data().at(-1)
+        expect(lv.time, `${label} tick ${i}: the newest volume bar is the forming bar's`).toBe(toChartTime(formingT))
+        expect(lv.value, `${label} tick ${i}: the tick's volume`).toBe(v)
       }
-      return out
     }
-    const dflt = await perTick('default zoom')
+    await perTick('default zoom')
     const n = candle().data().length
     await act(async () => { S.chart.timeScale().setVisibleLogicalRange({ from: -5, to: n + 5 }) })
     await wait(100)
     const range = S.chart.timeScale().getVisibleLogicalRange()
     expect(range.to - range.from, 'non-vacuity: the whole history is on screen').toBeGreaterThan(n)
-    const full = await perTick('full history')
-    expect(dflt[0].split(',').filter((x) => x.startsWith('update:candle')).length, 'non-vacuity: the candle is written per tick').toBe(1)
-    expect(new Set([...dflt, ...full]).size, `one write set per tick, any view (${[...new Set([...dflt, ...full])].join(' | ')})`).toBe(1)
+    await perTick('full history')
   }, 30_000)
 })

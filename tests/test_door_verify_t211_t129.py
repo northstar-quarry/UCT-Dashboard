@@ -224,7 +224,8 @@ HONEST_SOURCE = """indicator({
 HONEST_REPLY = (
     "UCT holds gross margin only as trailing twelve months, so a single quarter's gross margin cannot be recovered. "
     "This draws the TTM gross margin ladder and 4 x (TTM now - TTM a quarter ago): the newest quarter against the same "
-    "quarter a year ago, in points, an estimate exact only when quarterly revenue is level. This does not: show a single "
+    "quarter a year ago, in points, an estimate, exact when every quarter's revenue is the same. This does not: "
+    "show a single "
     "quarter's gross margin; UCT holds it only as trailing twelve months.")
 REVENUE_SOURCE = """indicator({
   name: 'Quarterly revenue',

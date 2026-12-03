@@ -17,6 +17,7 @@
 // faint lines. A bar with no colour (`na`, or the transparent `na` palette entry)
 // ends a run and draws nothing.
 
+import { handedMemo } from '../optionsCovered'
 import { withAlpha } from '../designTokens'
 
 /** True for a colour that draws nothing: any fully transparent colour. Pine's
@@ -87,6 +88,8 @@ export function backgroundRuns(times, colors, timeToX, spacing) {
 export function createBackgroundPrimitive(initial) {
   let opts = { times: null, colors: null, ...initial }
   let chart = null
+  // ⚡ (2026-12-02) a setter handed what it already holds asks for no frame (chart/optionsCovered.js handedMemo)
+  const memo = handedMemo()
   let requestUpdate = null
 
   const paneView = {
@@ -134,7 +137,7 @@ export function createBackgroundPrimitive(initial) {
   return {
     primitive,
     options: () => opts,
-    setOptions(patch) { opts = { ...opts, ...patch }; if (requestUpdate) requestUpdate() },
+    setOptions(patch) { if (memo.samePatch(patch)) return; opts = { ...opts, ...patch }; if (requestUpdate) requestUpdate() },
   }
 }
 
