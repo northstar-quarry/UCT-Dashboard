@@ -12,6 +12,7 @@
  */
 import { useState } from 'react'
 import useSWR from 'swr'
+import useMobileSWR from '../../../hooks/useMobileSWR'
 import jsonFetcher from '../../../utils/jsonFetcher'
 import { fmtDay } from '../signature/sigFormat'
 import { PopList } from './MetricMenu'
@@ -74,7 +75,8 @@ export default function BriefModule({ data, head, open }) {
   const live = !!data?.live && !pastDate
   const [cp, setCp] = useState(null)                  // an earlier version picked from the history chips
   // a backend that is restarting or busy must not strand the brief: retry every 5 s, six times, before saying so
-  const { data: now, error, isValidating } = useSWR(key, jsonFetcher, {
+  // the sanctioned poller (hooks/pollingSites.rail.test.js): half the ticks on a touch device
+  const { data: now, error, isValidating } = useMobileSWR(key, jsonFetcher, {
     refreshInterval: live ? 60_000 : 0, revalidateOnFocus: false,
     // (2026-12-03) a 404 is the summary switched off (BREADTH_BRIEF_ENABLED): not an outage, no retries
     shouldRetryOnError: err => err?.status !== 404, errorRetryInterval: 5_000, errorRetryCount: 6,
