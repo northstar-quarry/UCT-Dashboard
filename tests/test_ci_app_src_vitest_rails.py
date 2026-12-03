@@ -119,6 +119,65 @@ def test_every_declared_rail_and_trigger_exists_with_a_reason():
         assert len(why.strip()) >= 40, t
 
 
+# ⚰️ (2026-12-02, #3769) lib/swallowedFetch.census.test.js walks every app/src file, but the scan read its walk as
+# app/src/testing, so it ran only on PRs touching app/src/testing/ and nine swallowed fetches merged with every PR check
+# green. A census or ratchet that walks all of app/src counts a site in any app/src file: it must read app/src (scanned,
+# or DECLARED with ("app/src",)), so every app/src change runs it.
+TREE_WALKERS = (                                   # controls: each walks app/src a different way
+    "app/src/lib/swallowedFetch.census.test.js",                                   # readdirSync from __dirname/..
+    "app/src/lib/presentation/handRolledFormatters.census.test.js",                # git ls-files app/src
+    "app/src/components/chart/engine/__tests__/controlDoorCensus.test.js",         # path.join(ROOT, 'app', 'src')
+    "app/src/components/ui/formControls.census.test.js",
+)
+#: run by the whole-app `rails` job (tools/whole_app_engine_rails.txt, on app/**), not by the home job's list
+RUN_BY_RAILS_JOB = "app/src/components/chart/engine/__tests__/controlDoorCensus.test.js"
+
+
+def test_every_census_that_walks_app_src_runs_on_every_app_src_change(model, census, all_tests):
+    bad = V.undeclared_tree_walkers(model, census)
+    assert not bad, ("a census / ratchet walks all of app/src but is selected only by part of it, so a PR adding a site "
+                     "elsewhere never runs it: add it to DECLARED in tools/ci_app_src_vitest_rails.py with "
+                     "(\"app/src\",) and the reason:\n  " + "\n  ".join(bad))
+    home = V.print_list(ROOT, census, all_tests)
+    for t in TREE_WALKERS:                         # the detector sees each kind of walk (never vacuous)
+        assert V.walks_app_src(V.strip_comments((ROOT / t).read_text(encoding="utf-8")), t), t
+        if t != RUN_BY_RAILS_JOB:
+            assert t in V.select(home, census, ["app/src/pages/somewhere/NewPanel.jsx"], model)[0], \
+                f"a PR adding a file anywhere under app/src must run {t}"
+
+
+_WALK_FS = "import fs from 'node:fs'\nimport path from 'node:path'\n"
+
+
+@pytest.mark.parametrize("rel,src,want", [
+    # a walk of all of app/src, three ways: a walker from __dirname, a literal root, git ls-files
+    ("app/src/lib/x.census.test.js", _WALK_FS + textwrap.dedent("""
+        const SRC = path.resolve(__dirname, '..')
+        const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+          if (e.isDirectory()) walk(path.join(d, e.name)) } }
+        walk(SRC)"""), True),
+    ("app/src/a/b/y.ratchet.test.js", _WALK_FS + textwrap.dedent("""
+        const ROOT = path.resolve(process.cwd(), '..')
+        const files = fs.readdirSync(path.join(ROOT, 'app', 'src'), { recursive: true })"""), True),
+    ("app/src/a/z.census.test.js", "import { execFileSync } from 'node:child_process'\n"
+        "const out = execFileSync('git', ['ls-files', '--', 'app/src'], { encoding: 'utf8' })", True),
+    # NOT a tree walk: a census that reads ONE file, and one that walks only its own fixtures
+    ("app/src/lib/one.census.test.js", _WALK_FS + textwrap.dedent("""
+        const SRC = path.resolve(__dirname, '..')
+        const text = fs.readFileSync(path.join(SRC, 'lib/bootFetch.js'), 'utf8')"""), False),
+    ("app/src/a/fx.census.test.js", _WALK_FS + textwrap.dedent("""
+        const DIR = path.resolve(process.cwd(), '../tests/fixtures/pine')
+        const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+          if (e.isDirectory()) walk(path.join(d, e.name)) } }
+        walk(DIR)"""), False),
+    # a walk the comments only TALK about is no walk
+    ("app/src/a/prose.census.test.js", "// fs.readdirSync('app/src', { recursive: true }) used to walk app/src\n"
+        "import x from './x'\n", False),
+])
+def test_the_tree_walk_detector_tells_a_walk_from_a_single_file_read(rel, src, want):
+    assert V.walks_app_src(V.strip_comments(src), rel) is want
+
+
 # ── the job ───────────────────────────────────────────────────────────────────
 
 def _jobs():
