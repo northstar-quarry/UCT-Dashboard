@@ -297,6 +297,9 @@ describe('the row note and the Display-in page (visual round, 2026-11-07)', () =
     }
     let page = await open('rsf-1')
     expect(page.querySelector('[data-readout-mark]'), 'the readout chip marks its Display-in page').not.toBeNull()
+    // (2026-12-02) Display in holds only the marker, no readout header: the page wears the fixed-dark signature class, as
+    // the :has() it replaced matched it (StockChart's `readoutHead={readoutMenu && chipPage !== 'move'}`)
+    expect(page.className).toMatch(/sigFlat/)
     await closeMenu()
     page = await open('rsi-1')
     expect(page.querySelector('[data-readout-mark]'), 'RSI is untouched').toBeNull()

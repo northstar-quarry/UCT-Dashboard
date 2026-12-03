@@ -1440,6 +1440,28 @@ test('the layout tabs and the left cluster are hidden, not moved, until the layo
   expect(document.querySelector('header')).not.toHaveAttribute('data-layouts-pending')
 })
 
+// (2026-12-02) "the tabs and the left cluster" = the header's children BEFORE the free space, by a negation
+// (`> :not(.tbSpacer, .tbSpacer ~ *)`), never `> :has(~ .tbSpacer)`: an untyped :has() subject is tested against every
+// element of the document (styles/hasOverBoardSubtree.test.js). The negation equals "before the spacer" only while the
+// spacer is a direct, unconditional child: this holds the rendered header and the rule to exactly that.
+test('the pending rule hides exactly the header children before the free space, and the spacer is a direct child', () => {
+  tabsSetup()
+  mockLayouts.isLoading = true
+  renderWS()
+  const header = document.querySelector('header')
+  expect(header).toHaveAttribute('data-layouts-pending')
+  const kids = [...header.children]
+  const spacer = kids.find((el) => /tbSpacer/.test(el.className))
+  expect(spacer, 'the free space is a direct child of the header').toBeTruthy()
+  const before = kids.slice(0, kids.indexOf(spacer))
+  expect(before.length).toBeGreaterThan(0)
+  const css = require('node:fs').readFileSync(require('node:path').join(process.cwd(), 'src/pages/charts/ChartsWorkspace.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const m = css.match(/\.workspaceHeader\[data-layouts-pending\] > (:not\(\.tbSpacer, \.tbSpacer ~ \*\))\s*\{\s*visibility:\s*hidden;/)
+  expect(m, 'the pending rule is the negation').not.toBeNull()
+  const sel = ':scope > ' + m[1].replace(/\.tbSpacer/g, '[class*="tbSpacer"]')
+  expect([...header.querySelectorAll(sel)]).toEqual(before)
+})
+
 // ⛔ (review of #3309) a HUNG layout list (never answers) cannot keep the toolbar hidden: the pending state is capped
 test('a layout list that never answers shows the tabs and the left cluster after LAYOUTS_PENDING_MAX_MS', () => {
   tabsSetup()

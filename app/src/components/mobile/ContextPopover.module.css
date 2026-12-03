@@ -129,24 +129,28 @@
  * padding 5; rows 13px #ededed, 6px 10px, radius 6; hover #1a1b1f + #f8f7f3; no icons (only the
  * UCT Agent's gold ✦); a checked row is bold with a white ✓. Desktop menu only; a readout (RS)
  * menu keeps its page-theme host (its header uses the page's inks). */
-.menu.signature:not(:has([data-legend-head="readout"])) {
+/* `.sigFlat` = signature WITHOUT a readout header (ContextPopover sets it). (0,3,0), the specificity the `:has()` form
+   had, so every rule below still outranks what it outranked. */
+.menu.signature.sigFlat {
   background: #111214; border: 1px solid #383b41; border-radius: 10px; padding: 5px; gap: 0;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5); color-scheme: dark;
 }
-.menu.signature:not(:has([data-legend-head="readout"])) .item {
+.menu.signature.sigFlat .item {
   gap: 0; color: #ededed; font-family: var(--font-sans); font-size: 13px; padding: 6px 10px; border-radius: 6px;
 }
-.menu.signature:not(:has([data-legend-head="readout"])) .item:hover:not(:disabled), .menu.signature:not(:has([data-legend-head="readout"])) .item:focus-visible { background: #1a1b1f; }
-.menu.signature:not(:has([data-legend-head="readout"])) .item:not(.danger):hover:not(:disabled), .menu.signature:not(:has([data-legend-head="readout"])) .item:not(.danger):focus-visible { color: #f8f7f3; }
-.menu.signature:not(:has([data-legend-head="readout"])) .item.danger { color: var(--danger-ink); }
-.menu.signature:not(:has([data-legend-head="readout"])) .item:disabled { opacity: 1; color: #6e6e75; }
-.menu.signature:not(:has([data-legend-head="readout"])) .icon { width: auto; margin-right: 8px; font-size: 13px; }
-/* ⛔ `> *`, never `svg`: a type selector to the right of a `:has()` joins the document's ONE shared `:has()` invalidation
-   set, and every `:has()` subject restyle then restyled every svg in the app (trace 46277921028: 864-994 svgs, 136-226 ms
-   per typed press). Rail: styles/hasNoTypeOnRight.test.js. The icon slot holds the caller's icon (an svg) directly. */
-.menu.signature:not(:has([data-legend-head="readout"])) .icon > * { width: 13px; height: 13px; }
-.menu.signature:not(:has([data-legend-head="readout"])) .groupLabel { padding: 8px 10px 3px; font: 600 10.5px var(--font-sans); color: #93939a; opacity: 1; }
-.menu.signature:not(:has([data-legend-head="readout"])) .separator { background: #2a2c31; margin: 4px 6px; }
+.menu.signature.sigFlat .item:hover:not(:disabled), .menu.signature.sigFlat .item:focus-visible { background: #1a1b1f; }
+.menu.signature.sigFlat .item:not(.danger):hover:not(:disabled), .menu.signature.sigFlat .item:not(.danger):focus-visible { color: #f8f7f3; }
+.menu.signature.sigFlat .item.danger { color: var(--danger-ink); }
+.menu.signature.sigFlat .item:disabled { opacity: 1; color: #6e6e75; }
+.menu.signature.sigFlat .icon { width: auto; margin-right: 8px; font-size: 13px; }
+/* The icon slot holds the caller's icon (an svg) directly. ⛔ `.sigFlat` is a CLASS (ContextPopover's `readoutHead`
+   prop), never `:not(:has([data-legend-head="readout"]))`: with a `:has()` on its left, this rule's `> *` put
+   "invalidates subtree" into the document's ONE shared `:has()` invalidation set (`svg` there, before 2026-11-29, put
+   every svg in it: trace 46277921028), so every `:has()` re-check anywhere restyled its anchor's whole subtree: pan
+   trace 46967344880, 4,632 elements per re-check of the app shell. Rail: styles/hasNoTypeOnRight.test.js. */
+.menu.signature.sigFlat .icon > * { width: 13px; height: 13px; }
+.menu.signature.sigFlat .groupLabel { padding: 8px 10px 3px; font: 600 10.5px var(--font-sans); color: #93939a; opacity: 1; }
+.menu.signature.sigFlat .separator { background: #2a2c31; margin: 4px 6px; }
 /* a checked toggle row ("Value in header"): bold label, white ✓ (spec "Floating menu"; gold ✓ is for a chosen option, §2b.3) */
 .signature .item[aria-checked="true"] .label, .signature .item[aria-pressed="true"] .label { font-weight: 600; }
 

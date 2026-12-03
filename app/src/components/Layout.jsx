@@ -250,7 +250,8 @@ export default function Layout({ children }) {
             {/* Backdrop dim behind the desktop nav while it is hovered-open, so the
                 expanded rail reads as a DRAWER over the page (content clearly behind
                 it) instead of the panel edge "cutting off" the page title/content.
-                Driven purely by CSS `:has(nav:hover)` — see Layout.module.css. */}
+                Driven purely by CSS `nav:hover ~ .navScrim` (a SIBLING of the nav, both
+                children of .shell: keep it so) — see Layout.module.css. */}
             <div className={styles.navScrim} aria-hidden="true" />
             {/* Spec §2 exception (a): on a touch viewport with the hub enabled,
                 the hub IS the corner (§2c) — Voice and Feedback fold into it
