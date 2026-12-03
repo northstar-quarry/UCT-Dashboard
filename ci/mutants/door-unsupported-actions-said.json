@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "(2026-12-03, hidden set; review of #3804) an action UCT cannot take from an indicator (a text message or a call, the member's profile, a Discord post, an order, a file) is SAID on every built answer, in every lane that builds; a reply suppresses the line only by a negation that GOVERNS the action and never while it says the action IS done; another family's line never suppresses it and both are one line; and the words stay narrow (a text label, the phone push UCT sends, a volume profile, call options, an order block, Discord as a source, a member's CSV upload, UCT's own exports). Every rule, broken once, must turn its rail red.",
+  "about": "(2026-12-03, hidden set; review of #3804) an action UCT cannot take from an indicator (a text message or a call, the member's profile, a Discord post, an order, a file) is SAID on every built answer, in every lane that builds; a reply suppresses the line ONLY by already holding the family's own phrase verbatim (what it seems to say never does); another family's line never suppresses it and both are one line; and the words stay narrow (a text label, the phone push UCT sends, a volume profile, call options, an order block, Discord as a source, a member's CSV upload, UCT's own exports). Every rule, broken once, must turn its rail red.",
   "mutants": [
     {
       "id": "AS-1",
@@ -31,42 +31,33 @@
     },
     {
       "id": "AS-4",
-      "mutant": "the line is added whatever the reply already says (twice, or over the lane's own denial)",
+      "mutant": "(H1', the verbatim rule) the line is added even when the reply already holds its own phrase: said twice",
       "file": "api/services/data_catalogue.py",
-      "from": "    missing = [f[\"real\"] for f in families if f[\"real\"] not in text and not _action_said(text, f[\"id\"])]\n",
+      "from": "    missing = [f[\"real\"] for f in families if f[\"real\"].lower() not in text.lower()]\n",
       "to": "    missing = [f[\"real\"] for f in families]\n",
-      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"appended_once or H1_CONTROL\"",
-      "expectRed": "test_REVIEW_H1_CONTROL"
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"only_the_familys_own_phrase\"",
+      "expectRed": "test_REREVIEW_H1_only_the_familys_own_phrase_verbatim"
     },
     {
       "id": "AS-5",
-      "mutant": "(H1) a sentence that says the action IS done ('will text you') is taken as a denial",
+      "mutant": "(H1', the verbatim rule) the phrase in other case ('THIS DOES NOT: SEND A TEXT ...') is not recognised",
       "file": "api/services/data_catalogue.py",
-      "from": "        if any(not re.search(_GOVERNING_NEG + r\"(?:\\s+[\\w'’,-]+){0,4}?\\s*$\", s[:m.start()], re.I)\n               for m in re.finditer(done, s, re.I)):\n",
-      "to": "        if False:\n",
-      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_REVIEW_H1_a_reply_that_says\"",
-      "expectRed": "test_REVIEW_H1_a_reply_that_says_the_action_IS_done"
+      "from": "    missing = [f[\"real\"] for f in families if f[\"real\"].lower() not in text.lower()]\n",
+      "to": "    missing = [f[\"real\"] for f in families if f[\"real\"] not in text]\n",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"only_the_familys_own_phrase\"",
+      "expectRed": "test_REREVIEW_H1_only_the_familys_own_phrase_verbatim"
     },
     {
       "id": "AS-6",
-      "mutant": "(H1) any negation anywhere in a sentence with the action's word counts as a denial",
+      "mutant": "(H1') a reply that SEEMS to deny the action ('can't', 'does not repaint') suppresses the line again",
       "file": "api/services/data_catalogue.py",
-      "from": "    return bool(re.search(_GOVERNING_NEG + r\"(?:\\s+[\\w'’,-]+){0,4}?\\s+(?:\" + word + r\")\\b\", sentence, re.I)\n",
-      "to": "    return bool((re.search(_GOVERNING_NEG, sentence, re.I) and re.search(word, sentence, re.I))\n",
-      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_REVIEW_H1_a_reply_that_says\"",
-      "expectRed": "test_REVIEW_H1_a_reply_that_says_the_action_IS_done"
+      "from": "    missing = [f[\"real\"] for f in families if f[\"real\"].lower() not in text.lower()]\n",
+      "to": "    missing = [f[\"real\"] for f in families if f[\"real\"].lower() not in text.lower() and not re.search(r\"\\b(?:can(?:'|’)?t|cannot|not)\\b\", text, re.I)]\n",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"never_suppresses_the_line_by_what_it_seems\"",
+      "expectRed": "test_REREVIEW_H1_a_reply_never_suppresses_the_line"
     },
     {
       "id": "AS-7",
-      "mutant": "(H2) another family's 'This does not:' line suppresses the action's line",
-      "file": "api/services/data_catalogue.py",
-      "from": "        if _THIS_DOES_NOT_LINE.match(s):\n            continue\n",
-      "to": "",
-      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"another_familys\"",
-      "expectRed": "test_REVIEW_H2_another_familys_this_does_not_line"
-    },
-    {
-      "id": "AS-8",
       "mutant": "(L4) the action line is a SECOND 'This does not:' sentence beside the stand-in's",
       "file": "api/services/data_catalogue.py",
       "from": "    at = text.lower().rfind(\"this does not:\")\n",
@@ -75,16 +66,16 @@
       "expectRed": "test_REVIEW_H2_a_stand_in_line_naming_trades"
     },
     {
-      "id": "AS-9",
+      "id": "AS-8",
       "mutant": "'text me' is no longer read",
       "file": "api/services/data_catalogue.py",
-      "from": "r\"\\btext(?:s|ed|ing)?\\s+me\\b|",
-      "to": "r\"",
-      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"THE_CLASS or THE_FINDING\"",
+      "from": "r\"\\btext(?:s|ed|ing)?\\s+me\\b|\"",
+      "to": "r\"\"",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"THE_CLASS\"",
       "expectRed": "test_THE_CLASS_each_ask_names_its_one_action"
     },
     {
-      "id": "AS-10",
+      "id": "AS-9",
       "mutant": "a 'text label' sent to the chart reads as a text message",
       "file": "api/services/data_catalogue.py",
       "from": "(?:text|sms)\\b(?!\\s+(?:labels?|boxe?s?|on\\s+the\\s+chart))",
@@ -93,16 +84,16 @@
       "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
     },
     {
-      "id": "AS-11",
+      "id": "AS-10",
       "mutant": "(M3) 'by text' / 'by phone' with no 'me' reads as a text: a label by text, and the phone push UCT sends",
       "file": "api/services/data_catalogue.py",
-      "from": "\\bme\\s+(?:by|via|over|through)\\s+(?:a\\s+)?(?:text|sms)\\b",
+      "from": "\\bme(?:\\s+know)?\\s+(?:by|via|over|through)\\s+(?:a\\s+)?(?:text|sms)\\b",
       "to": "\\b(?:by|via|over|through)\\s+(?:a\\s+)?(?:text|sms|phone)\\b",
       "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_CONTROL_words\"",
       "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
     },
     {
-      "id": "AS-12",
+      "id": "AS-11",
       "mutant": "(L1) the profile named as a place ('show the indicator in my profile') reads as reading it",
       "file": "api/services/data_catalogue.py",
       "from": "r\"\\b(?:use|read|take|pull|grab|get|look\\s+up|fetch|check)\\w*\\b(?:\\s+[\\w']+){0,4}?",
@@ -111,7 +102,7 @@
       "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
     },
     {
-      "id": "AS-13",
+      "id": "AS-12",
       "mutant": "'call' alone reads as a phone call (call options, call volume)",
       "file": "api/services/data_catalogue.py",
       "from": "r\"\\bcall(?:s|ed|ing)?\\s+me\\b|",
@@ -120,7 +111,7 @@
       "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
     },
     {
-      "id": "AS-14",
+      "id": "AS-13",
       "mutant": "(M2) 'the message in discord' (a thing, not an order to UCT) reads as a Discord post",
       "file": "api/services/data_catalogue.py",
       "from": "     _NOT_A_THING + r\"\\b(?:send|post",
@@ -129,16 +120,16 @@
       "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
     },
     {
-      "id": "AS-15",
+      "id": "AS-14",
       "mutant": "(M2) 'posted in the Discord' (the SOURCE) reads as a Discord post",
       "file": "api/services/data_catalogue.py",
-      "from": "forward|notify|alert)(?:s|ing)?\"",
-      "to": "forward|notify|alert)(?:s|ed|ing)?\"",
+      "from": "forward|notify|alert|put|go)(?:s|ing)?\"",
+      "to": "forward|notify|alert|put|go)(?:s|ed|ing)?\"",
       "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_CONTROL_words\"",
       "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
     },
     {
-      "id": "AS-16",
+      "id": "AS-15",
       "mutant": "(M1) an order block, an order-flow alert or order signals read as placing an order",
       "file": "api/services/data_catalogue.py",
       "from": "(?!\\s*(?:blocks?|flows?|books?|imbalances?|zones?|signals?|arrows?))",
@@ -147,40 +138,103 @@
       "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
     },
     {
-      "id": "AS-17",
+      "id": "AS-16",
       "mutant": "(M1) where institutions placed orders (past, descriptive) reads as placing one",
       "file": "api/services/data_catalogue.py",
-      "from": "(?:place|submit|send|execute)(?:s|ing)?\\s+",
-      "to": "(?:place|submit|send|execute|enter|fire)(?:s|d|ed|ing)?\\s+",
+      "from": "(?:(?:place|submit|send|execute)(?:s|ing)?|put\\s+in)\\s+",
+      "to": "(?:(?:place|submit|send|execute|enter|fire)(?:s|d|ed|ing)?|put\\s+in)\\s+",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_CONTROL_words\"",
+      "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
+    },
+    {
+      "id": "AS-17",
+      "mutant": "(M4) any export or download to a file (UCT's own exports) reads as an indicator writing a file",
+      "file": "api/services/data_catalogue.py",
+      "from": "r\"\\b(?:write|save|log|dump|export|download)(?:s|ing)?\\s+(?:the\\s+|its\\s+|each\\s+|every\\s+|all\\s+)?(?:signals?|values?|\"",
+      "to": "r\"\\b(?:write|save|log|dump|export|download)(?:s|ing)?\\b(?:\\s+[\\w']+){0,4}?\\s+(?:to|into|in|as)\\s+(?:a\\s+|an\\s+|the\\s+|my\\s+)?(?:csv|file)|(?:signals?|values?|\"",
       "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_CONTROL_words\"",
       "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
     },
     {
       "id": "AS-18",
-      "mutant": "(M4) any export or download to a file (UCT's own exports) reads as an indicator writing a file",
-      "file": "api/services/data_catalogue.py",
-      "from": "r\"\\b(?:write|save|log|dump|export)(?:s|ing)?\\s+(?:the\\s+|its\\s+|each\\s+|every\\s+|all\\s+)?(?:signals?|values?|alerts?|\"",
-      "to": "r\"\\b(?:write|save|log|dump|export|download)(?:s|ing)?\\b(?:\\s+[\\w']+){0,4}?\\s+(?:to|into|in|as)\\s+(?:a\\s+|an\\s+|the\\s+|my\\s+)?(?:csv|file)|(?:signals?|values?|alerts?|\"",
-      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_CONTROL_words\"",
-      "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
-    },
-    {
-      "id": "AS-19",
       "mutant": "email, a channel UCT alerts DO use, is declined as if it were a text message",
       "file": "api/services/data_catalogue.py",
-      "from": "\\btext\\s+messag\\w*|\\bsms\\b|\\bme\\s+",
-      "to": "\\btext\\s+messag\\w*|\\bsms\\b|\\bemail\\s+me\\b|\\bme\\s+",
+      "from": "\\btext\\s+messag\\w*|\\bsms\\b|\\bme(?:\\s+know)?",
+      "to": "\\btext\\s+messag\\w*|\\bsms\\b|\\bemail\\s+me\\b|\\bme(?:\\s+know)?",
       "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_TRUTH_email_push\"",
       "expectRed": "test_TRUTH_email_push_and_browser_notifications"
     },
     {
-      "id": "AS-20",
+      "id": "AS-19",
       "mutant": "the inflected asks ('sends me a text') are no longer read",
       "file": "api/services/data_catalogue.py",
       "from": "\\b(?:sen(?:d|ds|t|ding)|shoot|drop)\\s+me\\s+",
       "to": "\\bsend\\s+me\\s+",
       "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"script_lane_build or THE_CLASS\"",
       "expectRed": "test_AT_THE_DOOR_the_script_lane_build_says_it_too"
+    },
+    {
+      "id": "AS-20",
+      "mutant": "(re-review M) closing MY position needs no order to UCT: 'where I should exit my position' reads as one",
+      "file": "api/services/data_catalogue.py",
+      "from": "r\"\\b(?:exit|close|sell)\\s+my\\s+(?:position|shares|stock)\\s+(?:for",
+      "to": "r\"\\b(?:exit|close|sell)\\s+my\\s+(?:position|shares|stock)\\b|(?:for",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_CONTROL_words\"",
+      "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
+    },
+    {
+      "id": "AS-21",
+      "mutant": "(re-review M) advice ('tell me when to sell when it fires') reads as an order to UCT",
+      "file": "api/services/data_catalogue.py",
+      "from": "r\"(?<!\\ba\\s)(?<!\\bthe\\s)\" + _NOT_ADVICE + r\"\\b(?:buy|sell|short)",
+      "to": "r\"(?<!\\ba\\s)(?<!\\bthe\\s)\\b(?:buy|sell|short)",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_CONTROL_words\"",
+      "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
+    },
+    {
+      "id": "AS-22",
+      "mutant": "(re-review M) 'send it to my number' is no longer read",
+      "file": "api/services/data_catalogue.py",
+      "from": "r\"\\bsen(?:d|ds|t|ding)\\s+(?:it|this|that|them|the\\s+alerts?)\\s+to\\s+my\\s+(?:phone\\s+|cell\\s+|mobile\\s+)?number\\b|\"",
+      "to": "r\"\"",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"THE_CLASS\"",
+      "expectRed": "test_THE_CLASS_each_ask_names_its_one_action"
+    },
+    {
+      "id": "AS-23",
+      "mutant": "(re-review M) 'text it to my phone number' reads only as the profile, not as a text",
+      "file": "api/services/data_catalogue.py",
+      "from": "to\\s+(?:me\\b|my\\s+(?:phone|cell|mobile|number)(?:\\s+number)?\\b)",
+      "to": "to\\s+me\\b",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"text_it_to_my_phone_number\"",
+      "expectRed": "test_REREVIEW_text_it_to_my_phone_number"
+    },
+    {
+      "id": "AS-24",
+      "mutant": "(re-review L) 'discord notifications' / 'a discord ping' are no longer read",
+      "file": "api/services/data_catalogue.py",
+      "from": "r\"\\b(?:my\\s+|a\\s+)?discord\\s+(?:notifications?|pings?|dms?|webhooks?)\\b\",",
+      "to": "r\"(?!x)x\",",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"THE_CLASS\"",
+      "expectRed": "test_THE_CLASS_each_ask_names_its_one_action"
+    },
+    {
+      "id": "AS-25",
+      "mutant": "(re-review L) 'let me know by text' is no longer read",
+      "file": "api/services/data_catalogue.py",
+      "from": "\\bme(?:\\s+know)?\\s+",
+      "to": "\\bme\\s+",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"THE_CLASS\"",
+      "expectRed": "test_THE_CLASS_each_ask_names_its_one_action"
+    },
+    {
+      "id": "AS-26",
+      "mutant": "(re-review L) 'put it in my discord' / 'can it go to discord' are no longer read",
+      "file": "api/services/data_catalogue.py",
+      "from": "forward|notify|alert|put|go)",
+      "to": "forward|notify|alert)",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"THE_CLASS\"",
+      "expectRed": "test_THE_CLASS_each_ask_names_its_one_action"
     }
   ]
 }

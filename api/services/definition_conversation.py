@@ -13118,7 +13118,8 @@ def with_actions_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]
     """⭐⭐ (2026-12-03, hidden set) A BUILT answer to a request that also asked for an action UCT cannot take from an
     indicator (a text message or a call, reading the member's profile, a Discord post, an order, a file:
     ``data_catalogue.IMPOSSIBLE_ACTIONS``) always says that part is not done, whichever lane built it: the build stands,
-    and UCT's "This does not: ..." line is added for each action the lane's reply does not already say is not done.
+    and UCT's "This does not: ..." line is added for each action whose declined phrase the reply does not already hold
+    verbatim (re-review of #3804: what a reply SEEMS to say never suppresses it).
     Never a refusal and never a cut. Anything else is unchanged. Returns a NEW result."""
     from api.services import data_catalogue
     out = dict(result)

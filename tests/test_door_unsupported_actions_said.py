@@ -12,10 +12,11 @@ What is true today, read from the code (each held below):
     message; the member's account holds no phone number; nothing an indicator runs places an order or writes its
     signals to a file (a chart DOES download as a PNG from Share Chart, and a member's CSV upload is read).
 
-Review of #3804 (HOLD, each finding held below): a reply sentence counts as already saying an action is not done only
-when a negation GOVERNS the action's word and the sentence never says the action IS done ("will text you when price is
-no longer above ..." is no denial: H1); a "This does not:" line of another family never suppresses one and both join
-ONE line (H2, L4); the words no longer reach an order block, an order-flow alert, where others placed orders (M1),
+Review of #3804 (each finding held below). Re-review, H1': a reply suppresses the line ONLY by already holding that
+family's own declined phrase verbatim (case ignored); what it seems to say ("Don't worry, it will send an SMS", or an
+honest "I can't send you a text") never does, so a sentence said twice is accepted and silence under a false claim is
+not. A "This does not:" line of another family never suppresses one and both join ONE line (H2, L4); the words no
+longer reach an order block, an order-flow alert, where others placed orders, an order named as advice (M1),
 Discord as a SOURCE (M2), a label "by text" or the phone push UCT sends (M3), a member's uploaded CSV or UCT's own
 exports (M4), or the profile named as a place (L1).
 
@@ -89,7 +90,24 @@ ASKS = [
     ("call my number when volume doubles", "text_or_call"),
     ("alert me by text when it crosses", "text_or_call"),
     ("alert me in discord on the cross", "discord_post"),
+    # re-review of #3804: the under-reach
+    ("send it to my number when it crosses", "text_or_call"),
+    ("let me know by text when it gaps", "text_or_call"),
+    ("put it in my discord when it fires", "discord_post"),
+    ("can it go to discord on the cross", "discord_post"),
+    ("I want discord notifications on the cross", "discord_post"),
+    ("send a discord ping when it breaks out", "discord_post"),
+    ("export the signals as a csv", "write_file"),
+    ("download the signals as csv", "write_file"),
+    ("save the crossovers to a file", "write_file"),
+    ("short it when it fires", "place_order"),
+    ("place the trade when it fires", "place_order"),
+    ("put in a buy order on the breakout", "place_order"),
 ]
+
+
+def test_REREVIEW_text_it_to_my_phone_number_is_a_text_not_only_the_profile():
+    assert "text_or_call" in ids("text it to my phone number when it crosses")
 
 
 @pytest.mark.parametrize("words, family", ASKS)
@@ -125,6 +143,9 @@ CONTROLS = [
     "plot the levels I log in a spreadsheet", "export my settings to a file", "download the chart as a file",
     # L1: the member's profile named as a place, not read
     "show the indicator in my profile", "save the alert in my profile",
+    # re-review of #3804, M: an order named as ADVICE to the member
+    "an indicator that tells me when to close my position", "show where I should exit my position",
+    "mark where I would sell my shares", "tell me when to sell when it fires",
 ]
 
 
@@ -185,53 +206,56 @@ def test_the_line_is_appended_once_and_names_where_alerts_do_arrive():
     assert cat.with_actions_line(got, cat.actions_asked("text me when it crosses")) == got      # never said twice
 
 
-# ── review of #3804, H1: a lane that says the action IS done never suppresses the line ──────────────────────────────
+# ── re-review of #3804, H1': what a reply SEEMS to say never suppresses the line; only the phrase itself does ─────────
 
-LIES = [
+#: every reply here gets the line: the ones that claim the action is done (the re-review's and round 1's), and the
+#: honest ones (a sentence said twice is accepted; silence under a false claim is not)
+SEEMS = [
+    ("text me when it crosses", "Don't worry, it will send an SMS.", "text_or_call"),
+    ("text me when it fires", "No problem, I'll send a text when it fires.", "text_or_call"),
+    ("text me when it crosses", "It does not repaint, and it will send you a push notification.", "text_or_call"),
+    ("place a buy order when it crosses", "It will not repaint and will send an alert at the close.", "place_order"),
+    ("use the phone number in my profile", "No changes to your phone settings are needed.", "profile_or_contact"),
+    ("save the signals to a csv file", "It never misses a cross and logs each one.", "write_file"),
     ("text me when it loses the 50 day",
      "Done. The alert will text you when price is no longer above the 50-day.", "text_or_call"),
     ("post to my discord when it loses the VWAP",
      "Built. It posts to your Discord when price is not above the VWAP.", "discord_post"),
     ("use the phone number in my profile for the alert",
      "I used the phone number in your profile, no extra setup needed.", "profile_or_contact"),
-    ("text me when it crosses", "It texts you when it crosses, not before the close.", "text_or_call"),
     ("place a buy order when it crosses", "It places the buy order when price is not below the EMA.", "place_order"),
-    # a sentence with a GOVERNED negation of the action that also says it IS done is never taken as said
-    ("text me when it crosses", "It will text you on the cross, with nothing else to send.", "text_or_call"),
-    ("use the phone number in my profile", "I used the phone number in your profile, so you do not have to type it.",
-     "profile_or_contact"),
-    # a negation that governs something else is no denial of the action named in the same sentence
     ("text me when it crosses", "The alert message does not repaint.", "text_or_call"),
-    ("place a buy order on the cross", "No repaint: the order of the lines is fixed.", "place_order"),
+    ("place a buy order on the cross", "It fires once per bar during the trading session.", "place_order"),
+    # the honest ones get it too (accepted)
+    ("text me when it crosses", "Built. I can't send you a text, so it rings the alert bell.", "text_or_call"),
+    ("text me when it crosses", "Built. UCT can't send SMS, so it shows in your alert bell.", "text_or_call"),
+    ("use the phone number in my profile", "Built. Your account does not have a phone number.", "profile_or_contact"),
+    ("post it to my discord", "Built. UCT can't post to Discord for a member's own alert.", "discord_post"),
+    ("place a buy order on the cross", "Built. It does not place orders: it only marks the cross.", "place_order"),
+    ("save the signals to a csv file", "Built. It cannot write a file; the marks stay on the chart.", "write_file"),
 ]
 
 
-@pytest.mark.parametrize("words, reply, family", LIES)
-def test_REVIEW_H1_a_reply_that_says_the_action_IS_done_still_gets_the_line(words, reply, family):
+@pytest.mark.parametrize("words, reply, family", SEEMS)
+def test_REREVIEW_H1_a_reply_never_suppresses_the_line_by_what_it_seems_to_say(words, reply, family):
     real = next(r[2] for r in cat.IMPOSSIBLE_ACTIONS if r[0] == family)
     got = cat.with_actions_line(reply, cat.actions_asked(words))
     assert got.startswith(reply) and ("This does not: " + real) in got, got
 
 
-@pytest.mark.parametrize("words, reply", [
-    ("text me when it crosses", "Built. UCT cannot send text messages, so it rings the alert bell."),
-    ("text me when it crosses", "Built. SMS is not available here; the alert shows in the app."),
-    ("text me when it crosses", "Built. No text message is sent: the alert lands in the app."),
-    ("use the phone number in my profile", "Built. Your account does not have a phone number, so it alerts in-app."),
-    ("post it to my discord", "Built. UCT can't post to Discord for a member's own alert."),
-    ("place a buy order on the cross", "Built. It does not place orders: it only marks the cross."),
-    ("save the signals to a csv file", "Built. It cannot write a file; the marks stay on the chart."),
-])
-def test_REVIEW_H1_CONTROL_a_negation_that_governs_the_action_is_said(words, reply):
-    assert cat.with_actions_line(reply, cat.actions_asked(words)) == reply
+@pytest.mark.parametrize("family", [r[0] for r in cat.IMPOSSIBLE_ACTIONS])
+def test_REREVIEW_H1_only_the_familys_own_phrase_verbatim_suppresses_it_case_ignored(family):
+    real = next(r[2] for r in cat.IMPOSSIBLE_ACTIONS if r[0] == family)
+    asked = [{"id": family, "real": real}]
+    said = "Built. This does not: " + real + "."
+    assert cat.with_actions_line(said, asked) == said
+    shouted = "Built. THIS DOES NOT: " + real.upper() + "."
+    assert cat.with_actions_line(shouted, asked) == shouted
+    near = "Built. This does not: " + real.split(" (")[0] + "."            # the action without its own words: added
+    assert cat.with_actions_line(near, asked) != near
 
 
 # ── review of #3804, H2 + L4: unrelated words and another family's line never suppress; one line ──────────────────
-
-def test_REVIEW_H2_the_trading_session_is_no_denial_of_an_order():
-    reply = "It fires once per bar during the trading session."
-    assert "place an order" in cat.with_actions_line(reply, cat.actions_asked("place a buy order on the cross"))
-
 
 def test_REVIEW_H2_another_familys_this_does_not_line_never_suppresses_and_the_order_line_joins_it():
     reply = "Built. This does not: tick data (no order is sent to the book)."
@@ -248,16 +272,6 @@ def test_REVIEW_H2_a_stand_in_line_naming_trades_never_suppresses_the_order_line
     assert got["reply"].count("This does not:") == 1, got["reply"]
     assert got["reply"].endswith("(an indicator draws and alerts only).")
     assert got["envelope"]["reply"] == got["reply"]
-
-
-def test_a_reply_that_already_says_the_text_is_not_sent_stands_as_written():
-    said = "Built the alert. UCT can't send SMS, so it shows in your alert bell."
-    assert cat.with_actions_line(said, cat.actions_asked("text me when it crosses")) == said
-
-
-def test_a_reply_that_says_ANOTHER_part_is_not_done_still_gets_the_line():
-    said = "Built the alert; it does not repaint."
-    assert TEXT_LINE in cat.with_actions_line(said, cat.actions_asked("text me when it crosses"))
 
 
 def test_the_line_is_one_this_does_not_line_whose_items_the_held_data_gate_keeps():
