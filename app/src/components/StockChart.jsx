@@ -11,6 +11,7 @@ import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
+import { keepNewestOnWheelZoom } from './chart/wheelZoomKeepsNewest'
 import ChartMarginArrows from './chart/ChartMarginArrows'
 import { canvasSampleFor, LIGHT_THEME_BG } from './chart/canvasSample'
 // (`foldOffGridBars` / `keepRthBars`: the session filter is `chart/chartDerived.sessionBarsOf`)
@@ -18553,6 +18554,15 @@ function StockChartBody({
       window.removeEventListener('pointercancel', onUp, true)
     }
   }, [])
+
+  // (owner 12-02) A WHEEL ZOOM KEEPS THE NEWEST CANDLE WHERE IT IS: the library keeps the right gap in BARS on a zoom, so it
+  // slid with the bar width; this keeps it in PIXELS until the member pans (chart/wheelZoomKeepsNewest.js). Not on a fixed
+  // frame (exactDateRange zooms about the cursor) or a static exhibit (the wheel scrolls the page there).
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el || !chartReady || frozen || exactDateRange) return undefined
+    return keepNewestOnWheelZoom(el, () => chartRef.current)
+  }, [chartReady, frozen, exactDateRange])
 
   // ── Keep (and where possible persist) a user's volume-pane resize ─────────
   // LWC has no separator-drag event, so poll the actual volume-pane fraction; when
