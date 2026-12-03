@@ -54,6 +54,7 @@ import Switch from '../ui/Switch'
 import { PANE_LOOK } from './pane/paneLook'
 import { headerColors } from './pane/headerDefaultColors'
 import { marginInkFor, hex6Of } from './marginArrowInk'
+import { canvasSampleFor } from './canvasSample'
 import {
   candlePartsOf, priceLineOf, gridLinesOf, gridPatchFor, rightMarginOf, priceDecimalsOf, timeFormatOf, scaleTimePatch,
   topMarginOf, bottomMarginOf, marginHandleColorOf, VERT_MARGIN_MIN, VERT_MARGIN_MAX,
@@ -887,9 +888,13 @@ function ChartSettingsModal({
       case 'wickDown': return candles.downWick || candles.downColor || '#c41f2d'
       case 'one': return candles.oneColor || candles.upColor || '#1ae51a'
       case 'bg': return settings.background || '#0e0f0d'
-      // Auto shows the ink the arrows actually wear at the top of this canvas (marginArrowInk.js)
-      case 'marginArrow': return marginHandleColorOf(settings) || hex6Of(marginInkFor(
-        bgMode === 'gradient' ? (settings.bgGradient?.top || '#16233b') : (settings.background || '#0e0f0d')).ink)
+      // Auto shows the ink the arrows actually wear at the top of this canvas (marginArrowInk.js), read through the
+      // chart's own canvas rule (canvasSample.js: the light theme paints white, a gradient's top end)
+      case 'marginArrow': return marginHandleColorOf(settings) || hex6Of(marginInkFor(canvasSampleFor({
+        canvasTheme: null, userCanvas: true, boldCandles: false,
+        cs: bgMode === 'gradient' ? { ...settings, bgGradient: { top: '#16233b', bottom: '#0e0f0d', ...settings.bgGradient } } : settings,
+        fallback: '#0e0f0d',
+      }).top).ink)
       case 'bgTop': return settings.bgGradient?.top || '#16233b'
       case 'bgBottom': return settings.bgGradient?.bottom || '#0e0f0d'
       case 'grid': return grid.color || 'rgba(46,49,39,0.25)'
