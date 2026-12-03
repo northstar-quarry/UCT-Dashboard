@@ -2656,7 +2656,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             await nameSearchAll(lower)
             for (const w of lower) { const v = groundingOf(w); if (v && (v.kind === 'ticker' || v.kind === 'name') && v.ticker) known.set(w, v.ticker) }
           }
-          return targetTickerConflict({ host, ops, text, pickedRefs, getTargetKind, getCapability, known, ordinary: lexiconFor(host).words, setAside: symbolsSetAside(text) })
+          // (the set-aside symbols only NARROW the targets; unread, the rail checks every named ticker — the stricter reading)
+          let setAside = null
+          try { setAside = symbolsSetAside(text) } catch { setAside = null }
+          return targetTickerConflict({ host, ops, text, pickedRefs, getTargetKind, getCapability, known, ordinary: lexiconFor(host).words, setAside })
         } catch {
           return { failed: true, ask: { text: TARGET_CHECK_FAILED } }        // ⛔ fail closed: an unread check never writes
         }
