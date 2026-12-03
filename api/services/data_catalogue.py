@@ -336,17 +336,31 @@ def held_line(claims: List[Mapping[str, str]], vocabulary: Optional[Mapping[str,
 
 
 def corrected(text: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None,
-              reads_used: Any = ()) -> Tuple[str, List[Dict[str, Any]]]:
+              reads_used: Any = (), cut: bool = True) -> Tuple[str, List[Dict[str, Any]]]:
     """``text`` with every false claim taken out and UCT's line added, and the claims found ([] leaves it as it was).
 
     ⭐⭐ (2026-12-01 re-sweep, S189 / S279 / S280) Only a sentence whose absence binds to a held series is touched; a
     sentence that cutting would garble stays as written (UCT's line is added beside it); UCT's line is never added for
-    a read the answer already reads (``reads_used``) or that the text already says UCT holds."""
+    a read the answer already reads (``reads_used``) or that the text already says UCT holds.
+
+    ⭐⭐ (2026-12-03 regression re-check, T287) ``cut=False``: NO SENTENCE IS CUT. Every sentence stays as written and
+    UCT's line is added after them. A DECLINE's reason is read so (`definition_conversation.with_held_data_said`): it is
+    the member's only account of why nothing was built, and cutting it by its words left "Fund holdings data." as the
+    whole why, twice (T277 and T287 before it: each round's narrower exemption missed the next wording). The sentences
+    are put back with the separators they were written with (a spaced dash stays a dash)."""
     claims = false_claims(text, vocabulary)
     if not claims:
         return str(text or ""), []
-    wrong = {c["sentence"]: c["keep"] for c in claims}
-    kept = " ".join(wrong.get(s, s).strip() for s in sentences(text) if wrong.get(s, s).strip())
+    wrong = {c["sentence"]: c["keep"] for c in claims} if cut else {}
+    pieces = re.split("(" + _SENTENCE.pattern + ")", str(text or "").strip())
+    out: List[str] = []
+    for i in range(0, len(pieces), 2):
+        s, sep = pieces[i], (pieces[i + 1] if i + 1 < len(pieces) else "")
+        now = wrong.get(s, s).strip()
+        if not now:
+            continue                               # a sentence cut whole goes with the separator after it
+        out.extend([now, sep if now == s.strip() else " "])
+    kept = "".join(out).strip()
     used = {str(t) for t in (reads_used or ())}
     said = [c for c in claims if c["ticker"] not in used
             and not re.search(r"UCT does hold[^.]*\(" + re.escape(c["ticker"]) + r"\)", kept)]

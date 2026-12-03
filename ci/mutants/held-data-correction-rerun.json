@@ -87,8 +87,8 @@
    "id": "HD10",
    "mutant": "the door no longer tells the corrector which reads the answer already reads",
    "file": "api/services/definition_conversation.py",
-   "from": "        fixed, claims = data_catalogue.corrected(text, reads_used=used)",
-   "to": "        fixed, claims = data_catalogue.corrected(text)",
+   "from": "        fixed, claims = data_catalogue.corrected(text, reads_used=used, cut=field == \"reply\")",
+   "to": "        fixed, claims = data_catalogue.corrected(text, cut=field == \"reply\")",
    "rail": "python -m pytest tests/test_door_held_data_correction_rerun_dec1.py -q -p no:cacheprovider",
    "expectRed": "S279"
   }

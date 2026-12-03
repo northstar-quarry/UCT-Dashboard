@@ -169,7 +169,9 @@ L1_UNGRADED = ("variable_index_dynamic_average", "chande_kroll_stop", "volume_pr
                # (lane L1 part 3)
                "guppy_multiple_moving_average",
                # (sweep lane "patterns", 2026-12-02: T104, T106, T107, T109, T257)
-               "heikin_ashi_trend", "smash_day_reversal", "holy_grail_setup", "darvas_box", "kalman_filter")
+               "heikin_ashi_trend", "smash_day_reversal", "holy_grail_setup", "darvas_box", "kalman_filter",
+               # (2026-12-03 regression re-check, T046)
+               "twiggs_money_flow")
 
 
 def test_what_the_library_claims_about_tradingview_is_what_was_graded():
