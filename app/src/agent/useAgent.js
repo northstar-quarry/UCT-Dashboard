@@ -17,7 +17,7 @@
 
 import { protectionRefusal, undoProtectionRefusal, protectedOpenLayout, isProtected, protectedRenameRefusal } from './protectedLayouts'
 import { compareSubjectElsewhere } from './capabilities/comparePhrases'
-import { chartRailRefusal, RAIL_MARK, chartEffects, chartPickStale, keepTickers, createdTickers } from './chartRail'
+import { chartRailRefusal, RAIL_MARK, chartEffects, chartPickStale, keepTickers, createdTickers, tickerSetAside } from './chartRail'
 import { screenChartReuse, REUSE_NOTE } from './chartReuse'
 import { stateRailDecision, noteApplied, noteBeforeRows, STATE_RAIL_MARK, notDoneAdds, notDoneLine, subjectIdsOf, nextTurnSubjects, objectIdsOf, createdSince } from './stateRail'
 import { lastTouchedDrawing } from './capabilities/drawings'
@@ -1248,7 +1248,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const timeout = new Promise((resolve) => { t = setTimeout(() => resolve(false), NAME_SEARCH_MS) })
     try { return await Promise.race([lookup, timeout]) } finally { clearTimeout(t) }
   }
-  const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false, holdNoop = null }) => {
+  const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false, holdNoop = null, refWords = null }) => {
     L().onPath(path, opsIn)
     // A follow-up step's refusal says what the earlier steps already did (`note`). `lead` (OWNER
     // 2026-10-12): the held receipt of the step before it (a Save) — said in THIS step's message,
@@ -1413,7 +1413,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           }
         }
         mark('gate:capacity')
-        const r = await resolveRefs(allOps, host)
+        // (merge 12-02) the words a study-fed write's set-aside tickers are read from: an approved card's PROPOSED words (#988's)
+        const refSaid = (Array.isArray(refWords) ? refWords : turnWords(member)).filter(t => typeof t === 'string' && t)
+        const r = await resolveRefs(allOps, host, { setAside: (sym) => refSaid.some(t => tickerSetAside(t, sym)) })
         mark('sources:resolved')
         if (!r.ok) {
           const text = `I didn't change anything: ${r.reason}.`
@@ -2040,7 +2042,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const idsBefore = undoRef.current.map(e => e.id)
     let out
     try {
-      out = await executeInner(opsIn, { path, mode: suggested, member, voice, approval, card, onTarget, binding, subset, more, holdNoop, afterCommit: gridMode ? watchGridSync(opsIn, host) : null })
+      out = await executeInner(opsIn, { path, mode: suggested, member, voice, approval, card, onTarget, binding, subset, more, holdNoop, refWords: gateWords, afterCommit: gridMode ? watchGridSync(opsIn, host) : null })
     } finally { traceEnd('done') }
     // ⭐ MISSION 3: an add + change-existing request, run as its parts in the member's order — each part the SAME
     // executeInner (planning, protection, policy, board check, commit, persistence, receipt and its own Undo entry). A part

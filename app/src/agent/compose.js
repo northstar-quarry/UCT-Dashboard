@@ -241,7 +241,8 @@ export function pendingLines(ops, host = null) {
  * `ops` no longer contains the producers; substituted ops carry `trusted: true`
  * (their symbols came from UCT, not from model text).
  */
-export async function resolveRefs(ops, host) {
+// `setAside(symbol)` (optional): does the member's request set this ticker aside ("chart them all except X")? See below.
+export async function resolveRefs(ops, host, { setAside = null } = {}) {
   const bad = checkRefs(ops, host)
   if (bad) return { ok: false, reason: bad }
   const producers = consumedProducers(ops)
@@ -302,7 +303,11 @@ export async function resolveRefs(ops, host) {
         const { label, dir } = res.unranked
         return { ok: false, reason: `${label} data is unavailable for those results, so the ${dir === 'asc' ? 'lowest' : 'highest'} ${v.top} by ${label} can't be established from the available data — nothing was added` }
       }
-      const picked = list.slice(0, v.top ?? MAX_TOP)
+      let picked = list.slice(0, v.top ?? MAX_TOP)
+      // ⛔ (merge 12-02) a ticker the member's OWN words set aside ("chart them all except X": chartRail.tickerSetAside) is never
+      // written from a model-isolated result: the model cannot drop it (it never sees the result) and the card names no symbol.
+      // Applied after `top` (never a row past the N approved); everything set aside → empty, and nothing runs.
+      if (res?.provenance && typeof setAside === 'function') picked = picked.filter(it => { const s = typeof it === 'string' ? it : it?.symbol; return !(s && setAside(s)) })
       if (!picked.length) empty = true
       args = { ...args, [arg]: picked }
       // a source that says its values are PROVENANCE-tracked (a kept study result): the op and what it used are tagged

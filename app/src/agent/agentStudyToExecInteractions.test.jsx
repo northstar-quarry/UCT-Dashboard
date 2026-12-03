@@ -130,6 +130,56 @@ describe.each([['default', null], ['on', 'on']])('research → execution × mast
     expect(studyArmed()).toBe(true)
   })
 
+  it('I1a: a study + "chart them all except ZQD" (widget.addCharts, top 4 = every row) never writes ZQD', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'scan', 'found', { screen: 'x' }),
+      { action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'found', top: 4 }, timeframe: null, chart_type: null, exact: null } },
+    ]))
+    await m.say('run my breakout scan study and chart them all except ZQD')
+    await approveIfCarded(m, 0)
+    expect(m.charted().map(c => c.symbol)).toEqual(['ZQC', 'ZQE', 'ZQF'])          // the rest still land, in the study's order
+    noValueSent()
+  }, 40000)
+
+  it('I1b: a study + "open them all at their dates except ZQA" (study.openCharts, symbol null) never writes ZQA', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'events', 'gaps', { universe: 'watchlist' }),
+      { action: 'study.openCharts', target: refs(b).ws, args: { rows: { from: 'gaps', top: null }, symbol: null, timeframe: null } },
+    ]))
+    await m.say('find the big gap-ups in my list and open them all at their dates except ZQA')
+    await approveIfCarded(m, 0)
+    expect(m.charted().map(c => c.symbol)).not.toContain('ZQA')
+    expect(m.charted().map(c => c.day)).toEqual(['2016-04-05', '2018-10-11'])       // the ZQB rows, at their own dates
+    noValueSent()
+  }, 40000)
+
+  it('I1c: across turns — a study now, "chart all of those except ZQD" next turn (lastStudy) never writes ZQD', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [studyOp(b, 'scan', null, { screen: 'x' })]))
+    await m.say('run my breakout scan study')
+    await waitFor(() => expect(screen.getByTestId('agent-transcript').textContent).toContain('Study scan: 4 rows.'), { timeout: 6000 })
+    envelopes.push(apply(b => [{ action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'lastStudy', top: 4 }, timeframe: null, chart_type: null, exact: null } }]))
+    await m.say('chart all of those except zqd')                                   // typed in lowercase
+    await approveIfCarded(m, 0)
+    expect(m.charted().map(c => c.symbol)).toEqual(['ZQC', 'ZQE', 'ZQF'])
+    noValueSent()
+  }, 40000)
+
+  it('I1d: every row set aside ("open them at their dates, but not ZQX" on a one-symbol study) → nothing created', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'drops', 'drops', { symbol: 'ZQX', last: 3 }),
+      { action: 'study.openCharts', target: refs(b).ws, args: { rows: { from: 'drops', top: 3 }, symbol: null, timeframe: null } },
+    ]))
+    await m.say('find the last three times ZQX fell 5% and open them at their dates, but not ZQX')
+    await approveIfCarded(m, 0)
+    expect(m.charted()).toEqual([])
+    expect(records.some(r => r.outcomeData?.kind === 'noop')).toBe(true)                // said plainly: nothing to create
+    noValueSent()
+  }, 40000)
+
   it('control: the same study + "chart them all" (no exclusion) still charts every symbol, in order', async () => {
     const m = mount()
     envelopes.push(apply(b => [
