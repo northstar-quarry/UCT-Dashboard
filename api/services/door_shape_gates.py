@@ -77,14 +77,25 @@ def _bounds(part: Any) -> List[Tuple[str, str, bool, Any]]:
     if part.get("type") != "op" or len(args) != 2:
         return []
     name, a, b = part.get("name"), args[0], args[1]
-    flip = {">": "<", "<": ">", ">=": "<=", "<=": ">="}
+    if not isinstance(name, str):
+        return []
     out = []
-    for op, price, level in ((name, a, b), (flip.get(name), b, a)):
-        if op is None or not isinstance(price, Mapping) or price.get("type") != "series":
+    for op, price, level in ((name, a, b), (_FLIP.get(name), b, a)):
+        # ⭐⭐ (2026-12-03) ONLY AN ORDERING BOUNDS A PRICE. Every other two-argument op (`==`, `!=`, `+`, `-`, `*`, `/`,
+        # `||`, ...) puts nothing on a side, so it is no bound. ⚰️ The side was read with `[op]`: a conjunct of an `&&`
+        # comparing a price series with `==` raised KeyError('==') out of the gate, and the door answered
+        # internal:error to a turn it could have judged (and here passed).
+        side = _SIDES.get(op)
+        if side is None or not isinstance(price, Mapping) or price.get("type") != "series":
             continue
-        side = {">": "above", ">=": "above", "<": "below", "<=": "below"}[op]
         out.append((price.get("name"), side, op in (">", "<"), level))
     return out
+
+
+#: The orderings ``_bounds`` reads, the side each puts its left operand on, and each one's mirror (``a > b`` is
+#: ``b < a``). Nothing else bounds a price.
+_SIDES = {">": "above", ">=": "above", "<": "below", "<=": "below"}
+_FLIP = {">": "<", "<": ">", ">=": "<=", "<=": ">="}
 
 
 def never_together(tree: Any) -> Optional[Tuple[str, str]]:
