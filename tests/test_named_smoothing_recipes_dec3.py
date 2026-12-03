@@ -23,7 +23,8 @@ import pathlib
 import pytest
 
 from api.services import named_indicators as ni
-from tests.test_door_variety_rule_classes_dec2 import N, S, create, op, patch
+from api.services import definition_conversation as dc
+from tests.test_door_variety_rule_classes_dec2 import N, S, create, marker, op, patch, refused_by
 from tests.test_p2_truth_server import conv  # noqa: F401 -- fixture by name
 
 CHART = {"sym": "AAPL", "tf": "D"}
@@ -182,3 +183,14 @@ def test_every_library_setting_sits_in_few_enough_places_for_one_patch():
     over = [(e["id"], p["key"], n) for e in ni.entries() for p in e["params"]
             if (n := sum(len(o["sites"].get(p["key"], [])) for o in e["outputs"])) > cap]
     assert over == [], over
+
+
+def test_every_library_entry_built_whole_passes_the_yes_no_gate():
+    """(#3816) The yes/no gate resolves output keys to their trees: each entry is built WHOLE here, every output under its
+    own key and label, and every yes/no output also marked (what the door builds for a named indicator). None is refused."""
+    for e in ni.entries():
+        outputs = [{"key": o["key"], "label": o["label"], "tree": o["tree"]} for o in e["outputs"]]
+        marks = [marker(o["key"]) for o in e["outputs"] if o["type"] == "condition"]
+        got = refused_by(dc.check_yes_no_conditions,
+                         patch(create(outputs, placement="pane" if e["placement"] == "pane" else "price"), *marks))
+        assert got is None, (e["id"], got and got.detail)
