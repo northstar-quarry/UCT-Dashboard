@@ -1349,6 +1349,7 @@ export async function runActs(ctx) {
     await run(SC_JS)
     const scWhy = []   // (2026-12-01) what the grader saw on a page row that never passed
     let scDb = null   // the double buffer's decisions, read before the reloads (below)
+    const scTfDb = [], scTfPin = []   // (2026-12-03) each tf press's own decisions; the pinned symbols and whether each settled
     let scDbDom = null   // (2026-12-01) the double buffer's slots in the DOM
     let scNf = null   // (2026-12-01) the neighbour frames' counters
     let scMem = null   // (2026-12-01) the page's memory after the sweep
@@ -1431,6 +1432,23 @@ export async function runActs(ctx) {
       // ⛔ Its milliseconds are inflated by the tracking: element counts and attribution only, timings from a plain pass
       const TF_TRACE = arg('score-trace-tf', '') === '1'
       if (TF_TRACE) out.acts.tfTraceAlign = await traceStart([...TRACE_CATS, 'disabled-by-default-devtools.timeline.stack', 'disabled-by-default-devtools.timeline.invalidationTracking'])
+      // --score-tf-syms=RMD,PRTH,NJR (2026-12-03, the tf-menu builder: run 46992171196's tf step landed on RMD 54 + PRTH 18 on
+      // A against PRTH 36 + NJR 18 + RMD 18 on B, so its flip rates compared different symbols): the step runs once per named
+      // symbol, the same set on both sides, each typed and settled first (NOT timed: no record, no grade). Unset: the step
+      // runs on whatever symbol the typed flips left, as before. Every press also keeps its own double-buffer decisions
+      // (scTfDb: the log entries it added, so a press's content time splits by flip / refusal and its stage clocks)
+      const TF_PINS = String(arg('score-tf-syms', '')).split(',').map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z][A-Z0-9.]{0,9}$/.test(x))
+      const dbN = `(()=>{const s=window.__uctDoubleBuffer;return s?(s.flips+s.switches):0})()`
+      for (const pin of (TF_PINS.length ? TF_PINS : [null])) {
+      if (pin) {
+        await focusChart(); await sleep(200)
+        for (const ch of pin) { await key(ch, /[A-Z]/.test(ch) ? `Key${ch}` : (/[0-9]/.test(ch) ? `Digit${ch}` : 'Period'), ch.charCodeAt(0), 0, ch); await sleep(80) }
+        await key('Enter', 'Enter', 13, 0, String.fromCharCode(13))
+        let ok = false
+        for (let w = 0; w < 60 && !ok; w++) { ok = await run(`(()=>{const S=window.__sc;const d=S.drawn('flip-chart');return !!d.nb&&d.sym===${JSON.stringify(pin)}&&S.label('flip-chart')===d.sym})()`).catch(() => false); if (!ok) await sleep(200) }
+        scTfPin.push({ sym: pin, settled: ok })
+        await sleep(1500)
+      }
       for (let r = 0; r < 2; r++) {
         for (const lab of TF_LABELS) {
           const from = await run(`window.__sc.drawn('flip-chart').tf`)
@@ -1445,8 +1463,12 @@ export async function runActs(ctx) {
           const item = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));const bar=W?W.querySelector('[data-guide="chart.timeframe"]'):null;const c=[...document.querySelectorAll('button,[role="menuitem"],[role="option"],li')].filter((x)=>{if(x.__scPre)return false;if(bar&&bar.contains(x))return false;const b=x.getBoundingClientRect();return b.width>0&&b.height>0&&!__inHidden(x)&&(x.textContent||'').trim()===${JSON.stringify(lab)}});if(!c.length)return null;const e=c[0];e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
           if (!item) { await key('Escape', 'Escape', 27); await sleep(300); continue }
           if (from != null && (lab === from || lab === from + 'm')) { await key('Escape', 'Escape', 27); await sleep(300); continue }
-          await one(`tf: ${lab}`, { kind: 'tf', from }, () => clickAt(item.x, item.y), 5000); await sleep(400)
+          const n0 = await run(dbN).catch(() => null)
+          const C = await one(`tf: ${lab}`, { kind: 'tf', from }, () => clickAt(item.x, item.y), 5000); await sleep(400)
+          const d = n0 == null ? null : await run(`(()=>{const s=window.__uctDoubleBuffer;if(!s)return null;const n=s.flips+s.switches-${n0};return n>0?JSON.parse(JSON.stringify(s.log.slice(-Math.min(n,s.log.length)))):[]})()`).catch(() => null)
+          scTfDb.push({ k: C && C.k, pin, lab, r, from, d })
         }
+      }
       }
       if (TF_TRACE) await traceStop('tf')
       // (2026-11-30, the tf prepare lane) the double buffer's decisions so far (symbol flips and timeframe presses), read
@@ -1546,7 +1568,7 @@ export async function runActs(ctx) {
     const { profile } = await c.send('Profiler.stop')
     writeFileSync(OUT.replace(/\.json$/, '') + '.score.cpuprofile', JSON.stringify(profile))
     const got = await run(`(()=>{const S=window.__sc;return {rec:S.rec,ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames,inp:S.inp,rm:S.rm,anim:(()=>{try{const m={};for(const x of document.getAnimations()){if(x.playState!=='running')continue;const t=x.effect&&x.effect.target;const it=x.effect&&x.effect.getComputedTiming?x.effect.getComputedTiming().iterations:1;const k=[x.animationName||x.transitionProperty||x.constructor.name,it===Infinity?'forever':'finite',t?String(t.className&&t.className.baseVal!=null?t.className.baseVal:t.className||t.tagName).slice(0,80):'?',t&&t.closest&&t.closest('[data-widget-type]')?t.closest('[data-widget-type]').getAttribute('data-widget-type'):'-'].join('|');m[k]=(m[k]||0)+1}return m}catch(e){return {error:String(e).slice(0,80)}}})()}})()`)
-    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], profMark, why: scWhy, db: scDb, dbDom: scDbDom, nf: scNf, mem: scMem, res: scRes, ...got })
+    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], profMark, why: scWhy, db: scDb, tfdb: scTfDb, tfpin: scTfPin, dbDom: scDbDom, nf: scNf, mem: scMem, res: scRes, ...got })
     flush()
     // 11) CHARTS OPEN: warm reload x3, then cold x3 (IndexedDB, Cache Storage, service workers and the HTTP cache cleared;
     // cookies kept: still signed in). Each document probed from its start: the first frame on which every chart draws a
