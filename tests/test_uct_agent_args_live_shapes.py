@@ -373,3 +373,79 @@ def test_a_real_messages_unreadable_plan_keeps_its_own_sentence_never_the_clarif
     empty = {"disposition": "answer", "reply": "  ", "question": None, "unsupported_category": None, "research": None, "ops": []}
     with pytest.raises(turn.TurnError, match="unreadable"):
         turn.run_turn(message="what is going on", context=CTX, history=[], capabilities=many, caller=lambda **kw: _resp(empty))
+
+
+# ── C2-094 / C2-095 (agent/pl/chart-gap-1): indicatorAlert.create gained `chartOnly` and `settings` ────────────────────
+# Both are nullable and required in the golden (the JS twin: capabilities/indicatorAlerts.js args + absentAsNull). The server
+# reads the schema from the golden itself, so its twin is the generic path: `_fill_absent_nullables` (an arg shape from
+# before the keys existed reads them as null) → `args_match` (`_value_ok` on the nested items). Pinned on each server path:
+# the compact planner (expand_compact_ops), the schema functions directly, and the NL-1 plan checker (nl1_plan_problems).
+IA = "indicatorAlert.create"
+IA_OLD = {"instance": "inst:r", "plot": None, "condition": "above", "threshold": 70, "crossWith": None, "chart": "c1",
+          "trigger": None, "timeframe": None}
+
+
+def test_indicator_alert_options_are_nullable_required_args_in_the_golden():
+    c = cap(IA)
+    props = c["args"]["properties"]
+    assert props["chartOnly"]["type"] == ["boolean", "null"]
+    assert props["settings"]["type"] == ["array", "null"]
+    assert props["settings"]["items"]["required"] == ["key", "value"]
+    assert {"chartOnly", "settings"} <= set(c["args"]["required"])
+
+
+def test_indicator_alert_old_arg_shape_reads_the_options_as_null_on_every_server_path():
+    out = expand(IA, json.dumps(IA_OLD))
+    assert out["chartOnly"] is None and out["settings"] is None
+    filled = turn._fill_absent_nullables(cap(IA)["args"], IA_OLD)
+    assert filled == {**IA_OLD, "chartOnly": None, "settings": None}
+    assert turn.args_match(cap(IA)["args"], filled)
+    assert not turn.args_match(cap(IA)["args"], IA_OLD)            # only the fill makes it whole: nothing else is guessed
+    env = {"disposition": "propose", "ops": [{"action": IA, "target": "x1", "args_json": json.dumps(IA_OLD)}]}
+    assert not [p for p in turn.nl1_plan_problems(env, [cap(IA)], {"x1"}) if "do not match its schema" in p]
+
+
+@pytest.mark.parametrize("extra", [
+    {"chartOnly": True, "settings": None},
+    {"chartOnly": None, "settings": [{"key": "period", "value": 7}]},
+    {"chartOnly": True, "settings": [{"key": "fastPeriod", "value": 8}, {"key": "stddev", "value": 2.5}, {"key": "maType", "value": "sma"}]},
+])
+def test_indicator_alert_options_are_carried_exactly(extra):
+    args = {**IA_OLD, **extra}
+    out = expand(IA, json.dumps(args))
+    assert out["chartOnly"] == extra["chartOnly"] and out["settings"] == extra["settings"]
+    assert turn.args_match(cap(IA)["args"], args)
+
+
+@pytest.mark.parametrize("bad", [
+    [{"key": "period"}],                                  # no value
+    [{"key": "period", "value": 7, "extra": 1}],          # a key the item does not have
+    [{"key": "period", "value": None}],                   # value is never null
+])
+def test_indicator_alert_malformed_settings_are_refused_never_guessed(bad):
+    args = {**IA_OLD, "chartOnly": None, "settings": bad}
+    assert not turn.args_match(cap(IA)["args"], args)
+    refuses(IA, json.dumps(args))
+
+
+def _v2_state(cap_):
+    """The fields turn_v2._prepare reads, as turn_v2's own state builder sets them (one capability, one valid ref)."""
+    from api.services.uct_agent import turn_v2
+    return {"caps": {cap_["name"]: cap_}, "guarded": {cap_["name"]}, "valid_refs": {"x1"}, "aliases": set(), "round": 0,
+            "steps": [], "researched": False, "tools_mode": "full", "usage": {"rails": turn_v2.new_rails()}}
+
+
+def test_indicator_alert_old_arg_shape_through_turn_v2_prepare_is_filled_to_nulls_and_accepted():
+    from api.services.uct_agent import turn_v2
+    c = cap(IA)
+    state = _v2_state(c)
+    use = {"id": "tu_1", "name": turn_v2.tool_name(IA), "input": {"target": "x1", "args": dict(IA_OLD)}}
+    item = turn_v2._prepare(state, use, meter=None)
+    assert item[0] == "step", item
+    step = item[3]
+    assert step["args"] == {**IA_OLD, "chartOnly": None, "settings": None}
+    assert step["action"] == IA and step["mode"] == "propose"
+    assert state["usage"]["rails"]["args_refused"] == 0
+    # the same path still refuses a malformed settings item (the fill never makes up a value)
+    bad = {"id": "tu_2", "name": turn_v2.tool_name(IA), "input": {"target": "x1", "args": {**IA_OLD, "chartOnly": None, "settings": [{"key": "period"}]}}}
+    assert turn_v2._prepare(_v2_state(c), bad, meter=None)[0] == "result"
