@@ -1,0 +1,289 @@
+// C2-094 / C2-095 — THE INDICATOR ALERT OPTIONS FAMILY: the two fields of the chart's Indicator Alerts popover the Agent could
+// not fill. "This chart only" (`chartOnly` → the popover's `scope` = the chart's own id) and the settings the alert watches
+// (`settings` → `params`, the plot's declared knobs, when they are not the ones the chart draws). Every case goes through the
+// REAL Agent panel (testing/panelHarness: real planner, policy, runtime, receipts, Undo), a scripted model, and an in-memory
+// /api/indicator-alerts with the router's shapes (scope stored as the router's _clean_scope does: blank → null). Each case
+// asserts the ROW THE SERVER HOLDS after Apply (and after Undo), never the sentence alone. No paid model, no network.
+//
+// Generated over the family's variants: every chart on the board × {this chart only, every chart}; every alertable indicator
+// on the board × each of its declared knobs (named the chart's way and the alert's way); the two together. Negatives: the
+// other chart is never written, a chart with no alert list is refused, an unknown knob / an out-of-range / a fractional
+// period / a cross with settings are refused in plain words with nothing posted.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { cleanup, waitFor, screen } from '@testing-library/react'
+import { buildIndicatorAlertSource, buildChartSource } from '../../host'
+import { GRID_BOARD_KEY, gridCellKey } from '../../../pages/charts/grid/gridAgentAdapter'
+import { _resetIndicatorAlertCache } from '../../capabilities/indicatorAlerts'
+import { getDefinition } from '../../../components/chart/engine/nativeRegistry'
+import { setupPanel, TWO, bareSettings } from '../../testing/panelHarness'
+
+vi.mock('../../../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
+
+const ROUTE = '/api/indicator-alerts'
+const LEVELS = [
+  { value: 'above', label: 'Above threshold', needs_threshold: true }, { value: 'below', label: 'Below threshold', needs_threshold: true },
+  { value: 'cross_above', label: 'Crosses above', needs_threshold: true }, { value: 'cross_below', label: 'Crosses below', needs_threshold: true },
+]
+const plot = (value, label, inputs, extra = {}) => ({ value, label, conditions: LEVELS, default_threshold: null, inputs, ...extra })
+const CATALOG = [
+  { indicator: 'rsi', label: 'RSI', conditions: LEVELS, plots: [plot('rsi', 'RSI', { period: 14 })] },
+  { indicator: 'macd', label: 'MACD', conditions: LEVELS, plots: [plot('macd', 'MACD line', { fast: 12, slow: 26, signal: 9 })] },
+  { indicator: 'bb', label: 'BB', conditions: LEVELS, plots: [plot('bb.upper', 'BB upper', { period: 20, stddev: 2 })] },
+  { indicator: 'ma_cross', label: 'MA cross', conditions: LEVELS, plots: [plot('ma_cross', 'MA cross', { ma_type: 'ema', fast: 9, slow: 21 }, { instance_defs: ['movingAverage'] })] },
+]
+function server() {
+  const st = { rows: [], posts: [], seq: 100 }
+  const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
+  st.handle = async (url, init = {}) => {
+    const u = String(url), m = (init.method || 'GET').toUpperCase()
+    const body = init.body ? JSON.parse(init.body) : null
+    if (u === `${ROUTE}/catalog`) return json({ catalog: CATALOG, refusals: [] })
+    if (u === ROUTE && m === 'GET') return json({ alerts: st.rows })
+    if (u === ROUTE && m === 'POST') {
+      st.posts.push(body)
+      const scope = body.scope == null ? null : (String(body.scope).trim() || null)      // indicator_alert_service._clean_scope
+      const row = { id: ++st.seq, sym: body.sym, indicator: body.indicator, condition: body.condition ?? null, threshold: body.threshold ?? null, tf: body.tf,
+        params_json: body.params ?? null, active: true, instance_id: body.instance_id ?? null, scope, state: 'armed' }
+      st.rows.push(row)
+      return json({ id: row.id })
+    }
+    const d = /^\/api\/indicator-alerts\/(\d+)$/.exec(u)
+    if (d && m === 'DELETE') { st.rows = st.rows.filter(x => x.id !== Number(d[1])); return json({ ok: true }) }
+    return json({}, 404)
+  }
+  return st
+}
+
+// The board: two charts, each with its OWN instances (same ids on both, as the product's default overlays are).
+const INSTANCES = [
+  { instanceId: 'inst:r', defId: 'rsi', inputs: { period: 14 } },
+  { instanceId: 'inst:m', defId: 'macd', inputs: { fastPeriod: 12, slowPeriod: 26, signalPeriod: 9 } },
+  { instanceId: 'inst:b', defId: 'bb', inputs: { period: 20, stdDev: 2 } },
+]
+const SYMS = { cl: 'NVDA', cr: 'AMD' }
+function board() {
+  const [widgets, syms] = TWO(SYMS.cl, SYMS.cr)
+  return [widgets.map(w => ({ ...w, opts: { settings: { ...bareSettings(), indicatorInstances: INSTANCES } } })), syms]
+}
+
+let srv, p
+beforeEach(() => {
+  _resetIndicatorAlertCache()
+  srv = server()
+  p = setupPanel()
+  const base = globalThis.fetch
+  globalThis.fetch = vi.fn((u, i) => (String(u).startsWith(ROUTE) ? srv.handle(u, i) : base(u, i)))
+})
+afterEach(() => { cleanup() })
+
+function mounted(opts = {}) {
+  const m = p.mount(...board(), opts)
+  m.h.indicatorAlerts = buildIndicatorAlertSource()
+  return m
+}
+const chartRef = (body, id) => body.context.charts.find(c => c.label === `Chart (${SYMS[id]})`).ref
+const libRef = (body) => body.context.indicatorAlertLibrary[0].ref
+/** Script ONE indicatorAlert.create plan on chart `id` (the model's ref from the context it was sent). */
+const scriptCreate = (id, args) => p.st.envelopes.push((body) => p.env('propose', [{ action: 'indicatorAlert.create', target: libRef(body),
+  args: { plot: null, condition: 'above', threshold: 70, crossWith: null, trigger: null, timeframe: null, chartOnly: null, settings: null, ...args, chart: chartRef(body, id) } }]))
+
+/** Say it, Apply the one card, and return the transcript since. */
+async function applyOne(say, click, text) {
+  const out = await say(text)
+  expect(screen.queryAllByTestId('agent-proposal')).toHaveLength(1)
+  expect(srv.posts).toEqual([])                                                        // nothing armed before Apply
+  await click(/^Apply/)
+  await waitFor(() => expect(srv.rows).toHaveLength(1))
+  return out
+}
+async function refusedNothingPosted(say, text) {
+  const out = await say(text)
+  await new Promise(r => setTimeout(r, 0))
+  expect(srv.posts).toEqual([])
+  expect(srv.rows).toEqual([])
+  return out
+}
+
+// ── C2-094: this chart only, on each chart; every chart ─────────────────────────────────────────────────────────────
+describe('C2-094 "this chart only": the alert is listed on THAT chart and no other', () => {
+  const CASES = []
+  for (const id of ['cl', 'cr']) for (const chartOnly of [true, null]) CASES.push([id, chartOnly])
+  it.each(CASES)('chart %s, chartOnly %s → one row on that chart\'s symbol, scope = its id (or global); Undo deletes it', async (id, chartOnly) => {
+    const { say, click } = mounted()
+    scriptCreate(id, { instance: 'inst:r', chartOnly })
+    const out = await applyOne(say, click, chartOnly ? 'alert me when rsi is above 70, only on this chart' : 'alert me when rsi is above 70')
+    expect(srv.rows).toMatchObject([{ sym: SYMS[id], indicator: 'rsi', condition: 'above', threshold: 70, scope: chartOnly ? id : null, instance_id: 'inst:r', params_json: { period: 14 } }])
+    // the OTHER chart is never written: no row on its symbol, no row scoped to it
+    const other = id === 'cl' ? 'cr' : 'cl'
+    expect(srv.rows.some(r => r.sym === SYMS[other] || r.scope === other)).toBe(false)
+    expect(srv.posts[0].scope === undefined).toBe(!chartOnly)                         // global = NO scope key (the popover's shape)
+    if (chartOnly) expect(out + screen.getByTestId('agent-transcript').textContent).toMatch(/listed only on Chart \((NVDA|AMD)\)/)
+    await say('undo')
+    await waitFor(() => expect(srv.rows).toEqual([]))
+  }, 40000)
+
+  it('a chart with no alert list of its own (no alertScope published): refused in plain words, nothing posted', async () => {
+    const { say } = mounted({ decorate: (s) => (s ? { ...s, label: `Chart (${s.symbol})`, alertScope: undefined } : s) })
+    scriptCreate('cl', { instance: 'inst:r', chartOnly: true })
+    const out = await refusedNothingPosted(say, 'alert me when rsi is above 70, only on this chart')
+    expect(out).toMatch(/has no alert list of its own, so an alert can't be limited to it — nothing was created/)
+  }, 40000)
+
+  it('an active GLOBAL alert with the same settings already covers it: refused, nothing posted', async () => {
+    srv.rows.push({ id: 1, sym: 'NVDA', indicator: 'rsi', condition: 'above', threshold: 70, tf: 'D', params_json: { period: 14 }, active: true, scope: null, state: 'armed' })
+    const { say } = mounted()
+    scriptCreate('cl', { instance: 'inst:r', chartOnly: true })
+    const out = await say('alert me when rsi is above 70, only on this chart')
+    expect(out).toMatch(/already have an active alert/)
+    expect(srv.posts).toEqual([])
+  }, 40000)
+
+  it('the same alert listed only on ANOTHER chart does not cover it: armed, on this chart', async () => {
+    srv.rows.push({ id: 1, sym: 'NVDA', indicator: 'rsi', condition: 'above', threshold: 70, tf: 'D', params_json: { period: 14 }, active: true, scope: 'elsewhere', state: 'armed' })
+    const { say, click } = mounted()
+    scriptCreate('cl', { instance: 'inst:r', chartOnly: true })
+    await say('alert me when rsi is above 70, only on this chart')
+    await click(/^Apply/)
+    await waitFor(() => expect(srv.rows).toHaveLength(2))
+    expect(srv.rows[1]).toMatchObject({ sym: 'NVDA', scope: 'cl' })
+  }, 40000)
+
+  it('a server that drops the scope (stores it global) is NOT reported as done', async () => {
+    const { say, click } = mounted()
+    const handle = srv.handle
+    srv.handle = (u, i) => (i?.method === 'POST' && String(u) === ROUTE ? handle(u, { ...i, body: JSON.stringify({ ...JSON.parse(i.body), scope: undefined }) }) : handle(u, i))
+    scriptCreate('cl', { instance: 'inst:r', chartOnly: true })
+    await say('alert me when rsi is above 70, only on this chart')
+    const before = screen.getByTestId('agent-transcript').textContent.length
+    await click(/^Apply/)
+    await waitFor(() => expect(srv.posts).toHaveLength(1))
+    await waitFor(() => expect(screen.getByTestId('agent-transcript').textContent.slice(before)).toMatch(/did not take effect — nothing was left changed/))
+    expect(p.summaries().join(' ')).not.toMatch(/listed only on/)
+    await waitFor(() => expect(srv.rows).toEqual([]))                                   // the global row it did store is taken back
+  }, 40000)
+})
+
+// ── C2-095: other settings than the chart draws ─────────────────────────────────────────────────────────────────────
+// Every alertable instance on the board × each knob its catalog plot declares; the value is a legal one that differs from
+// the chart's, taken from the definition's own spec (never a list here). The knob is named the alert's way (`fast`) and,
+// where the chart names it differently, the chart's way (`fastPeriod`).
+const KNOB_CASES = []
+for (const inst of INSTANCES) {
+  const pl = CATALOG.find(e => e.indicator === inst.defId).plots[0]
+  const def = getDefinition(inst.defId)
+  for (const knob of Object.keys(pl.inputs)) {
+    const fold = (k) => String(k).toLowerCase().replace(/_/g, '')
+    const spec = (def?.inputs || []).find(d => fold(d.key) === fold(knob) || fold(d.key) === `${fold(knob)}period`)
+    const own = spec ? inst.inputs[spec.key] ?? spec.default : pl.inputs[knob]
+    const value = spec?.type === 'float' ? own + (spec.step || 0.5) : own + 1
+    const names = [...new Set([knob, spec?.key].filter(Boolean))]
+    // what the chart draws for EVERY knob of this plot (the instance's own value, else the definition's default)
+    const ownAll = Object.fromEntries(Object.keys(pl.inputs).map(k => {
+      const sp = (def?.inputs || []).find(d => fold(d.key) === fold(k) || fold(d.key) === `${fold(k)}period`)
+      return [k, sp ? inst.inputs[sp.key] ?? sp.default : pl.inputs[k]]
+    }))
+    for (const key of names) KNOB_CASES.push([inst.defId, inst.instanceId, pl.value, knob, key, own, value, ownAll])
+  }
+}
+describe('C2-095 an alert on other settings than the chart draws', () => {
+  it('the generated set covers every declared knob of every alertable instance (and both spellings where they differ)', () => {
+    expect(KNOB_CASES.length).toBeGreaterThanOrEqual(8)
+    expect(new Set(KNOB_CASES.map(c => `${c[0]}.${c[3]}`)).size).toBe(6)
+  })
+  it.each(KNOB_CASES)('%s (%s, %s): knob %s named "%s" → params carry it, the other knobs stay the chart\'s, no instance link', async (defId, instanceId, address, knob, key, own, value, ownAll) => {
+    const { say, click } = mounted()
+    scriptCreate('cr', { instance: instanceId, threshold: defId === 'rsi' ? 70 : 1, settings: [{ key, value }] })
+    await applyOne(say, click, `alert me when the ${defId} is above that level with ${key} ${value}`)
+    const row = srv.rows[0]
+    expect(row).toMatchObject({ sym: 'AMD', indicator: address, scope: null })
+    expect(row.params_json[knob]).toBe(value)
+    expect(row.params_json[knob]).not.toBe(own)
+    // every OTHER knob is still the chart's own value: exactly the chart's settings with the one asked knob changed
+    expect(row.params_json).toEqual({ ...ownAll, [knob]: value })
+    expect(row.instance_id).toBeNull()                                                  // not the chart's line: no instance link
+    expect(srv.rows.some(r => r.sym === 'NVDA')).toBe(false)                            // the other chart's symbol never written
+    expect(screen.getByTestId('agent-transcript').textContent).toMatch(new RegExp(`watched with ${knob} ${value} — not the ${knob} ${own} your chart draws`))
+    await say('undo')
+    await waitFor(() => expect(srv.rows).toEqual([]))
+  }, 40000)
+
+  it('settings equal to the chart\'s are no override: the instance link is kept', async () => {
+    const { say, click } = mounted()
+    scriptCreate('cl', { instance: 'inst:r', settings: [{ key: 'period', value: 14 }] })
+    await applyOne(say, click, 'alert me when rsi 14 is above 70')
+    expect(srv.rows[0]).toMatchObject({ instance_id: 'inst:r', params_json: { period: 14 } })
+  }, 40000)
+
+  it('both options together: RSI 7, only on the right chart', async () => {
+    const { say, click } = mounted()
+    scriptCreate('cr', { instance: 'inst:r', chartOnly: true, settings: [{ key: 'period', value: 7 }] })
+    await applyOne(say, click, 'alert me when rsi 7 is above 70 only on the amd chart')
+    expect(srv.rows).toMatchObject([{ sym: 'AMD', scope: 'cr', params_json: { period: 7 }, instance_id: null }])
+    await say('undo')
+    await waitFor(() => expect(srv.rows).toEqual([]))
+  }, 40000)
+
+  const rsiSpec = () => (getDefinition('rsi')?.inputs || []).find(d => d.key === 'period')
+  const REFUSALS = [
+    ['an unknown knob', 'inst:r', [{ key: 'length', value: 7 }], /RSI alerts can be set by .* — not “length”\. Nothing was created/],
+    ['a fractional period', 'inst:r', [{ key: 'period', value: 7.5 }], /can't be “7\.5” for a RSI alert — it takes a whole number/],
+    ['a period below the definition\'s minimum', 'inst:r', [{ key: 'period', value: -3 }], /can't be “-3” for a RSI alert/],
+    ['a period above the definition\'s maximum', 'inst:r', [{ key: 'period', value: 100000 }], /can't be “100000” for a RSI alert/],
+    ['a word for a number', 'inst:b', [{ key: 'stddev', value: 'wide' }], /can't be “wide” for a BB upper alert — it takes a number/],
+  ]
+  it.each(REFUSALS)('%s is refused in plain words and nothing is posted', async (_name, instance, settings, why) => {
+    if (_name.includes('maximum') && !Number.isFinite(rsiSpec()?.max)) return
+    const { say } = mounted()
+    scriptCreate('cl', { instance, settings })
+    expect(await refusedNothingPosted(say, 'alert me when it is above 70 with those settings')).toMatch(why)
+  }, 40000)
+
+  it('a moving-average cross with settings is refused (its periods come from the two averages)', async () => {
+    const [widgets, syms] = board()
+    const ema = (id, period) => ({ instanceId: id, defId: 'movingAverage', inputs: { period, maType: 'ema', source: 'close' } })
+    const { say, h } = p.mount(widgets.map(w => ({ ...w, opts: { settings: { ...bareSettings(), indicatorInstances: [ema('e9', 9), ema('e21', 21)] } } })), syms)
+    h.indicatorAlerts = buildIndicatorAlertSource()
+    p.st.envelopes.push((body) => p.env('propose', [{ action: 'indicatorAlert.create', target: libRef(body),
+      args: { instance: 'e9', plot: 'ma_cross', condition: 'cross_above', threshold: null, crossWith: 'e21', trigger: null, timeframe: null, chartOnly: null, settings: [{ key: 'fast', value: 5 }], chart: chartRef(body, 'cl') } }]))
+    const out = await refusedNothingPosted(say, 'alert me when the 5 ema crosses the 21')
+    expect(out).toMatch(/A moving-average cross alert takes its periods from the two averages on the chart — change those averages instead. Nothing was created/)
+  }, 40000)
+})
+
+// ── The instant path does not swallow the family's words ───────────────────────────────────────────────────────────
+// No new phrase reader was added (phrase freeze). What must hold: an instant reading never arms a GLOBAL alert, or one on
+// the chart's own settings, for a message that asked for one chart only or for other settings — it goes to the model.
+describe('the existing instant reader leaves "only on this chart" / other settings to the model', () => {
+  it.each([
+    ['alert me when rsi is above 70 only on this chart'],
+    ['alert me when rsi goes above 70 but only list it on this chart'],
+    ['ping me if rsi 7 drops below 30'],
+    ['alert me when the rsi with period 7 is above 70'],
+  ])('"%s": no card that arms a global / own-settings alert without the model', async (text) => {
+    const [widgets, syms] = board()
+    const { say, h } = p.mount([{ ...widgets[0], w: 24 }], { 'N:cl': syms['N:cl'] })
+    h.indicatorAlerts = buildIndicatorAlertSource()
+    await say(text)
+    // measured: each reaches the model (one turn) and no instant card is made
+    expect(p.turns()).toBe(1)
+    expect(screen.queryAllByTestId('agent-proposal')).toHaveLength(0)
+    expect(srv.posts).toEqual([])
+  }, 40000)
+})
+
+// ── The real host publishes the id the popover is mounted with (ChartWidget paneChartId / GridChartCell cell.id) ────────
+describe('host.buildChartSource: alertScope is the popover\'s own chart id', () => {
+  const adapter = (r) => ({ agent: { read: () => ({ symbol: 'NVDA', tf: 'D', cs: {}, stored: null, ...r }), view: () => null, commit: () => true } })
+  it('a board chart: its widget id; an added chart tab: widget:tab (never the Agent ref widget~tab)', () => {
+    const apis = new Map([['a', adapter({ chartId: 'w1', tabId: null })], ['b', adapter({ chartId: 'w2', tabId: 't9' })]])
+    const src = buildChartSource({ chartApiById: { current: apis }, getWidgets: () => [{ id: 'w1', type: 'chart', x: 0, y: 0, w: 12, h: 10 }, { id: 'w2', type: 'chart', x: 12, y: 0, w: 12, h: 10 }] })
+    expect(src.list().map(s => [s.ref, s.alertScope])).toEqual([['w1', 'w1'], ['w2~t9', 'w2:t9']])
+  })
+  it('a Multi Chart cell: the cell id', () => {
+    const cells = [{ id: 'k1', sym: 'NVDA', tf: 'D' }, { id: 'k2', sym: 'AMD', tf: 'D' }]
+    const grid = { cells: () => cells, shape: () => ({ rows: 1, cols: 2 }), selected: () => null }
+    const apis = new Map([[GRID_BOARD_KEY, { agent: { gridBoard: grid } }], [gridCellKey('k1'), adapter({})], [gridCellKey('k2'), adapter({})]])
+    const src = buildChartSource({ chartApiById: { current: apis }, getWidgets: () => [] })
+    expect(src.list().map(s => [s.ref, s.alertScope])).toEqual([['k1', 'k1'], ['k2', 'k2']])
+  })
+})
