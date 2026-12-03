@@ -13,6 +13,12 @@
 //   W5  (review F1) a typed candidate ends the walk order and the keystroke moves a layer to the TYPED symbol only
 //   W6  (review F3) the pointer row is not held in a walk; it is outside one (control)
 //   W4  change-date mode: no timeframe is held for a walk (a timeframe press never flips there)
+//   W7  (rig 46990435020) a typed name published BEFORE the walk started (a selection leaves it standing 15 s) does not
+//       end the walk order: the tf press is the newer intent (red before: the rows at the current tf were staged)
+//   W7b (control, #3713 F1) a name typed AFTER the walk started still leads, at a later clock
+//   W8  a plan made under a standing typed name is made again once, at the name's expiry
+//   W8b (control) no typed name: no expiry re-plan
+//   W8c one timer per widget however many names are published; the unmount clears it
 import React, { Suspense } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act } from '@testing-library/react'
@@ -23,7 +29,7 @@ vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { frames.push(fn)
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: () => {} }))
 vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: () => 0, deepPending: () => true, lakePending: () => true }))
 
-const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
+const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests, TYPED_EXPIRY_PAD_MS } = await import('./useDoubleBuffer')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
@@ -234,5 +240,92 @@ describe('useDoubleBuffer: the timeframe walk', () => {
     pressTf(g, 'W')
     settle()
     expect(held()).toContain('BBB@D')
+  })
+
+  it('W7 (rig 46990435020) a typed name published BEFORE the walk started keeps the walk order', () => {
+    let clock = 1_800_000_000_000
+    const sp = vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    try {
+      const h = start(4)
+      settle()
+      // the name typed on BBB (the member went to EEE by it, and came back): a selection leaves it standing
+      act(() => { nf.publishTypedNext('BBB', 'EEE') })
+      settle()
+      expect(held(), 'NON-VACUITY: the name stands and leads before the walk').toContain('EEE@D')
+      clock += 3000
+      pressTf(h, 'W')
+      settle()
+      expect(nf.typedNextFor('BBB'), 'NON-VACUITY: the name still stands during the walk').toBe('EEE')
+      // (the name still standing is the row ahead, after the timeframes: shadowTargetsFor's walk order)
+      expect(held(), 'the timeframes the walk goes to next, not the rows at W').toEqual(['BBB@60', 'BBB@D', 'EEE@W'])
+    } finally { sp.mockRestore() }
+  })
+
+  it('W7b (control, #3713 F1) a name typed AFTER the walk started still leads', () => {
+    let clock = 1_800_000_000_000
+    const sp = vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    try {
+      const h = start(4)
+      settle()
+      pressTf(h, 'W')
+      settle()
+      expect(held()).toEqual(['BBB@60', 'BBB@D', 'CCC@W'])
+      clock += 2000
+      act(() => { nf.publishTypedNext('BBB', 'EEE') })
+      expect(held(), 'the keystroke moved a layer to the typed name').toContain('EEE@W')
+      settle()
+      expect(held(), 'and the plan under it is the typed order').toContain('EEE@W')
+    } finally { sp.mockRestore() }
+  })
+
+  it('W8 a plan made under a standing typed name is made again once, at its expiry', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      start(4)
+      settle()
+      const before = held()
+      act(() => { nf.publishTypedNext('BBB', 'EEE') })
+      settle()
+      expect(held(), 'NON-VACUITY: the plan under the name').toContain('EEE@D')
+      act(() => { vi.advanceTimersByTime(nf.TYPED_NEXT_MS - 100) })
+      expect(frames.length, 'nothing re-plans while the name stands').toBe(0)
+      act(() => { vi.advanceTimersByTime(100 + TYPED_EXPIRY_PAD_MS + 1) })
+      expect(nf.typedNextFor('BBB')).toBe(null)
+      expect(frames.length, 'one re-plan, at the expiry').toBe(1)
+      settle()
+      expect(held(), 'the list order again').toEqual(before)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('W8b (control) no typed name: no expiry re-plan', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      start(4)
+      settle()
+      act(() => { vi.advanceTimersByTime(nf.TYPED_NEXT_MS * 2) })
+      expect(frames.length).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('W8c one expiry timer per widget, however many names; the unmount clears it', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const h = start(4)
+      settle()
+      act(() => { nf.publishTypedNext('BBB', 'EEE') })
+      settle()
+      const one = vi.getTimerCount()
+      for (const s of ['DDD', 'EEE', 'DDD', 'CCC']) {
+        act(() => { vi.advanceTimersByTime(500) })
+        act(() => { nf.publishTypedNext('BBB', s) })
+        settle()
+      }
+      expect(vi.getTimerCount(), 'no timer piles up per name').toBe(one)
+      h.unmount()
+      expect(vi.getTimerCount(), 'the unmount cleared every timer of the widget, the expiry one included').toBe(0)
+      frames.length = 0
+      act(() => { vi.advanceTimersByTime(nf.TYPED_NEXT_MS * 2) })
+      expect(frames.length, 'nothing re-plans after the unmount').toBe(0)
+    } finally { vi.useRealTimers() }
   })
 })
