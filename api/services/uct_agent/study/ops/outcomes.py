@@ -518,7 +518,8 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
     # #3819's field: the coverage counts of the first horizon, integers (the wording is the presentation's)
     meta["coverage"] = {"too_recent": h0["inc"] + excluded["entry_after_price_history"],
                         "before_history": excluded["before_history"],
-                        "missing": h0["miss"] + excluded["no_entry_price"], "overlapping": overlapping}
+                        "missing": h0["miss"] + excluded["no_entry_price"], "overlapping": overlapping,
+                        "skipped_overlapping": excluded["skipped_overlapping"]}
     meta["horizons"] = [{"key": f"ret.{_code(h)}", "label": _words(h), "incomplete": p["inc"], "missing": p["miss"]}
                         for h, p in zip(hs, per_h)]
     return Result(Table(type="events", columns=cols, rows=rows, ordered=True, sources=s.sources | at.sources,

@@ -530,7 +530,7 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     meta = _merge_meta(s, at)
     # #3819's field: the coverage counts, integers (the wording is the presentation's)
     meta["coverage"] = {"too_recent": incomplete + after_h, "before_history": before_h, "missing": missing,
-                        "overlapping": overlapping}
+                        "overlapping": overlapping, "skipped_overlapping": skipped}
     return Result(Table(type="table", columns=cols, rows=rows, sources=s.sources | at.sources | read, meta=meta),
                   counts=counts)
 

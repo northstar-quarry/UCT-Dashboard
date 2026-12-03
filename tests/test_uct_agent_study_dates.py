@@ -348,7 +348,8 @@ def test_the_result_tables_carry_window_used_and_coverage_for_the_presentation(w
         w = res["tables"][nid].meta["window_used"]
         assert w["from"] == "2015-01-02" and w["to"] == "2026-11-25", nid
     cov = res["tables"]["n2"].meta["coverage"]
-    assert cov == {"too_recent": 1, "before_history": 0, "missing": 0, "overlapping": 3}     # after the series = too recent
+    assert cov == {"too_recent": 1, "before_history": 0, "missing": 0, "overlapping": 3,
+                   "skipped_overlapping": 0}                                                # after the series = too recent
 
 
 def test_similar_never_reports_an_analog_outside_the_bound(world):
@@ -378,6 +379,6 @@ def test_event_study_counts_before_history_apart_and_carries_coverage(world):
     c = res["nodes"][1]["counts"]
     assert c["before_history"] == early and c["no_entry_price"] == 0
     cov = res["tables"]["n2"].meta["coverage"]
-    assert set(cov) == {"too_recent", "before_history", "missing", "overlapping"}
+    assert set(cov) == {"too_recent", "before_history", "missing", "overlapping", "skipped_overlapping"}
     assert cov["before_history"] == early and cov["missing"] == 0 and cov["overlapping"] == c["overlapping_events"]
     assert all(isinstance(v, int) for v in cov.values())

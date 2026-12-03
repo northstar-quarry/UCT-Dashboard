@@ -168,13 +168,16 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
         if "overlapping_events" in counts:
             cov["overlapping"] = counts["overlapping_events"]
     cov = {k: v for k, v in cov.items() if k in D.COVERAGE_KEYS}
-    if isinstance(counts.get("skipped_overlapping"), int):
+    if isinstance(src.meta.get("coverage"), dict) and isinstance(src.meta["coverage"].get("skipped_overlapping"), int):
+        cov["skipped_overlapping"] = src.meta["coverage"]["skipped_overlapping"]
+    elif isinstance(counts.get("skipped_overlapping"), int):
         cov["skipped_overlapping"] = counts["skipped_overlapping"]
     rows = D.summary_rows(summ)
-    allowed = [x for r in rows for x in r.values()] + ([win["text"]] if win else [])
     return {"window": win, "proxies": proxies,
             "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS], "rows": rows},
-            "interpretation": D.grounded(D.interpret(summ, rows, win), allowed),
+            # per-figure binding: each line keeps only if every number in it is one of ITS figures as displayed
+            "interpretation": [x["text"] for x in D.interpret(summ, rows, win)
+                               if D.grounded_line(x["text"], x["figures"], x["names"])],
             "caveats": D.caveats(summ, win, cov)}
 
 

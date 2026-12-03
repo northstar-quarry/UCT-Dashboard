@@ -253,23 +253,43 @@ def _tendency(share: float) -> str:
 
 
 def interpret(summ: list, rows: list, window: Optional[dict]) -> list:
-    """Plain-language lines, filled only from the summary's own formatted figures (`rows`)."""
+    """Plain-language lines, each BOUND to the figures it states: [{"text", "figures": [{what, value}], "names"}].
+    Every count is the summary's own n (completed cases); when the window reported more events, one clause says how
+    many of them had a complete window. `figures` are the summary's values as displayed (and the window's event
+    count); `names` are the measure's label and horizon (definitional text, never a source of an allowed number)."""
     lines = []
-    events = f"the {window['events']:,d} qualifying days" if window and window.get("events") else "these events"
+    events = window.get("events") if window and isinstance(window.get("events"), int) else None
     for x, r in list(zip(summ, rows))[:4]:
         s = x["stats"]
         if not s["n"]:
             continue
         what = x["col"].get("of_label") or x["label"]
-        span = (f"in the {x['horizon']} before {events}" if x["direction"] == "before"
-                else f"over the {x['horizon']} after {events}") if x["horizon"] else f"after {events}"
-        share = s["hit"] / s["n"] * 100
-        lines.append(f"{_sentence_case(span)}, {what} {_tendency(share)}: up in {s['hit']} of {s['n']} cases "
-                     f"({share:.0f}%), with a median of {r['median']} and a mean of {r['mean']}; the middle half of "
-                     f"outcomes ran from {r['middle']}.")
+        h, before = x["horizon"], x["direction"] == "before"
+        n, hit = s["n"], s["hit"]
+        share = f"{hit / n * 100:.0f}%"
+        q25, q75 = fmt(s["q25"], x["kind"], signed=True), fmt(s["q75"], x["kind"], signed=True)
+        figs = [{"what": "n", "value": f"{n:,d}"}, {"what": "hit", "value": f"{hit:,d}"},
+                {"what": "share", "value": share}, {"what": "median", "value": r["median"]},
+                {"what": "mean", "value": r["mean"]}, {"what": "q25", "value": q25}, {"what": "q75", "value": q75}]
+        gap = events is not None and events != n
+        if events is not None:
+            figs.append({"what": "events", "value": f"{events:,d}"})
+        if h and not gap and events is not None:
+            span = f"In the {h} before {events:,d} qualifying days" if before else f"Over the {h} after {events:,d} qualifying days"
+        elif h:
+            span = f"In the {h} before each event" if before else f"Over the next {h}"
+        else:
+            span = "After these events"
+        clause = (f" (of {events:,d} qualifying days, {n:,d} had a complete window of {h})" if gap and h
+                  else f" (of {events:,d} qualifying days, {n:,d} have a value)" if gap else "")
+        share_word = hit / n * 100
+        text = (f"{span}, {what} {_tendency(share_word)}{clause}: up in {hit:,d} of {n:,d} cases ({share}), with a median "
+                f"of {r['median']} and a mean of {r['mean']}; the middle half of outcomes ran from {q25} to {q75}.")
+        names = [what] + ([h] if h else [])
+        lines.append({"text": text, "figures": figs, "names": names})
         if _finite(s["mean"]) and _finite(s["median"]) and s["mean"] * s["median"] < 0:
-            lines.append(f"For {what}, the mean and the median point in opposite directions, so a few large moves "
-                         "pull the average.")
+            lines.append({"text": f"For {what}, the mean and the median point in opposite directions, so a few large "
+                                  "moves pull the average.", "figures": [], "names": [what]})
     return lines
 
 
@@ -356,10 +376,31 @@ def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None) -> l
 _NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 
-def grounded(lines: Iterable[str], allowed: Iterable[str]) -> list:
-    """Only the lines whose every number appears in `allowed` (the summary's own text): the guard against a number
-    the summary does not hold."""
+_DATE_TEXT = re.compile(r"^[A-Z][a-z]{2} \d{1,2}, \d{4}$|^\d{4}-\d{2}-\d{2}$")
+
+
+def _figure_tokens(figures) -> set:
+    """The numbers the bound figures hold AS DISPLAYED. A date is never a figure (its day and year are no source)."""
     ok = set()
-    for a in allowed:
-        ok |= {t.replace(",", "") for t in _NUM.findall(str(a))}
-    return [x for x in lines if all(t.replace(",", "") in ok for t in _NUM.findall(x))]
+    for f in figures or ():
+        v = f.get("value") if isinstance(f, dict) else f
+        if not isinstance(v, str) or _DATE_TEXT.match(v.strip()):
+            continue
+        ok |= {t.replace(",", "") for t in _NUM.findall(v)}
+    return ok
+
+
+def grounded_line(text: str, figures, names=()) -> bool:
+    """True when every number in `text`, outside the line's own NAMES (a measure's label, a horizon: removed as whole
+    strings first), equals a number of one of its bound `figures` as displayed."""
+    rest = text
+    for nm in sorted((x for x in names or () if isinstance(x, str) and x), key=len, reverse=True):
+        rest = rest.replace(nm, " ")
+    ok = _figure_tokens(figures)
+    return all(t.replace(",", "") in ok for t in _NUM.findall(rest))
+
+
+def grounded(lines: Iterable[str], figures, names=()) -> list:
+    """Only the lines whose every number is one of `figures` (see grounded_line): the guard against a number the
+    summary does not hold. Labels and dates are never a source of an allowed number."""
+    return [x for x in lines if grounded_line(x, figures, names)]
