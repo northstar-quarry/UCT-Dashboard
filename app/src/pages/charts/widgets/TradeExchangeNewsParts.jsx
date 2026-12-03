@@ -113,15 +113,15 @@ function Headline({ item, linkedSym, onSym, colorMode, quotes = noQuotes, provis
           : colorMode === 'neutral' ? styles.symNeutral : ''
         // the price and its time ride the hover title: written as the pointer or focus arrives, so it names the newest
         // quote though a tick that moves no tone renders nothing
-        const freshTitle = (e) => { e.currentTarget.title = symTitle(quotes, p.sym, p.named, provisional) }
+        const titleOnHover = (e) => { e.currentTarget.title = symTitle(quotes, p.sym, p.named, provisional) }
         return (
           <button
             key={i}
             type="button"
             className={`${styles.sym}${tone ? ' ' + tone : ''}${p.sym === linkedSym ? ' ' + styles.symLinked : ''}`}
             onClick={() => onSym(p.sym)}
-            onPointerEnter={freshTitle}
-            onFocus={freshTitle}
+            onPointerEnter={titleOnHover}
+            onFocus={titleOnHover}
             title={symTitle(quotes, p.sym, p.named, provisional)}
           ><Hl text={p.text} ranges={ranges} offset={p.offset} /></button>
         )

@@ -9,12 +9,18 @@
 //      forced layout of the whole board per arrival)
 //   L2 CONTROL: scrolled away from the top, an arrival still reads the list and holds the reader's place (Jump to live);
 //      back at the top, the count clears
+//   Z1 (review of #3766) an edge with no box (the board hidden by CSS: every edge answers "not intersecting", width 0)
+//      moves nothing: the reader is still at the top and the next arrival is followed
+//   A1 (review of #3766) the board hidden and shown again (<Activity>, the keep-alive): the reader's place is kept (the
+//      new-view reset ran on every reveal and sent them to the top), and where they are is asked afresh
+//   T1 (review of #3768, F1) a headline committed together with its symbol's first pooled quote shows its tone in that
+//      very commit (read from inside a layout effect, nothing flushed in between): no uncoloured frame
 //   S1 (red first) a scroll event nobody made (rig 46967344880: a timeframe press relays the board, the list fires
 //      `scroll`, and the handler read scrollTop / clientHeight / scrollHeight: 64 ms per press at 4x) reads no layout
 //      and renders nothing: where the reader is comes from the browser's IntersectionObserver, not from a read
 // The pool, the day server and the price stream are faked; synthetic headlines only. The stream fake re-renders only its
 // own consumer, as the real hook does (useSyncExternalStore), so the counts are what a real tick costs.
-import { useSyncExternalStore } from 'react'
+import { Activity, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -117,9 +123,20 @@ beforeEach(() => {
 })
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
+// the board keep-alive's hide: <Activity mode="hidden"> (its effects unmount; its state and refs stay)
+let setShown = null
+function Board({ opts }) {
+  const [shown, set] = useState(true)
+  setShown = set
+  return (
+    <Activity mode={shown ? 'visible' : 'hidden'}>
+      <TradeExchangeNewsWidget color="A" opts={opts} onOptsChange={vi.fn()} />
+    </Activity>
+  )
+}
 async function mount(opts = {}) {
   stream.tick({ NVDA: { price: 100, change_pct: 1 }, AMD: { price: 50, change_pct: 1 } })
-  const utils = render(<TradeExchangeNewsWidget color="A" opts={opts} onOptsChange={vi.fn()} />)
+  const utils = render(<Board opts={opts} />)
   act(() => feed.set({ status: 'live', items: ITEMS, lastSeq: 40, lastHeadlineAt: NOW }))
   await settle()
   expect(rowsOf(utils.container).length, 'CONTROL: the day is on screen').toBe(40)
@@ -208,5 +225,72 @@ describe('the news tape at rest: a scroll nobody made', () => {
     await settle()
     expect(reads.n + LAYOUT.n, 'layout reads for 5 scroll events nobody made').toBe(0)
     expect(renders, 'widget renders for 5 scroll events nobody made').toBe(0)
+  })
+})
+
+describe('the news tape at rest: a board hidden and shown', () => {
+  const arrive = (seq, text) => act(() => feed.set({ items: [...ITEMS, H(seq, text, ['NVDA'])], lastSeq: seq }))
+
+  it('Z1 an edge with no box moves nothing: the reader stays at the top and the next arrival is followed', async () => {
+    const world = installFakeListEdges()
+    const { container } = await mount()
+    world.move({ shown: false })                                     // its board hidden by CSS: no box, nothing intersects
+    await settle()
+    reset()
+    arrive(41, 'SYNTHETIC: arrives while hidden')
+    expect(rowsOf(container)[0].dataset.seq, 'CONTROL: it landed on top').toBe('41')
+    expect(screen.queryByRole('button', { name: /Jump to live/ }), 'an arrival held as if the reader had scrolled away').toBeNull()
+    expect(LAYOUT.n).toBe(0)
+  })
+
+  it('A1 shown again, the reader keeps their place, and where they are is asked afresh', async () => {
+    const world = installFakeListEdges()
+    const { container } = await mount()
+    const list = listOf(container)
+    let top = 600
+    Object.defineProperty(list, 'scrollTop', { configurable: true, get: () => top, set: (v) => { top = v } })
+    world.move({ top: { at: false, near: true } })                  // the reader scrolled 600 px down
+    await settle()
+    act(() => setShown(false))
+    await settle()
+    act(() => setShown(true))
+    await settle()
+    expect(top, 'the reader sent back to the top by a reveal').toBe(600)
+    const asked = world.observed
+    expect(asked, 'CONTROL: the edges were observed').toBeGreaterThan(0)
+    // asked afresh: hidden again, the reader is (say) back at the top when shown; the answer is taken on the show
+    act(() => setShown(false))
+    await settle()
+    world.top = { at: true, near: true }
+    act(() => setShown(true))
+    await settle()
+    expect(world.observed, 'the edges observed again on the show').toBeGreaterThan(asked)
+    reset()
+    arrive(41, 'SYNTHETIC: arrives after the show')
+    expect(screen.queryByRole('button', { name: /Jump to live/ }), 'at the top again, yet an arrival was held').toBeNull()
+  })
+})
+
+describe('the news tape: a headline paints with its tone', () => {
+  it('T1 committed with its quote already pooled, a headline has its tone in that commit', async () => {
+    installFakeListEdges()
+    stream.tick({ NVDA: { price: 100, change_pct: 1 }, AMD: { price: 50, change_pct: 1 } })   // pooled before the mount
+    const seen = []
+    // after the widget in the tree, subscribed to the same feed: its layout effect runs in every commit the feed
+    // causes, after the widget's own, before React flushes anything else (no act() between)
+    function Probe() {
+      useSyncExternalStore((fn) => { feed.listeners.add(fn); return () => feed.listeners.delete(fn) }, feed.get)
+      useLayoutEffect(() => {
+        const row = document.querySelector('[data-seq="1"]')
+        const amd = row && [...row.querySelectorAll('button')].find((b) => b.textContent === 'AMD')
+        if (amd) seen.push(amd.className)
+      })
+      return null
+    }
+    feed.set({ status: 'live', items: ITEMS, lastSeq: 40, lastHeadlineAt: NOW })   // the day already pooled
+    render(<><TradeExchangeNewsWidget color="A" opts={{}} onOptsChange={vi.fn()} /><Probe /></>)
+    await settle()
+    expect(seen.length, 'CONTROL: the headline was seen in a commit').toBeGreaterThan(0)
+    expect(seen[0], 'the first commit with the headline painted it with no tone').toMatch(/symUp/)
   })
 })
