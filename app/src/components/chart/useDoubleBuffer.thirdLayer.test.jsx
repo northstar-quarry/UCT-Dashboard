@@ -11,7 +11,7 @@
 //      habitual timeframe its pane back
 //   L7/L8 (P1, owner: memory is cheaper than slowness) a heavy front (zoomed out, a custom timeframe) KEEPS both hidden
 //      panes; L9 frontTooHeavyForThird (the measured fallback's test, HEAVY_FRONT_ONE_PANE off)
-//   L5 thirdLayerOn: 8 GB or more only (a browser that does not say keeps two layers), off by localStorage
+//   L5 thirdLayerOn: OFF by default on every device (2026-12-03); localStorage '1' opts in, 8 GB or more only
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
@@ -190,11 +190,16 @@ describe('(P1) a heavy front keeps both hidden panes', () => {
 
 describe('thirdLayerOn', () => {
   afterEach(() => { vi.unstubAllGlobals(); try { localStorage.removeItem(db.THIRD_LAYER_KEY) } catch { /* none */ } })
-  it('8 GB or more: on; less, or a browser that does not say: off; the localStorage switch turns it off', () => {
+  it('L5 off by default on every device; the opt-in key turns it on (8 GB or more only); a 0 keeps it off', () => {
     db.__setDoubleBufferForTests(true)
     const at = (mem) => { vi.stubGlobal('navigator', { ...navigator, deviceMemory: mem }); db.__setThirdLayerForTests(null); return db.thirdLayerOn() }
-    expect(at(8)).toBe(true)
-    expect(at(4)).toBe(false)
+    expect(db.THIRD_LAYER_DEFAULT).toBe(false)
+    expect(at(8), 'the default, on an 8 GB desktop').toBe(false)
+    expect(at(16)).toBe(false)
+    expect(at(undefined)).toBe(false)
+    localStorage.setItem(db.THIRD_LAYER_KEY, '1')
+    expect(at(8), 'opted in').toBe(true)
+    expect(at(4), 'opted in, under 8 GB: still off').toBe(false)
     expect(at(undefined)).toBe(false)
     localStorage.setItem(db.THIRD_LAYER_KEY, '0')
     expect(at(8)).toBe(false)
