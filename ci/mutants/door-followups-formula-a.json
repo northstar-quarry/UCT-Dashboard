@@ -6,8 +6,8 @@
    "id": "FF-1",
    "mutant": "a member who trades longs and shorts reads as a flip ask",
    "file": "api/services/door_member_spec.py",
-   "from": "    r\"\\bI\\s+(?:also\\s+|both\\s+)?(?:trade|take|play|swing|run|hold|do)\\s+(?:both\\s+)?\"",
-   "to": "    r\"\\bNEVERMATCH\\s+(?:also\\s+|both\\s+)?(?:trade|take|play|swing|run|hold|do)\\s+(?:both\\s+)?\"",
+   "from": "    r\"\\b(?:I|we)\\s+\" + _FILLER + r\"(?:also\\s+|both\\s+)?(?:trade|take|play|swing|run|hold|do|go)\\s+\"",
+   "to": "    r\"\\bNEVERMATCH\\s+\" + _FILLER + r\"(?:also\\s+|both\\s+)?(?:trade|take|play|swing|run|hold|do|go)\\s+\"",
    "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_a_side_said_beside_words_about_the_member\"",
    "expectRed": "test_ITEM1_a_side_said_beside_words_about_the_member"
   },
@@ -15,10 +15,10 @@
    "id": "FF-2",
    "mutant": "the short side the member handles themselves still counts as a side",
    "file": "api/services/door_member_spec.py",
-   "from": "    r\"|\\b(?:the\\s+|my\\s+)?(?:longs?|shorts?)(?:[\\s-]+side)?\\s+I\\s+",
-   "to": "    r\"|\\bNEVERMATCH(?:the\\s+|my\\s+)?(?:longs?|shorts?)(?:[\\s-]+side)?\\s+I\\s+",
-   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_a_side_said_beside_words_about_the_member\"",
-   "expectRed": "test_ITEM1_a_side_said_beside_words_about_the_member"
+   "from": "    r\"|\\b(?:the\\s+|my\\s+)?(?:longs?|shorts?)(?:[\\s-]+side)?\\s+I(?:\\s+will|['’]ll|\\s+can)?\\s+\" + _SELF_VERB",
+   "to": "    r\"|\\bNEVERMATCH(?:the\\s+|my\\s+)?(?:longs?|shorts?)(?:[\\s-]+side)?\\s+I(?:\\s+will|['’]ll|\\s+can)?\\s+\" + _SELF_VERB",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_the_other_side_watched\"",
+   "expectRed": "test_ITEM2_the_other_side_watched"
   },
   {
    "id": "FF-3",
@@ -33,7 +33,7 @@
    "id": "FF-4",
    "mutant": "\"for my long\" is no side",
    "file": "api/services/door_member_spec.py",
-   "from": "        r\"\\bfor\\s+my\\s+long(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\\bshorts?\\b)|\"",
+   "from": "        r\"\\bfor\\s+my\\s+long(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\" + _UNDENIED + r\"\\bshorts?\\b)|\"",
    "to": "        r\"\"",
    "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_a_side_said_beside_words_about_the_member\"",
    "expectRed": "test_ITEM1_a_side_said_beside_words_about_the_member"
@@ -42,8 +42,8 @@
    "id": "FF-5",
    "mutant": "\"for my long-term ...\" reads as a side",
    "file": "api/services/door_member_spec.py",
-   "from": "r\"\\bfor\\s+my\\s+long(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\\bshorts?\\b)|\"",
-   "to": "r\"\\bfor\\s+my\\s+long(?![\\s\\S]*\\bshorts?\\b)|\"",
+   "from": "r\"\\bfor\\s+my\\s+long(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\" + _UNDENIED + r\"\\bshorts?\\b)|\"",
+   "to": "r\"\\bfor\\s+my\\s+long(?![\\s\\S]*\" + _UNDENIED + r\"\\bshorts?\\b)|\"",
    "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_no_side_is_read\"",
    "expectRed": "test_ITEM1_CONTROL_no_side_is_read"
   },
@@ -105,8 +105,8 @@
    "id": "FF-12",
    "mutant": "a supertrend shown on one side of its direction is held",
    "file": "api/services/door_member_spec.py",
-   "from": "    if gated:\n        return None\n",
-   "to": "",
+   "from": "            under = gated or bool(args and _reads_a_flip(args[0]))",
+   "to": "            under = gated",
    "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_a_named_gated_or_tested\"",
    "expectRed": "test_ITEM1_CONTROL_a_named_gated_or_tested"
   },
@@ -141,7 +141,7 @@
    "id": "FF-16",
    "mutant": "\"the bar after it crossed\" reads as a window",
    "file": "api/services/definition_conversation.py",
-   "from": "    r\"(?<!\\bbar )(?<!\\bday )(?<!\\bcandle )\\b(?:after|since|once)",
+   "from": "    _ONE_BAR_BEFORE + r\"\\b(?:after|since|once)",
    "to": "    r\"\\b(?:after|since|once)",
    "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_CONTROL_an_event_asked_for\"",
    "expectRed": "test_ITEM2_CONTROL_an_event_asked_for"

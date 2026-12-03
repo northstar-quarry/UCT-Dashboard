@@ -6,7 +6,7 @@
    "id": "FF-37",
    "mutant": "(H1) \"the previous one\" after words that name something is no claim",
    "file": "api/services/definition_conversation.py",
-   "from": "any(w not in _PRIOR_EMPTY_LEAD for w in words)",
+   "from": "any(w not in _PRIOR_NAMES_NOTHING for w in words)",
    "to": "False",
    "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_CONTROL_the_previous_one\"",
    "expectRed": "test_ITEM3_CONTROL_the_previous_one"
@@ -33,7 +33,7 @@
    "id": "FF-40",
    "mutant": "(H2) \"for my long\" fixes the side with a short named after it",
    "file": "api/services/door_member_spec.py",
-   "from": "(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\\bshorts?\\b)|",
+   "from": "(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\" + _UNDENIED + r\"\\bshorts?\\b)|",
    "to": "(?=\\s*(?:[.,;:!?)]|$))|",
    "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_no_side_is_read\"",
    "expectRed": "test_ITEM1_CONTROL_no_side_is_read"
@@ -42,7 +42,7 @@
    "id": "FF-41",
    "mutant": "(H2) \"for my short\" fixes the side with a long named after it",
    "file": "api/services/door_member_spec.py",
-   "from": "(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\\blongs?\\b)|",
+   "from": "(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\" + _UNDENIED + r\"\\blongs?\\b)|",
    "to": "(?=\\s*(?:[.,;:!?)]|$))|",
    "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_no_side_is_read\"",
    "expectRed": "test_ITEM1_CONTROL_no_side_is_read"

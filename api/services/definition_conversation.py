@@ -2554,6 +2554,13 @@ def _bare_day_is_a_value(lead: str) -> bool:
 
 #: (re-review of #3800, H1) the words of a clause before "the previous one" that name nothing it could stand for
 _PRIOR_EMPTY_LEAD = frozenset(("the", "a", "an", "and", "it", "this", "each"))
+#: (follow-up review of #3800, item 4) a verb that only takes the earlier thing AWAY names no value of it: "It deletes
+#: the previous one", "It removes the previous one" (a value named beside it still is one: "each close replaces the
+#: previous one")
+_PRIOR_REMOVAL_VERBS = frozenset((
+    "delete", "deletes", "deleted", "remove", "removes", "removed", "replace", "replaces", "replaced", "cancel",
+    "cancels", "cancelled", "canceled", "clear", "clears", "cleared", "erase", "erases", "erased"))
+_PRIOR_NAMES_NOTHING = _PRIOR_EMPTY_LEAD | _PRIOR_REMOVAL_VERBS
 
 
 def _lead_names_a_value(lead: str) -> bool:
@@ -2602,7 +2609,7 @@ def says_a_prior_value(text: str) -> bool:
                 # a thing of the conversation ("the line replaces the previous one"). "the previous one's high" is
                 # possessive and reads on to its value.
                 words = _lead_words(lead)
-                claim = _lead_names_a_value(lead) or (any(w not in _PRIOR_EMPTY_LEAD for w in words)
+                claim = _lead_names_a_value(lead) or (any(w not in _PRIOR_NAMES_NOTHING for w in words)
                                                       and not any(w in _PRIOR_NOT_A_VALUE for w in words))
                 break
             # a unit's possessive, a modifier, a number, any other word ("swing", "typical", "20-period"): read on
@@ -4326,9 +4333,12 @@ _EVENT_PAST = re.compile(r"\b(?:crossed|turned|flipped|started|began|begun)\b", 
 _EVENT_WINDOW_AFTER = re.compile(
     r"\bin\s+the\s+(?:last|past|previous|prior)\b|\bwithin\b|\bago\b|\bsince\b|\bafter\b", re.I)
 #: (review of #3800, item 2) and the window written BEFORE it: "above the 20 SMA after it crossed", "since price crossed"
-#: (never "the bar after it crossed": one bar)
+#: (never "the bar after it crossed": one bar; follow-up review of #3800: nor "the bar right after it crossed", "the
+#: session after it crossed")
+_ONE_BAR_BEFORE = "".join(f"(?<!\\b{noun} {adverb})" for noun in ("bar", "day", "candle", "session")
+                          for adverb in ("", "right ", "just ", "immediately ", "directly "))
 _EVENT_WINDOW_BEFORE = re.compile(
-    r"(?<!\bbar )(?<!\bday )(?<!\bcandle )\b(?:after|since|once)\s+(?:[\w'’-]+\s+){0,3}$", re.I)
+    _ONE_BAR_BEFORE + r"\b(?:after|since|once)\s+(?:[\w'’-]+\s+){0,3}$", re.I)
 #: (review of #3800, item 2) an event the MEMBER watches for themselves ("I will watch when price crosses VWAP myself",
 #: "I'll spot the crosses by eye") asks the build for nothing: blanked before an event is read. Never a negated one ("I
 #: can't watch it myself"), and only an event inside the span the member's verb governs.
