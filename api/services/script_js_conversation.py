@@ -477,8 +477,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     messages = _with_repair(messages, tool_use_id, answer,
                                             f"[js:{own_data_units.GATE}] " + own_data_units.repair(as_price, "js"))
                     continue
-                return ship(*fallback) if fallback is not None else _refused(
-                    own_data_units.GATE, dconv.REFUSALS[own_data_units.GATE], **extra())   # the door's own sentence
+                said = (own_data_units.UNREAD_MEMBER if own_data_units.unreadable_only(as_price)   # (N3) not a count
+                        else dconv.REFUSALS[own_data_units.GATE])
+                return ship(*fallback) if fallback is not None else _refused(own_data_units.GATE, said, **extra())
             declined = isinstance(answer, dict) and answer.get("disposition") == "unsupported"
             source = answer.get("source") if isinstance(answer, dict) and not declined else None
             problem = shape_problem(source)

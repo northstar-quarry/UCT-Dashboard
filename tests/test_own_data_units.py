@@ -455,6 +455,50 @@ def test_F4_AT_THE_JS_TURN_an_unreadable_program_gets_one_repair_then_the_gate(j
     assert r["ok"] is False and r["gate"] == GATE and len(js_model["messages"]) == 2
 
 
+# ═══ 4c. (re-review of #3793, N2 / N3) a helper's own return is not compute's; the unreadable case says so ═════════
+
+N2_IS_BUY = priced("    const isBuy = (x) => { return x !== null && x > 0 }\n" + E +
+                   "    return { ema: bar.ta.ema('close', 21), buy: isBuy(e) }",
+                   outputs="ema: { type: 'line', label: 'EMA 21' }, buy: { type: 'marker', label: 'Bought' }")
+N2_PIVOT = priced("    function piv(h, l, c) { return (h + l + c) / 3 }\n" + E +
+                  "    return { pivot: piv(bar.high, bar.low, bar.close), buy: e > 0 }",
+                  outputs="pivot: { type: 'line', label: 'Pivot' }, buy: { type: 'marker', label: 'Bought' }")
+
+
+@pytest.mark.parametrize("source", [N2_IS_BUY, N2_PIVOT], ids=["a_helper_feeding_a_marker", "a_pivot_helper_beside_marks"])
+def test_N2_CONTROL_a_helper_that_only_feeds_a_mark_or_reads_prices_lands(source):
+    assert sjs.own_units_problem({"disposition": "script", "source": source, "name": "x"}) == []
+
+
+@pytest.mark.parametrize("source", [
+    priced("    function lvl(v) { return v }\n" + E + "    return { cost: lvl(e) }"),
+    priced("    const lvl = (v) => { return v * 1 }\n" + E + "    return { cost: lvl(e) }"),
+    priced("    function lvl(v) { if (v > 0) { return v } return null }\n" + E + "    return { cost: lvl(e) }"),
+], ids=["a_function_feeding_the_line", "a_block_arrow_feeding_the_line", "a_helper_with_two_returns"])
+def test_N2_a_helper_that_feeds_a_drawn_price_line_is_still_refused(source):
+    assert sjs.own_units_problem({"disposition": "script", "source": source, "name": "x"}), source
+
+
+def test_N3_an_unreadable_program_gets_its_own_repair_never_the_average_cost_one():
+    found = units.js_problems(F4_FAILS["an_array_element"], pane="price")
+    assert found and units.unreadable_only(found)
+    told = units.repair(found, "js")
+    assert "Write each drawn value directly in compute" in told
+    assert "average cost" not in told and "holds counts" not in told
+    # CONTROL: a member series drawn as a price still gets the average-cost repair
+    own = units.js_problems(JS_FINDING, pane="price")
+    assert not units.unreadable_only(own) and says_the_repair(units.repair(own, "js"))
+
+
+def test_N3_AT_THE_JS_TURN_the_member_reads_that_the_program_could_not_be_checked(js_model):
+    js_model["answers"] += [js_answer(F4_FAILS["an_array_element"]), js_answer(F4_FAILS["an_array_element"])]
+    r = sjs.js_turn(WORDS, user_id="u1", chart=CHART, cap_usd=3.0, calls=[], revision=0,
+                    contract_id="uct.authoring.patch/1")
+    assert r["ok"] is False and r["gate"] == GATE and r["reason"] == units.UNREAD_MEMBER
+    assert "Write each drawn value directly in compute" in str(js_model["messages"][1][-1])
+    assert "count from your journal" not in r["reason"]
+
+
 def test_F5_CONTROL_the_same_name_in_the_drawn_block_is_still_refused():
     source = program("    if (bar.isFirst) {\n      const v = bar.ta.ema('close', 20)\n      bar.state.n = v\n    }\n"
                      "    {\n      const v = bar.data('MY:OWN_ENTRIES')\n      return { line: v }\n    }",

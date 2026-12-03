@@ -69,6 +69,19 @@ REPAIR = (
     "`reply` that UCT cannot read their broker's average cost, or offer a setting the member types their average cost "
     "into (drawn only once filled) and say so in `reply`. A journal series may still be drawn in its own pane, or as a "
     "marker or background (a session with an entry is when MY:OWN_ENTRIES is above 0).")
+#: (review of #3793, N3) THE UNREADABLE CASE IS NOT THE AVERAGE-COST CASE. A program this reader cannot follow on the
+#: price pane is refused because UCT could not CHECK it, never because it used a count as a price: its repair and its
+#: member sentence say that, and nothing about an average cost. Every unreadable finding carries `UNREAD_TAG`.
+UNREAD_TAG = "cannot be read"
+UNREAD_REPAIR = (
+    "This program reads the member's own journal series and draws on the price chart, so UCT checks that nothing it "
+    "draws there is one of those series (they are counts, shares, P&L, R and percents, never a price). Write each drawn "
+    "value directly in compute: no helper function, array, destructuring or computed id for a drawn line, a fill's "
+    "edge or a drawing's y, and return an object literal from compute. A member series may still feed a marker or a "
+    "background, through a helper or not.")
+#: what the member reads when the last call is still unreadable (said in place of the gate's own sentence)
+UNREAD_MEMBER = ("the assistant wrote a program that reads your journal on the price chart in a way UCT could not check, "
+                 "so nothing was offered to apply")
 #: The way back, in each lane's own words.
 REPAIR_FORMULA = (" In a formula: a setting `avgCost` (default 0) drawn as `avgCost > 0 ? avgCost : 0 / 0` on the "
                   "price chart, or answer `unsupported`.")
@@ -252,7 +265,10 @@ def _drawn_problems(where: str, kind: Tuple[Optional[str], Optional[str]], *, on
 
 
 def _view_state(view: Any) -> Tuple[Optional[str], Dict[str, Dict[str, Any]], Any]:
-    """``(placement, outputs, name)`` of the indicator on the bench (``view.definition``), before the patch."""
+    """``(placement, outputs, name)`` of the indicator on the bench (``view.definition``), before the patch.
+    ⚠️ (re-review of #3793, N4 / N5) the compact view may drop an output's tree (truncated): such an output reads as
+    no member series, so a move or an unhide of it is not judged; and ``presentation.paint`` is never sent by the
+    compact view, so a bench output painted before this patch reads as drawn (stricter, never looser)."""
     definition = view.get("definition") if isinstance(view, Mapping) and not view.get("empty") else None
     if not isinstance(definition, Mapping):
         return None, {}, None
@@ -361,6 +377,65 @@ _EITHER = {"type": "either"}
 _BAR_FIELDS = frozenset({"index", "time", "count", "isFirst", "isLast"})
 
 
+COMPUTE = "compute"
+_BLOCK_WORDS = frozenset({"if", "for", "while", "switch", "catch", "with", "else", "try", "finally", "do"})
+
+
+def _function_owner(tokens: List[Tuple[str, str]]) -> Dict[int, Optional[str]]:
+    """(review of #3793, N2) For each ``return`` token, the function body it returns from: ``COMPUTE`` for ``compute``'s
+    own body (a method ``compute(bar) {``, ``compute: function (bar) {`` or ``compute: (bar) => {``), ``"helper"`` for
+    any other function's, None outside every function. ``{`` opens a function body after ``=>``, after the ``)`` of a
+    ``function``'s or a method's parameters; any other ``{`` is a block or an object."""
+    def opener(i: int) -> Optional[str]:
+        before = tokens[i - 1][1] if i else ""
+        if before == "=>":
+            k = i - 2
+            if k >= 0 and tokens[k][1] == ")":
+                level = 0
+                while k >= 0:
+                    if tokens[k][1] == ")":
+                        level += 1
+                    elif tokens[k][1] == "(":
+                        level -= 1
+                        if level == 0:
+                            break
+                    k -= 1
+            name_at = k - 2 if k >= 2 and tokens[k - 1][1] == ":" else None
+            return COMPUTE if name_at is not None and tokens[name_at][1] == COMPUTE else "helper"
+        if before == ")":
+            k, level = i - 1, 0
+            while k >= 0:
+                if tokens[k][1] == ")":
+                    level += 1
+                elif tokens[k][1] == "(":
+                    level -= 1
+                    if level == 0:
+                        break
+                k -= 1
+            word = tokens[k - 1][1] if k >= 1 else ""
+            if word in _BLOCK_WORDS:
+                return None
+            if word == "function":
+                return COMPUTE if k >= 3 and tokens[k - 2][1] == ":" and tokens[k - 3][1] == COMPUTE else "helper"
+            if k >= 2 and tokens[k - 2][1] == "function":
+                return "helper"                             # `function piv(...) {`
+            if tokens[k - 1][0] == "id":
+                return COMPUTE if word == COMPUTE else "helper"   # a method: `compute(bar) {`, `name(x) {`
+        return None
+
+    stack: List[Optional[str]] = []
+    out: Dict[int, Optional[str]] = {}
+    for i, (kind, text) in enumerate(tokens):
+        if kind == "op" and text == "{":
+            stack.append(opener(i))
+        elif kind == "op" and text == "}":
+            if stack:
+                stack.pop()
+        elif kind == "id" and text == "return":
+            out[i] = next((f for f in reversed(stack) if f is not None), None)
+    return out
+
+
 def _scoped_ids(tokens: List[Tuple[str, str]]) -> Dict[int, str]:
     """⭐ (review of #3793, F5) Each identifier token's name AS DECLARED IN ITS BLOCK: ``v@12`` for the ``const v`` at token
     12, so two block-scoped ``const v`` (one a member series, one an EMA) are two names. A name declared nowhere keeps
@@ -409,6 +484,8 @@ class _Reader:
     def __init__(self, tokens: List[Tuple[str, str]]):
         self.t = tokens
         self.ids = _scoped_ids(tokens)              # (F5) token index -> the name as declared in its block
+        self.env: Dict[str, List[Any]] = {}         # (N2) the program's names, for a helper read through at its call
+        self._inlining = 0
 
     def at(self, i: int) -> Tuple[str, str]:
         return self.t[i] if 0 <= i < len(self.t) else ("eof", "")
@@ -495,12 +572,8 @@ class _Reader:
         if kind == "str":
             return {"type": "str", "value": _unquote(text)}, i + 1
         if kind == "op" and text == "(":
-            if self.at(self.skip_to(i + 1, ")") + 1)[1] == "=>":       # an arrow function: not a value read here
-                j = self.skip_to(i + 1, ")") + 2
-                if self.at(j)[1] == "{":
-                    return _UNKNOWN, self.skip_to(j + 1, "}") + 1
-                _body, j = self.expr(j, depth + 1)
-                return _UNKNOWN, j
+            if self.at(self.skip_to(i + 1, ")") + 1)[1] == "=>":       # an arrow function: a helper (N2)
+                return self.function_at(i, depth)
             node, j = self.expr(i + 1, depth + 1)
             return node, (j + 1 if self.at(j)[1] == ")" else self.skip_to(j, ")") + 1)
         if kind == "op" and text == "[":
@@ -527,11 +600,8 @@ class _Reader:
         if text == "new":
             _x, j = self.postfix(i + 1, depth + 1)
             return _UNKNOWN, j
-        if self.at(i + 1)[1] == "=>":
-            if self.at(i + 2)[1] == "{":
-                return _UNKNOWN, self.skip_to(i + 3, "}") + 1
-            _body, j = self.expr(i + 2, depth + 1)
-            return _UNKNOWN, j
+        if self.at(i + 1)[1] == "=>":                                    # `x => ...`
+            return self.function_at(i, depth)
         head = self.ids.get(i, text)
         chain = [text]
         i += 1
@@ -543,7 +613,7 @@ class _Reader:
             nxt = self.at(i)[1]
             if nxt == "(":
                 args, i = self.args(i, depth)
-                node = self.call(chain, args) if node is not None else _UNKNOWN
+                node = self.call(chain, args, head if len(chain) == 1 else None) if node is not None else _UNKNOWN
                 chain = []
             elif nxt == "[":
                 i = self.skip_to(i + 1, "]") + 1
@@ -558,6 +628,71 @@ class _Reader:
             else:
                 break
         return (node if node is not None else _UNKNOWN), i
+
+    def function_at(self, i: int, depth: int = 0) -> Any:
+        """(N2) The helper whose parameters start at ``i`` (``(a, b) => ...``, ``x => ...`` or a ``function``'s ``(``):
+        ``({"type": "fn", "params": [...], "body": tree or None}, end)``. Its body is read when it is ONE expression,
+        or a block whose only ``return`` is at its own level; otherwise ``None`` (a call of it is unknown)."""
+        params: Optional[List[str]] = []
+        if self.at(i)[1] == "(":
+            close = self.skip_to(i + 1, ")")
+            inner = [t for t in self.t[i + 1:close]]
+            if any(k != "id" and t != "," for k, t in inner):
+                params = None                                      # a default or a destructured parameter
+            else:
+                params = [t for k, t in inner if k == "id"]
+            j = close + 1
+        else:
+            params, j = [self.at(i)[1]], i + 1
+        if self.at(j)[1] == "=>":
+            j += 1
+        if self.at(j)[1] != "{":
+            body, end = self.expr(j, depth + 1)
+            return {"type": "fn", "params": params, "body": body if params is not None else None}, end
+        close = self.skip_to(j + 1, "}")
+        level, found = 0, []
+        for k in range(j + 1, close):
+            kind, text = self.at(k)
+            if kind == "op" and text in "{([":
+                level += 1
+            elif kind == "op" and text in "})]":
+                level -= 1
+            elif kind == "id" and text == "return":
+                found.append((k, level))
+        body = None
+        if params is not None and len(found) == 1 and found[0][1] == 0:
+            body, _e = self.expr(found[0][0] + 1, depth + 1)
+        return {"type": "fn", "params": params, "body": body}, close + 1
+
+    def inline(self, head: str, args: List[Any]) -> Any:
+        """(N2) A call of a helper: its body with each parameter replaced by its argument, or unknown."""
+        fns = [t for t in self.env.get(head, []) if isinstance(t, Mapping) and t.get("type") == "fn"]
+        if len(fns) != 1 or fns[0].get("body") is None or self._inlining > 8:
+            return _UNKNOWN
+        fn = fns[0]
+        bound = dict(zip(fn["params"], args))
+
+        def put(node: Any) -> Any:
+            if isinstance(node, Mapping):
+                if node.get("type") == "name":
+                    base = str(node.get("value")).split("@")[0]
+                    if base in bound and "." not in base:
+                        return bound[base]
+                    if base in fn["params"]:
+                        return {"type": "null"}            # a parameter the call left out is undefined
+                return {k: (put(v) if k in ("args", "items") else {pk: put(pv) for pk, pv in v.items()}
+                            if k == "props" and isinstance(v, Mapping) else v) for k, v in node.items()}
+            if isinstance(node, list):
+                return [put(x) for x in node]
+            if isinstance(node, dict):
+                return {k: put(v) for k, v in node.items()}
+            return node
+
+        self._inlining += 1
+        try:
+            return put(fn["body"])
+        finally:
+            self._inlining -= 1
 
     def skip_item(self, i: int) -> int:
         """The index of the ``,`` or the closing bracket that ends the item ``i`` is in (nesting skipped)."""
@@ -617,7 +752,7 @@ class _Reader:
             return {"type": "name", "value": f"'{name}"}
         return node
 
-    def call(self, chain: List[str], args: List[Any]) -> Any:
+    def call(self, chain: List[str], args: List[Any], head: Optional[str] = None) -> Any:
         name = ".".join(chain)
         first = args[0] if args else None
         if name == "bar.data" and isinstance(first, Mapping) and first.get("type") == "str":
@@ -636,6 +771,8 @@ class _Reader:
             return {"type": "call", "name": chain[1], "args": args}
         if name in ("Number", "parseFloat"):
             return first if first is not None else _UNKNOWN
+        if len(chain) == 1 and head is not None:
+            return self.inline(head, args)                  # (N2) a helper of the program's own
         return _UNKNOWN
 
 
@@ -645,6 +782,8 @@ def _program_parts(source: str) -> Dict[str, Any]:
     toks = _tokens(source)
     r = _Reader(toks)
     env: Dict[str, List[Any]] = {}
+    r.env = env                                            # (N2) a helper is read through at its call
+    owner = _function_owner(toks)                          # (N2) which function body each token is in
     returns: Dict[str, List[Any]] = {}
     drawings: List[Tuple[str, Any]] = []
     tested: List[Any] = []
@@ -689,6 +828,12 @@ def _program_parts(source: str) -> Dict[str, Any]:
             if nxt != "=":
                 node = {"type": "op", "name": nxt[0], "args": [{"type": "name", "value": target}, node]}
             env.setdefault(target, []).append(node)
+        if kind == "id" and text == "function" and r.at(i + 1)[0] == "id" and r.at(i + 2)[1] == "(":
+            fid = r.ids.get(i + 1, r.at(i + 1)[1])        # `function piv(h, l, c) { return ... }`: read through
+            env.setdefault(fid, []).append(r.function_at(i + 2)[0])
+        if kind == "id" and text == "return" and owner.get(i) not in (COMPUTE, None):
+            i += 1
+            continue                                        # (N2) a helper's own return: read at its call, if drawn
         if kind == "id" and text == "return":
             if r.at(i + 1)[1] in (";", "}", ""):
                 i += 1
@@ -859,7 +1004,16 @@ def js_problems(source: Any, *, name: Any = None, pane: Optional[str] = None) ->
     return list(dict.fromkeys(judge.found + out))
 
 
+def unreadable_only(found: List[str]) -> bool:
+    """(N3) Is every finding one this reader could not follow (none a member series used as a price)?"""
+    return bool(found) and all(UNREAD_TAG in f for f in found)
+
+
 def repair(found: List[str], lane: str) -> str:
-    """The repair the model is told: what was found, then the rule and the way back in the lane's own words."""
+    """The repair the model is told: what was found, then the rule and the way back in the lane's own words. A finding
+    of a member series used as a price gets the average-cost repair; findings that are ALL unreadable get
+    `UNREAD_REPAIR` (N3)."""
     shown = "; ".join(found[:4])
+    if unreadable_only(found):
+        return f"{shown}. {UNREAD_REPAIR}"
     return f"{shown}. {REPAIR}{REPAIR_JS if lane == 'js' else REPAIR_FORMULA}"

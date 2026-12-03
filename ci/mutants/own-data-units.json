@@ -78,7 +78,7 @@
       "id": "OU-9",
       "mutant": "the JavaScript lane ships the program on its last call instead of refusing it",
       "file": "api/services/script_js_conversation.py",
-      "from": "                return ship(*fallback) if fallback is not None else _refused(\n                    own_data_units.GATE, dconv.REFUSALS[own_data_units.GATE], **extra())   # the door's own sentence\n",
+      "from": "                return ship(*fallback) if fallback is not None else _refused(own_data_units.GATE, said, **extra())\n",
       "to": "                return ship(answer, reply, answer.get(\"source\") or \"\")\n",
       "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k test_AT_THE_JS_TURN_the_finding_twice_is_refused_never_shipped",
       "expectRed": "test_AT_THE_JS_TURN_the_finding_twice_is_refused_never_shipped"
@@ -289,6 +289,51 @@
       "to": "        if False:\n",
       "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"bollinger or donchian\"",
       "expectRed": "bollinger"
+    },
+    {
+      "id": "OU-33",
+      "mutant": "N2: a helper's own return is counted as compute's again",
+      "file": "api/services/own_data_units.py",
+      "from": "        if kind == \"id\" and text == \"return\" and owner.get(i) not in (COMPUTE, None):\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k a_helper_feeding_a_marker",
+      "expectRed": "a_helper_feeding_a_marker"
+    },
+    {
+      "id": "OU-34",
+      "mutant": "N2: a helper is no longer read through at its call",
+      "file": "api/services/own_data_units.py",
+      "from": "            return self.inline(head, args)                  # (N2) a helper of the program's own\n",
+      "to": "            return _UNKNOWN\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k a_pivot_helper_beside_marks",
+      "expectRed": "a_pivot_helper_beside_marks"
+    },
+    {
+      "id": "OU-35",
+      "mutant": "N2: a function declaration is no longer registered as a helper",
+      "file": "api/services/own_data_units.py",
+      "from": "            env.setdefault(fid, []).append(r.function_at(i + 2)[0])\n",
+      "to": "            pass\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k a_pivot_helper_beside_marks",
+      "expectRed": "a_pivot_helper_beside_marks"
+    },
+    {
+      "id": "OU-36",
+      "mutant": "N3: an unreadable program gets the average-cost repair",
+      "file": "api/services/own_data_units.py",
+      "from": "    if unreadable_only(found):\n        return f\"{shown}. {UNREAD_REPAIR}\"\n",
+      "to": "    if False:\n        return f\"{shown}. {UNREAD_REPAIR}\"\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k test_N3_an_unreadable_program_gets_its_own_repair",
+      "expectRed": "test_N3_an_unreadable_program_gets_its_own_repair"
+    },
+    {
+      "id": "OU-37",
+      "mutant": "N3: the member reads the count-as-a-price sentence for an unreadable program",
+      "file": "api/services/script_js_conversation.py",
+      "from": "                said = (own_data_units.UNREAD_MEMBER if own_data_units.unreadable_only(as_price)   # (N3) not a count\n",
+      "to": "                said = (dconv.REFUSALS[own_data_units.GATE] if own_data_units.unreadable_only(as_price)   # (N3) not a count\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k test_N3_AT_THE_JS_TURN",
+      "expectRed": "test_N3_AT_THE_JS_TURN"
     }
   ]
 }
