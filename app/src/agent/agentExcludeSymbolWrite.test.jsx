@@ -191,8 +191,8 @@ describe('a symbol the words set aside is never written — through the panel', 
       const before = JSON.stringify(m.board.state)
       hook.throwNext = 1
       p.st.envelopes.push((body) => p.env('apply', [{ action: 'widget.addCharts', target: wsRef(body), args: { symbols: ZQ, timeframe: null, chart_type: null, exact: null } }]))
-      const reply = await m.say('chart ZQC, ZQE and ZQF but not ZQD')
-      expect(reply, p.transcript()).toContain("I couldn't check which symbols you asked me to leave out")
+      await m.say('chart ZQC, ZQE and ZQF but not ZQD')
+      expect(p.transcript()).toContain("I couldn't check which symbols you asked me to leave out")
       expect(p.proposals().length).toBe(0)
       await pressApplies()
       expect(JSON.stringify(m.board.state), p.transcript()).toBe(before)
