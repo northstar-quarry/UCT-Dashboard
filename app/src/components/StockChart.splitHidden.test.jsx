@@ -8,7 +8,11 @@
 //   H2b the same for a show of the BOARD the layer sits in (a kept board's return: its slot is shown within it)
 //   H3 a NEWER pass mid-split cancels the old split: the old row's remaining series are never applied, and the newer pass
 //      applies every series in full
-//   H3b the same for a newer pass over the SAME row: it applies every series again (never a noop over the dropped ones)
+//   H3b the same for a newer pass over the SAME row: every series ends applied (never a noop over dropped ones)
+//   H3c (rig 47041480971: 13 of 216 tf presses restaged a hidden layer twice, the same row 5-50 ms apart) a re-run over
+//       the SAME row with nothing new does not cancel the split: candles and volume are not set again, the split's own
+//       tasks apply the averages, one report
+//   H3d ...inside a SYNCHRONOUS pass (the press's freshener) the kept split's rest is applied and reported in it
 //   H6 a hidden pass inside a SYNCHRONOUS pass (the press's freshener, #3082) is never split: series and report in it
 //   H4 a visible pass is never split (every series in its task, the report in it)
 //   H5 the switch uct.splitHidden.off = '1' turns it off
@@ -229,6 +233,41 @@ describe('a hidden layer full pass is split across tasks', () => {
     await idle()
     expect(lw.log.filter((x) => x.kind === 'line' && x.tick >= 4).length, 'the cancelled averages were never applied').toBeGreaterThanOrEqual(OVERLAYS.length)
     expect(reports.filter((r) => r.sym === 'BBBB').length).toBeGreaterThanOrEqual(1)
+    view.unmount()
+  })
+
+  it('H3c (rig 47041480971: the same row restaged twice) a re-run over the SAME row with nothing new lets the split finish: candles and volume are not set again, each average once, one report', async () => {
+    const reports = []
+    const { vis, view } = await hiddenNewRow(reports)
+    const atPass = lw.log.filter((x) => x.tick === 1).map((x) => x.kind)
+    expect(atPass, 'NON-VACUITY: the pass set the candles').toContain('candle')
+    expect(atPass.filter((k) => k === 'line'), 'NON-VACUITY: the pass was split').toEqual([])
+    lw.tick = 4
+    act(() => { view.rerender(<Pane vis={vis} sym="BBBB" bars={BARS_B} onReport={(r) => reports.push(r)} />) })
+    expect(lw.log.filter((x) => x.tick === 4 && (x.kind === 'candle' || x.kind === 'histogram')), 'the re-run set the candles / volume again: a second full pass of the same row').toEqual([])
+    lw.tick = 5
+    await idle()
+    // the split's own tasks applied the averages (tick 5: after the re-run), and the re-run applied none itself
+    expect(lw.log.filter((x) => x.kind === 'line' && x.tick === 4), 'the re-run applied averages itself').toEqual([])
+    expect(lw.log.filter((x) => x.kind === 'line' && x.tick === 5).length, 'the split finished: every average applied').toBeGreaterThanOrEqual(OVERLAYS.length)
+    expect(reports.filter((r) => r.sym === 'BBBB').length, 'one report of the row').toBe(1)
+    view.unmount()
+  })
+
+  it('H3d ...and a same-row re-run inside a SYNCHRONOUS pass (the press freshener) applies the split rest and reports in it, never a second full pass', async () => {
+    const { runSyncPass } = await import('./chart/boardVisibility')
+    const { flushSync } = await import('react-dom')
+    const reports = []
+    const { vis, view } = await hiddenNewRow(reports)
+    lw.tick = 4
+    act(() => { runSyncPass(() => flushSync(() => { view.rerender(<Pane vis={vis} sym="BBBB" bars={BARS_B} onReport={(r) => reports.push(r)} />) })) })
+    expect(lw.log.filter((x) => x.tick === 4 && x.kind === 'line').length, 'the synchronous pass left the split rest unapplied').toBeGreaterThanOrEqual(OVERLAYS.length)
+    expect(reports.filter((r) => r.sym === 'BBBB').length, 'the synchronous pass did not report the row').toBe(1)
+    expect(lw.log.filter((x) => x.tick === 4 && (x.kind === 'candle' || x.kind === 'histogram')), 'a second full pass of the same row').toEqual([])
+    lw.tick = 5
+    await idle()
+    expect(lw.log.filter((x) => x.tick === 5 && x.kind === 'line'), 'a series applied again after the flush').toEqual([])
+    expect(reports.filter((r) => r.sym === 'BBBB').length, 'reported twice').toBe(1)
     view.unmount()
   })
 

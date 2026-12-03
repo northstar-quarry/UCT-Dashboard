@@ -12492,8 +12492,13 @@ function StockChartBody({
     // ⛔ (2026-11-28) A NEWER PASS ENDS THE LAST PASS'S SPLIT: its remaining series are never applied (they would put the
     // previous row's studies onto this one), and this pass applies every series in full (no 'noop' / 'incr' plan over
     // series the cancelled split never filled)
+    // ⚡ (2026-12-03, rig 47041480971: 13 of 216 timeframe presses restaged a hidden layer TWICE, the same row 5-50 ms
+    // apart, a whole extra full pass of 17-20k rows each) ...UNLESS THE NEWER PASS IS THE SAME PASS: a re-run over the very
+    // bars and configuration the split is applying (a re-render with nothing new: `_keepSplit` below) lets the split
+    // finish; the re-run is a noop and the split reports, as it would have. Decided once the plan is known; every arm that
+    // returns before it ends the split first (`_endSplit`), exactly as before.
     let _splitCancelled = false
-    if (splitApplyRef.current) { splitApplyRef.current.cancel(); splitApplyRef.current = null; _splitCancelled = true }
+    const _endSplit = () => { if (splitApplyRef.current) { splitApplyRef.current.cancel(); splitApplyRef.current = null; _splitCancelled = true } }
     // The geometry of the frame ON SCREEN, measured against the series it was painted from,
     // BEFORE this pass empties or replaces anything: the newest real bar's offset from the
     // right edge (bars, net of that series' D/W/M developing-slot reserve) and the zoom width.
@@ -12518,8 +12523,9 @@ function StockChartBody({
     // sees flipping between charts.
     // A timeframe-switch HOLD (see `_tfSwitchHold`) keeps the PREVIOUS timeframe's series on
     // screen untouched until the new tf's complete answer lands — never the black frame below.
-    if (!__heavy.committed.filteredBars?.length && tfSwitchHoldRef.current) return
+    if (!__heavy.committed.filteredBars?.length && tfSwitchHoldRef.current) { _endSplit(); return }
     if (!__heavy.committed.filteredBars?.length) {
+      _endSplit()
       // ⭐ COUNTED, NOT REASONED ABOUT. This arm is the black frame: every series
       // is emptied, so whatever the member was looking at is gone and nothing has
       // replaced it. Inferring the rate from "T4 was small" is how the stale-paint
@@ -12673,6 +12679,12 @@ function StockChartBody({
     // a 'noop'/'incremental' plan (latched from a destroyed predecessor with
     // content-identical bars) must never skip its first real paint.
     const _freshChart = !chartRef.current || !candleSeriesRef.current
+    // (the split decision, above: kept only for a pass that would be a noop over what the split is applying)
+    const _keepSplit = !!splitApplyRef.current && _cfgSame && _plan.mode === 'noop' && !_freshChart
+    if (!_keepSplit) _endSplit()
+    // ...and inside a SYNCHRONOUS pass (the press's freshener decides on this pass's report in the same flushSync) the
+    // kept split is applied now and reports in it, as the full pass it replaces would have
+    else if (syncPassRunning()) { const sp = splitApplyRef.current; splitApplyRef.current = null; sp.flush() }
     const _incr = _cfgSame && _plan.mode === 'incremental' && !_freshChart && !_splitCancelled
     // Bars AND config byte-identical to the last paint → the series already hold
     // exactly this data; re-`setData`ing would be a pure wipe/repaint. CRITICAL in
@@ -12799,7 +12811,7 @@ function StockChartBody({
       // older pass's)
       unpend = addPendingCurrent(boardVisibilityRef.current, () => state.flush())
       timer = splitTask(step)
-    } else _reportLayer?.()
+    } else if (!_keepSplit) _reportLayer?.()   // (a kept split reports itself: when it finishes, or in the flush above)
     // TEMP DIAGNOSTIC — log only when the painted ticker changes (transitions are
     // rare, so this is quiet). A phantom-chart blip = an unexpected extra hop here.
     if (typeof window !== 'undefined' && window.__uctBarsDebug && paintSymRef.current !== `${sym}_${resolvedTf}`) {
