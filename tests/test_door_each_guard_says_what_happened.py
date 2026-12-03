@@ -95,7 +95,7 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
     # what it read is real: sixteen guard gates (E101 added the intraday read's placement), each with its one owner, and the fourteen ways a reference can be wrong
     # (U-DAILY (e96) added the daily read's two: `check_daily_reads` had borrowed `envelope:reference`)
     raised = raisers()
-    assert set(dc.GUARD_REFUSALS) <= set(raised) and len(dc.GUARD_REFUSALS) == 45  # (review of #3764, H1) + envelope:no-data-build  # (2026-12-02 live verify, T211; #3751 F6) + envelope:ttm-quarter  # (2026-12-02 final sweep, T218) + envelope:unit-scale  # (2026-12-02 final sweep, T242 / T237) + envelope:stop-variant-dropped, envelope:house-rule-dropped  # (2026-12-02 final sweep) + envelope:same-line-twice, envelope:reply-disowns, envelope:flat-around-level  # (2026-12-01, lane D1) + envelope:data-read-unserved  # (lane D2) + envelope:data-read-breadth, envelope:data-read-econ  # (lane L1) + envelope:release-average, envelope:first-claim, envelope:never-true  # (2026-12-01 re-sweep) + envelope:signal-every-bar  # (2026-12-01, sweep) + the five formula shapes and a price over a company total  # (2026-11-30) + envelope:data-read-symbol  # (2026-11-30, G6) + envelope:house-number-unused  # (2026-11-29, G1) + envelope:picture-number-unstated  # (2026-11-29) + envelope:data-read-current (E106 U7)  # (2026-11-29) + envelope:adjustable-claim  # (2026-11-29) + envelope:input-unwired, check_unwired_inputs
+    assert set(dc.GUARD_REFUSALS) <= set(raised) and len(dc.GUARD_REFUSALS) == 48  # (2026-12-02 variety set) + envelope:breakout-includes-bar, envelope:event-as-state, envelope:within-off-by-one  # (review of #3764, H1) + envelope:no-data-build  # (2026-12-02 live verify, T211; #3751 F6) + envelope:ttm-quarter  # (2026-12-02 final sweep, T218) + envelope:unit-scale  # (2026-12-02 final sweep, T242 / T237) + envelope:stop-variant-dropped, envelope:house-rule-dropped  # (2026-12-02 final sweep) + envelope:same-line-twice, envelope:reply-disowns, envelope:flat-around-level  # (2026-12-01, lane D1) + envelope:data-read-unserved  # (lane D2) + envelope:data-read-breadth, envelope:data-read-econ  # (lane L1) + envelope:release-average, envelope:first-claim, envelope:never-true  # (2026-12-01 re-sweep) + envelope:signal-every-bar  # (2026-12-01, sweep) + the five formula shapes and a price over a company total  # (2026-11-30) + envelope:data-read-symbol  # (2026-11-30, G6) + envelope:house-number-unused  # (2026-11-29, G1) + envelope:picture-number-unstated  # (2026-11-29) + envelope:data-read-current (E106 U7)  # (2026-11-29) + envelope:adjustable-claim  # (2026-11-29) + envelope:input-unwired, check_unwired_inputs
     assert {gate: next(iter(raised[gate])) for gate in dc.GUARD_REFUSALS} == {
         "envelope:days-as-bars": "check_day_lengths", "envelope:days-choice-in-days": "check_day_lengths",
         "envelope:date-number": "check_date_numbers", "envelope:bars-back-sign": "_refuse_negative_bars_back",
@@ -144,7 +144,10 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
         # (review of #3764, H1): data nobody holds, with no stand-in, builds nothing
         "envelope:no-data-build": "check_no_data_builds",
         # (2026-12-02 live verify, T211; #3751 F6): a quarter's value from trailing-twelve-month reads
-        "envelope:ttm-quarter": "check_ttm_quarter"}
+        "envelope:ttm-quarter": "check_ttm_quarter",
+        # (2026-12-02 variety set): a breakout's window holding its own bar, an event built as a state, a window one bar long
+        "envelope:breakout-includes-bar": "check_breakout_windows", "envelope:event-as-state": "check_event_words",
+        "envelope:within-off-by-one": "check_within_windows"}
 
 
 @pytest.mark.parametrize("gate", sorted(dc.GUARD_REFUSALS))

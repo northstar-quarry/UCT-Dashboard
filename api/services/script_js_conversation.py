@@ -171,6 +171,10 @@ def reads_problem(source: str) -> Optional[str]:
     return None
 
 
+#: ⭐⭐ (2026-12-02 variety set, class 4) ``bar.past(x, -3)``: a literal count below zero, the bar three AHEAD
+_PAST_AHEAD_RX = re.compile(r"\bbar\s*\.\s*past\s*\(\s*[^,()]+,\s*-\s*(\d+(?:\.\d+)?)\s*\)")
+
+
 def shape_problem(source: Any) -> Optional[str]:
     """Why this source cannot be handed to the sandbox, or None."""
     if not isinstance(source, str) or not source.strip():
@@ -181,6 +185,12 @@ def shape_problem(source: Any) -> Optional[str]:
         return "the program never calls indicator({...})"
     if re.search(r"\b(import\s|require\s*\(|fetch\s*\(|XMLHttpRequest|eval\s*\(|Function\s*\()", source):
         return "the program uses import, require, fetch, eval or Function, which the sandbox does not have"
+    ahead = _PAST_AHEAD_RX.search(source)
+    if ahead:
+        # ⭐⭐ (2026-12-02 variety set, class 4) a count back below zero reads a LATER bar (`prelude.js` refuses it too)
+        return (f"{ahead.group(0)} counts {ahead.group(1)} bars AHEAD: bar.past(source, k) reads k bars BACK (1 is the "
+                f"bar before, never negative, no look-ahead); {ahead.group(1)} bars ago is bar.past(source, "
+                f"{ahead.group(1)})")
     data = declared_data(source)
     unknown = [d for d in data if not dconv.script_data_read_known(d)]
     if unknown:

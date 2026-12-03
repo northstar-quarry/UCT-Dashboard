@@ -1,0 +1,455 @@
+"""(2026-12-02 variety set) the Create Indicator door: four rule shapes that drew a wrong number under a right sentence.
+
+Found by grading a variety set on prod; each is held as a rule about the SHAPE of a change, never one request:
+
+  1. A BREAKOUT TESTED AGAINST A WINDOW THAT HOLDS ITS OWN BAR. "Close above the 20-bar high" written as
+     close > highest(high, 20) never fires (no close is above its own high), and a drawn breakout level that reads the
+     window with this bar in it jumps to the breakout bar's own high. ``check_breakout_windows``, HARD.
+  2. AN EVENT BUILT AS A STATE (dev V066). "Mark when it turns up from below zero" built as "below zero and higher than
+     the bar before": every rising bar, not the turn, though the reply said so. ``check_event_words``, SOFT (the
+     trigger is the member's words; the last attempt ships with the door's sentence).
+  3. "WITHIN THE LAST N BARS" OVER N + 1 BARS (dev V149). offset 1 of barssince(X, n) <= 5 is the six bars before
+     this one, under a reply that said five. ``check_within_windows``, HARD.
+  4. A BAR COUNT OF THE WRONG SIGN. barsAgo(close, -3, 10) reads no bar at all (``_refuse_negative_bars_back``), and
+     in the script lane bar.past(close, -3) read the bar three AHEAD (the columns hold every bar): ``prelude.js``
+     refuses it by name (``script:past-ahead``) and the lane's shape check refuses a literal one. HARD.
+
+Every tree and sentence below is written here by hand in the shape the grading recorded (no prod reply is stored in
+this repository). Each rail has its CONTROL. No paid calls: the door test's model is the scripted stub of
+``test_p2_truth_server``.
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import shutil
+import subprocess
+
+import pytest
+
+from api.services import definition_conversation as dc
+from api.services import script_js_conversation as js
+from api.services import script_server_lane as ssl
+from tests.test_p2_truth_server import conv, emits, empty_view, env, model  # noqa: F401 -- fixtures by name
+from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def S(name):
+    return {"type": "series", "name": name}
+
+
+def N(v):
+    return {"type": "num", "value": v}
+
+
+def op(name, *args):
+    return {"type": "op", "name": name, "args": list(args)}
+
+
+def call(name, *args):
+    return {"type": "call", "name": name, "args": list(args)}
+
+
+def back(n, x):
+    return {"type": "offset", "value": n, "args": [x]}
+
+
+def neg(x):
+    return {"type": "op", "name": "u-", "args": [x]}
+
+
+def create(outputs, placement="price", name="X", inputs=None):
+    out = {"op": "create", "name": name, "placement": placement, "primary": outputs[0]["key"], "outputs": outputs}
+    if inputs:
+        out["inputs"] = inputs
+    return out
+
+
+def patch(*ops, reply="Built it.", assumptions=()):
+    return {"contract": "uct.authoring.patch/1", "baseRevision": 0, "disposition": "change", "ops": list(ops),
+            "reply": reply, "assumptions": list(assumptions)}
+
+
+def marker(key):
+    return {"op": "set_marker", "output": key, "shape": "arrowUp", "position": "belowBar", "color": "#089981"}
+
+
+def refused_by(fn, *args):
+    try:
+        fn(*args)
+    except dc._Refused as exc:
+        return exc
+    return None
+
+
+def one(label, tree, key="sig"):
+    return patch(create([{"key": key, "label": label, "tree": tree}]))
+
+
+# ── 1. a breakout's window holds its own bar ─────────────────────────────────
+
+HH20 = call("highest", S("high"), N(20))
+LL10 = call("lowest", S("low"), N(10))
+BREAKOUT_GATE = "envelope:breakout-includes-bar"
+
+
+@pytest.mark.parametrize("tree", [
+    op(">", S("close"), HH20),                                   # the finding
+    op(">", S("high"), HH20),                                    # a value is never above itself
+    op("<", HH20, S("close")),                                   # written the other way round
+    call("crossOver", S("close"), HH20),                         # a cross needs close > the window now
+    op(">", S("close"), call("donchianUpper", S("high"), S("low"), N(20))),
+    op(">", S("volume"), call("highest", S("volume"), N(10))),   # "volume above the highest of the last 10"
+    op("&&", op(">", S("volume"), call("sma", S("volume"), N(50))), op(">", S("close"), HH20)),   # inside a chain
+])
+def test_THE_FINDING_a_break_above_a_window_holding_this_bar_never_fires_and_is_refused(tree):
+    got = refused_by(dc.check_breakout_windows, one("Breakout", tree))
+    assert got is not None and got.gate == BREAKOUT_GATE, tree
+    assert "INCLUDES this bar" in got.detail and "offset 1 of highest(" in got.detail
+    assert "never above it" in got.detail
+
+
+@pytest.mark.parametrize("tree", [
+    op("<", S("close"), LL10), call("crossUnder", S("close"), LL10), op(">", LL10, S("low")),
+    op("<", S("close"), call("donchianLower", S("high"), S("low"), N(10))),
+])
+def test_THE_MIRROR_a_break_below_a_window_holding_this_bar_is_refused(tree):
+    got = refused_by(dc.check_breakout_windows, one("Breakdown", tree))
+    assert got is not None and got.gate == BREAKOUT_GATE and "offset 1 of lowest(" in got.detail
+
+
+def test_THE_REPAIR_names_the_window_before_this_bar_and_the_at_a_new_high_form():
+    got = refused_by(dc.check_breakout_windows, one("Breakout", op(">", S("close"), HH20)))
+    assert "close > offset 1 of highest(high, 20)" in got.detail
+    assert "high >= highest(high, 20)" in got.detail             # the member's other reading, said, never forced
+
+
+@pytest.mark.parametrize("tree", [
+    op(">", S("close"), back(1, HH20)),                                   # the right form
+    op(">", S("close"), call("highest", back(1, S("high")), N(20))),      # the same window, offset inside
+    op(">=", S("high"), HH20),                                            # "AT a new 20-bar high": can be true
+    op(">=", S("close"), HH20),                                           # a member's choice, never refused
+    op("<=", S("low"), LL10),
+    op(">", S("high"), back(1, HH20)),                                    # the high through the level before
+    op("<", S("close"), HH20),                                            # below the high: can be true
+    op(">", S("low"), LL10),                                              # above the low: can be true
+    op(">", S("close"), op("*", HH20, N(0.95))),                          # a level under the window: not this rule
+    op(">", S("close"), {"type": "tf", "value": "D", "args": [HH20]}),    # the last finished day's window
+])
+def test_CONTROL_a_window_before_this_bar_or_a_test_that_can_be_true_passes(tree):
+    assert refused_by(dc.check_breakout_windows, one("Breakout", tree)) is None, tree
+
+
+def test_CONTROL_a_value_against_another_values_window_is_not_this_rule():
+    # the close against the highest OPEN of 20 bars can be above it (a close above every open)
+    assert refused_by(dc.check_breakout_windows, one("x", op(">", S("close"), call("highest", S("open"), N(20))))) is None
+
+
+# the drawn level
+
+TEST = {"key": "bo", "label": "Breakout", "tree": op(">", S("close"), back(1, HH20))}
+
+
+def test_THE_FINDING_a_drawn_breakout_level_must_be_the_window_the_test_reads():
+    got = refused_by(dc.check_breakout_windows,
+                     patch(create([{"key": "lvl", "label": "Breakout level", "tree": HH20}, TEST])))
+    assert got is not None and got.gate == BREAKOUT_GATE
+    assert "jumps to that bar's own high" in got.detail and "Draw the level the test reads: offset 1 of highest(high, 20)" in got.detail
+
+
+@pytest.mark.parametrize("label", ["Base high", "Resistance", "Pivot", "Buy point", "20-bar breakout line"])
+def test_THE_FINDING_each_word_that_calls_a_line_the_breakouts_level_is_held(label):
+    got = refused_by(dc.check_breakout_windows, patch(create([{"key": "lvl", "label": label, "tree": HH20}, TEST])))
+    assert got is not None and got.gate == BREAKOUT_GATE, label
+
+
+def test_THE_MIRROR_a_drawn_support_line_against_a_breakdown_test():
+    t = {"key": "bd", "label": "Breakdown", "tree": op("<", S("close"), back(1, LL10))}
+    got = refused_by(dc.check_breakout_windows, patch(create([{"key": "s", "label": "Support", "tree": LL10}, t])))
+    assert got is not None and "offset 1 of lowest(low, 10)" in got.detail
+
+
+@pytest.mark.parametrize("outputs", [
+    [{"key": "lvl", "label": "Breakout level", "tree": back(1, HH20)}, TEST],           # the same window: right
+    [{"key": "up", "label": "Donchian upper", "tree": HH20}, TEST],                    # a channel, not the level
+    [{"key": "hi", "label": "20-day high", "tree": HH20}, TEST],                       # named as the high it is
+    [{"key": "lvl", "label": "Breakout level", "tree": call("highest", S("high"), N(50))}, TEST],  # another window
+    [{"key": "lvl", "label": "Resistance", "tree": HH20}],                             # no breakout tested
+])
+def test_CONTROL_a_line_that_is_the_tested_level_or_not_called_it_passes(outputs):
+    assert refused_by(dc.check_breakout_windows, patch(create(outputs))) is None
+
+
+def test_THE_GATE_is_hard_never_softened_on_the_last_attempt():
+    assert BREAKOUT_GATE in dc.GUARD_REFUSALS and BREAKOUT_GATE not in dc.SOFT_GATES
+    with pytest.raises(dc._Refused):
+        dc.fail_soft(one("Breakout", op(">", S("close"), HH20)), dc.check_breakout_windows, final=True, softened=[])
+
+
+# ── 2. an event asked for, a state built (V066) ──────────────────────────────
+
+V066 = "mark when it turns up from below zero"
+COPPOCK = call("wma", op("+", call("roc", S("close"), N(14)), call("roc", S("close"), N(11))), N(10))
+STATE = op("&&", op("<", COPPOCK, N(0)), op(">", COPPOCK, back(1, COPPOCK)))
+TURN = op("&&", STATE, op("<=", back(1, COPPOCK), back(2, COPPOCK)))
+EVENT_GATE = "envelope:event-as-state"
+
+
+def turn_patch(tree, label="Turns up below zero", key="turnUp", marked=True, reply="Marked."):
+    ops = [{"op": "add_output", "key": key, "label": label, "tree": tree}] + ([marker(key)] if marked else [])
+    return patch(*ops, reply=reply)
+
+
+def test_THE_FINDING_V066_every_rising_bar_below_zero_is_not_the_turn():
+    said = ("I added a yes/no output that is true on every week the Coppock is below zero and higher than the week "
+            "before, shown as an arrow.")
+    got = refused_by(dc.check_event_words, turn_patch(STATE, reply=said), V066)
+    assert got is not None and got.gate == EVENT_GATE
+    assert "X && !(offset 1 of X)" in got.detail and "does not make it the event" in got.detail
+
+
+def test_THE_PROBE_a_transition_never_holds_on_two_bars_in_a_row_and_a_state_does():
+    assert dc.holds_on_two_bars_in_a_row(STATE) is True
+    assert dc.holds_on_two_bars_in_a_row(TURN) is False
+    assert dc.holds_on_two_bars_in_a_row(call("crossOver", S("close"), call("sma", S("close"), N(20)))) is False
+    assert dc.holds_on_two_bars_in_a_row(call("barssince", {"type": "sym", "value": "SPY", "args": [S("close")]},
+                                              N(5))) is None      # a tree the probe cannot read is not held
+
+
+@pytest.mark.parametrize("message, tree", [
+    (V066, TURN),
+    ("arrow when price crosses above the 50 sma", call("crossOver", S("close"), call("sma", S("close"), N(50)))),
+    ("mark when the rsi starts rising", op("&&", op(">", call("rsi", S("close"), N(14)), back(1, call("rsi", S("close"), N(14)))),
+                                         op("<=", back(1, call("rsi", S("close"), N(14))), back(2, call("rsi", S("close"), N(14)))))),
+])
+def test_CONTROL_the_transition_passes(message, tree):
+    assert refused_by(dc.check_event_words, turn_patch(tree), message) is None
+
+
+@pytest.mark.parametrize("message", [
+    "arrow when price crosses above the 50 sma",
+    "mark when macd flips positive",
+    "signal when the 10 ema starts rising",
+    "dot when momentum turns down",
+])
+def test_THE_FINDING_each_event_word_holds_a_marked_state(message):
+    state = op(">", S("close"), call("sma", S("close"), N(50)))
+    assert refused_by(dc.check_event_words, turn_patch(state, label="Signal"), message).gate == EVENT_GATE
+
+
+@pytest.mark.parametrize("message", [
+    "mark every bar while it is rising below zero",            # every bar asked for, in the same clause
+    "mark the bars where it is below zero and rising",         # no event word at all
+    "turn the line green when it is above zero",               # a colour, never an event word here
+    "anchored vwap that restarts every monday",                # restarts is not "starts rising"
+    "flip the colours of the arrows",                          # flip as a request, not an event
+    "show an arrow while price stays above the sma after it crosses",   # stays: the state, asked for
+])
+def test_CONTROL_words_that_ask_for_a_state_or_name_no_event_hold_nothing(message):
+    assert refused_by(dc.check_event_words, turn_patch(STATE), message) is None
+    assert dc.event_clauses(message) == [] or "stays" in message
+
+
+def test_CONTROL_an_unmarked_helper_with_its_own_name_is_not_held():
+    # a hidden yes/no the build uses elsewhere, neither marked nor named for the event
+    assert refused_by(dc.check_event_words, turn_patch(STATE, label="Below zero rising", key="helper",
+                                                       marked=False), V066) is None
+
+
+def test_CONTROL_only_the_event_clause_is_read():
+    # "colour it green while rising" is a state clause; the arrow's clause asks for the turn
+    msg = "colour it green while rising, and put an arrow when it turns up"
+    assert dc.event_clauses(msg) == ["put an arrow when it turns up"]
+    assert refused_by(dc.check_event_words, turn_patch(STATE), msg).gate == EVENT_GATE
+
+
+def test_THE_GATE_is_soft_the_last_attempt_ships_with_the_doors_sentence():
+    assert EVENT_GATE in dc.SOFT_GATES
+    softened = []
+    out = dc.fail_soft(turn_patch(STATE), dc.check_event_words, V066, final=True, softened=softened)
+    assert softened == [EVENT_GATE]
+    assert out["ops"] == turn_patch(STATE)["ops"]
+    assert "not only the bar it turns, crosses or flips" in out["reply"]
+    with pytest.raises(dc._Refused):                            # every attempt before the last is refused
+        dc.fail_soft(turn_patch(STATE), dc.check_event_words, V066, final=False)
+
+
+# ── 3. "within the last N bars" (V149) ───────────────────────────────────────
+
+V149 = ("add an alert when price closes back inside the 1 sd band after being outside the 2 sd band within the last "
+        "5 bars")
+OUTSIDE = op(">", S("close"), op("+", call("sma", S("close"), N(20)), op("*", N(2), call("stdev", S("close"), N(20)))))
+SINCE = call("barssince", OUTSIDE, N(300))
+HOURLY = {"sym": "SPY", "tf": "60"}
+WITHIN_GATE = "envelope:within-off-by-one"
+
+
+def within(tree, inputs=None, reply="Built the alert."):
+    return patch(create([{"key": "alert", "label": "Back inside", "tree": tree}], inputs=inputs), reply=reply)
+
+
+def test_THE_FINDING_V149_the_bar_before_and_five_more_is_six_bars():
+    got = refused_by(dc.check_within_windows, within(op("<=", back(1, SINCE), N(5))), V149, HOURLY)
+    assert got is not None and got.gate == WITHIN_GATE
+    assert "spans 6 bars (the 6 bars before this one), and the request says 5" in got.detail
+    assert "offset 1 of barssince(X, n) < 5" in got.detail and "barssince(X, n) < 5" in got.detail
+
+
+@pytest.mark.parametrize("tree", [
+    op("<=", SINCE, N(5)),                         # this bar and the 5 before: 6
+    op(">=", N(5), back(1, SINCE)),                # written the other way round
+    op("<=", call("barssince", back(1, OUTSIDE), N(300)), N(5)),   # the offset inside the condition
+    op(">", SINCE, N(5)),                          # "none in the last 5" over 6
+])
+def test_THE_FINDING_each_spelling_of_one_bar_too_many_is_refused(tree):
+    assert refused_by(dc.check_within_windows, within(tree), V149, HOURLY).gate == WITHIN_GATE
+
+
+@pytest.mark.parametrize("tree", [
+    op("<", back(1, SINCE), N(5)),                 # the 5 bars before this one
+    op("<", SINCE, N(5)),                          # this bar and the 4 before
+    op("<=", SINCE, N(4)),                         # the same window, written with <=
+    op(">=", SINCE, N(5)),                         # none in the last 5
+    op("<=", SINCE, N(10)),                        # a number the words do not say: not tied to them
+])
+def test_CONTROL_a_window_of_the_number_said_passes(tree):
+    assert refused_by(dc.check_within_windows, within(tree), V149, HOURLY) is None
+
+
+def test_THE_WORDS_the_reply_and_number_words_count_and_a_unit_that_is_not_the_charts_bars_does_not():
+    six = within(op("<=", back(1, SINCE), N(5)))
+    assert refused_by(dc.check_within_windows, six, "alert after a close outside within the last five bars", HOURLY)
+    replied = within(op("<=", back(1, SINCE), N(5)), reply="It fires when the close was outside within the previous 5 bars.")
+    assert refused_by(dc.check_within_windows, replied, "alert when it comes back inside", HOURLY)
+    # 5 DAYS on an hourly chart is not 5 bars: not held by this rule
+    assert refused_by(dc.check_within_windows, six, "within the last 5 days", HOURLY) is None
+    # but 5 days on a daily chart is
+    assert refused_by(dc.check_within_windows, six, "within the last 5 days", {"tf": "D"}) is not None
+    # a member who said 6 bars gets 6
+    assert refused_by(dc.check_within_windows, six, "within the last 6 bars", HOURLY) is None
+
+
+def test_THE_SETTING_a_window_number_held_by_a_setting_is_read_at_its_default():
+    tree = op("<=", back(1, SINCE), S("win"))
+    got = refused_by(dc.check_within_windows, within(tree, inputs=[{"key": "win", "default": 5, "label": "Window"}]),
+                     V149, HOURLY)
+    assert got is not None and got.gate == WITHIN_GATE
+    assert refused_by(dc.check_within_windows, within(op("<", back(1, SINCE), S("win")),
+                                                      inputs=[{"key": "win", "default": 5}]), V149, HOURLY) is None
+
+
+def test_THE_GATE_is_hard_never_softened_on_the_last_attempt():
+    assert WITHIN_GATE in dc.GUARD_REFUSALS and WITHIN_GATE not in dc.SOFT_GATES
+    with pytest.raises(dc._Refused):
+        dc.fail_soft(within(op("<=", back(1, SINCE), N(5))), dc.check_within_windows, V149, HOURLY, final=True,
+                     softened=[])
+
+
+# ── 4. a bar count of the wrong sign ─────────────────────────────────────────
+
+@pytest.mark.parametrize("count", [N(-3), neg(N(3)), neg(S("n")), neg(call("barssince", OUTSIDE, N(50)))])
+def test_THE_FINDING_a_bars_ago_count_below_zero_reads_no_bar_and_is_refused(count):
+    got = refused_by(dc._refuse_negative_bars_back, [("ops[0].tree", call("barsAgo", S("close"), count, N(10)))])
+    assert got is not None and got.gate == "envelope:bars-back-sign"
+    assert "never negative" in got.detail and "bars ago\" is barsAgo(x, " in got.detail
+
+
+@pytest.mark.parametrize("count", [N(3), N(0), call("barssince", OUTSIDE, N(9)), neg(N(-3)), S("n")])
+def test_CONTROL_a_count_back_of_zero_or_more_passes(count):
+    assert refused_by(dc._refuse_negative_bars_back, [("t", call("barsAgo", S("close"), count, N(10)))]) is None
+
+
+def test_CONTROL_the_bars_back_comparison_rule_still_holds():
+    got = refused_by(dc._refuse_negative_bars_back, [("t", op(">=", call("lowestbars", S("low"), N(50)), N(-3)))])
+    assert got is not None and "`lowestbars` is compared with a negative number" in got.detail
+
+
+SCRIPT = """indicator({
+  name: 'Past', pane: 'own', inputs: {}, data: [],
+  outputs: { p: { type: 'line', label: 'P', color: '#2962ff' } },
+  compute(bar) { return { p: bar.past('close', K) } },
+})"""
+
+
+def test_THE_SHAPE_a_literal_count_ahead_is_refused_before_the_sandbox():
+    problem = js.shape_problem(SCRIPT.replace("K", "-3"))
+    assert problem and "counts 3 bars AHEAD" in problem and "bar.past(source, 3)" in problem
+    assert js.shape_problem(SCRIPT.replace("K", "3")) is None
+    assert js.shape_problem(SCRIPT.replace("K", "1")) is None
+
+
+_NODE_RUN = r"""
+const vm = require('vm'); const fs = require('fs');
+const [prelude, source, payload] = JSON.parse(fs.readFileSync(0, 'utf8'));
+const ctx = vm.createContext({});
+try {
+  vm.runInContext(prelude, ctx); vm.runInContext(source, ctx);
+  process.stdout.write(JSON.stringify({ ok: true, out: JSON.parse(vm.runInContext('__run(' + payload + ')', ctx)) }));
+} catch (e) { process.stdout.write(JSON.stringify({ ok: false, message: String(e && e.message) })); }
+"""
+BARS = [[10 + i, 11 + i, 9 + i, 10 + i, 1000, 1_600_000_000_000 + i * 86_400_000] for i in range(12)]
+
+
+def run_prelude(source):
+    """The chart's own prelude (``prelude.js``, read verbatim) run in node's vm, as the sandbox runs it."""
+    if shutil.which("node") is None:
+        pytest.skip("node is not on this host")
+    payload = json.dumps({"bars": BARS, "inputs": {}, "caps": ssl.drawing_caps(), "data": {}})
+    done = subprocess.run(["node", "-e", _NODE_RUN], input=json.dumps([ssl.prelude(), source, payload]),
+                          capture_output=True, text=True, encoding="utf-8", timeout=60)
+    return json.loads(done.stdout)
+
+
+def test_THE_RUNTIME_a_count_ahead_is_refused_by_name_and_a_count_back_reads_back():
+    ahead = run_prelude(SCRIPT.replace("K", "-3"))
+    assert ahead["ok"] is False and ahead["message"].startswith("UCT-REFUSED[script:past-ahead]")
+    assert ssl.prelude_refusal("Error: " + ahead["message"])[0] == "script:past-ahead"
+    behind = run_prelude(SCRIPT.replace("K", "3"))
+    assert behind["ok"] is True and behind["out"]["columns"]["p"][:5] == [None, None, None, 10, 11]
+
+
+def test_THE_RUNTIME_a_count_worked_out_below_zero_is_refused_where_the_shape_check_cannot_see_it():
+    computed = SCRIPT.replace("K", "2 - 5")
+    assert js.shape_problem(computed) is None                   # no literal to read
+    got = run_prelude(computed)
+    assert got["ok"] is False and "script:past-ahead" in got["message"]
+
+
+def test_THE_RUNTIME_on_the_server_lane_too():
+    pytest.importorskip("quickjs")
+    with pytest.raises(ssl.ScriptRefused) as exc:
+        ssl.run(SCRIPT.replace("K", "-3"), [{"o": b[0], "h": b[1], "l": b[2], "c": b[3], "v": b[4], "t": b[5] // 1000}
+                                            for b in BARS])
+    assert exc.value.guard == "script:past-ahead"
+
+
+def test_THE_CODE_is_on_the_closed_refusal_vocabulary():
+    codes = json.loads((ROOT / "app/src/components/chart/supportLoop/refusalCodes.json").read_text(encoding="utf-8"))
+    flat = json.dumps(codes)
+    assert '"script:past-ahead"' in flat
+
+
+# ── at the door ───────────────────────────────────────────────────────────────
+
+CHART = {"sym": "AAPL", "tf": "D"}
+
+
+def test_AT_THE_DOOR_a_breakout_against_its_own_bar_is_repaired_to_the_window_before(conv, clean_env, model):
+    first = env(0, [create([{"key": "bo", "label": "Breakout", "tree": op(">", S("close"), HH20)}])],
+                reply="Marks a close above the 20-bar high.")
+    second = env(0, [create([{"key": "bo", "label": "Breakout", "tree": op(">", S("close"), back(1, HH20))}])],
+                 reply="Marks a close above the high of the 20 bars before.")
+    client = model([emits(first), emits(second)])
+    r = conv.converse("mark a close above the 20 bar high", user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is True and len(client.calls) == 2, r
+    assert r["usage"]["repair_gate"] == BREAKOUT_GATE
+
+
+def test_AT_THE_DOOR_a_breakout_against_its_own_bar_twice_builds_nothing(conv, clean_env, model):
+    bad = env(0, [create([{"key": "bo", "label": "Breakout", "tree": op(">", S("close"), HH20)}])],
+              reply="Marks a close above the 20-bar high.")
+    model([emits(bad), emits(bad)])
+    r = conv.converse("mark a close above the 20 bar high", user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is False and r.get("gate") == BREAKOUT_GATE, r

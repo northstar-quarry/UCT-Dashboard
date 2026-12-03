@@ -411,7 +411,13 @@ function __run(IN) {
     get session() { return __session(__i); },
     input: inputs, state: __state, ta: __ta,
     label: __draw.label, box: __draw.box, line: __draw.line, table: __draw.table, remove: __draw.remove,
-    past: function (src, k) { return __at(src, __i - (k === undefined ? 1 : k)); },
+    // ⭐⭐ (2026-12-02 variety set, class 4) A COUNT BACK IS NEVER BELOW ZERO: bar.past(close, -3) read the bar three
+    // AHEAD (the columns hold every bar), a look-ahead under a reply saying "3 bars ago". Refused by name.
+    past: function (src, k) {
+      var n = k === undefined ? 1 : k;
+      if (typeof n === "number" && n < 0) __refuse("script:past-ahead", "bar.past(" + JSON.stringify(src) + ", " + n + ") counts " + (-n) + " bars AHEAD: a count is bars BACK, 0 for this bar and 1 for the bar before, never negative (no look-ahead); " + (-n) + " bars ago is bar.past(" + JSON.stringify(src) + ", " + (-n) + ")");
+      return __at(src, __i - n);
+    },
     set: function (name, value) {
       if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error("bar.set needs a plain name");
       if (__S[name] && !userSet[name]) throw new Error("'" + name + "' is a built-in series and cannot be set");

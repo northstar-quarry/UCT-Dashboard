@@ -1,0 +1,150 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Rule shapes found by a variety set (2026-12-02): a break of the N-bar high tested against a window that holds this bar never fires, and a drawn breakout level reads the window the test reads (1, hard); an event the member names (turns up, crosses, flips, starts rising) is the transition, never the state, and the last attempt ships with the door's sentence (2, soft); within the last N bars spans N bars, never N + 1 (3, hard); a bar count below zero reads no bar in a formula and a later bar in the script lane, refused at the door, in the lane's shape check and in the sandbox (4, hard). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "VR-1",
+      "mutant": "a break against a window holding this bar is never refused",
+      "file": "api/services/definition_conversation.py",
+      "from": "                if (way == \"above\") != (side == \"high\") or (price != source and price not in never.get(source, ())):\n",
+      "to": "                if True:\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_break_above\"",
+      "expectRed": "test_THE_FINDING_a_break_above"
+    },
+    {
+      "id": "VR-2",
+      "mutant": "a value against the window of its own self (volume > highest(volume, 10)) is let through",
+      "file": "api/services/definition_conversation.py",
+      "from": "(price != source and price not in never.get(source, ()))",
+      "to": "(price not in never.get(source, ()))",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_break_above\"",
+      "expectRed": "tree5"
+    },
+    {
+      "id": "VR-3",
+      "mutant": "a window one bar back is read as holding this bar",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return side, source[\"name\"], length, back + inner == 0\n",
+      "to": "    return side, source[\"name\"], length, True\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_CONTROL_a_window_before_this_bar\"",
+      "expectRed": "test_CONTROL_a_window_before_this_bar"
+    },
+    {
+      "id": "VR-4",
+      "mutant": "a drawn breakout level reading another window than the test is let through",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if (side, source, key) not in tested:\n                continue\n",
+      "to": "            if True:\n                continue\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_drawn_breakout_level\"",
+      "expectRed": "test_THE_FINDING_a_drawn"
+    },
+    {
+      "id": "VR-5",
+      "mutant": "every drawn window is held as a breakout level, whatever its label",
+      "file": "api/services/definition_conversation.py",
+      "from": " or not _BREAKOUT_LEVEL_LABEL.search(words):\n",
+      "to": ":\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_CONTROL_a_line_that_is_the_tested_level\"",
+      "expectRed": "test_CONTROL_a_line_that_is_the_tested_level"
+    },
+    {
+      "id": "VR-6",
+      "mutant": "AT a new high (>=) is refused as a break that never fires",
+      "file": "api/services/definition_conversation.py",
+      "from": "        pairs = {\">\": [(a, b, \"above\")], \"<\": [(a, b, \"below\")]}.get(name, [])\n",
+      "to": "        pairs = {\">\": [(a, b, \"above\")], \">=\": [(a, b, \"above\")], \"<\": [(a, b, \"below\")]}.get(name, [])\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_CONTROL_a_window_before_this_bar\"",
+      "expectRed": "test_CONTROL_a_window_before_this_bar"
+    },
+    {
+      "id": "VR-7",
+      "mutant": "the probe never finds a condition true on two bars in a row (every state passes as an event)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return any(a and b for a, b in zip(held, held[1:]))\n",
+      "to": "    return False\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"V066 or test_THE_PROBE\"",
+      "expectRed": "test_THE_FINDING_V066"
+    },
+    {
+      "id": "VR-8",
+      "mutant": "a clause asking for every bar is read as an event",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if _EVENT_ASK.search(clause) and not _EVENT_EVERY_BAR.search(clause):\n",
+      "to": "        if _EVENT_ASK.search(clause):\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_CONTROL_words_that_ask_for_a_state\"",
+      "expectRed": "test_CONTROL_words_that_ask_for_a_state"
+    },
+    {
+      "id": "VR-9",
+      "mutant": "an event built as a state dead-ends on the last attempt (the wording gate made hard)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                               \"event-as-state\"))\n",
+      "to": "                                               ))\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_THE_GATE_is_soft\"",
+      "expectRed": "test_THE_GATE_is_soft"
+    },
+    {
+      "id": "VR-10",
+      "mutant": "a window of <= N is counted as N bars (V149 passes)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            span = int(value) + (1 if name in (\"<=\", \">\") else 0)\n",
+      "to": "            span = int(value)\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"V149 or each_spelling\"",
+      "expectRed": "test_THE_FINDING_V149"
+    },
+    {
+      "id": "VR-11",
+      "mutant": "days on an hourly chart are counted as its bars",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return (unit in (\"bar\", \"candle\") or (unit in (\"day\", \"session\") and tf in (\"D\", \"1D\"))\n",
+      "to": "    return True or (unit in (\"bar\", \"candle\") or (unit in (\"day\", \"session\") and tf in (\"D\", \"1D\"))\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_THE_WORDS\"",
+      "expectRed": "test_THE_WORDS"
+    },
+    {
+      "id": "VR-12",
+      "mutant": "a window number held by a setting is never read",
+      "file": "api/services/definition_conversation.py",
+      "from": "                value = defaults.get(number.get(\"name\"))\n",
+      "to": "                value = None\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_THE_SETTING\"",
+      "expectRed": "test_THE_SETTING"
+    },
+    {
+      "id": "VR-13",
+      "mutant": "a barsAgo count below zero is let through",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if _literal_sign(count) >= 0 and not negated:\n",
+      "to": "    if True:\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_bars_ago_count\"",
+      "expectRed": "test_THE_FINDING_a_bars_ago_count"
+    },
+    {
+      "id": "VR-14",
+      "mutant": "the script lane reads a later bar for a count below zero (look-ahead)",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "      if (typeof n === \"number\" && n < 0) __refuse(\"script:past-ahead\",",
+      "to": "      if (false) __refuse(\"script:past-ahead\",",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_THE_RUNTIME_a_count\"",
+      "expectRed": "test_THE_RUNTIME_a_count"
+    },
+    {
+      "id": "VR-15",
+      "mutant": "a literal bar.past count below zero reaches the sandbox",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    ahead = _PAST_AHEAD_RX.search(source)",
+      "to": "    ahead = None",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_THE_SHAPE\"",
+      "expectRed": "test_THE_SHAPE"
+    },
+    {
+      "id": "VR-16",
+      "mutant": "the breakout gate is never run at the door",
+      "file": "api/services/definition_conversation.py",
+      "from": "              (check_breakout_windows,), (check_event_words, message), (check_within_windows, message, chart)]",
+      "to": "              (check_event_words, message), (check_within_windows, message, chart)]",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"AT_THE_DOOR\"",
+      "expectRed": "test_AT_THE_DOOR"
+    }
+  ]
+}
