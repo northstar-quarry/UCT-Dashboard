@@ -28,7 +28,7 @@ import os
 import time
 from concurrent.futures import ProcessPoolExecutor
 
-from . import asof_archive, asof_columns, asof_scan
+from . import asof_archive, asof_columns, asof_mcap, asof_scan
 
 log = logging.getLogger(__name__)
 
@@ -130,13 +130,15 @@ def _w_fund_metrics(tickers: list) -> dict:
     return out
 
 
-def fund_columns(metrics: dict, price, session: int) -> dict:
-    """The point-in-time fundamentals columns for one ticker at one session (absent when unknown)."""
+def fund_columns(metrics: dict, price, session: int, mcap=None) -> dict:
+    """The point-in-time fundamentals columns for one ticker at one session (absent when unknown).
+    `mcap`: the company market cap in force that day from the MCAP_V1 dataset (asof_mcap), which wins over the
+    SEC-derived price x shares; the valuation ratios (P/S, P/B, P/FCF, FCF yield, P/OCF) divide by the same one."""
     from . import fund_trends
     from api.services import group_stats_calc
     from api.services.fundamentals_pit import asof
     if not metrics:
-        return {}
+        return {"market_cap": mcap} if mcap else {}
     day = datetime.date(session // 10000, session // 100 % 100, session % 100)
     ref_ts = asof.close_utc(day).timestamp()
     out = {}
@@ -155,8 +157,9 @@ def fund_columns(metrics: dict, price, session: int) -> dict:
             out[col] = vals[series]
     px = float(price) if price else None
     sh = vals.get("shares_outstanding")
-    if px and sh and sh > 0:
+    if not mcap and px and sh and sh > 0:
         mcap = px * sh
+    if mcap:
         out["market_cap"] = mcap
         rev = vals.get("revenue_ttm")
         if rev and rev > 0:
@@ -164,7 +167,7 @@ def fund_columns(metrics: dict, price, session: int) -> dict:
     eps = vals.get("eps_diluted_ttm")
     if px and eps and eps > 0:
         out["pe_ttm"] = round(px / eps, 4)
-    out.update(fund_ratio_columns(metrics, vals, px, ref_ts, day))
+    out.update(fund_ratio_columns(metrics, vals, px, ref_ts, day, mcap=mcap))
     return out
 
 
@@ -178,7 +181,7 @@ def _cagr(now, then, years: float):
     return round(((now / then) ** (1.0 / years) - 1.0) * 100.0, 2)
 
 
-def fund_ratio_columns(metrics: dict, vals: dict, px, ref_ts: float, day) -> dict:
+def fund_ratio_columns(metrics: dict, vals: dict, px, ref_ts: float, day, mcap=None) -> dict:
     """The fundamentals-bulk columns a past day can be given from the SEC store, each the vendor field's own
     definition (fundamentals_bulk RATIO_SPECS / KEY_METRIC_SPECS; units as the live columns: yields and the
     payout ratio in percent). A zero dividend is no dividend (the live spec refuses it). Per-share values are
@@ -189,7 +192,8 @@ def fund_ratio_columns(metrics: dict, vals: dict, px, ref_ts: float, day) -> dic
     eps, rev = vals.get("eps_diluted_ttm"), vals.get("revenue_ttm")
     eq, cash, fcf = vals.get("equity"), vals.get("cash"), vals.get("fcf_ttm")
     ocf, ni, dps = vals.get("operating_cash_flow_ttm"), vals.get("net_income_ttm"), vals.get("dividends_per_share_ttm")
-    mcap = px * sh if (px and _nz(sh) and sh > 0) else None
+    if not mcap:
+        mcap = px * sh if (px and _nz(sh) and sh > 0) else None
     if isinstance(eps, (int, float)):
         out["eps_ttm"] = round(eps, 4)
         if px:
@@ -234,14 +238,15 @@ def fund_ratio_columns(metrics: dict, vals: dict, px, ref_ts: float, day) -> dic
     return out
 
 
-def _w_chunk(tickers: list, sessions: list, statics: dict, fund: dict, splits: dict) -> dict:
+def _w_chunk(tickers: list, sessions: list, statics: dict, fund: dict, splits: dict, mcap_path=None) -> dict:
     """{session: {TICKER: row}}: the bar-derived rows plus the point-in-time fundamentals, then the levels
     converted to as-traded. ⚠️ ORDER: market cap / P/E / P/S are computed on the ADJUSTED price first —
     the SEC store's shares and EPS are on today's share basis too (fundamentals_pit/price_derived.py)."""
     rows = asof_scan._w_ticker_block(tickers, sessions, statics)
+    mcaps = asof_mcap.read(mcap_path, tickers)
     for s, by_t in rows.items():
         for t, r in by_t.items():
-            r.update(fund_columns(fund.get(t), r.get("price"), s))
+            r.update(fund_columns(fund.get(t), r.get("price"), s, mcap=asof_mcap.value_at(mcaps.get(t), s)))
             as_traded(r, split_factor(splits.get(t), s))
     return rows
 
@@ -371,6 +376,8 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         for part in pool.map(_w_fund_metrics, _chunks(universe, 120)):
             fund.update(part)
         log.info("[asof-backfill] fundamentals read for %d of %d tickers", len(fund), len(universe))
+        # company market cap history (MCAP_V1, owner 12-03); off with SCREENER_HISTORY_MCAP_V1=0
+        mcap_path = asof_mcap.snapshot(universe) if os.environ.get("SCREENER_HISTORY_MCAP_V1", "1") == "1" else None
         for blk in _chunks(todo, block):
             t0 = time.time()
             sessions = sorted(blk)
@@ -388,7 +395,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
             by_session = {s: {} for s in sessions}
             chunks = _chunks(universe, 60)
             futs = [pool.submit(_w_chunk, ch, sessions, {t: statics[t] for t in ch}, {t: fund[t] for t in ch if t in fund},
-                                {t: split_lists.get(t) for t in ch})
+                                {t: split_lists.get(t) for t in ch}, mcap_path)
                     for ch in chunks]
             for f in futs:
                 for s, rows in f.result().items():
