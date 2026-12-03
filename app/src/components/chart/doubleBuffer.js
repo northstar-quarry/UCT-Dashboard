@@ -740,10 +740,9 @@ export function noteDecision(d, sym, extra = {}) {
   // BASE change of the key leaves a hidden re-render waiting (a stamp such as verifiedThrough, a tail answer restating the
   // rows, a live frame that is not developing-only: registry `isDevOnlyChange`), and while the bars the layer drew are
   // still the store's (the same array, or the same bars: flipDecision) the flip is proved, 'flip', or the press is
-  // refused for another reason ('shadow-other-row': `pend` is read on the layer decide picked). The number the freshener answers for is
-  // `stalePending`: refused 'stale' WITH a re-render waiting. Each is freshened (`freshenBy`), or the press was a
-  // group's and a sibling would not flip (handoffGroups.freshenGroup: all or none; the log's entries of that press say
-  // why), or the freshen ran and lost the race (`freshenRefused`). `pend` is on every log entry.
+  // refused for another reason ('shadow-other-row': `pend` is read on the layer decide picked). `stalePending`: refused
+  // 'stale' WITH a re-render waiting (2026-12-03: the symbol and timeframe presses no longer freshen in the press; only
+  // the session toggle does, `freshenBy.ext`). `pend` is on every log entry.
   if (extra.pend && !d.flip && d.why === 'stale') _stats.stalePending[kind] = (_stats.stalePending[kind] || 0) + 1
   _stats.last.push(`${sym}:${d.why}`)
   if (_stats.last.length > 32) _stats.last.splice(0, _stats.last.length - 32)
