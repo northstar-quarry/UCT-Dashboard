@@ -750,7 +750,7 @@ const fieldsIn = (spec) => [...new Set([...(spec.filters || []).flatMap(f => [f.
 const rankNotes = (receipt) => (receipt?.excluded_incomplete ? [`${Number(receipt.excluded_incomplete).toLocaleString()} more matched but ${receipt.excluded_incomplete === 1 ? 'is' : 'are'} missing a ranked value, so ${receipt.excluded_incomplete === 1 ? 'it was' : 'they were'} left out of the rank`] : [])
 
 /** Run a wire spec through the engine: the real count + the first `show` rows. */
-async function runSpec(spec, { show = SHOW_DEFAULT, name = null, savedId = null, notes: extra = [] } = {}) {
+async function runSpec(spec, { show = SHOW_DEFAULT, name = null, savedId = null, baseId = null, notes: extra = [] } = {}) {
   const hidden = hiddenRefusal(spec)                      // SC-1 §2d: refused, never stripped
   if (hidden) return `I didn't run ${name ? `“${name}”` : 'it'}: ${hidden}.`
   const keys = fieldsIn(spec)
@@ -776,7 +776,7 @@ async function runSpec(spec, { show = SHOW_DEFAULT, name = null, savedId = null,
   }
   const valueOf = (row, k) => (mkeys.includes(k) ? r.values[row.ticker]?.[k] : row[k])
   const total = r.total
-  setLast({ spec, name, savedId, total, asOf: r.asOf || r.res.snapshot_date || null, live: r.res.snapshot?.live?.state || null, symbols: rows.map(x => x.ticker), ms })
+  setLast({ spec, name, savedId, from: baseId ?? savedId ?? null, total, asOf: r.asOf || r.res.snapshot_date || null, live: r.res.snapshot?.live?.state || null, symbols: rows.map(x => x.ticker), ms })
   const head = `${name ? `${name}: ` : ''}${Number(total).toLocaleString()} stock${total === 1 ? '' : 's'} match${total === 1 ? 'es' : ''}`
   const all = specParts(spec)
   const what = all.length ? ` (${all.join(' · ')})` : ''
@@ -813,7 +813,7 @@ const servesKind = (kind) => serverServesScan() && (serverDataKinds() || []).inc
 const usesGateway = (spec) => servesKind('screen.run') && !(spec?.post || []).length
 
 /** One `screen.run` through the gateway → the answer text/table, or a refusal sentence. */
-async function runViaGateway(spec, { show = SHOW_DEFAULT, name = null, savedId = null, notes: extra = [] } = {}) {
+async function runViaGateway(spec, { show = SHOW_DEFAULT, name = null, savedId = null, baseId = null, notes: extra = [] } = {}) {
   const hidden = hiddenRefusal(spec)                      // SC-1 §2d: refused, never stripped
   if (hidden) return `I didn't run ${name ? `“${name}”` : 'it'}: ${hidden}.`
   // the member's open turn (trace.js: ONE per message / panel action) — the server's budget key; never minted
@@ -845,7 +845,7 @@ async function runViaGateway(spec, { show = SHOW_DEFAULT, name = null, savedId =
     return f?.unit === '$' || k === 'price' ? `$${n}` : f?.unit === '%' ? `${n}%` : n
   }
   const asOfDay = typeof env.as_of === 'string' ? env.as_of.slice(0, 10) : null
-  setLast({ spec, name: name || d.origin?.name || null, savedId, total, asOf: asOfDay, live: null, symbols: rows.map(x => x.ticker), ms, envelope: { as_of: env.as_of, stale: env.stale, coverage: env.coverage, freshness: env.freshness } })
+  setLast({ spec, name: name || d.origin?.name || null, savedId, from: baseId ?? savedId ?? null, total, asOf: asOfDay, live: null, symbols: rows.map(x => x.ticker), ms, envelope: { as_of: env.as_of, stale: env.stale, coverage: env.coverage, freshness: env.freshness } })
   const head = `${name ? `${name}: ` : ''}${total.toLocaleString()} stock${total === 1 ? '' : 's'} match${total === 1 ? 'es' : ''}`
   const parts = specParts(spec)
   const what = parts.length ? ` (${parts.join(' · ')})` : ''
@@ -901,7 +901,7 @@ const carried = (wire, text) => {
 }
 
 /** The model's screen args → the Screener's wire spec (with "refine" building on the last screen). */
-function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, within = null, logic: logicArg = null, rank: rankArg = null, base = null }, { lenient = false, host = null } = {}) {
+function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, within = null, logic: logicArg = null, rank: rankArg = null, base = null, remove = null }, { lenient = false, host = null } = {}) {
   if ((filters || []).length > MAX_FILTERS) return { error: `that's more than ${MAX_FILTERS} conditions at once` }
   // P4 SCAN-E2E: `base` = one of the member's saved (or UCT's starter) screens to START FROM. This request's conditions,
   // order and rank compose onto ITS stored spec by the same SC-2 §3 rules as a refinement of the last screen (scanRefine
@@ -973,8 +973,12 @@ function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, wi
     if (!sf || sf.provider || sf.type === 'list') return { error: `the Screener has no field “${sortField}” to sort by` }
     sort = { key: sortField, dir: sortDir === 'asc' ? 'asc' : 'desc' }
   }
+  const drop = dropKeys(remove)
+  if (drop.length && !baseScreen && !(mode === 'refine' && !fresh)) return { error: 'taking a condition out needs a screen to take it from: your last screen, or one of your saved screens' }
   if (baseScreen) {
-    const c = composeRefine(baseScreen.spec, { wire: wire.filter(f => f.key !== 'list'), post: postF, sort, logic, rank })
+    const d = withoutConditions(baseScreen.spec, drop, filters, baseScreen.s.name)
+    if (d.error) return { error: d.error }
+    const c = composeRefine(d.spec, { wire: wire.filter(f => f.key !== 'list'), post: postF, sort, logic, rank })
     if (c.error) return { error: c.error.replace(/\.$/, '') }
     const listF = wire.find(f => f.key === 'list')
     wire = listF ? [...c.spec.filters.filter(f => f.key !== 'list'), listF] : c.spec.filters
@@ -987,7 +991,9 @@ function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, wi
     // industry replaces the universe slot, a sort replaces only the sort — and a hidden UCT field is refused with
     // the F-16 sentence + one public alternative (scanRefine.js). No last screen: ask, never guess.
     if (!lastIsCurrent()) return { error: NO_LAST_SCREEN.replace(/\.$/, '') }
-    const c = composeRefine(cache.last.spec, { wire: wire.filter(f => f.key !== 'list'), post: postF, sort, logic, rank })
+    const d = withoutConditions(cache.last.spec, drop, filters, cache.last.name || 'your last screen')
+    if (d.error) return { error: d.error }
+    const c = composeRefine(d.spec, { wire: wire.filter(f => f.key !== 'list'), post: postF, sort, logic, rank })
     if (c.error) return { error: c.error.replace(/\.$/, '') }
     const listF = wire.find(f => f.key === 'list')
     wire = listF ? [...c.spec.filters.filter(f => f.key !== 'list'), listF] : c.spec.filters
@@ -998,18 +1004,23 @@ function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, wi
     // a sector swapped on a screen whose group also names a sector still has to pass that group: said, never dropped
     if (cache.last.spec.logic && logicLeaves(cache.last.spec.logic).some(f => UNIVERSE_KEYS.includes(f.key)) && wire.some(f => UNIVERSE_KEYS.includes(f.key))) notes.push(`Your earlier group still applies: ${describeLogic(cache.last.spec.logic)}`)
   }
-  if (!wire.length && !postF.length && !sort && !logic && !rank) return { error: 'which conditions? For example: ADR above 5% and price above $10' }
+  // conditions taken out leave a screen with none of its own: never a whole-market screen in its place (an order alone is not a screen)
+  if (drop.length && !wire.length && !postF.length && !logic) return { error: 'that would leave the screen with no conditions (it would match every stock)' }
+  if (!wire.length && !postF.length && !sort && !logic && !rank) return { error: drop.length ? 'that would leave the screen with no conditions (it would match every stock)' : 'which conditions? For example: ADR above 5% and price above $10' }
   if (logic && cache.meta?.logic === false) return { error: LOGIC_OFF }
   const spec = settleClock({ filters: wire, post: postF, sort: sort || null, ...(logic ? { logic } : {}), ...(rank ? { rank } : {}) })
   const clash = clockClash(spec)
-  return clash ? { error: clash } : { spec, notes, ...(baseScreen ? { name: baseScreen.s.name } : {}) }
+  // `baseId`: the member's saved screen this one was built from (base; a refinement keeps its last screen's), so a save
+  // over a saved screen only ever writes a screen made from THAT screen (savedScreens.js, screener.saveAs over)
+  const from = baseScreen ? baseScreen.s.id : (mode === 'refine' && !fresh ? cache.last?.from ?? null : null)
+  return clash ? { error: clash } : { spec, notes, ...(baseScreen ? { name: baseScreen.s.name } : {}), ...(from != null ? { baseId: String(from) } : {}) }
 }
 
 const specWords = (spec) => specParts(spec).join(' · ') || 'no filters'
 
 /** A screen's RESULT as a typed symbol set: EVERY match (up to FILL_MAX) in the engine's own order.
  *  `count` is the true number of matches, so a consumer can refuse rather than cut. */
-async function produceSymbols(spec, { name = null, savedId = null, notes: extra = [] } = {}) {
+async function produceSymbols(spec, { name = null, savedId = null, baseId = null, notes: extra = [] } = {}) {
   const hidden = hiddenRefusal(spec)                      // SC-1 §2d: refused, never stripped
   if (hidden) throw new Error(hidden)
   const sk = spec.sort?.key
@@ -1021,7 +1032,7 @@ async function produceSymbols(spec, { name = null, savedId = null, notes: extra 
   // it is refused downstream (compose); some → the count is said on the receipt line.
   const unranked = spec.sort && r.rows.length && cov.ranked === 0 ? { label: cov.label, dir: spec.sort.dir } : null
   const partial = spec.sort && cov.ranked > 0 && cov.ranked < r.rows.length ? `only ${cov.ranked} of ${r.rows.length} have ${cov.label} values; the rest are not ranked by it` : null
-  setLast({ spec, name, savedId, total: r.total, asOf: r.asOf || r.res.snapshot_date || null, live: r.res.snapshot?.live?.state || null, symbols, ms: 0 })
+  setLast({ spec, name, savedId, from: baseId ?? savedId ?? null, total: r.total, asOf: r.asOf || r.res.snapshot_date || null, live: r.res.snapshot?.live?.state || null, symbols, ms: 0 })
   const what = name ? `${name} (${specWords(spec)})` : specWords(spec)
   const notes = [...extra, ...coverageNotes(spec), ...rankNotes(r.res.rank), ...r.notes, ...(unranked ? [`${unranked.label} data is unavailable for these results`] : []), ...(partial ? [partial] : [])]
   const when = r.asOf ? ` on ${r.asOf}` : ''
@@ -1034,6 +1045,64 @@ async function produceSymbols(spec, { name = null, savedId = null, notes: extra 
 
 /** Can the Screener page itself hold this spec (no measure conditions)? */
 export const screenerExpressible = (spec) => !(spec?.post || []).length
+
+// ── TAKING CONDITIONS OUT, and EDITING A SAVED SCREEN ──
+// `remove` (screener.run): field keys whose conditions leave the screen a request STARTS FROM — a saved screen (base) or
+// the last screen (a refinement) — before this request's own conditions compose on. A key the screen has no condition
+// on, one inside an any / none group, or one this same request re-states is refused, never guessed.
+const dropKeys = (remove) => [...new Set((Array.isArray(remove) ? remove : []).map(k => String(k ?? '').trim()).filter(Boolean))]
+function withoutConditions(spec, drop, filters, name) {
+  if (!drop.length) return { spec }
+  const have = [...(spec?.filters || []), ...(spec?.post || [])]
+  const restated = new Set((filters || []).map(x => String(x?.field ?? '')))
+  const label = (k) => fieldOf(k)?.label || k
+  for (const k of drop) {
+    if (restated.has(k)) return { error: `${label(k)} is both removed and changed — say which you want` }
+    if (have.some(x => x.key === k)) continue
+    if (logicLeaves(spec?.logic).some(x => x.key === k)) return { error: `${label(k)} is inside “${name}”'s any / none group, which I won't take apart` }
+    return { error: `“${name}” has no ${label(k)} condition to take out (it has: ${specWords(spec)})` }
+  }
+  return { spec: { ...spec, filters: (spec.filters || []).filter(x => !drop.includes(x.key)), post: (spec.post || []).filter(x => !drop.includes(x.key)) } }
+}
+
+// screener.saveAs {over} (savedScreens.js): the member's stored definition with the conditions, order, rank and group of
+// the screen that RAN put in. Every other stored key (view, columns, anything newer) is kept exactly; a condition on a field
+// the screen already had keeps its place (the Screener lists them in stored order), new ones go after. Pure.
+//   → { spec, changes: { added, removed, changed, group, order } }
+const orderWords = (spec) => (spec?.rank ? `ranked by ${rankWords(spec.rank)}` : spec?.sort ? `sorted by ${fieldOf(spec.sort.key)?.label || spec.sort.key}, ${spec.sort.dir === 'asc' ? 'lowest' : 'highest'} first` : null)
+const byKey = (spec) => {
+  const m = new Map()
+  for (const x of spec?.filters || []) m.set(x.key, [...(m.get(x.key) || []), describeFilter(x)])
+  return new Map([...m].map(([k, v]) => [k, v.join(' and ')]))
+}
+export function savedSpecFrom(stored, ran) {
+  const own = stored && typeof stored === 'object' ? stored : {}
+  const have = Array.isArray(own.filters) ? own.filters : []
+  const at = new Map()
+  have.forEach((x, i) => { if (!at.has(x.key)) at.set(x.key, i) })
+  const place = (x, i) => (at.has(x.key) ? at.get(x.key) : have.length + i)
+  const ordered = (ran?.filters || []).map((x, i) => [x, place(x, i), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([x]) => x)
+  const spec = { ...own, filters: ordered.map(x => { const o = { ...x }; delete o.pending; return o }) }
+  for (const k of ['sort', 'rank', 'logic']) {
+    if (ran?.[k]) spec[k] = ran[k]
+    else if (k === 'sort' && 'sort' in own) spec.sort = null           // the stored shape keeps its key; the order is gone
+    else delete spec[k]
+  }
+  const was = byKey(own), now = byKey(spec)
+  const changes = {
+    added: [...now].filter(([k]) => !was.has(k)).map(([, v]) => v),
+    removed: [...was].filter(([k]) => !now.has(k)).map(([, v]) => v),
+    changed: [...now].filter(([k, v]) => was.has(k) && was.get(k) !== v).map(([k, v]) => `${was.get(k)} → ${v}`),
+    group: JSON.stringify(own.logic ?? null) === JSON.stringify(spec.logic ?? null) ? null : `group now ${spec.logic ? describeLogic(spec.logic) : 'none'}`,
+    order: orderWords(own) === orderWords(spec) ? null : (orderWords(spec) || 'no order'),
+  }
+  return { spec, changes }
+}
+/** The changes savedSpecFrom reports, as one clause ("added …; removed …; now sorted by …"). */
+export const editWords = (c) => [
+  c.added.length ? `added ${c.added.join(', ')}` : null, c.changed.length ? `changed ${c.changed.join(', ')}` : null,
+  c.removed.length ? `removed ${c.removed.join(', ')}` : null, c.group, c.order ? `now ${c.order}` : null,
+].filter(Boolean).join('; ')
 
 // ── the target: the Screener engine as this member can use it ──
 function snap() {
@@ -1209,7 +1278,7 @@ export function registerScreenerCapabilities() {
     ref: 'lastScreen', type: SYMBOLS,
     available: () => lastIsCurrent(),
     summary: () => `Use your last screen (${specWords(cache.last.spec)}) — run fresh when you apply`,
-    resolve: () => produceSymbols(cache.last.spec, { name: cache.last.name, savedId: cache.last.savedId }),
+    resolve: () => produceSymbols(cache.last.spec, { name: cache.last.name, savedId: cache.last.savedId, baseId: cache.last.from ?? null }),
   })
 
   // ── screener.run ──
@@ -1240,11 +1309,13 @@ export function registerScreenerCapabilities() {
         rank: { type: ['string', 'null'] },
         // P4 SCAN-E2E: a saved screen to start from (an id in savedScreens); this op's conditions / order / rank compose onto it
         base: { type: ['string', 'null'] },
+        // a saved screen (or the last one) with conditions taken OUT: field keys (withoutConditions)
+        remove: { type: ['array', 'null'], items: { type: 'string' } },
       },
-      required: ['filters', 'sort_field', 'sort_dir', 'mode', 'show', 'as', 'within', 'logic', 'rank', 'base'], additionalProperties: false,
+      required: ['filters', 'sort_field', 'sort_dir', 'mode', 'show', 'as', 'within', 'logic', 'rank', 'base', 'remove'], additionalProperties: false,
     },
     // args from before composition existed (fast paths, stored plans, older tests) read as no group, no rank, no base
-    absentAsNull: ['logic', 'rank', 'base'],
+    absentAsNull: ['logic', 'rank', 'base', 'remove'],
     // `within`: one of the member's own watchlists — the Screener's own "My Lists" universe (wl:<id>)
     argRefs: { within: 'watchlist' },
     // W1.1 R-01 (LT-3, live "sort them by 3 month performance" refused as off-schema): a refinement that only re-orders
@@ -1284,7 +1355,7 @@ export function registerScreenerCapabilities() {
     async produce(args, host) {
       const b = await specFor(args, host)
       if (b.error) throw new Error(b.error)
-      return produceSymbols(b.spec, { notes: b.notes, name: b.name || null })
+      return produceSymbols(b.spec, { notes: b.notes, name: b.name || null, baseId: b.baseId || null })
     },
     // ⭐ STABILIZATION (2026-10-11 live check, owner ruling: the WHOLE market). Two obvious phrasings,
     // no model call, onto this same screen and the Screener's own RS Rank field:
@@ -1340,8 +1411,8 @@ export function registerScreenerCapabilities() {
       if (b.error) return `I didn't run it: ${b.error}.`
       // the engine's own refusal (a group on a server that has them off, a rule of its own) is the answer, in a sentence
       try {
-        if (usesGateway(b.spec)) return await runViaGateway(b.spec, { show: args.show || SHOW_DEFAULT, notes: b.notes, name: b.name || null })
-        return await runSpec(b.spec, { show: args.show || SHOW_DEFAULT, notes: b.notes, name: b.name || null })
+        if (usesGateway(b.spec)) return await runViaGateway(b.spec, { show: args.show || SHOW_DEFAULT, notes: b.notes, name: b.name || null, baseId: b.baseId || null })
+        return await runSpec(b.spec, { show: args.show || SHOW_DEFAULT, notes: b.notes, name: b.name || null, baseId: b.baseId || null })
       } catch (e) {
         if (b.spec.logic || b.spec.rank) return `I didn't run it: ${String(e?.message || 'the Screener could not answer').replace(/\.$/, '')}.`
         throw e
@@ -1356,7 +1427,7 @@ export function registerScreenerCapabilities() {
     summary: 'Run one of the member\'s saved screens (or a UCT starter screen) and show the real matches.',
     hints: 'target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). '
       + 'as: name its RESULT when a later op in the same request uses its stocks; else null. '
-      + 'A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. '
+      + 'A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. '
       + 'A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.',
     args: { type: 'object', properties: { screen: { type: 'string' }, show: { type: ['integer', 'null'] }, as: { type: ['string', 'null'] }, }, required: ['screen', 'show', 'as'], additionalProperties: false },
     produces: SYMBOLS,

@@ -146,9 +146,9 @@ export const TOPICS = [
     id: 'savedScreens', title: 'Saved screens',
     words: [/\bsaved? (screen|scan)\w*/, /\b(screen|scan)s? (i|you) saved\b/, /\bmy (screens|scans)\b/],
     caps: ['screener.listSaved', 'screener.runSaved', 'screener.saveAs', 'screener.duplicateSaved', 'screener.renameSaved', 'screener.deleteSaved'], productHas: true,
-    canDo: 'list and run your saved screens and UCT’s starters, save the last screen I ran as a new one, copy, rename and delete your own (copies keep the full definition — filters, sort, ranking and logic)',
-    known: () => ['overwriting an existing saved screen (waits on revision protection in the Screener)'],
-    planned: { when: 'Batch 9', what: 'overwriting a saved screen once the Screener protects revisions' },
+    canDo: 'list and run your saved screens and UCT’s starters, save the last screen I ran as a new one, copy, rename and delete your own (copies keep the full definition — filters, sort, ranking and logic), and change one of your own in place — add, tighten or take out conditions, or change its order — with Undo',
+    known: () => ['changing a UCT starter screen (copy it first)', 'taking one condition out of an any / none group'],
+    planned: null,
   },
   {
     id: 'screener', title: 'Screener',

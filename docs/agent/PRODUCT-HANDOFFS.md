@@ -52,7 +52,7 @@ Evidence labels:
 ## 6. Saved-screen revision protection is missing [V]
 
 - **Where:** `screener_saved_screens` has no revision column. `PUT /api/screener/saved-screens/{id}` is last-write-wins. History exists only when `ARTIFACT_VERSIONS_ENABLED` is on.
-- **Agent:** does not offer overwrite. Save as, copy, rename and delete re-read the list immediately before writing, and refuse on any mismatch.
+- **Agent:** save as, copy, rename and delete re-read the list immediately before writing, and refuse on any mismatch. Since 2026-12-02 (branch `agent/pl/scan-create`, pending AUDIT), the Agent also edits a member's own saved screen in place, but only when the member asks for that change. It runs the screen with the changes first (`screener.run` with `base` and `remove`), then saves that run over the screen (`screener.saveAs` with `over`). The edit is compare-and-set on the client: the definition the plan was made on must still be the stored one when the list is re-read just before the PUT. The PUT carries only `{spec}`. Undo writes the exact previous definition back under the same check. The race window between that re-read and the PUT stays open until this fix lands.
 - **Owner:** Screener.
 - **Smallest fix:** add a `revision` column and require it on PUT (409 when stale), as the workspace documents already do.
 

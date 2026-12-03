@@ -176,7 +176,7 @@ def test_chart_replay_invalid_shapes_still_refuse(args_json):
 # ── (c) screener.run — "sort them by 3 month performance" (a refinement that only re-orders) ─────────────────────
 
 WANT_SORT = {"filters": [], "sort_field": "chg_pct_3m", "sort_dir": "desc", "mode": "refine", "show": None, "as": None, "within": None,
-             "logic": None, "rank": None, "base": None}
+             "logic": None, "rank": None, "base": None, "remove": None}
 
 SORT_OK = [
     '{"filters":[],"sort_field":"chg_pct_3m","sort_dir":"desc","mode":"refine","show":null,"as":null,"within":null}',
@@ -297,7 +297,7 @@ def test_the_strict_embedded_path_normalizes_too_and_never_raises():
     ]}
     out = turn.normalize_embedded_ops(env, caps)
     assert out["ops"][0]["args"] == {"date": None}
-    assert {**out["ops"][1]["args"], "logic": None, "rank": None, "base": None} == WANT_SORT     # the strict grammar always fills these (absentAsNull)
+    assert {**out["ops"][1]["args"], "logic": None, "rank": None, "base": None, "remove": None} == WANT_SORT     # the strict grammar always fills these (absentAsNull)
     assert out["ops"][2] == env["ops"][2] and out["ops"][3] == env["ops"][3]
 
 
@@ -373,3 +373,26 @@ def test_a_real_messages_unreadable_plan_keeps_its_own_sentence_never_the_clarif
     empty = {"disposition": "answer", "reply": "  ", "question": None, "unsupported_category": None, "research": None, "ops": []}
     with pytest.raises(turn.TurnError, match="unreadable"):
         turn.run_turn(message="what is going on", context=CTX, history=[], capabilities=many, caller=lambda **kw: _resp(empty))
+
+
+# ── (e) editing a saved screen: screener.run `remove` + screener.saveAs `over` ──────────────────────────────────────────
+# "tighten my Momentum scan / drop the price filter / sort it by 3-month change" is screener.run {base, …, remove} and then
+# screener.saveAs {over}. ONE list for both twins (the browser half: app/src/agent/agentSavedScreenEdit.test.jsx).
+
+EDIT_SAVED = json.loads((ROOT / "tests/fixtures/agent_edit_saved_live_shapes.json").read_text(encoding="utf-8"))
+EDIT_SAVED_OK = [(g["action"], g["want"], shape) for g in EDIT_SAVED["groups"] for shape in g["ok"]]
+
+
+@pytest.mark.parametrize("action,want,shape", EDIT_SAVED_OK)
+def test_edit_saved_live_shapes_expand(action, want, shape):
+    assert expand(action, json.dumps(shape)) == want
+
+
+@pytest.mark.parametrize("case", EDIT_SAVED["refuse"])
+def test_edit_saved_invalid_shapes_still_refuse(case):
+    refuses(case["action"], json.dumps(case["args"]))
+
+
+def test_edit_saved_args_reach_the_server():
+    assert cap("screener.run")["args"]["properties"]["remove"] == {"type": ["array", "null"], "items": {"type": "string"}}
+    assert cap("screener.saveAs")["args"]["properties"]["over"] == {"type": ["string", "null"]}

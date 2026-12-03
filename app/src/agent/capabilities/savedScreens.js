@@ -4,6 +4,7 @@
 // (api/routers/screener.py — paid, owner-scoped in SQL):
 //   POST   /api/screener/saved-screens          {name, spec}      create
 //   PUT    /api/screener/saved-screens/{id}     {name}            rename
+//   PUT    /api/screener/saved-screens/{id}     {spec}            replace the definition (screener.saveAs over)
 //   DELETE /api/screener/saved-screens/{id}                       delete (hard)
 // The spec saved is exactly the wire spec the Agent's last screen RAN with
 // ({filters, sort, rank?, logic?}) — the Screener's own stored shape — or, for a copy, the
@@ -13,11 +14,18 @@
 // ⛔ The server checks nothing about names (no uniqueness, no length) and has no revision:
 // the Agent re-reads the list right before every write and refuses a name you already use,
 // a screen that changed or vanished since the plan, and anything not yours (UCT's starter
-// screens are read-only). Overwriting a screen's filters is NOT offered (last write wins
-// with no history unless version history is on).
+// screens are read-only).
+//
+// EDITING a screen (screener.saveAs with `over`) is the member's own request to change THAT screen: the screen is run first
+// with their changes (screener.run base = it, plus conditions, remove, an order), and the screen that RAN is saved over it
+// (screener.savedSpecFrom: its conditions, order, rank and group; every other stored key kept). No new action: the change
+// rides on the two the planner already has, so no routing group grows.
+// The server has no revision and the last write wins, so the edit is compare-and-set on the client: the definition read
+// for the plan must still be the stored one right before the PUT (else refused, nothing written), the PUT carries ONLY
+// {spec} (never the name or publication), and Undo PUTs the exact previous definition back under the same check.
 
 import { registerCapability, registerTargetKind, registerContextProvider } from '../capabilities'
-import { loadSaved, savedScreensNow, lastScreenNow, screenerExpressible } from './screener'
+import { loadSaved, savedScreensNow, lastScreenNow, screenerExpressible, savedSpecFrom, editWords } from './screener'
 import { offeredStarters } from '../../pages/screener/focus/screenGroups'
 
 const ROUTE = '/api/screener/saved-screens'
@@ -32,6 +40,8 @@ async function json(r, what) {
   }
   return r.json()
 }
+// one definition, one text: key order never makes two equal definitions differ (the compare-and-set and the read-back)
+export const canonSpec = (v) => JSON.stringify(v ?? null, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, x[k]])) : x))
 const send = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
 function snap() {
@@ -42,6 +52,8 @@ function snap() {
     // a hidden starter stays findable by id (findAny); the count the model is told is the offered ones
     starters: (lib?.starters || []).map(s => ({ id: String(s.id), name: s.name, spec: s.spec, ...(s.hidden ? { hidden: true } : {}) })),
     last: lastScreenNow()?.spec || null,
+    // the member's saved screen the last screen was built from (screener.run base, or that screen run as it is)
+    lastFrom: lastScreenNow()?.from != null ? String(lastScreenNow().from) : null,
   }
 }
 const findAny = (st, id) => st.mine.find(s => s.id === String(id)) || st.starters.find(s => s.id === String(id)) || null
@@ -78,7 +90,7 @@ export const savedScreensKind = {
   patch: (before, after) => after.op || null,
   async commit(host, ref, patch) {
     const fresh = await loadSaved({ force: true })                  // the server's list, never the cache
-    const mine = (fresh?.saved || []).map(s => ({ id: String(s.id), name: s.name }))
+    const mine = (fresh?.saved || []).map(s => ({ id: String(s.id), name: s.name, spec: s.spec }))
     const taken = (n, except = null) => mine.some(s => s.id !== except && norm(s.name) === norm(n))
     if (patch.create) {
       if (taken(patch.create.name)) throw new Error(`you already have a saved screen named ${quote(patch.create.name)}`)
@@ -89,7 +101,11 @@ export const savedScreensKind = {
     const cur = mine.find(s => s.id === String(patch.id))
     if (!cur) throw new Error(`${quote(patch.fromName || 'that screen')} is already gone`)
     if (cur.name !== patch.fromName) throw new Error('that screen changed since I read it — ask again')
-    if (patch.rename) {
+    if (patch.respec) {
+      // compare-and-set: exactly the definition this edit was planned on (another tab, the Screener's own Save, an earlier edit)
+      if (canonSpec(cur.spec) !== canonSpec(patch.fromSpec)) throw new Error(`${quote(cur.name)} changed since I read it — ask again`)
+      await json(await req(`${ROUTE}/${encodeURIComponent(cur.id)}`, send('PUT', { spec: patch.respec })), 'Saving the screen')
+    } else if (patch.rename) {
       if (taken(patch.rename, cur.id)) throw new Error(`you already have a saved screen named ${quote(patch.rename)}`)
       await json(await req(`${ROUTE}/${encodeURIComponent(cur.id)}`, send('PUT', { name: patch.rename })), 'Renaming the screen')
     } else if (patch.remove) {
@@ -101,13 +117,16 @@ export const savedScreensKind = {
   landed(s, patch) {
     if (!s) return false
     if (patch.create) return s.mine.some(x => x.name === patch.create.name)
+    if (patch.respec) return canonSpec(s.mine.find(x => x.id === String(patch.id))?.spec) === canonSpec(patch.respec)
     if (patch.rename) return s.mine.find(x => x.id === String(patch.id))?.name === patch.rename
     if (patch.remove) return !s.mine.some(x => x.id === String(patch.id))
     return false
   },
-  // Undo: a rename renames back; a new screen (save-as / copy) is deleted again. A delete has none.
+  // Undo: a rename renames back; an edit puts the exact previous definition back; a new screen (save-as / copy) is
+  // deleted again. A delete has none.
   undoPatch(item) {
     const p = item.patch || {}
+    if (p.respec) return { id: p.id, fromName: p.fromName, fromSpec: p.respec, respec: p.fromSpec }
     if (p.rename) return { id: p.id, fromName: p.rename, rename: p.fromName }
     if (p.create) {
       const id = Object.values(item.created || {})[0]
@@ -126,7 +145,9 @@ export const savedScreensKind = {
   fingerprintFor(host, s, item) {
     const p = item.patch || {}
     const id = p.create ? Object.values(item.created || {})[0] : p.id
-    return JSON.stringify(s.mine.find(x => x.id === String(id))?.name ?? null)
+    const row = s.mine.find(x => x.id === String(id))
+    // an edit's Undo is offered only while the screen still holds what the edit wrote (its definition, not only its name)
+    return p.respec ? JSON.stringify([row?.name ?? null, canonSpec(row?.spec)]) : JSON.stringify(row?.name ?? null)
   },
 }
 
@@ -157,20 +178,50 @@ export function registerSavedScreenCapabilities() {
     name: 'screener.saveAs',
     risk: 'confirm',
     createsResource: true,
-    summary: 'Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member\'s Screener. Never replaces an existing one.',
-    hints: 'target = the ref of the savedScreenLibrary entry; name = the name as given. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. '
-      + 'To run a NEW screen and save it in one request: the screen first, then this — it saves that screen.',
-    args: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false },
-    check(st, { name }) {
+    summary: 'Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member\'s Screener — '
+      + 'or, with over, as the new definition of one of the member\'s OWN saved screens (its name, view and columns stay; Undo puts the old definition back).',
+    hints: 'target = the ref of the savedScreenLibrary entry. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. '
+      + 'New screen: name = the name as given, over = null. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen. '
+      + 'CHANGING one of their saved screens ("add / remove / tighten … in my X scan", "sort my X scan by …"): screener.run with base = its id and the changes first, '
+      + 'then this with over = that id and name = null. Only when they ask to change the saved screen itself; never over a screen they did not name. '
+      + 'screener.run remove = field keys whose conditions to take OUT of the screen it starts from (base, or the last screen on refine), else null; a re-stated field is replaced, not removed.',
+    args: { type: 'object', properties: { name: { type: ['string', 'null'] }, over: { type: ['string', 'null'] } }, required: ['name', 'over'], additionalProperties: false },
+    // `over` was added to an existing capability: a plan written without it is a new screen, exactly as before; a plan
+    // that saves over a screen and leaves the name out reads it as null (the name stays the screen's)
+    absentAsNull: ['name', 'over'],
+    check(st, { name, over }) {
       if (!st.loaded) return "I couldn't read your saved screens, so I won't save — try again in a moment."
       if (!st.last) return 'Run a screen here first (e.g. “find stocks with ADR above 5%”), then ask me to save it.'
       // ⛔ never a saved screen BROADER than the one shown: the Screener page can't hold a
       // latest-session condition yet (docs/agent/PHASE2.md, Screener parity handoff)
       if (!screenerExpressible(st.last)) return 'That screen uses the latest session’s dollar volume or close, which a saved Screener screen can’t hold yet — saving it would drop that condition. Put the results in a watchlist instead (“make a watchlist of them”).'
+      if (over != null && String(over).trim() !== '') {
+        const s = findMine(st, over)
+        if (!s) {
+          const other = findAny(st, over)
+          return other ? `UCT's starter screens can't be changed — I can save this as a new screen of your own instead (give it a name), and ${quote(other.name)} stays as it is.` : "That screen isn't in your saved screens."
+        }
+        // replacing a definition keeps the name: a rename is its own change
+        // ⛔ only a screen made FROM that screen is ever saved over it: never an unrelated or older last screen (a run that
+        // failed this turn leaves the previous one standing)
+        if (st.lastFrom !== s.id) return `The last screen I ran wasn't built from ${quote(s.name)}, so I won't save it over that screen. Ask me to change ${quote(s.name)} again (I'll run it with your changes first), or save this as a new screen.`
+        if (name != null && String(name).trim() !== '' && norm(name) !== norm(s.name)) return `Saving over ${quote(s.name)} keeps its name, so I changed nothing — ask me to save over it, then to rename it.`
+        return oneAtATime(st)
+      }
       return oneAtATime(st) || nameProblem(st, name)
     },
-    apply: (st, { name }) => ({ ...st, op: { create: { name: String(name).trim(), spec: storable(st.last), from: 'last' } } }),
-    describe: (b, a) => (a.op?.create ? `Saved the last screen (${(a.op.create.spec.filters || []).length} filters) as a new screen ${quote(a.op.create.name)}` : null),
+    apply(st, { name, over }) {
+      if (over != null && String(over).trim() !== '') {
+        const s = findMine(st, over)
+        const { spec, changes } = savedSpecFrom(s.spec, storable(st.last))
+        if (canonSpec(spec) === canonSpec(s.spec)) return st
+        return { ...st, op: { id: s.id, fromName: s.name, fromSpec: s.spec, respec: spec, words: editWords(changes) } }
+      }
+      return { ...st, op: { create: { name: String(name).trim(), spec: storable(st.last), from: 'last' } } }
+    },
+    noop: () => 'That screen already has exactly this definition',
+    describe: (b, a) => (a.op?.respec ? `Changed your saved screen ${quote(a.op.fromName)}: ${a.op.words || 'its definition'}`
+      : a.op?.create ? `Saved the last screen (${(a.op.create.spec.filters || []).length} filters) as a new screen ${quote(a.op.create.name)}` : null),
   })
 
   registerCapability({
