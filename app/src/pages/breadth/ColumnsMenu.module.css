@@ -21,8 +21,10 @@
   font-family: var(--font-sans); color: var(--cm-text);
 }
 /* The popover's own title ("Columns", mono) names the dialog; on desktop it stays for screen
-   readers only — the button already says Columns. */
-:global(*):has(+ .root) {
+   readers only — the button already says Columns. A class ContextPopover puts on its title (`titleClassName`), never
+   `:global(*):has(+ .root)` (until 2026-12-02): an untyped `:has()` subject is tested on every element of the document
+   (styles/hasOverBoardSubtree.test.js). */
+.popTitle {
   position: absolute !important; width: 1px; height: 1px; padding: 0 !important; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
