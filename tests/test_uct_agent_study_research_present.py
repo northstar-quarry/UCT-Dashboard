@@ -202,3 +202,70 @@ def test_nothing_new_reaches_the_model(world, monkeypatch):
         assert all(set(c) - {"isolated"} <= {"key", "type", "unit"} for c in h["columns"])
         assert STORE.describe(7, h["ref"], for_model=True) == {"type": h["type"]}
     assert out["isolated"] is True
+
+
+# ── the window used, coverage by cause, skipped overlaps (merged with research-dates, #3820) ──────────────────
+
+def test_window_sentence_in_the_members_terms(world, monkeypatch):
+    plan = {**OWNER, "dates": {"from": "2015"}}
+    _ans, r, tables = _research(monkeypatch, plan, turn="t-rp-wd")
+    w = r["window"]
+    dates = [row["date"] for row in tables["n1"].rows]
+    assert dates and dates[0] >= "2015-01-01"
+    assert w["text"].startswith("Since 2015: "), w["text"]
+    assert f"events from {present.D.fmt_date(dates[0])} to {present.D.fmt_date(dates[-1])}" in w["text"]
+    used = tables["n1"].meta["window_used"]
+    assert f"(searched {present.D.fmt_date(used['from'])} to {present.D.fmt_date(used['to'])})" in w["text"]
+    assert not re.search(r"\d{4}-\d{2}-\d{2}", w["text"])
+    # no dates asked: the same sentence without the member's words
+    _a2, r2, _t2 = _research(monkeypatch, OWNER, turn="t-rp-wd2")
+    assert r2["window"]["text"].startswith("Events from ") and "(searched " in r2["window"]["text"]
+
+
+def test_asked_words():
+    from api.services.uct_agent.study import display as D
+    assert D.asked_words({"from": "2015"}) == "Since 2015"
+    assert D.asked_words({"after": "2020-03"}) == "After Mar 2020"
+    assert D.asked_words({"from": "2015-08-24", "to": "2020"}) == "From Aug 24, 2015 through 2020"
+    assert D.asked_words({"before": "2010"}) == "Before 2010"
+    assert D.asked_words({"from": "-5Y"}) == "Over the last 5 years"
+    assert D.asked_words({"from": "-1Y", "to": "today"}) == "Over the last year"
+    assert D.asked_words(None) is None
+
+
+def test_coverage_from_the_outcome_tables_meta_all_four():
+    """Made-up result: the forward table's meta["coverage"] (research-dates' field) holds all four causes."""
+    from api.services.uct_agent.study.ops import Table
+    cols = [{"key": "date", "type": "date", "role": "event"},
+            {"key": "x.5s", "type": "number", "measure": "change", "of": "x", "of_label": "Made-up level",
+             "of_unit": "percent", "horizon": "5 sessions", "direction": "after"}]
+    rows = [{"date": f"2019-0{m}-10", "x.5s": v} for m, v in ((1, 1.0), (2, -2.0), (3, 3.0), (4, None))]
+    t = Table(type="table", columns=cols, rows=rows, meta={"coverage": {"too_recent": 1, "before_history": 2,
+                                                                        "missing": 3, "overlapping": 4}})
+    nodes = [{"id": "n2", "op": "forward", "status": "ok", "counts": {}, "handle": {"ref": "rs:x:n2"}}]
+    plan = {"nodes": [{"id": "n2", "op": "forward", "in": {}}], "show": {"tables": ["$n2"], "summary": "tables.v1"}}
+    r = present.research(plan, nodes, {"n2": t}, None)
+    text = " ".join(r["caveats"])
+    for want in ("1 event(s) too recent to measure", "2 event(s) before that series' history starts",
+                 "3 event(s) with missing data", "4 event(s) whose window starts inside an earlier event's window"):
+        assert want in text, (want, text)
+
+
+def test_coverage_end_to_end_reads_forward_meta(world, monkeypatch):
+    _ans, r, tables = _research(monkeypatch, turn="t-rp-cov")
+    cov = tables["n2"].meta["coverage"]
+    text = " ".join(r["caveats"])
+    for k, words in (("too_recent", "too recent to measure"), ("overlapping", "earlier event's window")):
+        if cov[k]:
+            assert f"{cov[k]} event(s) {words}" in text or f"{cov[k]} event(s) whose window starts inside an {words}" in text, (k, text)
+    assert cov["overlapping"] >= 1                      # the fixture's March 2020 run overlaps
+
+
+def test_non_overlapping_says_how_many_were_skipped(world, monkeypatch):
+    n2 = {**OWNER["nodes"][1], "args": {**OWNER["nodes"][1]["args"], "non_overlapping": True}}
+    plan = {**OWNER, "nodes": [OWNER["nodes"][0], n2, OWNER["nodes"][2]]}
+    out, tables, _s = _ask(monkeypatch, plan, "t-rp-no")
+    skipped = next(n for n in out["data"]["nodes"] if n["id"] == "n2")["counts"]["skipped_overlapping"]
+    assert skipped >= 1
+    caveats = " ".join(out["data"]["answer"]["research"]["caveats"])
+    assert f"{skipped} overlapping event(s) were skipped" in caveats, caveats
