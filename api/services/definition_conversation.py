@@ -4334,8 +4334,9 @@ def check_house_extras(envelope: Mapping[str, Any], message: Any, chart: Any = N
             f"the member listed their own rules for {hit['wrote']!r}; this change adds {said}, UCT's {words}, from the "
             f"house {hit['wrote']}. Drop it unless one of their rules asks for it, and offer it in `reply` instead "
             f"(\"UCT's {hit['wrote']} also uses the {words}; say if you want it added\").",
-            soft={"note": f"This also includes UCT's {words} from the house {hit['wrote']}, which your list did not "
-                          "name; say if you want it removed."})
+            # (re-review of #3794) the note says only what was BUILT: never that the member's list did not name it
+            # (they may have, in words of their own: "the upper quarter of its yearly range")
+            soft={"note": f"This includes UCT's {words} from the house {hit['wrote']}; say if you want it removed."})
         if _soft_refusal(refused):
             continue
         raise refused

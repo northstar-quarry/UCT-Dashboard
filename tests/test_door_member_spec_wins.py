@@ -203,8 +203,20 @@ def test_THE_FINDING_H40_the_members_five_rules_pass_both_house_gates():
     assert dc.check_formula_shapes(template(FIVE), H40, DAILY)["ops"] == template(FIVE)["ops"]
 
 
-DISCLOSED = ("This also includes UCT's close at least 30% above its lowest low of the last 252 bars from the house "
-             "trend template, which your list did not name; say if you want it removed.")
+DISCLOSED = ("This includes UCT's close at least 30% above its lowest low of the last 252 bars from the house "
+             "trend template; say if you want it removed.")
+
+
+@pytest.mark.parametrize("words", [
+    "my trend template: 1) close above the 200-day 2) close in the upper quarter of its yearly range",
+    "my trend template: 1) close above the 200-day 2) up about a third from the yearly floor",
+    "my trend template: 1) close above the 200-day 2) a strong recovery from its 52w minimum"])
+def test_RE_REVIEW_the_disclosure_claims_nothing_about_the_members_words(words):
+    """The member may have described the rule in words of their own: the note says only what was built."""
+    out = dc.fail_soft(template(_all([P[1], P[7], P[8]])), dc.check_house_extras, words, DAILY, final=True, softened=[])
+    assert out["ops"] == template(_all([P[1], P[7], P[8]]))["ops"]
+    for false_claim in ("did not name", "didn't name", "not in your list", "you did not", "your list did"):
+        assert false_claim not in out["reply"], out["reply"]
 
 
 def test_SOFT_NEVER_CUT_on_the_last_attempt_the_build_ships_as_built_and_the_extra_is_disclosed():
@@ -312,7 +324,7 @@ def _lands_unchanged(answer, words):
     assert refused_by(dc.check_house_extras, answer, words, DAILY) is None
     softened = []
     out = dc.fail_soft(answer, dc.check_house_extras, words, DAILY, final=True, softened=softened)
-    assert out["ops"] == answer["ops"] and softened == [] and "also includes" not in out.get("reply", "")
+    assert out["ops"] == answer["ops"] and softened == [] and "This includes UCT's" not in out.get("reply", "")
 
 
 @pytest.mark.parametrize("words", [H1, "the trend template plus RSI above 60 and volume above its 20-day average",
@@ -420,7 +432,7 @@ def test_NEVER_CUT_another_indicator_beside_the_term_is_never_read_or_changed():
                           "outputs": [{"key": "o1", "label": "Lift", "tree": other}]})
     assert refused_by(dc.check_house_extras, answer, H40, DAILY) is None
     out = dc.fail_soft(answer, dc.check_house_extras, H40, DAILY, final=True, softened=[])
-    assert out["ops"] == answer["ops"] and "also includes" not in out["reply"]
+    assert out["ops"] == answer["ops"] and "This includes UCT's" not in out["reply"]
 
 
 @pytest.mark.parametrize("words", ["a trailing stop for longs and shorts", "an ATR trailing stop for longs and shorts",
