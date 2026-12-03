@@ -861,5 +861,5 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             return ship(*fallback)
         return _refused(SHAPE_GATE, "the assistant did not return a program the sandbox can run", **extra())
     except Exception:                                   # noqa: BLE001 -- NEVER raises out
-        logger.exception("[converse:js] turn failed")
+        logger.exception("[converse:js] turn failed: %s", dc.crash_site())
         return _refused("internal:error", **extra())
