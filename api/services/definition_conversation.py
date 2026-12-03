@@ -918,7 +918,7 @@ def _bounded_turn(run: Any, cancelled: threading.Event) -> Optional[Dict[str, An
         try:
             box["result"] = run()
         except BaseException:                      # noqa: BLE001 -- a thread never raises out
-            logger.exception("[converse] the turn raised")
+            logger.exception("[converse] the turn raised: %s", dc.crash_site())
             box["result"] = {"ok": False, "gate": "internal:error", "reason": dc.REFUSALS["internal:error"]}
         finally:
             done.set()
@@ -13696,7 +13696,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 continue
             break
         except Exception:                          # noqa: BLE001 -- the safety net
-            logger.exception("[converse] unexpected failure checking the patch")
+            logger.exception("[converse] unexpected failure checking the patch: %s", dc.crash_site())
             return {"ok": False, "gate": "internal:error",
                     "reason": dc.REFUSALS["internal:error"], **extra}
 

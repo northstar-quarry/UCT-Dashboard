@@ -42,7 +42,7 @@ import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, d
 import { afterPaint } from '../../utils/afterPaint'
 import {
   doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
-  requestRetarget, retargetSettled, cancelRetarget } from './doubleBuffer'
+  requestRetarget, retargetSettled, cancelRetarget, lockedFlipTf } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 
 /** The bars array a chart of the reported symbol, timeframe and session hands the library NOW, by the chart's own
@@ -666,7 +666,15 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // (review of #2930, LOW-2) the mount's retarget waits for the FRONT's first pass: the shadow does not compete with
     // the board's first paint, and is still set long before the first press
     if (i === bufRef.current.front && waitFrontRef.current) { const w = waitFrontRef.current; waitFrontRef.current = null; w() }
-    if (i !== bufRef.current.front) { mirrorSoon(i); scheduleMirror() }
+    // ⚡ (2026-12-03, the owner's 30m chart under a view lock: pressed timeframes refused 'view-frame') A LAYER PREPARED FOR
+    // A PRESSED TIMEFRAME BUTTON (prepareTf) is framed in the NEXT task, not once the page is input-quiet: the press itself
+    // is input, so the quiet frame came after the click it was prepared for. The press's hold is the window for it.
+    if (i !== bufRef.current.front) {
+      const ti = tfIntentRef.current
+      if (ti && _now() - ti.at <= TF_INTENT_MS && String(r.sym || '').toUpperCase() === String(ti.sym).toUpperCase() && String(r.tf) === String(ti.tf)) setTimeout(() => { if (i !== bufRef.current.front && reportsRef.current[i]) mirrorNow(i) }, 0)
+      else mirrorSoon(i)
+      scheduleMirror()
+    }
   }))
   // each layer's view changed (its time range moved: a zoom, a pan, a range): the front's moves the shadow's
   const [viewChanged] = useState(() => (i) => { if (i === bufRef.current.front) scheduleMirror() })
@@ -920,6 +928,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     const b = bufRef.current
     const f = b.syms[b.front]
     if (!f || code == null || String(code) === String(b.tfs[b.front])) return
+    // ⛔ (2026-12-03, the owner's PC: the press's retarget rendered ~100 ms inside the pointerdown) NOT WHERE THE FLIP IS
+    // REFUSED BY DESIGN: a replay or a date, or a front under a view lock with either timeframe outside the proved intraday
+    // pairs (tfViewParity -> lockedTfParity 'view-dwm'). There the preparation only delayed the click's own redraw.
+    if (cutoffRef.current || anchorRef.current) return
+    let fm = null
+    try { const p = panesNowRef.current ? panesNowRef.current() : []; fm = p[b.front]?.getDateMeta?.() || null } catch { fm = null }
+    if (fm && fm.frame && fm.frame.locked && fm.frame.lock && !(lockedFlipTf(code) && lockedFlipTf(b.tfs[b.front]))) return
     tfIntentRef.current = { sym: f, tf: String(code), at: _now() }
     tfIntentRunRef.current?.()
   })
