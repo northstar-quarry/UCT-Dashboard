@@ -13,7 +13,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cleanup, waitFor, screen } from '@testing-library/react'
 import { buildIndicatorAlertSource, buildChartSource } from '../../host'
 import { GRID_BOARD_KEY, gridCellKey } from '../../../pages/charts/grid/gridAgentAdapter'
-import { _resetIndicatorAlertCache } from '../../capabilities/indicatorAlerts'
+import { _resetIndicatorAlertCache, loadIndicatorAlerts } from '../../capabilities/indicatorAlerts'
+import { registerBuiltins } from '../../builtins'
+import { buildContext } from '../../capabilities'
+import { planOps, collectTargets, prepareOps } from '../../executor'
+import { commitPlan } from '../../runtime'
 import { getDefinition } from '../../../components/chart/engine/nativeRegistry'
 import { setupPanel, TWO, bareSettings } from '../../testing/panelHarness'
 
@@ -353,5 +357,30 @@ describe('host.buildChartSource: alertScope is the popover\'s own chart id', () 
     const apis = new Map([[GRID_BOARD_KEY, { agent: { gridBoard: grid } }], [gridCellKey('k1'), adapter({})], [gridCellKey('k2'), adapter({})]])
     const src = buildChartSource({ chartApiById: { current: apis }, getWidgets: () => [] })
     expect(src.list().map(s => [s.ref, s.alertScope])).toEqual([['k1', 'k1'], ['k2', 'k2']])
+  })
+})
+
+// ── review (2), the runtime's own record: a global alert left behind is never booked as "nothing was left changed" ──────
+describe('review (2) at the runtime: commitPlan records the kept global alert', () => {
+  it('scope dropped + delete fails: not compensated, and the reason says a global alert was left', async () => {
+    registerBuiltins()
+    const CTX = { surface: 'charts' }
+    const c = { ref: 'cl', label: 'Chart (NVDA)', symbol: 'NVDA', tf: 'D', alertScope: 'cl', cs: { indicatorInstances: [INSTANCES[0]] } }
+    const src = buildIndicatorAlertSource()
+    const h = { charts: { list: () => [c], read: (ref) => (ref === 'cl' ? c : null) },
+      indicatorAlerts: { ...src, create: (b) => src.create({ ...b, scope: undefined }), remove: async () => { throw new Error('network down') } } }
+    buildContext(h, CTX)
+    await loadIndicatorAlerts(h, { force: true })
+    const ops = [{ action: 'indicatorAlert.create', target: 'indicatorAlerts', args: { instance: 'inst:r', plot: null, condition: 'above', threshold: 70, crossWith: null, chart: 'cl', trigger: null, timeframe: null, chartOnly: true, settings: null } }]
+    const env = await prepareOps(ops)
+    const plan = planOps(collectTargets(h, ['indicatorAlertLibrary', 'indicatorAlert']), ops, env, CTX)
+    expect(plan.ok).toBe(true)
+    const res = await commitPlan(h, plan, { env, ctx: CTX })
+    expect(res.ok).toBe(false)
+    expect(res.compensated).toBe(false)
+    expect(res.failed[0].reason).toMatch(/a global alert was left$/)
+    expect(res.failed[0].reason).not.toMatch(/nothing was left changed/)
+    expect(res.failed[0].say).toMatch(/A GLOBAL alert is now active on every chart/)
+    expect(srv.rows).toMatchObject([{ sym: 'NVDA', scope: null }])
   })
 })
