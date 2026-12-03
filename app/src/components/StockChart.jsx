@@ -12536,6 +12536,17 @@ function StockChartBody({
       for (const s of overlaySeriesRefs.current) {
         try { s.setData([]) } catch {}
       }
+      // ⛔ (2026-12-03, production: Replay Mode at 2008-12-15, BMY → HCC, every HCC bar after the cutoff) ...AND EVERY
+      // OTHER LINE BUILT FROM BARS. The engine's series (the chart's moving averages are engine instances) and the
+      // volume MA are set only further down this pass, which this arm never reaches, so BMY's four averages stood on
+      // HCC's empty chart — and on every switch's black frame until the new bars landed. The binder empties its own
+      // series (`blankSeries`, so its bookkeeping forgets the picture with them).
+      for (const s of overlayTailSeriesRefs.current) {
+        try { s.setData([]) } catch {}
+      }
+      try { volMaSeriesRef.current?.setData([]) } catch {}
+      try { volMaTailSeriesRef.current?.setData([]) } catch {}
+      try { engineRef.current?.binder?.blankSeries?.() } catch {}
       lastCfgSigRef.current = null
       prevPaintBarsRef.current = null   // series were cleared — next paint must be full
       appliedDataRef.current = new WeakMap()   // ...and no series holds what it was last handed
