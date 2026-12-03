@@ -1,0 +1,240 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Follow-up review of #3799, the Create Indicator door's JavaScript lane: the own-data reader's fail-open holes (B1 a helper reassigned after its call, B2 a parameter shadowing an outer name, B3 a spread argument, B4 a helper declared after its call) and 'candles' outputs; reply fidelity (a position word after a draw verb, 'uses' beside a keyword said drawn, a comma list's verb); bar.past's names and a breakout window kept in a const. Every rule, broken once, must turn its rail red; every CONTROL mutant turns a control red.",
+  "mutants": [
+    {
+      "id": "FJ-1",
+      "mutant": "B1: a helper assigned twice reads through its last assignment",
+      "file": "api/services/own_data_units.py",
+      "from": "        fn = entries[0] if len(entries) == 1 else None\n",
+      "to": "        fn = entries[-1] if entries else None\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"FOLLOWUP_each_fail_open_hole\"",
+      "expectRed": "B1_a_helper_reassigned_after_its_call"
+    },
+    {
+      "id": "FJ-2",
+      "mutant": "B1 / B4: a helper is read through at parse time against the names known so far (one pass)",
+      "file": "api/services/own_data_units.py",
+      "from": "            return {\"type\": \"inl\", \"head\": head, \"args\": args}\n",
+      "to": "            return self.inline(head, args)\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"FOLLOWUP_each_fail_open_hole or FOLLOWUP_B4\"",
+      "expectRed": "FOLLOWUP_B4_a_helper_declared_after_its_call_reads_through"
+    },
+    {
+      "id": "FJ-3",
+      "mutant": "B2: a block body's parameters are not declared in it (an outer name of the same spelling is read)",
+      "file": "api/services/own_data_units.py",
+      "from": "{**{tokens[k][1]: out[k] for k in block_params.get(i, [])}, ",
+      "to": "{",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"FOLLOWUP_each_fail_open_hole\"",
+      "expectRed": "B2_a_parameter_shadowing_an_outer_name"
+    },
+    {
+      "id": "FJ-4",
+      "mutant": "B2: an arrow's expression body declares no parameters",
+      "file": "api/services/own_data_units.py",
+      "from": "        if i in expression_params:\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"FOLLOWUP_each_fail_open_hole\"",
+      "expectRed": "B2_in_an_expression_body"
+    },
+    {
+      "id": "FJ-5",
+      "mutant": "B3: a spread argument is read as the arguments in order",
+      "file": "api/services/own_data_units.py",
+      "from": "        if any(a is _SPREAD for a in args):\n            return _UNKNOWN",
+      "to": "        if False:\n            return _UNKNOWN",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"FOLLOWUP_each_fail_open_hole\"",
+      "expectRed": "B3_a_spread_argument"
+    },
+    {
+      "id": "FJ-6",
+      "mutant": "B4: a name is not its block's before its declaration (a function declared below its call)",
+      "file": "api/services/own_data_units.py",
+      "from": "**hoisted.get(i, {})})",
+      "to": "})",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"FOLLOWUP_B4\"",
+      "expectRed": "FOLLOWUP_B4_a_helper_declared_after_its_call_reads_through"
+    },
+    {
+      "id": "FJ-7",
+      "mutant": "CONTROL: an arrow's expression body runs past its line (two operands in a row end nothing)",
+      "file": "api/services/own_data_units.py",
+      "from": "        elif (depth == 0 and k > start and kind in (\"id\", \"num\", \"str\") and text not in _JOINS_AFTER\n",
+      "to": "        elif (False and kind in (\"id\", \"num\", \"str\") and text not in _JOINS_AFTER\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"FOLLOWUP_CONTROL_what_the_holes_never_touched\"",
+      "expectRed": "B2_a_parameter_beside_its_outer_name"
+    },
+    {
+      "id": "FJ-8",
+      "mutant": "candles: a 'candles' output is not judged",
+      "file": "api/services/own_data_units.py",
+      "from": "        if typ == \"candles\":\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"FOLLOWUP_a_candles_output_is_judged\"",
+      "expectRed": "FOLLOWUP_a_candles_output_is_judged_like_a_drawn_line"
+    },
+    {
+      "id": "FJ-9",
+      "mutant": "candles: a count and a price in one candle are not judged together",
+      "file": "api/services/own_data_units.py",
+      "from": "            judge.either([k for k in kinds.values() if k[0] is not None], f\"drawn in the candle `{key}` beside\")\n",
+      "to": "            pass\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"FOLLOWUP_a_candles_output_is_judged\"",
+      "expectRed": "a_count_and_prices_in_one_candle_in_its_own_pane"
+    },
+    {
+      "id": "FJ-10",
+      "mutant": "candles: a returned value that is not an object literal passes on the price pane",
+      "file": "api/services/own_data_units.py",
+      "from": "            if strict and any(p is None for p in parts_of):\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"FOLLOWUP_a_candles_output_is_judged\"",
+      "expectRed": "candles_not_an_object_literal"
+    },
+    {
+      "id": "FJ-11",
+      "mutant": "CONTROL candles: an either-or of candles and nothing cannot be read",
+      "file": "api/services/own_data_units.py",
+      "from": "    if tree.get(\"type\") == \"op\" and tree.get(\"name\") == \"?:\" and len(args) == 3:\n",
+      "to": "    if False:\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"FOLLOWUP_CONTROL_candles\"",
+      "expectRed": "price_candles_on_sessions_with_an_entry"
+    },
+    {
+      "id": "FJ-12",
+      "mutant": "a position word reads after any word again (after drawn / plotted too)",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    r\"|\\b(?:close[sd]?|closing|is|are|was|were|move[sd]?|moving|stays?|stayed|staying)\\s+\"\n",
+      "to": "    r\"|\\b\"\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_a_line_said_drawn\"",
+      "expectRed": "FOLLOWUP_a_line_said_drawn_above_or_below_is_a_claim"
+    },
+    {
+      "id": "FJ-13",
+      "mutant": "CONTROL: a position word after `is` is no longer a read",
+      "file": "api/services/script_js_conversation.py",
+      "from": "closing|is|are|was|were|",
+      "to": "closing|",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_CONTROL_reads_offers\"",
+      "expectRed": "FOLLOWUP_CONTROL_reads_offers_denials_and_declared_lists"
+    },
+    {
+      "id": "FJ-14",
+      "mutant": "a keyword said drawn right after it is no claim",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    drawn = bool(_DRAW_VERB.search(whole)) or (end is not None and bool(_DRAWN_RIGHT_AFTER.match(sentence, end)))\n",
+      "to": "    drawn = bool(_DRAW_VERB.search(whole))\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_a_line_said_drawn\"",
+      "expectRed": "FOLLOWUP_a_line_said_drawn_above_or_below_is_a_claim"
+    },
+    {
+      "id": "FJ-15",
+      "mutant": "`uses` anywhere in the clause reads the keyword even when it is said drawn right after",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    return bool(_READ_BY_USE.search(whole)) and not (end is not None and _DRAWN_RIGHT_AFTER.match(sentence, end))\n",
+      "to": "    return bool(_READ_BY_USE.search(whole))\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_a_line_said_drawn\"",
+      "expectRed": "FOLLOWUP_a_line_said_drawn_above_or_below_is_a_claim"
+    },
+    {
+      "id": "FJ-16",
+      "mutant": "CONTROL: a participle after a crossed line overrides the cross (the marker's words read as the line's)",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    if _READ_NOT_DRAWN.search(whole):\n        return True\n",
+      "to": "    if _READ_NOT_DRAWN.search(whole) and not (end is not None and _DRAWN_RIGHT_AFTER.match(sentence, end)):\n        return True\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_CONTROL_reads_offers\"",
+      "expectRed": "FOLLOWUP_CONTROL_reads_offers_denials_and_declared_lists"
+    },
+    {
+      "id": "FJ-17",
+      "mutant": "a comma list's verb does not carry to its items",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        head = _list_head(sentence, at)                 # the verb of a comma list carries to each of its items\n",
+      "to": "        head = None\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_a_line_said_drawn\"",
+      "expectRed": "FOLLOWUP_a_line_said_drawn_above_or_below_is_a_claim"
+    },
+    {
+      "id": "FJ-18",
+      "mutant": "CONTROL: a carried verb loses the offer words before it",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            drawn, before = True, sentence[head:at]\n",
+      "to": "            drawn = True\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_CONTROL_reads_offers\"",
+      "expectRed": "FOLLOWUP_CONTROL_reads_offers_denials_and_declared_lists"
+    },
+    {
+      "id": "FJ-19",
+      "mutant": "CONTROL: a long clause after a comma is read as a list item",
+      "file": "api/services/script_js_conversation.py",
+      "from": "_LIST_ITEM_WORDS = 8\n",
+      "to": "_LIST_ITEM_WORDS = 60\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_CONTROL_reads_offers\"",
+      "expectRed": "FOLLOWUP_CONTROL_reads_offers_denials_and_declared_lists"
+    },
+    {
+      "id": "FJ-20",
+      "mutant": "bar.past of a setting in bracket notation is refused",
+      "file": "api/services/script_js_conversation.py",
+      "from": "\\[\\s*(['\"`])\\w+\\2\\s*\\])\"\"\"",
+      "to": "\\[\\s*(['\"`])\\w+\\2\\s*\\]ZZZ)\"\"\"",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_bar_past_of_a_setting\"",
+      "expectRed": "FOLLOWUP_bar_past_of_a_setting_in_brackets_or_an_either_or"
+    },
+    {
+      "id": "FJ-21",
+      "mutant": "bar.past of an either-or of two quoted names is refused",
+      "file": "api/services/script_js_conversation.py",
+      "from": "(['\"`])\\w+\\4\"\"\")",
+      "to": "(['\"`])\\w+\\4ZZZ\"\"\")",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_bar_past_of_a_setting\"",
+      "expectRed": "FOLLOWUP_bar_past_of_a_setting_in_brackets_or_an_either_or"
+    },
+    {
+      "id": "FJ-22",
+      "mutant": "CONTROL: an either-or whose arms are values passes bar.past",
+      "file": "api/services/script_js_conversation.py",
+      "from": "|[^?:'\"`]+\\?\\s*(['\"`])\\w+\\3\\s*:\\s*(['\"`])\\w+\\4",
+      "to": "|[^?:'\"`]+\\?\\s*(['\"`]?)[\\w.]+\\3\\s*:\\s*(['\"`]?)[\\w.]+\\4",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_CONTROL_bar_past\"",
+      "expectRed": "FOLLOWUP_CONTROL_bar_past_of_a_sum_or_an_either_or_of_values"
+    },
+    {
+      "id": "FJ-23",
+      "mutant": "a window kept in a const is not read by the breakout check",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    consts = _window_consts(no_comments, code)\n",
+      "to": "    consts = {}\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_a_window_kept_in_a_const\"",
+      "expectRed": "FOLLOWUP_a_window_kept_in_a_const_is_read_as_the_call"
+    },
+    {
+      "id": "FJ-24",
+      "mutant": "CONTROL: a const holding a level scaled off the window is read as the window",
+      "file": "api/services/script_js_conversation.py",
+      "from": "([^()]*?)\\s*\\))\\s*(?=;|$)\", re.M)",
+      "to": "([^()]*?)\\s*\\))\", re.M)",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_CONTROL_a_const\"",
+      "expectRed": "FOLLOWUP_CONTROL_a_const_that_can_be_crossed_or_is_not_the_window"
+    },
+    {
+      "id": "FJ-25",
+      "mutant": "CONTROL: a parameter of the window's name is read as the window",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        if _js_shadowed(name, code):\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_CONTROL_a_parameter\"",
+      "expectRed": "FOLLOWUP_CONTROL_a_parameter_of_the_same_name_or_a_let"
+    },
+    {
+      "id": "FJ-26",
+      "mutant": "CONTROL: a name declared twice is read as the window",
+      "file": "api/services/script_js_conversation.py",
+      "from": "code)) != 1:\n",
+      "to": "code)) < 1:\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_CONTROL_a_name_declared_twice\"",
+      "expectRed": "FOLLOWUP_CONTROL_a_name_declared_twice_is_not_read"
+    }
+  ]
+}

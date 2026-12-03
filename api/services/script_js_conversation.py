@@ -184,10 +184,22 @@ _LEVEL_CLAIM = re.compile(
 #: ⭐⭐ (re-review of #3798, M1) A THRESHOLD THAT IS READ IS NOT A LINE THAT IS DRAWN: "crosses above its 30 level",
 #: "crosses its signal line", "the histogram flips", "uses RSI 14 with levels of 30 and 70 to decide". A clause that
 #: crosses, flips, uses or decides with the keyword reads it; it claims nothing drawn. ("pane below" is no reading.)
+#: ⭐ (follow-up review of #3799) a position word is a READ only after a verb of where a value IS ("closes above the
+#: 30 level", "is below the signal line", "stays over 70"), never after a draw verb ("is drawn below the MACD line",
+#: "plots RSI below the candles": where a line is DRAWN).
 _READ_NOT_DRAWN = re.compile(
-    r"\b(?:cross(?:es|ed|ing)?|crossovers?|flip(?:s|ped|ping)?|turns?|uses?|used|using|decides?|deciding|"
+    r"\b(?:cross(?:es|ed|ing)?|crossovers?|flip(?:s|ped|ping)?|turns?|decides?|deciding|"
     r"compares?|compared|comparing|tests?|tested|triggers?)\b"
-    r"|\b(?:above|below|under|over|through|beneath)\s+(?:its|the|a|an|their|this|that|\d)", re.I)
+    r"|\b(?:close[sd]?|closing|is|are|was|were|move[sd]?|moving|stays?|stayed|staying)\s+"
+    r"(?:above|below|under|over|through|beneath)\s+(?:its|the|a|an|their|this|that|\d)", re.I)
+#: "uses RSI 14 with levels of 30 and 70 to decide": a read, unless the keyword is said drawn right after it
+_READ_BY_USE = re.compile(r"\b(?:uses?|used|using)\b", re.I)
+#: ⭐ (follow-up review of #3799) the keyword is itself said to be DRAWN right after it: "its signal line, drawn in
+#: orange", "the histogram is drawn below": then "uses" in its clause ("uses a 9 EMA as ...") reads nothing (a cross
+#: or a flip still does: "where the MACD crosses its signal line, drawn as a triangle" names the marker)
+_DRAWN_RIGHT_AFTER = re.compile(r"\s*,?\s*(?:(?:is|are|gets?)\s+)?(?:drawn|plotted|shown|displayed)\b", re.I)
+#: a short item of a comma list ("the MACD line, the signal line and the histogram"): no clause of its own
+_LIST_ITEM_WORDS = 8
 #: a clause says the program draws something
 _DRAW_VERB = re.compile(r"\b(?:draws?|drawn|drawing|plots?|plotted|shows?|shown|includes?|included|displays?|displayed|"
                         r"adds?|added|has|have|with|marks?|marked|sits?|appears?)\b", re.I)
@@ -271,18 +283,45 @@ def _clause(sentence: str, at: int) -> Tuple[str, str]:
     return sentence[start:at], sentence[start:end]
 
 
-def _claimed(sentence: str, at: int) -> bool:
+def _list_head(sentence: str, at: int) -> Optional[int]:
+    """⭐ (follow-up review of #3799) Where the verb's clause starts when the keyword at ``sentence[at]`` is an item of
+    a comma list that verb carries ("It shows the MACD line, the signal line and the histogram"), or None. Each clause
+    back is a short item, joined by a comma alone; the first with a draw verb is the head."""
+    edges = list(_CLAUSE_EDGE.finditer(sentence, 0, at))
+    if not edges or edges[-1].group(0) != "," or len(_clause(sentence, at)[1].split()) > _LIST_ITEM_WORDS:
+        return None
+    k = len(edges) - 1
+    while k >= 0 and edges[k].group(0) == ",":
+        start = edges[k - 1].end() if k else 0
+        item = sentence[start:edges[k].start()]
+        if _DRAW_VERB.search(item):
+            return start
+        if len(item.split()) > _LIST_ITEM_WORDS or (k and edges[k - 1].group(0) != ","):
+            return None
+        k -= 1
+    return None
+
+
+def _claimed(sentence: str, at: int, end: Optional[int] = None) -> bool:
     """Is the keyword at ``sentence[at]`` said to be DRAWN by the program (and not offered, conditioned or denied)?"""
     before, whole = _clause(sentence, at)
     after = whole[len(before):]
-    return (bool(_DRAW_VERB.search(whole)) and not _NOT_A_CLAIM.search(before)
-            and not _DENIED_AFTER.search(after))           # "a histogram is not drawn"
+    drawn = bool(_DRAW_VERB.search(whole)) or (end is not None and bool(_DRAWN_RIGHT_AFTER.match(sentence, end)))
+    if not drawn:
+        head = _list_head(sentence, at)                 # the verb of a comma list carries to each of its items
+        if head is not None:
+            drawn, before = True, sentence[head:at]
+    return drawn and not _NOT_A_CLAIM.search(before) and not _DENIED_AFTER.search(after)   # "a histogram is not drawn"
 
 
-def _read_not_drawn(sentence: str, at: int) -> bool:
-    """Is the keyword at ``sentence[at]`` a threshold the program READS (crossed, flipped, used to decide)?"""
+def _read_not_drawn(sentence: str, at: int, end: Optional[int] = None) -> bool:
+    """Is the keyword at ``sentence[at]`` a threshold the program READS (crossed, flipped, used to decide)? "Uses" is
+    no read when the words right after the keyword say it is drawn ("uses a 9 EMA as its signal line, drawn in
+    orange")."""
     _before, whole = _clause(sentence, at)
-    return bool(_READ_NOT_DRAWN.search(whole))
+    if _READ_NOT_DRAWN.search(whole):
+        return True
+    return bool(_READ_BY_USE.search(whole)) and not (end is not None and _DRAWN_RIGHT_AFTER.match(sentence, end))
 
 
 def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
@@ -308,15 +347,17 @@ def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
         if own and pane == "price" and _claimed(sentence, own.start()):
             whys.append("declares pane: 'price', so it draws over the candles, in no pane of its own")
         hist = _HISTOGRAM.search(sentence)
-        if (hist and "histogram" not in types and "histogram" not in name and _claimed(sentence, hist.start())
-                and not _read_not_drawn(sentence, hist.start())):
+        if (hist and "histogram" not in types and "histogram" not in name
+                and _claimed(sentence, hist.start(), hist.end())
+                and not _read_not_drawn(sentence, hist.start(), hist.end())):
             whys.append("declares no histogram output")
         signal = _SIGNAL_LINE.search(sentence)
         if (signal and pane != "price" and types.count("line") < 2 and "signal" not in name
-                and _claimed(sentence, signal.start()) and not _read_not_drawn(sentence, signal.start())):
+                and _claimed(sentence, signal.start(), signal.end())
+                and not _read_not_drawn(sentence, signal.start(), signal.end())):
             whys.append("declares no second line for a signal line")
         for lv in _LEVEL_CLAIM.finditer(sentence) if judge_levels else ():
-            if not _claimed(sentence, lv.start()) or _read_not_drawn(sentence, lv.start()):
+            if not _claimed(sentence, lv.start(), lv.end()) or _read_not_drawn(sentence, lv.start(), lv.end()):
                 continue
             missing = [float(n) for n in re.findall(_NUM, lv.group(1) or lv.group(2) or "") if float(n) not in hlines]
             if missing:
@@ -397,7 +438,8 @@ _PAST_AHEAD_RX = re.compile(r"\bbar\s*\.\s*past\s*\(\s*[^,()]+,\s*-\s*(\d+(?:\.\
 #: ⭐⭐ (review of 2026-12-02, M2) A BREAK OF THE N-BAR HIGH AGAINST A WINDOW HOLDING THIS BAR: ``bar.close >
 #: bar.ta.highest('high', 20)`` never fires (no close is above its own bar's high), and ``bar.high > bar.ta.highest(
 #: 'high', 20)`` neither (no value is above itself). The mirror for a break below the lowest low. The formula lane's
-#: `check_breakout_windows`, for the literal comparison only (a window kept in a variable first is not read here).
+#: `check_breakout_windows`, for the literal comparison, and (follow-up review of #3799) a window kept first in a const
+#: declared once (`_window_consts`).
 #: ⭐⭐ (re-review of 2026-12-02, N2) only when the window IS the whole right side: ``bar.ta.highest('high', 20) * 0.9``,
 #: ``- 2 * bar.ta.atr(14)``, ``- 0.5`` and ``/ 1.02`` are levels below the window, which a close can be above.
 _JS_BREAK_RX = re.compile(
@@ -407,7 +449,19 @@ _JS_BREAK_RX = re.compile(
 #: it is, so ``bar.past(bar.ta.highest('high', 20), 1)`` is this bar's window, never the one a bar back. A series is
 #: read back by its NAME: a quoted name, a bare name (``close``, ``src``) or a setting (``bar.input.src``).
 _JS_PAST_RX = re.compile(r"\bbar\s*\.\s*past\s*\(")
-_JS_PAST_NAME = re.compile(r"""(['"`])\w+\1|[A-Za-z_$][\w$]*|bar\s*\.\s*input\s*\.\s*[A-Za-z_$][\w$]*""")
+#: ⭐ (follow-up review of #3799) a setting in bracket notation (``bar.input['src']``) and an either-or whose arms are
+#: both quoted names (``bar.close > bar.open ? 'high' : 'low'``) name a series too.
+_JS_PAST_NAME = re.compile(
+    r"""(['"`])\w+\1|[A-Za-z_$][\w$]*|bar\s*\.\s*input\s*(?:\.\s*[A-Za-z_$][\w$]*|\[\s*(['"`])\w+\2\s*\])"""
+    r"""|[^?:'"`]+\?\s*(['"`])\w+\3\s*:\s*(['"`])\w+\4""")
+#: ⭐ (follow-up review of #3799) a window kept first in a const (``const hh = bar.ta.highest('high', 20)``), the whole
+#: right side of its declaration, and compared as it is (``bar.close > hh``): the breakout check reads it as the call
+_JS_WINDOW_CONST_RX = re.compile(
+    r"\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*(bar\s*\.\s*ta\s*\.\s*(highest|lowest)\s*\(\s*(['\"])(\w+)\4\s*,\s*"
+    r"([^()]*?)\s*\))\s*(?=;|$)", re.M)
+_JS_BREAK_NAME_RX = re.compile(
+    r"\bbar\s*\.\s*(close|open|high|low|volume|hl2|hlc3|ohlc4)\s*(>|<)\s*([A-Za-z_$][\w$]*)"
+    r"(?=\s*(?:[)\]};,:]|&&|\|\||\?|$))", re.M)
 #: The prices never above (below) the window's own price on the same bar.
 _JS_NEVER_ABOVE = {"high": {"high", "close", "open", "low", "hl2", "hlc3", "ohlc4"}, "volume": {"volume"},
                    "close": {"close"}}
@@ -476,21 +530,54 @@ def _past_value_problem(no_comments: str, code: str) -> Optional[str]:
     return None
 
 
+def _js_shadowed(name: str, code: str) -> bool:
+    """Is ``name`` also an arrow's or a ``function``'s parameter, or declared by let / var / function, anywhere in
+    ``code``?"""
+    n = re.escape(name)
+    return bool(re.search(r"\b(?:let|var|function)\s+" + n + r"(?![\w$])"
+                          r"|\([^()]*(?<![\w$.])" + n + r"(?![\w$])[^()]*\)\s*=>"
+                          r"|\bfunction\b[\w$\s]*\([^()]*(?<![\w$.])" + n + r"(?![\w$])"
+                          r"|(?<![\w$.])" + n + r"\s*=>", code))
+
+
+def _window_consts(no_comments: str, code: str) -> Dict[str, Tuple[str, str, str, str]]:
+    """(follow-up review of #3799) Each name declared ONCE in the program, as a const holding a bar.ta.highest / lowest
+    window and nothing else: ``{name: (call text, fn, source, length)}``."""
+    out: Dict[str, Tuple[str, str, str, str]] = {}
+    for m in _JS_WINDOW_CONST_RX.finditer(no_comments):
+        if code[m.start():m.start() + 5] != "const":
+            continue                                   # inside a string
+        name = m.group(1)
+        if len(re.findall(r"(?<![\w$.])" + re.escape(name) + r"\s*(?:[-+*/%]|\?\?|&&|\|\|)?=(?![=>])", code)) != 1:
+            continue                                   # declared or assigned twice: not read here
+        if _js_shadowed(name, code):
+            continue                                   # a parameter or another declaration of the name
+        out[name] = (m.group(2), m.group(3), m.group(5), m.group(6) or "N")
+    return out
+
+
 def _breakout_problem(no_comments: str, code: str) -> Optional[str]:
-    for m in _JS_BREAK_RX.finditer(no_comments):
+    held = [(m, f"`{m.group(0)}`", m.group(3), m.group(5), m.group(6) or "N")
+            for m in _JS_BREAK_RX.finditer(no_comments)]
+    consts = _window_consts(no_comments, code)
+    for m in _JS_BREAK_NAME_RX.finditer(no_comments) if consts else ():
+        if m.group(3) in consts:
+            call_text, fn, source, length = consts[m.group(3)]
+            held.append((m, f"`{m.group(0)}` (`{m.group(3)}` is `{call_text}`)", fn, source, length))
+    for m, said, fn, source, length in held:
         if code[m.start():m.start() + 3] != "bar":
             continue                                   # inside a string
         before = code[:m.start()].rstrip()
         if before and before[-1] in "+-*/%":
             continue                                   # (re-review N2) the price is one term of a sum, not the side
-        price, way, fn, source, length = m.group(1), m.group(2), m.group(3), m.group(5), m.group(6) or "N"
+        price, way = m.group(1), m.group(2)
         if (way == ">") != (fn == "highest"):
             continue
         never = (_JS_NEVER_ABOVE if fn == "highest" else _JS_NEVER_BELOW).get(source, set())
         if price != source and price not in never:
             continue
         side = "high" if fn == "highest" else "low"
-        return (f"`{m.group(0)}` compares this bar's {price} with bar.ta.{fn}('{source}', {length}), a window that "
+        return (f"{said} compares this bar's {price} with bar.ta.{fn}('{source}', {length}), a window that "
                 f"INCLUDES this bar, so it is never {'above' if way == '>' else 'below'} it and the test never "
                 f"fires. A break of the {length}-bar {side} is tested against the {length} bars BEFORE this one: keep "
                 f"the window with bar.set('lvl', bar.ta.{fn}('{source}', {length})) and compare with "
