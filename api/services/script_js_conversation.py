@@ -14,12 +14,13 @@ import json
 import logging
 import pathlib
 import re
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import own_data_units
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +151,226 @@ def with_pane_note(reply: str, source: Any) -> str:
     return reply
 
 
+# ⭐⭐ (2026-12-02, variety set dev V144) THE REPLY NEVER CONTRADICTS WHAT THE PROGRAM DECLARES. A divergence finder
+# declared `pane: 'price'` with two markers, and its reply ended "RSI itself is drawn in its own pane below with the 30
+# and 70 levels": no pane of its own and no level. Only claims the program's declarations can CONTRADICT are checked,
+# and only four kinds (review of #3798: a reader of indicator names over-reached both ways):
+#   * a pane of its own against `pane: 'price'` (the reverse, "over the candles" on `pane: 'own'`, is said by the door
+#     after the reply: `with_pane_note`);
+#   * a histogram, when no output has type 'histogram';
+#   * a signal line, when the program declares fewer than two line outputs;
+#   * a level at N, when no `hline` output has price N.
+# A contradicted claim is sent back once; on the last attempt (a WORDING gate, soft) that sentence alone is cut and the
+# door says what the program draws. Nothing else in the reply is touched.
+#
+# ⛔ READ ONLY THE WORDS ABOUT THE CLAIM. A claim is a keyword in a clause that says the program draws it (draws, plots,
+# shows, includes, displays, adds, has, "with its X and Y", or "X is drawn"). An offer, a condition or a denial in that
+# clause before the keyword ("you can drag it to its own pane", "if you like, I can add a signal line", "open the
+# settings to add levels", "it is not drawn in a separate pane") is no claim. The program's own name speaks for it
+# ("MACD Histogram" may say histogram).
+REPLY_FIDELITY_GATE = "js:reply-fidelity"
+_OWN_PANE_CLAIM = re.compile(
+    r"\b(?:in|into|on)\s+(?:its|their|a|an|the)\s+(?:own|separate|new|lower|second)\s+(?:pane|panel|window|sub-?chart)\b"
+    r"|\b(?:pane|panel|sub-?chart)\s+below\b|\bsub-?pane\b|\blower\s+pane\b", re.I)
+_HISTOGRAM = re.compile(r"\bhistograms?\b", re.I)
+_SIGNAL_LINE = re.compile(r"\bsignal\s+lines?\b", re.I)
+_NUM = r"\d+(?:\.\d+)?"
+#: "levels at 30 and 70", "levels, at 30 and 70", or "the 30 and 70 levels" (two numbers or more: "2 levels" and "3
+#: levels" are a COUNT, never a level at 2 or 3: re-review of #3798, L1)
+_LEVEL_CLAIM = re.compile(
+    r"\b(?:levels?|guide\s*lines?|horizontal\s+lines?),?\s+(?:at|of)\s+(" + _NUM
+    + r"(?:\s*(?:,|and|&|/|or)\s*" + _NUM + r")*)"
+    r"|\b(" + _NUM + r"(?:\s*(?:,|and|&|/)\s*" + _NUM + r")+)\s+(?:levels?|guide\s*lines?)\b", re.I)
+#: ⭐⭐ (re-review of #3798, M1) A THRESHOLD THAT IS READ IS NOT A LINE THAT IS DRAWN: "crosses above its 30 level",
+#: "crosses its signal line", "the histogram flips", "uses RSI 14 with levels of 30 and 70 to decide". A clause that
+#: crosses, flips, uses or decides with the keyword reads it; it claims nothing drawn. ("pane below" is no reading.)
+_READ_NOT_DRAWN = re.compile(
+    r"\b(?:cross(?:es|ed|ing)?|crossovers?|flip(?:s|ped|ping)?|turns?|uses?|used|using|decides?|deciding|"
+    r"compares?|compared|comparing|tests?|tested|triggers?)\b"
+    r"|\b(?:above|below|under|over|through|beneath)\s+(?:its|the|a|an|their|this|that|\d)", re.I)
+#: a clause says the program draws something
+_DRAW_VERB = re.compile(r"\b(?:draws?|drawn|drawing|plots?|plotted|shows?|shown|includes?|included|displays?|displayed|"
+                        r"adds?|added|has|have|with|marks?|marked|sits?|appears?)\b", re.I)
+#: an offer, a condition or a denial in the clause before a claim
+_NOT_A_CLAIM = re.compile(
+    r"\b(?:if|would|could|can|may|might|want|wish|like|ask|prefer|not|never|no|without|instead|rather|drag|move|"
+    r"settings?|option(?:al|ally)?)\b|n['’]t\b", re.I)
+#: a denial in the clause after the keyword
+_DENIED_AFTER = re.compile(r"\b(?:is|are|was|were|be)\s+(?:not|never)\b|n['’]t\b|\bno\s+longer\b", re.I)
+#: where a clause starts and ends inside a sentence ("and" never ends one: "with its signal line and histogram")
+_CLAUSE_EDGE = re.compile(r"[,;:—–()]|\s-\s|\b(?:but|so|while|because|although|though|whereas)\b", re.I)
+#: a sentence ends at . ! or ? followed by whitespace or the end of the text, never between digits ("1.5")
+_SENTENCE = re.compile(r"\S.*?(?:[.!?](?=\s|$)|$)", re.S)
+
+
+def sentences_of(text: Any) -> List[Tuple[int, int, str]]:
+    """``(start, end, sentence)`` of each sentence of ``text`` (ends at [.!?] before whitespace or the end)."""
+    if not isinstance(text, str):
+        return []
+    return [(m.start(), m.end(), m.group(0)) for m in _SENTENCE.finditer(text) if m.group(0).strip()]
+
+
+def _block(source: str, at: int) -> str:
+    """The text inside the braces that open at ``source[at]`` (strings skipped), or '' when they never close."""
+    depth, i, quote = 0, at, None
+    while i < len(source):
+        ch = source[i]
+        if quote:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in "'\"`":
+            quote = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return source[at + 1:i]
+        i += 1
+    return ""
+
+
+def declared_outputs(source: Any) -> List[Dict[str, Any]]:
+    """The program's ``outputs: {...}`` as ``[{key, type, label, price}]`` (``type`` 'line' when it names none), in
+    order, or []. Read off the source text; the sandbox stays the authority on what runs."""
+    if not isinstance(source, str):
+        return []
+    m = re.search(r"\boutputs\s*:\s*\{", source)
+    if not m:
+        return []
+    body = _block(source, m.end() - 1)
+    out: List[Dict[str, Any]] = []
+    i = 0
+    for e in re.finditer(r"([A-Za-z_$][\w$]*)\s*:\s*\{", body):
+        if e.start() < i:
+            continue
+        inner = _block(body, e.end() - 1)
+        i = e.end() + len(inner)
+        t = re.search(r"\btype\s*:\s*['\"](\w+)['\"]", inner)
+        label = re.search(r"\blabel\s*:\s*(['\"`])((?:(?!\1).){0,200})\1", inner)
+        price = re.search(r"\bprice\s*:\s*(-?" + _NUM + r")", inner)
+        out.append({"key": e.group(1), "type": t.group(1) if t else "line",
+                    "label": label.group(2) if label else "", "price": float(price.group(1)) if price else None})
+    return out
+
+
+def _program_name(source: str) -> str:
+    m = re.search(r"\bname\s*:\s*(['\"`])((?:(?!\1).){0,120})\1", source)
+    return m.group(2).lower() if m else ""
+
+
+def _clause(sentence: str, at: int) -> Tuple[str, str]:
+    """``(before, whole)``: the clause holding ``sentence[at]``, the words before that point and the whole clause."""
+    starts = [m.end() for m in _CLAUSE_EDGE.finditer(sentence, 0, at)]
+    start = starts[-1] if starts else 0
+    nxt = _CLAUSE_EDGE.search(sentence, at)
+    end = nxt.start() if nxt else len(sentence)
+    return sentence[start:at], sentence[start:end]
+
+
+def _claimed(sentence: str, at: int) -> bool:
+    """Is the keyword at ``sentence[at]`` said to be DRAWN by the program (and not offered, conditioned or denied)?"""
+    before, whole = _clause(sentence, at)
+    after = whole[len(before):]
+    return (bool(_DRAW_VERB.search(whole)) and not _NOT_A_CLAIM.search(before)
+            and not _DENIED_AFTER.search(after))           # "a histogram is not drawn"
+
+
+def _read_not_drawn(sentence: str, at: int) -> bool:
+    """Is the keyword at ``sentence[at]`` a threshold the program READS (crossed, flipped, used to decide)?"""
+    _before, whole = _clause(sentence, at)
+    return bool(_READ_NOT_DRAWN.search(whole))
+
+
+def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
+    """Each sentence of ``reply`` with a claim the program's declarations contradict, as ``{start, end, sentence,
+    why}``, or []. A program whose outputs cannot be read is never judged."""
+    if not isinstance(reply, str) or not isinstance(source, str) or not reply.strip():
+        return []
+    outputs = declared_outputs(source)
+    if not outputs:
+        return []
+    pane = declared_pane(source)
+    name = _program_name(source)
+    types = [o["type"] for o in outputs]
+    hlines = {o["price"] for o in outputs if o["type"] == "hline" and o["price"] is not None}
+    # (re-review L2) an hline whose price is not a number in the source (a setting, a list) cannot be read: no level
+    # claim is judged then. (M1-b) A price-pane program is judged on its pane only for levels and signal lines: a
+    # level or a signal line it names over the candles is a threshold it reads far more often than a line it draws.
+    judge_levels = pane != "price" and not any(o["type"] == "hline" and o["price"] is None for o in outputs)
+    problems: List[Dict[str, Any]] = []
+    for start, end, sentence in sentences_of(reply):
+        whys: List[str] = []
+        own = _OWN_PANE_CLAIM.search(sentence)
+        if own and pane == "price" and _claimed(sentence, own.start()):
+            whys.append("declares pane: 'price', so it draws over the candles, in no pane of its own")
+        hist = _HISTOGRAM.search(sentence)
+        if (hist and "histogram" not in types and "histogram" not in name and _claimed(sentence, hist.start())
+                and not _read_not_drawn(sentence, hist.start())):
+            whys.append("declares no histogram output")
+        signal = _SIGNAL_LINE.search(sentence)
+        if (signal and pane != "price" and types.count("line") < 2 and "signal" not in name
+                and _claimed(sentence, signal.start()) and not _read_not_drawn(sentence, signal.start())):
+            whys.append("declares no second line for a signal line")
+        for lv in _LEVEL_CLAIM.finditer(sentence) if judge_levels else ():
+            if not _claimed(sentence, lv.start()) or _read_not_drawn(sentence, lv.start()):
+                continue
+            missing = [float(n) for n in re.findall(_NUM, lv.group(1) or lv.group(2) or "") if float(n) not in hlines]
+            if missing:
+                whys.append("declares no hline at " + " or ".join(f"{n:g}" for n in missing))
+        if whys:
+            problems.append({"start": start, "end": end, "sentence": sentence, "why": "; ".join(dict.fromkeys(whys))})
+    return problems
+
+
+def drawn_line(source: Any) -> str:
+    """The door's one sentence of what a program draws, from its declared pane, outputs and drawing calls."""
+    outputs = [o for o in declared_outputs(source) if o["type"] != "value"]
+    kinds = {"marker": "markers", "histogram": "a histogram", "fill": "a fill", "background": "a background shade",
+             "hline": "a level", "candles": "candles", "line": "a line", "area": "an area"}
+    parts = []
+    for o in outputs[:6]:
+        label = (o["label"] or o["key"]).strip()
+        at = f" at {o['price']:g}" if o["type"] == "hline" and o["price"] is not None else ""
+        parts.append(f"{label} ({kinds.get(o['type'], o['type'])}{at})")
+    src = source if isinstance(source, str) else ""
+    calls = [w for w, rx in (("lines", r"\bbar\s*\.\s*line\s*\("), ("labels", r"\bbar\s*\.\s*label\s*\("),
+                             ("boxes", r"\bbar\s*\.\s*box\s*\("), ("a table", r"\bbar\s*\.\s*table\s*\("))
+             if re.search(rx, src)]
+    if calls:
+        parts.append("drawn " + (", ".join(calls[:-1]) + " and " + calls[-1] if len(calls) > 1 else calls[0]))
+    where = {"price": " over the candles", "own": " in its own pane"}.get(declared_pane(src) or "", "")
+    return f"What it draws{where}: " + ", ".join(parts) + "." if parts else ""
+
+
+def with_reply_fidelity(reply: str, source: Any) -> Tuple[str, bool]:
+    """``(reply, cut)``: the reply with ONLY each contradicted sentence taken out (with the space after it), and
+    `drawn_line` said after it, when any was. Every other character of the reply is kept as written."""
+    problems = reply_fidelity_problems(reply, source)
+    if not problems:
+        return reply, False
+    out = reply
+    for p in sorted(problems, key=lambda x: x["start"], reverse=True):
+        end = p["end"]
+        while end < len(out) and out[end] in " \t":
+            end += 1
+        out = out[:p["start"]] + out[end:]
+    out = out.rstrip()
+    line = drawn_line(source)
+    return (f"{out} {line}" if out and line else (out or line)), True
+
+
+def reply_fidelity_repair(problems: List[Dict[str, Any]]) -> str:
+    """The repair a reply that contradicts its program is sent back with."""
+    said = " ".join(f"The reply says \"{p['sentence'][:200]}\", but the program {p['why']}." for p in problems[:3])
+    # (re-review M1-b) never "declare the hline / the pane": on a price pane that is a line at a price of 30
+    return (f"[js:reply-fidelity] {said} Take that sentence out, or change the program so it really draws what the "
+            "sentence says: the reply says only what the program draws.")
+
+
 def reads_problem(source: str) -> Optional[str]:
     """Why the declared other symbols / timeframes cannot be supplied (the lanes' own bounds), or None."""
     from api.services import alert_user_series as aus
@@ -222,9 +443,15 @@ def _request_text(message: str, chart: Any) -> str:
     # ⭐⭐ (2026-12-01) and the member's own journal series, read with bar.data on THEIR OWN chart (derived from their
     # catalog and its limits: `definition_conversation.own_data_turn_notes`)
     own_notes = dconv.own_data_turn_notes()
-    own = ", ".join(r["ticker"] for r in own_notes["own_data_reads"])
+    # ⭐⭐ (2026-12-02, hidden set H14) each with its unit, said plainly ("a count, not a price"), and that none of them
+    # holds the member's average cost or fill prices (`member_own_data.UNIT_WORDS` / `NO_PRICE_NOTE`)
+    from api.services import member_own_data
+    units = {r["ticker"]: r.get("unit") for r in member_own_data.door_reads()}
+    own = ", ".join(r["ticker"] + (f" ({member_own_data.UNIT_WORDS[units[r['ticker']]]})"
+                                   if units.get(r["ticker"]) in member_own_data.UNIT_WORDS else "")
+                    for r in own_notes["own_data_reads"])
     data += (f" The member's own journal series ({own}) may be read with bar.data, listed in data: they are "
-             f"{own_notes['own_data_limits']}")
+             f"{own_notes['own_data_limits']}. {own_notes['own_data_not_prices']}")
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on}{data} "
             f"Write the indicator with the {TOOL_NAME} tool.")
 
@@ -333,6 +560,15 @@ def ttm_quarter_problem(answer: Any) -> List[str]:
     return data_catalogue.ttm_quarter_claims([t for t in texts if isinstance(t, str)], declared_data(source))
 
 
+def own_units_problem(answer: Any) -> List[str]:
+    """⭐⭐ (2026-12-02, hidden set H14) Every place a program uses the member's own journal series as a price
+    (``own_data_units.js_problems``: the formula lane's rule, over the program read into its tree shape), or []."""
+    if not isinstance(answer, dict) or answer.get("disposition") != "script":
+        return []
+    source = answer.get("source") if isinstance(answer.get("source"), str) else ""
+    return own_data_units.js_problems(source, name=answer.get("name"), pane=declared_pane(source))
+
+
 def _with_repair(messages: List[dict], tool_use_id: Any, answer: Any, problem: str) -> List[dict]:
     """The conversation with the model's answer and the door's repair note after it."""
     if tool_use_id:
@@ -382,6 +618,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             name = answer.get("name")
             name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
             said = reply or "Here is the indicator. Your chart runs it now."
+            # ⭐⭐ (2026-12-02, dev V144) the last attempt still claims what the program does not draw: the sentence goes
+            # and the door says what it draws (a WORDING gate, soft)
+            said, cut = with_reply_fidelity(said, source)
+            if cut:
+                trace["js"]["reply_fidelity_soft"] = True
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), REPLY_FIDELITY_GATE) if x)
+                said = said or "Here is the indicator. Your chart runs it now."
             from api.services import script_conversation as _sc
             said = _sc.with_not_built(said, answer)
             if ttm_quarter_problem(answer):            # the last attempt still says it: built, with the door's sentence
@@ -452,6 +695,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 messages = _with_repair(messages, tool_use_id, answer,
                                         "[js:ttm-quarter] " + data_catalogue.ttm_quarter_repair(quarter))
                 continue
+            # ⭐⭐ (2026-12-02, hidden set H14) a member's own journal series is never a price (a UNIT gate: hard). The
+            # repair while a call is left; on the last call the program is refused, never shipped
+            as_price = own_units_problem(answer)
+            if as_price:
+                trace["js"]["own_data_not_a_price"] = True
+                if extra_state["attempts"] < MAX_CALLS:
+                    messages = _with_repair(messages, tool_use_id, answer,
+                                            f"[js:{own_data_units.GATE}] " + own_data_units.repair(as_price, "js"))
+                    continue
+                said = (own_data_units.UNREAD_MEMBER if own_data_units.unreadable_only(as_price)   # (N3) not a count
+                        else dconv.REFUSALS[own_data_units.GATE])
+                return ship(*fallback) if fallback is not None else _refused(own_data_units.GATE, said, **extra())
             declined = isinstance(answer, dict) and answer.get("disposition") == "unsupported"
             source = answer.get("source") if isinstance(answer, dict) and not declined else None
             problem = shape_problem(source)
@@ -476,6 +731,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     messages = _with_repair(messages, tool_use_id, answer, note)
                     continue
             if problem is None:
+                # ⭐⭐ (2026-12-02, dev V144) a reply that claims a pane, a line or a level the program does not declare
+                # is sent back while a call is left; the last attempt ships with the sentence cut (`ship`)
+                unfaithful = reply_fidelity_problems(reply, source)
+                if unfaithful and extra_state["attempts"] < MAX_CALLS:
+                    trace["js"]["reply_fidelity"] = True
+                    messages = _with_repair(messages, tool_use_id, answer, reply_fidelity_repair(unfaithful))
+                    continue
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
             messages = _with_repair(messages, tool_use_id, answer, f"[js:shape] {problem}.")
