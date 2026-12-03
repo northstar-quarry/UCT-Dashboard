@@ -1403,7 +1403,10 @@ export async function runActs(ctx) {
       // tracking (whose per-event stacks inflate style ms), so its durations can be quoted
       const FLIP_TRACE = rep === 0 && ['1', 'plain'].includes(arg('score-trace-flip', ''))
       if (FLIP_TRACE) { out.acts.flipTraceInv = arg('score-trace-flip', '') === '1'; out.acts.flipTraceAlign = await traceStart([...TRACE_CATS, 'disabled-by-default-devtools.timeline.stack', ...(out.acts.flipTraceInv ? ['disabled-by-default-devtools.timeline.invalidationTracking'] : [])]) }
-      for (let n = 0; n < 20; n++) { const from = await cur(); await focusChart(); await one('flip: arrow', { kind: 'sym', from }, () => key('ArrowDown', 'ArrowDown', 40), 4000); await sleep(400) }
+      // (2026-12-03) --arrow-gap=<ms>: the pause after each arrow's content before the next press (default 400): a member who
+      // walks a list quickly presses again 100-300 ms after the chart showed the row
+      const ARROW_GAP = Number(arg('arrow-gap', '400')) || 400
+      for (let n = 0; n < 20; n++) { const from = await cur(); await focusChart(); await one('flip: arrow', { kind: 'sym', from }, () => key('ArrowDown', 'ArrowDown', 40), 4000); await sleep(ARROW_GAP) }
       if (FLIP_TRACE) await traceStop('flip')
       // 2) SYMBOL FLIP by a click on a watchlist row, 10
       for (let n = 0; n < 10; n++) {
