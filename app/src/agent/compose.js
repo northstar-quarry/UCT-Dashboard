@@ -256,7 +256,7 @@ const symbolOf = (it) => (typeof it === 'string' ? it : it?.symbol) || null
 
 /**
  * (merge 12-02) BEFORE the card: what the member's set-aside tickers take out of the study results this request uses — read from
- * the KEPT rows exactly as resolveRefs will at Apply (after `top`). → null (nothing set aside) | { left: [tickers], total, kept,
+ * the KEPT rows exactly as resolveRefs will at Apply (after `top`). → null (no study result feeds it) | { left: [tickers], total, kept,
  * emptyText }. Member-facing only: the caller never puts `left` or the counts into anything model-bound (records, history).
  */
 export async function studySetAsidePreview(ops, host, setAside) {
@@ -265,12 +265,14 @@ export async function studySetAsidePreview(ops, host, setAside) {
   let total = 0
   let kept = 0
   let emptyText = null
+  let fed = false                                     // a study result feeds this request (null otherwise)
   for (const r of refsOf(ops)) {
     const src = getOutputSource(r.ref.from)
     if (!src || !givesType(src.type, r.type) || !src.available()) continue
     let res
     try { res = await src.resolve(host, r.type) } catch { continue }
     if (!res?.provenance) continue
+    fed = true
     emptyText = emptyText || src.emptyText || null
     const list = Array.isArray(res.items) ? res.items : (res.symbols || [])
     for (const it of list.slice(0, r.ref.top ?? MAX_TOP)) {
@@ -280,7 +282,7 @@ export async function studySetAsidePreview(ops, host, setAside) {
       else kept += 1
     }
   }
-  return left.size ? { left: [...left], total, kept, emptyText } : null
+  return fed ? { left: [...left], total, kept, emptyText } : null
 }
 
 export async function resolveRefs(ops, host, { setAside = null } = {}) {

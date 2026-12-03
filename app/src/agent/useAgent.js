@@ -17,7 +17,7 @@
 
 import { protectionRefusal, undoProtectionRefusal, protectedOpenLayout, isProtected, protectedRenameRefusal } from './protectedLayouts'
 import { compareSubjectElsewhere } from './capabilities/comparePhrases'
-import { chartRailRefusal, RAIL_MARK, chartEffects, chartPickStale, keepTickers, createdTickers, tickerSetAside } from './chartRail'
+import { chartRailRefusal, RAIL_MARK, chartEffects, chartPickStale, keepTickers, createdTickers, namedInExclusion, unreadExclusions } from './chartRail'
 import { screenChartReuse, REUSE_NOTE } from './chartReuse'
 import { stateRailDecision, noteApplied, noteBeforeRows, STATE_RAIL_MARK, notDoneAdds, notDoneLine, subjectIdsOf, nextTurnSubjects, objectIdsOf, createdSince } from './stateRail'
 import { lastTouchedDrawing } from './capabilities/drawings'
@@ -641,10 +641,14 @@ function aliasNames(ops) {
 // above), so its refusal never opens with "I didn't change anything" — it says the change above stands and this part didn't run
 // (merge 12-02) research-to-execution × exclusions: does the request set this ticker aside ("chart them all except X")? Read
 // on every string of the request's words; used only for writes fed by a study result (compose.resolveRefs / studySetAsidePreview)
-const setAsideBy = (words) => { const ws = (words || []).filter(t => typeof t === 'string' && t); return (sym) => ws.some(t => tickerSetAside(t, sym)) }
+const setAsideBy = (words) => { const ws = (words || []).filter(t => typeof t === 'string' && t); return (sym) => ws.some(t => namedInExclusion(t, sym)) }
+// (#3779 backstop) tickers the member typed after a negation that the set-aside reading does not read — from the WORDS alone
+const unreadIn = (words) => [...new Set((words || []).filter(t => typeof t === 'string' && t).flatMap(t => unreadExclusions(t)))]
 const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 // what the member sees whenever symbols are set aside — on the card and in the receipt (never model-bound)
 export const leftOutLine = (syms) => `Left out ${andList(syms)}, as you asked.`
+// …and the ASK when part of an exclusion can't be read (it names only the member's own words: nothing about the result)
+export const exclusionAsk = (ts) => `I didn't change anything: I couldn't tell whether you want ${andList(ts)} left out of your study's results. Say it as “except ${andList(ts)}” and I'll leave ${ts.length > 1 ? 'them' : 'it'} out.`
 // the "mixed" rail's sentence when part of the request needs a card (said at validate AND at Apply: AUDIT-1 Q2)
 export const MIXED_NEEDS_APPROVAL = 'adding new widgets and changing existing ones in one request only works when both parts can run straight away, and part of this one needs your approval first. Ask in two steps: the new widgets first, then the change to the ones you already have.'
 export const PARTIAL_LEAD = 'The change above went through, but I didn’t do the next part:'
@@ -1421,12 +1425,21 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         }
         mark('gate:capacity')
         // (merge 12-02) the words a study-fed write's set-aside tickers are read from: an approved card's PROPOSED words (#988's)
-        const r = await resolveRefs(allOps, host, { setAside: setAsideBy(Array.isArray(refWords) ? refWords : turnWords(member)) })
+        const refSaid = Array.isArray(refWords) ? refWords : turnWords(member)
+        const r = await resolveRefs(allOps, host, { setAside: setAsideBy(refSaid) })
         mark('sources:resolved')
         if (!r.ok) {
           const text = `I didn't change anything: ${r.reason}.`
           refusalPush(text)
           record({ member, outcome: text, outcomeData: { kind: 'refused', actions: allOps.map(o => o.action) }, telemetry: { path, refused: true, voice } })
+          return
+        }
+        // (#3779 (c)) the backstop at Apply too (fail closed): a study-fed write whose words name an exclusion it can't read is asked
+        const unreadNow = r.provenance?.length ? unreadIn(refSaid) : []
+        if (unreadNow.length) {
+          const text = exclusionAsk(unreadNow)
+          push({ role: 'agent', text })
+          record({ member, outcome: text, outcomeData: { kind: 'clarify-excluded', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'clarify', voice } })
           return
         }
         if (r.empty) {
@@ -1507,13 +1520,21 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // no card, said plainly; some → the card says which and how many remain. Member-facing only: the model-bound record of an
       // all-set-aside request is EXACTLY an empty result's (emptyRefText), and a card's record never carries the line
       const aside = await studySetAsidePreview(allOps, host, setAsideBy(turnWords(member)))
-      if (aside && !aside.kept) {
+      // (#3779 (c)) the BACKSTOP: a ticker named after a negation that the reading above can't place → asked, never charted
+      const unread = aside ? unreadIn(turnWords(member)) : []
+      if (unread.length) {
+        const text = exclusionAsk(unread)
+        push({ role: 'agent', text })
+        record({ member, outcome: text, outcomeData: { kind: 'clarify-excluded', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'clarify', voice } })
+        return
+      }
+      if (aside?.left.length && !aside.kept) {
         const generic = emptyRefText(aside.emptyText)
         push({ role: 'outcome', text: `${leftOutLine(aside.left)} That leaves nothing from your study to use, so I didn't create or change anything.` })
         record({ member, outcome: generic, outcomeData: { kind: 'noop', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'apply', voice } })
         return
       }
-      if (aside) asideCard = `${leftOutLine(aside.left)} That leaves ${aside.kept} of the ${aside.total}.`
+      if (aside?.left.length) asideCard = `${leftOutLine(aside.left)} That leaves ${aside.kept} of the ${aside.total}.`
       const none = emptyRefs(allOps)
       if (none) {
         push({ role: 'outcome', text: none })

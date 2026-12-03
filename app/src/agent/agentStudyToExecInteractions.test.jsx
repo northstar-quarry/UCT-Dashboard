@@ -243,10 +243,66 @@ describe.each([['default', null], ['on', 'on']])('research → execution × mast
     expect(m.charted().map(c => c.symbol)).toEqual(['ZQC', 'ZQE'])
   }, 40000)
 
-  // ⛔ KNOWN GAP (phrase freeze): a LIST set aside — "chart all four except ZQC and ZQD" — sets aside only ZQC (chartRail.tickerSetAside
-  // reads the ticker right after the cue), so ZQD IS charted, and the card says "Left out ZQC" (visible, not silent). Reading the
-  // whole list is new phrase-reader code: it needs a phraseFreeze.baseline.json exception approved by AUDIT or the owner.
-  it.todo('L3: a LIST set aside ("except ZQC and ZQD") leaves out both and names both — needs a phrase-freeze exception (AUDIT/owner)')
+  // L3 (#3779): a LIST set aside. (b) reads the object of an exclusion cue against the result's own symbols; (c) asks whenever a
+  // ticker typed after a negation is one (b) can't place. Either way NO listed ticker is ever charted.
+  const ASKED = "I couldn't tell whether you want"
+  const listCase = async (words, top, card, charted) => {
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'scan', 'found', { screen: 'x' }),
+      { action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'found', top }, timeframe: null, chart_type: null, exact: null } },
+    ]))
+    await m.say(words)
+    await settled(0)
+    expect(transcript()).not.toContain(ASKED)                                          // (b) read it: no ask (under a (b) mutant: the ask shows here)
+    expect((await screen.findByTestId('agent-proposal', {}, { timeout: 6000 })).textContent).toContain(card)
+    await m.say('do it')
+    const receipt = await screen.findByTestId('agent-receipt', {}, { timeout: 6000 })
+    expect(receipt.textContent).toContain(card.split(' That leaves')[0])
+    expect(m.charted().map(c => c.symbol)).toEqual(charted)
+    noValueSent()
+  }
+  it('L3: "except ZQC and ZQD" — both left out, both named', async () => {
+    await listCase('run my breakout scan study and chart all four except ZQC and ZQD', 4, 'Left out ZQC and ZQD, as you asked. That leaves 2 of the 4.', ['ZQE', 'ZQF'])
+  }, 40000)
+  it('L3: a 3-item list "except ZQC, ZQD and ZQE"', async () => {
+    await listCase('run my breakout scan study and chart all four except ZQC, ZQD and ZQE', 4, 'Left out ZQC, ZQD and ZQE, as you asked. That leaves 1 of the 4.', ['ZQF'])
+  }, 40000)
+  it('L3: the comma form "except ZQC, ZQD"', async () => {
+    await listCase('run my breakout scan study and chart all four except ZQC, ZQD', 4, 'Left out ZQC and ZQD, as you asked. That leaves 2 of the 4.', ['ZQE', 'ZQF'])
+  }, 40000)
+  it('L3: "&" — "except ZQC & ZQD"', async () => {
+    await listCase('run my breakout scan study and chart all four except ZQC & ZQD', 4, 'Left out ZQC and ZQD, as you asked. That leaves 2 of the 4.', ['ZQE', 'ZQF'])
+  }, 40000)
+  it('L3: lowercase — "except zqc and zqd"', async () => {
+    await listCase('run my breakout scan study and chart all four except zqc and zqd', 4, 'Left out ZQC and ZQD, as you asked. That leaves 2 of the 4.', ['ZQE', 'ZQF'])
+  }, 40000)
+  it('L3: a mixed list with an unrecognised token — "except ZQC, XYZW and ZQD" (XYZW is not in the result)', async () => {
+    await listCase('run my breakout scan study and chart all four except ZQC, XYZW and ZQD', 4, 'Left out ZQC and ZQD, as you asked. That leaves 2 of the 4.', ['ZQE', 'ZQF'])
+  }, 40000)
+  // the shapes (b) does not read: (c) ASKS — no card, nothing charted; the ask names only the member's own words
+  const askCase = async (words, named) => {
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'scan', 'found', { screen: 'x' }),
+      { action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'found', top: 4 }, timeframe: null, chart_type: null, exact: null } },
+    ]))
+    await m.say(words)
+    await waitFor(() => expect(transcript()).toContain(`I couldn't tell whether you want ${named} left out of your study's results.`), { timeout: 6000 })
+    expect(screen.queryByTestId('agent-proposal')).toBeNull()
+    expect(m.charted()).toEqual([])
+    expect(records.some(r => r.outcomeData?.kind === 'clarify-excluded')).toBe(true)
+    noValueSent()
+  }
+  it('L3 (c): "or" — "chart all four, not ZQC or ZQD" → asked, nothing charted', async () => {
+    await askCase('run my breakout scan study and chart all four, not ZQC or ZQD', 'ZQD')
+  }, 40000)
+  it('L3 (c): "neither … nor" — "chart all four but neither ZQC nor ZQD" → asked, nothing charted', async () => {
+    await askCase('run my breakout scan study and chart all four but neither ZQC nor ZQD', 'ZQC and ZQD')
+  }, 40000)
+  it('L3 (c): the ask is from the WORDS alone — the same ask when the named tickers are NOT in the result (nothing about it is revealed)', async () => {
+    await askCase('run my breakout scan study and chart all four but neither QQQX nor QQQY', 'QQQX and QQQY')
+  }, 40000)
 
   it('V: all set aside vs an ordinary EMPTY result — the same record, and nothing model-bound names the set-aside symbol', async () => {
     const said = []
