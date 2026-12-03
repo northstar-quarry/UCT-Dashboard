@@ -32850,6 +32850,41 @@
     "ZBRA",
     "SIGA"
    ]
+  },
+  {
+   "id": "cloud/47028119896-1/ACT-score-owner-rest-ab",
+   "at": "2026-12-03T03:32:44+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GGAL",
+    "AOS",
+    "LRMR",
+    "RNGT",
+    "TENB",
+    "OZK",
+    "COLL",
+    "TIMB",
+    "TTAM",
+    "BSM",
+    "XMTR",
+    "RLX",
+    "PFBC"
+   ],
+   "reused": [
+    "GGAL",
+    "AOS",
+    "LRMR",
+    "RNGT",
+    "TENB",
+    "OZK",
+    "COLL",
+    "TIMB",
+    "TTAM",
+    "BSM",
+    "XMTR",
+    "RLX",
+    "PFBC"
+   ]
   }
  ]
 }
