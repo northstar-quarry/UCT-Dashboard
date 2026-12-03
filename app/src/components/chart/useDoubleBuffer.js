@@ -566,7 +566,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
         // (review of #3141) a synchronous pass: the hidden chart applies every series and reports inside it, never split
         runSyncPass(() => flushSync(() => { ran = flushCurrentNow(shadow) }))
         const after = ran > 0 ? ask(s) : null
-        noteFreshen(ran > 0, !!(after && after.flip))
+        noteFreshen(ran > 0, !!(after && after.flip), 'sym')
         return ran > 0
       },
     })
@@ -605,6 +605,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const t = timesRef.current
     pendingRef.current = {
       d, sym, from: f, tf: report?.tf ?? (tfPress ? String(tf) : undefined), bars: report?.bars?.length || 1, press: tfPress ? 'tf' : 'sym',
+      pend: s != null && hasPendingCurrent(handles[s]),
       view: d.flip ? null : viewSeen, ...clocks(t, s, now),
     }
     t.press = now
@@ -749,7 +750,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     if (!p) return
     pendingRef.current = null
     noteDecision(p.d, p.press === 'tf' ? `${p.sym}@${p.tf ?? '?'}` : p.press === 'ext' ? `${p.sym}@${p.tf ?? '?'}${p.ext ? '+ext' : '-ext'}` : p.press === 'date' ? `${p.sym}@${p.tf ?? '?'}@date` : p.sym,
-      { sinceSet: p.sinceSet, sinceReport: p.sinceReport, sinceAsk: p.sinceAsk, sinceSched: p.sinceSched, sincePress: p.sincePress, press: p.press, view: p.view })
+      { sinceSet: p.sinceSet, sinceReport: p.sinceReport, sinceAsk: p.sinceAsk, sinceSched: p.sinceSched, sincePress: p.sincePress, press: p.press, view: p.view, pend: !!p.pend })
     // (E1) the hidden layers held through a session flip take the widget's settings after its paint, once input is quiet,
     // as a transition (a press yields it)
     // ⛔ (review of #3702, F1) ...and a press that lands BEFORE that release took the pins into its own state (the release
@@ -987,6 +988,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       const dd = dateDraftRef.current
       const dateT = dateLayerOn() && n >= 3 && !typedSym && dd && !cutoffRef.current && dd !== (anchorRef.current || null) && anchorOfKey(dd) ? { sym: f, tf: ftf, anchor: dd } : null
       const full = dateT ? [dateT, ...listed.slice(0, n - 1)] : listed
+      // (review of #3744) the layers HOLDING the first two targets are hot: their feed keeps the short gap
+      // (boardVisibility `vis.hot`); a layer this run re-targets is marked below, by its target
+      markHot(handles, b, full)
       if (heavy) {
         // keep the pane holding the one target (or the first holding anything); every other hidden pane goes
         const hid = hiddenOf(b)
@@ -1053,6 +1057,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
         timesRef.current.ask[i] = _now()
         // (lane C) the layer's FIRST pass of its new row is rendered in its own task, not left for idle time
         handles[i].promptUntil = _now() + RETARGET_PROMPT_MS
+        handles[i].hot = hotTarget(full, tg)
       }
       retargetWantRef.current = plan.map(([i, tg]) => ({ s: i, sym: tg.sym, tf: tg.tf, ext: tg.ext ?? null, anch: tg.anchor ?? null }))
       noteRetarget()
@@ -1238,13 +1243,34 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       let ran = 0
       runSyncPass(() => flushSync(() => { ran = flushCurrentNow(handles[r.s]) }))
       const after = ran > 0 ? ask() : null
-      noteFreshen(ran > 0, !!(after && after.d.flip))
+      noteFreshen(ran > 0, !!(after && after.d.flip), 'ext')
+      return ran > 0
+    } catch { return false }
+  })
+  // ⭐ (review of #3744, F1) THE TIMEFRAME PRESS GETS THE SAME. It is decided while rendering and had no freshener: a
+  // hidden timeframe layer holds the FRONT's (live) symbol, and one whose re-render waits was refused 'stale'. The
+  // widget calls this in the press (the timeframe bar's click, the key), BEFORE the timeframe is written: refused
+  // 'stale' only, a re-render waiting, and it would flip were the layer current: that re-render runs now (flushSync:
+  // committed and reported before this returns), and the press is then decided by the unchanged proof.
+  const [beforeTf] = useState(() => (nextTf) => {
+    try {
+      const b = bufRef.current
+      if (!eligibleRef.current || nextTf == null || String(nextTf) === String(b.tfs[b.front])) return false
+      const sym0 = b.syms[b.front]
+      const ask = (o) => decideRef.current(sym0, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current, String(nextTf), o)
+      const r = ask()
+      if (r.d.flip || r.d.why !== 'stale' || !hasPendingCurrent(handles[r.s])) return false
+      if (!ask({ asIfCurrent: true }).d.flip) return false
+      let ran = 0
+      runSyncPass(() => flushSync(() => { ran = flushCurrentNow(handles[r.s]) }))
+      const after = ran > 0 ? ask() : null
+      noteFreshen(ran > 0, !!(after && after.d.flip), 'tf')
       return ran > 0
     } catch { return false }
   })
 
-  return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, exts: buf.exts, anchs: buf.anchs, pins: buf.pins, stores, extOn, front: buf.front, layers: N, renderNonces: nonces, handles, reporters, viewChanged, focusFront, beforeSession }),
-    [eligible, buf, stores, extOn, N, nonces, handles, reporters, viewChanged, focusFront, beforeSession])
+  return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, exts: buf.exts, anchs: buf.anchs, pins: buf.pins, stores, extOn, front: buf.front, layers: N, renderNonces: nonces, handles, reporters, viewChanged, focusFront, beforeSession, beforeTf }),
+    [eligible, buf, stores, extOn, N, nonces, handles, reporters, viewChanged, focusFront, beforeSession, beforeTf])
 }
 
 /**
@@ -1289,6 +1315,20 @@ function clocks(t, s, now) {
  *  `last` (review of #3704, F3): the layer that was the front before the last flip. Among free layers of EQUAL rank it is
  *  taken last: a re-target can run before the list has published the new centre's rows, and that layer is the row behind,
  *  fully drawn and free to keep. */
+/** How many of the first targets make their layer HOT (the row ahead and the next most likely press). */
+export const HOT_TARGETS = 2
+// (the date layer, merged with #3744) a layer at another date holds another target: the anchor is part of it
+const sameTarget = (a, b) => !!a && !!b && a.sym === b.sym && String(a.tf) === String(b.tf) && (a.ext ?? null) === (b.ext ?? null) && (a.anchor ?? null) === (b.anchor ?? null)
+/** Is `tg` one of the first HOT_TARGETS of `full`? */
+export function hotTarget(full, tg) { return (full || []).slice(0, HOT_TARGETS).some((x) => sameTarget(x, tg)) }
+/** Mark every hidden layer's handle: hot when the row it holds is one of the first HOT_TARGETS. */
+export function markHot(handles, b, full) {
+  for (let i = 0; i < b.syms.length; i++) {
+    if (!handles[i]) continue
+    handles[i].hot = i !== b.front && b.syms[i] != null && hotTarget(full, { sym: b.syms[i], tf: b.tfs[i], ext: (b.exts && b.exts[i]) ?? null, anchor: (b.anchs && b.anchs[i]) ?? null })
+  }
+}
+
 export function planRetarget(b, targets, avoid = null, full = targets, last = null) {
   const hidden = b.syms.map((_, i) => i).filter((i) => i !== b.front)
   // (E1) and the forced session (`b.exts`; a target's `ext`, absent: the widget's)
