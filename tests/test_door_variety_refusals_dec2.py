@@ -395,3 +395,73 @@ def test_the_part_reader_reads_only_a_part_joined_to_the_name():
     assert not dc.asks_more_than_built_in("ATR Bands with 2 bands", atr)        # the built-in's own part
     assert not dc.asks_more_than_built_in("ATR Bands 14 and 2", atr)            # numbers, no part
     assert not dc.asks_more_than_built_in("show the ATR Bands on my chart", atr)  # no joining word
+
+
+# ── follow-up review of #3799: a position word after a draw verb is where a line is DRAWN, never a read ──
+PRICE_ONE = ("indicator({ name: 'Trend', pane: 'price', outputs: { m: { type: 'line', label: 'Line' } }, "
+             "compute(bar) { return {} } })")
+RSI_NO_LEVELS = ("indicator({ name: 'RSI', pane: 'own', outputs: { r: { type: 'line', label: 'RSI' } }, "
+                 "compute(bar) { return {} } })")
+
+
+@pytest.mark.parametrize("reply, source, needles", [
+    ("A histogram and a signal line are drawn over the candles.", PRICE_ONE, ["no histogram output"]),
+    ("The histogram is drawn below the MACD line.", MACD_ONE, ["no histogram output"]),
+    ("A signal line is drawn over the MACD in orange.", MACD_ONE, ["no second line"]),
+    ("It plots RSI below the candles with levels at 30 and 70.", RSI_NO_LEVELS, ["no hline at 30 or 70"]),
+    ("It uses a 9 EMA as its signal line, drawn in orange.", MACD_ONE, ["no second line"]),
+    # the verb of a comma list carries to each item
+    ("It shows the MACD line, the signal line and the histogram.", MACD_ONE, ["no histogram output", "no second line"]),
+])
+def test_FOLLOWUP_a_line_said_drawn_above_or_below_is_a_claim_and_is_named(reply, source, needles):
+    """Before: each was missed (a position word anywhere read as a threshold; "uses" anywhere read; a comma ended the
+    clause holding the verb). Now each is named."""
+    problems = sjs.reply_fidelity_problems(reply, source)
+    assert problems and all(n in problems[0]["why"] for n in needles), problems
+
+
+@pytest.mark.parametrize("reply, source", [
+    # a position word after a verb of where a value IS stays a read
+    ("It marks each bar that closes above the 30 and 70 levels.", MARKERS % "own"),
+    ("It marks each bar where the MACD is below its signal line.", MARKERS % "own"),
+    ("It marks each bar where the MACD stays above its signal line.", MARKERS % "own"),
+    # a participle after a crossed line names the marker, not the line
+    ("A marker shows where the MACD crosses its signal line, drawn as a triangle.", MARKERS % "own"),
+    # the comma list: declared outputs, an offer, a denial
+    ("It shows the MACD line, the signal line and the histogram.", MACD_FULL),
+    ("If you want, I can add the MACD line, the signal line and the histogram.", MACD_ONE),
+    ("It draws the MACD line, colored blue, and the histogram is not shown.", MACD_ONE),
+    ("The MACD line is blue, the histogram flips at zero.", MACD_ONE),
+    # a long clause after the comma is a clause of its own, never an item the verb carries
+    ("It plots the MACD line, and the histogram you asked about needs its own output first.", MACD_ONE),
+])
+def test_FOLLOWUP_CONTROL_reads_offers_denials_and_declared_lists_are_left_alone(reply, source):
+    assert sjs.reply_fidelity_problems(reply, source) == [], reply
+
+
+# ── re-review of #3805, F1: a position word is a READ unless a draw verb comes just before it ──
+@pytest.mark.parametrize("reply", [
+    "Markers appear when RSI rises above or falls below its 30 and 70 levels.",
+    "It marks each bar where RSI falls below the 30 and 70 levels.",
+    "A marker shows when RSI breaks above the levels of 30 and 70.",
+    "A dot shows where RSI drops below its levels of 30 and 70.",
+    "A marker shows where RSI pushes through the 30 and 70 levels.",
+])
+def test_FOLLOWUP_F1_CONTROL_a_level_a_value_moves_past_is_read_never_a_drawn_level(reply):
+    """Master was quiet on each (a position word read the level); the first cut of #3805 named them. Quiet again."""
+    assert sjs.reply_fidelity_problems(reply, RSI_NO_LEVELS) == [], reply
+
+
+@pytest.mark.parametrize("reply", [
+    "A marker shows when the histogram goes positive.",
+    "It marks where the histogram rises above zero.",
+    "A marker appears with the histogram turning positive.",
+    "It marks each bar where the histogram changes sign.",
+])
+def test_FOLLOWUP_CONTROL_a_histogram_that_does_something_is_read(reply):
+    assert sjs.reply_fidelity_problems(reply, MARKERS % "price") == [], reply
+
+
+def test_FOLLOWUP_a_histogram_said_drawn_on_a_markers_program_is_still_named():
+    problems = sjs.reply_fidelity_problems("It also draws a histogram of the spread.", MARKERS % "price")
+    assert problems and "no histogram output" in problems[0]["why"]

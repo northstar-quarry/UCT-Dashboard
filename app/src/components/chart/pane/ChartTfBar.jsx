@@ -20,7 +20,9 @@ const RUM_MENU = 5
 const markRum = (type) => { try { window.__uctInteractionSpeed?.mark?.(type) } catch { /* a measurement only */ } }
 const TF_GROUP = { display: 'flex', alignItems: 'center', gap: 'inherit', flex: '0 0 auto' }
 
-export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu = true, styles, children, rootRef = null, pending = false }) {
+// ⚡ (2026-12-03) `onTfIntent(code)`: a LEFT MOUSE PRESS on a timeframe button, before its click (~80-120 ms later): the
+// double buffer prepares that timeframe in its hidden layer so the click flips (useDoubleBuffer `prepareTf`)
+export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, menu = {}, showMenu = true, styles, children, rootRef = null, pending = false }) {
   const [open, setOpen] = useState(false)
   const [anchor, setAnchor] = useState(null)
   // the pick's deferred close (below): a chevron press inside its frame, or the bar leaving, cancels it, so a reopen made
@@ -40,6 +42,7 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
             // (follow-up of #3033) the pressed timeframe whose chart still shows the previous frame: pending, not painted
             data-pending={tf === code && pending ? 'true' : undefined}
             aria-busy={tf === code && pending ? 'true' : undefined}
+            onPointerDown={onTfIntent ? (e) => { if (e.button === 0 && e.pointerType === 'mouse' && tf !== code) onTfIntent(code) } : undefined}
             onClick={() => { markRum(RUM_TF); onTf(code) }}
           >{label}</button>
         ))}
@@ -76,6 +79,7 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
             cancelPendingClose()
             pendingCloseRef.current = afterPaint(() => { pendingCloseRef.current = null; setOpen(false) })
           }}
+          onIntent={onTfIntent}
           favorites={menu.favorites || []}
           onToggleFav={menu.onToggleFav}
           customCodes={menu.customCodes || []}

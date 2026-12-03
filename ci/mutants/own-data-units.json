@@ -303,7 +303,7 @@
       "id": "OU-34",
       "mutant": "N2: a helper is no longer read through at its call",
       "file": "api/services/own_data_units.py",
-      "from": "            return self.inline(head, args)                  # (N2) a helper of the program's own\n",
+      "from": "            return {\"type\": \"inl\", \"head\": head, \"args\": args}\n",
       "to": "            return _UNKNOWN\n",
       "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k a_pivot_helper_beside_marks",
       "expectRed": "a_pivot_helper_beside_marks"

@@ -782,3 +782,74 @@ def test_AT_THE_DOOR_a_breakout_against_its_own_bar_twice_builds_nothing(conv, c
     model([emits(bad), emits(bad)])
     r = conv.converse("mark a close above the 20 bar high", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is False and r.get("gate") == BREAKOUT_GATE, r
+
+
+# ── follow-up review of #3799: bar.past's names, and a window kept in a const ──
+
+@pytest.mark.parametrize("test", [
+    "bar.close > bar.past(bar.input['src'], 1)",
+    'bar.close > bar.past(bar.input["src"], 2)',
+    "bar.close > bar.past(bar.close > bar.open ? 'high' : 'low', 1)",
+])
+def test_FOLLOWUP_bar_past_of_a_setting_in_brackets_or_an_either_or_of_names_passes(test):
+    """Before: each was refused as "a value worked out on THIS bar". Each names a series."""
+    assert js.shape_problem(BREAK_SCRIPT.replace("TEST", test)) is None
+
+
+@pytest.mark.parametrize("test", [
+    "bar.close > bar.past(bar.input['src'] + 1, 1)",
+    "bar.close > bar.past(bar.close > bar.open ? bar.high : 'low', 1)",
+    "bar.close > bar.past(bar.close > bar.open ? bar.high : bar.low, 1)",
+])
+def test_FOLLOWUP_CONTROL_bar_past_of_a_sum_or_an_either_or_of_values_is_still_refused(test):
+    problem = js.shape_problem(BREAK_SCRIPT.replace("TEST", test))
+    assert problem and "by its NAME" in problem
+
+
+CONST_BREAK = """indicator({
+  name: 'Break', pane: 'price', inputs: {}, data: [],
+  outputs: { b: { type: 'line', label: 'B', color: '#2962ff' } },
+  compute(bar) {
+    const hh = WINDOW
+    if (TEST) return { b: 1 }
+    return { b: 0 }
+  },
+})"""
+
+
+@pytest.mark.parametrize("window, test", [
+    ("bar.ta.highest('high', 20)", "bar.close > hh"),
+    ("bar.ta.highest('high', 20);", "bar.high > hh && bar.volume > 0"),
+    ("bar.ta.lowest('low', 10)", "bar.close < hh"),
+])
+def test_FOLLOWUP_a_window_kept_in_a_const_is_read_as_the_call(window, test):
+    """Before: a window stored first in a const was not read (only the literal comparison was)."""
+    problem = js.shape_problem(CONST_BREAK.replace("WINDOW", window).replace("TEST", test))
+    assert problem and "INCLUDES this bar" in problem and "`hh` is `bar.ta." in problem
+
+
+@pytest.mark.parametrize("window, test", [
+    ("bar.ta.highest('high', 20) * 0.98", "bar.close > hh"),      # a level below the window: can be crossed
+    ("bar.ta.highest('high', 20)", "bar.close >= hh"),             # AT a new high
+    ("bar.ta.highest('open', 20)", "bar.close > hh"),              # a close can be above the highest open
+    ("bar.ta.highest('high', 20)", "bar.close > hh - 1"),          # scaled off the window
+    ("bar.ta.highest('high', 20)", "bar.close > hhx"),             # another name
+])
+def test_FOLLOWUP_CONTROL_a_const_that_can_be_crossed_or_is_not_the_window_passes(window, test):
+    source = CONST_BREAK.replace("WINDOW", window).replace("TEST", test)
+    assert js.shape_problem(source) is None
+
+
+def test_FOLLOWUP_CONTROL_a_parameter_of_the_same_name_or_a_let_is_not_read_as_the_window():
+    let_twice = CONST_BREAK.replace("WINDOW", "bar.ta.highest('high', 20)").replace("TEST", "bar.close > hh")
+    shadow = let_twice.replace("if (bar.close > hh)", "const f = (hh) => bar.close > hh\n    if (f(1))")
+    assert js.shape_problem(shadow) is None
+    assert js.shape_problem(let_twice.replace("const hh", "let hh")) is None
+    assert "INCLUDES this bar" in (js.shape_problem(let_twice) or "")
+
+
+def test_FOLLOWUP_CONTROL_a_name_declared_twice_is_not_read_as_either_window():
+    """One `hh` keeps the window in its own block; the `hh` compared is the window a bar back: a right breakout."""
+    source = CONST_BREAK.replace("const hh = WINDOW", "{ const hh = bar.ta.highest('high', 20); bar.set('hi', hh) }\n"
+                                 "    const hh = bar.past('hi', 1)").replace("TEST", "bar.close > hh")
+    assert js.shape_problem(source) is None

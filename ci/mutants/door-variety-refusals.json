@@ -69,8 +69,8 @@
       "id": "VR-8",
       "mutant": "an offer or a condition is read as a claim",
       "file": "api/services/script_js_conversation.py",
-      "from": "    return (bool(_DRAW_VERB.search(whole)) and not _NOT_A_CLAIM.search(before)\n",
-      "to": "    return (bool(_DRAW_VERB.search(whole))\n",
+      "from": "    return drawn and not _NOT_A_CLAIM.search(before) and ",
+      "to": "    return drawn and ",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_fidelity_check_leaves_alone",
       "expectRed": "test_CONTROL_what_the_fidelity_check_leaves_alone"
     },
@@ -78,8 +78,8 @@
       "id": "VR-9",
       "mutant": "a denial after the word is read as a claim",
       "file": "api/services/script_js_conversation.py",
-      "from": "            and not _DENIED_AFTER.search(after))",
-      "to": "            and True)",
+      "from": "and not _DENIED_AFTER.search(after)",
+      "to": "and True",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_fidelity_check_leaves_alone",
       "expectRed": "test_CONTROL_what_the_fidelity_check_leaves_alone"
     },
@@ -159,8 +159,8 @@
       "id": "VR-18",
       "mutant": "a threshold that is crossed or used is read as a drawn level or signal line (re-review M1-a)",
       "file": "api/services/script_js_conversation.py",
-      "from": "    return bool(_READ_NOT_DRAWN.search(whole))\n",
-      "to": "    return False\n",
+      "from": "    if _READ_NOT_DRAWN.search(whole):\n        return True\n",
+      "to": "    if False:\n        return True\n",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_THE_REVIEW_M1_a_threshold",
       "expectRed": "test_CONTROL_THE_REVIEW_M1_a_threshold"
     },
