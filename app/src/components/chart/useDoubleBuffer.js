@@ -262,6 +262,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   const settingsRef = useRef(settings)
   settingsRef.current = settings
   const reportsRef = useRef(IDX.map(() => null))   // each layer's chart's last committed pass (F3)
+  // ⭐ (2026-12-03, the owner's D chart on production: after ONE refused arrow every next arrow was refused 'no-front',
+  // the hidden layer holding the pressed row, reported, while the front was still drawing its own normal switch) THE
+  // FRONT'S TIMEFRAME AND SESSION OUTLIVE ITS SYMBOL. A symbol press asks the shadow at the front's resolved timeframe
+  // and session; a normal switch of the symbol alone keeps both, so until the front reports its new row, a symbol press
+  // asks at the ones it last reported. `{ i, code, tf, ext }`: the layer, the timeframe code it was set to, and that
+  // report's resolved timeframe and session. Taken only for the same layer at the same code; dropped when the front
+  // reports or a flip moves it.
+  const frontWasRef = useRef(null)
   const issuedRef = useRef([])        // per layer: the row of a re-target ISSUED and not yet committed or reported
   // ⭐ (2026-12-02, the abandoned re-target) A HELD LAYER IS MADE FLIPPABLE AGAIN BY RENDERING IT. `nonces[i]` is handed
   // to layer i's chart as a prop (ChartWidget `layerRenderNonce`): a new value renders the pane and its chart with the
@@ -341,8 +349,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // `why` (review of #3702, F3): the PRESS asks what a refusal compared (the log's detail); the probe does not pay for it
   const decide = (want_sym, b, okSlot, set, cut, anch, wantTf = null, { why = false } = {}) => {
     const f = b.front
-    const fr = reportsRef.current[f]
     const tfPress = wantTf != null
+    // (a symbol press while the front still draws its own switch: the timeframe and session it last reported, frontWasRef)
+    const fw = frontWasRef.current
+    const fr = reportsRef.current[f] ?? (!tfPress && fw && fw.i === f && fw.code === String(b.tfs[f]) ? fw : null)
     // the hidden layer holds the press when it holds the symbol at the timeframe pressed (a symbol press: the FRONT's)
     const holdsAt = (i) => b.syms[i] === want_sym && String(b.tfs[i]) === String(tfPress ? wantTf : b.tfs[f])
     const hid = hiddenOf(b)
@@ -474,12 +484,19 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     }
     t.press = now
     if (d.flip) {
+      frontWasRef.current = null
       setBufNow({ ...buf, front: s })
     } else {
       const syms = buf.syms.slice()
       const tfs = buf.tfs.slice()
       syms[f] = sym
       tfs[f] = tf
+      // (frontWasRef) a symbol switch at the same code carries the front's timeframe and session: its last report's, or the
+      // one an earlier switch still drawing carried
+      const was = reportsRef.current[f]
+      const code = String(tf)
+      const carry = was ? { i: f, code: String(buf.tfs[f]), tf: was.tf, ext: !!was.ext } : frontWasRef.current
+      frontWasRef.current = symPress && carry && carry.i === f && carry.code === code ? carry : null
       reportsRef.current[f] = null   // the front's next pass reports the new symbol / timeframe
       // (the hidden layer follows in the retarget the front's new timeframe schedules; its chart's report names its own
       // timeframe, so it cannot be flipped to at the old one meanwhile)
@@ -646,6 +663,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     if (i !== bufRef.current.front && reportOfLeftRow(r, leftRowRef.current[i], bufRef.current, i, anchorRef.current)) return
     reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
     timesRef.current.report[i] = _now()
+    if (frontWasRef.current?.i === i) frontWasRef.current = null   // (the layer's own report answers from here)
     // (lane C) its first pass of the row is drawn: later updates go back to idle time
     // ⛔ (review of #3727) ...OF THE ROW THE LAYER IS SET TO. A split pass of the OLD row that straddles the re-target's
     // commit (the new row cold: no newer pass cancelled it) reports the old symbol after the hold ended; ending the
