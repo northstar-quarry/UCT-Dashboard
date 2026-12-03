@@ -40,7 +40,7 @@ def test_v1_a_plan_without_the_stated_bound_gets_one_repair_round_and_the_bounde
     assert out["usage"]["model_calls"] == 2 and out["usage"]["repaired"] == "server"
     assert out["usage"]["study_dates"] == "repaired"
     repair = c.calls[1]["messages"][-1]["content"]
-    assert "validation_error" in repair and "since 2015" in repair and '"dates"' in repair
+    assert "validation_error" in repair and "since 2015" in repair and 'top-level \\"dates\\"' in repair
     assert _served_plan(out)["dates"] == {"from": "2015"}
 
 
@@ -49,7 +49,8 @@ def test_v1_a_plan_that_still_lacks_the_bound_is_said_plainly_never_silently_wid
     out = turn.run_turn(message=INCIDENT, context=CTX, history=[], capabilities=[STUDY_RUN], caller=c)
     assert out["usage"]["model_calls"] == 2 and out["usage"]["study_dates"] == "unbounded"
     reply = out["envelope"]["reply"]
-    assert "since 2015" in reply and "could not be limited" in reply and "dates it covers" in reply
+    assert reply == turn.STUDY_DATES_NOT_DONE and out["envelope"].get("local_notice") is True
+    assert "could not be limited" in reply and "dates it covers" in reply      # UCT's fixed words (replayable notice)
 
 
 def test_v1_no_bound_in_the_request_means_no_repair():

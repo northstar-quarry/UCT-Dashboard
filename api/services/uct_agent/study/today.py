@@ -154,9 +154,25 @@ def resolve(token: str, anchor: str, cal) -> Optional[str]:
     return on_or_before(cal, token)
 
 
+def resolve_start(token: str, anchor: str, cal) -> Optional[str]:
+    """A window START: the first session ON OR AFTER the date (2026-12-03: `{"from": "2015-01-01"}`, a holiday, began on
+    2014-12-31 and reported an event that day). `today` and `-NS` already name a session."""
+    from api.services import session_calendar as sc
+    m = TOKEN_RE.match(token)
+    if token == "today" or (m and m.group(3) == "S"):
+        return resolve(token, anchor, cal)
+    if m and m.group(2):
+        n, unit, a = int(m.group(2)), m.group(3), date.fromisoformat(anchor)
+        d = sc.add_months(a, -n) if unit == "M" else a - timedelta(days=7 * n)
+        token = d.isoformat()
+    s = first_on_or_after(cal, token)
+    return s if s is not None and s <= anchor else None
+
+
 def resolve_window(w: dict, anchor: str, cal) -> Optional[tuple]:
+    """(start, end) sessions: a `from` moves to the first session on or after its date, a `to` to the last on or before."""
     if "from" in w:
-        a, b = resolve(w["from"], anchor, cal), resolve(w["to"], anchor, cal)
+        a, b = resolve_start(w["from"], anchor, cal), resolve(w["to"], anchor, cal)
         return (a, b) if a and b and a <= b else None
     c = resolve(w["around"], anchor, cal)
     if c is None:

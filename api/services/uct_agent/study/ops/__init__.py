@@ -104,6 +104,12 @@ class OpSpec:
     #: plan.validate passes each, and every inline series reference, through catalog.dataset_refusal. Every builtin op
     #: MUST declare it (`reads_nothing` when its args name no dataset): None is UNCLASSIFIED and the rail test fails.
     reads: Optional[Callable[[dict], tuple]] = None
+    #: DATES (study/bounds.py, live 2026-12-03): False for a step that reads today's snapshot only (scan.*), which a
+    #: plan-level `dates` bound cannot limit; a plan with dates and no dated step is refused (plan.validate).
+    dated: bool = True
+    #: input names whose SERIES rows exec cuts to the plan's dates before the step runs (an aggregate over a series:
+    #: stats). Every other series input is measured whole (look-back / look-forward), never cut.
+    bound_inputs: tuple = ()
 
 
 OPS: dict = {}

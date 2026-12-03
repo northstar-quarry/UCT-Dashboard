@@ -3,7 +3,10 @@
 Deterministic and pure over the series the executor loaded (study/series.py: cache-only stores, bounded timeout,
 0 provider calls). Dates are resolved by code (study/today.py), never by the model. Nothing is filled or substituted:
 an unknown value stays unknown and is COUNTED, and a date outside a series' history is stated, not moved.
-`forward` follows event_study's definitions (exit / entry - 1; an exit past the series' last session is INCOMPLETE,
+`forward` counts apart (verifier 2026-12-03) an event before the measured series' history (`before_history`), after its
+latest session (`after_history`) and one with no stored value (`missing`), and the events whose entry falls inside an
+earlier event's longest window (`overlapping_events`; `non_overlapping: true` skips them, `skipped_overlapping`), as
+event_study does. `forward` follows event_study's definitions (exit / entry - 1; an exit past the series' last session is INCOMPLETE,
 a missing value MISSING, both excluded and counted; `days` = the first session on or after entry + N calendar days).
 """
 from __future__ import annotations
@@ -13,6 +16,7 @@ import re
 import statistics
 from typing import Optional
 
+from api.services.uct_agent.study import bounds as B
 from api.services.uct_agent.study import conditions as C
 from api.services.uct_agent.study import series as S
 from api.services.uct_agent.study import today as T
@@ -94,10 +98,12 @@ def _read(inputs: dict, a: dict, ctx: dict) -> Result:
         if w is None:
             raise OpRefused("bad_window", "that window is outside the series' history", "refused", "rail")
         rows = [r for r in rows if w[0] <= r["date"] <= w[1]]
+    rows = [r for r in rows if B.inside(r["date"], ctx.get("bound"))]       # the plan's dates
     if a.get("want") == "current":
         notes.append(f"a live reading is not offered here; this is the final close of {info['today']}")
     out = Table(type="series", columns=list(t.columns), rows=[dict(r) for r in rows], sources=t.sources,
-                meta={**_merge_meta(t), "align": t.meta.get("align"), "notes": _merge_meta(t)["notes"] + notes})
+                meta={**_merge_meta(t), "align": t.meta.get("align"), "notes": _merge_meta(t)["notes"] + notes,
+                      "window_used": {"from": rows[0]["date"] if rows else None, "to": rows[-1]["date"] if rows else None}})
     return Result(out, counts={"rows": len(rows), "from": rows[0]["date"] if rows else None,
                                "to": rows[-1]["date"] if rows else None}, notes=notes)
 
@@ -149,6 +155,9 @@ def _find(inputs: dict, a: dict, ctx: dict) -> Result:
         if w is None:
             raise OpRefused("bad_window", "that window is outside the series' common history", "refused", "rail")
         ws, we = w
+    b = ctx.get("bound")
+    if b:                                   # the plan's dates (study/bounds.py): BEFORE cooldown / last / first / select
+        ws, we = max(ws, b["from"] or ws), min(we, b["to"] or we)
     idx = {d: i for i, d in enumerate(cal)}
     events, qualifying, gaps, in_run = [], 0, 0, False
     for d in cal:
@@ -223,6 +232,9 @@ def _find(inputs: dict, a: dict, ctx: dict) -> Result:
         for c, k in zip(cols[2:], names):
             r[c["key"]] = aligned[k][0].get(e)
         rows.append(r)
+    # #3819's field: the sessions actually searched (the series' common span, cut to find.window and the plan's dates)
+    searched = [d for d in cal if ws <= d <= we]
+    meta["window_used"] = {"from": searched[0], "to": searched[-1]} if searched else {"from": None, "to": None}
     out = Table(type="events", columns=cols, rows=rows, ordered=True,
                 sources=frozenset().union(*(t.sources for t in tabs)), meta=meta)
     return Result(out, counts=counts, notes=list(meta["notes"]))
@@ -332,7 +344,8 @@ def _compare(inputs: dict, a: dict, ctx: dict) -> Result:
         row = {"field": f, "label": labels.get(f, f), "now_date": now_at if now_v is not None else None, "now": now_v,
                "then_date": then_from, "then_requested": then_d, "then": then_v, "change": change, "change_pct": pct}
         if a.get("pctile") and now_v is not None:
-            hist = [v for d, v in S.values(b, f) if d <= now_at]              # history up to `now` only
+            # history up to `now` only, and inside the plan's dates
+            hist = [v for d, v in S.values(b, f) if d <= now_at and B.inside(d, ctx.get("bound"))]
             row["now_pctile"] = round(sum(1 for v in hist if v <= now_v) / len(hist) * 100.0, 1) if hist else None
         rows.append(row)
     # LINEAGE: the value columns hold every read field's value (one row per field): they carry the fields' one source,
@@ -366,8 +379,10 @@ def _h_ok(h) -> bool:
 
 
 def _forward_args(a: dict) -> Optional[str]:
-    if not set(a) <= {"horizons", "kind", "entry", "baseline"}:
-        return "forward takes horizons, kind, entry and baseline"
+    if not set(a) <= {"horizons", "kind", "entry", "baseline", "non_overlapping"}:
+        return "forward takes horizons, kind, entry, baseline and non_overlapping"
+    if not isinstance(a.get("non_overlapping", False), bool):
+        return "non_overlapping is true or false"
     hs = a.get("horizons")
     if not isinstance(hs, list) or not 1 <= len(hs) <= MAX_HORIZONS or not all(_h_ok(h) for h in hs):
         return f"one to {MAX_HORIZONS} horizons of sessions, days or months"
@@ -396,6 +411,12 @@ def _exit(cal: list, idx: dict, entry: str, h: dict) -> Optional[str]:
     return T.first_on_or_after(cal, target.isoformat())
 
 
+def _h_sessions(h: dict) -> float:
+    """A horizon's rough length in sessions (only to pick the LONGEST one, event_study's rule)."""
+    (k, v), = h.items()
+    return float(v) if k == "sessions" else v * 252.0 / 365.25 if k == "days" else v * 21.0
+
+
 def _measure(kind: str, p0, p1) -> Optional[float]:
     if p0 is None or p1 is None:
         return None
@@ -422,27 +443,52 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
             cols.append({"key": f"{f}.{_hl(h)[0]}", "type": "percent" if kind == "return" else "number",
                          "source": read_source(s, f)})
     rows, firsts, incomplete, missing = [], [], 0, 0
+    before_h = after_h = overlapping = skipped = 0
+    longest = max(hs, key=_h_sessions)
+    open_until = None
     for r in at.rows:
         d = r.get("date")
         entry = d if a.get("entry", "event_close") == "event_close" else (cal[idx[d] + 1] if d in idx and idx[d] + 1 < len(cal) else None)
+        # why an event has no entry, counted apart (verifier 2026-12-03): before the measured series' history, after its
+        # latest session (too recent), or a date with no stored session (missing)
+        no_entry = None
+        if entry is None or entry not in idx:
+            no_entry = ("before" if isinstance(d, str) and cal and d < cal[0]
+                        else "after" if isinstance(d, str) and cal and d >= cal[-1] else "missing")
+        else:
+            # OVERLAP (event_study's rule): an event whose entry falls inside an earlier kept event's longest window
+            window_end = _exit(cal, idx, entry, longest) or cal[-1]
+            if open_until is not None and entry <= open_until:
+                if a.get("non_overlapping"):
+                    skipped += 1
+                    continue
+                overlapping += 1
+            if open_until is None or window_end > open_until:
+                open_until = window_end
         row = {"date": d, "entry": entry}
         for f in fields:
             for hn, h in enumerate(hs):
                 key = f"{f}.{_hl(h)[0]}"
-                if entry is None or entry not in idx:
+                first_cell = f == fields[0] and hn == 0
+                if no_entry is not None:
                     row[key] = None
-                    if f == fields[0] and hn == 0:
-                        missing += 1
+                    if first_cell:
+                        if no_entry == "before":
+                            before_h += 1
+                        elif no_entry == "after":
+                            after_h += 1
+                        else:
+                            missing += 1
                     continue
                 ex = _exit(cal, idx, entry, h)
                 if ex is None or ex > last[f]:          # (an entry in the gap has its exit there too)
                     row[key] = None
-                    if f == fields[0] and hn == 0:
+                    if first_cell:
                         incomplete += 1
                     continue
                 val = _measure(kind, known[f].get(entry), known[f].get(ex))
                 row[key] = val
-                if f == fields[0] and hn == 0:
+                if first_cell:
                     if val is None:
                         missing += 1
                     else:
@@ -450,30 +496,40 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
         rows.append(row)
     unit = "percent" if kind == "return" else next((c.get("unit") for c in s.columns if c["key"] == fields[0]), None)
     counts = {"n": len(firsts), "positive": sum(1 for v in firsts if v > 0), "negative": sum(1 for v in firsts if v < 0),
-              "horizon": _hl(hs[0])[1]}
+              "horizon": _hl(hs[0])[1], "missing": missing, "before_history": before_h, "after_history": after_h,
+              "overlapping_events": overlapping}
+    if a.get("non_overlapping"):
+        counts["skipped_overlapping"] = skipped
     if firsts:
         counts["median"] = _fmt(statistics.median(firsts), unit, signed=True)
     if incomplete:
         counts["incomplete_note"] = f"{incomplete} too recent to measure"
     if missing:
         counts["missing_note"] = (f"{missing} have no value on the entry or the exit session (a session missing from "
-                                  "the stored history, or before that history starts)")
+                                  "the stored history)")
     if a.get("baseline") and kind == "return":
         base = []
         for e in cal:
+            if not B.inside(e, ctx.get("bound")):        # the plan's dates: the baseline's entries too
+                continue
             ex = _exit(cal, idx, e, hs[0])
             if ex is None or ex > last[fields[0]]:
                 break
             v = _measure(kind, known[fields[0]].get(e), known[fields[0]].get(ex))
             if v is not None:
                 base.append(v)
+        counts["baseline_n"] = len(base)
         if base:
             counts["baseline_median"] = _fmt(statistics.median(base), unit, signed=True)
     if len(firsts) and len(firsts) < 10:
         counts["small_sample_note"] = "a small sample: read it as a description, not a tendency"
     read = {read_source(s, f) for f in fields} - {None}
-    return Result(Table(type="table", columns=cols, rows=rows, sources=s.sources | at.sources | read,
-                        meta=_merge_meta(s, at)), counts=counts)
+    meta = _merge_meta(s, at)
+    # #3819's field: the coverage counts, integers (the wording is the presentation's)
+    meta["coverage"] = {"too_recent": incomplete + after_h, "before_history": before_h, "missing": missing,
+                        "overlapping": overlapping}
+    return Result(Table(type="table", columns=cols, rows=rows, sources=s.sources | at.sources | read, meta=meta),
+                  counts=counts)
 
 
 register_op(OpSpec("read", {"s": SERIES_IN}, "series", _read, _read_args, reads=reads_nothing))

@@ -22,6 +22,7 @@ import math
 from datetime import date
 from typing import Optional
 
+from api.services.uct_agent.study import bounds as B
 from api.services.uct_agent.study.ops import OpRefused, OpSpec, Result, Table, one_source, reads_nothing, register_op
 
 MAX_SYMBOLS = 4
@@ -31,6 +32,8 @@ BASES = ("yoy", "qoq")
 AS = ("auto", "growth", "change")
 BASIS_WORDS = {"yoy": "year over year (against the same fiscal period a year earlier)",
                "qoq": "quarter over quarter (against the fiscal quarter before)"}
+#: periods read before the plan's dates as comparison bases (a year back, and one more for a 53-week year)
+WARMUP_PERIODS = {"quarterly": 5, "annual": 2}
 PERIOD_WORDS = {"quarterly": "fiscal quarters", "annual": "fiscal years"}
 
 
@@ -137,21 +140,29 @@ def _read_periods(inputs: dict, a: dict, ctx: dict) -> Result:
     for f in fields:
         fd = by_key[f]
         cols.append({"key": f, "type": fd.type, "unit": fd.unit, "source": per_src})
-    rows, notes, cut = [], [], []
+    rows, notes, cut, warmup = [], [], [], []
     missing: dict = {}
+    bound = ctx.get("bound")
+
+    def as_row(sym, r):
+        row = {"symbol": sym, "period_end": r["period_end"]}
+        if src_word == PR.SEC_WORD:
+            row.update(filed=r.get("filed"), restated=bool(r.get("restated")))
+        else:
+            row["fiscal_period"] = r.get("fiscal_period")
+        row.update({f: r["values"].get(f) for f in fields})
+        return row
     for sym in recs:
         rec = recs[sym]
-        held = rec["rows"]
+        # the plan's dates (study/bounds.py): only periods ENDING inside them are reported, the newest `last` of those;
+        # the periods just before them are kept apart as WARM-UP (period_change's year-over-year bases), never shown
+        held = [r for r in rec["rows"] if B.inside(r["period_end"], bound)]
+        if bound and bound.get("from"):
+            early = [r for r in rec["rows"] if r["period_end"] < bound["from"]]
+            warmup += [as_row(sym, r) for r in early[-WARMUP_PERIODS[period_type]:]]
         if len(held) > n:
             cut.append(sym)
-        for r in held[-n:]:
-            row = {"symbol": sym, "period_end": r["period_end"]}
-            if src_word == PR.SEC_WORD:
-                row.update(filed=r.get("filed"), restated=bool(r.get("restated")))
-            else:
-                row["fiscal_period"] = r.get("fiscal_period")
-            row.update({f: r["values"].get(f) for f in fields})
-            rows.append(row)
+        rows += [as_row(sym, r) for r in held[-n:]]
         for f in rec["missing"]:
             missing.setdefault(f, []).append(sym)
         notes += [x for x in rec["notes"] if x not in notes]
@@ -161,6 +172,9 @@ def _read_periods(inputs: dict, a: dict, ctx: dict) -> Result:
         notes.append(f"{by_key[f].label} is not carried for {', '.join(syms)} (never 0)")
     if cut:
         notes.append(f"older periods are held for {', '.join(cut)}; the newest {n} are read")
+    if not rows:
+        raise OpRefused("no_periods_in_dates", "no periods held for these companies end inside the dates asked",
+                        "unsupported", "data-unavailable")
     infos = {s: recs[s]["info"] for s in recs}
     first = min(i["first"] for i in infos.values())
     newest = min(i["today"] for i in infos.values())       # the most conservative "today"
@@ -184,7 +198,7 @@ def _read_periods(inputs: dict, a: dict, ctx: dict) -> Result:
     if info["stale"]:
         counts["stale_note"] = f"the newest period held ends {newest}, more than two quarters ago"
     meta = {"datasets": {f"{a['ds']}:{src_word}": info}, "member_sources": [member_source], "notes": notes,
-            "as_of": None, "ds": a["ds"], "period_type": period_type}
+            "as_of": None, "ds": a["ds"], "period_type": period_type, "warmup_rows": warmup}
     t = Table(type="table", columns=cols, rows=rows, ordered=False, sources=frozenset(served.values()), meta=meta)
     return Result(t, counts=counts, notes=[])
 
@@ -258,6 +272,11 @@ def _period_change(inputs: dict, a: dict, ctx: dict) -> Result:
     by_sym: dict = {}
     for r in t.rows:
         by_sym.setdefault(r.get("symbol"), []).append(r)
+    # WARM-UP periods (read_periods under the plan's dates): comparison bases only, never an output row
+    warm_ids = set()
+    for r in t.meta.get("warmup_rows") or ():
+        by_sym.setdefault(r.get("symbol"), []).append(r)
+        warm_ids.add(id(r))
     cols = list(t.columns)
     for f in fields:
         c = t.column(f)
@@ -272,7 +291,8 @@ def _period_change(inputs: dict, a: dict, ctx: dict) -> Result:
     for sym in by_sym:
         rows = sorted(by_sym[sym], key=lambda r: r["period_end"])
         ends = [r["period_end"] for r in rows]
-        keep_from = 0 if a.get("last") is None else max(0, len(rows) - a["last"])
+        shown_n = sum(1 for r in rows if id(r) not in warm_ids)
+        keep_from = len(rows) - shown_n if a.get("last") is None else len(rows) - min(shown_n, a["last"])
         for i, r in enumerate(rows):
             row = dict(r)
             for f in fields:
@@ -312,7 +332,7 @@ def _period_change(inputs: dict, a: dict, ctx: dict) -> Result:
         counts["unknown_note"] = f"{blanks['unknown']} change(s) are blank because a value is not carried"
     notes = [counts[k] for k in ("no_prior_note", "negative_base_note", "unknown_note") if k in counts]
     return Result(Table(type="table", columns=cols, rows=out_rows, ordered=False, sources=frozenset(srcs),
-                        meta=dict(t.meta)), counts=counts, notes=notes)
+                        meta={k: v for k, v in t.meta.items() if k != "warmup_rows"}), counts=counts, notes=notes)
 
 
 register_op(OpSpec("read_periods", {}, "table", _read_periods, _read_args, loads=_read_loads,

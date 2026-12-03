@@ -35,6 +35,7 @@ import statistics
 from datetime import date, timedelta
 from typing import Optional
 
+from api.services.uct_agent.study import bounds as B
 from api.services.uct_agent.study import today as T
 from api.services.uct_agent.study.ops import (SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table,
                                               reads_nothing, register_op)
@@ -453,6 +454,7 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
         ws = max(i["first"] for i in infos)
         we = min(i["today"] for i in infos)
         span = [d for d in cal if ws <= d <= we]
+        span = [d for d in span if B.inside(d, ctx.get("bound"))]                      # the plan's dates too
         for h in hs:
             vals = []
             for d in span:
@@ -510,6 +512,6 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
 register_op(OpSpec("backward", {"s": SERIES_IN, "at": ("events", "table")}, "table", _backward, _backward_args,
                    reads=reads_nothing))
 register_op(OpSpec("stats", {"t": ("table", "events", "series")}, "table", _stats, _stats_args,
-                   columns_used=lambda a: tuple(_of(a)), reads=reads_nothing))
+                   columns_used=lambda a: tuple(_of(a)), reads=reads_nothing, bound_inputs=("t",)))
 register_op(OpSpec("event_study", {"s": (SERIES_REF1, "series"), "at": ("events",)}, "events", _event_study,
                    _es_args, reads=reads_nothing))

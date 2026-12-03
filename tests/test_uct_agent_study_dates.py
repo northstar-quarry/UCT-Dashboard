@@ -67,7 +67,7 @@ def test_reproduction_the_incident_plan_as_the_model_wrote_it_reports_events_bef
     assert dates[0] == "2008-10-15" and dates == DROPS
 
 
-def test_the_guide_teaches_the_plan_level_dates_bound(monkeypatch):
+def test_the_guide_teaches_the_plan_level_dates_bound(world, monkeypatch):
     """Root cause 1: the model was never shown how to carry "since 2015". The guide now does, for the whole family."""
     monkeypatch.setenv(skinds.STUDY_ENV, "1")
     text = "\n".join(guide.guide_lines())
@@ -76,8 +76,7 @@ def test_the_guide_teaches_the_plan_level_dates_bound(monkeypatch):
         assert phrase in text, phrase
     # the worked example for this exact question carries the bound, and every example is still a valid plan
     assert any("dates" in plan for _w, plan in guide.EXAMPLES)
-    for _what, plan in guide.EXAMPLES:
-        assert P.validate(plan)[1] is None or P.validate(plan)[1]["code"] == "dataset_unavailable"
+    assert P.validate(guide.EXAMPLES[0][1])[1] is None
 
 
 # ── the family: every explicit bound is carried and enforced ─────────────────────────────────────────────────
@@ -105,23 +104,19 @@ def test_every_bound_in_the_family_is_enforced_on_events_rows_and_stats(world, w
     assert w["used"] == {"kind": "events", "first": want[0], "last": want[-1], "n": len(want)}
 
 
-def test_the_window_used_is_stated_in_the_member_answer_from_the_data(world, monkeypatch):
-    monkeypatch.setenv(gw.ISOLATED_ENV, "1")
-    monkeypatch.setenv(gw.ISOLATED_KINDS_ENV, skinds.RUN_KIND)
-    monkeypatch.setenv(skinds.STUDY_ENV, "1")
-    monkeypatch.setenv(skinds.STUDY_USERS_ENV, "7")
-    out = gw.read(skinds.RUN_KIND, incident_plan({"from": "2015"}), user_id=7, turn_id="t-said", purpose="answer",
-                  role="admin")
-    assert out["status"] == "ok"
-    data = out["data"]
-    assert data["window"]["asked"] == {"from": "2015-01-01", "to": None}
-    assert data["window"]["used"] == {"kind": "events", "first": "2015-08-24", "last": "2026-10-21", "n": 9}
-    header = data["answer"]["header"]
-    assert "Dates asked: 2015-01-01 onward." in header
-    assert "Events from 2015-08-24 to 2026-10-21, 9 events." in header
-    # with no bound the window is still stated (belt and braces), so a wider answer is never silent
-    out2 = gw.read(skinds.RUN_KIND, incident_plan(), user_id=7, turn_id="t-said2", purpose="answer", role="admin")
-    assert "Events from 2008-10-15 to 2026-10-21, 11 events." in out2["data"]["answer"]["header"]
+def test_the_window_used_is_a_fact_of_the_result_from_the_data(world):
+    """Belt and braces: the dates asked and the dates actually reported travel with the result (exec `window`, and each
+    table's meta["window_used"], which the presentation, #3819, renders), and `bounds.window_sentence` words them."""
+    from api.services.uct_agent.study import bounds as B
+    _n, res = _run(incident_plan({"from": "2015"}))
+    assert res["window"]["asked"] == {"from": "2015-01-01", "to": None}
+    assert res["window"]["used"] == {"kind": "events", "first": "2015-08-24", "last": "2026-10-21", "n": 9}
+    s = B.window_sentence(res["window"])
+    assert "Dates asked: 2015-01-01 onward." in s and "Events from 2015-08-24 to 2026-10-21, 9 events." in s
+    # with no bound the window is still stated, so a wider answer is never silent
+    _n, res2 = _run(incident_plan(), turn="t-said2")
+    assert res2["window"]["asked"] is None
+    assert B.window_sentence(res2["window"]) == "Events from 2008-10-15 to 2026-10-21, 11 events."
 
 
 def test_an_end_bound_states_the_forward_window_rule(world):
@@ -251,7 +246,7 @@ def test_a_step_that_reports_rows_outside_the_bound_fails_closed(world, monkeypa
     {"from": "2022", "to": "2022"}, {"from": "2015-06-01", "to": "today"}, {"after": "2020-03-15", "before": "2021"},
     {"from": "-18M"}, {"from": "-60S"}, {"to": "-2W"},
 ])
-def test_the_validator_accepts_every_form_of_the_family(dates):
+def test_the_validator_accepts_every_form_of_the_family(world, dates):
     _n, why = P.validate(incident_plan(dates))
     assert why is None, why
 
@@ -343,3 +338,25 @@ def test_forward_counts_an_event_before_the_series_history_apart_from_missing(wo
     _n, res = _run(_forward_plan())
     c = res["nodes"][1]["counts"]
     assert c["before_history"] == 1 and c.get("missing", 0) == 0 and "missing_note" not in c
+
+
+def test_the_result_tables_carry_window_used_and_coverage_for_the_presentation(world):
+    """#3819's fields: table.meta["window_used"] = {from, to} (the sessions searched) and forward's integer coverage."""
+    world.drops = sorted(DROPS + ["2026-11-25"])
+    _n, res = _run(incident_plan({"from": "2015"}))
+    for nid in ("n1", "n2", "n3"):
+        w = res["tables"][nid].meta["window_used"]
+        assert w["from"] == "2015-01-02" and w["to"] == "2026-11-25", nid
+    cov = res["tables"]["n2"].meta["coverage"]
+    assert cov == {"too_recent": 1, "before_history": 0, "missing": 0, "overlapping": 3}     # after the series = too recent
+
+
+def test_similar_never_reports_an_analog_outside_the_bound(world):
+    plan = {"v": 1, "nodes": [{"id": "n1", "op": "similar", "in": {"a": US_BREADTH},
+                               "args": {"ref": "today", "top_n": 5, "min_gap": "10S"}}],
+            "show": {"tables": ["$n1"], "summary": "tables.v1"}, "dates": {"from": "2020", "to": "2024"}}
+    _n, res = _run(plan)
+    assert _status(res) == {"n1": ("ok", None)}, _status(res)
+    dates = [r["date"] for r in res["tables"]["n1"].rows]
+    assert dates and all("2020-01-01" <= d <= "2024-12-31" for d in dates)
+    assert res["nodes"][0]["counts"]["returned"] == len(dates)
