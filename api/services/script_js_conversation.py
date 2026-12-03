@@ -14,7 +14,7 @@ import json
 import logging
 import pathlib
 import re
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
@@ -173,6 +173,71 @@ def reads_problem(source: str) -> Optional[str]:
 
 #: ⭐⭐ (2026-12-02 variety set, class 4) ``bar.past(x, -3)``: a literal count below zero, the bar three AHEAD
 _PAST_AHEAD_RX = re.compile(r"\bbar\s*\.\s*past\s*\(\s*[^,()]+,\s*-\s*(\d+(?:\.\d+)?)\s*\)")
+#: ⭐⭐ (review of 2026-12-02, M2) A BREAK OF THE N-BAR HIGH AGAINST A WINDOW HOLDING THIS BAR: ``bar.close >
+#: bar.ta.highest('high', 20)`` never fires (no close is above its own bar's high), and ``bar.high > bar.ta.highest(
+#: 'high', 20)`` neither (no value is above itself). The mirror for a break below the lowest low. The formula lane's
+#: `check_breakout_windows`, for the literal comparison only (a window kept in a variable first is not read here).
+_JS_BREAK_RX = re.compile(
+    r"\bbar\s*\.\s*(close|open|high|low|volume|hl2|hlc3|ohlc4)\s*(>|<)\s*bar\s*\.\s*ta\s*\.\s*(highest|lowest)\s*\(\s*"
+    r"(['\"])(\w+)\4\s*,\s*([^()]*?)\s*\)")
+#: The prices never above (below) the window's own price on the same bar.
+_JS_NEVER_ABOVE = {"high": {"high", "close", "open", "low", "hl2", "hlc3", "ohlc4"}, "volume": {"volume"},
+                   "close": {"close"}}
+_JS_NEVER_BELOW = {"low": {"low", "close", "open", "high", "hl2", "hlc3", "ohlc4"}, "volume": {"volume"},
+                   "close": {"close"}}
+
+
+def _code_views(source: str) -> Tuple[str, str]:
+    """``(source without comments, source without comments or string contents)``, each the same length as the
+    source (blanked characters become spaces; quotes stay), so a pattern is read only in code (⭐⭐ review of
+    2026-12-02, L2: ``// bar.past(close, -3)`` in a comment is no read)."""
+    no_comments, code = list(source), list(source)
+    i, n = 0, len(source)
+    while i < n:
+        c = source[i]
+        if source.startswith("//", i):
+            j = source.find("\n", i)
+            j = n if j < 0 else j
+            for k in range(i, j):
+                no_comments[k] = code[k] = " "
+            i = j
+        elif source.startswith("/*", i):
+            j = source.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            for k in range(i, j):
+                if source[k] != "\n":
+                    no_comments[k] = code[k] = " "
+            i = j
+        elif c in "'\"`":
+            j = i + 1
+            while j < n and source[j] != c and not (c != "`" and source[j] == "\n"):
+                j += 2 if source[j] == "\\" else 1
+            for k in range(i + 1, min(j, n)):
+                if source[k] != "\n":
+                    code[k] = " "
+            i = j + 1
+        else:
+            i += 1
+    return "".join(no_comments), "".join(code)
+
+
+def _breakout_problem(no_comments: str, code: str) -> Optional[str]:
+    for m in _JS_BREAK_RX.finditer(no_comments):
+        if code[m.start():m.start() + 3] != "bar":
+            continue                                   # inside a string
+        price, way, fn, source, length = m.group(1), m.group(2), m.group(3), m.group(5), m.group(6) or "N"
+        if (way == ">") != (fn == "highest"):
+            continue
+        never = (_JS_NEVER_ABOVE if fn == "highest" else _JS_NEVER_BELOW).get(source, set())
+        if price != source and price not in never:
+            continue
+        side = "high" if fn == "highest" else "low"
+        return (f"`{m.group(0)}` compares this bar's {price} with bar.ta.{fn}('{source}', {length}), a window that "
+                f"INCLUDES this bar, so it is never {'above' if way == '>' else 'below'} it and the test never "
+                f"fires. A break of the {length}-bar {side} is tested against the {length} bars BEFORE this one: keep "
+                f"the window with bar.set('lvl', bar.ta.{fn}('{source}', {length})) and compare with "
+                f"bar.past('lvl', 1); draw any line of that level from bar.past('lvl', 1) too.")
+    return None
 
 
 def shape_problem(source: Any) -> Optional[str]:
@@ -185,12 +250,16 @@ def shape_problem(source: Any) -> Optional[str]:
         return "the program never calls indicator({...})"
     if re.search(r"\b(import\s|require\s*\(|fetch\s*\(|XMLHttpRequest|eval\s*\(|Function\s*\()", source):
         return "the program uses import, require, fetch, eval or Function, which the sandbox does not have"
-    ahead = _PAST_AHEAD_RX.search(source)
+    no_comments, code = _code_views(source)
+    ahead = next((m for m in _PAST_AHEAD_RX.finditer(no_comments) if code[m.start():m.start() + 3] == "bar"), None)
     if ahead:
         # ⭐⭐ (2026-12-02 variety set, class 4) a count back below zero reads a LATER bar (`prelude.js` refuses it too)
         return (f"{ahead.group(0)} counts {ahead.group(1)} bars AHEAD: bar.past(source, k) reads k bars BACK (1 is the "
                 f"bar before, never negative, no look-ahead); {ahead.group(1)} bars ago is bar.past(source, "
                 f"{ahead.group(1)})")
+    breakout = _breakout_problem(no_comments, code)
+    if breakout:
+        return breakout
     data = declared_data(source)
     unknown = [d for d in data if not dconv.script_data_read_known(d)]
     if unknown:

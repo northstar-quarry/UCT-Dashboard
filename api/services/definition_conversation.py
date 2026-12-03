@@ -3850,7 +3850,32 @@ def _formula_said(node: Any) -> str:
         if (isinstance(node, Mapping) and node.get("type") == "op" and node.get("name") == "u-"
                 and len(node.get("args") or []) == 1):
             return "-" + _formula_said(node["args"][0])
-        return json.dumps(node, sort_keys=True, default=str)
+        return _readable_formula(node)
+
+
+def _readable_formula(node: Any, depth: int = 0) -> str:
+    """⭐⭐ (review of 2026-12-02, L1) a tree the printer refuses, as readable formula text (never raw JSON): a call as
+    name(args), an operator between its arguments, an offset as x[k], anything else by its type."""
+    if depth > 40:
+        return "..."
+    if not isinstance(node, Mapping):
+        return str(node)
+    kind, name, args = node.get("type"), node.get("name"), node.get("args") or []
+    inner = [_readable_formula(a, depth + 1) for a in args if isinstance(a, (Mapping, int, float, str))]
+    if kind == "num":
+        return str(node.get("value"))
+    if kind in ("series", "input"):
+        return str(name)
+    if kind == "offset":
+        return f"{inner[0] if inner else '?'}[{node.get('value')}]"
+    if kind == "op" and len(inner) == 2:
+        return f"({inner[0]} {name} {inner[1]})"
+    if kind == "op" and len(inner) == 1:
+        return f"{'-' if name == 'u-' else name}{inner[0]}"
+    if kind == "op" and len(inner) == 3 and name in ("?:", "ternary", "iff"):
+        return f"({inner[0]} ? {inner[1]} : {inner[2]})"
+    label = name if isinstance(name, str) else (node.get("value") if kind in ("tf", "sym") else kind)
+    return f"{label}({', '.join(inner)})"
 
 
 #: The window extremes, and the argument holding the price each one is the highest (lowest) of.
@@ -4026,20 +4051,65 @@ _EVENT_ASK = re.compile(
 _EVENT_EVERY_BAR = re.compile(
     r"\bevery\s+bar\b|\beach\s+bar\b|\ball\s+(?:the\s+)?bars\b|\bwhile\b|\bas\s+long\s+as\b|\bthe\s+whole\s+time\b|"
     r"\bstays?\b|\bremains?\b|\bfor\s+as\s+long\b|\bsince\s+it\b", re.I)
-#: The words of an output's own label or key that name the event.
-_EVENT_LABEL = re.compile(r"turn|cross|flip|start|begin", re.I)
+#: ⭐⭐ (review of 2026-12-02, H2) an event said in the PAST and then put in a window is a read of that window, a
+#: state: "RSI crossed above 50 in the last 5 bars", "turned up 3 bars ago", "flipped since the open".
+_EVENT_PAST = re.compile(r"\b(?:crossed|turned|flipped|started|began|begun)\b", re.I)
+_EVENT_WINDOW_AFTER = re.compile(
+    r"\bin\s+the\s+(?:last|past|previous|prior)\b|\bwithin\b|\bago\b|\bsince\b|\bafter\b", re.I)
+#: ⭐⭐ (review of 2026-12-02, H2) the stretch an event begins is a state: "golden cross periods", "crossover zones".
+_EVENT_STRETCH_AFTER = re.compile(
+    r"\s*(?:periods?|zones?|regions?|phases?|stretch(?:es)?|spans?)\b", re.I)
+#: ⭐⭐ (review of 2026-12-02, H2) a colour wish: "make the dots flip to red", "flips green".
+_EVENT_COLOUR = re.compile(
+    r"\w+\s+(?:over\s+)?(?:to\s+)?(?:the\s+)?(?:red|green|blue|yellow|orange|purple|pink|white|black|gr[ae]y|teal|"
+    r"lime|maroon|navy|gold|colou?rs?)\b", re.I)
+#: The words of an output's own label or key that name the event, whole words only (⭐⭐ review of 2026-12-02, H2:
+#: "Return positive", "turnover" and "restart" name none).
+_EVENT_LABEL = re.compile(
+    r"\b(?:turn(?:s|ed|ing)?|cross(?:es|ed|ing|overs?|unders?)?|flip(?:s|ped|ping)?|start(?:s|ed|ing)?|"
+    r"begin(?:s|ning)?|began)\b", re.I)
 _CROSS_CALLS = frozenset({"crossOver", "crossUnder", "crossover", "crossunder", "rising", "falling"})
+#: Reads the probe cannot make on plain bars (another timeframe, another symbol): such a tree is not held (M1).
+_PROBE_UNREAD = frozenset({"tf", "tf_live", "tf_merge", "ltf", "sym"})
+
+
+def _event_stem(word: str) -> str:
+    w = word.lower()
+    return "start" if w.startswith(("start", "begin", "began", "begun")) else w[:4] if w.startswith(("turn", "flip")) \
+        else "cross"
+
+
+def _event_said(clause: str) -> List[str]:
+    """The stems ("turn", "cross", "flip", "start") of the events a clause asks for, or [] when it asks for none: a
+    stretch ("golden cross periods"), a colour wish ("flip to red") and a past event in a window ("crossed above 50 in
+    the last 5 bars") are states (⭐⭐ review of 2026-12-02, H2)."""
+    out = []
+    for m in _EVENT_ASK.finditer(clause):
+        rest = clause[m.end():]
+        if _EVENT_STRETCH_AFTER.match(rest) or _EVENT_COLOUR.match(clause[m.start():]):
+            continue
+        if _EVENT_PAST.search(m.group(0)) and _EVENT_WINDOW_AFTER.search(rest):
+            continue
+        out.append(_event_stem(m.group(0).split()[0]))
+    return out
+
+
+def _event_clause_rows(message: Any) -> List[Tuple[str, List[str]]]:
+    text = message if isinstance(message, str) else ""
+    out = []
+    for clause in re.split(r"[.;!?\n]+|,\s*(?:\b(?:and|but|then)\b\s*)?|\s+\b(?:and|but)\b\s+", text):
+        if _EVENT_EVERY_BAR.search(clause):
+            continue
+        stems = _event_said(clause)
+        if stems:
+            out.append((clause.strip(), stems))
+    return out
 
 
 def event_clauses(message: Any) -> List[str]:
     """The clauses of the member's words that ask for an EVENT ("mark when it turns up from below zero"), each
     without a word asking for every bar ("while it is rising", "every bar it stays above")."""
-    text = message if isinstance(message, str) else ""
-    out = []
-    for clause in re.split(r"[.;!?\n]+|,\s*(?:\b(?:and|but|then)\b\s*)?|\s+\b(?:and|but)\b\s+", text):
-        if _EVENT_ASK.search(clause) and not _EVENT_EVERY_BAR.search(clause):
-            out.append(clause.strip())
-    return out
+    return [clause for clause, _stems in _event_clause_rows(message)]
 
 
 def _probe_bars(n: int = 360, seed: int = 20261202) -> List[Dict[str, Any]]:
@@ -4059,22 +4129,118 @@ def _probe_bars(n: int = 360, seed: int = 20261202) -> List[Dict[str, Any]]:
     return out
 
 
-def holds_on_two_bars_in_a_row(tree: Any) -> Optional[bool]:
+def _at_defaults(tree: Any, inputs: Mapping[str, float]) -> Any:
+    """A copy of the tree with each read of a setting written as its default (a window length must be a number)."""
+    if isinstance(tree, list):
+        return [_at_defaults(x, inputs) for x in tree]
+    if not isinstance(tree, Mapping):
+        return tree
+    if tree.get("type") in ("series", "input") and tree.get("name") in inputs:
+        value = inputs[tree["name"]]
+        return {"type": "num", "value": int(value) if value == int(value) else value}
+    out = dict(tree)
+    if isinstance(tree.get("args"), list):
+        out["args"] = _at_defaults(tree["args"], inputs)
+    return out
+
+
+def _probe_column(tree: Any, inputs: Optional[Mapping[str, float]] = None) -> Optional[List[bool]]:
+    """The condition on the probe bars, True where it holds; None when the probe cannot read it (another timeframe or
+    symbol, a data read, an unknown name)."""
+    if any(node.get("type") in _PROBE_UNREAD for node in _walk(tree)):
+        return None
+    try:
+        expanded = call_expansions.expand_calls(_at_defaults(tree, inputs or {}))
+        column = ast_interpret.interpret(expanded, _probe_bars(), inputs=dict(inputs or {}))
+    except Exception:                                  # noqa: BLE001 -- a tree the probe cannot read is not held
+        return None
+    return [isinstance(v, (int, float)) and not (isinstance(v, float) and math.isnan(v)) and v != 0 for v in column]
+
+
+def holds_on_two_bars_in_a_row(tree: Any, inputs: Optional[Mapping[str, float]] = None) -> Optional[bool]:
     """Is this condition true on two bars in a row on the probe bars? A transition (``X && !(offset 1 of X)``, a
     cross) never is; a state (every rising bar) is. None when the tree cannot be evaluated on plain bars (another
     symbol, a data read, a setting): such a tree is not held."""
-    try:
-        expanded = call_expansions.expand_calls(copy.deepcopy(tree))
-        column = ast_interpret.interpret(expanded, _probe_bars())
-    except Exception:                                  # noqa: BLE001 -- a tree the probe cannot read is not held
+    held = _probe_column(tree, inputs)
+    return None if held is None else any(a and b for a, b in zip(held, held[1:]))
+
+
+def _is_flip(tree: Any) -> bool:
+    """``X != offset 1 of X`` (either way round): the bar X changes, a two-way transition."""
+    if not (isinstance(tree, Mapping) and tree.get("type") == "op" and tree.get("name") == "!="
+            and len(tree.get("args") or []) == 2):
+        return False
+    a, b = tree["args"]
+    for now, then in ((a, b), (b, a)):
+        if (isinstance(then, Mapping) and then.get("type") == "offset" and _offset_bars(then) == 1
+                and json.dumps((then.get("args") or [None])[0], sort_keys=True, default=str)
+                == json.dumps(now, sort_keys=True, default=str)):
+            return True
+    return False
+
+
+#: A condition is read as a state when more than this share of the bars it holds on sit in runs of two or more.
+STATE_RUN_SHARE = 0.5
+
+
+def reads_as_state(tree: Any, inputs: Optional[Mapping[str, float]] = None) -> Optional[bool]:
+    """⭐⭐ (review of 2026-12-02, H1) Is this condition a STATE (True), a transition (False), or unread (None)?
+
+    * ``A || B`` is judged one branch at a time: every branch a transition is a transition ("every time MACD crosses
+      its signal", crossOver || crossUnder, is true on two bars in a row when a cross up is followed by a cross down);
+    * ``X != offset 1 of X`` ("the trend flips") is a transition;
+    * otherwise the probe: a state holds mostly in runs (more than `STATE_RUN_SHARE` of its true bars sit in runs of
+      two or more); a transition holds on single bars, with at most the odd pair."""
+    if isinstance(tree, Mapping) and tree.get("type") == "op" and tree.get("name") == "||":
+        verdicts = [reads_as_state(a, inputs) for a in tree.get("args") or []]
+        if any(v is True for v in verdicts):
+            return True
+        return False if verdicts and all(v is False for v in verdicts) else None
+    if _is_flip(tree):
+        return False
+    held = _probe_column(tree, inputs)
+    if held is None:
         return None
-    held = [isinstance(v, (int, float)) and not (isinstance(v, float) and math.isnan(v)) and v != 0 for v in column]
-    return any(a and b for a, b in zip(held, held[1:]))
+    true = sum(held)
+    if not true:
+        return False
+    in_runs = sum(1 for i, h in enumerate(held)
+                  if h and ((i > 0 and held[i - 1]) or (i + 1 < len(held) and held[i + 1])))
+    return in_runs / true > STATE_RUN_SHARE
 
 
-def _event_rows(envelope: Mapping[str, Any]) -> List[Tuple[str, Any, str, Any]]:
-    """(where, output key, its own words: label and key, its tree) for every output a patch brings in or re-writes."""
-    out: List[Tuple[str, Any, str, Any]] = []
+def _library_output_at(tree: Any, inputs: Any = ()) -> bool:
+    """Is this tree, at its root, a checked library output (`named_indicators.output_at`)? A checked recipe is the
+    member's named indicator, never a build these shape gates second-guess (⭐⭐ review of 2026-12-02, H2/H3)."""
+    if not isinstance(tree, Mapping):
+        return False
+    for e in named_indicators.entries():
+        for o in e.get("outputs") or []:
+            lib = o.get("tree")
+            if not (isinstance(lib, Mapping) and lib.get("type") == tree.get("type")
+                    and lib.get("name") == tree.get("name")):
+                continue
+            try:
+                if named_indicators.output_at(dict(tree), e, o, inputs) is not None:
+                    return True
+            except Exception:                          # noqa: BLE001 -- an unreadable match is no match
+                continue
+    return False
+
+
+def _library_nodes(tree: Any, inputs: Any = ()) -> set:
+    """``id()`` of every node inside a checked library output this tree holds (the output itself included)."""
+    out: set = set()
+    for node in _walk(tree):
+        if id(node) not in out and _library_output_at(node, inputs):
+            out.update(id(n) for n in _walk(node))
+    return out
+
+
+def _event_rows(envelope: Mapping[str, Any]) -> List[Tuple[str, Any, str, Any, Any]]:
+    """(where, output key, its own words: label and key, its tree, its label) for every output a patch brings in or
+    re-writes."""
+    out: List[Tuple[str, Any, str, Any, Any]] = []
     for i, op in enumerate(envelope.get("ops") or []):
         if not isinstance(op, Mapping):
             continue
@@ -4089,9 +4255,23 @@ def _event_rows(envelope: Mapping[str, Any]) -> List[Tuple[str, Any, str, Any]]:
         for where, o in rows:
             label = o.get("label")
             label = label.get("untrusted_text") if isinstance(label, Mapping) else label
-            words = " ".join(str(w) for w in (label, o.get("key")) if isinstance(w, str))
-            out.append((where, o.get("key"), words, o.get("tree")))
+            key = o.get("key")
+            spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|_", " ", key) if isinstance(key, str) else None
+            words = " ".join(str(w) for w in (label, spaced) if isinstance(w, str))
+            out.append((where, key, words, o.get("tree"), label))
     return out
+
+
+def _clause_names(clause: str, stems: List[str], key: Any, words: str, label: Any) -> bool:
+    """⭐⭐ (review of 2026-12-02, H2) Does this event clause name this output? Its label or key as a phrase of the
+    clause (`_claim_about`'s binding), or its own words naming the same event ("Turns up" for "turns up from below
+    zero", "MACD cross" for "crosses its signal")."""
+    low = clause.lower()
+    for w in (label, key):
+        if (isinstance(w, str) and len(w) >= 3
+                and re.search(r"(?<![\w])" + re.escape(w.lower()) + r"(?![\w])", low)):
+            return True
+    return bool({_event_stem(m) for m in _EVENT_LABEL.findall(words)} & set(stems))
 
 
 def check_event_words(envelope: Mapping[str, Any], message: Any) -> None:
@@ -4100,33 +4280,46 @@ def check_event_words(envelope: Mapping[str, Any], message: Any) -> None:
     zero, not the turn (and the reply said so, which does not make it the turn). "Turns up / down", "starts rising /
     falling", "begins to", "flips", "crosses" ask for the TRANSITION: X && !(offset 1 of X), a cross for a cross.
 
-    Held: a condition output (a test) that is MARKED, or labelled with the event's word, when the member's words hold
-    an event clause (`event_clauses`: a clause asking for every bar, "while it rises", is not one). A condition true on
-    two bars in a row (`holds_on_two_bars_in_a_row`, its SHAPE probed on seeded bars) is a state. A colour rule is a
-    state by nature and is not held.
+    Held: a condition output (a test) that an event clause of the member's words NAMES (`_clause_names`), or the
+    build's ONLY marked condition (⭐⭐ review of 2026-12-02, H2: never every marked condition beside any event word).
+    Not held: a checked library output (`_library_output_at`), a clause asking for every bar ("while it rises"), a
+    stretch, a colour wish or a past event in a window (`_event_said`). A condition read as a state
+    (`reads_as_state`: by branch for ``||``, ``X != X[1]`` a transition, else the share of its bars in runs; settings
+    at their defaults and sibling outputs written in) is refused. A colour rule is a state by nature and is not held.
 
     SOFT (a WORDING gate): the trigger is the member's words; on the last attempt it ships with the door's sentence."""
     if envelope.get("disposition") not in (None, "change"):
         return
-    clauses = event_clauses(message)
+    clauses = _event_clause_rows(message)
     if not clauses:
         return
     marked = _marked_outputs(envelope)
-    for where, key, words, tree in _event_rows(envelope):
-        if not (isinstance(tree, Mapping) and ((tree.get("type") == "op" and tree.get("name") in _BOOL_OPS)
-                                               or (tree.get("type") == "call" and tree.get("name") in _CROSS_CALLS))):
+    defaults = _input_defaults(envelope)
+    rows = [r for r in _event_rows(envelope)
+            if isinstance(r[3], Mapping) and ((r[3].get("type") == "op" and r[3].get("name") in _BOOL_OPS)
+                                              or (r[3].get("type") == "call" and r[3].get("name") in _CROSS_CALLS))]
+    marked_conditions = [key for _w, key, _words, _t, _l in rows if key in marked]
+    authored = _authored_trees(envelope, None)
+    skip = _formula_names() | frozenset(defaults)
+    for where, key, words, tree, label in rows:
+        named = next((clause for clause, stems in clauses if _clause_names(clause, stems, key, words, label)), None)
+        if named is None and not (key in marked and len(marked_conditions) == 1):
             continue
-        if key not in marked and not _EVENT_LABEL.search(words):
+        if _library_output_at(tree, sorted(defaults)):
             continue
-        if holds_on_two_bars_in_a_row(tree) is not True:
+        try:
+            whole = _inline_refs(tree, key if isinstance(key, str) else None, authored, skip, (), [0])
+        except _Refused:
+            continue
+        if reads_as_state(whole, defaults) is not True:
             continue
         refused = _Refused(
             "envelope:event-as-state",
-            f"{where}: the member asked for an event ({clauses[0]!r}), and `{words}` holds on every bar its condition "
-            "holds (it is true on bars in a row), so it marks a state, not the bar the change happens. Mark the "
-            "transition: X && !(offset 1 of X), with X the state (turns up: x > offset 1 of x && offset 1 of x <= "
-            "offset 2 of x; crosses: crossOver / crossUnder). Say in `assumptions` that it marks the first bar, and "
-            "offer every bar X holds as the flip in `reply`. Saying it marks every bar does not make it the event.",
+            f"{where}: the member asked for an event ({(named or clauses[0][0])!r}), and `{words}` holds on every bar "
+            "its condition holds (it is true on bars in a row), so it marks a state, not the bar the change happens. "
+            "Mark the transition: X && !(offset 1 of X), with X the state (turns up: x > offset 1 of x && offset 1 of "
+            "x <= offset 2 of x; crosses: crossOver / crossUnder). Say in `assumptions` that it marks the first bar, "
+            "and offer every bar X holds as the flip in `reply`. Saying it marks every bar does not make it the event.",
             soft={"note": "This marks every bar its condition holds, not only the bar it turns, crosses or flips; "
                           "ask for the first bar only and it will mark just that bar."})
         if _soft_refusal(refused):
@@ -4145,8 +4338,13 @@ _WITHIN_SAID = re.compile(
     r"\b(?:within|in|over|during|inside)\s+(?:the\s+)?(?:last|past|previous|prior|preceding|recent)\s+" + _N
     + r"\s+(bars?|candles?|sessions?|days?|weeks?|months?|hours?)\b"
     r"|\b(?:within|in)\s+(?:the\s+)?" + _N + r"\s+(bars?|candles?|sessions?|days?|weeks?|months?|hours?)\s+"
-    r"(?:before|prior|ago|back)\b"
+    r"(?:before|prior|back)\b"
     r"|\bwithin\s+" + _N + r"\s+(bars?|candles?|sessions?)\b", re.I)
+#: ⭐⭐ (review of 2026-12-02, H3) a bound on how long AGO ("no more than 5 bars ago", "at most 5 bars ago", "within 3
+#: bars ago") is a member's own inclusive count, never a "last N bars" window: blanked before `_WITHIN_SAID` reads.
+_WITHIN_AGO = re.compile(
+    r"\b(?:at\s+most|no\s+more\s+than|not\s+more\s+than|up\s+to|within|less\s+than|fewer\s+than)\s+" + _N
+    + r"\s+(?:bars?|candles?|sessions?|days?|weeks?|months?|hours?)\s+ago\b", re.I)
 
 
 def _window_unit_is_bars(unit: str, chart: Any) -> bool:
@@ -4163,7 +4361,8 @@ def within_counts_said(texts: List[Any], chart: Any) -> set:
     """The N of every "within the last N bars" the texts say, in the chart's own bars."""
     out = set()
     for text in texts:
-        for m in _WITHIN_SAID.finditer(text if isinstance(text, str) else ""):
+        text = _WITHIN_AGO.sub(lambda m: " " * len(m.group(0)), text if isinstance(text, str) else "")
+        for m in _WITHIN_SAID.finditer(text):
             groups = [g for g in m.groups() if g]
             if len(groups) < 2 or not _window_unit_is_bars(groups[1], chart):
                 continue
@@ -4233,22 +4432,24 @@ def check_within_windows(envelope: Mapping[str, Any], message: Any, chart: Any) 
       * within the last N bars, this one included: ``barssince(X, n) < N`` (this bar and the N - 1 before);
       * in the N bars before this one: ``offset 1 of barssince(X, n) < N``.
 
-    Held: a comparison of a barssince read with the very number N the member (or the reply, or an assumption) says
-    as "within / in the last / previous / past N bars", that spans N + 1 bars (``<= N``). A comparison with any other
-    number is not held (a window is not tied to a number it does not compare with).
+    Held: a comparison of a barssince read whose SPAN is N + 1 bars, for an N the MEMBER'S message says as "within /
+    in the last / previous / past N bars" (⭐⭐ review of 2026-12-02, H3: the span, so ``offset 1 of barssince(X) < 6``
+    under "5" is held too; the member's words only, never the reply's or an assumption's paraphrase; "no more than /
+    at most / within N bars ago" is the member's own inclusive count, not a window). Not held: a comparison inside a
+    checked library output (`_library_nodes`: Hikkake's "within three periods" is ``barssince(setup, 4) <= 3``).
 
     HARD (structural): a window one bar longer than the one said is a different number of bars on every bar."""
     if envelope.get("disposition") not in (None, "change"):
         return
-    texts = [message, envelope.get("reply")] + [t for _o, t in _assumption_texts(envelope)]
-    said = within_counts_said(texts, chart)
+    said = within_counts_said([message], chart)
     if not said:
         return
     defaults = _input_defaults(envelope)
     for where, tree in _trees_of(envelope):
+        library = _library_nodes(tree, sorted(defaults))
         for node, back, value, span in within_windows(tree, defaults):
-            n = int(value)
-            if n not in said or span != n + 1:
+            n = span - 1
+            if n not in said or id(node) in library:
                 continue
             raise _Refused(
                 "envelope:within-off-by-one",
@@ -8375,9 +8576,10 @@ def _bars_ago_ahead(node: Any, where: str) -> Optional[str]:
     if not (node.get("type") == "call" and node.get("name") == "barsAgo" and isinstance(args, list) and len(args) >= 2):
         return None
     count = args[1]
+    # ⭐⭐ (review of 2026-12-02, L2) -0 is a count of 0 (this bar), never refused
     negated = (isinstance(count, Mapping) and count.get("type") == "op" and count.get("name") == "u-"
                and isinstance(count.get("args"), list) and len(count["args"]) == 1
-               and _literal_sign(count["args"][0]) >= 0)
+               and _literal_sign(count["args"][0]) >= 0 and _is_literal_number(count["args"][0]) != 0)
     if _literal_sign(count) >= 0 and not negated:
         return None
     said = _formula_said(count)

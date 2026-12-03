@@ -276,6 +276,100 @@ def test_THE_GATE_is_soft_the_last_attempt_ships_with_the_doors_sentence():
         dc.fail_soft(turn_patch(STATE), dc.check_event_words, V066, final=False)
 
 
+# ── review of 2026-12-02: class 2 over-reached (H1, H2, M1, M2) ──────────────
+
+MACD = op("-", call("ema", S("close"), N(12)), call("ema", S("close"), N(26)))
+SIGNAL = call("ema", MACD, N(9))
+UP = op(">", S("close"), call("sma", S("close"), N(20)))
+
+
+@pytest.mark.parametrize("message, tree", [
+    # H1: a cross up followed by a cross down is true on two bars in a row; it is still every cross, each a transition
+    ("every time MACD crosses its signal", op("||", call("crossOver", MACD, SIGNAL), call("crossUnder", MACD, SIGNAL))),
+    # H1: the bar the trend flips, either way
+    ("mark when the trend flips", op("!=", UP, back(1, UP))),
+    # the same, where flips come on bars in a row most of the time (the bar's direction): read by shape, not by runs
+    ("mark when the candle flips", op("!=", op(">", S("close"), S("open")), back(1, op(">", S("close"), S("open"))))),
+    ("every time the close crosses the open", op("||", call("crossOver", S("close"), S("open")),
+                                                call("crossUnder", S("close"), S("open")))),
+    # a transition of no shape read here (MACD minus its signal changes sign): by its runs, the odd pair allowed
+    ("mark when macd crosses its signal", op("<", op("*", op("-", MACD, SIGNAL), back(1, op("-", MACD, SIGNAL))), N(0))),
+])
+def test_REVIEW_H1_a_two_way_event_is_a_transition_not_a_state(message, tree):
+    assert dc.reads_as_state(tree) is False
+    assert refused_by(dc.check_event_words, turn_patch(tree, label="Signal"), message) is None
+
+
+def test_REVIEW_H1_an_or_with_one_state_branch_is_a_state():
+    tree = op("||", call("crossOver", MACD, SIGNAL), op(">", MACD, SIGNAL))
+    assert dc.reads_as_state(tree) is True
+    assert refused_by(dc.check_event_words, turn_patch(tree, label="Signal"), "mark when macd crosses").gate == EVENT_GATE
+
+
+def two_outputs(first, second, marked=("a", "b")):
+    ops = [create([dict(first, key="a"), dict(second, key="b")])] + [marker(k) for k in marked]
+    return patch(*ops)
+
+
+def test_REVIEW_H2_a_marked_state_the_event_clause_does_not_name_is_not_held():
+    # "RSI above 70" beside a cross clause: the clause names the cross, not the overbought dots
+    rsi = call("rsi", S("close"), N(14))
+    env_ = two_outputs({"label": "RSI cross 50", "tree": call("crossOver", rsi, N(50))},
+                       {"label": "RSI above 70", "tree": op(">", rsi, N(70))})
+    assert refused_by(dc.check_event_words, env_, "arrow when rsi crosses 50, dots when rsi is above 70") is None
+    # the cross named for the event, built as a state, is still held
+    env_ = two_outputs({"label": "RSI cross 50", "tree": op(">", rsi, N(50))},
+                       {"label": "RSI above 70", "tree": op(">", rsi, N(70))})
+    assert refused_by(dc.check_event_words, env_, "arrow when rsi crosses 50").gate == EVENT_GATE
+
+
+def test_REVIEW_H2_a_checked_library_output_is_never_held():
+    from api.services import named_indicators as ni
+    pp = ni.entry("pocket_pivot")["outputs"][0]["tree"]
+    env_ = turn_patch(pp, label="Pocket pivot", key="pocket_pivot")
+    assert refused_by(dc.check_event_words, env_, "mark pocket pivots, and mark when price crosses the 50 sma") is None
+
+
+@pytest.mark.parametrize("message", [
+    "Return positive",                                        # re-TURN
+    "mark high turnover days",                                # TURN-over
+    "anchored vwap that restarts each session",               # re-START
+    "RSI crossed above 50 in the last 5 bars",                # a past event in a window: a state
+    "price turned up within the last 10 bars",
+    "mark where the 50 crossed the 200 since the open",
+    "shade golden cross periods",                             # the stretch: a state
+    "colour the crossover zones",
+    "make the dots flip to red when rsi drops",               # a colour wish
+])
+def test_REVIEW_H2_words_that_are_not_an_event_ask_hold_nothing(message):
+    assert dc.event_clauses(message) == []
+    assert refused_by(dc.check_event_words, turn_patch(STATE, label="Signal"), message) is None
+
+
+def test_REVIEW_H2_an_output_label_names_an_event_by_whole_words_only():
+    assert dc._EVENT_LABEL.search("Return positive") is None
+    assert dc._EVENT_LABEL.search("Turnover") is None and dc._EVENT_LABEL.search("Restart") is None
+    assert dc._EVENT_LABEL.search("MACD cross") and dc._EVENT_LABEL.search("Turns up")
+    # a camelCase key is read word by word
+    assert dc._event_rows(turn_patch(STATE, label=None, key="turnUp"))[0][2] == "turn Up"
+
+
+def test_REVIEW_M1_another_timeframe_is_not_probed():
+    weekly = {"type": "tf", "value": "W", "args": [call("crossOver", S("close"), call("sma", S("close"), N(10)))]}
+    assert dc.reads_as_state(op("!=", weekly, N(0))) is None
+    assert refused_by(dc.check_event_words, turn_patch(op("!=", weekly, N(0))), "mark when the weekly crosses") is None
+
+
+def test_REVIEW_M2_a_setting_and_a_sibling_output_are_read_before_probing():
+    above = op(">", S("close"), call("sma", S("close"), S("len")))
+    env_ = patch(create([{"key": "sig", "label": "Signal", "tree": above}],
+                        inputs=[{"key": "len", "default": 20, "label": "Length"}]), marker("sig"))
+    assert refused_by(dc.check_event_words, env_, "mark when price crosses the sma").gate == EVENT_GATE
+    env_ = patch(create([{"key": "trend", "label": "Trend", "tree": UP, "hidden": True},
+                         {"key": "sig", "label": "Signal", "tree": op("&&", S("trend"), N(1))}]), marker("sig"))
+    assert refused_by(dc.check_event_words, env_, "mark when price crosses the sma").gate == EVENT_GATE
+
+
 # ── 3. "within the last N bars" (V149) ───────────────────────────────────────
 
 V149 = ("add an alert when price closes back inside the 1 sd band after being outside the 2 sd band within the last "
@@ -318,11 +412,9 @@ def test_CONTROL_a_window_of_the_number_said_passes(tree):
     assert refused_by(dc.check_within_windows, within(tree), V149, HOURLY) is None
 
 
-def test_THE_WORDS_the_reply_and_number_words_count_and_a_unit_that_is_not_the_charts_bars_does_not():
+def test_THE_WORDS_number_words_count_and_a_unit_that_is_not_the_charts_bars_does_not():
     six = within(op("<=", back(1, SINCE), N(5)))
     assert refused_by(dc.check_within_windows, six, "alert after a close outside within the last five bars", HOURLY)
-    replied = within(op("<=", back(1, SINCE), N(5)), reply="It fires when the close was outside within the previous 5 bars.")
-    assert refused_by(dc.check_within_windows, replied, "alert when it comes back inside", HOURLY)
     # 5 DAYS on an hourly chart is not 5 bars: not held by this rule
     assert refused_by(dc.check_within_windows, six, "within the last 5 days", HOURLY) is None
     # but 5 days on a daily chart is
@@ -345,6 +437,46 @@ def test_THE_GATE_within_is_hard_never_softened_on_the_last_attempt():
     with pytest.raises(dc._Refused):
         dc.fail_soft(within(op("<=", back(1, SINCE), N(5))), dc.check_within_windows, V149, HOURLY, final=True,
                      softened=[])
+
+
+# ── review of 2026-12-02: class 3 over-reached (H3) ──────────────────────────
+
+def hikkake_patch(reply="Built the Hikkake."):
+    from api.services import named_indicators as ni
+    e = ni.entry("hikkake_pattern")
+    return patch(create([{"key": o["key"], "label": o.get("label") or o["key"], "tree": o["tree"]}
+                         for o in e["outputs"]]), reply=reply)
+
+
+def test_REVIEW_H3_a_checked_library_recipe_is_not_held():
+    # Hikkake is barssince(setup, 4) <= 3, "confirmed within three periods": the checked recipe, never refused
+    assert refused_by(dc.check_within_windows, hikkake_patch(), "Hikkake, confirmed within three bars", CHART) is None
+    assert refused_by(dc.check_within_windows, hikkake_patch(reply="It fires within 3 bars of the setup."),
+                      "add the hikkake pattern", CHART) is None
+
+
+def test_REVIEW_H3_only_the_members_words_are_the_trigger():
+    replied = within(op("<=", back(1, SINCE), N(5)), reply="It fires when the close was outside within the previous 5 bars.")
+    assert refused_by(dc.check_within_windows, replied, "alert when it comes back inside", HOURLY) is None
+    said = patch(create([{"key": "alert", "label": "Back inside", "tree": op("<=", back(1, SINCE), N(5))}]),
+                 assumptions=["Outside within the last 5 bars."])
+    assert refused_by(dc.check_within_windows, said, "alert when it comes back inside", HOURLY) is None
+
+
+@pytest.mark.parametrize("message", [
+    "alert when it was outside no more than 5 bars ago",
+    "alert when it was outside at most 5 bars ago",
+    "alert when it was outside up to 5 bars ago",
+    "alert when it was outside within 5 bars ago",
+])
+def test_REVIEW_H3_a_bound_on_how_long_ago_is_the_members_own_count(message):
+    assert refused_by(dc.check_within_windows, within(op("<=", SINCE, N(5))), message, HOURLY) is None
+
+
+def test_REVIEW_H3_the_span_is_compared_so_the_number_plus_one_escape_is_closed():
+    got = refused_by(dc.check_within_windows, within(op("<", back(1, SINCE), N(6))), V149, HOURLY)
+    assert got is not None and got.gate == WITHIN_GATE and "spans 6 bars" in got.detail
+    assert refused_by(dc.check_within_windows, within(op("<", SINCE, N(6))), V149, HOURLY).gate == WITHIN_GATE
 
 
 # ── 4. a bar count of the wrong sign ─────────────────────────────────────────
@@ -429,6 +561,59 @@ def test_THE_CODE_is_on_the_closed_refusal_vocabulary():
     codes = json.loads((ROOT / "app/src/components/chart/supportLoop/refusalCodes.json").read_text(encoding="utf-8"))
     flat = json.dumps(codes)
     assert '"script:past-ahead"' in flat
+
+
+# ── review of 2026-12-02: L1, L2, and the script lane's breakout (M2) ────────
+
+def test_REVIEW_L1_a_tree_the_printer_refuses_is_read_as_a_formula_never_raw_json():
+    said = dc._formula_said({"type": "call", "name": "notAFunction", "args": [back(1, S("close")), N(3)]})
+    assert "{" not in said and "notAFunction" in said and "close[1]" in said
+
+
+def test_REVIEW_L2_a_count_of_minus_zero_is_this_bar():
+    assert refused_by(dc._refuse_negative_bars_back, [("t", call("barsAgo", S("close"), neg(N(0)), N(10)))]) is None
+
+
+@pytest.mark.parametrize("line", [
+    "// bar.past('close', -3) would read ahead",
+    "/* bar.past('close', -3) */",
+    "const note = \"bar.past('close', -3)\"",
+])
+def test_REVIEW_L2_a_count_ahead_in_a_comment_or_a_string_is_no_read(line):
+    assert js.shape_problem(SCRIPT.replace("K", "1").replace("compute(bar)", line + "\n  compute(bar)")) is None
+
+
+BREAK_SCRIPT = """indicator({
+  name: 'Break', pane: 'price', inputs: {}, data: [],
+  outputs: { b: { type: 'line', label: 'B', color: '#2962ff' } },
+  compute(bar) { return { b: TEST ? 1 : 0 } },
+})"""
+
+
+@pytest.mark.parametrize("test", [
+    "bar.close > bar.ta.highest('high', 20)",
+    "bar.high > bar.ta.highest('high', 20)",
+    "bar.volume > bar.ta.highest('volume', 10)",
+    "bar.close < bar.ta.lowest('low', 20)",
+])
+def test_REVIEW_M2_the_script_lane_refuses_a_break_against_a_window_holding_this_bar(test):
+    problem = js.shape_problem(BREAK_SCRIPT.replace("TEST", test))
+    assert problem and "INCLUDES this bar" in problem and "bar.past('lvl', 1)" in problem
+
+
+@pytest.mark.parametrize("test", [
+    "bar.close >= bar.ta.highest('high', 20)",                # AT a new high: can be true
+    "bar.close > bar.past('hi20', 1)",                        # the window before this bar
+    "bar.close > bar.ta.highest('open', 20)",                 # a close can be above the highest open
+    "bar.close > bar.ta.lowest('low', 20)",                   # above a low: no break
+])
+def test_REVIEW_M2_CONTROL_the_script_lanes_window_before_or_a_test_that_can_be_true_passes(test):
+    assert js.shape_problem(BREAK_SCRIPT.replace("TEST", test)) is None
+
+
+def test_REVIEW_M2_the_script_lanes_contract_says_the_breakout_rule():
+    text = (ROOT / "api/data/script_lane_contract.md").read_text(encoding="utf-8")
+    assert "bar.past('hi20', 1)" in text and "can never be true" in text
 
 
 # ── at the door ───────────────────────────────────────────────────────────────
