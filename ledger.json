@@ -33795,6 +33795,76 @@
     "IR",
     "PHVS"
    ]
+  },
+  {
+   "id": "cloud/47108788891-1/ACT-score-owner-realh-ab",
+   "at": "2026-12-03T13:20:13+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ],
+   "reused": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ]
+  },
+  {
+   "id": "cloud/47108788891-1/ACT-score-owner-realh2-ab",
+   "at": "2026-12-03T13:20:13+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ],
+   "reused": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ]
   }
  ]
 }
