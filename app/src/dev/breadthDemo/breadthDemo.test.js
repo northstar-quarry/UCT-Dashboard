@@ -28,7 +28,9 @@ const get = (url, now = LIVE_NOW) => {
 
 /** Every column key the Monitor's COLS table declares (read from source: importing Breadth.jsx mounts too much). */
 function monitorColumnKeys() {
-  const src = readFileSync(path.join(HERE, '../../pages/Breadth.jsx'), 'utf8')
+  // line endings normalised: a Windows checkout (CRLF) never contains "\n]\n", so the slice ran past COLS into
+  // the page's menus (2026-12-03: snapshot / link / csv / hide read as columns)
+  const src = readFileSync(path.join(HERE, '../../pages/Breadth.jsx'), 'utf8').replace(/\r\n/g, '\n')
   const block = src.slice(src.indexOf('export const COLS'), src.indexOf('\n]\n', src.indexOf('export const COLS')))
   return [...block.matchAll(/key: '([a-z0-9_]+)'/g)].map(m => m[1])
 }
