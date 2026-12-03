@@ -11307,7 +11307,6 @@ function StockChartBody({
   }
   const _nfRecipes = _nfOn ? {
     adjustTime,
-    atSig: _nfAtSig,   // (useNeighborFrames.recipesAt rebuilds the volume recipe at another timeframe with it)
     session: _nfSession,
     heikinAshi: !!cs.heikinAshi,
     hvcOn: !!(cs.volume.hvcEnabled && !disableHvc),

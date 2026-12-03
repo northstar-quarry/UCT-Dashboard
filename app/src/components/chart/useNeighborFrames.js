@@ -35,7 +35,7 @@ import { deriveCustomTf, customSpecOf } from './customTfRows'
 import {
   neighborFramesOn, scanNeighborsFor, subscribeScanNeighbors, scheduleIdle, cancelIdleFor,
   deriveFrom, deriveRows, hasDerived, identitySig, stableSig, chartTimesFor, nfCount, idleSupported, linkDerivedSource,
-  holdRow, releaseRows,
+  holdRow, releaseRows, derivedRoomFor,
 } from './neighborFrames'
 import { habitualTfs } from './tfHabit'
 import { TF_ORDER } from './keyboardShortcuts'
@@ -54,6 +54,9 @@ export const REPREPARE_MS = 120
 /** (lane C, PR 1.5) The chart's OWN symbol at the member's habitual next timeframes (tfHabit.js): this many of them are
  *  prepared after the neighbour rows, so a timeframe press finds its derived arrays filed. */
 export const HABIT_TF_RANKS = 2
+/** (review of #3796) The derived arrays a prepared row holds per bar, for the room check of a habitual-timeframe row
+ *  (session, display, candles, closes, volume, its average). */
+export const TF_ROW_ARRAYS = 6
 /** A habitual timeframe whose bars are not in the store yet (the chart's dwell warm is still asking) is looked for again
  *  this long later, up to HABIT_RETRIES times. */
 export const HABIT_RETRY_MS = 1500
@@ -134,7 +137,8 @@ export function recipesAt(r, tf, showExtended) {
   if (!r) return r
   const t = String(tf)
   const out = { ...r, session: sessionRecipeAt(t, showExtended) }
-  if (r.vol && r.vol.p) out.vol = volRecipeOf({ ...r.vol.p, dwm: ['D', 'W', 'M'].includes(t) }, r.atSig)
+  // (the adjustTime signature is the chart's `_nfAtSig` itself: identitySig of the one shared function)
+  if (r.vol && r.vol.p) out.vol = volRecipeOf({ ...r.vol.p, dwm: ['D', 'W', 'M'].includes(t) }, identitySig(r.adjustTime))
   return out
 }
 /** The chart's highest-volume-ever recipe (`markVolumeExtremes`, and the year it is shown in). */
@@ -204,7 +208,12 @@ export function* prepareRow(sym, rank, c, tfAt = null) {
   // ⭐ (2026-12-03, replaces review of #2996 F3's bars-only rule) at ANOTHER timeframe the arrays are derived through the
   // chart's recipes AT that timeframe (`recipesAt`: the session and the volume's D/W/M rule), so the chart that arrives
   // there finds them filed. Before, only the bars were prepared there and every press derived each array in its render.
-  if (tfAt) r = recipesAt(r, tf, v.showExtended)
+  // ⛔ (review of #3796) an OPTIONAL row: derived only where it fits beside the rows already held (the rows around the
+  // selection, prepared first, win; about six derived arrays per bar)
+  if (tfAt) {
+    if (!derivedRoomFor(bars, TF_ROW_ARRAYS * bars.length)) { nfCount('tfRowsSkipped'); nfCount('barsPrepared'); return }
+    r = recipesAt(r, tf, v.showExtended)
+  }
   // the chart's own chain, in the chart's own order (StockChart: sessionBars → filteredBars → sessionAppliedBars → displayBars)
   const filtered = deriveSession(bars, r)
   if (!filtered || !filtered.length) return

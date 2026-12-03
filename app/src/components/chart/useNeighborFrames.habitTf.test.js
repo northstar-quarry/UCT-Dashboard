@@ -9,6 +9,11 @@
 //      way StockChart builds them, independently of recipesAt)
 //   H2 a chart whose session recipe differs (another showExtended, another intradayLike) or whose volume rule differs
 //      (dwm) MISSES: a prepared array is never handed to another question
+//   H3 a custom intraday code (4h on the hourly base): filed under the arriving 4h chart's recipes (intradayLike true)
+// Review of #3796:
+//   B1 (red first) a budget-tight board: the row behind the selection, prepared first, is still filed after the habitual
+//      timeframe's turn (that row is skipped, not the neighbour evicted)
+//   B2 CONTROL: with room, the habitual row is derived and the neighbour kept
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
 
@@ -145,8 +150,8 @@ describe('prepareRow at another timeframe files the derived arrays the arriving 
     const key = keyFor('HHH', 'W')
     const s = Object.freeze({ key, tf: 'W', bars: hourly(), developing: null, baseRev: 2, status: 'current', restSeen: true })
     snaps.set(key, s)
-    const daily = () => ({ ...recipes(), atSig: nf.identitySig(adjustTime) })
-    drain(prepareRow('HHH', PREPARE_RANKS, { recipes: daily, view: () => ({ tf: 'D', showExtended: false }), engineRef, owner: {} }, 'W'))
+    // (the daily chart's recipes exactly as StockChart hands them: nothing about W in them)
+    drain(prepareRow('HHH', PREPARE_RANKS, { recipes, view: () => ({ tf: 'D', showExtended: false }), engineRef, owner: {} }, 'W'))
     return legacyBars(s)
   }
   const filedFor = (bars, r) => {
@@ -171,7 +176,7 @@ describe('prepareRow at another timeframe files the derived arrays the arriving 
     expect(filedFor(bars, arrivingAt('W'))).toEqual({ session: true, ohlcBase: true, close: true, vol: true, volMa: true })
     expect(prepared, 'the binder was asked at another timeframe').toHaveLength(0)
     // recipesAt is that same question
-    const rAt = recipesAt({ ...recipes(), atSig: nf.identitySig(adjustTime) }, 'W', false)
+    const rAt = recipesAt(recipes(), 'W', false)
     expect(rAt.session.sig).toBe(arrivingAt('W').session.sig)
     expect(rAt.vol.sig).toBe(arrivingAt('W').vol.sig)
   })
@@ -183,5 +188,52 @@ describe('prepareRow at another timeframe files the derived arrays the arriving 
     const dwmOff = filedFor(bars, arrivingAt('W', { dwm: false }))
     expect(dwmOff.session, 'NON-VACUITY: the session should still be found').toBe(true)
     expect(dwmOff.vol, 'a volume recipe with another D/W/M rule was handed the prepared volume').toBe(false)
+  })
+
+  it('H3 a custom intraday code (4h on the hourly base) is filed under the arriving 4h chart recipes', () => {
+    const key = keyFor('HHH', '240')
+    const snap = Object.freeze({ key, tf: '60', bars: hourly(), developing: null, baseRev: 2, status: 'current', restSeen: true })
+    snaps.set(key, snap)
+    drain(prepareRow('HHH', PREPARE_RANKS, { recipes, view: () => ({ tf: 'D', showExtended: false }), engineRef, owner: {} }, '240'))
+    const bars = deriveCustomTf(legacyBars(snap), customSpecOf('240', false))
+    expect(filedFor(bars, arrivingAt('240', { intradayLike: true }))).toEqual({ session: true, ohlcBase: true, close: true, vol: true, volMa: true })
+    expect(filedFor(bars, arrivingAt('240', { intradayLike: false })).session, 'a 4h recipe that is not intraday-like was handed the intraday filter').toBe(false)
+  })
+})
+
+describe('a habitual-timeframe row never evicts the rows around the selection (review of #3796)', () => {
+  function neighbourBehind() {
+    const key = keyFor('NNN', 'D')
+    const snap = Object.freeze({ key, tf: 'D', bars: hourly(), developing: null, baseRev: 2, status: 'current', restSeen: true })
+    snaps.set(key, snap)
+    // rank 1: the row behind (not held against the budget the way the next row is)
+    drain(prepareRow('NNN', 1, { recipes, view: () => ({ tf: 'D', showExtended: false }), engineRef, owner: {} }))
+    const bars = legacyBars(snap)
+    expect(nf.hasDerived(bars, 'session', recipes().session.sig), 'SCENE: the neighbour row was not prepared').toBe(true)
+    return bars
+  }
+  function habitW() {
+    const key = keyFor('HHH', 'W')
+    snaps.set(key, Object.freeze({ key, tf: 'W', bars: hourly(), developing: null, baseRev: 2, status: 'current', restSeen: true }))
+    drain(prepareRow('HHH', PREPARE_RANKS, { recipes, view: () => ({ tf: 'D', showExtended: false }), engineRef, owner: {} }, 'W'))
+  }
+  afterEach(() => nf.__setDerivedBarsBudgetForTests(null))
+
+  it('B1 a budget-tight board: the neighbour stays filed, the habitual row is skipped', () => {
+    const nb = neighbourBehind()
+    const held = nf.derivedHeld().derived.bars
+    nf.__setDerivedBarsBudgetForTests(Math.ceil(held * 1.5))   // room for half a row more, not a whole one
+    habitW()
+    expect(nf.hasDerived(nb, 'session', recipes().session.sig), 'the row behind the selection was evicted for a habitual timeframe').toBe(true)
+    expect(nf.neighborFramesStats().tfRowsSkipped).toBe(1)
+  })
+
+  it('B2 CONTROL: with room, the habitual row is derived and the neighbour kept', () => {
+    const nb = neighbourBehind()
+    nf.__setDerivedBarsBudgetForTests(1e9)
+    habitW()
+    expect(nf.neighborFramesStats().tfRowsSkipped).toBe(0)
+    expect(nf.neighborFramesStats().derivedPrepared, 'the habitual row was not derived').toBe(2)
+    expect(nf.hasDerived(nb, 'session', recipes().session.sig)).toBe(true)
   })
 })

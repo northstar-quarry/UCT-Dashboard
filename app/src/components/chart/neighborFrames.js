@@ -62,6 +62,8 @@ const _stats = {
   derivedPrepared: 0, derivedHit: 0,
   timesBuilt: 0, timesHit: 0,
   barsPrepared: 0, barsSkipped: 0,
+  // a habitual-timeframe row whose arrays were not derived: they would not fit beside the rows already held
+  tfRowsSkipped: 0,
   // a binder pass over new bars (a switch, new bars of the same row): were they prepared?
   syncPrepared: 0, syncUnprepared: 0,
   // …and a SWITCH (the symbol changed): were its bars prepared? `switches` names the last few
@@ -311,6 +313,8 @@ function _lru() {
   }
   return {
     get(src) { const v = store.get(src); if (v) touch(src); return v },
+    /** Does this cache hold `src` (no recency change)? */
+    peek(src) { return store.has(src) },
     make(src, v) {
       store.set(src, v)
       touch(src)
@@ -491,6 +495,19 @@ export function deriveRows(src, name, sig, lineage, fn) {
 /** The derived bars held now, and the rows holding them: the derived values and the chart times (each its own cache,
  *  each against the budget). */
 export function derivedHeld() { return { derived: _derived.size(), times: _times.size(), budget: derivedBarsBudget() } }
+
+/**
+ * ⭐ (2026-12-03, review of #3796) Would `estBars` more derived bars under `src`'s row fit WITHOUT evicting a row held now?
+ * True when that row already holds derived values (its arrays replace their own), otherwise when one more row and the
+ * estimate stay within SOURCES_KEPT and the budget. A preparer of OPTIONAL rows (a habitual timeframe) asks this first,
+ * so the rows around the selection, prepared before it, are never evicted for it.
+ */
+export function derivedRoomFor(src, estBars) {
+  if (!src || typeof src !== 'object') return false
+  if (_derived.peek(rowOf(src))) return true
+  const { bars, rows } = _derived.size()
+  return rows + 1 <= SOURCES_KEPT && bars + Math.max(0, estBars || 0) <= derivedBarsBudget()
+}
 
 /** Was `name`/`sig` already derived from `src`? (A preparer skips what is done.) */
 export function hasDerived(src, name, sig) {
