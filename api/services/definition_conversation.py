@@ -693,6 +693,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:within-off-by-one": (
         "the assistant looked back one bar more than the number of bars you asked for, so nothing was offered to "
         "apply"),
+    # ⭐⭐ (2026-12-03 regression re-check, T057) `check_yes_no_conditions`: a count or a price used as a yes/no (HARD)
+    "envelope:number-as-yes-no": (
+        "the assistant used a number (a count of bars, a price or a sum) where a yes or no condition belongs, which "
+        "turns the rule around on some bars, so nothing was offered to apply"),
     # ⭐⭐ (live verify 2026-12-02, T211) a difference of TTM reads is never a quarter's value (a WORDING gate: soft, #3751)
     "envelope:ttm-quarter": (
         "the assistant called a figure worked out from trailing-twelve-month numbers a single quarter's value, so "
@@ -768,9 +772,11 @@ REFUSALS: Mapping[str, str] = {
         "That took too long on our side and nothing was changed. Try again."),
     "converse:view": (
         "the indicator view sent with this turn is not one the assistant can read"),
+    # ⭐⭐ (2026-12-03 regression re-check, T177) said as what happened, never the plumbing's word for it: the member read
+    # "did not follow the change format" for an answer refused at its last attempt
     "envelope:schema": (
-        "the assistant's change did not follow the change format, so nothing was "
-        "offered to apply"),
+        "the UCT Agent's answer was not in a form the chart can read, so nothing was changed. Asking again, or "
+        "in other words, usually works"),
     "envelope:questions-with-ops": (
         "the assistant both asked a question and proposed changes, which is not "
         "allowed, so nothing was offered to apply"),
@@ -1848,7 +1854,12 @@ CONVERSE_SYSTEM_PROMPT = (
     "market's breadth line UCT publishes (its new 52-week highs minus its new 52-week lows); a 'quarterly open line' is "
     "the open of the quarter each bar is in; 'insider buying markers' mark each session of net insider buying above "
     "zero; a crossover of three lengths is three plain averages. " + STANDARD_WINDOWS_RULE + " Ask only when no reading "
-    "is standard and the choice changes the maths.\n"
+    "is standard and the choice changes the maths. "
+    # ⭐⭐ (2026-12-03 regression re-check, T242) "an ATR trailing stop that only starts after a 20-day breakout and resets
+    # each new breakout" was answered with questions about the stop's style, the breakout and the ATR settings
+    "WHAT THE WORDS ALREADY STATE IS SETTLED: never ask about a part of the rule the request says (when it starts, what "
+    "resets it, what it is measured on, which side it is on); build it as written, give each part the words leave open "
+    "its common default, say each default in `assumptions`, and offer to change them in one sentence of `reply`.\n"
     # ⭐⭐ (2026-12-01, capability sweep S150 / S270 / S271)
     "  * EVERY CHOICE YOU OFFER IS BUILDABLE HERE: each choice of a question is something this door can build from data "
     "it reads (<uct_language_notes> and UCT DATA). Never offer a series UCT does not serve (a futures contract's or a "
@@ -4803,6 +4814,192 @@ def check_within_windows(envelope: Mapping[str, Any], message: Any, chart: Any) 
                 f">= {n}). Use the form that matches the words and say which in `assumptions`.")
 
 
+#: ⭐⭐ (2026-12-03 regression re-check, T057) A NUMBER IS NEVER A YES/NO. "The RS line made a new 52-week high in the last
+#: 5 days while price is 5 to 15% off its high" shipped ``barssince(rs >= highest(rs, 252), 5) && <the band>``: the count
+#: written BARE under ``&&``, its "< 5" dropped. A count is 0 on the bar its event happens (NO) and 1, 2, 3 ... after it
+#: (YES), so the signal fired on every bar in the band EXCEPT the new-high bars: the opposite of the words, under a reply
+#: that described the words. Nothing typed it. The positions a yes/no belongs in: an operand of ``&&`` / ``||`` / ``!``,
+#: the condition of ``?:``, and the condition a marker, a yes/no alert or a colour state is drawn on.
+_YES_NO_OPERATORS = frozenset({"&&", "||", "!"})
+
+
+def _scope_peeled(node: Any) -> Any:
+    """``node`` with its offsets and scope wrappers taken off (they change WHEN or WHICH, never WHAT)."""
+    while (isinstance(node, Mapping) and node.get("type") in ("offset",) + SCOPE_NODES
+           and isinstance(node.get("args"), list) and len(node["args"]) == 1):
+        if node.get("type") == "sym" and (node.get("value") in formula_data_reads() or _own_ticker(node.get("value"))):
+            return node
+        node = node["args"][0]
+    return node
+
+
+#: The leaf a tree the table cannot type is read as before the table's resolver is asked: a 0/1, so it never decides.
+_UNTYPED_LEAF = {"type": "num", "value": 1}
+
+
+def _typed_for_yes_no(node: Any) -> Any:
+    """``node`` with every leaf NO TABLE CAN TYPE written as a 0/1, so the table's resolver judges only what it types.
+
+    ⭐⭐ (review of #3809, F1) The untyped leaves: a series no section of the table names (a member's setting, another
+    output read by its key, a running value's own ``self``), a UCT data read or a member's journal series (the
+    vocabulary carries no kind; a screener flag is 1 / 0), ``0 / 0`` (the language's blank), a node of a kind the
+    resolver does not read (a text question), and a running value whose start and step are yes/no (a latch: its own
+    previous value counted as a yes/no) or one of several running values (its state is not typed here). Judged as a
+    whole tree, so ``(useFilter ? trendOk : 1) && x`` passes exactly as a bare ``trendOk && x`` does."""
+    from api.services import ast_table, scan_definition
+    if not isinstance(node, Mapping):
+        return node
+    kind = node.get("type")
+    args = node.get("args") if isinstance(node.get("args"), list) else []
+    if kind == "sym" and (node.get("value") in formula_data_reads() or _own_ticker(node.get("value"))):
+        return _UNTYPED_LEAF
+    if kind not in ("num", "series", "op", "call", "offset") + SCOPE_NODES:
+        return _UNTYPED_LEAF
+    if kind == "series" and not any(node.get("name") in (ast_table.TABLE.get(section) or {})
+                                    for section in ("series", ast_table.CLOCK_SECTION, ast_table.SCALARS_SECTION)):
+        return _UNTYPED_LEAF
+    if kind == "op" and node.get("name") == "/" and len(args) == 2 and all(
+            isinstance(a, Mapping) and a.get("type") == "num" and a.get("value") == 0 for a in args):
+        return _UNTYPED_LEAF
+    typed = [_typed_for_yes_no(a) for a in args]
+    if kind == "call":
+        spec = (ast_table.TABLE.get("functions") or {}).get(node.get("name")) or {}
+        if spec.get("multiState"):
+            return _UNTYPED_LEAF
+        rec = spec.get("recurrence")
+        if isinstance(rec, Mapping) and isinstance(rec.get("seed"), int) and isinstance(rec.get("body"), int) \
+                and max(rec["seed"], rec["body"]) < len(typed):
+            # ⭐ A RUNNING VALUE IS A YES/NO WHEN IT STARTS AS ONE AND EACH BAR'S STEP IS ONE (its own `self` is already a
+            # 0/1 above): `accum(0, up ? 1 : (down ? 0 : self), n)` is the latch a trader calls "in a long"
+            if all(scan_definition.is_boolean_tree(typed[i], ast_table.TABLE) for i in (rec["seed"], rec["body"])):
+                return _UNTYPED_LEAF
+    return {**node, "args": typed} if args else node
+
+
+def _may_be_yes_no(node: Any) -> bool:
+    """Could ``node`` be a yes/no (0/1) column? ⛔ ASKED OF THE FORMULA TABLE'S ONE ``yields`` RESOLVER
+    (``scan_definition.is_boolean_tree``: comparisons, crosses, ``rising`` / ``falling`` / ``na``, a 0/1 literal, a
+    ``cond ? 1 : 0``), never re-derived here, over the tree with every leaf no table can type read as a 0/1
+    (``_typed_for_yes_no``): what no table can type passes. A tree the resolver cannot read is the schema's and the
+    scope checks' to refuse: it passes here."""
+    from api.services import ast_table, scan_definition
+    try:
+        return bool(scan_definition.is_boolean_tree(_typed_for_yes_no(node), ast_table.TABLE))
+    except Exception:                              # noqa: BLE001 -- not a canonical tree: refused elsewhere, by name
+        return True
+
+
+def _counts_since(node: Any) -> bool:
+    """Is ``node`` a function that takes a condition and answers a NUMBER (``barssince``, ``valuewhen``, ``cumSince``
+    ...)? Read off the table's own ``argRoles`` and ``yields``, never listed."""
+    from api.services import ast_table
+    inner = _scope_peeled(node)
+    if not (isinstance(inner, Mapping) and inner.get("type") == "call"):
+        return False
+    spec = (ast_table.TABLE.get("functions") or {}).get(inner.get("name")) or {}
+    return "condition" in (spec.get("argRoles") or ()) and spec.get("yields") == "num"
+
+
+def _surely_a_number(node: Any) -> bool:
+    """For the condition a marker, an alert or a colour state is DRAWN on (where a value that is blank off its event, a
+    pivot's price, still marks the right bars): only what is a number on EVERY bar it has a value is refused there: a
+    count since an event, arithmetic, a bar's own price, a literal other than 0 / 1."""
+    from api.services import ast_table
+    if _may_be_yes_no(node):
+        return False
+    inner = _scope_peeled(node)
+    if not isinstance(inner, Mapping):
+        return False
+    kind = inner.get("type")
+    if kind == "num":
+        return True
+    if kind == "series":
+        return inner.get("name") in (ast_table.TABLE.get("series") or {})
+    if kind == "op":
+        return ((ast_table.TABLE.get("operators") or {}).get(inner.get("name")) or {}).get("yields") == "num"
+    return _counts_since(inner)
+
+
+def _yes_no_repair(where: str, node: Any, position: str) -> str:
+    said = _formula_said(node)
+    inner = _scope_peeled(node)
+    name = inner.get("name") if isinstance(inner, Mapping) else None
+    if _counts_since(node) and name == "barssince":
+        how = (f"`{said}` is a COUNT of bars: 0 on the bar its condition holds and 1, 2, 3 ... after it, so written bare "
+               "it is NO on the event bar and YES on every other bar, the opposite of the words. Write the comparison "
+               "the words mean: within the last N bars, this one included: barssince(X, n) < N; on this bar: "
+               "barssince(X, n) == 0 (or X itself); none in the last N bars: barssince(X, n) >= N.")
+    elif _counts_since(node):
+        how = (f"`{said}` is a NUMBER held since its condition last held, never the condition itself: compare it with "
+               "what the words say, or use the condition X itself where the words mean X happened.")
+    else:
+        how = (f"`{said}` is a number (a price, a sum, a count or a level), and a number there is YES on every bar it "
+               "is not 0: compare it with what the words say (x > 0, x != 0, x > level), or use the yes/no it "
+               "stands for.")
+    return f"{where}: {position} must be a yes/no (a comparison, a cross, a yes/no function or setting). {how}"
+
+
+def check_yes_no_conditions(envelope: Mapping[str, Any]) -> None:
+    """⭐⭐ (2026-12-03 regression re-check, T057) EVERY CONDITION IS A YES/NO, by the formula table's own types.
+
+    Held: each operand of ``&&`` / ``||`` / ``!`` and the condition of ``?:`` is a yes/no (``_may_be_yes_no``); the
+    condition a marker, a yes/no alert (``triggerPolicy``) or a colour state is drawn on is not a number on every bar
+    (``_surely_a_number``). Not held: ``cond ? 1 : 0`` (a yes/no by the table), a member's 0/1 setting, a UCT data read
+    (a screener flag is 1 / 0), a pivot's price drawn as a marker (blank off its event).
+
+    HARD (structural): a count read as a condition is the opposite answer on every event bar, whatever the words."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    found = _number_as_yes_no(envelope)
+    if found is not None:
+        raise _Refused("envelope:number-as-yes-no", _yes_no_repair(*found))
+
+
+def _number_as_yes_no(envelope: Mapping[str, Any]) -> Optional[Tuple[str, Any, str]]:
+    """The first ``(where, node, position)`` of `check_yes_no_conditions`' rule, or None."""
+    for where, tree in _trees_of(envelope):
+        stack = [(tree, where)]
+        while stack:
+            node, at = stack.pop()
+            if not isinstance(node, Mapping):
+                continue
+            args = node.get("args") if isinstance(node.get("args"), list) else []
+            if node.get("type") == "op" and node.get("name") in _YES_NO_OPERATORS:
+                for a in args:
+                    if not _may_be_yes_no(a):
+                        return at, a, f"an operand of {node.get('name')}"
+            elif node.get("type") == "op" and node.get("name") == "?:" and args and not _may_be_yes_no(args[0]):
+                return at, args[0], "the condition of ?:"
+            stack.extend((a, at) for a in args)
+        if ".states[" in where and _surely_a_number(tree):
+            return where, tree, "a colour state's condition"
+    drawn = {o.get("output"): "the condition a marker is drawn on" for o in envelope.get("ops") or []
+             if isinstance(o, Mapping) and o.get("op") == "set_marker"}
+    drawn.update({o.get("output"): "the condition a yes/no alert fires on" for o in envelope.get("ops") or []
+                  if isinstance(o, Mapping) and o.get("op") == "request_alert" and o.get("triggerPolicy")})
+    for key, tree in _authored_output_trees(envelope).items():
+        if key in drawn and _surely_a_number(tree):
+            return f"output {key!r}", tree, drawn[key]
+    return None
+
+
+def _authored_output_trees(envelope: Mapping[str, Any]) -> Dict[str, Any]:
+    """``{output key: tree}`` of every output this change writes a tree for (create, add_output, set_output_tree)."""
+    out: Dict[str, Any] = {}
+    for o in envelope.get("ops") or []:
+        if not isinstance(o, Mapping):
+            continue
+        if o.get("op") == "create":
+            for k, x in zip(_create_keys(o), o.get("outputs") or []):
+                if isinstance(x, Mapping) and isinstance(x.get("tree"), Mapping):
+                    out[k] = x["tree"]
+        elif o.get("op") == "add_output" and isinstance(o.get("tree"), Mapping):
+            out[o.get("key")] = o["tree"]
+        elif o.get("op") == "set_output_tree" and isinstance(o.get("tree"), Mapping):
+            out[o.get("output")] = o["tree"]
+    return out
+
+
 #: ⭐⭐ (2026-12-02 final sweep, T042) ONE LINE UNDER SEVERAL NAMES. "AVWAPs from the last 3 swing lows" shipped vwap1,
 #: vwap2 and vwap3 with the SAME tree, labelled "from last", "from 2nd-last", "from 3rd-last": three names on one line.
 #: ⭐⭐ (review of 2026-12-02, L2) the words of a label that name WHICH one ("from last", "2nd-last", "20", "#2"): a
@@ -6722,6 +6919,82 @@ def mend_prior_day_offset(candidate: Any, message: Any, chart: Any) -> Tuple[Any
         return {k: unshift(v) for k, v in node.items()}
 
     return unshift(copy.deepcopy(dict(candidate))), True
+
+
+#: ⭐⭐ (2026-12-03 regression re-check, T177) A READ PINNED TO THE CHART'S OWN SYMBOL IS THE PLAIN READ. "Put/call open
+#: interest ratio for aapl with a 20-day average" on an AAPL chart came back right but spelled ``EV-FOR-D0@AAPL``, a
+#: symbol pin that read does not take (only the reads the vocabulary marks ``otherSymbol`` do, for ANOTHER symbol). The
+#: schema refused it, the repair was spent, and the member got nothing. A vocabulary read is already read on the chart's
+#: own symbol, so ``<read>@<THE CHART'S SYMBOL>`` means exactly ``<read>``: written so, and the change checked as it then
+#: stands. ⛔ Only a spelling the vocabulary does not serve as written (an ``otherSymbol`` read's own valid pin is left as
+#: written); only the CHART'S symbol (another symbol's pin is refused by name: `other_symbol_read_refusal`); only a base
+#: the vocabulary holds, so a member's own journal series (``MY:OWN_X@SYM``, that series' own chart-scoped form in
+#: ``member_own_data``) is never touched.
+MEND_CHART_SYMBOL_READ = "chart-symbol-read"
+
+
+def mend_chart_symbol_reads(candidate: Any, chart: Any) -> Tuple[Any, int]:
+    """``(answer, how many)``: every ``sym`` of a vocabulary read spelled ``<read>@<the chart's symbol>``, written as
+    ``<read>``. The answer is returned unchanged (the same object) when there is none."""
+    from api.services.formula_data_symbol import split
+    symbol = str(chart.get("sym") or "").strip().upper() if isinstance(chart, Mapping) else ""
+    if not symbol or not isinstance(candidate, Mapping):
+        return candidate, 0
+    data = formula_data_reads()
+    hits = [0]
+
+    def plain(value: Any) -> Optional[str]:
+        # (a journal series, `MY:OWN_X@SYM`, is no vocabulary read: its base never matches below)
+        if not isinstance(value, str) or value in data:
+            return None
+        parts = split(value)
+        if parts is None or parts[1] != symbol or not dict.__contains__(data, parts[0]):
+            return None
+        return parts[0]
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, list):
+            return [walk(x) for x in node]
+        if not isinstance(node, Mapping):
+            return node
+        out = {k: walk(v) for k, v in node.items()}
+        if out.get("type") == "sym" and plain(out.get("value")) is not None:
+            hits[0] += 1
+            out["value"] = plain(out["value"])
+        return out
+
+    work = walk(candidate)
+    return (work, hits[0]) if hits[0] else (candidate, 0)
+
+
+def _sym_spelling_hints(envelope: Any) -> List[str]:
+    """⭐⭐ (2026-12-03, T177) For a schema refusal: the EXACT valid spelling of each ``sym`` read written with an ``@``
+    pin the vocabulary does not serve, so the repair writes it rather than guessing again."""
+    from api.services.formula_data_symbol import split
+    data = formula_data_reads()
+    hints: List[str] = []
+    for _where, tree in _trees_of(envelope) if isinstance(envelope, Mapping) else ():
+        for n in _walk(tree):
+            value = n.get("value") if n.get("type") == "sym" else None
+            parts = split(value) if isinstance(value, str) and "@" in value else None
+            if parts is None or value in data or not dict.__contains__(data, parts[0]):
+                continue
+            base = parts[0]
+            plain = (f"the chart's own symbol's read is written sym('{base}', close), with no @ (every read is already "
+                     "the chart's own symbol's)")
+            if (dict.get(data, base) or {}).get("otherSymbol") is True:
+                hint = (f"sym {value!r} is not a spelling: {plain}; another symbol's is spelled {base}@<SYMBOL> in "
+                        f"capitals, e.g. {base}@NVDA")
+            else:
+                # ⭐⭐ (review of #3809, F4) ANOTHER SYMBOL'S read that is not served is said as exactly that, and the chart's
+                # own read is never offered in its place (an NVDA label over AAPL's ratio); a spelling in the wrong
+                # case is the one that may mean the chart's own read
+                hint = (f"sym {value!r}: {other_symbol_read_refusal(value) or base + ' is served for the chart' + chr(39) + 's own symbol only'}"
+                        "; do not substitute the chart's symbol: build without it and say so in `reply`, or answer "
+                        "`unsupported`" + (f"; if the chart's own read was meant, {plain}" if value != value.upper() else ""))
+            if hint not in hints:
+                hints.append(hint)
+    return hints
 
 
 #: ⭐⭐ (2026-12-02 final sweep, T149) THE FIRST BAR AFTER AN EVENT, WITH ITS OFFSET. Told by `envelope:first-claim` to
@@ -11127,7 +11400,7 @@ def check_envelope(envelope: Any, revision: int, view: Any = None) -> Dict[str, 
     _refuse_scalars(_trees_of(envelope))
     errors = _schema_errors(envelope)
     if errors:
-        raise _Refused("envelope:schema", "; ".join(errors))
+        raise _Refused("envelope:schema", "; ".join(errors + _sym_spelling_hints(envelope)))
     ops = envelope.get("ops") or []
     if envelope.get("questions") and ops:
         raise _Refused("envelope:questions-with-ops",
@@ -12116,7 +12389,11 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         if asks_for_strategy(message):
             result = with_strategy_sentence(result)                    # the door's sentence, never "no strategy tester"
         result = with_data_gap(result, message)                        # ⭐⭐ H3: data a formula cannot read, by name
-        result = with_held_data_said(result)                           # ⭐⭐ never "UCT has no <data it holds>"
+        # ⭐⭐ (2026-12-03, T287) only a text a MODEL wrote this turn is checked: a refusal the door said itself with no
+        # call (a publisher's own number, "Composite Rating is IBD's own") is UCT's sentence and lost its opening to
+        # the corrector (`tests/test_door_a_publishers_number_uct_has_no_name_for.py`, red on master since 12-01)
+        if calls:
+            result = with_held_data_said(result)                       # ⭐⭐ never "UCT has no <data it holds>"
         result = with_stand_in_said(result, message)                   # ⭐⭐ a stand-in always says what it is not
         result = with_actions_said(result, message)                    # ⭐⭐ an action UCT cannot take is said, never silent
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
@@ -13272,7 +13549,10 @@ def with_held_data_said(result: Mapping[str, Any]) -> Dict[str, Any]:
                             "ops": (out.get("envelope") or {}).get("ops") if isinstance(out.get("envelope"), Mapping)
                             else None}, default=str)
         used = [t for _w, _rx, t in data_catalogue.CLAIMS if t in built]
-        fixed, claims = data_catalogue.corrected(text, reads_used=used)
+        # ⭐⭐ (2026-12-03 regression re-check, T287) A DECLINE'S REASON IS NEVER CUT: its sentences stay as the lane wrote
+        # them and UCT's line is added after them (`data_catalogue.corrected`, ``cut=False``). Cutting it by its words
+        # left the member the fragment "Fund holdings data." as the whole why.
+        fixed, claims = data_catalogue.corrected(text, reads_used=used, cut=field == "reply")
         if not claims:
             return out
         out[field] = fixed
@@ -13690,6 +13970,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, prior_day = mend_prior_day_offset(candidate, message, chart)   # tf(high[1], D) for "the prior day" (V016)
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
         candidate, first_offset = mend_first_after_event(candidate)              # the first X after E, with its offset (T149)
+        candidate, pinned_here = mend_chart_symbol_reads(candidate, chart)     # <read>@<this chart's symbol> is <read> (T177)
         try:
             candidate, mended = mend(candidate, view)
         except _Refused as inlined:                # the inlined form is over its cap: answered by name, nothing built
@@ -13711,6 +13992,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_ASSUMPTION_LENGTH]
         if first_offset:
             mended = list(mended) + [MEND_FIRST_AFTER_EVENT]
+        if pinned_here:
+            mended = list(mended) + [MEND_CHART_SYMBOL_READ]
         if replied:
             mended = list(mended) + [MEND_EMPTY_REPLY]
         if unheld_choices:
@@ -13727,6 +14010,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
             check_data_reads(envelope, chart)                  # a data read is for a chart it is served on (E106)
             check_current_reads(envelope)                      # a current level's past values are never read (E106 U7)
+            check_yes_no_conditions(envelope)                  # a number is never a yes/no (T057)
             softened: List[str] = []
             envelope = check_formula_shapes(envelope, message, chart,      # shapes that drew a wrong number
                                             final=attempts >= MAX_MODEL_CALLS, softened=softened)

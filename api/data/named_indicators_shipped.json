@@ -210,6 +210,9 @@
    "1": "sha256:7cf1973b640a18b1f752299ff7e714f9acd10d60df476b4239ed482a1432c22e",
    "2": "sha256:94c64c9a5c2e83832b12f5489aa97e8067fc406bcc1e0e6c6cd4d9465dca3c71"
   },
+  "twiggs_money_flow": {
+   "1": "sha256:d186804c7be7b956749931100d70df5b12aafe8fc16ec55b7ab9f79b7c173a98"
+  },
   "ulcer_index": {
    "1": "sha256:5c9af57ba4eb9439fca194524fd00ec892845cd90ce3de5c0bf64bad57794457"
   },

@@ -141,6 +141,40 @@ def kalman(bars, q=0.01, r=1.0):
     return out
 
 
+def twiggs_money_flow(bars, length=21):
+    """(2026-12-03 regression re-check, T046) Colin Twiggs: TRH = max(high, prior close), TRL = min(low, prior close);
+    AD = ((close - TRL) - (TRH - close)) / (TRH - TRL) x volume (0 on a bar with no true range); TMF = the Wilder sum of
+    AD over the Wilder sum of volume (each day: the running sum x (n - 1) / n plus the day's value), started as the
+    plain sum of the first n days. Written from the cited page's steps, with no engine code."""
+    ad, vol = [], []
+    for i, b in enumerate(bars):
+        if i == 0:
+            ad.append(NAN)
+            vol.append(NAN)
+            continue
+        trh, trl = max(b["h"], bars[i - 1]["c"]), min(b["l"], bars[i - 1]["c"])
+        ad.append(0.0 if trh == trl else ((b["c"] - trl) - (trh - b["c"])) / (trh - trl) * b["v"])
+        vol.append(b["v"])
+
+    def wilder_sum(xs):
+        out, run, seen = [], None, []
+        for x in xs:
+            if not ok(x):
+                out.append(NAN if run is None else run)
+                continue
+            if run is None:
+                seen.append(x)
+                if len(seen) == length:
+                    run = sum(seen)
+            else:
+                run = run * (length - 1) / length + x
+            out.append(NAN if run is None else run)
+        return out
+
+    a, v = wilder_sum(ad), wilder_sum(vol)
+    return [x / y if ok(x) and ok(y) and y != 0 else NAN for x, y in zip(a, v)]
+
+
 REFERENCES_SWEEP = {
     "heikin_ashi_trend": {"ha_open": ha_open, "ha_close": ha_close, "strong_bull": ha_strong(True),
                           "strong_bear": ha_strong(False)},
@@ -148,6 +182,8 @@ REFERENCES_SWEEP = {
     "holy_grail_setup": {"buy": holy_grail(True), "sell": holy_grail(False)},
     "darvas_box": {"top": darvas_top, "bottom": darvas_bottom},
     "kalman_filter": {"kalman": kalman},
+    # (2026-12-03 regression re-check, T046) Twiggs' Wilder smoothing, never a 21-bar EMA
+    "twiggs_money_flow": {"tmf": twiggs_money_flow},
 }
 
 OTHER_SWEEP = {
@@ -156,6 +192,7 @@ OTHER_SWEEP = {
     "holy_grail_setup": {"adx_length": 10, "level": 15, "ema_length": 10},
     "darvas_box": {"lookback": 20},
     "kalman_filter": {"q": 0.05, "r": 0.5},
+    "twiggs_money_flow": {"length": 14},
 }
 
 #: The outputs that are BLANK on some compared bars by definition (a Darvas bottom before three bars have held above it):

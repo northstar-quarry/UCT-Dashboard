@@ -1,0 +1,213 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Regression re-check classes (2026-12-03): a count, a price or a sum used as a yes/no is refused by the formula table's own types, with controls for yes/no trees, settings, data flags and latches (T057, hard); a time window below a day is N / M closes (T122, contract rule); Twiggs Money Flow is a checked entry with Wilder smoothing (T046); a read pinned to the chart's own symbol is the plain read, a schema refusal names the spelling, the member never reads 'change format' (T177); a decline's reason is never cut (T287); what the words state is never asked (T242, prompt rule). Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "YN-1",
+   "mutant": "the yes/no rule is never raised",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if found is not None:\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_number_where\"",
+   "expectRed": "test_THE_FINDING_a_number_where"
+  },
+  {
+   "id": "YN-2",
+   "mutant": "an operand of && / || / ! is never typed",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if node.get(\"type\") == \"op\" and node.get(\"name\") in _YES_NO_OPERATORS:\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_number_where\"",
+   "expectRed": "test_THE_FINDING_a_number_where"
+  },
+  {
+   "id": "YN-3",
+   "mutant": "the condition of ?: is never typed",
+   "file": "api/services/definition_conversation.py",
+   "from": "elif node.get(\"type\") == \"op\" and node.get(\"name\") == \"?:\" and args and not _may_be_yes_no(args[0]):",
+   "to": "elif False:",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_number_where\"",
+   "expectRed": "tree3"
+  },
+  {
+   "id": "YN-4",
+   "mutant": "a latch (a running value of yes/no steps) is called a number",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if all(scan_definition.is_boolean_tree(typed[i], ast_table.TABLE) for i in (rec[\"seed\"], rec[\"body\"])):\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_CONTROL_a_yes_no_by_the_table or test_REVIEW_F1_CONTROL\"",
+   "expectRed": "tree11"
+  },
+  {
+   "id": "YN-5",
+   "mutant": "a member's setting or another output read by its key is typed as a number",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if kind == \"series\" and not any(node.get(\"name\") in (ast_table.TABLE.get(section) or {})\n",
+   "to": "    if False and not any(node.get(\"name\") in (ast_table.TABLE.get(section) or {})\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_CONTROL_a_yes_no_by_the_table or test_REVIEW_F1_CONTROL\"",
+   "expectRed": "tree4"
+  },
+  {
+   "id": "YN-6",
+   "mutant": "a UCT data read (a screener 1/0 flag) is typed as a number",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if kind == \"sym\" and (node.get(\"value\") in formula_data_reads() or _own_ticker(node.get(\"value\"))):\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_CONTROL_a_yes_no_by_the_table or test_REVIEW_F1_CONTROL\"",
+   "expectRed": "tree5"
+  },
+  {
+   "id": "YN-7",
+   "mutant": "a marker or a yes/no alert on a count is let through",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if key in drawn and _surely_a_number(tree):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_a_marker_or_a_yes_no_alert\"",
+   "expectRed": "test_a_marker_or_a_yes_no_alert"
+  },
+  {
+   "id": "YN-8",
+   "mutant": "the door never runs the yes/no rule",
+   "file": "api/services/definition_conversation.py",
+   "from": "            check_yes_no_conditions(envelope)                  # a number is never a yes/no (T057)\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_AT_THE_DOOR_a_bare_count\"",
+   "expectRed": "test_AT_THE_DOOR_a_bare_count"
+  },
+  {
+   "id": "PIN-1",
+   "mutant": "a read pinned to the chart's own symbol is no longer mended at the door",
+   "file": "api/services/definition_conversation.py",
+   "from": "        candidate, pinned_here = mend_chart_symbol_reads(candidate, chart)     # <read>@<this chart's symbol> is <read> (T177)\n",
+   "to": "        pinned_here = 0\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_AT_THE_DOOR_the_pinned_read\"",
+   "expectRed": "test_AT_THE_DOOR_the_pinned_read"
+  },
+  {
+   "id": "PIN-2",
+   "mutant": "another symbol's pin is rewritten to the chart's own read",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if parts is None or parts[1] != symbol or not dict.__contains__(data, parts[0]):\n",
+   "to": "        if parts is None or not dict.__contains__(data, parts[0]):\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_CONTROL_another_symbol\"",
+   "expectRed": "EV-FOR-D0@NVDA"
+  },
+  {
+   "id": "PIN-3",
+   "mutant": "a valid other-symbol pin on the chart's symbol is rewritten",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if not isinstance(value, str) or value in data:\n",
+   "to": "        if not isinstance(value, str):\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_CONTROL_another_symbol\"",
+   "expectRed": "EV-FRA-D0@AAPL"
+  },
+  {
+   "id": "PIN-4",
+   "mutant": "a schema refusal no longer tells the model the exact spelling",
+   "file": "api/services/definition_conversation.py",
+   "from": "\"; \".join(errors + _sym_spelling_hints(envelope))",
+   "to": "\"; \".join(errors)",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_THE_REPAIR\"",
+   "expectRed": "test_THE_REPAIR_says_another_symbols"
+  },
+  {
+   "id": "PIN-5",
+   "mutant": "the member reads the plumbing's 'change format' line again",
+   "file": "api/services/definition_conversation.py",
+   "from": "        \"the UCT Agent's answer was not in a form the chart can read, so nothing was changed. Asking again, or \"\n",
+   "to": "        \"the assistant's change did not follow the change format, so nothing was changed. Asking again, or \"\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_THE_MEMBER_never_reads\"",
+   "expectRed": "test_THE_MEMBER_never_reads"
+  },
+  {
+   "id": "DEC-1",
+   "mutant": "a decline's reason is cut by its words again",
+   "file": "api/services/definition_conversation.py",
+   "from": "cut=field == \"reply\")",
+   "to": "cut=True)",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_declines_reason\"",
+   "expectRed": "test_THE_FINDING_a_declines_reason"
+  },
+  {
+   "id": "DEC-2",
+   "mutant": "cut=False still cuts",
+   "file": "api/services/data_catalogue.py",
+   "from": "    wrong = {c[\"sentence\"]: c[\"keep\"] for c in claims} if cut else {}\n",
+   "to": "    wrong = {c[\"sentence\"]: c[\"keep\"] for c in claims}\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_declines_reason or spaced_dash\"",
+   "expectRed": "test_THE_FINDING_a_declines_reason"
+  },
+  {
+   "id": "DEC-3",
+   "mutant": "the sentences are re-joined without the separators they were written with",
+   "file": "api/services/data_catalogue.py",
+   "from": "        out.extend([now, sep if now == s.strip() else \" \"])\n",
+   "to": "        out.extend([now, \" \"])\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"spaced_dash\"",
+   "expectRed": "test_the_corrector_keeps_a_spaced_dash"
+  },
+  {
+   "id": "TW-1",
+   "mutant": "Twiggs Money Flow leaves the checked library",
+   "file": "api/data/named_indicators.json",
+   "from": "\"id\": \"twiggs_money_flow\"",
+   "to": "\"id\": \"twiggs_money_flow_gone\"",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"twiggs or ema_lookalike or rma_written\"",
+   "expectRed": "test_twiggs_money_flow_is_a_checked_entry"
+  },
+  {
+   "id": "TM-1",
+   "mutant": "the script lane's contract loses the stamp-gap warning",
+   "file": "api/data/script_lane_contract.md",
+   "from": "Never time the streak by the minutes BETWEEN bar stamps",
+   "to": "Time the streak as you like",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_THE_CONTRACT\"",
+   "expectRed": "test_THE_CONTRACT_says_a_time_window"
+  },
+  {
+   "id": "ASK-1",
+   "mutant": "the prompt loses the settled-words rule",
+   "file": "api/services/definition_conversation.py",
+   "from": "\"WHAT THE WORDS ALREADY STATE IS SETTLED: never ask about a part of the rule the request says (when it starts, what \"",
+   "to": "\"(when it starts, what \"",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_THE_PROMPT_says\"",
+   "expectRed": "test_THE_PROMPT_says"
+  },
+  {
+   "id": "DEC-4",
+   "mutant": "a refusal the door said itself (no model call) is held-data-corrected again",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if calls:\n            result = with_held_data_said(result)",
+   "to": "        if True:\n            result = with_held_data_said(result)",
+   "rail": "python -m pytest tests/test_door_a_publishers_number_uct_has_no_name_for.py -q -p no:cacheprovider -k \"test_the_door_says_it_is_theirs\"",
+   "expectRed": "Composite Rating"
+  },
+  {
+   "id": "YN-9",
+   "mutant": "a colour state's condition is never typed",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if \".states[\" in where and _surely_a_number(tree):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_REVIEW_F3\"",
+   "expectRed": "test_REVIEW_F3"
+  },
+  {
+   "id": "YN-10",
+   "mutant": "0 / 0 (the blank) is typed as a number inside a choice",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if kind == \"op\" and node.get(\"name\") == \"/\" and len(args) == 2 and all(\n",
+   "to": "    if False and all(\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_REVIEW_F1_CONTROL\"",
+   "expectRed": "tree4"
+  },
+  {
+   "id": "PIN-6",
+   "mutant": "another symbol's unserved pin is handed the chart's own spelling again",
+   "file": "api/services/definition_conversation.py",
+   "from": "\"`unsupported`\" + (f\"; if the chart's own read was meant, {plain}\" if value != value.upper() else \"\"))",
+   "to": "\"`unsupported`\" + f\"; if the chart's own read was meant, {plain}\")",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_THE_REPAIR_says_another_symbols\"",
+   "expectRed": "test_THE_REPAIR_says_another_symbols"
+  }
+ ]
+}

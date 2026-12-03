@@ -24983,6 +24983,287 @@
      "why": "first entry (sweep fix lane: the 2026-12-02 final sweep built it from recall)"
     }
    ]
+  },
+  {
+   "id": "twiggs_money_flow",
+   "name": "Twiggs Money Flow",
+   "aliases": [
+    "twiggs money flow",
+    "twiggs money flow indicator",
+    "twiggs mf"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "length",
+     "label": "Length",
+     "default": 21,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "tmf",
+     "label": "Twiggs Money Flow",
+     "type": "value",
+     "formula": "rma(max(high, close[1]) == min(low, close[1]) ? 0 : ((close - min(low, close[1])) - (max(high, close[1]) - close)) / (max(high, close[1]) - min(low, close[1])) * volume, {length}) / rma(volume, {length})",
+     "says": "volume weighted by where each close sat in its true range, Wilder-smoothed, over Wilder-smoothed volume",
+     "tree": {
+      "type": "op",
+      "name": "/",
+      "args": [
+       {
+        "type": "call",
+        "name": "rma",
+        "args": [
+         {
+          "type": "op",
+          "name": "?:",
+          "args": [
+           {
+            "type": "op",
+            "name": "==",
+            "args": [
+             {
+              "type": "call",
+              "name": "max",
+              "args": [
+               {
+                "type": "series",
+                "name": "high"
+               },
+               {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "call",
+              "name": "min",
+              "args": [
+               {
+                "type": "series",
+                "name": "low"
+               },
+               {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 0
+           },
+           {
+            "type": "op",
+            "name": "*",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "op",
+                "name": "-",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   },
+                   {
+                    "type": "call",
+                    "name": "min",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "low"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "close"
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "call",
+                    "name": "max",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "close"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "-",
+                "args": [
+                 {
+                  "type": "call",
+                  "name": "max",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "call",
+                  "name": "min",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "series",
+              "name": "volume"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 21
+         }
+        ]
+       },
+       {
+        "type": "call",
+        "name": "rma",
+        "args": [
+         {
+          "type": "series",
+          "name": "volume"
+         },
+         {
+          "type": "num",
+          "value": 21
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {
+      "length": [
+       [
+        0,
+        1
+       ],
+       [
+        1,
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::twiggs_money_flow",
+    "published": {
+     "by": "Colin Twiggs",
+     "url": "https://www.incrediblecharts.com/indicators/twiggs_money_flow.php",
+     "sources": [
+      {
+       "title": "Incredible Charts (Colin Twiggs): Twiggs Money Flow",
+       "url": "https://www.incrediblecharts.com/indicators/twiggs_money_flow.php",
+       "kind": "originator"
+      }
+     ],
+     "read": "2026-12-03",
+     "says": "TRH = the greater of today's high and yesterday's close; TRL = the lesser of today's low and yesterday's close; AD = {(close - TRL) - (TRH - close)} / (TRH - TRL) x volume; TMF = AD[21] / V[21], each smoothed with Welles Wilder's exponential moving average (multiply by 20/21 and add the day's value); default 21.",
+     "note": "A bar with no true range counts as 0 (the page's own code divides by a huge number there). The ratio of the two Wilder sums is the ratio of the two Wilder averages. Plotted as the ratio, -1 to 1; the page reads it as a percentage (100 times it). The smoothing is Wilder's (alpha 1/21), never a 21-bar EMA (alpha 2/22)."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:d186804c7be7b956749931100d70df5b12aafe8fc16ec55b7ab9f79b7c173a98",
+     "since": "2026-12-03",
+     "why": "first entry (regression re-check T046)"
+    }
+   ]
   }
  ],
  "held": [

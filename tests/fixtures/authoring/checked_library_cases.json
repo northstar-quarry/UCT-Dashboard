@@ -1427,4 +1427,14 @@
 {"entry":"kalman_filter","output":"kalman","kind":"r is one number in one place and another in the next","set_one":["r",0,0.5],"expect":null},
 {"entry":"kalman_filter","output":"kalman","kind":"r driven by the member's own input","series":"r","inputs":["myOwnSetting"],"expect":{"q":0.01,"r":null}},
 {"entry":"kalman_filter","output":"kalman","kind":"r is a series that is not a declared input","series":"r","expect":null},
-{"entry":"kalman_filter","output":"kalman","kind":"a number that is not a parameter was changed","bump":[[1,1,0,0,0,1,0,1,0,0],7],"expect":null}]}
+{"entry":"kalman_filter","output":"kalman","kind":"a number that is not a parameter was changed","bump":[[1,1,0,0,0,1,0,1,0,0],7],"expect":null},
+{"entry":"twiggs_money_flow","output":"tmf","kind":"defaults","expect":{"length":21}},
+{"entry":"twiggs_money_flow","output":"tmf","kind":"inside a larger formula","wrap":true,"expect":null,"expect_inside":{"length":21}},
+{"entry":"twiggs_money_flow","output":"tmf","kind":"every parameter at another number","set":{"length":22},"expect":{"length":22}},
+{"entry":"twiggs_money_flow","output":"tmf","kind":"length under its minimum","set":{"length":0},"expect":null},
+{"entry":"twiggs_money_flow","output":"tmf","kind":"length over its maximum","set":{"length":5001},"expect":null},
+{"entry":"twiggs_money_flow","output":"tmf","kind":"length not a whole number","set":{"length":21.5},"expect":null},
+{"entry":"twiggs_money_flow","output":"tmf","kind":"length is one number in one place and another in the next","set_one":["length",0,22],"expect":null},
+{"entry":"twiggs_money_flow","output":"tmf","kind":"length driven by the member's own input","series":"length","inputs":["myOwnSetting"],"expect":{"length":null}},
+{"entry":"twiggs_money_flow","output":"tmf","kind":"length is a series that is not a declared input","series":"length","expect":null},
+{"entry":"twiggs_money_flow","output":"tmf","kind":"a number that is not a parameter was changed","bump":[[0,0,1],7],"expect":null}]}
