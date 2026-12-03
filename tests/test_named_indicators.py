@@ -173,8 +173,8 @@ L1_UNGRADED = ("variable_index_dynamic_average", "chande_kroll_stop", "volume_pr
                # (2026-12-03 regression re-check, T046)
                "twiggs_money_flow",
                # (2026-12-03, checked smoothing recipes: catalogue-only names a model built from memory)
-               "fractal_adaptive_moving_average", "super_smoother", "elder_impulse_system", "williams_alligator",
-               "gator_oscillator", "market_facilitation_index")
+               "super_smoother", "elder_impulse_system", "williams_alligator", "gator_oscillator",
+               "market_facilitation_index")
 
 
 def test_what_the_library_claims_about_tradingview_is_what_was_graded():

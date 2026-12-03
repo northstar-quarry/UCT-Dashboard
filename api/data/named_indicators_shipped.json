@@ -74,7 +74,7 @@
    "2": "sha256:4642ee7de7b75ebef42618ebf69a1b3c106941845ded54b537637a245893bb6e"
   },
   "elder_impulse_system": {
-   "1": "sha256:d1b1f11f2f975319f58691c6cfc919b4fc6adda06df6f8fa30eddf403839d660"
+   "1": "sha256:93d32d79da00f808d09fff0e07ac4b227335b67f0c5eda61103b8c3c2765f813"
   },
   "elder_ray": {
    "1": "sha256:4e4b1dc5174c708d07affc689a6c199f3823352c9ae20c2fc8aaee746d4849dd"
@@ -93,9 +93,6 @@
   },
   "force_index": {
    "1": "sha256:e4359bd70d5f5b6ae9f923824ad9f5d27ac532e1f67fe63f1f1ac834873f651e"
-  },
-  "fractal_adaptive_moving_average": {
-   "1": "sha256:a1480673307f1a41d81c9c79c35ca68f2fc27b5af0905cdb314ff2db286822e8"
   },
   "gator_oscillator": {
    "1": "sha256:7b013501618772b47e3f69811ebabcf8b45c08d5d38061d7270dfb8ac1909b07"

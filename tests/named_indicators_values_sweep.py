@@ -175,54 +175,13 @@ def twiggs_money_flow(bars, length=21):
     return [x / y if ok(x) and ok(y) and y != 0 else NAN for x, y in zip(a, v)]
 
 
-# ── (2026-12-03, checked smoothing recipes) six catalogue-only names, each from its originator's definition ──────────
-#: The running values (FRAMA, the SuperSmoother) restart this many bars back on every bar, as each entry's text says.
+# ── (2026-12-03, checked smoothing recipes) five catalogue-only names, each from its originator's definition ──────────
+#: The SuperSmoother's running value restarts this many bars back on every bar, as the entry's text says.
 RESTART = 300
 
 
 def _midpoints(bars):
     return [(b["h"] + b["l"]) / 2 for b in bars]
-
-
-def _frama_alphas(bars, half):
-    """John Ehlers, 'FRAMA - Fractal Adaptive Moving Average' (mesasoftware.com/papers/FRAMA.pdf), with N = 2 x half:
-    N1 = (highest high - lowest low) of the newest N/2 bars / (N/2), N2 the same of the N/2 bars before them, N3 the
-    same of all N bars / N; Dimen = (log(N1 + N2) - log(N3)) / log(2) when all three are above 0, else its last value;
-    alpha = exp(-4.6 x (Dimen - 1)), floored at 0.01 and capped at 1. Loops over the bars, as his code does."""
-    h, lo = col(bars, "h"), col(bars, "l")
-    n = 2 * half
-    alphas, dimen = [], None
-    for j in range(len(bars)):
-        if j < n - 1:
-            alphas.append(NAN)
-            continue
-        new_h, new_l = max(h[j - half + 1:j + 1]), min(lo[j - half + 1:j + 1])
-        old_h, old_l = max(h[j - n + 1:j - half + 1]), min(lo[j - n + 1:j - half + 1])
-        n1, n2 = (new_h - new_l) / half, (old_h - old_l) / half
-        n3 = (max(h[j - n + 1:j + 1]) - min(lo[j - n + 1:j + 1])) / n
-        if n1 > 0 and n2 > 0 and n3 > 0:
-            dimen = (math.log(n1 + n2) - math.log(n3)) / math.log(2)
-        if dimen is None:
-            alphas.append(NAN)
-            continue
-        alphas.append(min(max(math.exp(-4.6 * (dimen - 1)), 0.01), 1.0))
-    return alphas
-
-
-def frama(bars, half=8):
-    """Filt = alpha x price + (1 - alpha) x previous Filt, price the bar's midpoint; started from the midpoint
-    ``RESTART`` bars back on every bar (the entry's restart, where Ehlers starts at the chart's first bars)."""
-    price, alpha = _midpoints(bars), _frama_alphas(bars, half)
-    out = []
-    for i in range(len(bars)):
-        if i < RESTART:
-            out.append(NAN)
-            continue
-        filt = price[i - RESTART]
-        for j in range(i - RESTART + 1, i + 1):
-            filt = alpha[j] * price[j] + (1 - alpha[j]) * filt if ok(alpha[j]) and ok(filt) else NAN
-        out.append(filt)
-    return out
 
 
 def super_smoother(bars, length=10):
@@ -335,7 +294,6 @@ REFERENCES_SWEEP = {
     # (2026-12-03 regression re-check, T046) Twiggs' Wilder smoothing, never a 21-bar EMA
     "twiggs_money_flow": {"tmf": twiggs_money_flow},
     # (2026-12-03, checked smoothing recipes) each fixes a smoothing or a formula a model gets wrong from memory
-    "fractal_adaptive_moving_average": {"frama": frama},
     "super_smoother": {"filter": super_smoother},
     "elder_impulse_system": {"green": impulse("green"), "red": impulse("red"), "blue": impulse("blue")},
     "williams_alligator": {"jaw": alligator_jaw, "teeth": alligator_teeth, "lips": alligator_lips},
@@ -350,7 +308,6 @@ OTHER_SWEEP = {
     "darvas_box": {"lookback": 20},
     "kalman_filter": {"q": 0.05, "r": 0.5},
     "twiggs_money_flow": {"length": 14},
-    "fractal_adaptive_moving_average": {"half": 10},
     "super_smoother": {"length": 20},
     "elder_impulse_system": {"ema_length": 21, "fast": 8, "slow": 21, "signal": 5},
     "williams_alligator": {"jaw_length": 21, "jaw_shift": 13, "teeth_length": 13, "teeth_shift": 8, "lips_length": 8,

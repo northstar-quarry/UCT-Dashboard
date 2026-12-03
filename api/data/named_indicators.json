@@ -25266,786 +25266,6 @@
    ]
   },
   {
-   "id": "fractal_adaptive_moving_average",
-   "name": "Fractal Adaptive Moving Average",
-   "aliases": [
-    "fractal adaptive moving average",
-    "frama",
-    "ehlers frama",
-    "fractal adaptive average",
-    "ehlers fractal adaptive moving average"
-   ],
-   "family": "average",
-   "placement": "overlay",
-   "params": [
-    {
-     "key": "half",
-     "label": "Half length (N / 2)",
-     "default": 8,
-     "min": 1,
-     "max": 5000,
-     "integer": true
-    }
-   ],
-   "outputs": [
-    {
-     "key": "frama",
-     "label": "FRAMA",
-     "type": "value",
-     "formula": "accum((high + low) / 2, self + min(max(exp(-4.6 * valuewhen((highest(high, {half}) - lowest(low, {half})) > 0 && (highest(high, {half})[{half}] - lowest(low, {half})[{half}]) > 0, ln(((highest(high, {half}) - lowest(low, {half})) + (highest(high, {half})[{half}] - lowest(low, {half})[{half}])) / (max(highest(high, {half}), highest(high, {half})[{half}]) - min(lowest(low, {half}), lowest(low, {half})[{half}]))) / ln(2), 300)), 0.01), 1) * ((high + low) / 2 - self), 300)",
-     "says": "an exponential average of the bar's midpoint whose speed follows the fractal dimension of the last N bars",
-     "tree": {
-      "type": "call",
-      "name": "accum",
-      "args": [
-       {
-        "type": "op",
-        "name": "/",
-        "args": [
-         {
-          "type": "op",
-          "name": "+",
-          "args": [
-           {
-            "type": "series",
-            "name": "high"
-           },
-           {
-            "type": "series",
-            "name": "low"
-           }
-          ]
-         },
-         {
-          "type": "num",
-          "value": 2
-         }
-        ]
-       },
-       {
-        "type": "op",
-        "name": "+",
-        "args": [
-         {
-          "type": "series",
-          "name": "self"
-         },
-         {
-          "type": "op",
-          "name": "*",
-          "args": [
-           {
-            "type": "call",
-            "name": "min",
-            "args": [
-             {
-              "type": "call",
-              "name": "max",
-              "args": [
-               {
-                "type": "call",
-                "name": "exp",
-                "args": [
-                 {
-                  "type": "op",
-                  "name": "*",
-                  "args": [
-                   {
-                    "type": "op",
-                    "name": "u-",
-                    "args": [
-                     {
-                      "type": "num",
-                      "value": 4.6
-                     }
-                    ]
-                   },
-                   {
-                    "type": "call",
-                    "name": "valuewhen",
-                    "args": [
-                     {
-                      "type": "op",
-                      "name": "&&",
-                      "args": [
-                       {
-                        "type": "op",
-                        "name": ">",
-                        "args": [
-                         {
-                          "type": "op",
-                          "name": "-",
-                          "args": [
-                           {
-                            "type": "call",
-                            "name": "highest",
-                            "args": [
-                             {
-                              "type": "series",
-                              "name": "high"
-                             },
-                             {
-                              "type": "num",
-                              "value": 8
-                             }
-                            ]
-                           },
-                           {
-                            "type": "call",
-                            "name": "lowest",
-                            "args": [
-                             {
-                              "type": "series",
-                              "name": "low"
-                             },
-                             {
-                              "type": "num",
-                              "value": 8
-                             }
-                            ]
-                           }
-                          ]
-                         },
-                         {
-                          "type": "num",
-                          "value": 0
-                         }
-                        ]
-                       },
-                       {
-                        "type": "op",
-                        "name": ">",
-                        "args": [
-                         {
-                          "type": "op",
-                          "name": "-",
-                          "args": [
-                           {
-                            "type": "offset",
-                            "value": 8,
-                            "args": [
-                             {
-                              "type": "call",
-                              "name": "highest",
-                              "args": [
-                               {
-                                "type": "series",
-                                "name": "high"
-                               },
-                               {
-                                "type": "num",
-                                "value": 8
-                               }
-                              ]
-                             }
-                            ]
-                           },
-                           {
-                            "type": "offset",
-                            "value": 8,
-                            "args": [
-                             {
-                              "type": "call",
-                              "name": "lowest",
-                              "args": [
-                               {
-                                "type": "series",
-                                "name": "low"
-                               },
-                               {
-                                "type": "num",
-                                "value": 8
-                               }
-                              ]
-                             }
-                            ]
-                           }
-                          ]
-                         },
-                         {
-                          "type": "num",
-                          "value": 0
-                         }
-                        ]
-                       }
-                      ]
-                     },
-                     {
-                      "type": "op",
-                      "name": "/",
-                      "args": [
-                       {
-                        "type": "call",
-                        "name": "ln",
-                        "args": [
-                         {
-                          "type": "op",
-                          "name": "/",
-                          "args": [
-                           {
-                            "type": "op",
-                            "name": "+",
-                            "args": [
-                             {
-                              "type": "op",
-                              "name": "-",
-                              "args": [
-                               {
-                                "type": "call",
-                                "name": "highest",
-                                "args": [
-                                 {
-                                  "type": "series",
-                                  "name": "high"
-                                 },
-                                 {
-                                  "type": "num",
-                                  "value": 8
-                                 }
-                                ]
-                               },
-                               {
-                                "type": "call",
-                                "name": "lowest",
-                                "args": [
-                                 {
-                                  "type": "series",
-                                  "name": "low"
-                                 },
-                                 {
-                                  "type": "num",
-                                  "value": 8
-                                 }
-                                ]
-                               }
-                              ]
-                             },
-                             {
-                              "type": "op",
-                              "name": "-",
-                              "args": [
-                               {
-                                "type": "offset",
-                                "value": 8,
-                                "args": [
-                                 {
-                                  "type": "call",
-                                  "name": "highest",
-                                  "args": [
-                                   {
-                                    "type": "series",
-                                    "name": "high"
-                                   },
-                                   {
-                                    "type": "num",
-                                    "value": 8
-                                   }
-                                  ]
-                                 }
-                                ]
-                               },
-                               {
-                                "type": "offset",
-                                "value": 8,
-                                "args": [
-                                 {
-                                  "type": "call",
-                                  "name": "lowest",
-                                  "args": [
-                                   {
-                                    "type": "series",
-                                    "name": "low"
-                                   },
-                                   {
-                                    "type": "num",
-                                    "value": 8
-                                   }
-                                  ]
-                                 }
-                                ]
-                               }
-                              ]
-                             }
-                            ]
-                           },
-                           {
-                            "type": "op",
-                            "name": "-",
-                            "args": [
-                             {
-                              "type": "call",
-                              "name": "max",
-                              "args": [
-                               {
-                                "type": "call",
-                                "name": "highest",
-                                "args": [
-                                 {
-                                  "type": "series",
-                                  "name": "high"
-                                 },
-                                 {
-                                  "type": "num",
-                                  "value": 8
-                                 }
-                                ]
-                               },
-                               {
-                                "type": "offset",
-                                "value": 8,
-                                "args": [
-                                 {
-                                  "type": "call",
-                                  "name": "highest",
-                                  "args": [
-                                   {
-                                    "type": "series",
-                                    "name": "high"
-                                   },
-                                   {
-                                    "type": "num",
-                                    "value": 8
-                                   }
-                                  ]
-                                 }
-                                ]
-                               }
-                              ]
-                             },
-                             {
-                              "type": "call",
-                              "name": "min",
-                              "args": [
-                               {
-                                "type": "call",
-                                "name": "lowest",
-                                "args": [
-                                 {
-                                  "type": "series",
-                                  "name": "low"
-                                 },
-                                 {
-                                  "type": "num",
-                                  "value": 8
-                                 }
-                                ]
-                               },
-                               {
-                                "type": "offset",
-                                "value": 8,
-                                "args": [
-                                 {
-                                  "type": "call",
-                                  "name": "lowest",
-                                  "args": [
-                                   {
-                                    "type": "series",
-                                    "name": "low"
-                                   },
-                                   {
-                                    "type": "num",
-                                    "value": 8
-                                   }
-                                  ]
-                                 }
-                                ]
-                               }
-                              ]
-                             }
-                            ]
-                           }
-                          ]
-                         }
-                        ]
-                       },
-                       {
-                        "type": "call",
-                        "name": "ln",
-                        "args": [
-                         {
-                          "type": "num",
-                          "value": 2
-                         }
-                        ]
-                       }
-                      ]
-                     },
-                     {
-                      "type": "num",
-                      "value": 300
-                     }
-                    ]
-                   }
-                  ]
-                 }
-                ]
-               },
-               {
-                "type": "num",
-                "value": 0.01
-               }
-              ]
-             },
-             {
-              "type": "num",
-              "value": 1
-             }
-            ]
-           },
-           {
-            "type": "op",
-            "name": "-",
-            "args": [
-             {
-              "type": "op",
-              "name": "/",
-              "args": [
-               {
-                "type": "op",
-                "name": "+",
-                "args": [
-                 {
-                  "type": "series",
-                  "name": "high"
-                 },
-                 {
-                  "type": "series",
-                  "name": "low"
-                 }
-                ]
-               },
-               {
-                "type": "num",
-                "value": 2
-               }
-              ]
-             },
-             {
-              "type": "series",
-              "name": "self"
-             }
-            ]
-           }
-          ]
-         }
-        ]
-       },
-       {
-        "type": "num",
-        "value": 300
-       }
-      ]
-     },
-     "sites": {
-      "half": [
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        0,
-        1,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        1,
-        0,
-        0
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        1,
-        0,
-        0,
-        0,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        1,
-        0,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        1,
-        0,
-        1,
-        0,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        0,
-        0,
-        0,
-        1,
-        0
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        0,
-        0,
-        0,
-        1,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        0,
-        0,
-        0,
-        1,
-        1,
-        0,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        0,
-        0,
-        1,
-        0,
-        0,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        0,
-        0,
-        1,
-        0,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        0,
-        0,
-        1,
-        0,
-        1,
-        0,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        0,
-        0,
-        1,
-        1,
-        0,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        0,
-        0,
-        1,
-        1,
-        1
-       ],
-       [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        0,
-        0,
-        1,
-        1,
-        1,
-        0,
-        1
-       ]
-      ]
-     }
-    }
-   ],
-   "evidence": {
-    "value_check": "tests/test_named_indicators_values.py::fractal_adaptive_moving_average",
-    "published": {
-     "by": "John Ehlers",
-     "url": "https://www.mesasoftware.com/papers/FRAMA.pdf",
-     "sources": [
-      {
-       "title": "John Ehlers: FRAMA - Fractal Adaptive Moving Average (MESA Software paper)",
-       "url": "https://www.mesasoftware.com/papers/FRAMA.pdf",
-       "kind": "originator"
-      }
-     ],
-     "read": "2026-12-03",
-     "says": "Price is the bar's midpoint (high + low) / 2; N = 16 and must be even. N1 = (highest high - lowest low) of the newest N/2 bars / (N/2); N2 = the same for the N/2 bars before them; N3 = (highest high - lowest low) of all N bars / N. When N1, N2 and N3 are all above 0, Dimen = (log(N1 + N2) - log(N3)) / log(2), otherwise Dimen keeps its last value; alpha = exp(-4.6 x (Dimen - 1)), held between 0.01 and 1; Filt = alpha x price + (1 - alpha) x the previous Filt.",
-     "note": "The setting is HALF of Ehlers' length (8 for his N = 16), so N is always even as his code requires: a member's 'FRAMA 20' is a half of 10. Written over the three ranges R1 (newest half), R2 (the half before it) and R3 (both halves: the greater high less the lesser low), the same maths in fewer steps: N1 + N2 = (R1 + R2) / (N/2) and N3 = R3 / N, so Dimen - 1 = log((R1 + R2) / R3) / log(2), and alpha = exp(-4.6 x (Dimen - 1)). His guard (N1, N2, N3 all above 0) is R1 > 0 and R2 > 0 (R3 is never below either); the last Dimen is held for up to 300 bars (`valuewhen`). The update is written as Filt + alpha x (price - Filt), the same sum. It is a running value restarted from the bar's midpoint 300 bars back on every bar, where Ehlers starts it at the first bars of the chart; the start fades as the product of (1 - alpha) over those bars, and alpha never falls below about 0.01 (0.99^300 is about 5%, in a long flat stretch)."
-    },
-    "capture": null
-   },
-   "versions": [
-    {
-     "version": 1,
-     "maths": "sha256:a1480673307f1a41d81c9c79c35ca68f2fc27b5af0905cdb314ff2db286822e8",
-     "since": "2026-12-03",
-     "why": "first entry (checked smoothing recipes: a catalogue-only name built from memory, with no check)"
-    }
-   ]
-  },
-  {
    "id": "super_smoother",
    "name": "Super Smoother",
    "aliases": [
@@ -26687,7 +25907,7 @@
      "key": "green",
      "label": "Impulse green",
      "type": "condition",
-     "formula": "ema(close, {ema_length}) > ema(close, {ema_length})[1] && ((ema(close, {fast}) - ema(close, {slow})) - ema((ema(close, {fast}) - ema(close, {slow})), {signal})) > ((ema(close, {fast}) - ema(close, {slow}))[1] - ema((ema(close, {fast}) - ema(close, {slow})), {signal})[1])",
+     "formula": "change(ema(close, {ema_length})) > 0 && change((ema(close, {fast}) - ema(close, {slow})) - ema((ema(close, {fast}) - ema(close, {slow})), {signal})) > 0",
      "says": "true when the 13-bar EMA and the MACD-Histogram both rose from the bar before",
      "tree": {
       "type": "op",
@@ -26699,21 +25919,7 @@
         "args": [
          {
           "type": "call",
-          "name": "ema",
-          "args": [
-           {
-            "type": "series",
-            "name": "close"
-           },
-           {
-            "type": "num",
-            "value": 13
-           }
-          ]
-         },
-         {
-          "type": "offset",
-          "value": 1,
+          "name": "change",
           "args": [
            {
             "type": "call",
@@ -26730,6 +25936,10 @@
             ]
            }
           ]
+         },
+         {
+          "type": "num",
+          "value": 0
          }
         ]
        },
@@ -26738,48 +25948,14 @@
         "name": ">",
         "args": [
          {
-          "type": "op",
-          "name": "-",
+          "type": "call",
+          "name": "change",
           "args": [
            {
             "type": "op",
             "name": "-",
             "args": [
              {
-              "type": "call",
-              "name": "ema",
-              "args": [
-               {
-                "type": "series",
-                "name": "close"
-               },
-               {
-                "type": "num",
-                "value": 12
-               }
-              ]
-             },
-             {
-              "type": "call",
-              "name": "ema",
-              "args": [
-               {
-                "type": "series",
-                "name": "close"
-               },
-               {
-                "type": "num",
-                "value": 26
-               }
-              ]
-             }
-            ]
-           },
-           {
-            "type": "call",
-            "name": "ema",
-            "args": [
-             {
               "type": "op",
               "name": "-",
               "args": [
@@ -26813,62 +25989,6 @@
                }
               ]
              },
-             {
-              "type": "num",
-              "value": 9
-             }
-            ]
-           }
-          ]
-         },
-         {
-          "type": "op",
-          "name": "-",
-          "args": [
-           {
-            "type": "offset",
-            "value": 1,
-            "args": [
-             {
-              "type": "op",
-              "name": "-",
-              "args": [
-               {
-                "type": "call",
-                "name": "ema",
-                "args": [
-                 {
-                  "type": "series",
-                  "name": "close"
-                 },
-                 {
-                  "type": "num",
-                  "value": 12
-                 }
-                ]
-               },
-               {
-                "type": "call",
-                "name": "ema",
-                "args": [
-                 {
-                  "type": "series",
-                  "name": "close"
-                 },
-                 {
-                  "type": "num",
-                  "value": 26
-                 }
-                ]
-               }
-              ]
-             }
-            ]
-           },
-           {
-            "type": "offset",
-            "value": 1,
-            "args": [
              {
               "type": "call",
               "name": "ema",
@@ -26916,6 +26036,10 @@
             ]
            }
           ]
+         },
+         {
+          "type": "num",
+          "value": 0
          }
         ]
        }
@@ -26926,11 +26050,6 @@
        [
         0,
         0,
-        1
-       ],
-       [
-        0,
-        1,
         0,
         1
        ]
@@ -26941,29 +26060,14 @@
         0,
         0,
         0,
-        1
-       ],
-       [
-        1,
-        0,
-        1,
-        0,
         0,
         1
        ],
        [
         1,
-        1,
         0,
         0,
-        0,
-        1
-       ],
-       [
         1,
-        1,
-        1,
-        0,
         0,
         0,
         1
@@ -26974,30 +26078,15 @@
         1,
         0,
         0,
-        1,
-        1
-       ],
-       [
-        1,
-        0,
-        1,
         0,
         1,
         1
        ],
        [
         1,
-        1,
         0,
         0,
         1,
-        1
-       ],
-       [
-        1,
-        1,
-        1,
-        0,
         0,
         1,
         1
@@ -27007,14 +26096,8 @@
        [
         1,
         0,
-        1,
-        1
-       ],
-       [
-        1,
-        1,
-        1,
         0,
+        1,
         1
        ]
       ]
@@ -27024,7 +26107,7 @@
      "key": "red",
      "label": "Impulse red",
      "type": "condition",
-     "formula": "ema(close, {ema_length}) < ema(close, {ema_length})[1] && ((ema(close, {fast}) - ema(close, {slow})) - ema((ema(close, {fast}) - ema(close, {slow})), {signal})) < ((ema(close, {fast}) - ema(close, {slow}))[1] - ema((ema(close, {fast}) - ema(close, {slow})), {signal})[1])",
+     "formula": "change(ema(close, {ema_length})) < 0 && change((ema(close, {fast}) - ema(close, {slow})) - ema((ema(close, {fast}) - ema(close, {slow})), {signal})) < 0",
      "says": "true when the 13-bar EMA and the MACD-Histogram both fell from the bar before",
      "tree": {
       "type": "op",
@@ -27036,21 +26119,7 @@
         "args": [
          {
           "type": "call",
-          "name": "ema",
-          "args": [
-           {
-            "type": "series",
-            "name": "close"
-           },
-           {
-            "type": "num",
-            "value": 13
-           }
-          ]
-         },
-         {
-          "type": "offset",
-          "value": 1,
+          "name": "change",
           "args": [
            {
             "type": "call",
@@ -27067,6 +26136,10 @@
             ]
            }
           ]
+         },
+         {
+          "type": "num",
+          "value": 0
          }
         ]
        },
@@ -27075,48 +26148,14 @@
         "name": "<",
         "args": [
          {
-          "type": "op",
-          "name": "-",
+          "type": "call",
+          "name": "change",
           "args": [
            {
             "type": "op",
             "name": "-",
             "args": [
              {
-              "type": "call",
-              "name": "ema",
-              "args": [
-               {
-                "type": "series",
-                "name": "close"
-               },
-               {
-                "type": "num",
-                "value": 12
-               }
-              ]
-             },
-             {
-              "type": "call",
-              "name": "ema",
-              "args": [
-               {
-                "type": "series",
-                "name": "close"
-               },
-               {
-                "type": "num",
-                "value": 26
-               }
-              ]
-             }
-            ]
-           },
-           {
-            "type": "call",
-            "name": "ema",
-            "args": [
-             {
               "type": "op",
               "name": "-",
               "args": [
@@ -27150,62 +26189,6 @@
                }
               ]
              },
-             {
-              "type": "num",
-              "value": 9
-             }
-            ]
-           }
-          ]
-         },
-         {
-          "type": "op",
-          "name": "-",
-          "args": [
-           {
-            "type": "offset",
-            "value": 1,
-            "args": [
-             {
-              "type": "op",
-              "name": "-",
-              "args": [
-               {
-                "type": "call",
-                "name": "ema",
-                "args": [
-                 {
-                  "type": "series",
-                  "name": "close"
-                 },
-                 {
-                  "type": "num",
-                  "value": 12
-                 }
-                ]
-               },
-               {
-                "type": "call",
-                "name": "ema",
-                "args": [
-                 {
-                  "type": "series",
-                  "name": "close"
-                 },
-                 {
-                  "type": "num",
-                  "value": 26
-                 }
-                ]
-               }
-              ]
-             }
-            ]
-           },
-           {
-            "type": "offset",
-            "value": 1,
-            "args": [
              {
               "type": "call",
               "name": "ema",
@@ -27253,6 +26236,10 @@
             ]
            }
           ]
+         },
+         {
+          "type": "num",
+          "value": 0
          }
         ]
        }
@@ -27263,11 +26250,6 @@
        [
         0,
         0,
-        1
-       ],
-       [
-        0,
-        1,
         0,
         1
        ]
@@ -27278,29 +26260,14 @@
         0,
         0,
         0,
-        1
-       ],
-       [
-        1,
-        0,
-        1,
-        0,
         0,
         1
        ],
        [
         1,
-        1,
         0,
         0,
-        0,
-        1
-       ],
-       [
         1,
-        1,
-        1,
-        0,
         0,
         0,
         1
@@ -27311,30 +26278,15 @@
         1,
         0,
         0,
-        1,
-        1
-       ],
-       [
-        1,
-        0,
-        1,
         0,
         1,
         1
        ],
        [
         1,
-        1,
         0,
         0,
         1,
-        1
-       ],
-       [
-        1,
-        1,
-        1,
-        0,
         0,
         1,
         1
@@ -27344,14 +26296,8 @@
        [
         1,
         0,
-        1,
-        1
-       ],
-       [
-        1,
-        1,
-        1,
         0,
+        1,
         1
        ]
       ]
@@ -27361,7 +26307,7 @@
      "key": "blue",
      "label": "Impulse blue",
      "type": "condition",
-     "formula": "!(ema(close, {ema_length}) > ema(close, {ema_length})[1] && ((ema(close, {fast}) - ema(close, {slow})) - ema((ema(close, {fast}) - ema(close, {slow})), {signal})) > ((ema(close, {fast}) - ema(close, {slow}))[1] - ema((ema(close, {fast}) - ema(close, {slow})), {signal})[1])) && !(ema(close, {ema_length}) < ema(close, {ema_length})[1] && ((ema(close, {fast}) - ema(close, {slow})) - ema((ema(close, {fast}) - ema(close, {slow})), {signal})) < ((ema(close, {fast}) - ema(close, {slow}))[1] - ema((ema(close, {fast}) - ema(close, {slow})), {signal})[1]))",
+     "formula": "!(change(ema(close, {ema_length})) > 0 && change((ema(close, {fast}) - ema(close, {slow})) - ema((ema(close, {fast}) - ema(close, {slow})), {signal})) > 0) && !(change(ema(close, {ema_length})) < 0 && change((ema(close, {fast}) - ema(close, {slow})) - ema((ema(close, {fast}) - ema(close, {slow})), {signal})) < 0)",
      "says": "true when the impulse is neither green nor red: the EMA and the MACD-Histogram disagree",
      "tree": {
       "type": "op",
@@ -27381,21 +26327,7 @@
             "args": [
              {
               "type": "call",
-              "name": "ema",
-              "args": [
-               {
-                "type": "series",
-                "name": "close"
-               },
-               {
-                "type": "num",
-                "value": 13
-               }
-              ]
-             },
-             {
-              "type": "offset",
-              "value": 1,
+              "name": "change",
               "args": [
                {
                 "type": "call",
@@ -27412,6 +26344,10 @@
                 ]
                }
               ]
+             },
+             {
+              "type": "num",
+              "value": 0
              }
             ]
            },
@@ -27420,48 +26356,14 @@
             "name": ">",
             "args": [
              {
-              "type": "op",
-              "name": "-",
+              "type": "call",
+              "name": "change",
               "args": [
                {
                 "type": "op",
                 "name": "-",
                 "args": [
                  {
-                  "type": "call",
-                  "name": "ema",
-                  "args": [
-                   {
-                    "type": "series",
-                    "name": "close"
-                   },
-                   {
-                    "type": "num",
-                    "value": 12
-                   }
-                  ]
-                 },
-                 {
-                  "type": "call",
-                  "name": "ema",
-                  "args": [
-                   {
-                    "type": "series",
-                    "name": "close"
-                   },
-                   {
-                    "type": "num",
-                    "value": 26
-                   }
-                  ]
-                 }
-                ]
-               },
-               {
-                "type": "call",
-                "name": "ema",
-                "args": [
-                 {
                   "type": "op",
                   "name": "-",
                   "args": [
@@ -27495,62 +26397,6 @@
                    }
                   ]
                  },
-                 {
-                  "type": "num",
-                  "value": 9
-                 }
-                ]
-               }
-              ]
-             },
-             {
-              "type": "op",
-              "name": "-",
-              "args": [
-               {
-                "type": "offset",
-                "value": 1,
-                "args": [
-                 {
-                  "type": "op",
-                  "name": "-",
-                  "args": [
-                   {
-                    "type": "call",
-                    "name": "ema",
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "close"
-                     },
-                     {
-                      "type": "num",
-                      "value": 12
-                     }
-                    ]
-                   },
-                   {
-                    "type": "call",
-                    "name": "ema",
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "close"
-                     },
-                     {
-                      "type": "num",
-                      "value": 26
-                     }
-                    ]
-                   }
-                  ]
-                 }
-                ]
-               },
-               {
-                "type": "offset",
-                "value": 1,
-                "args": [
                  {
                   "type": "call",
                   "name": "ema",
@@ -27598,6 +26444,10 @@
                 ]
                }
               ]
+             },
+             {
+              "type": "num",
+              "value": 0
              }
             ]
            }
@@ -27619,21 +26469,7 @@
             "args": [
              {
               "type": "call",
-              "name": "ema",
-              "args": [
-               {
-                "type": "series",
-                "name": "close"
-               },
-               {
-                "type": "num",
-                "value": 13
-               }
-              ]
-             },
-             {
-              "type": "offset",
-              "value": 1,
+              "name": "change",
               "args": [
                {
                 "type": "call",
@@ -27650,6 +26486,10 @@
                 ]
                }
               ]
+             },
+             {
+              "type": "num",
+              "value": 0
              }
             ]
            },
@@ -27658,48 +26498,14 @@
             "name": "<",
             "args": [
              {
-              "type": "op",
-              "name": "-",
+              "type": "call",
+              "name": "change",
               "args": [
                {
                 "type": "op",
                 "name": "-",
                 "args": [
                  {
-                  "type": "call",
-                  "name": "ema",
-                  "args": [
-                   {
-                    "type": "series",
-                    "name": "close"
-                   },
-                   {
-                    "type": "num",
-                    "value": 12
-                   }
-                  ]
-                 },
-                 {
-                  "type": "call",
-                  "name": "ema",
-                  "args": [
-                   {
-                    "type": "series",
-                    "name": "close"
-                   },
-                   {
-                    "type": "num",
-                    "value": 26
-                   }
-                  ]
-                 }
-                ]
-               },
-               {
-                "type": "call",
-                "name": "ema",
-                "args": [
-                 {
                   "type": "op",
                   "name": "-",
                   "args": [
@@ -27733,62 +26539,6 @@
                    }
                   ]
                  },
-                 {
-                  "type": "num",
-                  "value": 9
-                 }
-                ]
-               }
-              ]
-             },
-             {
-              "type": "op",
-              "name": "-",
-              "args": [
-               {
-                "type": "offset",
-                "value": 1,
-                "args": [
-                 {
-                  "type": "op",
-                  "name": "-",
-                  "args": [
-                   {
-                    "type": "call",
-                    "name": "ema",
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "close"
-                     },
-                     {
-                      "type": "num",
-                      "value": 12
-                     }
-                    ]
-                   },
-                   {
-                    "type": "call",
-                    "name": "ema",
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "close"
-                     },
-                     {
-                      "type": "num",
-                      "value": 26
-                     }
-                    ]
-                   }
-                  ]
-                 }
-                ]
-               },
-               {
-                "type": "offset",
-                "value": 1,
-                "args": [
                  {
                   "type": "call",
                   "name": "ema",
@@ -27836,6 +26586,10 @@
                 ]
                }
               ]
+             },
+             {
+              "type": "num",
+              "value": 0
              }
             ]
            }
@@ -27852,13 +26606,6 @@
         0,
         0,
         0,
-        1
-       ],
-       [
-        0,
-        0,
-        0,
-        1,
         0,
         1
        ],
@@ -27867,13 +26614,6 @@
         0,
         0,
         0,
-        1
-       ],
-       [
-        1,
-        0,
-        0,
-        1,
         0,
         1
        ]
@@ -27886,15 +26626,6 @@
         0,
         0,
         0,
-        1
-       ],
-       [
-        0,
-        0,
-        1,
-        0,
-        1,
-        0,
         0,
         1
        ],
@@ -27902,19 +26633,9 @@
         0,
         0,
         1,
-        1,
-        0,
-        0,
-        0,
-        1
-       ],
-       [
         0,
         0,
         1,
-        1,
-        1,
-        0,
         0,
         0,
         1
@@ -27926,15 +26647,6 @@
         0,
         0,
         0,
-        1
-       ],
-       [
-        1,
-        0,
-        1,
-        0,
-        1,
-        0,
         0,
         1
        ],
@@ -27942,19 +26654,9 @@
         1,
         0,
         1,
-        1,
         0,
         0,
-        0,
-        1
-       ],
-       [
         1,
-        0,
-        1,
-        1,
-        1,
-        0,
         0,
         0,
         1
@@ -27967,15 +26669,6 @@
         1,
         0,
         0,
-        1,
-        1
-       ],
-       [
-        0,
-        0,
-        1,
-        0,
-        1,
         0,
         1,
         1
@@ -27984,18 +26677,18 @@
         0,
         0,
         1,
-        1,
         0,
+        0,
+        1,
         0,
         1,
         1
        ],
        [
+        1,
         0,
+        1,
         0,
-        1,
-        1,
-        1,
         0,
         0,
         1,
@@ -28008,35 +26701,6 @@
         0,
         0,
         1,
-        1
-       ],
-       [
-        1,
-        0,
-        1,
-        0,
-        1,
-        0,
-        1,
-        1
-       ],
-       [
-        1,
-        0,
-        1,
-        1,
-        0,
-        0,
-        1,
-        1
-       ],
-       [
-        1,
-        0,
-        1,
-        1,
-        1,
-        0,
         0,
         1,
         1
@@ -28048,22 +26712,6 @@
         0,
         1,
         0,
-        1,
-        1
-       ],
-       [
-        0,
-        0,
-        1,
-        1,
-        1,
-        0,
-        1
-       ],
-       [
-        1,
-        0,
-        1,
         0,
         1,
         1
@@ -28072,9 +26720,9 @@
         1,
         0,
         1,
-        1,
-        1,
         0,
+        0,
+        1,
         1
        ]
       ]
@@ -28095,14 +26743,14 @@
      ],
      "read": "2026-12-03",
      "says": "From Alexander Elder's 'Come Into My Trading Room' (2002): the system reads a 13-period EMA and the MACD-Histogram of MACD(12, 26, 9). Green when the EMA is above its previous value AND the histogram is above its previous value; red when both are below their previous values; blue otherwise.",
-     "note": "Every average is an EMA: the 13-bar EMA of the close, the MACD line (12-bar EMA - 26-bar EMA), its 9-bar EMA signal, and the histogram = MACD line - signal. 'Rising' is strictly above the bar before, as the page's rules say; a tie is blue."
+     "note": "Every average is an EMA: the 13-bar EMA of the close, the MACD line (12-bar EMA - 26-bar EMA), its 9-bar EMA signal, and the histogram = MACD line - signal. 'Rising' is strictly above the bar before, as the page's rules say, and is written as a bar-over-bar change above 0 (the same test: x - x one bar back is above 0 exactly when x is above it), so each setting sits in few enough places for the Inputs control to move it in one edit; a tie is blue."
     },
     "capture": null
    },
    "versions": [
     {
      "version": 1,
-     "maths": "sha256:d1b1f11f2f975319f58691c6cfc919b4fc6adda06df6f8fa30eddf403839d660",
+     "maths": "sha256:93d32d79da00f808d09fff0e07ac4b227335b67f0c5eda61103b8c3c2765f813",
      "since": "2026-12-03",
      "why": "first entry (checked smoothing recipes: a catalogue-only name built from memory, with no check)"
     }

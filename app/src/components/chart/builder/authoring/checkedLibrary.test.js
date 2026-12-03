@@ -72,7 +72,9 @@ describe('the window recognises a library formula by the door\'s own rule (the s
       for (const o of e.outputs) {
         const whole = libraryOutputOf(o.tree)
         if (whole) expect([whole.entry.id, whole.output.key]).toEqual([e.id, o.key])
-        else expect(e.id).toBe('guppy_multiple_moving_average')        // a lone EMA of the close is no library output
+        // a lone EMA of the close is no library output, nor one shifted Wilder average of the midpoint (2026-12-03: the
+        // Williams Alligator's jaw, teeth and lips are one shape, read as the Alligator only together)
+        else expect(['guppy_multiple_moving_average', 'williams_alligator']).toContain(e.id)
       }
     }
   })

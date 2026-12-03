@@ -1,33 +1,33 @@
-"""CHECKED SMOOTHING RECIPES (2026-12-03): six names that lived only in the name catalogue are checked library entries.
+"""CHECKED SMOOTHING RECIPES (2026-12-03): five names that lived only in the name catalogue are checked library entries.
 
 Each of these names FIXES a computation a model often gets wrong from memory: a smoothing kind (Bill Williams' SMMA is
-Wilder's average, never an EMA; Ehlers' SuperSmoother is a two-pole filter of the two-bar average; FRAMA's alpha follows
-the fractal dimension of the bar's MIDPOINT range), or an exact formula (Elder's Impulse is EMAs throughout; the Market
-Facilitation Index is the bare range over volume). Until today nothing held a build of them: the catalogue has names and
+Wilder's average, never an EMA; Ehlers' SuperSmoother is a two-pole filter of the two-bar average), or an exact
+formula (Elder's Impulse is EMAs throughout; the Market Facilitation Index is the bare range over volume). Until today nothing held a build of them: the catalogue has names and
 no formulas. Twiggs Money Flow (#3809) showed the cost: its build swapped Wilder's smoothing for an EMA.
 
 Held here, per entry:
   * the entry is in the library with its originator's settings and its published smoothing;
   * the member's words reach it;
   * its checked formula passes `check_named`, and ONE lookalike (the mistake a model makes) is refused by the named gate,
-    with the checked formula as the repair.
+    with the checked formula as the repair;
+  * (library-wide) every setting sits in few enough places for the window's Inputs control to move it in ONE patch.
 The values themselves are `tests/test_named_indicators_values.py` (references in `tests/named_indicators_values_sweep.py`).
 No paid calls.
 """
 from __future__ import annotations
 
 import copy
+import json
+import pathlib
 
 import pytest
 
 from api.services import named_indicators as ni
-from tests.test_door_variety_rule_classes_dec2 import N, S, call, create, op, patch
+from tests.test_door_variety_rule_classes_dec2 import N, S, create, op, patch
 from tests.test_p2_truth_server import conv  # noqa: F401 -- fixture by name
 
 CHART = {"sym": "AAPL", "tf": "D"}
-NEW = ("fractal_adaptive_moving_average", "super_smoother", "elder_impulse_system", "williams_alligator",
-       "gator_oscillator", "market_facilitation_index")
-HL2 = op("/", op("+", S("high"), S("low")), N(2))
+NEW = ("super_smoother", "elder_impulse_system", "williams_alligator", "gator_oscillator", "market_facilitation_index")
 
 
 def _replace(tree, find, put):
@@ -67,10 +67,6 @@ def _out(entry_id, key):
 
 def _lookalike(entry_id):
     """(key, label, tree): the build a model makes from memory, one detail off the originator's."""
-    if entry_id == "fractal_adaptive_moving_average":
-        # the dimension and alpha right, the average run over the CLOSE instead of Ehlers' midpoint
-        o = _out(entry_id, "frama")
-        return "frama", "FRAMA", _replace(o["tree"], HL2, S("close"))
     if entry_id == "super_smoother":
         # the two-pole coefficients right, fed the close instead of the average of this close and the last
         o = _out(entry_id, "filter")
@@ -97,7 +93,7 @@ def _lookalike(entry_id):
 # ═══ 1. the entries ══════════════════════════════════════════════════════════
 
 def test_each_is_a_checked_entry_with_its_originators_settings():
-    want = {"fractal_adaptive_moving_average": {"half": 8}, "super_smoother": {"length": 10},
+    want = {"super_smoother": {"length": 10},
             "elder_impulse_system": {"ema_length": 13, "fast": 12, "slow": 26, "signal": 9},
             "williams_alligator": {"jaw_length": 13, "jaw_shift": 8, "teeth_length": 8, "teeth_shift": 5,
                                    "lips_length": 5, "lips_shift": 3},
@@ -122,14 +118,10 @@ def test_the_smoothing_each_fixes_is_the_published_one():
     # the SuperSmoother: two linked running values, Ehlers' constants
     ssf = _out("super_smoother", "filter")["formula"]
     assert ssf.startswith("accum2(") and "-1.414 * 3.14159 / {length}" in ssf and "(close + close[1]) / 2" in ssf
-    # FRAMA: alpha = exp(-4.6 (D - 1)), floored at 0.01 and capped at 1, over the midpoint
-    frama = _out("fractal_adaptive_moving_average", "frama")["formula"]
-    assert frama.startswith("accum((high + low) / 2,") and "exp(-4.6 * valuewhen(" in frama and "0.01), 1)" in frama
     assert _out("market_facilitation_index", "mfi")["formula"] == "(high - low) / volume"
 
 
 @pytest.mark.parametrize("words,entry_id", [
-    ("plot the FRAMA with length 16", "fractal_adaptive_moving_average"),
     ("add the ehlers super smoother, period 10", "super_smoother"),
     ("color bars with the elder impulse system", "elder_impulse_system"),
     ("add the williams alligator", "williams_alligator"),
@@ -171,7 +163,6 @@ def test_CONTROL_another_number_the_member_asked_for_is_still_the_formula(conv):
     conv.check_named(patch(create(outputs)), None, [e])
 
 
-
 def test_the_alligators_three_lines_are_one_shape_so_one_alone_is_no_alligator():
     """Jaw, teeth and lips are each a shifted Wilder average of the midpoint: the ribbon rule (Guppy's) reads them as
     the Alligator only together, so a lone shifted SMMA is never handed the Alligator's name."""
@@ -179,3 +170,15 @@ def test_the_alligators_three_lines_are_one_shape_so_one_alone_is_no_alligator()
     assert ni.twin_keys(e) == {"jaw", "teeth", "lips"}
     trees = [o["tree"] for o in e["outputs"]]
     assert ni.held(trees[:1], e) == [] and ni.ribbon_whole(trees, e)
+
+
+def test_every_library_setting_sits_in_few_enough_places_for_one_patch():
+    """The window moves a library setting with ONE patch, one `set_slot` per place the number sits, and a patch holds at
+    most the contract's maxOps edits (patchSchema.json). A setting in more places could not be moved from its Inputs
+    control at all (a FRAMA written with Ehlers' held dimension needed its length in 16 places)."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    schema = json.loads((root / "app/src/components/chart/builder/authoring/patchSchema.json").read_text(encoding="utf-8"))
+    cap = schema["x-uct-limits"]["maxOps"]
+    over = [(e["id"], p["key"], n) for e in ni.entries() for p in e["params"]
+            if (n := sum(len(o["sites"].get(p["key"], [])) for o in e["outputs"])) > cap]
+    assert over == [], over
