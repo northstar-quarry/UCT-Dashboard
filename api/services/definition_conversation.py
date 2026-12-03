@@ -4387,10 +4387,6 @@ def _shifted_on(node: Any, settings: Any = ()) -> Tuple[Any, bool]:
     return node, True
 
 
-def _same_tree(a: Any, b: Any) -> bool:
-    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
-
-
 def _is_flip(tree: Any, settings: Any = ()) -> bool:
     """``X != X one bar back`` (either way round): the bar X changes, a two-way transition. X one bar back is
     ``offset 1 of X`` or X with EVERY read shifted one bar (⭐⭐ re-review of 2026-12-02, N3: ``(close > ema(close, 3))
@@ -4411,12 +4407,6 @@ def _is_flip(tree: Any, settings: Any = ()) -> bool:
 
 #: ⭐⭐ (re-review of 2026-12-02, U1) the calls that are a crossing on their own bar
 _CROSSING_CALLS = frozenset({"crossOver", "crossUnder", "crossover", "crossunder", "cross"})
-
-
-def _conjuncts(tree: Any) -> List[Any]:
-    if isinstance(tree, Mapping) and tree.get("type") == "op" and tree.get("name") == "&&":
-        return [c for a in tree.get("args") or [] for c in _conjuncts(a)]
-    return [tree]
 
 
 def _is_level_state(node: Any) -> bool:
