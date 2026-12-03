@@ -137,11 +137,10 @@ describe('Scanner widget on the board', () => {
     expect(p.scanColumns['h:fwd1m'].cells.AAA.t).toBe('+12.5%')
     expect(p.scanColumns['h:fwd3m'].cells.AAA.t).toBe('-3.0%')
     render(p.pickSubHeader)
-    // owner 12-03: a short banner — what it is, the day in full, how many of the universe matched
-    expect(screen.getByText('Historical scan results')).toBeTruthy()
-    expect(screen.getByText('Screened on Wednesday, November 27, 2024')).toBeTruthy()
-    expect(screen.getByText(/Market closed Nov 28, 2024, showing the trading day before/)).toBeTruthy()
-    const count = screen.getByText('1 of 3,381 stocks in the universe matched.')
+    // owner 12-03, option A "quiet line": the day in full, then how many matched, on one row
+    expect(screen.getByText('Wednesday, November 27, 2024')).toBeTruthy()
+    expect(screen.getByText(/market closed Nov 28, 2024, showing the day before/)).toBeTruthy()
+    const count = screen.getByText(/1 of 3,381 stocks matched$/)
     // ⛔ the fine print is still there, one hover away: the entry day (the next session's close, never the screened
     // day's) and the today-sourced classification
     expect(count.getAttribute('title')).toMatch(/measured from Fri, Nov 29, 2024's close/)
