@@ -4,7 +4,10 @@
 //      pressed timeframe AT ONCE (no idle wait), and the click that follows FLIPS
 //   I2 a press with no click: once TF_INTENT_MS has passed the hidden layer goes back to the row ahead
 //   I3 a press of the front's own timeframe names nothing
-// Mutation proof: the named timeframe ignored in the retarget -> I1 red; the expiry re-plan removed -> I2 red.
+//   I4 under a view lock (intraday), the pressed timeframe's layer is FRAMED as soon as it reports, though the press was
+//      input a moment ago (not once the page is input-quiet), and the click flips
+// Mutation proof: the named timeframe ignored in the retarget -> I1 red; the expiry re-plan removed -> I2 red; the
+// pressed layer framed only when input-quiet (mirrorSoon) -> I4 red.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
@@ -92,5 +95,34 @@ describe('useDoubleBuffer: a pressed timeframe button prepares its timeframe', (
     await idle()
     expect(h.result.current.syms).toEqual(['AAA', 'BBB'])
     expect(h.result.current.tfs).toEqual(['D', 'D'])
+  })
+
+  it('I4 under a view lock, the pressed timeframe layer is framed as soon as it reports (the press was input), and the click flips', async () => {
+    const PW = 1000
+    const pinOf = (w) => { const g = Math.min(0.16, Math.max(0.05, 34 / PW)); const toRight = -(w * g); return { fromRight: toRight + Math.min(w, PW / 0.1 - 1), toRight } }
+    const lock = { anchorFrac: 0.95, width: 160, tf: '5', top: null, bottom: null }
+    for (const p of panes) {
+      p.m = { ...meta(), plotWidthPx: PW, pinReserve: 0, rows: 100000 }
+      p.viewDo = (op, f) => { if (op !== 'restoreView') return; p.restored = (p.restored || 0) + 1; p.m = { ...p.m, frame: { fromRight: f.fromRight, toRight: f.toRight, locked: !!f.locked, lock: f.lock ? { ...f.lock } : null }, replayLock: f.replayLock ?? null } }
+    }
+    panes[0].m = { frame: { ...pinOf(160), locked: true, lock }, activeRange: null, priceAuto: true, replay: { on: false }, plotWidthPx: PW, pinReserve: 0, rows: 100000 }
+    nf.publishScanNeighbors('AAA', ['BBB'], [])
+    const h = mount({ tf: '5', tfBar: ['5', '15', '60'] })
+    report(h, 0, 'AAA', '5')
+    await idle()
+    report(h, 1, 'BBB', '5')
+    await idle()
+    panes[1].restored = 0
+    // the press: input NOW (the page's input clock), then the press names the timeframe
+    act(() => { window.dispatchEvent(new Event('pointerdown')); h.result.current.prepareTf('15') })
+    expect(h.result.current.tfs).toEqual(['5', '15'])
+    // the layer's chart at the new timeframe draws at its own fresh frame, unlocked (what a new chart shows)
+    panes[1].m = { ...meta(), plotWidthPx: PW, pinReserve: 0, rows: 100000 }
+    report(h, 1, 'AAA', '15')
+    await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+    expect(panes[1].restored, 'framed within the press').toBeGreaterThan(0)
+    press(h, { tf: '15', tfBar: ['5', '15', '60'] })
+    expect(h.result.current.front).toBe(1)
+    expect(db.doubleBufferStats().log.at(-1)).toMatchObject({ sym: 'AAA@15', why: 'flip', press: 'tf' })
   })
 })
