@@ -32640,6 +32640,76 @@
     "PNRG",
     "PGR"
    ]
+  },
+  {
+   "id": "cloud/47003790504-1/ACT-score-owner-tfpin-ab",
+   "at": "2026-12-03T00:35:09+00:00",
+   "source": "cloud",
+   "tickers": [
+    "WMT",
+    "BXC",
+    "SJW",
+    "TKR",
+    "MPWR",
+    "DKS",
+    "KYMR",
+    "PRE",
+    "E",
+    "TWST",
+    "BRSP",
+    "THG",
+    "VTS"
+   ],
+   "reused": [
+    "WMT",
+    "BXC",
+    "SJW",
+    "TKR",
+    "MPWR",
+    "DKS",
+    "KYMR",
+    "PRE",
+    "E",
+    "TWST",
+    "BRSP",
+    "THG",
+    "VTS"
+   ]
+  },
+  {
+   "id": "cloud/47003790504-1/ACT-score-owner-tfpin2-ab",
+   "at": "2026-12-03T00:35:09+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GSAT",
+    "ARDX",
+    "PSEC",
+    "CMC",
+    "CGON",
+    "NG",
+    "FRHC",
+    "ALB",
+    "GDOT",
+    "LHX",
+    "CLOV",
+    "SCCO",
+    "TK"
+   ],
+   "reused": [
+    "GSAT",
+    "ARDX",
+    "PSEC",
+    "CMC",
+    "CGON",
+    "NG",
+    "FRHC",
+    "ALB",
+    "GDOT",
+    "LHX",
+    "CLOV",
+    "SCCO",
+    "TK"
+   ]
   }
  ]
 }
