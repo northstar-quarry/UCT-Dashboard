@@ -1,0 +1,345 @@
+"""LIVE 2026-12-03 (production, an armed admin): "How has breadth behaved in the 20 sessions after the S&P 500 fell 3% in a
+day, since 2015?" ran on UCT data, but its events included 2007 and 2008: "since 2015" was not enforced.
+
+ROOT CAUSE (traced here with fixture plans, no model call):
+  1. The plan language had no PLAN-LEVEL date bound. Only `find` took a `window`, and the planner guide never showed it
+     (guide.operator_lines lists inputs only; no worked example carries a bound), so the model's plan for this exact
+     question (guide.EXAMPLES[0]'s shape) carried none and every event since the history began was reported.
+  2. Even a `find.window` leaked: an absolute `from` snapped to the session ON OR BEFORE it (a day early), `from`
+     needed a `to`, and the steps downstream (event_study / forward baselines, read, similar, read_periods, compare's
+     percentile) never saw the window at all.
+
+THE FAMILY (not this prompt): a plan carries `"dates": {"from"|"after": D, "to"|"before": D}`; the executor resolves it
+once and every step's REPORTED events and rows honour it (look-back / warm-up data is still read before it; a forward
+horizon of an in-window event is measured in full, even past the end bound); a step that reports a row outside it fails
+closed; the answer states the window it actually used, from the data. Fixtures are invented (tests/
+test_uct_agent_study_series.py's synthetic SPY walk and breadth history); no real market value appears here.
+"""
+from __future__ import annotations
+
+import pytest
+
+from api.services.uct_agent.marketdata import gateway as gw
+from api.services.uct_agent.study import exec as X
+from api.services.uct_agent.study import guide
+from api.services.uct_agent.study import kinds as skinds
+from api.services.uct_agent.study import ops as O
+from api.services.uct_agent.study import plan as P
+from api.services.uct_agent.study.store import STORE
+from tests.test_uct_agent_study_series import DROPS, SPY_CLOSE, SPY_DAY, US_BREADTH, world  # noqa: F401 — fixture
+
+#: UCT_AGENT_STUDY_DATASETS fails closed; this module studies other things, so every dataset is listed by name
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
+BREADTH_50 = {"ds": "breadth.daily", "key": {"universe": "us"}, "field": ["pct_above_50sma"]}
+
+
+def incident_plan(dates=None):
+    """The incident's shape: SPY down 3% in a day, US breadth 20 sessions later, stats (guide.EXAMPLES[0])."""
+    plan = {"v": 1, "nodes": [
+        {"id": "n1", "op": "find", "in": {"x": SPY_DAY}, "args": {"cond": {"s": "x", "op": "lte", "v": -3}, "episodes": "all"}},
+        {"id": "n2", "op": "forward", "in": {"s": BREADTH_50, "at": "$n1"},
+         "args": {"horizons": [{"sessions": 20}], "kind": "change", "entry": "event_close"}},
+        {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "pct_above_50sma.20s"}}],
+        "show": {"tables": ["$n2", "$n3"], "summary": "stats.v1"}}
+    if dates is not None:
+        plan["dates"] = dates
+    return plan
+
+
+def _run(plan, turn="t-dates"):
+    norm, why = P.validate(plan)
+    assert why is None, why
+    return norm, X.run(norm, user_id=7, turn_id=turn)
+
+
+def _status(res):
+    return {n["id"]: (n["status"], n.get("code")) for n in res["nodes"]}
+
+
+# ── the reproduction ─────────────────────────────────────────────────────────────────────────────────────────
+
+def test_reproduction_the_incident_plan_as_the_model_wrote_it_reports_events_before_2015(world):
+    """What production ran: the guide's own plan shape, no bound anywhere. Characterises the leak (2008 is reported)."""
+    _n, res = _run(incident_plan())
+    dates = [r["date"] for r in res["tables"]["n1"].rows]
+    assert dates[0] == "2008-10-15" and dates == DROPS
+
+
+def test_the_guide_teaches_the_plan_level_dates_bound(monkeypatch):
+    """Root cause 1: the model was never shown how to carry "since 2015". The guide now does, for the whole family."""
+    monkeypatch.setenv(skinds.STUDY_ENV, "1")
+    text = "\n".join(guide.guide_lines())
+    for phrase in ('"dates"', "since 2015", "from 2015 to 2020", "after March 2020", "before 2010", "during 2022",
+                   "in the last 5 years"):
+        assert phrase in text, phrase
+    # the worked example for this exact question carries the bound, and every example is still a valid plan
+    assert any("dates" in plan for _w, plan in guide.EXAMPLES)
+    for _what, plan in guide.EXAMPLES:
+        assert P.validate(plan)[1] is None or P.validate(plan)[1]["code"] == "dataset_unavailable"
+
+
+# ── the family: every explicit bound is carried and enforced ─────────────────────────────────────────────────
+
+FAMILY = [
+    ("since 2015", {"from": "2015"}, [d for d in DROPS if d >= "2015"]),
+    ("from 2015 to 2020", {"from": "2015", "to": "2020"}, [d for d in DROPS if "2015" <= d <= "2020-12-31"]),
+    ("after March 2020", {"after": "2020-03"}, [d for d in DROPS if d >= "2020-04-01"]),
+    ("in the last 5 years", {"from": "-5Y"}, [d for d in DROPS if d >= "2021-11-25"]),
+    ("before 2010", {"before": "2010"}, [d for d in DROPS if d < "2010"]),
+    ("during 2022", {"from": "2022", "to": "2022"}, [d for d in DROPS if d.startswith("2022")]),
+    ("from 2020-03-12", {"from": "2020-03-12"}, [d for d in DROPS if d >= "2020-03-12"]),
+]
+
+
+@pytest.mark.parametrize("words,dates,want", FAMILY, ids=[f[0] for f in FAMILY])
+def test_every_bound_in_the_family_is_enforced_on_events_rows_and_stats(world, words, dates, want):
+    _n, res = _run(incident_plan(dates), turn=f"t-{words}")
+    assert all(v == ("ok", None) for v in _status(res).values()), _status(res)
+    t = res["tables"]
+    assert [r["date"] for r in t["n1"].rows] == want                     # the events
+    assert [r["date"] for r in t["n2"].rows] == want                     # the forward rows
+    assert res["nodes"][2]["counts"]["n"] == sum(1 for r in t["n2"].rows if r["pct_above_50sma.20s"] is not None)
+    w = res["window"]
+    assert w["used"] == {"kind": "events", "first": want[0], "last": want[-1], "n": len(want)}
+
+
+def test_the_window_used_is_stated_in_the_member_answer_from_the_data(world, monkeypatch):
+    monkeypatch.setenv(gw.ISOLATED_ENV, "1")
+    monkeypatch.setenv(gw.ISOLATED_KINDS_ENV, skinds.RUN_KIND)
+    monkeypatch.setenv(skinds.STUDY_ENV, "1")
+    monkeypatch.setenv(skinds.STUDY_USERS_ENV, "7")
+    out = gw.read(skinds.RUN_KIND, incident_plan({"from": "2015"}), user_id=7, turn_id="t-said", purpose="answer",
+                  role="admin")
+    assert out["status"] == "ok"
+    data = out["data"]
+    assert data["window"]["asked"] == {"from": "2015-01-01", "to": None}
+    assert data["window"]["used"] == {"kind": "events", "first": "2015-08-24", "last": "2026-10-21", "n": 9}
+    header = data["answer"]["header"]
+    assert "Dates asked: 2015-01-01 onward." in header
+    assert "Events from 2015-08-24 to 2026-10-21, 9 events." in header
+    # with no bound the window is still stated (belt and braces), so a wider answer is never silent
+    out2 = gw.read(skinds.RUN_KIND, incident_plan(), user_id=7, turn_id="t-said2", purpose="answer", role="admin")
+    assert "Events from 2008-10-15 to 2026-10-21, 11 events." in out2["data"]["answer"]["header"]
+
+
+def test_an_end_bound_states_the_forward_window_rule(world):
+    _n, res = _run(incident_plan({"from": "2015", "to": "2020"}))
+    from api.services.uct_agent.study import bounds as B
+    s = B.window_sentence(res["window"])
+    assert "Dates asked: 2015-01-01 to 2020-12-31." in s
+    assert "measured over its full horizon, even where that runs past 2020-12-31" in s
+    # the 2020-03 events' 20-session windows end after 2020-03 but inside the data: measured, not cut
+    rows = {r["date"]: r for r in res["tables"]["n2"].rows}
+    assert rows["2020-03-16"]["pct_above_50sma.20s"] is not None
+
+
+# ── the same leak, op by op ──────────────────────────────────────────────────────────────────────────────────
+
+def test_find_window_from_never_snaps_to_the_session_before(world):
+    """Root cause 2: `find.window` with an absolute `from` used the session ON OR BEFORE it: "since 2015" written as
+    {"from": "2015-01-01"} (a holiday) began on 2014-12-31, so an event that day was reported."""
+    world.drops = sorted(DROPS + ["2014-12-31"])
+    plan = {"v": 1, "nodes": [{"id": "n1", "op": "find", "in": {"x": SPY_DAY},
+                               "args": {"cond": {"s": "x", "op": "lte", "v": -3}, "episodes": "all",
+                                        "window": {"from": "2015-01-01", "to": "today"}}}],
+            "show": {"tables": ["$n1"], "summary": "tables.v1"}}
+    _n, res = _run(plan)
+    dates = [r["date"] for r in res["tables"]["n1"].rows]
+    assert "2014-12-31" not in dates and dates[0] == "2015-08-24"
+
+
+def test_find_last_n_counts_only_events_inside_the_bound(world):
+    plan = incident_plan({"before": "2016"})
+    plan["nodes"][0]["args"]["last"] = 2
+    _n, res = _run(plan)
+    assert [r["date"] for r in res["tables"]["n1"].rows] == ["2011-08-08", "2015-08-24"]
+
+
+def test_event_study_baseline_and_events_are_bounded(world):
+    plan = {"v": 1, "nodes": [
+        {"id": "n1", "op": "find", "in": {"x": SPY_DAY}, "args": {"cond": {"s": "x", "op": "lte", "v": -3}, "episodes": "all"}},
+        {"id": "n2", "op": "event_study", "in": {"s": SPY_CLOSE, "at": "$n1"},
+         "args": {"horizons": [{"sessions": 20}], "baseline": True}}],
+        "show": {"tables": ["$n2"], "summary": "event_study.v1"}, "dates": {"from": "2015"}}
+    _n, res = _run(plan)
+    assert _status(res)["n2"] == ("ok", None)
+    assert all(r["date"] >= "2015-01-01" for r in res["tables"]["n2"].rows)
+    from api.services.uct_agent.study import today as T
+    since = [d for d in T.calendar_through("2026-11-25") if d >= "2015-01-01"]
+    assert res["nodes"][1]["counts"]["baseline_n"] <= len(since)        # never a baseline session before 2015
+
+
+def test_forward_baseline_is_bounded(world):
+    plan = {"v": 1, "nodes": [
+        {"id": "n1", "op": "find", "in": {"x": SPY_DAY}, "args": {"cond": {"s": "x", "op": "lte", "v": -3}, "episodes": "all"}},
+        {"id": "n2", "op": "forward", "in": {"s": SPY_CLOSE, "at": "$n1"},
+         "args": {"horizons": [{"sessions": 20}], "kind": "return", "baseline": True}}],
+        "show": {"tables": ["$n2"], "summary": "tables.v1"}, "dates": {"from": "2022", "to": "2022"}}
+    _n, res = _run(plan)
+    from api.services.uct_agent.study import today as T
+    in_2022 = [d for d in T.calendar_through("2026-11-25") if d.startswith("2022")]
+    assert 0 < res["nodes"][1]["counts"]["baseline_n"] <= len(in_2022)
+
+
+def test_read_shows_only_rows_inside_the_bound(world):
+    plan = {"v": 1, "nodes": [{"id": "n1", "op": "read", "in": {"s": US_BREADTH}, "args": {}}],
+            "show": {"tables": ["$n1"], "summary": "tables.v1"}, "dates": {"from": "2022", "to": "2022"}}
+    _n, res = _run(plan)
+    rows = res["tables"]["n1"].rows
+    assert rows and rows[0]["date"] >= "2022-01-01" and rows[-1]["date"] <= "2022-12-31"
+    assert res["nodes"][0]["counts"]["from"] >= "2022-01-01"
+    assert res["window"]["used"]["kind"] == "rows" and res["window"]["used"]["first"] >= "2022-01-01"
+
+
+def test_stats_over_a_series_counts_only_rows_inside_the_bound(world):
+    plan = {"v": 1, "nodes": [
+        {"id": "n1", "op": "metric", "in": {"t": BREADTH_50}, "args": {"name": "m", "expr": "pct_above_50sma * 1"}},
+        {"id": "n2", "op": "stats", "in": {"t": "$n1"}, "args": {"of": "m"}}],
+        "show": {"tables": ["$n2"], "summary": "stats.v1"}, "dates": {"from": "2022", "to": "2022"}}
+    _n, res = _run(plan)
+    assert _status(res) == {"n1": ("ok", None), "n2": ("ok", None)}
+    from api.services.uct_agent.study import today as T
+    in_2022 = [d for d in T.calendar_through("2026-11-25") if d.startswith("2022")]
+    assert res["nodes"][1]["counts"]["n"] == len(in_2022)
+
+
+def test_compare_percentile_history_is_bounded(world):
+    from api.services.market_intel import breadth_reads
+    from tests.test_uct_agent_study_series import _breadth_rows
+    plan = {"v": 1, "nodes": [{"id": "n1", "op": "compare", "in": {"b": BREADTH_50},
+                               "args": {"now": "today", "then": "-1M", "pctile": True}}],
+            "show": {"tables": ["$n1"], "summary": "tables.v1"}, "dates": {"from": "2020"}}
+    _n, res = _run(plan)
+    row = res["tables"]["n1"].rows[0]
+    hist = [v for d, v in _breadth_rows("pct_above_50sma") if "2020-01-01" <= d <= row["now_date"]]
+    want = round(sum(1 for v in hist if v <= row["now"]) / len(hist) * 100.0, 1)
+    assert row["now_pctile"] == want
+    assert breadth_reads is not None
+
+
+def test_a_plan_whose_steps_cannot_be_dated_is_refused_with_dates():
+    """A screen reads today's snapshot: it cannot honour "since 2015", so the plan is refused, never run wider."""
+    plan = {"v": 1, "nodes": [{"id": "n1", "op": "scan.run",
+                               "args": {"spec": {"filters": [{"key": "chg_pct_3m", "op": "gte", "min": 5}]},
+                                        "columns": ["chg_pct_3m"]}}],
+            "show": {"tables": ["$n1"], "summary": "tables.v1"}}
+    assert P.validate(plan)[1] is None
+    _n, why = P.validate({**plan, "dates": {"from": "2015"}})
+    assert why is not None and why["code"] == "dates_unsupported"
+
+
+# ── fail closed: no step may report a row outside the bound ──────────────────────────────────────────────────
+
+def test_a_step_that_reports_rows_outside_the_bound_fails_closed(world, monkeypatch):
+    def rogue(inputs, a, ctx):
+        return O.Result(O.Table(type="events", columns=[{"key": "date", "type": "date"}],
+                                rows=[{"date": "2008-10-15"}, {"date": "2016-01-04"}], sources=frozenset()))
+    spec = O.OPS["find"]
+    import dataclasses
+    monkeypatch.setitem(O.OPS, "find", dataclasses.replace(spec, run=rogue))
+    _n, res = _run(incident_plan({"from": "2015"}))
+    assert _status(res)["n1"] == ("unavailable", "outside_dates")
+    assert _status(res)["n2"] == ("refused", "dependency")
+
+
+# ── the plan format ──────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("dates", [
+    {"from": "2015"}, {"from": "2015", "to": "2020"}, {"after": "2020-03"}, {"from": "-5Y"}, {"before": "2010"},
+    {"from": "2022", "to": "2022"}, {"from": "2015-06-01", "to": "today"}, {"after": "2020-03-15", "before": "2021"},
+    {"from": "-18M"}, {"from": "-60S"}, {"to": "-2W"},
+])
+def test_the_validator_accepts_every_form_of_the_family(dates):
+    _n, why = P.validate(incident_plan(dates))
+    assert why is None, why
+
+
+@pytest.mark.parametrize("dates", [
+    {}, {"from": "2015", "after": "2014"}, {"to": "2015", "before": "2016"}, {"since": "2015"}, {"from": 2015},
+    {"from": "2015-13"}, {"from": "2015-02-30"}, {"from": "2020", "to": "2015"}, {"after": "2020", "before": "2021"},
+    {"from": "-999Y"}, {"from": "today"}, "2015", {"from": "15"},
+])
+def test_the_validator_refuses_a_malformed_or_empty_bound(dates):
+    _n, why = P.validate(incident_plan(dates))
+    assert why is not None and why["code"] == "bad_dates", (dates, why)
+
+
+# ── the request said a bound; the plan must carry it ─────────────────────────────────────────────────────────
+
+INCIDENT = "How has breadth behaved in the 20 sessions after the S&P 500 fell 3% in a day, since 2015?"
+
+
+@pytest.mark.parametrize("text", [
+    INCIDENT, "SPY after 3% drops from 2015 to 2020", "what happened after March 2020 when breadth fell below 20",
+    "in the last 5 years, how often did SPY gap down 2%", "breadth after 5% drops before 2010",
+    "how did QQQ do after big down days during 2022", "events between 2012 and 2019", "SPY 2015-2020 after a 3% drop",
+    "over the past 3 years, what did breadth do after a 3% drop", "since Jan 2018", "from 2019-06-01 on",
+])
+def test_a_stated_bound_is_detected(text):
+    from api.services.uct_agent.study import bounds as B
+    assert B.stated_in(text), text
+
+
+@pytest.mark.parametrize("text", [
+    "How has breadth behaved in the 20 sessions after the S&P 500 fell 3% in a day?",
+    "what happened after the 2008 crash", "the last time SPY fell 5%", "what did breadth do 30 days after",
+    "SPY above its 200 day average", "the 20 sessions after a 3% drop", "show NVDA's last 8 quarters",
+])
+def test_no_bound_is_detected_where_none_is_stated(text):
+    from api.services.uct_agent.study import bounds as B
+    assert B.stated_in(text) == [], text
+
+
+def test_plan_problem_names_a_missing_or_mismatched_bound():
+    from api.services.uct_agent.study import bounds as B
+    assert "since 2015" in B.plan_problem(incident_plan(), INCIDENT)
+    assert B.plan_problem(incident_plan({"from": "2015"}), INCIDENT) is None
+    assert B.plan_problem(incident_plan({"from": "2005"}), INCIDENT)          # a different year: not the member's bound
+    assert B.plan_problem(incident_plan({"before": "2010"}), "breadth after 5% drops before 2010") is None
+    assert B.plan_problem(incident_plan({"from": "-5Y"}), "in the last 5 years, how often") is None
+    assert B.plan_problem(incident_plan(), "How has breadth behaved after the S&P 500 fell 3%?") is None
+
+
+def test_the_store_and_logs_stay_value_free_with_dates(world, caplog):
+    import re
+    caplog.set_level("INFO", logger="uct_agent.study")
+    _run(incident_plan({"from": "2015"}), turn="t-log-dates")
+    msgs = [r.getMessage() for r in caplog.records if r.name == "uct_agent.study"]
+    assert msgs and all(re.fullmatch(r"uct_agent\.study op=[a-z_.]+ status=\w+ ms=\d+", m) for m in msgs)
+    STORE.clear()
+
+
+# ── forward's honest counts (verifier, 2026-12-03): overlap, after the series, before the series ─────────────
+
+def _forward_plan(args=None, dates=None):
+    plan = incident_plan(dates)
+    plan["nodes"][1]["args"].update(args or {})
+    return plan
+
+
+def test_forward_counts_overlapping_windows_like_event_study(world):
+    """2020-03-12 and 2020-03-16 start inside 2020-03-09's 20-session window; 2025-04-04 inside 2025-04-03's."""
+    _n, res = _run(_forward_plan())
+    c = res["nodes"][1]["counts"]
+    assert c["overlapping_events"] == 3 and c.get("skipped_overlapping", 0) == 0
+    _n, res = _run(_forward_plan({"non_overlapping": True}), turn="t-nonov")
+    c = res["nodes"][1]["counts"]
+    assert c["skipped_overlapping"] == 3 and c["overlapping_events"] == 0
+    assert [r["date"] for r in res["tables"]["n2"].rows] == [d for d in DROPS if d not in
+                                                             ("2020-03-12", "2020-03-16", "2025-04-04")]
+
+
+def test_forward_counts_an_event_after_the_series_latest_session_apart_from_missing(world):
+    world.drops = sorted(DROPS + ["2026-11-25"])            # SPY's last session; breadth ends 2026-11-24
+    _n, res = _run(_forward_plan())
+    c = res["nodes"][1]["counts"]
+    assert c["after_history"] == 1 and c.get("missing", 0) == 0 and "missing_note" not in c
+
+
+def test_forward_counts_an_event_before_the_series_history_apart_from_missing(world):
+    world.drops = sorted(DROPS + ["2007-02-27"])            # breadth starts 2008-01-02
+    _n, res = _run(_forward_plan())
+    c = res["nodes"][1]["counts"]
+    assert c["before_history"] == 1 and c.get("missing", 0) == 0 and "missing_note" not in c
