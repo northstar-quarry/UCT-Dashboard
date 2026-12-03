@@ -8,6 +8,7 @@
 //   R1c  the LAST screen (a standing source): the CARD already says it, before Apply
 //   R1d  every row set aside → nothing written, the member told (at Apply; and with no card for a standing source)
 //   R1e  value-free: no model-bound record names the set-aside symbol, nor carries the line
+//   R1f  "except maybe ZQD" over RESOLVED rows → ASKED, nothing written (at Apply; and before any card) — AUDIT-2 X13
 // Under the shadow census (UCT_TEST_LEDGER set) the rows run in shadow only.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import process from 'node:process'
@@ -208,6 +209,37 @@ describe.each(MODES)('exclude-symbol × references (ledger %s)', (mode) => {
     await waitFor(() => expect(transcript()).toContain("I couldn't check which symbols you asked me to leave out"), { timeout: 6000 })
     expect(screen.queryAllByTestId('agent-proposal')).toEqual([])
     expect(m.charted()).toEqual([])
+  }, 40000)
+
+  // R1f (AUDIT-2 X13): a RESOLVED symbol named after a negation the reading can't place ("except maybe ZQD") is ASKED, never guessed —
+  // at Apply (a producer in the request) and before the card (the last screen). The literal plan names no symbol, so only the
+  // resolved-refs reading can see it: nothing written, setAsideAsk said, clarify-excluded recorded (value-free)
+  const ASK = "I didn't change anything: I couldn't tell whether you want ZQD left out."
+  const clarified = (r0) => records.slice(r0).some(r => r?.outcomeData?.kind === 'clarify-excluded' && r?.outcome === 'I asked which symbols to leave out; nothing was changed.')
+  it('R1f (Apply): "except maybe ZQD" over a producer\'s RESOLVED rows → asked at Apply, nothing written', async () => {
+    const m = await mount()
+    envelopes.push(env('apply', [SCREEN('screen1'), CHART('screen1', 5)]))
+    await m.say('run my momentum screen and chart the top 5 except maybe ZQD')
+    await screen.findByTestId('agent-proposal')
+    const r0 = records.length
+    await m.say('do it')
+    await waitFor(() => expect(transcript()).toContain(ASK), { timeout: 6000 })
+    expect(m.charted()).toEqual([])
+    expect(clarified(r0)).toBe(true)
+    expect(modelBound().split('run my momentum screen and chart the top 5 except maybe ZQD').join('')).not.toContain('ZQD')
+  }, 40000)
+
+  it('R1f (card): "except maybe ZQD" over the LAST screen\'s rows → asked before any card, nothing written', async () => {
+    const m2 = await mount()
+    envelopes.push(env('apply', [SCREEN(null)]))
+    await m2.say('run my momentum screen')
+    const r1 = records.length
+    envelopes.push(env('propose', [CHART('lastScreen', 5)]))
+    await m2.say('chart the top 5 of those except maybe ZQD')
+    await waitFor(() => expect(transcript()).toContain(ASK), { timeout: 6000 })
+    expect(screen.queryAllByTestId('agent-proposal')).toEqual([])
+    expect(m2.charted()).toEqual([])
+    expect(clarified(r1)).toBe(true)
   }, 40000)
 
   it('R1d: every row set aside → nothing written, the member told — at Apply (a producer) and with no card (a standing source)', async () => {
