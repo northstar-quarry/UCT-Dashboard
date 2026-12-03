@@ -12282,7 +12282,11 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         if asks_for_strategy(message):
             result = with_strategy_sentence(result)                    # the door's sentence, never "no strategy tester"
         result = with_data_gap(result, message)                        # ⭐⭐ H3: data a formula cannot read, by name
-        result = with_held_data_said(result)                           # ⭐⭐ never "UCT has no <data it holds>"
+        # ⭐⭐ (2026-12-03, T287) only a text a MODEL wrote this turn is checked: a refusal the door said itself with no
+        # call (a publisher's own number, "Composite Rating is IBD's own") is UCT's sentence and lost its opening to
+        # the corrector (`tests/test_door_a_publishers_number_uct_has_no_name_for.py`, red on master since 12-01)
+        if calls:
+            result = with_held_data_said(result)                       # ⭐⭐ never "UCT has no <data it holds>"
         result = with_stand_in_said(result, message)                   # ⭐⭐ a stand-in always says what it is not
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got

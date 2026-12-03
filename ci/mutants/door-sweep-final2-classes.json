@@ -172,6 +172,15 @@
    "to": "\"(when it starts, what \"",
    "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_THE_PROMPT_says\"",
    "expectRed": "test_THE_PROMPT_says"
+  },
+  {
+   "id": "DEC-4",
+   "mutant": "a refusal the door said itself (no model call) is held-data-corrected again",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if calls:\n            result = with_held_data_said(result)",
+   "to": "        if True:\n            result = with_held_data_said(result)",
+   "rail": "python -m pytest tests/test_door_a_publishers_number_uct_has_no_name_for.py -q -p no:cacheprovider -k \"test_the_door_says_it_is_theirs\"",
+   "expectRed": "Composite Rating"
   }
  ]
 }
