@@ -18,7 +18,7 @@
 // agentDiscovery.test.js rails: every topic cap is registered, every registered capability is
 // covered by some topic, every planned batch/stage label exists in docs/agent/ROADMAP.md.
 
-import { allCapabilityNames } from './capabilities'
+import { allCapabilityNames, getCapability, domainArmed } from './capabilities'
 import { CHART_SETTING_DESCRIPTORS } from '../components/chart/chartSettingsDescriptors'
 
 const knownSettings = () => CHART_SETTING_DESCRIPTORS.filter(d => d.agent === 'known' && d.label).map(d => d.label)
@@ -30,6 +30,10 @@ const sample = (xs, n = 6) => (xs.length > n ? `${xs.slice(0, n).join(', ')} and
  * operate; `planned` is a roadmap pointer (future tense only); `productHas` says whether UCT
  * itself offers the feature today.
  */
+// ⭐ 2026-12-02 (live: an armed admin was told historical studies are "planned"): a `planned` entry may name the
+// capabilities that deliver it (`doneBy`). When one of them is registered AND its domain's gate reads armed
+// (capabilities.js domainArmed), the topic is no longer planned: it counts as live and says `now`. Otherwise unchanged.
+const STUDY_NOW = 'run a study over UCT’s own data — what followed an event (a stock’s or the market’s), breadth, positioning or prices in the sessions after it, since a year you name, or a company’s results over its last periods — and show you the answer'
 export const TOPICS = [
   {
     id: 'backtest', title: 'Backtesting',
@@ -49,13 +53,13 @@ export const TOPICS = [
     caps: ['breadth.show', 'breadth.history', 'breadth.page'], productHas: true,
     canDo: 'look up and search UCT’s market breadth for US, NYSE or Nasdaq stocks — when a measure was last below or above a level, crossings, how many times, episodes and how long they lasted; the current reading during the session (labelled with its time, when UCT’s live feed has one; otherwise the latest finalized close, dated), a finalized value on a date, two dates compared, or a date range summarised (% of stocks above their moving averages, new highs and lows, advance/decline, Stage 2/4 counts). UCT shows the figures to you directly; they are not sent to the AI model',
     known: () => ['breadth for UCT’s own universe (it is on the Breadth page) or other indexes', 'live new highs / new lows (finalized closes only for now)', 'live-versus-historical comparisons', 'cross-asset conditions (“when was breadth this low while QQQ was at a high?”)', 'weekly-close searches (daily finalized sessions for now)'],
-    planned: { when: 'Stage 3', what: 'conditional questions across UCT’s historical data, with explicit definitions and no look-ahead' },
+    planned: { when: 'Stage 3', what: 'conditional questions across UCT’s historical data, with explicit definitions and no look-ahead', doneBy: ['study.run'], now: STUDY_NOW },
   },
   {
     id: 'history', title: 'Historical market questions',
     words: [/\b(last time|when was|how often|historically|in the past|all[- ]time high|since \d{4})\b/],
     caps: [], productHas: false,
-    planned: { when: 'Stage 3', what: 'answering questions about UCT’s historical data (e.g. “when was breadth this low while QQQ was at a high?”) with explicit definitions and no look-ahead' },
+    planned: { when: 'Stage 3', what: 'answering questions about UCT’s historical data (e.g. “when was breadth this low while QQQ was at a high?”) with explicit definitions and no look-ahead', doneBy: ['study.run'], now: STUDY_NOW },
   },
   {
     id: 'arrange', title: 'Moving, resizing and arranging widgets',
@@ -234,10 +238,16 @@ export const TOPICS = [
 
 const registeredSet = () => new Set(allCapabilityNames())
 
+/** Whether a topic's planned work is delivered now: a `doneBy` capability registered and its domain armed. */
+export function plannedDone(t, reg = registeredSet()) {
+  return !!t?.planned?.doneBy?.some(n => reg.has(n) && domainArmed(getCapability(n)?.domain))
+}
+
 /** A topic's status from the LIVE registry (a cap that isn't registered doesn't count). */
 export function topicStatus(t, reg = registeredSet()) {
-  const live = (t.caps || []).filter(c => reg.has(c))
-  const more = (t.known ? t.known() : []).length > 0 || !!t.planned
+  const done = plannedDone(t, reg)
+  const live = [...(t.caps || []), ...(done ? t.planned.doneBy : [])].filter(c => reg.has(c))
+  const more = (t.known ? t.known() : []).length > 0 || (!!t.planned && !done)
   if (live.length) return more ? 'partial' : 'available'
   if (t.productHas) return 'known'
   return t.planned ? 'planned' : 'unsupported'
@@ -255,9 +265,10 @@ const LEAD = {
 /** The deterministic answer for one topic (plain text). */
 export function answerTopic(t, reg = registeredSet()) {
   const status = topicStatus(t, reg)
+  const done = plannedDone(t, reg)
   const lines = []
   if (status === 'available' || status === 'partial') {
-    lines.push(`${LEAD[status]} ${t.title}: I can ${t.canDo}.`)
+    lines.push(`${LEAD[status]} ${t.title}: I can ${canDoOf(t, done)}.`)
   } else if (status === 'known') {
     lines.push(`${LEAD[status]} ${t.title} is in UCT, but I can't do it for you yet.`)
   } else if (status === 'planned') {
@@ -267,8 +278,13 @@ export function answerTopic(t, reg = registeredSet()) {
   }
   const known = t.known ? t.known() : []
   if (known.length) lines.push(`In UCT itself (not through me yet): ${sample(known, 8)}.`)
-  if (t.planned) lines.push(`Planned for UCT Agent (${t.planned.when}, not available yet): ${t.planned.what}.`)
+  if (t.planned && !done) lines.push(`Planned for UCT Agent (${t.planned.when}, not available yet): ${t.planned.what}.`)
   return { status, text: lines.join('\n') }
+}
+
+/** What a live topic says it can do: its own `canDo`, plus its delivered planned work's `now`. */
+function canDoOf(t, done) {
+  return [t.canDo, done ? t.planned.now : null].filter(Boolean).join('; and ')
 }
 
 /** "What can you do?" — the overview, from the live registry only. */
@@ -279,7 +295,7 @@ export function answerOverview(reg = registeredSet()) {
     status: 'overview',
     text: [
       'Here is what I can do on Charts right now:',
-      ...now.map(t => `• ${t.title}: ${t.canDo}.`),
+      ...now.map(t => `• ${t.title}: ${canDoOf(t, plannedDone(t, reg))}.`),
       `Not yet (planned, not available today): ${later.map(t => t.title.toLowerCase()).join('; ')}.`,
       'Ask “can you …?” about any of these for details.',
     ].join('\n'),
