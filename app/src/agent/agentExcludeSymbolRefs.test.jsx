@@ -49,7 +49,7 @@ beforeEach(() => {
       const rows = UNIVERSE.filter(r => body.filters.every(f => ok(r, f)))
       return json({ total: rows.length, rows: rows.slice(0, body.page_size), snapshot_date: '2026-10-07' })
     }
-    if (url === '/api/agent/turn') { const e = envelopes.shift(); return json({ conversationId: 'ac_1', envelope: e || env('answer', [], 'ok'), usage: { research_calls: 0, citations: [] } }) }
+    if (url === '/api/agent/turn') { const e0 = envelopes.shift(); const e = typeof e0 === 'function' ? e0(body) : e0; return json({ conversationId: 'ac_1', envelope: e || env('answer', [], 'ok'), usage: { research_calls: 0, citations: [] } }) }
     if (url === '/api/agent/record') { records.push(body); return json({ conversationId: 'ac_1' }) }
     if (String(url).startsWith('/api/ticker-search')) return json({ results: [] })
     return json({ conversations: [] })
@@ -77,6 +77,19 @@ async function mount() {
   const listed = () => board.state.server.lists[0].items.map(i => i.sym)
   return { ...board, say, charted, listed }
 }
+// a board with ONE daily chart (c1), for requests that also change an existing chart
+async function mountWithChart() {
+  const board = makeBoard([{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 10, color: 'N', opts: { tf: 'D' } }], { 'N:c1': 'ZQZ' }, { watchlists: [{ id: 'm1', name: 'Momentum', symbols: ['ZQZ'] }] })
+  render(<AgentPanel host={board.host} onClose={() => {}} />)
+  await loadMeta()
+  const box = screen.getByLabelText('Message UCT Agent')
+  const idle = () => waitFor(() => { expect(box.disabled).toBe(false); expect(document.querySelector('[data-testid=agent-typing]')).toBeNull() }, { timeout: 8000 })
+  const say = async (t) => { await idle(); fireEvent.change(box, { target: { value: t } }); fireEvent.keyDown(box, { key: 'Enter' }); await waitFor(() => expect(box.value).toBe('')); await idle() }
+  const charted = () => board.state.widgets.filter(w => w.type === 'chart').map(w => board.state.groupSyms[w.color === 'N' ? `N:${w.id}` : w.color])
+  const pressApply = async () => { const b = screen.queryAllByRole('button').find(x => /^Apply/.test(x.textContent.trim())); if (b) { fireEvent.click(b); await idle() } return !!b }
+  return { ...board, say, charted, pressApply }
+}
+const chartRefIn = (body) => body.context.charts[0].ref
 const modelBound = () => JSON.stringify(records.map(({ member: _m, ...r }) => r))
 
 describe.each(MODES)('exclude-symbol × references (ledger %s)', (mode) => {
@@ -140,6 +153,42 @@ describe.each(MODES)('exclude-symbol × references (ledger %s)', (mode) => {
     await waitFor(() => expect(transcript()).toContain("I couldn't check which symbols you asked me to leave out"), { timeout: 6000 })
     expect(screen.queryAllByTestId('agent-proposal')).toEqual([])
     expect(m2.charted()).toEqual([])
+  }, 40000)
+
+  // R2 — an APPROVED card whose reference-fed part runs as its own part / follow-up is read against the words the card was proposed
+  // from (refWords), never the Apply text. (Today the Mission 3 split never takes a reference-fed part: such a card is refused at
+  // Apply, nothing written — pinned; the follow-up path runs the reference-fed part in the main step and the follow-up after it.)
+  it('R2 (1): an approved Mission 3 card — the last screen’s top 5 "except ZQD" and the daily chart made weekly → no ZQD written', async () => {
+    const m = await mountWithChart()
+    envelopes.push(env('apply', [SCREEN(null)]))
+    await m.say('run my momentum screen')
+    envelopes.push((b) => env('propose', [CHART('lastScreen', 5), { action: 'chart.setTimeframe', target: chartRefIn(b), args: { timeframe: 'W' } }]))
+    await m.say('chart the top 5 from my last screen except ZQD and make the daily chart weekly')
+    await screen.findByTestId('agent-proposal')
+    await m.pressApply()
+    expect(m.charted(), transcript()).not.toContain('ZQD')
+  }, 40000)
+  it('R2 (2): an approved card with a follow-up step (an indicator on the existing chart) → the reference-fed charts hold no ZQD', async () => {
+    const m = await mountWithChart()
+    envelopes.push(env('apply', [SCREEN(null)]))
+    await m.say('run my momentum screen')
+    envelopes.push((b) => env('propose', [CHART('lastScreen', 5), { action: 'indicator.add', target: `ixe:${chartRefIn(b)}`, args: { defId: 'rsi', inputs: [] } }]))
+    await m.say('chart the top 5 from my last screen except ZQD and add rsi to my chart')
+    await screen.findByTestId('agent-proposal')
+    await m.pressApply()
+    await waitFor(() => expect(m.charted().length).toBe(5), { timeout: 6000 })
+    expect(m.charted(), transcript()).toEqual(['ZQZ', 'ZQA', 'ZQB', 'ZQC', 'ZQE'])
+  }, 40000)
+  it('R2 (3) control: the same single-part card (no split, no follow-up) → no ZQD', async () => {
+    const m = await mountWithChart()
+    envelopes.push(env('apply', [SCREEN(null)]))
+    await m.say('run my momentum screen')
+    envelopes.push(env('propose', [CHART('lastScreen', 5)]))
+    await m.say('chart the top 5 from my last screen except ZQD')
+    await screen.findByTestId('agent-proposal')
+    await m.pressApply()
+    await waitFor(() => expect(m.charted().length).toBe(5), { timeout: 6000 })
+    expect(m.charted()).not.toContain('ZQD')
   }, 40000)
 
   it('R1d: every row set aside → nothing written, the member told — at Apply (a producer) and with no card (a standing source)', async () => {
