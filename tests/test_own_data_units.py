@@ -601,3 +601,107 @@ def test_THE_ROUTE_javascript_repaired_into_the_typed_price_lands(js_model, lane
     got = route(lambda: dict(DECLINED))
     assert got["ok"] is True and got["turn"] == "js" and "broker" in got["reply"]
     assert "MY:OWN" not in got["script"]["source"]
+
+
+# ═══ 6. (follow-up review of #3799) the JavaScript reader's fail-open holes: B1 / B2 / B3 / B4, and candles ════════
+# Each hole drew a member series (or a price) through a helper the reader read WRONG; each now reads unknown (refused
+# on the price pane as unreadable) or reads true. Every rail has a CONTROL that stays legal.
+
+FU_MARK = "cost: { type: 'line', label: 'Line' }, buy: { type: 'marker' }"
+FU_FAILS = {
+    # B1: a helper reassigned after its call (read through against the names known so far, it read as the close)
+    "B1_a_helper_reassigned_after_its_call": priced(
+        E + "    let f = (v, c) => c\n    const out = f(e, bar.close)\n    f = (v, c) => v\n    return { cost: out }"),
+    "B1_a_drawing_y_helper_reassigned_after_its_call": priced(
+        E + "    let g = (v, c) => c\n    bar.line('l', bar.index - 1, g(e, bar.close), bar.index, g(e, bar.close), {})\n"
+            "    g = (v, c) => v", outputs=""),
+    # B2: a parameter that shadows an outer name (it was read as the outer `v`: the close)
+    "B2_a_parameter_shadowing_an_outer_name": priced(
+        E + "    const v = bar.close\n    const keep = (v) => { bar.state.c = v; return 0 }\n    keep(e)\n"
+            "    return { cost: bar.state.c }"),
+    "B2_in_an_expression_body": priced(
+        E + "    const v = bar.close\n    const keep = (v) => (bar.state.c = v, 0)\n    keep(e)\n"
+            "    return { cost: bar.state.c }"),
+    # B3: a spread argument (which parameter it fills is unknown)
+    "B3_a_spread_argument": priced(E + "    const f = (a, b) => b\n    return { cost: f(...[bar.close, e]) }"),
+    # a helper calling itself never reads through
+    "a_helper_calling_itself": priced(E + "    const f = (v) => f(v)\n    return { cost: f(bar.close) }"),
+}
+
+
+@pytest.mark.parametrize("source", list(FU_FAILS.values()), ids=list(FU_FAILS))
+def test_FOLLOWUP_each_fail_open_hole_is_refused_on_the_price_pane(source):
+    found = units.js_problems(source, pane=sjs.declared_pane(source))
+    assert found and units.unreadable_only(found), found
+
+
+@pytest.mark.parametrize("source", [
+    # B1 CONTROL: a helper assigned ONCE still reads through to the close
+    priced(E + "    const f = (v, c) => c\n    const out = f(e, bar.close)\n    return { cost: out, buy: e > 0 }",
+           outputs=FU_MARK),
+    # B2 CONTROL: a parameter named like an outer name leaves the outer name its own
+    priced(E + "    const v = bar.close\n    const dbl = (v) => v * 2\n    return { cost: v, buy: dbl(e) > 0 }",
+           outputs=FU_MARK),
+    # an arrow's expression body ends at its line: the next const is the block's own
+    priced(E + "    const f = v => v * 2\n    const g = bar.close\n    return { cost: g, buy: e > 0 }", outputs=FU_MARK),
+    # B3 CONTROL: a spread into a marker is no drawn line
+    priced(E + "    const any = (...xs) => xs.length\n    return { cost: bar.close, buy: any(...[e]) > 0 }", outputs=FU_MARK),
+], ids=["B1_a_helper_assigned_once", "B2_a_parameter_beside_its_outer_name", "an_expression_body_ends_at_its_line",
+        "B3_a_spread_into_a_marker"])
+def test_FOLLOWUP_CONTROL_what_the_holes_never_touched_stays_legal(source):
+    assert units.js_problems(source, pane=sjs.declared_pane(source)) == []
+
+
+@pytest.mark.parametrize("source", [
+    priced(E + "    const out = lvl(bar.close)\n    return { cost: out, buy: e > 0 }\n    function lvl(v) { return v }",
+           outputs=FU_MARK),
+    priced(E + "    return { cost: mid(bar.high, bar.low), buy: e > 0 }\n    function mid(a, b) { return (a + b) / 2 }",
+           outputs=FU_MARK),
+    priced(E + "    const h = (x) => g(x)\n    return { cost: h(bar.close), buy: e > 0 }\n    function g(v) { return v }",
+           outputs=FU_MARK),
+], ids=["a_helper_declared_below_its_call", "two_parameters", "a_helper_naming_one_declared_later"])
+def test_FOLLOWUP_B4_a_helper_declared_after_its_call_reads_through_and_lands(source):
+    """B4: the second pass reads a helper declared below its call (it was refused as unreadable)."""
+    assert units.js_problems(source, pane=sjs.declared_pane(source)) == []
+
+
+def test_FOLLOWUP_B4_CONTROL_a_helper_declared_after_its_call_still_draws_the_count_and_is_refused_as_a_count():
+    source = priced(E + "    return { cost: lvl(e) }\n    function lvl(v) { return v }")
+    found = units.js_problems(source, pane="price")
+    assert found and not units.unreadable_only(found)
+    assert any("draws MY:OWN_ENTRIES" in f for f in found), found
+    # ...and in its own pane a helper declared later that subtracts the count from the close is still caught
+    mixed = priced(E + "    return { cost: d(bar.close, e) }\n    function d(a, b) { return a - b }", pane="'own'")
+    assert units.js_problems(mixed, pane="own") == ["MY:OWN_ENTRIES (a count, not a price) is subtracted from a price"]
+
+
+CANDLES = "k: { type: 'candles', label: 'Bars' }"
+
+
+@pytest.mark.parametrize("source", [
+    priced(E + "    return { k: { open: bar.open, high: bar.high, low: bar.low, close: e } }", outputs=CANDLES),
+    priced(E + "    return { k: bar.isFirst ? null : { open: e, high: e, low: e, close: e } }", outputs=CANDLES),
+    priced(E + "    const c = [bar.open, bar.high, bar.low, bar.close]\n    return { k: c, buy: e > 0 }",
+           outputs=CANDLES + ", buy: { type: 'marker' }"),
+    priced(E + "    return { k: { open: bar.open, high: bar.high, low: bar.low, close: bar.close + e } }", outputs=CANDLES,
+           pane="'own'"),
+    priced(E + "    return { k: { open: bar.open, high: bar.high, low: bar.low, close: e } }", outputs=CANDLES,
+           pane="'own'"),
+], ids=["a_count_as_a_candles_close_over_the_candles", "candles_of_a_count_over_the_candles",
+        "candles_not_an_object_literal", "a_count_added_to_a_close_in_its_own_pane",
+        "a_count_and_prices_in_one_candle_in_its_own_pane"])
+def test_FOLLOWUP_a_candles_output_is_judged_like_a_drawn_line(source):
+    """Before: a 'candles' output was never judged (its four values were skipped). Now each is a drawn value."""
+    assert units.js_problems(source, pane=sjs.declared_pane(source)), source
+
+
+@pytest.mark.parametrize("source", [
+    priced(E + "    return { k: { open: bar.open, high: bar.high, low: bar.low, close: bar.close }, buy: e > 0 }",
+           outputs=CANDLES + ", buy: { type: 'marker' }"),
+    priced("    const p = bar.data('MY:OWN_PNL')\n    return { k: { open: p, high: p, low: p, close: p } }",
+           outputs=CANDLES, pane="'own'"),
+    priced(E + "    return { k: e > 0 ? { open: bar.open, high: bar.high, low: bar.low, close: bar.close } : null }",
+           outputs=CANDLES),
+], ids=["price_candles_beside_marks", "pnl_candles_in_their_own_pane", "price_candles_on_sessions_with_an_entry"])
+def test_FOLLOWUP_CONTROL_candles_of_prices_or_in_their_own_pane_land(source):
+    assert units.js_problems(source, pane=sjs.declared_pane(source)) == []

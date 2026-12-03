@@ -257,6 +257,7 @@ const SHIFT_F = chordById('SHIFT_F')
  *   typedIntentTfs         string[], optional: the linked charts' timeframes; the typed warm tells
  *                          the server-columns warmers about them too, once the text is a ticker
  *   onTfChange             (code) => void
+ *   onTfIntent             (code) => void   a left mouse press on a timeframe button, before its click (ChartTfBar)
  *   density                "full" | "compact" | "mini"; compact drops the meta
  *                          row, the session toggle and the clock (keeps
  *                          identity + TFs + the settings gear). mini drops all
@@ -309,6 +310,7 @@ function ChartPane({
   onTypedIntent = null,
   typedIntentTfs = null,
   onTfChange = null,
+  onTfIntent = null,
   density = 'full',
   // Host features for the settings modal's Indicators tab (a ChartWidget's
   // Earnings Strip / Company Info). Passed straight through; null elsewhere.
@@ -1652,6 +1654,7 @@ function ChartPane({
       tf={(isBreadthLike || isEcon || isPair) ? breadthTf : tf}
       visibleTfs={responsiveTfs}
       onTf={handleTf}
+      onTfIntent={onTfChange ? onTfIntent : null}
       pending={tfPending}
       /* An explicit tfCodes set is a LOCK, so the overflow menu goes away
          with it — otherwise the host restricts the row and the user reaches
