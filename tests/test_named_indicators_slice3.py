@@ -317,8 +317,11 @@ def test_CONTROL_no_reference_accepts_another_outputs_formula():
     wants = {(entry_id, key): fn(bars) for entry_id, outs in values.REFERENCES.items() for key, fn in outs.items()}
     assert set(trees) == set(wants)
     tail = range(len(bars) - values.SETTLED, len(bars))
+    # (door follow-ups 2026-12-03) an entry restarted further back than this walk has no value on its tail here (the
+    # Super Smoother, 620 bars back): it is told apart on its own longer walk, below
+    long_walk = {k for k in wants if k[0] in values.WALK_BARS}
 
-    def agree(got, want, blanks=False):
+    def agree(got, want, blanks=False, tail=tail):
         valued = 0
         for i in tail:
             g, w = got[i], want[i]
@@ -335,6 +338,8 @@ def test_CONTROL_no_reference_accepts_another_outputs_formula():
     for key in RARE_ON_THESE_BARS:                     # the exemption below holds ONLY outputs that never fire here
         assert all(values.ok(wants[key][i]) and wants[key][i] == 0.0 for i in tail), key
     for mine, want in wants.items():
+        if mine in long_walk:
+            continue
         blanks = mine in values.BLANKS
         assert agree(trees[mine], want, blanks), mine
         if mine in RARE_ON_THESE_BARS:
@@ -342,6 +347,16 @@ def test_CONTROL_no_reference_accepts_another_outputs_formula():
         accepted = [other for other, got in trees.items() if other != mine and agree(got, want, blanks)
                     and frozenset((mine, other)) not in SAME_LEVEL and other not in RARE_ON_THESE_BARS]
         assert accepted == [], (mine, accepted)
+    for entry_id in sorted({k[0] for k in long_walk}):
+        lb = values._bars(11, entry_id)
+        ltail = range(len(lb) - values.SETTLED, len(lb))
+        ltrees = {(e["id"], o["key"]): engine(o["tree"], lb) for e in ni.entries() for o in e["outputs"]}
+        for key, fn in values.REFERENCES[entry_id].items():
+            want = fn(lb)
+            assert agree(ltrees[(entry_id, key)], want, tail=ltail), (entry_id, key)
+            accepted = [other for other, got in ltrees.items() if other != (entry_id, key)
+                        and other not in RARE_ON_THESE_BARS and agree(got, want, tail=ltail)]
+            assert accepted == [], ((entry_id, key), accepted)
 
 
 #: ⭐ (sweep fix lane "patterns", 2026-12-02) Raschke's Holy Grail needs ADX above 30 AND a first pullback to the 20 EMA;
