@@ -6,8 +6,8 @@
    "id": "SW1",
    "mutant": "the one-sided stop gate never refuses (H05)",
    "file": "api/services/definition_conversation.py",
-   "from": "        why = door_member_spec.flip_reason(tree, side)\n        if why:",
-   "to": "        why = door_member_spec.flip_reason(tree, side)\n        if False:",
+   "from": "        why = door_member_spec.flip_reason(tree, side) or door_member_spec.flip_call_reason(tree, message)\n        if why:",
+   "to": "        why = door_member_spec.flip_reason(tree, side) or door_member_spec.flip_call_reason(tree, message)\n        if False:",
    "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
    "expectRed": "THE_FINDING_H05_a_flip_stop"
   },
@@ -42,8 +42,8 @@
    "id": "SW5",
    "mutant": "a flip the member DENIES (\"never flips\") is read as a flip ask",
    "file": "api/services/door_member_spec.py",
-   "from": "    text = _FLIP_DENIED.sub(\" \", message)",
-   "to": "    text = message",
+   "from": "    return _ABOUT_THE_MEMBER.sub(\" \", _FLIP_DENIED.sub(\" \", str(message or \"\")))",
+   "to": "    return _ABOUT_THE_MEMBER.sub(\" \", str(message or \"\"))",
    "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
    "expectRed": "the_side_is_read_only_from_words"
   },
@@ -114,8 +114,8 @@
    "id": "SW27",
    "mutant": "\"longs and shorts\" is not read as both sides",
    "file": "api/services/door_member_spec.py",
-   "from": "longs?\\s*(?:/|and|or|&)\\s*shorts?|",
-   "to": "",
+   "from": "r\"switch(?:es)?\\s+sides?|longs?\\s*(?:/|and|or|&)\\s*shorts?|",
+   "to": "r\"switch(?:es)?\\s+sides?|",
    "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
    "expectRed": "REVIEW_M1"
   },
@@ -123,8 +123,8 @@
    "id": "SW28",
    "mutant": "\"reverses on a close\" is not read as the flip",
    "file": "api/services/door_member_spec.py",
-   "from": "revers(?:es?|ing)\\s+(?:sides?|direction|on|after|when|once|if)",
-   "to": "revers(?:es?|ing)\\s+(?:sides?|direction)",
+   "from": "    if _WEAK_FLIP_ASK.search(text) and not _OWN_SIDE_RESTART[sides[0]].search(text):",
+   "to": "    if False:",
    "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
    "expectRed": "REVIEW_M1"
   },
@@ -177,7 +177,7 @@
    "id": "SW9d",
    "mutant": "a written ratio (\"30%\") no longer asks for the ratio condition",
    "file": "api/services/door_member_spec.py",
-   "from": "    return any(round(float(n), 6) in said for n in _NUM.findall(items))",
+   "from": "    return any(round(float(n), 6) in said for n in _THRESHOLD.findall(items))",
    "to": "    return False",
    "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
    "expectRed": "thirty-pct"
@@ -213,7 +213,7 @@
    "id": "SW10d",
    "mutant": "\"the trend template plus ...\" is not a house ask",
    "file": "api/services/door_member_spec.py",
-   "from": "        re.search(r\"\\b\" + term + r\"\\b\" + _ADDS, text, re.I)",
+   "from": "        any(not (m.group(1) and _OWN_ARTICLE.search(text[:m.start()]))\n            for m in re.finditer(r\"\\b\" + term + r\"\\b\" + _ADDS, text, re.I))",
    "to": "        False",
    "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
    "expectRed": "REVIEW_H1_H3"
