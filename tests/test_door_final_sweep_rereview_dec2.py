@@ -107,7 +107,7 @@ DISOWNED = patch(create([{"key": "v", "label": "AVWAP", "tree": call("vwap", S("
 
 def test_FAIL_SOFT_the_wording_gates_are_named_and_the_hard_ones_are_not():
     assert dc.SOFT_GATES == {"envelope:first-claim", "envelope:stop-variant-dropped", "envelope:house-rule-dropped",
-                             "envelope:reply-disowns",
+                             "envelope:reply-disowns", "envelope:ttm-quarter",   # + T211 (#3751 F6)
                              # (#3764 re-review N4) a REPLY that presents the order book; a line NAMED for it stays hard
                              "envelope:no-data-build"}
 

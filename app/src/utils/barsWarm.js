@@ -37,6 +37,11 @@ export function warmers() {
   return g || legacy
 }
 
+/** The per-browser list-warm kill switch (localStorage `uct.listprewarm.off`), read where the legacy module reads it.
+ *  Both warmers' `prewarmVisibleList` return without warming while it is on. */
+export function listPrewarmDisabled() {
+  try { return legacy.listPrewarmDisabled() === true } catch { return false }   // a strict mock throws on a missing name
+}
 export function prefetchBars(...a) { return warmers().prefetchBars(...a) }
 /** (store only) abort one key family's in-flight urgent next rows; the legacy warm has none (0) */
 export function abortUrgentFamily(...a) {

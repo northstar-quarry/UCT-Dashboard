@@ -5,6 +5,11 @@
 //   E1 (red first) a render that changes nothing (a host re-render) reads no scroll geometry
 //   E2 CONTROL: the mount reads it, and so does a scroll
 //   E3 near the end a scroll still loads the next step
+//   (E1-E3 run with no IntersectionObserver at all: the measured fallback. E4-E5 give the tape the browser's
+//   IntersectionObserver, which is the path every member's browser takes since 2026-12-02.)
+//   E4 (red first) the end edge in reach (the browser says so) loads the next step, and nothing reads geometry
+//   E5 while the end stays in reach, step after step loads to the archive's start (the edge is asked afresh after
+//      each step: an edge still in reach crosses nothing, so the browser would otherwise stay silent)
 // The pool, the day server and the library are faked; synthetic only (the linked test's harness).
 import { useState } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -56,6 +61,7 @@ vi.mock('../../../hooks/useRealtimePrices', () => ({
 import TradeExchangeNewsWidget from './TradeExchangeNewsWidget'
 import { _resetLibraryForTests } from '../../../lib/tradeExchangeNewsLibrary'
 import { fakeLibraryServer } from '../../../testing/tradeExchangeNews/fakeLibraryServer'
+import { installFakeListEdges } from '../../../testing/tradeExchangeNews/fakeListEdges'
 
 globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
 
@@ -95,6 +101,7 @@ beforeEach(() => {
   feed.reset()
   ws.groupSyms = { A: 'NVDA' }
   READS.n = 0
+  vi.stubGlobal('IntersectionObserver', undefined)                  // E1-E3: the measured fallback (E4-E5 install one)
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function () {
     READS.n++
     return this.querySelectorAll ? this.querySelectorAll('[data-seq]').length * 30 : 16
@@ -103,8 +110,8 @@ beforeEach(() => {
 })
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); rerenderHost = null })
 
-async function mountLinked() {
-  feed.archive = [...PAST, ...TODAY]
+async function mountLinked(archive = PAST) {
+  feed.archive = [...archive, ...TODAY]
   const utils = render(<Host initial={{ linked: true }} />)
   act(() => feed.set({ status: 'live', items: TODAY, lastSeq: 2, replayUntil: 2, lastHeadlineAt: NOW }))
   await waitFor(() => expect(utils.container.querySelectorAll('[data-seq]').length).toBeGreaterThan(20))
@@ -126,7 +133,7 @@ describe('the news tape end check', () => {
     expect(READS.n, 'scrollHeight read on a render that changed nothing').toBe(0)
   }, 20000)
 
-  it('E2 CONTROL: a scroll still checks the ends', async () => {
+  it('E2 CONTROL: without IntersectionObserver a scroll still checks the ends', async () => {
     const { container } = await mountLinked()
     READS.n = 0
     fireEvent.scroll(list(container))
@@ -144,4 +151,37 @@ describe('the news tape end check', () => {
     await waitFor(() => expect(feed.dayCalls.length).toBeGreaterThan(calls))
     await waitFor(() => expect(container.querySelectorAll('[data-seq]').length).toBeGreaterThan(before))
   }, 20000)
+
+  it('E4 (red first) the end edge in reach loads the next step, and nothing reads geometry', async () => {
+    const world = installFakeListEdges()
+    const { container } = await mountLinked()
+    const before = container.querySelectorAll('[data-seq]').length
+    const calls = feed.dayCalls.length
+    READS.n = 0
+    world.move({ end: { near: true } })                             // the reader scrolled to within reach of the end
+    await waitFor(() => expect(feed.dayCalls.length).toBeGreaterThan(calls))
+    await waitFor(() => expect(container.querySelectorAll('[data-seq]').length).toBeGreaterThan(before))
+    expect(READS.n, 'scrollHeight reads while the browser watched the edges').toBe(0)
+  }, 20000)
+
+  it('E5 while the end stays in reach, step after step loads to the start of the archive', async () => {
+    // ten archived days, 30 NVDA rows each: the first page and SEVERAL further steps, so the list must ask again
+    const LONG = []
+    for (let d = 14; d < 24; d++) {
+      for (let i = 0; i < 40; i++) {
+        const nv = i % 4 !== 3
+        LONG.push(H(d * 1000 + i, `SYNTHETIC: oct ${d} ${nv ? 'NVDA' : 'AMD'} item ${i}`, [nv ? 'NVDA' : 'AMD'], ET(d, 9, i)))
+      }
+    }
+    const want = [...TODAY, ...LONG].filter((it) => it.tickers.includes('NVDA'))
+      .sort((a, b) => b.received_at_ms - a.received_at_ms || b.seq - a.seq).map((it) => it.seq)
+    const world = installFakeListEdges()
+    const { container } = await mountLinked(LONG)
+    const calls = feed.dayCalls.length
+    world.move({ end: { near: true } })                             // what is loaded never fills the list
+    await waitFor(() => expect([...container.querySelectorAll('[data-seq]')].map((r) => Number(r.dataset.seq)))
+      .toEqual(want), { timeout: 15000 })
+    expect(feed.dayCalls.length - calls, 'CONTROL: it took several steps').toBeGreaterThan(2)
+    expect(await within(container).findByText(/^Start of the UCT News archive/)).toBeTruthy()
+  }, 30000)
 })

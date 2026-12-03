@@ -27,6 +27,7 @@ vi.mock('../utils/prefetchBars', () => ({
   prefetchBars: (syms, tf) => { warmCalls.prefetchBars.push(tf) },
   prefetchBarOnIntent: (sym, tf) => { warmCalls.prefetchBarOnIntent.push(tf) },
   prewarmVisibleList: (syms, opts) => { warmCalls.prewarmVisibleList.push(opts?.chartTf) },
+  listPrewarmDisabled: () => localStorage.getItem('uct.listprewarm.off') === '1',
 }))
 vi.mock('../lib/chartReadoutStore', () => ({
   subscribeChartReadouts: () => () => {}, getChartReadout: () => null, hasFreshReadouts: () => false,
@@ -103,6 +104,7 @@ vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }))
 
 
 const Watchlists = (await import('./Watchlists')).default
+const { STORE_WARMERS_KEY, WARMER_NAMES } = await import('../utils/barsWarm')
 
 beforeEach(() => {
   localStorage.clear()
@@ -111,7 +113,7 @@ beforeEach(() => {
   hub.tfs = undefined
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) })))
 })
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => { vi.unstubAllGlobals(); delete globalThis[STORE_WARMERS_KEY] })
 
 test('embedded: the visible-list warm uses the LINKED CHART timeframe', async () => {
   hub.tf = '5'
@@ -178,4 +180,75 @@ test('standalone ignores the hub’s linked timeframes too', async () => {
   render(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
   await screen.findByText('AAPL')
   expect(warmCalls.prewarmVisibleList).toEqual(expect.not.arrayContaining(['60', '5']))
+})
+
+// ⚡ (2026-12-02, the timeframe press) A PRESS ON ONE LINKED CHART WARMS ONLY ITS NEW TIMEFRAME. The visible-list warm
+// re-walked the list for every linked chart's timeframe on every press, the unchanged ones included (cloud rig
+// 46967344880, owner board at 4x CPU: 23 ms a press, after the frame, in front of the next input).
+test('W1 (red first) a press 60 -> 5 beside a daily chart walks the list for 5 alone; D is not walked again', async () => {
+  hub.tf = '60'
+  hub.tfs = ['60', 'D']
+  const { rerender } = render(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  await screen.findByText('AAPL')
+  expect([...warmCalls.prewarmVisibleList].sort(), 'the first run warms every linked timeframe').toEqual(['60', 'D'])
+  warmCalls.prewarmVisibleList = []
+  hub.tf = '5'
+  hub.tfs = ['5', 'D']
+  rerender(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  expect(warmCalls.prewarmVisibleList, 'list walks for one timeframe press').toEqual(['5'])
+})
+
+test('W2 (control) a timeframe left and come back to is walked again', async () => {
+  hub.tf = '60'
+  hub.tfs = ['60', 'D']
+  const { rerender } = render(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  await screen.findByText('AAPL')
+  hub.tf = '5'; hub.tfs = ['5', 'D']
+  rerender(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  warmCalls.prewarmVisibleList = []
+  hub.tf = '60'; hub.tfs = ['60', 'D']
+  rerender(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  expect(warmCalls.prewarmVisibleList, 'back on 60: it is new again').toContain('60')
+})
+
+test('W3 (control) a new row set walks every linked timeframe again', async () => {
+  hub.tf = '60'
+  hub.tfs = ['60', 'D']
+  const { rerender } = render(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  await screen.findByText('AAPL')
+  warmCalls.prewarmVisibleList = []
+  const items = WL.items
+  WL.items = [...items, { id: 'i2', sym: 'MSFT', notes: '' }]
+  try {
+    rerender(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+    await screen.findByText('MSFT')
+    expect(warmCalls.prewarmVisibleList).toEqual(expect.arrayContaining(['60', 'D']))
+  } finally { WL.items = items }
+})
+
+// (review of #3765) "warmed" is recorded only for the warmer module that ran it, and never while the kill switch is on.
+test('W4 (red first) a warm made before the store registers its warmers is made again through the store', async () => {
+  hub.tf = '60'
+  hub.tfs = ['60', 'D']
+  const { rerender } = render(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  await screen.findByText('AAPL')
+  expect([...warmCalls.prewarmVisibleList].sort(), 'NON-VACUITY: the first warm went to the legacy module').toEqual(['60', 'D'])
+  const storeCalls = []
+  const store = Object.fromEntries(WARMER_NAMES.map((n) => [n, () => {}]))
+  store.prewarmVisibleList = (syms, opts) => { storeCalls.push(opts?.chartTf) }
+  globalThis[STORE_WARMERS_KEY] = store
+  rerender(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  expect([...storeCalls].sort(), 'store warms of the rows the legacy module warmed').toEqual(['60', 'D'])
+})
+
+test('W5 (red first) a warm asked for while the kill switch is on is made again once it is off', async () => {
+  localStorage.setItem('uct.listprewarm.off', '1')
+  hub.tf = '60'
+  hub.tfs = ['60', 'D']
+  const { rerender } = render(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  await screen.findByText('AAPL')
+  localStorage.removeItem('uct.listprewarm.off')
+  warmCalls.prewarmVisibleList = []
+  rerender(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  expect([...warmCalls.prewarmVisibleList].sort(), 'warms once the switch is off').toEqual(['60', 'D'])
 })
