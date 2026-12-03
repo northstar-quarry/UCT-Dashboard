@@ -46,7 +46,9 @@ _RULE_WORDS = re.compile(
 DEFINED_RULE = (
     "a TRADER TERM with UCT's own definition (`definition`, and `firm_formula` where UCT has one). Build exactly that "
     "definition, with its numbers, unless the member states their own rule or their own number for it in this request: "
-    "then build theirs and say in `assumptions` how it differs from UCT's. Never a third meaning")
+    "then build theirs and say in `assumptions` how it differs from UCT's. A LIST of rules the member gives is their "
+    "rule: build exactly the rules they list, never one of UCT's they did not list (offer it in `reply` instead). "
+    "Never a third meaning")
 MEMBER_RULE = (
     "a TRADER TERM UCT has no published rule for. The member's own words in this request ARE the rule: build exactly "
     "what they wrote, and say in `assumptions` what you read each part as")

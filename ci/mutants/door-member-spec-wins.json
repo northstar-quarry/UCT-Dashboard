@@ -1,0 +1,348 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The Create Indicator door after the hidden-set run of 2026-12-02 (H05 / H40): the member's explicit spec wins over a house recipe. A stop for one side never flips (check_stop_side, hard), a named checked flip stop asked for one side is a starting point (constrained_names), and a house RATIO condition added to the member's own list of rules is refused, then disclosed on the last attempt; nothing is ever cut (check_house_extras, soft). tests/test_door_member_spec_wins.py. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "SW1",
+   "mutant": "the one-sided stop gate never refuses (H05)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        why = door_member_spec.flip_reason(tree, side)\n        if why:",
+   "to": "        why = door_member_spec.flip_reason(tree, side)\n        if False:",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "THE_FINDING_H05_a_flip_stop"
+  },
+  {
+   "id": "SW2",
+   "mutant": "a stop that ratchets the other way (min(self, ...) for a long) is not seen",
+   "file": "api/services/door_member_spec.py",
+   "from": "            if (n.get(\"type\") == \"call\" and n.get(\"name\") == wrong_fn and len(args) == 2",
+   "to": "            if (False and n.get(\"type\") == \"call\" and n.get(\"name\") == wrong_fn and len(args) == 2",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "ratchets-down"
+  },
+  {
+   "id": "SW3",
+   "mutant": "a stop put on the other side of price (price plus a distance for a long) is not seen",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if all(w > 0 for w in dist):\n        return \"above\"",
+   "to": "    if all(w > 0 for w in dist):\n        return None",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "jumps-above"
+  },
+  {
+   "id": "SW4",
+   "mutant": "a member who asks for the flip is held to a side anyway",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if _FLIP_ASK.search(text):\n        return None",
+   "to": "    if False:\n        return None",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "CONTROL_a_member_who_asks_for_the_flip"
+  },
+  {
+   "id": "SW5",
+   "mutant": "a flip the member DENIES (\"never flips\") is read as a flip ask",
+   "file": "api/services/door_member_spec.py",
+   "from": "    text = _FLIP_DENIED.sub(\" \", message)",
+   "to": "    text = message",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "the_side_is_read_only_from_words"
+  },
+  {
+   "id": "SW6",
+   "mutant": "a named checked flip stop asked for one side is still copied exactly",
+   "file": "api/services/definition_conversation.py",
+   "from": "    understanding, constrained = door_member_spec.constrained_names(understanding, plain)",
+   "to": "    constrained = []",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "AT_THE_DOOR_a_named_atr_stop_for_longs"
+  },
+  {
+   "id": "SW7",
+   "mutant": "the one-sided stop gate is not run at the door",
+   "file": "api/services/definition_conversation.py",
+   "from": "              (check_stop_side, message), (check_house_extras, message, chart),",
+   "to": "              (check_house_extras, message, chart),",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "AT_THE_DOOR_H05"
+  },
+  {
+   "id": "SW14",
+   "mutant": "a one-sided ask's never-reset ratchet is repaired toward UCT's flip stop",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if side:                                       # (H05) a one-sided stop's repair is never the flip stop",
+   "to": "    if False:                                      # (H05) a one-sided stop's repair is never the flip stop",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "never_repaired_into_the_flip_stop"
+  },
+  {
+   "id": "SW15",
+   "mutant": "the instructions lose the spec-wins rule",
+   "file": "api/services/definition_conversation.py",
+   "from": "    door_member_spec.SPEC_WINS_RULE +\n",
+   "to": "    \"\" +\n",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "the_instructions_say_how_a_one_sided_stop_restarts"
+  },
+  {
+   "id": "SW16",
+   "mutant": "the instructions lose the one-sided stop's restart",
+   "file": "api/services/definition_conversation.py",
+   "from": "below. \" + door_member_spec.ONE_SIDED_STOP_RULE +",
+   "to": "below. \" + \"\" +",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "the_instructions_say_how_a_one_sided_stop_restarts"
+  },
+  {
+   "id": "SW17",
+   "mutant": "the house-definition rule no longer says a member's list is theirs",
+   "file": "api/services/trader_terms.py",
+   "from": "\"rule: build exactly the rules they list, never one of UCT's they did not list (offer it in `reply` instead). \"",
+   "to": "\"rule. \"",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "the_instructions_say_how_a_one_sided_stop_restarts"
+  },
+  {
+   "id": "SW26",
+   "mutant": "a bare \"long\" is read as a side again (\"for the long haul\")",
+   "file": "api/services/door_member_spec.py",
+   "from": "        r\"\\bfor\\s+(?:my\\s+|the\\s+)?longs\\b|",
+   "to": "        r\"\\bfor\\s+(?:my\\s+|the\\s+|a\\s+)?longs?\\b|",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "REVIEW_M1"
+  },
+  {
+   "id": "SW27",
+   "mutant": "\"longs and shorts\" is not read as both sides",
+   "file": "api/services/door_member_spec.py",
+   "from": "longs?\\s*(?:/|and|or|&)\\s*shorts?|",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "REVIEW_M1"
+  },
+  {
+   "id": "SW28",
+   "mutant": "\"reverses on a close\" is not read as the flip",
+   "file": "api/services/door_member_spec.py",
+   "from": "revers(?:es?|ing)\\s+(?:sides?|direction|on|after|when|once|if)",
+   "to": "revers(?:es?|ing)\\s+(?:sides?|direction)",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "REVIEW_M1"
+  },
+  {
+   "id": "SW29",
+   "mutant": "a test inside a choice is read as where the stop is put",
+   "file": "api/services/door_member_spec.py",
+   "from": "        stack.extend(args[1:] if n.get(\"type\") == \"op\" and n.get(\"name\") == \"?:\" else args)",
+   "to": "        stack.extend(args)",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "condition_that_tests_price"
+  },
+  {
+   "id": "SW8",
+   "mutant": "the house-extra gate is not run at the door (H40)",
+   "file": "api/services/definition_conversation.py",
+   "from": "              (check_stop_side, message), (check_house_extras, message, chart),",
+   "to": "              (check_stop_side, message),",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "AT_THE_DOOR_H40"
+  },
+  {
+   "id": "SW9",
+   "mutant": "a ratio condition the member's list asks for (\"near its high\", \"off its lows\") is flagged anyway",
+   "file": "api/services/door_member_spec.py",
+   "from": "                 if _ratio_class(p, rule) and not _ratio_asked(rule, message)]",
+   "to": "                 if _ratio_class(p, rule)]",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "PAIR_worded_rules_naming_both"
+  },
+  {
+   "id": "SW9b",
+   "mutant": "any 30 or 0.3 is read as the ratio, with no extreme (\"RSI > 30\")",
+   "file": "api/services/door_member_spec.py",
+   "from": "    return has_extreme and has_ratio",
+   "to": "    return has_ratio",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "rsi-oversold"
+  },
+  {
+   "id": "SW9c",
+   "mutant": "an extreme over any window is read as the year's (a month's low)",
+   "file": "api/services/door_member_spec.py",
+   "from": "                      and accept(float(n[\"args\"][1][\"value\"])) for n in nodes)",
+   "to": "                      and True for n in nodes)",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "month-lift"
+  },
+  {
+   "id": "SW9d",
+   "mutant": "a written ratio (\"30%\") no longer asks for the ratio condition",
+   "file": "api/services/door_member_spec.py",
+   "from": "    return any(round(float(n), 6) in said for n in _NUM.findall(items))",
+   "to": "    return False",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "thirty-pct"
+  },
+  {
+   "id": "SW10",
+   "mutant": "a house ask beside a list is read as the member's own list",
+   "file": "api/services/door_member_spec.py",
+   "from": "    return listed_rules(message) is not None and not house_version_asked(message, t)",
+   "to": "    return listed_rules(message) is not None",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "REVIEW_H1_H3"
+  },
+  {
+   "id": "SW10b",
+   "mutant": "\"UCT's trend template\" is not a house ask",
+   "file": "api/services/door_member_spec.py",
+   "from": "    for m in re.finditer(r\"\\buct['’]?s\\s+(?:own\\s+|house\\s+|usual\\s+)?\" + term + r\"\\b\", text, re.I):",
+   "to": "    for m in re.finditer(r\"\\bzzz['’]?s\\s+(?:own\\s+|house\\s+|usual\\s+)?\" + term + r\"\\b\", text, re.I):",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "REVIEW_H1_H3"
+  },
+  {
+   "id": "SW10c",
+   "mutant": "the term written as one item of the list is not a house ask (H3)",
+   "file": "api/services/door_member_spec.py",
+   "from": "        or re.search(r\"(?:^|[\\s(;:,])\\(?(?:\\d{1,2}|[a-h])[).]",
+   "to": "        or False and re.search(r\"(?:^|[\\s(;:,])\\(?(?:\\d{1,2}|[a-h])[).]",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "REVIEW_H1_H3"
+  },
+  {
+   "id": "SW10d",
+   "mutant": "\"the trend template plus ...\" is not a house ask",
+   "file": "api/services/door_member_spec.py",
+   "from": "        re.search(r\"\\b\" + term + r\"\\b\" + _ADDS, text, re.I)",
+   "to": "        False",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "REVIEW_H1_H3"
+  },
+  {
+   "id": "SW10e",
+   "mutant": "\"my own version\" is read as a house ask (N3)",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if _OWN_VERSION.search(text):\n        return False",
+   "to": "    if False:\n        return False",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "N3_these_are"
+  },
+  {
+   "id": "SW10f",
+   "mutant": "\"not / unlike / instead of UCT's ...\" is read as a house ask (N3)",
+   "file": "api/services/door_member_spec.py",
+   "from": "        if not _TURNED_AWAY.search(text[max(0, m.start() - 40):m.start()]):",
+   "to": "        if True:",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "N3_these_are"
+  },
+  {
+   "id": "SW10g",
+   "mutant": "\"a trend template with 1) ...\" is read as a house ask (N3)",
+   "file": "api/services/door_member_spec.py",
+   "from": "criteria|checks?))\\b|\\(?\\d|\\(?[a-h]\\))))\")",
+   "to": "criteria|checks?))\\b)))\")",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "N3_these_are"
+  },
+  {
+   "id": "SW11",
+   "mutant": "the published-rule gate repairs the member's own list into the house rule again",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if not own_list(message, t):\n        return list(dropped)",
+   "to": "    if True:\n        return list(dropped)",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "THE_FINDING_H40_the_members_five_rules_pass"
+  },
+  {
+   "id": "SW11b",
+   "mutant": "the published-rule gate reads a house ask beside a list as the member's list (T237 lost)",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if not own_list(message, t):\n        return list(dropped)",
+   "to": "    if not own_list(message):\n        return list(dropped)",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "REVIEW_T237"
+  },
+  {
+   "id": "SW13",
+   "mutant": "the house-extra gate is hard (dead-ends on the last attempt instead of disclosing)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                                               \"house-rule-added\",\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "SOFT_NEVER_CUT"
+  },
+  {
+   "id": "SW18",
+   "mutant": "a span in weeks on a daily chart is not read as sessions (30-week = 150-day)",
+   "file": "api/services/door_member_spec.py",
+   "from": "            out.append(float(n) * (5 if unit.lower().startswith(\"w\") else 21))",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "held_numbers_keeps"
+  },
+  {
+   "id": "SW18b",
+   "mutant": "\"SMA50\" is not read as 50",
+   "file": "api/services/door_member_spec.py",
+   "from": "_NUM = re.compile(r\"(?<![\\d.])(\\d+(?:\\.\\d+)?)(?![\\d.])\")",
+   "to": "_NUM = re.compile(r\"(?<![\\w.])(\\d+(?:\\.\\d+)?)(?![\\d.])\")",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "held_numbers_keeps"
+  },
+  {
+   "id": "SW19",
+   "mutant": "\"52-week\" no longer writes the year's span",
+   "file": "api/services/door_member_spec.py",
+   "from": "    return bool(value in years and _YEAR_WORDS.search(str(message or \"\")))",
+   "to": "    return False",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "held_numbers_keeps"
+  },
+  {
+   "id": "SW20",
+   "mutant": "a numbered list is not read",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if 1 in numbers and 2 in numbers:",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "a_list_is_read_from_its_marks_only"
+  },
+  {
+   "id": "SW21",
+   "mutant": "an item that starts with a number is not a list item (the original H40 comes back)",
+   "file": "api/services/door_member_spec.py",
+   "from": "[).]\\s+(?=[A-Za-z(\\d])\", re.M)",
+   "to": "[).]\\s+(?=[A-Za-z(])\", re.M)",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "REVIEW_M2a"
+  },
+  {
+   "id": "SW22",
+   "mutant": "a chain whose every part reads as an extra is flagged",
+   "file": "api/services/door_member_spec.py",
+   "from": "        if len({id(p) for p, _w in extra}) == len(parts):\n            continue",
+   "to": "        if False:\n            continue",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "all_extras_chain"
+  },
+  {
+   "id": "SW24",
+   "mutant": "a yes/no written as a number is not read through",
+   "file": "api/services/door_member_spec.py",
+   "from": "    return tree[\"args\"][0] if _is_flag(tree) else tree",
+   "to": "    return tree",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "REVIEW_M2b"
+  },
+  {
+   "id": "SW25",
+   "mutant": "a low said BEFORE the list masks the check (N2)",
+   "file": "api/services/door_member_spec.py",
+   "from": "    items = list_text(message)",
+   "to": "    items = str(message or \"\")",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "N2_a_low_said_before"
+  }
+ ]
+}
