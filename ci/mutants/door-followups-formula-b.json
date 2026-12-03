@@ -1,0 +1,168 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(review of #3800, 2026-12-03) the Create Indicator door's formula-lane follow-ups, part 2: \"the previous one\", where a reply says it works and a which-clause denying the bar (item 3), paraphrased averages, a count of changes and a figure's leading words (item 4), and the house extras matched on the rule itself (item 5). Every rule, broken once, must turn its rail red (tests/test_door_followups_formula_dec3.py).",
+ "mutants": [
+  {
+   "id": "FF-19",
+   "mutant": "\"the previous one\" is always a claim",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if bare in (\"one\", \"ones\") and bare == low:",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_the_previous_one_with_no_value\"",
+   "expectRed": "test_ITEM3_the_previous_one_with_no_value"
+  },
+  {
+   "id": "FF-20",
+   "mutant": "\"the previous one\" is never a claim",
+   "file": "api/services/definition_conversation.py",
+   "from": "                claim = _lead_names_a_value(lead) or (any(w not in _PRIOR_EMPTY_LEAD for w in words)\n                                                      and not any(w in _PRIOR_NOT_A_VALUE for w in words))",
+   "to": "                claim = False",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_CONTROL_the_previous_one\"",
+   "expectRed": "test_ITEM3_CONTROL_the_previous_one"
+  },
+  {
+   "id": "FF-21",
+   "mutant": "\"works the same on ... charts\" is read as a description",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"(?:\\bworks?\\s+(?:\\w+\\s+){0,3}?on\\b|",
+   "to": "    r\"(?:\\bworks?\\s+(?:\\w+\\s+)?on\\b|",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_a_reply_that_says_where_it_works\"",
+   "expectRed": "test_ITEM3_a_reply_that_says_where_it_works"
+  },
+  {
+   "id": "FF-22",
+   "mutant": "\"..., once applied to that chart\" is not read with the bars' clause",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if len(parts) > 1 and _ON_THAT_CHART.match(parts[1]):",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_a_reply_that_says_where_it_works\"",
+   "expectRed": "test_ITEM3_a_reply_that_says_where_it_works"
+  },
+  {
+   "id": "FF-23",
+   "mutant": "a which-clause denying the bar itself is not read",
+   "file": "api/services/definition_conversation.py",
+   "from": "                    or denied:",
+   "to": "                    or False:",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_a_reply_that_says_where_it_works\"",
+   "expectRed": "test_ITEM3_a_reply_that_says_where_it_works"
+  },
+  {
+   "id": "FF-24",
+   "mutant": "any which-clause denial passes, a property of the bar included",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"^\\s*which\\s+(?:is|are|was|were)\\s+(?:not|never)\\s+(?:counted|used|read|marked|included|considered|drawn|shown|\"\n    r\"seen|plotted|ignored|excluded)(?:\\s+(?:here|at\\s+all|by\\s+(?:it|this)))?\\s*$\", re.I)",
+   "to": "    r\"^\\s*which\\s+(?:is|are|was|were)\\s+(?:not|never)\\s+\\w+\", re.I)",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_CONTROL_a_reply_describing\"",
+   "expectRed": "test_ITEM3_CONTROL_a_reply_describing"
+  },
+  {
+   "id": "FF-25",
+   "mutant": "an average said before \"the last N months\" is no ask for releases",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"\\b(?:average[ds]?|avg|mean)\\b[^.;!?]{0,40}?\\b(?:last|latest|past|previous|prior)\\s+\" + _N_WORD\n    + r\"\\s+(?:months?|weeks?)\\b|\"",
+   "to": "    r\"\\bNEVERMATCH\\b|\"",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM4_a_paraphrased_average_ask\"",
+   "expectRed": "test_ITEM4_a_paraphrased_average_ask"
+  },
+  {
+   "id": "FF-26",
+   "mutant": "an average said after \"the last N months\" is no ask for releases",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"\\b(?:last|latest|past|previous|prior)\\s+\" + _N_WORD + r\"\\s+(?:months?|weeks?)\\b[^.;!?]{0,40}?\\b(?:average[ds]?|avg|mean)\\b|\"",
+   "to": "    r\"\\bNEVERMATCH\\b|\"",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM4_a_paraphrased_average_ask\"",
+   "expectRed": "test_ITEM4_a_paraphrased_average_ask"
+  },
+  {
+   "id": "FF-27",
+   "mutant": "\"the past 3 monthly readings\" is no ask for releases",
+   "file": "api/services/definition_conversation.py",
+   "from": "    + r\"\\s+(?:monthly\\s+|weekly\\s+)?(?:releases?|months?|weeks?|readings?|prints?)\\b|\"",
+   "to": "    + r\"\\s+(?:releases?|months?|weeks?|readings?|prints?)\\b|\"",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM4_a_paraphrased_average_ask\"",
+   "expectRed": "test_ITEM4_a_paraphrased_average_ask"
+  },
+  {
+   "id": "FF-28",
+   "mutant": "a quarterly average is no ask for releases",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"\\bquarterly\\s+(?:moving\\s+)?(?:average|avg|mean)\\b\", re.I)",
+   "to": "    r\"\\bNEVERMATCH\\b\", re.I)",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM4_a_paraphrased_average_ask\"",
+   "expectRed": "test_ITEM4_a_paraphrased_average_ask"
+  },
+  {
+   "id": "FF-29",
+   "mutant": "an explicit count of changes does not win over \"release\"",
+   "file": "api/services/definition_conversation.py",
+   "from": "    may_mean_changes = not _ASKS_RELEASES.search(asked) or (",
+   "to": "    may_mean_changes = not _ASKS_RELEASES.search(asked) or False and (",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM4_an_explicit_count_of_changes\"",
+   "expectRed": "test_ITEM4_an_explicit_count_of_changes"
+  },
+  {
+   "id": "FF-30",
+   "mutant": "a count of changes wins over the Sahm rule too",
+   "file": "api/services/definition_conversation.py",
+   "from": "bool(_ASKS_N_CHANGES.search(asked)) and not re.search(r\"\\bsahm\\b\", asked, re.I))",
+   "to": "bool(_ASKS_N_CHANGES.search(asked)))",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM4_an_explicit_count_of_changes\"",
+   "expectRed": "test_ITEM4_an_explicit_count_of_changes"
+  },
+  {
+   "id": "FF-31",
+   "mutant": "only the figure's whole name names it",
+   "file": "api/services/definition_conversation.py",
+   "from": "    need = min(need, len(words))",
+   "to": "    need = len(words)",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM4_a_figure_is_named\"",
+   "expectRed": "test_ITEM4_a_figure_is_named"
+  },
+  {
+   "id": "FF-32",
+   "mutant": "a leading word that names no figure alone (\"core\") names it",
+   "file": "api/services/definition_conversation.py",
+   "from": "    need = 1 if len(words[0]) >= 3 and words[0] not in _GENERIC_FIGURE_LEADS and not words[0].isdigit() else 2",
+   "to": "    need = 1",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM4_a_figure_is_named\"",
+   "expectRed": "test_ITEM4_a_figure_is_named"
+  },
+  {
+   "id": "FF-33",
+   "mutant": "a NEW low asks for the ratio against the low",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if any(not _NEW_EXTREME.search(items[:m.start()]) for m in _EXTREME_WORDS[name].finditer(items)):",
+   "to": "    if _EXTREME_WORDS[name].search(items):",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM5_a_shared_number\"",
+   "expectRed": "test_ITEM5_a_shared_number"
+  },
+  {
+   "id": "FF-34",
+   "mutant": "a bare shared number asks for the ratio rule",
+   "file": "api/services/door_member_spec.py",
+   "from": "in said for n in _THRESHOLD.findall(items))",
+   "to": "in said for n in _NUM.findall(items))",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM5_a_shared_number\"",
+   "expectRed": "test_ITEM5_a_shared_number"
+  },
+  {
+   "id": "FF-35",
+   "mutant": "\"a trend template with ...\" reads as the house rule plus more",
+   "file": "api/services/door_member_spec.py",
+   "from": "        any(not (m.group(1) and _OWN_ARTICLE.search(text[:m.start()]))",
+   "to": "        any(True",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM5_a_shared_number\"",
+   "expectRed": "test_ITEM5_a_shared_number"
+  },
+  {
+   "id": "FF-36",
+   "mutant": "\"the trend template with ...\" no longer adds to the house rule",
+   "file": "api/services/door_member_spec.py",
+   "from": "        any(not (m.group(1) and _OWN_ARTICLE.search(text[:m.start()]))",
+   "to": "        any(not m.group(1)",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM5_CONTROL_the_house_template_with\"",
+   "expectRed": "test_ITEM5_CONTROL_the_house_template_with"
+  }
+ ]
+}
