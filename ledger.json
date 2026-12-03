@@ -32955,6 +32955,76 @@
     "CSHR",
     "KNF"
    ]
+  },
+  {
+   "id": "cloud/47031816656-1/ACT-score-owner-tfpin-ab",
+   "at": "2026-12-03T04:05:00+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ACT",
+    "MH",
+    "CGNT",
+    "TPL",
+    "AMR",
+    "CRC",
+    "IX",
+    "DGX",
+    "PHOE",
+    "IRDM",
+    "PLYX",
+    "FMBH",
+    "BFLY"
+   ],
+   "reused": [
+    "ACT",
+    "MH",
+    "CGNT",
+    "TPL",
+    "AMR",
+    "CRC",
+    "IX",
+    "DGX",
+    "PHOE",
+    "IRDM",
+    "PLYX",
+    "FMBH",
+    "BFLY"
+   ]
+  },
+  {
+   "id": "cloud/47031816656-1/ACT-score-owner-tfpin2-ab",
+   "at": "2026-12-03T04:05:00+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DCBO",
+    "TMTS",
+    "DAKT",
+    "HII",
+    "TMCR",
+    "IMTX",
+    "PWP",
+    "SNPS",
+    "AIR",
+    "CNS",
+    "JOE",
+    "VALU",
+    "VNET"
+   ],
+   "reused": [
+    "DCBO",
+    "TMTS",
+    "DAKT",
+    "HII",
+    "TMCR",
+    "IMTX",
+    "PWP",
+    "SNPS",
+    "AIR",
+    "CNS",
+    "JOE",
+    "VALU",
+    "VNET"
+   ]
   }
  ]
 }
