@@ -269,3 +269,47 @@ def test_non_overlapping_says_how_many_were_skipped(world, monkeypatch):
     assert skipped >= 1
     caveats = " ".join(out["data"]["answer"]["research"]["caveats"])
     assert f"{skipped} overlapping event(s) were skipped" in caveats, caveats
+
+
+# ── interpretation: one count, per-figure binding (re-verification of 7598fc1c36) ─────────────────────────────
+
+def test_interpretation_counts_are_the_summarys_n_and_say_why_the_window_differs(world, monkeypatch):
+    n2 = {**OWNER["nodes"][1], "args": {**OWNER["nodes"][1]["args"], "horizons": [{"sessions": 30}]}}
+    plan = {**OWNER, "nodes": [OWNER["nodes"][0], n2, {**OWNER["nodes"][2], "args": {"of": "pct_above_50sma.30s"}}]}
+    _ans, r, tables = _research(monkeypatch, plan, turn="t-rp-n")
+    events = len(tables["n1"].rows)
+    n = sum(1 for row in tables["n2"].rows if row["pct_above_50sma.30s"] is not None)
+    assert n < events                                   # the last fixture event is too recent for 30 sessions
+    line = r["interpretation"][0]
+    assert f"of {events} qualifying days, {n} had a complete window of 30 sessions" in line, line
+    assert re.search(rf"up in \d+ of {n} cases", line), line
+    assert f"the {events} qualifying days," not in line
+
+
+def test_interpretation_without_a_gap_states_one_count(world, monkeypatch):
+    _ans, r, tables = _research(monkeypatch, turn="t-rp-n1")
+    events = len(tables["n1"].rows)
+    line = r["interpretation"][0]
+    assert f"after {events} qualifying days" in line and f"of {events} cases" in line and "complete window" not in line
+
+
+def test_guard_binds_each_number_to_a_figure_not_to_labels_or_dates():
+    from api.services.uct_agent.study import display as D
+    figs = [{"what": "hit", "value": "7"}, {"what": "n", "value": "10"}, {"what": "share", "value": "70%"}]
+    names = ["% of Stocks Above 50-Day MA", "20 sessions"]
+    ok = "% of Stocks Above 50-Day MA rose over the next 20 sessions: up in 7 of 10 cases (70%)."
+    assert D.grounded([ok], figs, names) == [ok]
+    # an invented number that happens to appear in a LABEL is still dropped
+    assert D.grounded(["% of Stocks Above 50-Day MA rose: up in 7 of 10 cases, by 50 on average."], figs, names) == []
+    # ... and one that happens to appear in a DATE (a window line's year or day) too: dates are no source of numbers
+    assert D.grounded(["Up in 7 of 10 cases since 2015."], figs, names) == []
+    assert D.grounded(["Up in 7 of 10 cases, 24 more."], figs + [{"what": "low_date", "value": "Mar 24, 2020"}], names) == []
+    # a figure must match AS DISPLAYED: 70 is not 70.4
+    assert D.grounded(["Up in 7 of 10 cases (70.4%)."], figs, names) == []
+
+
+def test_skipped_overlapping_is_in_meta_coverage(world, monkeypatch):
+    n2 = {**OWNER["nodes"][1], "args": {**OWNER["nodes"][1]["args"], "non_overlapping": True}}
+    out, tables, _s = _ask(monkeypatch, {**OWNER, "nodes": [OWNER["nodes"][0], n2, OWNER["nodes"][2]]}, "t-rp-sk")
+    skipped = next(n for n in out["data"]["nodes"] if n["id"] == "n2")["counts"]["skipped_overlapping"]
+    assert tables["n2"].meta["coverage"]["skipped_overlapping"] == skipped >= 1
