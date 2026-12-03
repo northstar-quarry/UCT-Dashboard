@@ -237,6 +237,8 @@ describe('screener.saveAs over, at the capability level', () => {
     await loadSaved({ force: true })
     const u = await undoEntry(host, res.undo)
     expect(u.ok).toBe(false)
+    // refused by Undo's own guard (the definition is part of the fingerprint), before any write is attempted
+    expect(u.reason).toMatch(/has changed since I made that change/)
     expect(server.saved[0].spec.filters).toEqual([{ key: 'price', op: 'gt', min: 99 }])
     expect(writes().filter(c => c[0] === 'PUT')).toHaveLength(1)
   })
