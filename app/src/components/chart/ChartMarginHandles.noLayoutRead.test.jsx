@@ -142,7 +142,7 @@ describe('A: every chart is followed, and no frame reads layout', () => {
     await sizeChange()
     expect(_sharedPending()).toBe(1)
     await flushFrame()
-    expect(tf(container, 'gap')).toBe('translate(675px, 412px)')
+    expect(tf(container, 'gap')).toBe('translate(675px, 410px)')
     q(container, 'gap').style.transform = 'translate(1px, 1px)'
     await rangeChange()
     await flushFrame()
@@ -199,7 +199,7 @@ describe('A: every chart is followed, and no frame reads layout', () => {
     chartState.plotW = 790      // the chart moved, the count did not
     await sizeChange()
     await flushFrame()
-    expect(tf(container, 'gap')).toBe('translate(735px, 412px)')
+    expect(tf(container, 'gap')).toBe('translate(735px, 410px)')
     expect(label.firstChild).toBe(node)
     expect(label.textContent).toBe('5')
   })
@@ -217,13 +217,13 @@ describe('H: a chart in a hidden layer is followed too, so revealing it shows th
       await fireResize()
       const afterObserver = { ...reads }
       await flushFrame()
-      expect(tf(container, 'gap')).toBe('translate(745px, 412px)')
+      expect(tf(container, 'gap')).toBe('translate(745px, 410px)')
       chartState.scroll = 12               // the flip retargets the hidden chart
       await rangeChange()
       await flushFrame()
-      expect(tf(container, 'gap')).toBe('translate(675px, 412px)')
+      expect(tf(container, 'gap')).toBe('translate(675px, 410px)')
       rerender(<Harness />)                 // revealed: already right, no pointer move needed
-      expect(tf(container, 'gap')).toBe('translate(675px, 412px)')
+      expect(tf(container, 'gap')).toBe('translate(675px, 410px)')
       expect(reads).toEqual(afterObserver)
     })
   }
@@ -232,13 +232,13 @@ describe('H: a chart in a hidden layer is followed too, so revealing it shows th
 describe('G: the gap arrow lives in the candles\' pane', () => {
   it('G1 one pane: its box ends on the price pane\'s bottom edge, not under the time axis', async () => {
     const { container } = await mountPlaced(<Harness />)
-    expect(tf(container, 'gap')).toBe('translate(745px, 412px)')   // oy 30 + pane 400 - box 18
+    expect(tf(container, 'gap')).toBe('translate(745px, 410px)')   // oy 30 + pane 400 - box 20
   })
   it('G2 candles in pane 1 with two panes below: still that pane\'s bottom', async () => {
     chartState.panes = [80, 300, 60, 50]; chartState.paneIndex = 1
     const { container } = await mountPlaced(<Harness />)
-    // paneTop = 80 + 1 separator; y = 30 + 81 + 300 - 18
-    expect(tf(container, 'gap')).toBe('translate(745px, 393px)')
+    // paneTop = 80 + 1 separator; y = 30 + 81 + 300 - 20
+    expect(tf(container, 'gap')).toBe('translate(745px, 391px)')
     expect(tf(container, 'top')).toBe('translate(800px, 141px)')     // 30 + 81 + 0.1 * 300
   })
 })
@@ -340,6 +340,19 @@ describe('S: the stylesheet', () => {
     expect(ink.some((r) => /\[data-set\]/.test(r.sel) && /fill:\s*var\(--m-ink/.test(r.body))).toBe(true)
     expect(halo.find((r) => r.sel === '.marginHalo').body).toMatch(/stroke:\s*var\(--m-halo/)
   })
+  it('S4 the gap handle: only its arrow row takes the pointer; the bar count under it lets a click through to the chart, and the box fits both', () => {
+    const src = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'ChartMarginHandles.jsx'), 'utf8')
+    const boxH = Number(/const GAP_BOX_H = (\d+)/.exec(src)?.[1])
+    const px = (body, prop) => Number(new RegExp(`(?:^|[;\\s])${prop}:\\s*(\\d+)px`).exec(body)?.[1])
+    const handle = about('marginHandleX').find((r) => r.sel === '.marginHandleX').body
+    const label = about('marginGapLabel').find((r) => r.sel === '.marginGapLabel').body
+    expect(label).toMatch(/pointer-events:\s*none/)
+    expect(label).toMatch(/position:\s*absolute/)
+    const rowH = px(handle, 'height'), labelTop = px(label, 'top'), labelH = px(label, 'line-height')
+    expect(rowH).toBeGreaterThanOrEqual(10)                 // the 10 px arrow fits its row
+    expect(labelTop).toBeGreaterThanOrEqual(rowH)           // the count sits under the row, not over the arrow
+    expect(labelTop + labelH).toBe(boxH)                    // and the reserved box ends exactly at the count's bottom
+  })
   it('S3 the guide shows only while a handle is held (`data-show`, written only in a drag)', () => {
     const guide = about('marginGuide')
     expect(guide.find((r) => r.sel === '.marginGuide').body).toMatch(/display:\s*none/)
@@ -354,8 +367,8 @@ describe('C: the handles are where they always were', () => {
     // x = ox + plotW; top y = oy + top * paneH; bottom y = oy + (1 - bottom) * paneH
     expect(tf(container, 'top')).toBe('translate(800px, 70px)')
     expect(tf(container, 'bottom')).toBe('translate(800px, 390px)')
-    // gap x = plotW - scroll * barSpacing - barSpacing / 2; y = oy + paneTop + paneH - 18 (the price pane's bottom)
-    expect(tf(container, 'gap')).toBe('translate(745px, 412px)')
+    // gap x = plotW - scroll * barSpacing - barSpacing / 2; y = oy + paneTop + paneH - 20 (the price pane's bottom)
+    expect(tf(container, 'gap')).toBe('translate(745px, 410px)')
     expect(q(container, 'top').hasAttribute('data-set')).toBe(true)
     expect(q(container, 'bottom').hasAttribute('data-set')).toBe(false)
     expect(q(container, 'gap').textContent).toBe('5')
@@ -364,7 +377,7 @@ describe('C: the handles are where they always were', () => {
     chartState.scroll = 12
     await rangeChange()
     await flushFrame()
-    expect(tf(container, 'gap')).toBe('translate(675px, 412px)')
+    expect(tf(container, 'gap')).toBe('translate(675px, 410px)')
     expect(reads).toEqual({ rect: 2, offset: 0 })
   })
 
@@ -391,7 +404,7 @@ describe('C: the handles are where they always were', () => {
     expect(reads).toEqual(afterObserver)   // the frame itself read nothing
     expect(tf(container, 'top')).toBe('translate(800px, 88px)')      // 10 + 790, 50 + 0.1 * 380
     expect(tf(container, 'bottom')).toBe('translate(800px, 392px)')  // 50 + 0.9 * 380
-    expect(tf(container, 'gap')).toBe('translate(745px, 412px)')     // 10 + 735, 50 + 380 - 18
+    expect(tf(container, 'gap')).toBe('translate(745px, 410px)')     // 10 + 735, 50 + 380 - 20
   })
 
   it('C3 a price-axis drag (the margins change with no chart event) is followed on the pointer move; a still chart is not rewritten', async () => {
@@ -463,7 +476,7 @@ describe('C: the handles are where they always were', () => {
     await rangeChange()
     expect(_sharedPending()).toBe(1)
     await flushFrame()
-    expect(tf(container, 'gap')).toBe('translate(675px, 412px)')
+    expect(tf(container, 'gap')).toBe('translate(675px, 410px)')
     await pointer(top, 'pointerup', { clientX: 905, clientY: 120 })
   })
 
@@ -474,7 +487,7 @@ describe('C: the handles are where they always were', () => {
     await pointer(gap, 'pointerdown', { clientX: 845, clientY: 485 })
     await pointer(gap, 'pointermove', { clientX: 795, clientY: 485 })   // x in the plot = 795 - 100 = 695: (800 - 695) / 10 - 0.5 = 10
     expect(chartState.scroll).toBe(10)
-    expect(tf(container, 'gap')).toBe('translate(695px, 412px)')
+    expect(tf(container, 'gap')).toBe('translate(695px, 410px)')
     await pointer(gap, 'pointerup', { clientX: 795, clientY: 485 })
     expect(commits).toEqual([['rightMargin', 10]])
     expect(reads.rect).toBe(before + 2)

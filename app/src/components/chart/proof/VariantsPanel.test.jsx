@@ -10,6 +10,7 @@ import { newAuthoringState, applyTurn, openAuthoringState } from '../builder/aut
 import { PATCH_CONTRACT } from '../builder/authoring/patchValidate'
 import { computeHeadless } from '../engine/headlessCompute'
 import VariantsPanel from './VariantsPanel'
+import { SCRIPT_VARIANTS_TEXT } from '../builder/authoring/memberWords'
 import { VARIANT_COLOURS } from './variants'
 
 afterEach(cleanup)
@@ -130,5 +131,27 @@ describe('G8 VariantsPanel', () => {
     openIt(container)
     await compareWith(container, '5')
     expect(container.querySelector('[data-variant-keep]')).toBeNull()
+  })
+})
+
+// ⭐ (review of #3762, M3) the About page of a saved SCRIPT says it is one, never "has no length, level or multiple"
+const SCRIPT_PINE = '//@version=5\nindicator("Sum")\nvar float s = 0.0\ns := s + close\nplot(s, title="Sum")\n'
+const SCRIPT_DEF = (version) => ({
+  id: 'u_00000000r001', version, schemaVersion: 1,
+  meta: { name: 'Bar By Bar Sum', lane: 'runtime', runtimeLanguage: 'pine' },
+  placement: { target: 'pane' },
+  compute: { kind: 'runtime', fn: 'runtime:u_00000000r001', rev: 1, source: SCRIPT_PINE, outputs: { value: 0 } },
+  plots: [{ key: 'value', label: 'Sum', style: 'line' }],
+})
+
+describe('G8 VariantsPanel on a saved script', () => {
+  it('says the script\'s own reason when opened, and computes nothing', () => {
+    const compute = vi.fn()
+    const { container } = render(<VariantsPanel def={SCRIPT_DEF(3)} bars={bars} tf="D" compute={compute} />)
+    openIt(container)
+    const note = container.querySelector('[data-variants-refused]')
+    expect(note && note.textContent).toBe(SCRIPT_VARIANTS_TEXT)
+    expect(container.textContent).not.toMatch(/no length, level or multiple/)
+    expect(compute).not.toHaveBeenCalled()
   })
 })

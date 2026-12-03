@@ -19,7 +19,7 @@
 
 import { newAuthoringState, applyTurn, undo as undoState, undoTo as undoToState, readback, isDirty } from './index'
 import { openAuthoringState, HISTORY_MAX } from './authoringState'
-import { PATCH_CONTRACT } from './patchValidate'
+import { PATCH_CONTRACT, PATCH_LIMITS } from './patchValidate'
 import { parseFormula, withoutGuardIds } from '../../engine/ast/parse'
 import { converseTurn, STOPPED_GATE, distinctNotUnderstood } from './converseClient'
 import { classifyTurn, OUTCOMES } from './turnOutcome'
@@ -39,6 +39,7 @@ import { settingPatch, settingRefusal } from './derivedSettings'
 import { renamePatch, withMemberName } from './memberNamePatch'
 import { validateUserDefinitions } from '../../engine/nativeRegistry'
 import { saveReceipt } from '../studio/saveOutcomeReceipt'
+import { scriptOfDefinition, isUndoAsk, scriptUndoEntry } from './workingScript'
 
 /** The member-facing type word for an output, keyed by the P1 type authority's own values. */
 const TYPE_WORDS = Object.freeze({
@@ -162,6 +163,14 @@ export const STOPPED_LINE = 'Stopped. A request that was already sent can still 
 export function openedEntry(open) {
   const def = open.def
   const name = (def && def.meta && def.meta.name) || open.defId
+  // ⭐⭐ (2026-12-02) A SAVED SCRIPT INDICATOR OPENS AS THE WORKING SCRIPT (`workingScript.js`): the entry carries it, so
+  // every turn changes it (the door's script lane, as an edit), and it is kept with the conversation like any entry
+  const carried = scriptOfDefinition(def)
+  if (carried) {
+    return { id: 0, role: 'uct', kind: 'opened', carried,
+      lines: [`Opened “${name}” (saved version ${open.version}), a ${carried.lane === 'js' ? 'JavaScript' : 'Pine'} script. `
+        + 'Describe a change and the assistant changes its script. Nothing is saved until you save the new version.'] }
+  }
   const st = openAuthoringState(def, { defId: open.defId, version: open.version })
   const rb = readback(st.working, st, {})
   return {
@@ -197,8 +206,14 @@ export function restoreConversation(sessionKey, open = null) {
 
 /** The authoring state a conversation starts from (restored, opened, or new). */
 export function initialConversationState(initial, open = null) {
-  return (initial && initial.state)
-    || (open && open.def ? openAuthoringState(open.def, { defId: open.defId, version: open.version }) : newAuthoringState())
+  if (initial && initial.state) return initial.state
+  if (!(open && open.def)) return newAuthoringState()
+  // ⭐⭐ (2026-12-02) a saved SCRIPT indicator is no formula: nothing is on the bench (the view is empty, so the door's
+  // script lane answers), and the opened entry carries the script. The ids say which saved indicator this is.
+  if (scriptOfDefinition(open.def)) {
+    return Object.freeze({ ...newAuthoringState(), defId: open.defId, baseVersion: Number.isInteger(open.version) ? open.version : null })
+  }
+  return openAuthoringState(open.def, { defId: open.defId, version: open.version })
 }
 
 /** The transcript a conversation starts from. */
@@ -226,11 +241,17 @@ export function hasSomethingToKeep({ state, transcript, open = null }) {
  * @returns null when the model must be asked, else
  *          `{ok, entries, state: next|null, changed}` (see `modelTurn`).
  */
-export function localTurn(before, words, { sym = null, tf = null, gateCtx = {} } = {}) {
+export function localTurn(before, words, { sym = null, tf = null, gateCtx = {}, transcript = null } = {}) {
   const caught = preflight(words, { sym, tf })
   if (caught) {
     return { ok: false, state: null, changed: false,
       entries: [{ role: 'uct', kind: 'unsupported', preflight: true, gate: caught.gate, lines: [caught.reason, NOTHING_CHANGED] }] }
+  }
+  // ⭐⭐ (2026-12-02) "undo" ABOUT THE WORKING SCRIPT goes back to the version before it, here, with no call (a writer
+  // asked to undo would rewrite from memory); with no earlier version, that is said and nothing changes
+  if (!before.working && transcript && isUndoAsk(words)) {
+    const back = scriptUndoEntry(transcript)
+    if (back) return { ok: !!back.wentBack, state: null, changed: false, entries: [back], script: true }
   }
   const soleName = before.working ? soleCueName(words) : null
   if (!soleName) return null
@@ -426,9 +447,22 @@ export function saidOf(reply) {
   return t.length > SAID_MAX ? `${t.slice(0, SAID_MAX - 1).trimEnd()}…` : t
 }
 
+/**
+ * ⭐⭐ (2026-12-02, variety set V149) HOW MANY OPS THE DOCK MAY STILL ADD TO THE DOOR'S PATCH. The renames added here
+ * (`withCreateName`, `withCreateLabels`) are validated WITH the door's own ops, against the same contract cap the door
+ * answered under (`PATCH_LIMITS.maxOps`). A 9-op answer with a name and labels added came to 15 and the whole build was
+ * refused as "patch.ops: at most 12", a count the door never saw. A kept name or label is a nicety: it only fills the
+ * room the door's patch leaves, and never pushes a valid patch over the cap.
+ */
+export function opsRoom(envelope) {
+  const max = (PATCH_LIMITS && PATCH_LIMITS.maxOps) || 12
+  return Math.max(0, max - ((envelope && Array.isArray(envelope.ops)) ? envelope.ops.length : 0))
+}
+
 /** PACKAGE 3: `envelope` with its `create` name kept as a custom name (see modelTurn), else the SAME envelope. */
 function withCreateName(envelope, words, accept) {
   if (!envelope || !Array.isArray(envelope.ops)) return envelope
+  if (opsRoom(envelope) < 1) return envelope
   if (soleCueName(words) || memberCueNames(words).length) return envelope
   if (envelope.ops.some((o) => o && o.op === 'rename_definition')) return envelope
   const created = envelope.ops.find((o) => o && o.op === 'create')
@@ -456,7 +490,8 @@ function withCreateLabels(envelope, words, accept) {
     try { ok = accept(label, key) === true } catch { ok = false }
     if (ok) extra.push({ op: 'rename_output', output: key, label })
   })
-  return extra.length ? { ...envelope, ops: [...envelope.ops, ...extra] } : envelope
+  const kept = extra.slice(0, opsRoom(envelope))           // only the room the door's patch leaves (V149)
+  return kept.length ? { ...envelope, ops: [...envelope.ops, ...kept] } : envelope
 }
 
 /**
@@ -519,9 +554,12 @@ export const SAVED_VALUE_UNREAD = 'I couldn’t read your saved indicator’s va
  * @returns `{ok, entries, state: next|null, changed}` — `changed`: a new revision of the
  *          definition (the preview acknowledgement resets, the "updated" cue fires).
  */
-export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null } = {}) {
+export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null, script = null } = {}) {
   // ⭐ (2026-12-01) `readings`: a pressed flip's own readings (`assumptionFlips.flipsOf`), sent with its message as G5 does
-  const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...(browserRefusal ? { browserRefusal } : {}), ...(readings ? { readings } : {}) })
+  // ⭐⭐ (2026-12-02) `script`: the WORKING SCRIPT (`workingScript.currentScriptOf`), sent with the turn and with every
+  // repair of it, so the door's script lane changes that script instead of writing a new one from these words alone
+  const carried = script ? { script } : {}
+  const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, ...(browserRefusal ? { browserRefusal } : {}), ...(readings ? { readings } : {}) })
   // ⭐ STOP (2026-11-16) — the member stopped waiting. Whatever came back (or did not) is
   // NOT read: no reply, no patch, no refusal. Checked on the signal as well as the gate,
   // so an answer that landed in the same instant as the press is dropped too.
@@ -539,7 +577,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     // to draw and add. The verdict is the sandbox's. The working indicator is not touched.
     const { settleJs } = await import('./jsScriptAnswer')
     const settled = await settleJs(res,
-      (refusal) => converse({ message: words, state: before, gateCtx, snippets, signal, scriptRefusal: refusal }),
+      (refusal) => converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, scriptRefusal: refusal }),
       { chart: typeof chartOf === 'function' ? chartOf() : null, cancelled: () => !!(signal && signal.aborted) })
     if (signal && signal.aborted) {
       return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,
@@ -558,7 +596,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
       ? (pine, script, { cancelled } = {}) => (checkScript || defaultCheckScript)(pine, { chart: chartOf(), admission: script && script.admission, cancelled })
       : checkScript
     const settled = await settleScript(res,
-      (refusal) => converse({ message: words, state: before, gateCtx, snippets, signal, scriptRefusal: refusal }),
+      (refusal) => converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, scriptRefusal: refusal }),
       { ...(onChart ? { check: onChart } : {}), cancelled: () => !!(signal && signal.aborted) })
     if (signal && signal.aborted) {
       return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,

@@ -14,6 +14,7 @@ import { applyPatch, openAuthoringState, undo, isDirty, prepareSave } from './in
 import {
   restoredDocument, restoreLineSummary, savedVersionRows, restoreTurn, restoreNote, NOT_USABLE,
 } from './restoreVersion'
+import { SCRIPT_VERSION_TEXT } from './memberWords'
 
 const P = (src) => { const r = parseFormula(src); if (!r.ok) throw new Error(`${src}: ${r.error}`); return r.ast }
 const C = 'uct.authoring.patch/1'
@@ -189,5 +190,26 @@ describe('bringing one back', () => {
     expect([out.ok, out.state, out.changed]).toEqual([false, null, false])
     expect(out.message).toBe('The saved version this draft started from.')
     expect(restoreTurn(before, null).ok).toBe(false)
+  })
+})
+
+// ⭐ (review of #3762, M3) a saved SCRIPT's versions are listed with their honest reason, never put back as a formula draft
+const SCRIPT_PINE = '//@version=5\nindicator("Sum")\nvar float s = 0.0\ns := s + close\nplot(s, title="Sum")\n'
+const SCRIPT_DEF = (version) => ({
+  id: 'u_00000000r001', version, schemaVersion: 1,
+  meta: { name: 'Bar By Bar Sum', lane: 'runtime', runtimeLanguage: 'pine' },
+  placement: { target: 'pane' },
+  compute: { kind: 'runtime', fn: 'runtime:u_00000000r001', rev: 1, source: SCRIPT_PINE, outputs: { value: 0 } },
+  plots: [{ key: 'value', label: 'Sum', style: 'line' }],
+})
+
+describe('a saved script\'s versions', () => {
+  it('are listed, not usable, with the script\'s own reason (not a formula\'s refusal)', () => {
+    const rows = savedVersionRows([row(SCRIPT_DEF(1)), row(SCRIPT_DEF(2))],
+      { currentDef: SCRIPT_DEF(2), currentVersion: 2, workingDef: null })
+    expect(rows.map((r) => [r.version, r.usable, r.why, r.text])).toEqual([
+      [2, false, NOT_USABLE.unedited, SCRIPT_VERSION_TEXT],
+      [1, false, NOT_USABLE.unedited, SCRIPT_VERSION_TEXT],
+    ])
   })
 })

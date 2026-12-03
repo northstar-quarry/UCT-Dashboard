@@ -328,6 +328,8 @@ ROUTES = {
     # quarantine sizes, counters); admin only, and it reads the worker, never the definition store.
     ("GET", "/api/user-definitions/capability-worker"): "none",
     ("GET", "/api/user-definitions/runtime-kill"): "none",
+    # (review of #3762, L11) is changing a script by asking open to this account: the env and the role, no definition.
+    ("GET", "/api/user-definitions/script-lane"): "none",
     # WS-I Part 2: a verdict about the script the CALLER sends; it reads and stores nothing.
     ("POST", "/api/user-definitions/runtime-admission"): "none",
     ("GET", "/api/user-definitions/{def_id}"): "own",

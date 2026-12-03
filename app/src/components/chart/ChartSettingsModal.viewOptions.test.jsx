@@ -455,6 +455,17 @@ describe('Chart Settings: the color of the margin arrows (owner 12-02)', () => {
     expect(last(onChange).scaleTime).toEqual({ topMargin: 20 })
     expect(withColor('#e3008c').scaleTime.handleColor).toBe('#e3008c')
   })
+  it('on the light theme (Shift+T paints the canvas white) the Auto swatch shows the ink the arrows wear on white', async () => {
+    const { marginInkFor, hex6Of } = await import('./marginArrowInk')
+    const s = mergeChartSettings(JSON.stringify({ theme: 'light', background: '#17181a' }))
+    expect(s.theme).toBe('light')
+    render(<ChartSettingsModal open settings={s} onChange={vi.fn()} />)
+    openTab('Canvas')
+    const want = hex6Of(marginInkFor('#ffffff').ink)
+    expect(want).not.toBe(hex6Of(marginInkFor('#17181a').ink))
+    const r = parseInt(want.slice(1, 3), 16), g = parseInt(want.slice(3, 5), 16), b = parseInt(want.slice(5, 7), 16)
+    expect(screen.getByTitle('Arrow color').style.background).toBe(`rgb(${r}, ${g}, ${b})`)
+  })
   it('on Auto, opening the color panel and leaving it unchanged saves nothing (Auto keeps following the canvas)', () => {
     const onChange = vi.fn()
     render(<ChartSettingsModal open settings={base()} onChange={onChange} />)

@@ -6,7 +6,8 @@ the member's "one call in flight" slot the whole time, and stalled the pod
 bounded are bounded here:
 
 1. THE SIZE OF AN ANSWER. Refused by name, BEFORE anything examines it, when a formula holds more
-   nodes or nests deeper than the caps. Sized from what is real, with four times the headroom.
+   nodes or nests deeper than the caps. Sized from what is real, with four times the headroom (twice the
+   nodes for a whole data recipe, named in RECIPE_FIXTURES).
 2. THE LENGTH OF A TURN. A wall-clock ceiling. When it passes the member is answered by name,
    their slot is freed, and the turn is recorded as an internal error.
 """
@@ -21,6 +22,7 @@ import time
 import pytest
 
 from api.services import definition_concierge as dc
+from api.services import formula_data_recipes as fdr
 from api.services import indicator_telemetry as tel
 from api.services import named_indicators as ni
 from tests.test_indicator_memory import account, memory_of  # noqa: F401 -- fixtures by name
@@ -58,6 +60,34 @@ def size_of(tree):
     return nodes, deepest
 
 
+#: ⭐ THE ONE NAMED EXEMPTION (coordinator's ruling, 2026-12-02): a data RECIPE (api/services/formula_data_recipes.py)
+#: is held to TWICE its node count, not four times. A recipe is a complete answer (the whole post-earnings ADR, say):
+#: a member adds a few parts around it, never three more copies of it, so twice its size is the headroom it can use.
+#: A library entry is a PART that members combine freely, so it keeps four times; and every formula keeps four times
+#: its DEPTH. The exemption is this list of recipe fixtures by name, never a kind of formula: a library entry or any
+#: other fixture is not on it (held below). A recipe is sized AS WRITTEN: its fixture's stand-ins put back as their
+#: reads (each `sym(...)` read is 2 nodes where its stand-in field is 1; the JS test
+#: app/src/components/chart/engine/ast/postEarningsAdrRecipe.test.js holds that this is what the parser gives).
+RECIPE_FIXTURES = {"post_earnings_adr_recipe.json": "post_earnings_adr"}
+RECIPE_NODE_HEADROOM, NODE_HEADROOM, DEPTH_HEADROOM = 2, 4, 4
+
+
+def as_written(fixture):
+    """The recipe's tree as written: each stand-in bar field put back as the data read it stands in for."""
+    reads = {st["as"]: st["read_tree"] for st in fixture["standins"]}
+    out = copy.deepcopy(fixture["tree"])
+    stack = [out]
+    while stack:
+        n = stack.pop()
+        args = n.get("args") or []
+        for i, a in enumerate(args):
+            if a.get("type") == "series" and a.get("name") in reads:
+                args[i] = copy.deepcopy(reads[a["name"]])
+            else:
+                stack.append(a)
+    return out
+
+
 def formulas_on_file():
     found = [(f"library {e['id']}.{o['key']}", o["tree"]) for e in ni.entries() for o in e["outputs"]]
 
@@ -73,9 +103,13 @@ def formulas_on_file():
                 walk(v, where)
     for path in sorted((ROOT / "tests" / "fixtures" / "authoring").glob("*.json")):
         try:
-            walk(json.loads(path.read_text(encoding="utf-8")), path.name)
+            data = json.loads(path.read_text(encoding="utf-8"))
         except ValueError:
             continue
+        if path.name in RECIPE_FIXTURES:
+            found.append((path.name, as_written(data)))
+        else:
+            walk(data, path.name)
     return found
 
 
@@ -86,10 +120,22 @@ def test_the_caps_leave_four_times_the_largest_formula_on_file(conv):
     decision, and never as a refused member."""
     formulas = formulas_on_file()
     assert len(formulas) > 200
-    most = max(size_of(t)[0] for _, t in formulas)
+    recipes = [(where, t) for where, t in formulas if where in RECIPE_FIXTURES]
+    parts = [(where, t) for where, t in formulas if where not in RECIPE_FIXTURES]
+    # the exemption is the named recipes and nothing else: every one is on file and is a recipe, no library entry is
+    assert sorted(where for where, _ in recipes) == sorted(RECIPE_FIXTURES)
+    assert set(RECIPE_FIXTURES.values()) <= {r["id"] for r in fdr.RECIPES}
+    assert sum(where.startswith("library ") for where, _ in parts) == sum(len(e["outputs"]) for e in ni.entries())
+    most = max(size_of(t)[0] for _, t in parts)
+    recipe_most = max(size_of(t)[0] for _, t in recipes)
     deepest = max(size_of(t)[1] for _, t in formulas)
-    assert (most, deepest) == (107, 16)                                      # 70 and 12 before linked running values; a change is seen
-    assert most * 4 <= conv.MAX_FORMULA_NODES == 600 and deepest * 4 <= conv.MAX_FORMULA_DEPTH == 64
+    # 107/16 before the 2026-12-02 sweep; the Cyber Cycle (130) and the post-earnings ADR recipe as written (201) are
+    # the largest now; both were written smaller to fit (tests/test_turn_guards_headroom.py holds their values)
+    assert (most, recipe_most, deepest) == (130, 201, 16)                    # a change is seen
+    assert most * NODE_HEADROOM <= conv.MAX_FORMULA_NODES == 600
+    assert recipe_most * RECIPE_NODE_HEADROOM <= conv.MAX_FORMULA_NODES
+    assert deepest * DEPTH_HEADROOM <= conv.MAX_FORMULA_DEPTH == 64
+    assert (RECIPE_NODE_HEADROOM, NODE_HEADROOM, DEPTH_HEADROOM) == (2, 4, 4)
     for where, tree in formulas:
         assert conv.answer_size_problem(answer(tree)) is None, where
     # the property names typed in the check are the contract's own

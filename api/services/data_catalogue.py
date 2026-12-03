@@ -472,7 +472,19 @@ IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
      "close and volume)",
      "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum"),
     ("order_book",
-     r"\blevel\s*(?:2|ii|two)\b|\border\s*book\b|\bmarket\s+depth\b|\bdepth\s+of\s+market\b|\bresting\s+orders\b",
+     # ⭐⭐ (2026-12-02, re-review of #3764, N4 + N4b) "level 2 / II / two" is the order book ("show level 2", "a Level II
+     # pressure line"), EXCEPT where it is a PRICE level: its clause (from the last , ; . ! ? or line break) names
+     # support, resistance, a pivot, a fib or RSI before it ("pivot points with support level 2", "draw the fib and
+     # mark level 2", "RSI level two"), or support, resistance, a target, a stop, a line or a cross follows it
+     # ("Level 2 support"). Beside data, quotes, the book, depth, bid or ask it is always the book. L2 and "book
+     # pressure / imbalance" are the book too.
+     r"(?:\A|(?<=[,;.!?\n]))(?:(?!\b(?:support|resistance|pivots?|fib\w*|rsi)\b)[^,;.!?\n])*?"
+     r"\blevel[\s-]*(?:2|ii|two)\b"
+     r"(?![\s-]*(?:supports?|resistances?|targets?|stops?|lines?|cross(?:es|ed|ing|over|under)?)\b)|"
+     r"\blevel[\s-]*(?:2|ii|two)\s+(?:data|quotes?|order\s*book|book|depth|bids?|asks?)\b|"
+     r"\b(?:data|quotes?|book|depth|bids?|asks?)\s+(?:on\s+|from\s+|at\s+|of\s+)?level[\s-]*(?:2|ii|two)\b|"
+     r"\bl2\b|\bbook\s+(?:pressure|imbalance)\b|"
+     r"\border\s*book\b|\bmarket\s+depth\b|\bdepth\s+of\s+market\b|\bresting\s+orders\b",
      "the order book (Level 2 depth)", None),
     ("future",
      r"\bpredict(?:s|ed|ing|ion|ions)?\b|\bforecast(?:s|ing)?\s+(?:the\s+|its\s+|a\s+)?(?:price|close|stock|move)\b|"
