@@ -266,6 +266,10 @@ ACT_PASSES = [
     # ab_reps=2 gives 8 runs a side inside the lane timeout. Opt-in: the select must hold "tfpin"
     ("score-owner-tfpin-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-tf-syms=RMD,PRTH,NJR"], 13, 0, True),
     ("score-owner-tfpin2-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-tf-syms=RMD,PRTH,NJR"], 13, 0, True),
+    # (2026-12-03, the lead: the baseline after #3758) ONE traced owner sweep (side B only: dispatch A/A on one master), tf step
+    # pinned to RMD, PRTH, NJR, traces of its arrow flips, tf step and pan (stacks + invalidation tracking: counts, not ms).
+    # Opt-in: the select must hold "basetrace"
+    ("score-owner-basetrace", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--one-run=B", "--run-timeout-s=2400", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-tf-syms=RMD,PRTH,NJR", "--score-trace-flip=1", "--score-trace-tf=1", "--score-trace-pan=1"], 13, 0, True),
     # (2026-12-02) the same sweep with the chart overlays' blur off on side B (rig.mjs --noblur-side): dispatch with
     # base_ref = build_ref, so the A/B difference is the blur alone
     ("score-owner-noblur-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=1800", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--noblur-side=B"], 13, 0, True),
@@ -378,7 +382,7 @@ DATE_EXTRA_X = 2
 #: dated ones) keep the never-used-first rule and the reuse window.
 #: the memory probes on boards of 1/4/9 charts measure what the layers HOLD, not a cold load: warm too
 #: (2026-12-02) interaction passes that run only when the select holds their keyword (the default ACT select stays as it was)
-ACT_OPTIN = {"ACT-score-owner-traces-ab": "traces", "ACT-score-owner-rest-ab": "rest", "ACT-score-owner-tfpin-ab": "tfpin", "ACT-score-owner-tfpin2-ab": "tfpin"}
+ACT_OPTIN = {"ACT-score-owner-traces-ab": "traces", "ACT-score-owner-rest-ab": "rest", "ACT-score-owner-tfpin-ab": "tfpin", "ACT-score-owner-tfpin2-ab": "tfpin", "ACT-score-owner-basetrace": "basetrace"}
 WARM_PASSES = {"COV-MEM50-1", "COV-MEM50-4", "COV-MEM50-9", "COV-MEM50-4-shadows", "COV-MEM50-9-shadows", "COV-MEM50-4-no4l", "COV-MEM50-4-shadows-no4l"}
 
 
