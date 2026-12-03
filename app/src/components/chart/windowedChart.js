@@ -28,6 +28,7 @@
 //
 // Switch: localStorage `uct.renderwindow.off` = '1' keeps every bar (the library sees the whole history, as before).
 
+import { optionsCovered, applyChangedOptions, pointCovered } from './optionsCovered'
 export const RENDER_WINDOW_OFF_KEY = 'uct.renderwindow.off'
 /** The window holds at least this many bars ... */
 export const RENDER_WINDOW_MIN_BARS = 600
@@ -477,7 +478,8 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
         // a position counts from the NEWEST bar, and the library's newest is the cut's: the cut goes first
         case 'scrollToPosition': return (...a) => { dropEnd(); return raw.scrollToPosition(...a) }
         case 'scrollToRealTime': return (...a) => { dropEnd(); return raw.scrollToRealTime(...a) }
-        case 'applyOptions': return (o) => { if (o && o.rightOffset !== undefined) dropEnd(); return raw.applyOptions(o) }
+        // (2026-12-02) handed only what the time scale does not already hold (see gatedScale below)
+        case 'applyOptions': return (o) => { if (o && o.rightOffset !== undefined) dropEnd(); applyChangedOptions(raw, o) }
         case 'scrollPosition': return () => {
           const v = raw.scrollPosition()
           const full = primary ? series.get(primary)?.full : null
@@ -593,7 +595,19 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       rec.updated = false
       return origSetData(rows)
     }
-    rec.upd = (item, ...rest) => { rec.updated = true; return origUpdate(item, ...rest) }
+    rec.upd = (item, ...rest) => {
+      // ⚡ (2026-12-02, rig 46990435020) a point the library already holds as its NEWEST row is not handed again: a
+      // series update invalidates the whole chart, and every pass re-tops the averages onto the developing bar
+      // (StockChart's live extend), so a pass that changed nothing redrew the chart. Compared with the library's own
+      // newest row (`dataByIndex`, nearest to the left of the end); a historical update, or a read that fails, applies.
+      if (item && typeof item === 'object' && !rest[0] && typeof raw.dataByIndex === 'function') {
+        let held = null
+        try { held = raw.dataByIndex(Number.MAX_SAFE_INTEGER, -1) } catch { held = null }
+        if (held && pointCovered(held, item)) return undefined
+      }
+      rec.updated = true
+      return origUpdate(item, ...rest)
+    }
     /** The series' setData: keep `rows`, hand the library the cut (painted when `paint` is given). */
     function setFull(rows, paint) {
       const prev = rec.full
@@ -680,10 +694,22 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
           }
           // while the window is cut on the right the price line and last-value tag stay hidden (syncCutLabels): the app's
           // own choice is kept for when the cut goes, and `options()` answers it
+          case 'priceScale': return (...a) => gatedScale(target.priceScale(...a))
           case 'applyOptions': return (o) => {
-            if (!rec.labels || !o) return target.applyOptions(o)
-            const own = { ...o }
-            for (const k of ['priceLineVisible', 'lastValueVisible']) if (k in own) { rec.labels[k] = own[k]; delete own[k] }
+            let own = o
+            if (rec.labels && o) {
+              own = { ...o }
+              for (const k of ['priceLineVisible', 'lastValueVisible']) if (k in own) { rec.labels[k] = own[k]; delete own[k] }
+            }
+            // ⚡ (2026-12-02, rig 46990435020) options the series already holds are not handed again: a series'
+            // applyOptions invalidates the whole chart, and the chart re-applies its series' colours on every pass
+            // (StockChart's live colour apply), so a pass that changed nothing redrew the chart. Compared with the
+            // series' LIVE options (chart/optionsCovered.js); a read that fails applies.
+            if (own && typeof own === 'object') {
+              let held = null
+              try { held = target.options() } catch { held = null }
+              if (held && optionsCovered(held, own)) return undefined
+            }
             return target.applyOptions(own)
           }
           case 'options': return () => {
@@ -774,6 +800,27 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
   }
 
   const chartOwn = Object.create(null)
+  // ⚡ (2026-12-02, rig 46990435020) A PRICE SCALE IS HANDED ONLY WHAT IT DOES NOT ALREADY HOLD. The chart re-asserts its
+  // scales' options (margins, minimum width, mode) on every pass; each applyOptions invalidates the whole chart, so a
+  // pass that changed nothing redrew it (chart/optionsCovered.js: compared with the scale's LIVE options, so a value a
+  // drag or the library moved is applied again as before). One gated object per scale.
+  const gatedScales = new WeakMap()
+  const gatedScale = (s) => {
+    if (!s || typeof s !== 'object') return s
+    let g = gatedScales.get(s)
+    if (!g) {
+      g = new Proxy(s, {
+        get(t, prop) {
+          if (prop === 'applyOptions' && typeof t.applyOptions === 'function') return (o) => { applyChangedOptions(t, o) }
+          if (prop === RAW) return t
+          const v = t[prop]
+          return typeof v === 'function' ? v.bind(t) : v
+        },
+      })
+      gatedScales.set(s, g)
+    }
+    return g
+  }
   const facade = new Proxy(chart, {
     set(_target, prop, value) { chartOwn[prop] = value; return true },
     get(target, prop) {
@@ -783,6 +830,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
         case RAW: return target
         case 'window': return control
         case 'timeScale': return () => timeScaleFacade
+        case 'priceScale': return (...a) => gatedScale(target.priceScale(...a))
         case 'addSeries': return (def, options, paneIndex) => {
           const raw = target.addSeries(def, options, paneIndex)
           const w = wrapSeries(raw, false)
