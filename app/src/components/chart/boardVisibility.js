@@ -436,7 +436,10 @@ export function msSinceBoardInput(now = Date.now()) { ensureInputClock(); return
 // takes the normal switch, instead of waiting behind the next row's draw. A member who pauses gets the row ahead drawn
 // before the next press as before. Held input (a key repeat) holds it at most HIDDEN_GATE_MAX_MS.
 /** How long after a press a hidden layer's full pass waits to start. */
-export const HIDDEN_QUIET_MS = 220
+// (2026-12-03, real members: 58 of 350 arrow presses refused 'shadow-unreported', the next press before the row ahead
+// was drawn) 120, was 220: a quick walker's next arrow goes TO the row being drawn, so waiting out the rest of its pass
+// and flipping beats the full switch it took when the pass had not started (rig A/B --arrow-gap=150).
+export const HIDDEN_QUIET_MS = 120
 /** The longest continuous input holds a hidden pass back. */
 export const HIDDEN_GATE_MAX_MS = 2000
 const _inputPending = () => {
