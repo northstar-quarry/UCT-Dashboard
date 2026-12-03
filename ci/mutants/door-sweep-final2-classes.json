@@ -107,8 +107,8 @@
    "file": "api/services/definition_conversation.py",
    "from": "\"; \".join(errors + _sym_spelling_hints(envelope))",
    "to": "\"; \".join(errors)",
-   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_THE_REPAIR_names_the_exact_spelling\"",
-   "expectRed": "test_THE_REPAIR_names_the_exact_spelling"
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_THE_REPAIR\"",
+   "expectRed": "test_THE_REPAIR_says_another_symbols"
   },
   {
    "id": "PIN-5",
