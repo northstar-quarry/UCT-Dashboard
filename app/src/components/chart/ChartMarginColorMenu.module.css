@@ -23,3 +23,4 @@
 .row[aria-current="true"] { color: var(--accent, #c9a227); }
 .custom { width: 28px; height: 18px; padding: 0; border: 0; background: none; cursor: pointer; }
 .menu:focus { outline: none; }
+.swatch:focus-visible, .row:focus-visible, .custom:focus-visible { outline: 2px solid var(--accent, #c9a227); outline-offset: 1px; }

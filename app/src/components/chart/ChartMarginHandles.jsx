@@ -47,7 +47,7 @@ import { sharedRaf, sharedCaf } from './adaptiveFrameLoop'
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 /** The gap handle's box height (StockChart.module.css `.marginHandleX`): its box ENDS on the candles' pane bottom. */
-const GAP_BOX_H = 18
+const GAP_BOX_H = 20   // the arrow's 11 px row + the 9 px bar count under it (StockChart.module.css .marginHandleX/.marginGapLabel)
 const LONG_PRESS_MS = 450
 const LONG_PRESS_SLOP = 10
 /** No observer callback by then (a realm whose observer never reports): measure once, outside any frame. */

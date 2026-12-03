@@ -102,6 +102,41 @@ describe('ChartMarginColorMenu', () => {
     document.removeEventListener('keydown', outer)
   })
 
+  it('keyboard: an arrow key from the opened menu lands on the current choice; arrows step and wrap; Home/End; Enter picks', () => {
+    const { getByRole, getByLabelText, calls } = setup({ current: '#2f6bff' })
+    const menu = getByRole('menu')
+    const key = (k) => fireEvent.keyDown(document.activeElement, { key: k })
+    key('ArrowDown')
+    expect(document.activeElement).toBe(getByLabelText('Arrow color #2f6bff'))
+    key('ArrowRight')
+    expect(document.activeElement).toBe(getByLabelText('Arrow color #ff7a00'))
+    key('ArrowLeft'); key('ArrowUp')
+    expect(document.activeElement).toBe(getByLabelText('Arrow color #000000'))
+    key('End')
+    expect(document.activeElement).toBe(getByRole('menuitem', { name: 'Reset this margin' }))
+    key('ArrowDown')
+    expect(document.activeElement).toBe(getByLabelText('Arrow color #c9a227'))     // wraps to the first
+    key('ArrowUp')
+    expect(document.activeElement).toBe(getByRole('menuitem', { name: 'Reset this margin' }))
+    key('Home')
+    expect(document.activeElement).toBe(getByLabelText('Arrow color #c9a227'))
+    key('ArrowDown'); key('ArrowDown'); key('ArrowDown'); key('ArrowDown'); key('ArrowDown'); key('ArrowDown'); key('ArrowDown'); key('ArrowDown')
+    expect(document.activeElement).toBe(getByLabelText('Custom...'))             // the custom color is a stop too
+    key('ArrowDown')
+    expect(document.activeElement).toBe(getByRole('menuitem', { name: 'Auto color' }))
+    expect(menu.contains(document.activeElement)).toBe(true)
+    fireEvent.click(document.activeElement)
+    expect(calls.pick).toEqual([null])
+  })
+
+  it('keyboard: with nothing saved, the first arrow key lands on Auto; Escape still closes from any item', () => {
+    const { getByRole, calls } = setup()
+    fireEvent.keyDown(getByRole('menu'), { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(getByRole('menuitem', { name: 'Auto color' }))
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(calls.close).toBe(1)
+  })
+
   it('stays inside the window near its right and bottom edges', () => {
     vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(800)
     vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(600)
