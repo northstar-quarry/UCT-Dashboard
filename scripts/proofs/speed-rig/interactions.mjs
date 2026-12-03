@@ -1533,7 +1533,12 @@ export async function runActs(ctx) {
           }
           await sleep(2000)
           await run(`(()=>{window.__sc.paused=true;return true})()`); await sleep(500)
+          const qT0 = await run('performance.now()').catch(() => null)
           const quiet = await win(REST_PLAIN)
+          quiet.pageT = [qT0, await run('performance.now()').catch(() => null)]   // slice the score cpuprofile (1 ms samples) to this window
+          // still paused: a 5 s trace AFTER the clocked window (its overhead stays out of the numbers): commits/s, canvases
+          // produced per commit, and what drives a frame when the rig requests none (ResizeObserver, animation, compositor)
+          if (arg('score-rest-plain-trace', '1') !== '0') { quiet.traceAlign = await traceStart(); await sleep(5000); await traceStop('restq') }
           await run(`(()=>{const S=window.__sc;S.paused=false;if(!S.looping){S.looping=true;requestAnimationFrame(S.loop)}return true})()`); await sleep(500)
           const looped = await win(10000)
           const canvas = await run(`(()=>{let n=0,hn=0,vis=0;for(const x of document.querySelectorAll('canvas')){n++;if(window.__inHidden&&__inHidden(x))hn++;else{const r=x.getBoundingClientRect();if(r.width>0&&r.height>0)vis++}}return {n,hidden:hn,visible:vis}})()`).catch(() => null)
