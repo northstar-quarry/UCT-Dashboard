@@ -8148,7 +8148,9 @@ def as_before_notes(used: List[Tuple[str, str]]) -> List[Dict[str, Any]]:
 NAMED_RULE = ("a NAMED indicator: UCT builds it to ONE checked formula. For each output you build, copy "
               "its `tree` exactly. The only numbers that may differ are the ones in `numbers`, and only when "
               "the member gave their own (within min and max, the same number everywhere that parameter "
-              "appears). Use `placement` and each output's `label`. Never write your own version of it; if "
+              "appears). Use `placement` and each output's `label`. When the member asks for only some of its "
+              "lines, build only those, each with that output's own `key` and `label`, and say in `reply` which "
+              "lines are drawn. Never write your own version of it; if "
               "what the member asked cannot be this formula, emit no ops and say so in `note`")
 NAMED_UNCHECKED_RULE = ("in UCT's library but its formula is NOT CHECKED YET: you may discuss it, never "
                         "author with it")
@@ -8847,7 +8849,11 @@ def _alternative_problem(x: Mapping[str, Any], e: Mapping[str, Any], envelope: M
     existing = _view_trees(view)
     lines = _patch_output_lines(envelope, view)
     also = (f" UCT's checked formula for {e['variant']['of']} is accepted as well." if e.get("variant") else "")
-    if not (named_indicators.held([r for t in trees for r in named_readings(t)], x, inputs)   # as written, or as house
+    # (2026-12-03, door follow-ups) each reading carries its line's key and label: lines of one shape keyed for some of
+    # the entry's lines (the Alligator's jaw and teeth alone) are those lines (`named_indicators.ribbon_whole`)
+    reads = [(r, (k, lab)) for k, lab, t in lines for r in named_readings(t)]
+    if not (named_indicators.held([r for r, _n in reads], x, inputs, [n for _r, n in reads])   # as written, or as house
+            or named_indicators.held([r for t in trees for r in named_readings(t)], x, inputs)
             or named_indicators.held([r for t in existing for r in named_readings(t)], x, inputs)):
         numbers = ", ".join(f"{p['label']} {named_indicators.number_text(p['default'])} "
                             f"({named_indicators.number_text(p['min'])} to {named_indicators.number_text(p['max'])})"
@@ -8857,7 +8863,10 @@ def _alternative_problem(x: Mapping[str, Any], e: Mapping[str, Any], envelope: M
                 f"({_named_formulas_said(e)}). Only these numbers may differ, and only to the member's own: {numbers}. "
                 "Add NOTHING the formula above does not hold: no extra `+ 0 * ...` warm-up term, no extra factor or "
                 "offset (the engine already leaves the warm-up blank). "
-                "If the member wants something this formula cannot be, emit no ops and say so in `note`." + also)
+                + ("If the member asked for only some of its lines, build only those, each keyed and labelled as that "
+                   "output (" + ", ".join(repr(o["key"]) for o in x["outputs"] if o["key"] in named_indicators.twin_keys(x))
+                   + "). " if named_indicators.twin_keys(x) else "")
+                + "If the member wants something this formula cannot be, emit no ops and say so in `note`." + also)
 
     def holds(tree: Any, y: Mapping[str, Any]) -> bool:
         return any(named_indicators.output_in(r, y, o, inputs) is not None
@@ -9027,8 +9036,25 @@ def named_notes(envelope: Mapping[str, Any], view: Any, named: Any) -> List[Dict
         said.setdefault(sentence(e, got), first_key[id(e)] if any(
             e2 is e and k2 != key and all(got.get(k) == v for k, v in got2.items()) for k2, e2, got2 in found) else key)
     for key, e, got in ribbons.values():
-        said.setdefault(sentence(e, got), key)
+        said.setdefault(_ribbon_sentence(e, got, sentence), key)
     return [{"output": key, "text": text} for text, key in said.items()]
+
+
+def _ribbon_sentence(e: Mapping[str, Any], got: Mapping[str, Any], sentence: Any) -> str:
+    """The one sentence for an entry's lines of one shape. ⭐⭐ (2026-12-03, door follow-ups) When only SOME of them are
+    drawn (the Alligator's jaw and teeth, asked for alone: `named_indicators.ribbon_whole`), it says which: a build of
+    part of a named indicator is never said as the whole of it."""
+    text = sentence(e, got)
+    lines = named_indicators.twin_keys(e)
+    drawn = [o for o in e["outputs"] if o["key"] in lines and set(o.get("sites") or {}) <= set(got)]
+    if not drawn or len(drawn) >= len(lines):
+        return text
+    labels = [str(o.get("label") or o["key"]) for o in drawn]
+    which = labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " and " + labels[-1]
+    clause = f" Only its {which} line{'' if len(drawn) == 1 else 's'} {'is' if len(drawn) == 1 else 'are'} drawn."
+    if len(text) + len(clause) > named_indicators.SENTENCE_MAX:
+        text = sentence(e, {})
+    return (text + clause)[:named_indicators.SENTENCE_MAX]
 
 
 def _named_outputs(envelope: Mapping[str, Any], view: Any, named: Any) -> List[Tuple[str, Dict[str, Any], Any]]:
@@ -12821,7 +12847,64 @@ def _lexicon_term_of(phrase: Any) -> Optional[str]:
     return rows[0].get("key") if rows else None
 
 
-def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
+# ── a line the member already named on the chart (2026-12-03, door follow-ups) ──────────────────────────────────────
+#: ⭐⭐ A NAME ALREADY ON THE CHART IS THE MEMBER'S OWN LINE, NOT AN UNKNOWN INDICATOR. A member who called a line "Swing
+#: Line" (or "Weekly Pivot") on an earlier turn and then asked "alert me when price crosses above Swing Line" was refused
+#: with no model call: the planner's Title-Case rule read the name as an indicator nobody here knows. The names on the
+#: chart (the indicator's own name and each output's label) are the member's; a phrase the planner would refuse that IS
+#: one of them is kept in the request (read by the planner as a neutral word, then written back) and handed to the
+#: model with `CHART_NAME_RULE`. Only a phrase the planner refused and the chart names WHOLE is kept: a library name is
+#: never refused there, so no checked formula is ever replaced by a member's line of the same name.
+CHART_NAME_RULE = ("the member's own name for a line already on this chart (the indicator's name or an output's "
+                   "label in the view): it means THAT line, so read its formula from the view's outputs and build on "
+                   "it (a cross over it is a cross over that formula); it is not another indicator to look up")
+#: The word a kept chart name is read as by the planner, before it is written back (lower case: never a Title-Case name).
+_CHART_NAME_STANDIN = "chartline{n}"
+
+
+def _plain_name(text: Any) -> str:
+    return re.sub(r"\s+", " ", str(text or "")).strip().lower()
+
+
+def chart_line_names(view: Any) -> Dict[str, str]:
+    """``{lower-cased name: the name as the chart spells it}`` of the indicator on the chart and of each of its outputs'
+    labels (an ``{"untrusted_text": ...}`` value is read as its text). Empty for an empty view."""
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    if not isinstance(d, Mapping):
+        return {}
+    said = [d.get("name")] + [o.get("label") for o in d.get("outputs") or [] if isinstance(o, Mapping)]
+    out: Dict[str, str] = {}
+    for s in said:
+        s = s.get("untrusted_text") if isinstance(s, Mapping) else s
+        if isinstance(s, str) and _plain_name(s):
+            out.setdefault(_plain_name(s), re.sub(r"\s+", " ", s).strip())
+    return out
+
+
+def _keep_chart_names(understanding: Dict[str, Any], plain: str, view: Any, **plan_args: Any
+                      ) -> Tuple[Dict[str, Any], List[str]]:
+    """The planner's reading of ``plain`` with every refused phrase that a name on the chart spells WHOLE kept as the
+    member's own line (`CHART_NAME_RULE`), and the names kept. Unchanged when no refused phrase is a chart name."""
+    own = chart_line_names(view)
+    mine = [n.get("phrase") for n in understanding.get("not_understood") or []
+            if isinstance(n, Mapping) and isinstance(n.get("phrase"), str) and _plain_name(n["phrase"]) in own]
+    if not own or not mine:
+        return understanding, []
+    masked, kept = plain, []
+    for i, phrase in enumerate(dict.fromkeys(mine)):
+        stand_in = _CHART_NAME_STANDIN.format(n=i + 1)
+        masked, hits = re.subn(rf"(?<!\w){re.escape(phrase)}(?!\w)", stand_in, masked)
+        if hits:
+            kept.append((stand_in, phrase))
+    if not kept:
+        return understanding, []
+    again = dc.plan(masked, dc.INDICATOR_KIND, **plan_args)
+    for stand_in, phrase in kept:
+        again["understood"] = str(again.get("understood") or "").replace(stand_in, phrase)
+    return again, [own[_plain_name(phrase)] for _s, phrase in kept]
+
+
+def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any]:
     """The deterministic half of a turn, before any model call: the pre-flight, the
     member's own names, and the planner. ⭐ PURE (no model, no clock, no network),
     which is why ``tests/test_plain_english_chart_door.py`` can drive real trader
@@ -12871,6 +12954,9 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
     understanding = dc.plan(plain, dc.INDICATOR_KIND, lexicon=CHART_LEXICON, strict_names=True,
                             name_refusal=UNKNOWN_NAME_REASON) if plain.strip() else \
         {"understood": "", "not_understood": [], "unavailable": [], "concepts": []}
+    # ⭐⭐ (2026-12-03, door follow-ups) a name the chart already gives one of the member's lines is that line
+    understanding, chart_names = _keep_chart_names(understanding, plain, view, lexicon=CHART_LEXICON, strict_names=True,
+                                                   name_refusal=UNKNOWN_NAME_REASON)
     not_understood = understanding["not_understood"]
     # ⭐ 2026-11-22 -- AN UNKNOWN NAME THAT IS ANOTHER PUBLISHER'S OWN NUMBER ("Zacks Rank", "IBD's Composite Rating") is
     # told so FIRST: it is theirs and is not available here. The usual sentence invites the member to describe the
@@ -13004,6 +13090,8 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
                                 for r in index_reads]
     if member_names:
         notes["member_names"] = [{"name": n, "rule": MEMBER_NAME_RULE} for n in member_names]
+    if chart_names:
+        notes["chart_names"] = [{"name": n, "rule": CHART_NAME_RULE} for n in chart_names]
     return {"refusal": None, "request_text": request_text, "notes": notes,
             "advisory": advisory, "other_sym": other_sym, "discussed": discussed,
             "terse_question": conversation_preflight.is_terse_question(message),
@@ -13894,7 +13982,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         message, term_defaults = trader_terms.apply_defaults(message, trader_terms.found(message), MAX_MESSAGE_CHARS)
         if term_defaults:
             trace["term_defaults"] = [d["id"] for d in term_defaults]
-    understood_turn = understand_turn(message, chart)
+    understood_turn = understand_turn(message, chart, view)
     try:                                           # the record's own reading: it never costs a turn
         refused_as_names = refused_names((understood_turn["refusal"] or understood_turn).get("not_understood"))
         trace["unknown_name"] = asked_names(message, refused_as_names)

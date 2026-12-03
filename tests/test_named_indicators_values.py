@@ -1057,8 +1057,13 @@ ENTRIES = {e["id"]: e for e in ni.entries()}
 SETTLED = 150         # compare the last bars, where a smoothing's starting convention no longer shows
 
 
-def _bars(seed):
-    return _walk(seed, n=620)
+#: (door follow-ups 2026-12-03) an entry whose running value is restarted further back than the walk above leaves values
+#: on its last SETTLED bars only on a longer walk: the Super Smoother restarts 620 bars back (version 2)
+WALK_BARS = {"super_smoother": 800}
+
+
+def _bars(seed, entry_id=None):
+    return _walk(seed, n=WALK_BARS.get(entry_id, 620))
 
 
 def _engine(tree, bars):
@@ -1104,7 +1109,7 @@ def test_every_output_has_a_reference():
 @pytest.mark.parametrize("entry_id", sorted(REFERENCES))
 @pytest.mark.parametrize("seed", [11, 29])
 def test_an_entry_equals_its_independent_calculation_at_its_default_numbers(entry_id, seed):
-    e, bars = ENTRIES[entry_id], _bars(seed)
+    e, bars = ENTRIES[entry_id], _bars(seed, entry_id)
     for o in e["outputs"]:
         got = _engine(o["tree"], bars)
         _compare(got, REFERENCES[entry_id][o["key"]](bars), f"{entry_id}.{o['key']} (seed {seed})",
@@ -1115,7 +1120,7 @@ def test_an_entry_equals_its_independent_calculation_at_its_default_numbers(entr
 def test_an_entry_equals_its_independent_calculation_at_OTHER_numbers_written_at_its_sites(entry_id):
     """What proves `sites`: other numbers go into the TREE at the recorded sites and into the
     REFERENCE as arguments. A site on the wrong node, or a missing one, and they disagree."""
-    e, bars, other = ENTRIES[entry_id], _bars(11), OTHER[entry_id]
+    e, bars, other = ENTRIES[entry_id], _bars(11, entry_id), OTHER[entry_id]
     for o in e["outputs"]:
         used = {k: v for k, v in other.items() if k in o["sites"]}
         tree = ni.tree_at(o, used)

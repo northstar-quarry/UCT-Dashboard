@@ -1,0 +1,132 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Door follow-ups (2026-12-03): a cross over a line the member already named on the chart is built, not refused as an unknown indicator (DF-6..8); part of the Williams Alligator keyed for its lines is built and said as part (DF-1..4); the Super Smoother restarts 620 bars back so periods up to its derived 203 build (DF-5); the unsupported-action line joins the lane's own This-does-not line wherever it sits, and says what is on for the phone (DF-9..14).",
+ "mutants": [
+  {
+   "id": "DF-1",
+   "mutant": "a partial build is never bound by name (the jaw and teeth alone are refused again)",
+   "file": "api/services/named_indicators.py",
+   "from": "    return len(shaped) >= need or bool(shaped and lines_by_name(names, shaped, e, partial=True))",
+   "to": "    return len(shaped) >= need",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_part_of_the_alligator_keyed_for_its_lines_is_built"
+  },
+  {
+   "id": "DF-2",
+   "mutant": "the door's held() is not handed the lines' keys",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not (named_indicators.held([r for r, _n in reads], x, inputs, [n for _r, n in reads])",
+   "to": "    if not (named_indicators.held([r for r, _n in reads], x, inputs)",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_part_of_the_alligator_keyed_for_its_lines_is_built"
+  },
+  {
+   "id": "DF-3",
+   "mutant": "a partial binding may name one line twice",
+   "file": "api/services/named_indicators.py",
+   "from": "    return out if len(set(out.values())) == (len(shaped) if partial else len(keys)) else None",
+   "to": "    return out if len(set(out.values())) >= 1 else None",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_CONTROL_part_of_the_alligator_unkeyed_or_wrong_is_still_refused"
+  },
+  {
+   "id": "DF-4",
+   "mutant": "the read-back says a part of the Alligator as the whole of it",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not drawn or len(drawn) >= len(lines):",
+   "to": "    if True:",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_part_of_the_alligator_keyed_for_its_lines_is_built"
+  },
+  {
+   "id": "DF-5",
+   "mutant": "the Super Smoother goes back to its version-1 restart",
+   "file": "api/data/named_indicators.json",
+   "from": "\"value\": 620\n",
+   "to": "\"value\": 300\n",
+   "rail": "python -m pytest tests/test_named_indicators.py -q -p no:cacheprovider -k \"super_smoothers_longest or validity_range\"",
+   "expectRed": "test_the_super_smoothers_longest_period_is_the_longest_its_restart_settles"
+  },
+  {
+   "id": "DF-6",
+   "mutant": "a name on the chart is never kept (the cross over Swing Line is refused again)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not own or not mine:\n        return understanding, []",
+   "to": "    if True:\n        return understanding, []",
+   "rail": "python -m pytest tests/test_door_a_publishers_number_uct_has_no_name_for.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_a_cross_over_a_line_the_member_named_on_the_chart_goes_on"
+  },
+  {
+   "id": "DF-7",
+   "mutant": "any refused phrase holding a chart name is kept (part of a name)",
+   "file": "api/services/definition_conversation.py",
+   "from": "and _plain_name(n[\"phrase\"]) in own]",
+   "to": "and any(k in _plain_name(n[\"phrase\"]) for k in own)]",
+   "rail": "python -m pytest tests/test_door_a_publishers_number_uct_has_no_name_for.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_CONTROL_an_unknown_name_the_chart_does_not_hold_is_still_refused"
+  },
+  {
+   "id": "DF-8",
+   "mutant": "the kept name is not written back into the request",
+   "file": "api/services/definition_conversation.py",
+   "from": "        again[\"understood\"] = str(again.get(\"understood\") or \"\").replace(stand_in, phrase)",
+   "to": "        again[\"understood\"] = str(again.get(\"understood\") or \"\")",
+   "rail": "python -m pytest tests/test_door_a_publishers_number_uct_has_no_name_for.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_a_cross_over_a_line_the_member_named_on_the_chart_goes_on"
+  },
+  {
+   "id": "DF-9",
+   "mutant": "a This-does-not line opening its own paragraph is not joined (two lines)",
+   "file": "api/services/data_catalogue.py",
+   "from": "    opens = at == 0 or (at > 0 and (text[at - 1] == \"\\n\" or re.match(r\"[.!?]\\s\", text[at - 2:at])))",
+   "to": "    opens = at == 0 or (at > 0 and (re.match(r\"[.!?]\\s\", text[at - 2:at])))",
+   "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"FOLLOWUP or TRUTH_email\"",
+   "expectRed": "test_FOLLOWUP_an_action_joins_the_lanes_line_wherever_it_sits"
+  },
+  {
+   "id": "DF-10",
+   "mutant": "a line written as a list gets the action after a space",
+   "file": "api/services/data_catalogue.py",
+   "from": "        return text + \"\".join(f\"\\n{bullet}{m}\" for m in missing)",
+   "to": "        return text + \"\".join(f\" {m}\" for m in missing)",
+   "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"FOLLOWUP or TRUTH_email\"",
+   "expectRed": "test_FOLLOWUP_a_line_written_as_a_list_gets_one_more_item"
+  },
+  {
+   "id": "DF-11",
+   "mutant": "a line with no closing stop is not joined",
+   "file": "api/services/data_catalogue.py",
+   "from": "            and (text.endswith(\".\") or text[-1].isalnum() or text.endswith(\")\"))):",
+   "to": "            and text.endswith(\".\")):",
+   "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"FOLLOWUP or TRUTH_email\"",
+   "expectRed": "test_FOLLOWUP_an_action_joins_the_lanes_line_wherever_it_sits"
+  },
+  {
+   "id": "DF-12",
+   "mutant": "an abbreviation's stop ends the line's sentence",
+   "file": "api/services/data_catalogue.py",
+   "from": "_SENTENCE_END = re.compile(r\"(?<!\\be\\.g)(?<!\\bi\\.e)(?<!\\bvs)[.!?]\\s\", re.I)",
+   "to": "_SENTENCE_END = re.compile(r\"[.!?]\\s\", re.I)",
+   "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"FOLLOWUP or TRUTH_email\"",
+   "expectRed": "test_FOLLOWUP_an_action_joins_the_lanes_line_wherever_it_sits"
+  },
+  {
+   "id": "DF-13",
+   "mutant": "a multi-line reply gets the line after a space",
+   "file": "api/services/data_catalogue.py",
+   "from": "    return (text + (\"\\n\" if \"\\n\" in text else \" \") if text else \"\") + f\"This does not: {'; '.join(missing)}.\"",
+   "to": "    return (text + \" \" if text else \"\") + f\"This does not: {'; '.join(missing)}.\"",
+   "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"FOLLOWUP or TRUTH_email\"",
+   "expectRed": "test_FOLLOWUP_a_reply_laid_out_in_lines_gets_the_line_on_a_line_of_its_own"
+  },
+  {
+   "id": "DF-14",
+   "mutant": "the phone line goes back to 'where they are on'",
+   "file": "api/services/data_catalogue.py",
+   "from": "                  \"too where you have turned push on\")",
+   "to": "                  \"too, where they are on\")",
+   "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"FOLLOWUP or TRUTH_email\"",
+   "expectRed": "test_TRUTH_email_push_and_browser_notifications_ARE_alert_channels_so_they_are_never_declined"
+  }
+ ]
+}

@@ -697,11 +697,14 @@ def output_at(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
     return None
 
 
-def held(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = ()) -> List[Tuple[int, str, Dict[str, Any]]]:
-    """Which of these trees hold which of the entry's outputs: (index of the tree, output key, numbers)."""
+def held(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = (),
+         names: Optional[Sequence[Any]] = None) -> List[Tuple[int, str, Dict[str, Any]]]:
+    """Which of these trees hold which of the entry's outputs: (index of the tree, output key, numbers). ``names``, per
+    tree (a key, or a (key, label) pair), lets lines of one shape keyed for the entry's lines count as those lines
+    (`ribbon_whole`)."""
     out: List[Tuple[int, str, Dict[str, Any]]] = []
     lines = twin_keys(e)
-    whole = not lines or ribbon_whole(trees, e, inputs)
+    whole = not lines or ribbon_whole(trees, e, inputs, names)
     for i, tree in enumerate(trees):
         for o in e["outputs"]:
             if not whole and o["key"] in lines:
@@ -754,12 +757,21 @@ def twin_keys(e: Mapping[str, Any]) -> frozenset:
     return frozenset(o["key"] for o in e["outputs"] if twins_of(o["tree"], e) > 1)
 
 
-def ribbon_whole(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = ()) -> bool:
+def ribbon_whole(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = (),
+                 names: Optional[Sequence[Any]] = None) -> bool:
     """⭐ (lane L1 part 3) DO THESE LINES HOLD THE WHOLE RIBBON? A line of one shape with others (one EMA of the close)
     says nothing on its own: an EMA 10 or an EMA 50 is not Guppy's indicator. Lines of that shape count as the entry
-    only when the formula has at least as many of them as the entry has, and are then bound by `bind`."""
+    only when the formula has at least as many of them as the entry has, and are then bound by `bind`.
+
+    ⭐⭐ (2026-12-03, door follow-ups) ...or when EVERY such line is keyed or labelled for a distinct one of the entry's
+    lines (`lines_by_name`, ``partial``): "just the Alligator's jaw and teeth" built as two lines keyed ``jaw`` and
+    ``teeth`` IS the jaw and the teeth, each still held to its checked formula. A lone line of the shape with no such
+    name is still no indicator."""
     need = len(twin_keys(e))
-    return need == 0 or sum(1 for t in trees if twins_of(t, e, inputs) > 1) >= need
+    if need == 0:
+        return True
+    shaped = [i for i, t in enumerate(trees) if twins_of(t, e, inputs) > 1]
+    return len(shaped) >= need or bool(shaped and lines_by_name(names, shaped, e, partial=True))
 
 
 def ribbon_choice(n: int, size: int, fit: Any) -> Optional[List[int]]:
@@ -800,13 +812,16 @@ def _name_key(text: Any) -> str:
     return re.sub(r"[^a-z0-9]", "", str(text or "").lower())
 
 
-def lines_by_name(names: Sequence[Any], shaped: Sequence[int], e: Mapping[str, Any]) -> Optional[Dict[int, str]]:
+def lines_by_name(names: Sequence[Any], shaped: Sequence[int], e: Mapping[str, Any],
+                  partial: bool = False) -> Optional[Dict[int, str]]:
     """⭐⭐ (review of #3817, F3) {tree index: output key} when EVERY line of one shape is NAMED for a distinct one of the
     entry's lines (its key or its label is that output's key or label), else None. The Alligator's jaw, teeth and lips
     are one shape: built in the order lips, teeth, jaw they were bound by ORDER (the lips read as the jaw). A line the
-    member keyed "jaw" is the jaw, wherever it sits. ``names``: per tree, a key, or a (key, label) pair."""
+    member keyed "jaw" is the jaw, wherever it sits. ``names``: per tree, a key, or a (key, label) pair.
+    ``partial`` (2026-12-03, door follow-ups): fewer lines than the entry has, each named for a distinct one of its lines
+    (the member asked for some of them)."""
     keys = [o["key"] for o in e["outputs"] if o["key"] in twin_keys(e)]
-    if not names or len(shaped) != len(keys):
+    if not names or not shaped or (len(shaped) > len(keys) if partial else len(shaped) != len(keys)):
         return None
     words = {k: {_name_key(o["key"]), _name_key(o.get("label"))} - {""} for o in e["outputs"] for k in [o["key"]] if k in keys}
     out: Dict[int, str] = {}
@@ -817,7 +832,7 @@ def lines_by_name(names: Sequence[Any], shaped: Sequence[int], e: Mapping[str, A
         if len(hit) != 1:
             return None
         out[i] = hit[0]
-    return out if len(set(out.values())) == len(keys) else None
+    return out if len(set(out.values())) == (len(shaped) if partial else len(keys)) else None
 
 
 def ribbon_lines(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = (),
@@ -836,7 +851,8 @@ def ribbon_lines(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[st
     shaped = [i for i, t in enumerate(trees) if isinstance(t, dict) and twins_of(t, e, inputs) > 1]
     if not keys:                                    # fewer lines than the entry has: `ribbon_choice` binds none
         return out
-    named = lines_by_name(names, shaped, e)       # (review of #3817, F3) lines keyed for their outputs bind by name
+    # (review of #3817, F3) lines keyed for their outputs bind by name; (2026-12-03) so do FEWER lines, each keyed for one
+    named = lines_by_name(names, shaped, e, partial=True)
     if named is not None:
         for i, k in named.items():
             out[i] = k

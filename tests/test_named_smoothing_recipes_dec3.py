@@ -457,3 +457,87 @@ def test_R2_a_line_both_formulas_share_is_said_as_uct_checked(conv):
     conv.check_named(built, None, named)
     (note,) = conv.named_notes(built, None, named)
     assert note["text"].startswith("Built to UCT's checked formula"), note
+
+
+# ═══ 6. (door follow-ups 2026-12-03) part of the Alligator; the Super Smoother's longer periods ══════════════════════
+
+def _alligator_lines(keys, named=True, values=None):
+    e = ni.entry("williams_alligator")
+    out = {o["key"]: o for o in e["outputs"]}
+    return [{"key": k if named else f"line{i}", "label": out[k]["label"] if named else f"Line {i}",
+             "tree": ni.tree_at(out[k], values or {})} for i, k in enumerate(keys)]
+
+
+@pytest.mark.parametrize("keys,said", [(("jaw", "teeth"), "Only its Jaw and Teeth lines are drawn."),
+                                       (("teeth",), "Only its Teeth line is drawn."),
+                                       (("lips", "jaw"), "Only its Jaw and Lips lines are drawn.")])
+def test_FOLLOWUP_part_of_the_alligator_keyed_for_its_lines_is_built_and_said_as_part(conv, keys, said):
+    """"Just the jaw and teeth": each line keyed for one of the Alligator's lines IS that line, held to its checked
+    formula, and the read-back says which lines are drawn (never the whole indicator)."""
+    e = ni.entry("williams_alligator")
+    built = patch(create(_alligator_lines(keys)))
+    conv.check_named(built, None, [e])
+    conv.check_named_lines_exact(built, None, [e])
+    (note,) = conv.named_notes(built, None, [e])
+    assert note["text"].startswith("Built to UCT's checked formula for Williams Alligator") and note["text"].endswith(said)
+    assert len(note["text"]) <= ni.SENTENCE_MAX
+    # THE FINDING: the same lines held without their keys were refused (a lone shifted SMMA is no Alligator)
+    trees = [x["tree"] for x in _alligator_lines(keys)]
+    assert ni.held(trees, e) == [] and ni.held(trees, e, (), [x["key"] for x in _alligator_lines(keys)])
+
+
+def test_FOLLOWUP_the_whole_alligator_is_said_as_before(conv):
+    e = ni.entry("williams_alligator")
+    (note,) = conv.named_notes(patch(create(_alligator_lines(("jaw", "teeth", "lips")))), None, [e])
+    assert "Only its" not in note["text"]
+
+
+def test_FOLLOWUP_CONTROL_part_of_the_alligator_unkeyed_or_wrong_is_still_refused(conv):
+    e = ni.entry("williams_alligator")
+    with pytest.raises(conv._Refused) as caught:
+        conv.check_named(patch(create(_alligator_lines(("jaw", "teeth"), named=False))), None, [e])
+    assert caught.value.gate == conv.NAMED_GATE
+    assert "build only those, each keyed and labelled as that output ('jaw', 'teeth', 'lips')" in caught.value.detail
+    # one line keyed twice is not two lines
+    with pytest.raises(conv._Refused):
+        conv.check_named(patch(create([dict(x, key=k) for x, k in zip(_alligator_lines(("jaw", "jaw")), ("jaw", "jaw2"))]
+                                      )), None, [e])
+    # a line keyed "jaw" that is not the checked jaw (an EMA of the close) is refused
+    ema = {"type": "call", "name": "ema", "args": [S("close"), N(13)]}
+    with pytest.raises(conv._Refused):
+        conv.check_named(patch(create([{"key": "jaw", "label": "Jaw", "tree": ema}])), None, [e])
+
+
+def test_FOLLOWUP_AT_THE_DOOR_just_the_jaw_and_teeth_is_built_in_one_call(conv, clean_env, model):
+    lines = _alligator_lines(("jaw", "teeth"))
+    client = model([emits(env(0, [{"op": "create", "name": "Williams Alligator", "placement": "price",
+                                   "outputs": lines}], reply="Drew the Alligator's jaw and teeth."))])
+    r = conv.converse("add the williams alligator, just the jaw and teeth lines", user_id="u1", view=empty_view(0),
+                      chart=CHART)
+    assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, (r.get("gate"), r.get("reason"))
+    assert any(a["text"].endswith("Only its Jaw and Teeth lines are drawn.") for a in r["envelope"]["assumptions"])
+    assert "build only those, each with that output's own `key` and `label`" in conv.NAMED_RULE
+
+
+@pytest.mark.parametrize("length", [150, 200])
+def test_FOLLOWUP_the_super_smoother_builds_at_a_long_critical_period(conv, length):
+    """Version 1 stopped at 100 (its 300-bar restart could not forget its start at a longer period), so a member's 150
+    or 200 was refused. Version 2 restarts 620 bars back: both are UCT's checked formula, and the running-value rule
+    accepts them."""
+    e = ni.entry("super_smoother")
+    tree = ni.tree_at(e["outputs"][0], {"length": length})
+    conv.check_named(patch(create([{"key": "filter", "label": "Super Smoother", "tree": tree}])), None, [e])
+    conv._refuse_unsettled_running_values("filter", tree, frozenset())
+    (note,) = conv.named_notes(patch(create([{"key": "filter", "label": "Super Smoother", "tree": tree}])), None, [e])
+    assert f"critical period {length}" in note["text"]
+
+
+def test_FOLLOWUP_CONTROL_the_super_smoother_past_its_derived_longest_period_is_refused(conv):
+    e = ni.entry("super_smoother")
+    top = e["params"][0]["max"]
+    tree = ni.tree_at(e["outputs"][0], {"length": top + 1})
+    with pytest.raises(conv._Refused) as caught:
+        conv.check_named(patch(create([{"key": "filter", "label": "Super Smoother", "tree": tree}])), None, [e])
+    assert caught.value.gate == conv.NAMED_GATE
+    with pytest.raises(conv._Refused):                         # and its restart would not have settled there
+        conv._refuse_unsettled_running_values("filter", tree, frozenset())

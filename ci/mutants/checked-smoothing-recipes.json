@@ -96,8 +96,8 @@
    "id": "VR-6",
    "mutant": "the Alligator's keyed lines are bound by order (the lips read as the jaw)",
    "file": "api/services/named_indicators.py",
-   "from": "    if not names or len(shaped) != len(keys):\n",
-   "to": "    if True or len(shaped) != len(keys):\n",
+   "from": "    if not names or not shaped or (len(shaped) > len(keys) if partial else len(shaped) != len(keys)):\n",
+   "to": "    if True or not shaped or (len(shaped) > len(keys) if partial else len(shaped) != len(keys)):\n",
    "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"F3_the_alligators_lines\"",
    "expectRed": "test_F3_the_alligators_lines_are_bound_by_their_keys_in_any_order"
   },

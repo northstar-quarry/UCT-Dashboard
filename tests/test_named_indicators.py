@@ -671,6 +671,45 @@ def test_CONTROL_the_same_words_without_the_entry_are_the_unknown_name_rule(conv
 
 # ── a parameter's range is what the MATHS allows, not a round cap (ruling 2026-11-18) ──
 
+def _super_smoother_at(length):
+    return ni.tree_at(ni.entry("super_smoother")["outputs"][0], {"length": length})
+
+
+def _super_smoother_settles(length):
+    """Does the checked Super Smoother at this critical period forget its start within its own restart, by the door's
+    running-value rule (`running_values.classify` at the door's settle share and window cap)?"""
+    from api.services import definition_conversation as conv_
+    from api.services import running_values as rv
+    got = rv.classify(_super_smoother_at(length), conv_.RUNNING_VALUE_SETTLED, conv_.RUNNING_VALUE_WINDOW_CAP)
+    return got["needs"] is not None and got["needs"] <= got["warmup"]
+
+
+def _super_smoother_longest():
+    n = 2
+    while _super_smoother_settles(n + 1):
+        n += 1
+    return n
+
+
+def test_the_super_smoothers_longest_period_is_the_longest_its_restart_settles():
+    """(door follow-ups 2026-12-03) Version 1 restarted the filter 300 bars back and so stopped at a critical period of
+    100: a member's 150 or 200 was refused. Version 2 restarts it 620 bars back (inside the recurrence class's lookback
+    cap), so the longest period that settles there is past 200, and that is the entry's maximum."""
+    from api.services import ast_budget
+    tree = _super_smoother_at(10)
+    assert tree["args"][1] == {"type": "num", "value": 620}
+    assert ast_budget.budget_result(_super_smoother_at(200))["ok"]
+    longest = _super_smoother_longest()
+    assert longest >= 200 and not _super_smoother_settles(longest + 1)
+    assert ni.entry("super_smoother")["params"][0]["max"] == longest
+    # CONTROL: the version-1 restart could not hold 150
+    v1 = json.loads(json.dumps(_super_smoother_at(150)))
+    v1["args"][1]["value"] = 300
+    from api.services import definition_conversation as conv_
+    from api.services import running_values as rv
+    assert rv.classify(v1, conv_.RUNNING_VALUE_SETTLED, conv_.RUNNING_VALUE_WINDOW_CAP)["needs"] > 300
+
+
 def test_a_parameters_range_is_its_validity_range_and_nothing_tighter():
     """The formula is what is checked, not each value: any value the maths can take is still UCT's
     checked formula. A count of bars may be as long as the chart's own history window (a longer
@@ -688,10 +727,11 @@ def test_a_parameters_range_is_its_validity_range_and_nothing_tighter():
                 from api.services import ast_budget
                 assert (p["min"], p["max"]) == (1, ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_REACH] // 2)
             elif (e["id"], p["key"]) == ("super_smoother", "length"):
-                # (2026-12-03) Ehlers' two-pole filter is a running value restarted 300 bars back: its critical period
-                # stops at the longest whose start fades within that restart (a1^300 about two millionths at 100), the
-                # Laguerre gammas' rule for a filter's reach
-                assert (p["min"], p["max"]) == (2, 100)
+                # (2026-12-03) Ehlers' two-pole filter is a running value restarted N bars back: its critical period
+                # stops at the longest whose start fades within that restart by the door's own running-value rule, the
+                # Laguerre gammas' rule for a filter's reach. DERIVED below (`test_the_super_smoothers_longest_period_
+                # is_the_longest_its_restart_settles`), never typed here
+                assert p["min"] == 2 and p["max"] == _super_smoother_longest()
             elif e["id"] in ("williams_alligator", "gator_oscillator") and p["key"].endswith("_shift"):
                 # (review of #3817, B2) a forward shift of 0 bars is the line on its own bar (the member's "no shift")
                 assert (p["min"], p["max"]) == (0, HISTORY_WINDOW_BARS)

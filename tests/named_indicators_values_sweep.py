@@ -177,7 +177,7 @@ def twiggs_money_flow(bars, length=21):
 
 # ── (2026-12-03, checked smoothing recipes) five catalogue-only names, each from its originator's definition ──────────
 #: The SuperSmoother's running value restarts this many bars back on every bar, as the entry's text says.
-RESTART = 300
+RESTART = 620                  # (door follow-ups 2026-12-03) version 2 of the entry; version 1 was 300
 
 
 def _midpoints(bars):
