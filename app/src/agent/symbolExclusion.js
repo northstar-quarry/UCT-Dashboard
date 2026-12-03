@@ -99,6 +99,10 @@ export const setAsideAsk = (ts) => `I didn't change anything: I couldn't tell wh
 export const SET_ASIDE_ASKED = 'I asked which symbols to leave out; nothing was changed.'
 export const SET_ASIDE_NOTHING_LEFT = 'The symbols left out leave nothing to change; nothing was changed.'
 export const SET_ASIDE_APPLY = 'it includes a symbol your request sets aside'
+// ⛔ FAIL CLOSED: the reading could not run (it threw) — nothing is written; the member is told, the record is generic
+export const SET_ASIDE_UNREAD = "I didn't change anything: I couldn't check which symbols you asked me to leave out. Please ask again."
+/** Run a gate reading; null when it throws (the caller then writes nothing). */
+export const readSafely = (fn) => { try { return fn() } catch { return null } }
 // (a reference-fed write: how many of its results remain — said on the card and before the write)
 export const setAsideLeaves = (syms, kept, total) => `${setAsideLine(syms)} That leaves ${kept} of the ${total}.`
 export const setAsideNoneLeft = (syms) => `${setAsideLine(syms)} That leaves nothing from those results to use, so I didn't create or change anything.`

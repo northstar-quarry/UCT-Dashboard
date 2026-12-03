@@ -18,6 +18,14 @@ import { makeBoard } from './__fixtures__/board'
 import { _setLedgerTestMode } from './ledger/flag'
 import { _resetLedger } from './ledger/ledger'
 
+const hook = vi.hoisted(() => ({ throwNext: 0 }))
+vi.mock('./symbolExclusion', async (importOriginal) => {
+  const m = await importOriginal()
+  return { ...m, excludedFromResolved: (...a) => {
+    if (hook.throwNext > 0) { hook.throwNext -= 1; throw new Error('the reader failed (fixture)') }
+    return m.excludedFromResolved(...a)
+  } }
+})
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 import AgentPanel from './AgentPanel'
 registerBuiltins()
@@ -72,7 +80,7 @@ async function mount() {
 const modelBound = () => JSON.stringify(records.map(({ member: _m, ...r }) => r))
 
 describe.each(MODES)('exclude-symbol × references (ledger %s)', (mode) => {
-  beforeEach(() => { _resetLedger(); _setLedgerTestMode(mode) })
+  beforeEach(() => { _resetLedger(); _setLedgerTestMode(mode); hook.throwNext = 0 })
 
   it('R1a: screen + chart the top 5 "except ZQD" (a producer: read at Apply) → ZQD never charted; the line says how many remain', async () => {
     const m = await mount()
@@ -111,6 +119,27 @@ describe.each(MODES)('exclude-symbol × references (ledger %s)', (mode) => {
     await m.say('do it')
     await waitFor(() => expect(m.charted().length).toBe(4), { timeout: 6000 })
     expect(m.charted()).not.toContain('ZQD')
+  }, 40000)
+
+  it('X: the reader throws — at Apply (a producer) and before the card (the last screen) → nothing written, the member told', async () => {
+    const m = await mount()
+    envelopes.push(env('apply', [SCREEN('screen1'), CHART('screen1', 5)]))
+    await m.say('run my momentum screen and chart the top 5 except ZQD')
+    await screen.findByTestId('agent-proposal')
+    hook.throwNext = 2                                                              // (the preview read, if any, and the Apply read)
+    await m.say('do it')
+    await waitFor(() => expect(transcript()).toContain("I couldn't check which symbols you asked me to leave out"), { timeout: 6000 })
+    expect(m.charted()).toEqual([])
+    cleanup(); hook.throwNext = 0
+    const m2 = await mount()
+    envelopes.push(env('apply', [SCREEN(null)]))
+    await m2.say('run my momentum screen')
+    hook.throwNext = 1
+    envelopes.push(env('propose', [CHART('lastScreen', 5)]))
+    await m2.say('chart the top 5 of those except ZQD')
+    await waitFor(() => expect(transcript()).toContain("I couldn't check which symbols you asked me to leave out"), { timeout: 6000 })
+    expect(screen.queryAllByTestId('agent-proposal')).toEqual([])
+    expect(m2.charted()).toEqual([])
   }, 40000)
 
   it('R1d: every row set aside → nothing written, the member told — at Apply (a producer) and with no card (a standing source)', async () => {

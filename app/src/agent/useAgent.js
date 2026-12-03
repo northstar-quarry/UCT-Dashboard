@@ -37,7 +37,7 @@ import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, c
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
-import { excludedSymbolPlan, setAsideLine, setAsideNothingLeft, setAsideAsk, SET_ASIDE_ASKED, SET_ASIDE_NOTHING_LEFT, SET_ASIDE_APPLY, excludedFromResolved, setAsideLeaves, setAsideNoneLeft } from './symbolExclusion'
+import { excludedSymbolPlan, setAsideLine, setAsideNothingLeft, setAsideAsk, SET_ASIDE_ASKED, SET_ASIDE_NOTHING_LEFT, SET_ASIDE_APPLY, excludedFromResolved, setAsideLeaves, setAsideNoneLeft, SET_ASIDE_UNREAD, readSafely } from './symbolExclusion'
 import { groundSymbols, groundingOf } from './nl/tickers'
 import { multiChartPlan, screenChartGrid, isWorkspaceRequest, gridChoiceFor, sideBySideScreen } from './multiChart'
 import { scopeHostToGrid } from './host'
@@ -1428,7 +1428,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         // ⛔ EXCLUDE-SYMBOL × references, at APPLY: a source's RESOLVED symbols (a screen's rows, a list's) are read against the words
         // the card was proposed from — set aside → left out (said, with how many remain); all set aside → nothing written; unread → asked
         {
-          const sx = excludedFromResolved(r.ops, Array.isArray(refWords) ? refWords : turnWords(member), (o) => !!(o?.trusted && o?.asked))
+          const sx = readSafely(() => excludedFromResolved(r.ops, Array.isArray(refWords) ? refWords : turnWords(member), (o) => !!(o?.trusted && o?.asked)))
+          if (!sx) {
+            refusalPush(SET_ASIDE_UNREAD)
+            record({ member, outcome: SET_ASIDE_UNREAD, outcomeData: { kind: 'refused-excluded', actions: allOps.map(o => o.action) }, telemetry: { path, refused: true, voice } })
+            return
+          }
           if (sx.unread.length) {
             push({ role: 'agent', text: setAsideAsk(sx.unread) })
             record({ member, outcome: SET_ASIDE_ASKED, outcomeData: { kind: 'clarify-excluded', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'clarify', voice } })
@@ -1658,7 +1663,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // (a producer in this plan, or unavailable) is read at Apply instead (above), never skipped
       {
         const pv = await previewRefs(allOps, host)
-        const sx = excludedFromResolved(pv.ops, Array.isArray(refWords) ? refWords : turnWords(member), () => true)
+        const sx = readSafely(() => excludedFromResolved(pv.ops, Array.isArray(refWords) ? refWords : turnWords(member), () => true))
+        if (!sx) {
+          refusalPush(SET_ASIDE_UNREAD)
+          record({ member, outcome: SET_ASIDE_UNREAD, outcomeData: { kind: 'refused-excluded', actions }, telemetry: { path, refused: true, voice } })
+          return
+        }
         if (sx.unread.length) {
           push({ role: 'agent', text: setAsideAsk(sx.unread) })
           record({ member, outcome: SET_ASIDE_ASKED, outcomeData: { kind: 'clarify-excluded', actions }, telemetry: { path, disposition: 'clarify', voice } })
@@ -1889,7 +1899,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // ⛔ EXCLUDE-SYMBOL (symbolExclusion.js): a SYMBOL the member's words set aside is never written — the same words as the
     // excluded-chart gate above (an approved card's are the words it was proposed from), every op that writes a symbol
     {
-      const sx = excludedSymbolPlan(opsIn, gateWords)
+      const sx = readSafely(() => excludedSymbolPlan(opsIn, gateWords))
+      if (!sx) {
+        push({ role: 'refusal', text: SET_ASIDE_UNREAD })
+        record({ member, outcome: SET_ASIDE_UNREAD, outcomeData: { kind: 'refused-excluded', actions: (opsIn || []).map(o => o?.action) }, telemetry: { path, refused: true, voice } })
+        return undefined
+      }
       // at APPLY: an approved card is re-checked — one that carries a set-aside symbol runs nothing of it
       if (path === 'approved' && (sx.dropped.length || sx.unread.length)) {
         const text = sx.unread.length ? setAsideAsk(sx.unread) : boundRefusal(SET_ASIDE_APPLY)

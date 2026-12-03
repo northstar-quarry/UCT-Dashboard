@@ -25,10 +25,11 @@ import { _resetLedger } from './ledger/ledger'
 import { excludedSymbolPlan } from './symbolExclusion'
 
 // (A) the gate's reading can be made to MISS once (a pass-through otherwise)
-const hook = vi.hoisted(() => ({ skipNext: 0, skipped: 0 }))
+const hook = vi.hoisted(() => ({ skipNext: 0, skipped: 0, throwNext: 0 }))
 vi.mock('./symbolExclusion', async (importOriginal) => {
   const m = await importOriginal()
   return { ...m, excludedSymbolPlan: (ops, words) => {
+    if (hook.throwNext > 0) { hook.throwNext -= 1; throw new Error('the reader failed (fixture)') }
     if (hook.skipNext > 0) { hook.skipNext -= 1; hook.skipped += 1; return { ops: ops || [], dropped: [], unread: [] } }
     return m.excludedSymbolPlan(ops, words)
   } }
@@ -85,7 +86,7 @@ const ROWS = FAMILIES.flatMap((f, i) => (i === 0 ? WORDINGS : [0, 1, 2].map(k =>
 
 describe('a symbol the words set aside is never written — through the panel', () => {
   for (const mode of MODES) describe(`[ledger ${mode}]`, () => {
-    beforeEach(() => { _resetLedger(); _setLedgerTestMode(mode); hook.skipNext = 0; hook.skipped = 0; p = setupPanel({ tickers: [...ZQ, 'BRK.B'] }) })
+    beforeEach(() => { _resetLedger(); _setLedgerTestMode(mode); hook.skipNext = 0; hook.skipped = 0; hook.throwNext = 0; p = setupPanel({ tickers: [...ZQ, 'BRK.B'] }) })
     afterEach(() => { vi.restoreAllMocks(); cleanup(); _setLedgerTestMode(null) })
     const fresh = () => { cleanup(); _resetLedger(); _setLedgerTestMode(mode); p = setupPanel({ tickers: [...ZQ, 'BRK.B'] }) }
 
@@ -182,6 +183,30 @@ describe('a symbol the words set aside is never written — through the panel', 
       expect(JSON.stringify(m.board.state), p.transcript()).toBe(before)
       expect(p.transcript()).toContain('can’t run as you approved it')
       expect(recordBodies().slice(r0).some(r => r?.outcomeData?.kind === 'refused-excluded'), p.transcript()).toBe(true)
+    }, 60000)
+
+    // the READER fails (throws): the gate fails CLOSED — nothing written, the member told — before the card and at Apply
+    it('X: the reader throws before the card → nothing written, no card, the member told', async () => {
+      const m = mountOne()
+      const before = JSON.stringify(m.board.state)
+      hook.throwNext = 1
+      p.st.envelopes.push((body) => p.env('apply', [{ action: 'widget.addCharts', target: wsRef(body), args: { symbols: ZQ, timeframe: null, chart_type: null, exact: null } }]))
+      const reply = await m.say('chart ZQC, ZQE and ZQF but not ZQD')
+      expect(reply, p.transcript()).toContain("I couldn't check which symbols you asked me to leave out")
+      expect(p.proposals().length).toBe(0)
+      await pressApplies()
+      expect(JSON.stringify(m.board.state), p.transcript()).toBe(before)
+    }, 60000)
+    it('X: the reader throws at Apply → the approved card runs nothing, the member told', async () => {
+      const m = mountOne()
+      const before = JSON.stringify(m.board.state)
+      p.st.envelopes.push((body) => p.env('propose', [{ action: 'widget.addCharts', target: wsRef(body), args: { symbols: ZQ, timeframe: null, chart_type: null, exact: null } }]))
+      await m.say('chart ZQC, ZQE and ZQF but not ZQD')
+      expect(p.proposals().length).toBe(1)
+      hook.throwNext = 1
+      await pressApplies()
+      expect(JSON.stringify(m.board.state), p.transcript()).toBe(before)
+      expect(p.transcript()).toContain("I couldn't check which symbols you asked me to leave out")
     }, 60000)
 
     it('V: the "Left out" line and the ask are member-facing only — no record, no later model request names the set-aside symbol', async () => {
