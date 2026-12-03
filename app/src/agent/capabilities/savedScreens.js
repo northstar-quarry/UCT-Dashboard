@@ -47,6 +47,10 @@ const said = (message, extra = {}) => Object.assign(new Error(message), { comple
 export const STALE_EDIT = (name) => `${quote(name)} changed since I proposed this, so I saved nothing. Ask me again and I'll start from how it is now.`
 export const NOT_AS_PROPOSED = (name) => `${quote(name)} didn't save as proposed: the Screener now holds a different definition than the one I sent, so I won't offer Undo for it. Open it in the Screener to check it.`
 export const UNDO_STALE = (name) => `${quote(name)} changed after I saved it, so Undo won't overwrite it. Nothing was undone.`
+// ⛔ A WRITE THAT MAY HAVE LANDED is never "nothing changed": the PUT got no answer (it may have been written), or it was
+// answered OK and the read-back failed (it WAS written). Both are `unreverted` (no compensation, no Undo offered).
+export const MAYBE_WRITTEN = (name, undo) => `${quote(name)} may have been ${undo ? 'restored' : 'saved'} — I lost the connection before UCT confirmed it. Open it in the Screener to check.`
+export const UNCONFIRMED = (name, undo) => `${quote(name)} was ${undo ? 'restored' : 'saved'}, but I couldn't read it back to confirm it. Open it in the Screener to check.`
 
 // ── REPLACING A SAVED SCREEN'S DEFINITION (screener.saveAs over, and its Undo) ──
 // AUDIT-1 ruling 2026-12-03: client compare-and-set. The server's list is re-read and that read is the LAST server call
@@ -63,9 +67,13 @@ async function replaceDefinition(patch) {
   if (!cur) throw said(`${quote(patch.fromName || 'That screen')} is gone, so I saved nothing.`)
   // (an Undo: the screen must still hold exactly what the Agent wrote — else it is never overwritten)
   if (cur.name !== patch.fromName || canonSpec(cur.spec) !== canonSpec(patch.fromSpec)) throw said(patch.undo ? UNDO_STALE(patch.fromName) : STALE_EDIT(patch.fromName))
-  await json(await req(`${ROUTE}/${encodeURIComponent(String(cur.id))}`, send('PUT', { spec: patch.respec })), 'Saving the screen')
-  // READ BACK: the stored definition must be exactly the one sent
-  const back = await loadSaved({ force: true })
+  // a PUT with NO answer (fetch rejects) is ambiguous — the server may have written; an HTTP error ANSWER is a clean refusal
+  let r
+  try { r = await req(`${ROUTE}/${encodeURIComponent(String(cur.id))}`, send('PUT', { spec: patch.respec })) } catch { throw said(MAYBE_WRITTEN(patch.fromName, patch.undo), { unreverted: true }) }
+  if (!r.ok) await json(r, 'Saving the screen')
+  // READ BACK: the stored definition must be exactly the one sent (the PUT landed: a failed read is never "nothing changed")
+  let back
+  try { back = await loadSaved({ force: true }) } catch { throw said(UNCONFIRMED(patch.fromName, patch.undo), { unreverted: true }) }
   const now = (back?.saved || []).find(x => String(x.id) === String(patch.id))
   if (!now || canonSpec(now.spec) !== canonSpec(patch.respec)) throw said(NOT_AS_PROPOSED(patch.fromName), { unreverted: true })
   return true
