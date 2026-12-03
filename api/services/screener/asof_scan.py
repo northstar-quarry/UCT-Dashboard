@@ -125,15 +125,43 @@ def _static_rows() -> dict:
 
 # ── the row builder (runs in the worker PROCESS) ────────────────────────────────
 
-def _bars_upto(ticker: str, session: int) -> list:
+#: {TICKER: first YYYYMMDD of its CURRENT listing}, per worker process (a run never outlives a listing change)
+_LISTING_START: dict = {}
+
+
+def listing_start(ticker: str) -> int:
+    """The first session of the ticker's CURRENT listing, judged on its WHOLE history (listing_break, the chart's
+    own rule); 0 when it has no earlier listing. ⛔ Owner 12-03: judging it on bars CUT at a past session called
+    the old company current (cut at 2008, HCC Insurance had no later break in view), so a 2008 scan listed it as
+    today's HCC (Warrior Met Coal, listed 2017) and the replayed chart had nothing there. 513 of 3,639 universe
+    tickers have an earlier listing in the bars store."""
+    t = str(ticker).upper()
+    if t in _LISTING_START:
+        return _LISTING_START[t]
     from api.services import bars_sqlite, listing_break
+    start = 0
+    try:
+        raw = bars_sqlite.get_bars_before(t, "D", 20000, 99991231) or []
+        ts = [int(r[0]) for r in raw]
+        i = listing_break.start_index(ts, [r[4] for r in raw]) if len(ts) > 1 else 0
+        start = ts[i] if i > 0 else 0
+    except Exception:                                                  # noqa: BLE001
+        start = 0
+    _LISTING_START[t] = start
+    return start
+
+
+def _bars_upto(ticker: str, session: int) -> list:
+    from api.services import bars_sqlite
+    start = listing_start(ticker)
     out = []
     for r in bars_sqlite.get_bars_before(ticker, "D", DEEP_BARS, int(session)) or []:
         try:
-            out.append({"t": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]})
+            if int(r[0]) >= start:
+                out.append({"t": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]})
         except Exception:                                              # noqa: BLE001
             continue
-    return listing_break.current_listing(out)
+    return out
 
 
 def _cache_flags_in_worker(snapshot_builder) -> None:
@@ -513,7 +541,6 @@ def _w_ticker_block(tickers: list, sessions: list, statics: dict) -> dict:
     session of the block) and cut at each session in turn — the same row `_build_chunk` makes for one
     session, without re-reading the bars per session. Runs in a worker process."""
     from . import snapshot_builder, technicals
-    from api.services import listing_break
     _cache_flags_in_worker(snapshot_builder)
     sessions = sorted(int(s) for s in sessions)
     last = sessions[-1]
@@ -555,13 +582,17 @@ def _w_ticker_block(tickers: list, sessions: list, statics: dict) -> dict:
         try:
             from api.services import bars_sqlite
             raw = bars_sqlite.get_bars_before(t, "D", DEEP_BARS + len(sessions) + 10, last) or []
-            allbars = [{"t": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in raw]
+            start = listing_start(t)                   # the current listing, judged on the whole history
+            allbars = [{"t": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in raw
+                       if int(r[0]) >= start]
         except Exception:                                              # noqa: BLE001
             continue
         st = statics.get(t) or {}
         for s in sessions:
             try:
-                bars = listing_break.current_listing(cut(allbars, s)[-DEEP_BARS:])
+                if s < start:
+                    continue                           # that day belongs to an earlier company on this symbol
+                bars = cut(allbars, s)[-DEEP_BARS:]
                 if not bars or int(bars[-1]["t"]) != s:
                     continue
                 spy = spy_by[s]

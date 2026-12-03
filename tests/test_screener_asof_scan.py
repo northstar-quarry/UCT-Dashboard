@@ -313,3 +313,28 @@ def test_a9c_every_dollar_level_in_a_row_is_converted():
     for col in ("avg_volume_10d", "avg_volume_30d", "avg_volume_50d", "min_volume_3d_prior",
                 "live_base_min_volume_3d", "shares_outstanding"):
         assert col in b.SHARE_COUNT_COLUMNS, col
+
+
+def test_a10_the_current_listing_is_judged_on_the_whole_history(monkeypatch):
+    """Owner 12-03: a 2008 RS New Highs scan listed HCC and GOLD, and their replayed charts were empty there --
+    in 2008 those symbols were HCC Insurance and Randgold. Cut at 2008, the old company had no later break in view
+    and was called current. The listing start must come from the WHOLE history (the chart's own rule)."""
+    from api.services import bars_sqlite, listing_break
+    from api.services.screener import asof_scan as S
+    old = [(20080101 + i, 50.0, 50.0, 50.0, 50.0, 1e6) for i in range(5)]           # the earlier company
+    new = [(20170413 + i, 10.0, 10.0, 10.0, 10.0, 1e6) for i in range(5)]           # today's company
+    full = old + new
+
+    def get_bars_before(t, tf, n, before):
+        return [r for r in full if r[0] <= before][-n:]
+    monkeypatch.setattr(bars_sqlite, "get_bars_before", get_bars_before)
+    monkeypatch.setattr(listing_break, "start_index", lambda ts, cs: ts.index(20170413) if 20170413 in ts else 0)
+    S._LISTING_START.clear()
+    assert S.listing_start("HCC") == 20170413
+    # a 2008 cut used to keep the old company: now nothing before today's listing reaches a past day
+    assert S._bars_upto("HCC", 20080104) == []
+    assert [b["t"] for b in S._bars_upto("HCC", 20170415)] == [20170413, 20170414, 20170415]
+    # no earlier listing: everything stays
+    monkeypatch.setattr(listing_break, "start_index", lambda ts, cs: 0)
+    S._LISTING_START.clear()
+    assert S.listing_start("AZO") == 0 and len(S._bars_upto("AZO", 20080104)) == 4
