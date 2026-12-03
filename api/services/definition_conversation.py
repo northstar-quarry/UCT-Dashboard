@@ -7516,6 +7516,9 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
     bare = "moving_average" in names
     # a library entry that IS a kind of average names the kind and brings its own numbers
     library = [e for e in understood.get("named") or [] if e.get("family") == "average"]
+    # (review of #3817, B1) a kind word that makes a named entry the member's VARIANT ("gator oscillator using sma") is
+    # that entry's average, with the entry's own lengths: never a bare average whose length is asked
+    library = library or [e for e in understood.get("named") or [] if e.get("variant")]
     kinds = [n for n in names if n in AVERAGE_TERMS]
     numbers = (understood.get("notes") or {}).get("member_numbers") or []
     words = str(understood.get("request_text") or "")
@@ -8364,7 +8367,8 @@ def named_in(terms: Any) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         if e is None:
             continue
         if named_indicators.passes(e):
-            ready.append(e)
+            # (review of #3817, B1) the member's variant of it, when their words change one component
+            ready.append(door_member_spec.variant_entry(e, t["variant"]) if t.get("variant") else e)
         else:
             unchecked.append({"entry": e, "wrote": t.get("matched_as")})
     return ready, unchecked
@@ -8829,26 +8833,102 @@ def check_named(envelope: Mapping[str, Any], view: Any, named: Any) -> None:
     if not trees:
         return                                       # no formula enters by this patch
     inputs = sorted(declared_inputs(envelope, view))
-    existing = _view_trees(view)
     for e in named:
-        if (named_indicators.held([r for t in trees for r in named_readings(t)], e, inputs)   # as written, or as house
-                or named_indicators.held([r for t in existing for r in named_readings(t)], e, inputs)):
-            continue
-        at = named_indicators.defaults(e)
-        formulas = "; ".join(f"{o['key']} = {named_indicators.formula_at(o['formula'], at)}" for o in e["outputs"])
+        # ⭐⭐ (re-review of #3817) A VARIANT ALLOWS ITS BUILD, NEVER DEMANDS IT: the checked formula always passes,
+        # whatever the words were read as, so a misread variant costs nothing (`named_alternatives`).
+        # ⭐⭐ (re-review 2 of #3817, R1) ...and ONE of them holds the WHOLE build: never a green line of the variant beside
+        # a red line of the checked formula (`chosen_alternative`)
+        x, problem = chosen_alternative(e, envelope, view, inputs)
+        if x is None:
+            raise _Refused(NAMED_GATE, problem, member=e["name"])
+
+
+def _named_formulas_said(e: Mapping[str, Any], outs: Optional[Sequence[Mapping[str, Any]]] = None) -> str:
+    at = named_indicators.defaults(e)
+    return "; ".join(f"{o['key']} = {named_indicators.formula_at(o['formula'], at)}" for o in (outs or e["outputs"]))
+
+
+def _alternative_problem(x: Mapping[str, Any], e: Mapping[str, Any], envelope: Mapping[str, Any], view: Any,
+                         inputs: Sequence[str]) -> Optional[str]:
+    """Why the whole patch does not build named entry `e` as ONE alternative `x` (the checked formula, or the member's
+    variant of it), or None when it does: the patch (or the chart) holds it, every line named for it IS it, and no line
+    holds another alternative of it in its place. The repair sentence, in the door's words."""
+    trees = [tree for _key, tree in _patch_outputs(envelope)]
+    existing = _view_trees(view)
+    lines = _patch_output_lines(envelope, view)
+    also = (f" UCT's checked formula for {e['variant']['of']} is accepted as well." if e.get("variant") else "")
+    if not (named_indicators.held([r for t in trees for r in named_readings(t)], x, inputs)   # as written, or as house
+            or named_indicators.held([r for t in existing for r in named_readings(t)], x, inputs)):
         numbers = ", ".join(f"{p['label']} {named_indicators.number_text(p['default'])} "
                             f"({named_indicators.number_text(p['min'])} to {named_indicators.number_text(p['max'])})"
                             for p in e["params"])
-        raise _Refused(
-            NAMED_GATE,
-            f"the member named {e['name']}, which UCT builds to ONE checked formula, and no formula in this "
-            f"patch holds it. Copy the `tree` given for it in uct_language_notes.matched_terms exactly "
-            f"({formulas}). Only these numbers may differ, and only to the member's own: {numbers}. "
-            "Add NOTHING the formula above does not hold: no extra `+ 0 * ...` warm-up term, no extra factor or offset "
-            "(the engine already leaves the warm-up blank). "
-            "If the member wants something this formula cannot be, emit no ops and say so in `note`.",
-            member=e["name"])
-    check_named_lines_exact(envelope, view, named, inputs)
+        return (f"the member named {e['name']}, which UCT builds to ONE checked formula, and no formula in this "
+                f"patch holds it. Copy the `tree` given for it in uct_language_notes.matched_terms exactly "
+                f"({_named_formulas_said(e)}). Only these numbers may differ, and only to the member's own: {numbers}. "
+                "Add NOTHING the formula above does not hold: no extra `+ 0 * ...` warm-up term, no extra factor or "
+                "offset (the engine already leaves the warm-up blank). "
+                "If the member wants something this formula cannot be, emit no ops and say so in `note`." + also)
+
+    def holds(tree: Any, y: Mapping[str, Any]) -> bool:
+        return any(named_indicators.output_in(r, y, o, inputs) is not None
+                   for r in named_readings(tree) for o in y["outputs"])
+
+    def root(tree: Any, y: Mapping[str, Any], keys: Optional[set] = None) -> bool:
+        return any(named_indicators.output_at(r, y, o, inputs) is not None
+                   for r in named_readings(tree) for o in y["outputs"] if keys is None or o["key"] in keys)
+
+    others = [y for y in named_alternatives(e) if y is not x]
+    for key, label, tree in lines:
+        # (R1) a line holding another alternative of this indicator must hold THIS one too: one formula per build
+        if others and any(holds(tree, y) for y in others) and not holds(tree, x):
+            return (f"output {key!r} is built to another version of {e['variant']['of'] if e.get('variant') else e['name']} "
+                    "than the other lines: every line of one indicator is ONE formula, UCT's checked one or the "
+                    f"member's variant, never some of each. Build every line as ({_named_formulas_said(e)})." + also)
+        want = _lines_named_for(x, key, label)
+        if want and not root(tree, x, {o["key"] for o in want}):
+            return (f"output {key!r} is named for {e['name']} and is not its checked formula: it holds it inside "
+                    f"something else, or changes it. The line named {e['name']} must be exactly "
+                    f"({_named_formulas_said(e, [o for o in e['outputs'] if o['key'] in {w['key'] for w in want}])}); only "
+                    "the declared numbers may differ. Anything built from it (a smoothing of it, a signal of your own, "
+                    "a histogram) is a separate output with its own name, beside the checked line." + also)
+    if any(root(t, x) for t in existing) or any(root(tree, x) for _k, _l, tree in lines):
+        return None
+    holding = [tree for _k, _l, tree in lines if holds(tree, x)]
+    if holding and all(_is_condition_tree(t) for t in holding):
+        return None                                   # a rule over the named line (a cross, a threshold)
+    return (f"the member named {e['name']} and no output of this patch IS it: its checked formula sits inside a "
+            f"larger line ({_named_formulas_said(e)}). Draw the checked formula as its own output, exactly, and put "
+            "anything built around it (a further smoothing, a signal of your own) in a separate output beside it." + also)
+
+
+def chosen_alternative(e: Mapping[str, Any], envelope: Mapping[str, Any], view: Any,
+                       inputs: Sequence[str]) -> Tuple[Optional[Mapping[str, Any]], Optional[str]]:
+    """⭐⭐ (re-review 2 of #3817, R1 / R2) The ONE alternative of named entry `e` the whole patch builds, and None with the
+    repair when none does. The checked entry is tried FIRST and wins whenever it covers the build (R2: a fully checked
+    build is never called the member's variant); the variant only when the checked entry does not and the variant does.
+    The same choice is read by `check_named`, `check_named_lines_exact` and `named_notes`."""
+    problems = []
+    for x in named_alternatives(e):
+        problem = _alternative_problem(x, e, envelope, view, inputs)
+        if problem is None:
+            return x, None
+        problems.append(problem)
+    return None, problems[-1] if e.get("variant") else problems[0]
+
+
+def named_alternatives(e: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+    """The formulas a build of named entry `e` may hold: the checked entry, and the member's variant of it when their
+    words asked for one (`door_member_spec.variant_names`), the checked one FIRST (it is what is said when both hold).
+    (R4) A scale is accepted on either side of the line (`N * line` as well as `line * N`)."""
+    if not e.get("variant"):
+        return [e]
+    base = named_indicators.entry(e.get("id"))
+    out = [base] if base is not None else []
+    out.append(e)
+    spec = e["variant"]["spec"]
+    if "scale" in spec and base is not None:
+        out.append(door_member_spec.variant_entry(base, {**spec, "scale_left": True}))
+    return out
 
 
 #: ⭐⭐ E1 (2026-12-02) THE NAMED LINE IS THE CHECKED FORMULA ITSELF, NOT A LINE THAT HOLDS IT. `check_named` asks
@@ -8911,47 +8991,14 @@ def _is_condition_tree(tree: Any) -> bool:
 
 
 def check_named_lines_exact(envelope: Mapping[str, Any], view: Any, named: Any, inputs: Any = ()) -> None:
-    """⛔ A LINE NAMED FOR A CHECKED INDICATOR IS THAT CHECKED FORMULA, at its root (see the note above)."""
-    if not named:
+    """⛔ A LINE NAMED FOR A CHECKED INDICATOR IS THAT CHECKED FORMULA, at its root (see the note above). (re-review 2 of
+    #3817) Read through the ONE alternative the build is (`chosen_alternative`), as `check_named` reads it."""
+    if not named or not _patch_output_lines(envelope, view):
         return
-    lines = _patch_output_lines(envelope, view)
-    if not lines:
-        return
-    inputs = list(inputs)
-
-    def at_root(tree: Any, e: Mapping[str, Any], outs: Sequence[Mapping[str, Any]]) -> bool:
-        return any(named_indicators.output_at(r, e, o, inputs) is not None
-                   for r in named_readings(tree) for o in outs)
-
     for e in named:
-        at = named_indicators.defaults(e)
-        for key, label, tree in lines:
-            want = _lines_named_for(e, key, label)
-            if want and not at_root(tree, e, want):
-                formulas = "; ".join(f"{o['key']} = {named_indicators.formula_at(o['formula'], at)}" for o in want)
-                raise _Refused(
-                    NAMED_GATE,
-                    f"output {key!r} is named for {e['name']} and is not its checked formula: it holds it inside "
-                    f"something else, or changes it. The line named {e['name']} must be exactly ({formulas}); only "
-                    "the declared numbers may differ. Anything built from it (a smoothing of it, a signal of your own, "
-                    "a histogram) is a separate output with its own name, beside the checked line.",
-                    member=e["name"])
-        if any(at_root(t, e, e["outputs"]) for t in _view_trees(view)):
-            continue
-        if any(at_root(tree, e, e["outputs"]) for _k, _l, tree in lines):
-            continue
-        holding = [tree for _k, _l, tree in lines
-                   if any(named_indicators.output_in(r, e, o, inputs) is not None
-                          for r in named_readings(tree) for o in e["outputs"])]
-        if holding and all(_is_condition_tree(t) for t in holding):
-            continue                                  # a rule over the named line (a cross, a threshold)
-        formulas = "; ".join(f"{o['key']} = {named_indicators.formula_at(o['formula'], at)}" for o in e["outputs"])
-        raise _Refused(
-            NAMED_GATE,
-            f"the member named {e['name']} and no output of this patch IS it: its checked formula sits inside a "
-            f"larger line ({formulas}). Draw the checked formula as its own output, exactly, and put anything built "
-            "around it (a further smoothing, a signal of your own) in a separate output beside it.",
-            member=e["name"])
+        x, problem = chosen_alternative(e, envelope, view, list(inputs))
+        if x is None:
+            raise _Refused(NAMED_GATE, problem, member=e["name"])
 
 
 def named_notes(envelope: Mapping[str, Any], view: Any, named: Any) -> List[Dict[str, Any]]:
@@ -8966,14 +9013,31 @@ def named_notes(envelope: Mapping[str, Any], view: Any, named: Any) -> List[Dict
     `named_indicators.SENTENCE_MAX`, so `member_sentence` drops them (the numbers are on the chart, as Inputs)."""
     said: Dict[str, str] = {}
     ribbons: Dict[str, Tuple[str, Dict[str, Any], Dict[str, Any]]] = {}
-    for key, e, got in _named_outputs(envelope, view, named):
+    # (review of #3817, B1) a member's variant is said as theirs, with what differs: never as UCT's checked formula
+    sentence = lambda e, got: (door_member_spec.variant_sentence(e, got) if e.get("variant")      # noqa: E731
+                               else named_indicators.member_sentence(e, got))[:named_indicators.SENTENCE_MAX]
+    found = _named_outputs(envelope, view, named)
+    # (re-review 2 of #3817, R3) a line is read as the output it IS before one found inside it, so a signal line now
+    # reads the signal's numbers too (fast, slow AND signal): a line whose numbers are all said by another line of the
+    # same indicator, the same, says nothing more (the PPO line beside its signal is ONE sentence, as before), and that
+    # sentence sits on the indicator's first line
+    def covered(key: str, e: Mapping[str, Any], got: Mapping[str, Any]) -> bool:
+        return any(e2 is e and k2 != key and got2 != got and all(got2.get(k) == v for k, v in got.items())
+                   for k2, e2, got2 in found)
+    first_key = {}
+    for key, e, _got in found:
+        first_key.setdefault(id(e), key)
+    for key, e, got in found:
         if named_indicators.twin_keys(e):
             first = ribbons.setdefault(e["id"], (key, e, {}))
             first[2].update(got)
             continue
-        said.setdefault(named_indicators.member_sentence(e, got), key)
+        if covered(key, e, got):
+            continue
+        said.setdefault(sentence(e, got), first_key[id(e)] if any(
+            e2 is e and k2 != key and all(got.get(k) == v for k, v in got2.items()) for k2, e2, got2 in found) else key)
     for key, e, got in ribbons.values():
-        said.setdefault(named_indicators.member_sentence(e, got), key)
+        said.setdefault(sentence(e, got), key)
     return [{"output": key, "text": text} for text, key in said.items()]
 
 
@@ -8990,21 +9054,30 @@ def _named_outputs(envelope: Mapping[str, Any], view: Any, named: Any) -> List[T
     # extra EMA beside the twelve stays a plain EMA (`named_indicators.ribbon_lines`). Whole lines only: an EMA inside
     # another line is never one of them. Each line is read as written, or as its house name.
     ribbons: Dict[str, Tuple[List[Any], List[Optional[str]]]] = {}
-    for e in filter(named_indicators.twin_keys, named):
+    # (review of #3817, F3) each line's key and label: a ribbon whose lines are keyed for its outputs binds by name
+    labels = {k: lab for k, lab, _t in _patch_output_lines(envelope, view) if isinstance(k, str)}
+    names = [(k, labels.get(k)) for k, _t in outputs]
+    # (re-review 2 of #3817, R1 / R2) each indicator is said as the ONE alternative the whole build is
+    alternatives = [chosen_alternative(n, envelope, view, inputs)[0] or named_alternatives(n)[0] for n in named]
+    for e in filter(named_indicators.twin_keys, alternatives):
         reads = [next((r for r in named_readings(t) if named_indicators.twins_of(r, e, inputs) > 1), None)
                  for _k, t in outputs]
-        ribbons[e["id"]] = (reads, named_indicators.ribbon_lines(reads, e, inputs))
+        # (re-review of #3817) the checked entry and the member's variant of it are bound apart
+        ribbons[e["id"] + ("|variant" if e.get("variant") else "")] = (reads, named_indicators.ribbon_lines(reads, e, inputs, names))
     for i, (key, tree) in enumerate(outputs):
-        for e in named:
+        for e in alternatives:
             lines = named_indicators.twin_keys(e)
             twin = None
-            if e["id"] in ribbons and ribbons[e["id"]][1][i] is not None:
-                reads, bound = ribbons[e["id"]]
+            rid = e["id"] + ("|variant" if e.get("variant") else "")
+            if rid in ribbons and ribbons[rid][1][i] is not None:
+                reads, bound = ribbons[rid]
                 twin = named_indicators.output_at(
                     reads[i], e, next(o for o in e["outputs"] if o["key"] == bound[i]), inputs)
+            # (re-review 2 of #3817, R3) a line that IS an output is read as it before one found inside it (the
+            # Gator's lower line holds the upper's shape inside it, and was said with the upper's settings)
             got = twin if twin is not None else next(
-                (g for r in named_readings(tree) for g in (named_indicators.output_in(r, e, o, inputs)
-                                                           for o in e["outputs"] if o["key"] not in lines)
+                (g for find in (named_indicators.output_at, named_indicators.output_in) for r in named_readings(tree)
+                 for g in (find(r, e, o, inputs) for o in e["outputs"] if o["key"] not in lines)
                  if g is not None), None)                     # (as written, or a twin read as the house name)
             if got is not None:
                 found.append((key, e, got))
@@ -9052,7 +9125,8 @@ def script_definitions(message: Any, chart: Any) -> List[str]:
             settings = ", ".join(f"{p['key']} = {named_indicators.number_text(p['default'])}"
                                  for p in e.get("params") or [] if isinstance(p, Mapping) and "default" in p)
             published = ((e.get("evidence") or {}).get("published") or {})
-            said = f"{e['name']} is UCT's checked formula: {formulas}"
+            said = (f"{e['name']} is the member's variant of UCT's checked {e['variant']['of']} ({e['variant']['change']}): "
+                    f"{formulas}" if e.get("variant") else f"{e['name']} is UCT's checked formula: {formulas}")
             if settings:
                 said += f" (settings {settings}, the member's own numbers in their place)"
             if published.get("says"):
@@ -9246,7 +9320,15 @@ def _matched_term(t: Mapping[str, Any]) -> Dict[str, Any]:
     (21 sessions of (high - low) / close), not whatever the model would improvise."""
     out: Dict[str, Any] = {"wrote": t.get("matched_as"), "entry": t.get("name")}
     if t.get("section") == named_indicators.SECTION:
-        return {**out, **_named_term(named_indicators.entry(t.get("name")))}
+        e = named_indicators.entry(t.get("name"))
+        if e is not None and t.get("variant") and named_indicators.passes(e):
+            # (review of #3817, B1) the member's variant: the checked trees with only their component changed
+            v = door_member_spec.variant_entry(e, t["variant"])
+            checked = _named_term(e)
+            return {**out, **_named_term(v), "variant": v["variant"]["change"],
+                    "checked_named_indicator": checked.get("named_indicator"), "checked_outputs": checked.get("outputs"),
+                    "rule": door_member_spec.VARIANT_RULE}
+        return {**out, **_named_term(e)}
     if t.get("section") == GENERIC_SECTION:
         return {**out, "rule": next(rule for key, rule in GENERIC_PHRASES.values() if key == t.get("name"))}
     if t.get("section") == WITHHELD_SECTION:
@@ -12837,6 +12919,9 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
     understanding, modified = modified_names(understanding, plain)
     # ⭐⭐ (2026-12-02, H05) a named checked formula the member's own constraint breaks (a flip stop asked "for longs")
     understanding, constrained = door_member_spec.constrained_names(understanding, plain)
+    # ⭐⭐ (review of #3817, B1) a named checked formula with ONE component the member's words change ("using EMA", "of
+    # hl2", "times 100"): kept, and every build is held to THEIR variant of it (`door_member_spec.variant_names`)
+    understanding, variants = door_member_spec.variant_names(understanding, plain)
     named, unchecked = named_in(understanding.get("terms"))
     # ⭐⭐ (2026-12-01, capability sweep S049) a held name UCT reads as one of its checked formulas (`checked_as`)
     # (a member who describes their own rule beside the name gets exactly that, as before: `own_words`)
@@ -12940,6 +13025,8 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
             **({"house_built_in": house_built_in} if house_built_in is not None else {}),
             # ⭐⭐ (2026-12-01) what the door read differently from the words' name, said in the read-back of a change
             **({"lengths_read": lengths_read} if lengths_read else {}),
+            # (review of #3817, B1) the member's variant of a named checked formula, and what differs
+            **({"variants": variants} if variants else {}),
             **({"read_as": read_as} if read_as else {}),
             **({"misspelt": typos} if typos else {}),
             "member_names": list(member_names or []),
